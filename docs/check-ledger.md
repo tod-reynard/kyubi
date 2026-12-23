@@ -4972,3 +4972,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the tests of every crate that depends on `kyubi-ui` run
   before the landing is asked for again.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy and verusfmt on the frozen spec of `space_order`, slip
+
+- **Check**: `check.yml` on Linux, run 51174734684, its jobs `clippy`
+  (`cargo clippy --workspace --all-targets --all-features --locked`,
+  warnings denied) and `lint` (`verusfmt --check` 0.7.4).
+- **Change under test**: the frozen specification of component 113
+  (D450), with stub bodies.
+- **What failed**: `unused_self` on four stubs of `SpaceOrder`, and the
+  layout of `crates/kyubi-core/src/space_order.rs`.
+- **Cause**: a stub that returns a constant reads nothing of its
+  receiver. verusfmt breaks the last call before a comment inside a
+  chain of `&&&`, and it is not installed where the draft was written.
+- **Bug**: none.
+- **Follow-up**: the stubs read a field, and what the comments said of
+  the lemmas' steps is in their doc comments. No contract changed.
+- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.

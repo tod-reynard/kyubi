@@ -118,6 +118,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [106. Identity reset](#106-identity-reset)
   - [109. The status bar](#109-the-status-bar)
   - [110. The inbox](#110-the-inbox)
+  - [113. A space's own room order](#113-a-spaces-own-room-order)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -214,6 +215,7 @@ attempt, successful or not, is recorded in
 | 106 | Identity reset | `kyubi-core::identity_reset` | IR-1 to IR-19 | Over any run of inputs an identity reset deletes the old key backup only after the server took the new keys in the same reset, and does nothing before a confirmation that was not refused; every end before the keys are taken leaves the account unchanged; after it nothing can be cancelled, a step that failed is tried again where it stopped, and the only end is the finished one, after all three steps in order; one request is out at a time and no answer is lost; no stage is a dead end; a backup in the way of the new one is deleted through the core before another try; the dialog leaves out a way that loses nothing only when that way is known not to exist; the keys count as taken only when the crypto store holds a new master key with its private keys, whatever the call said; nothing else touches the account's recovery while a reset runs; and a move is offered and the reset's button shown exactly where they count. Specified and frozen 2026-12-22, amended after the audit and proved the same day |
 | 109 | The status bar | `kyubi-core::status_bar` | BA-1 to BA-9 | A message stays 60 ms for each character, at least 6 s and at most 20 s, and a failure or a message that is kept has no limit; a hidden bar is drawn while it has a message; an account that syncs is fine, one that connects, waits for Tor or is paused waits, and any other is in trouble; routes are said for all accounts once one does not go directly; at most six accounts are drawn, in the list's order, those in trouble chosen first, then those that wait ([D420](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 110 | The inbox | `kyubi-core::inbox` | IB-1 to IB-14 | The inbox lists what the notification decision would show with notifications on and do-not-disturb off, one event once, under the account that received it first, or the first that it mentions; an (account, room) has at most one group, a muted one none, with the newest five messages the filter wants; invitations stand first, then rooms with an unread mention, the other unread rooms and the rest, the latest first in each; the next unread room is the first of these that is not focused; when rows leave, the selection goes to the next row still there ([D430, D431](architecture.md#decision-records)); specified and verified on 2026-12-22, IB-2 changed and verified again the same day |
+| 113 | A space's own room order | `kyubi-core::space_order` | SO-1 to SO-8 | A change of the navigator's order goes to the space while its tab is shown, else to the file component 70 names; the way back to the usual order is offered exactly on the tab of a space that has an own value; a change shows at once and only the answer to the newest one counts, a refusal going back to what the account last said; a space without an own value shows the usual order, and one with an own value the order the account reports to apply; that something else decides over an own value is said at most once for each accepted change ([D450](architecture.md#decision-records)); specified 2026-12-22, not proved yet |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -543,6 +545,7 @@ existing one:
 | What an account may do where it is read-only, or where that cannot be read; whether a paste asks first because its text was copied as another account | [102. Wrong-account guards](#102-wrong-account-guards) | [D350, D351](architecture.md#decision-records) |
 | When an account's send queue is switched on again after a failed send | [99. Kept sends](#99-kept-sends) | [D320](architecture.md#decision-records) |
 | Which samples of a re-encoded picture are cleared before it is written, whether a pixel of it is transparent, and what a kept original name becomes | [96. What a re-encoded picture is written with](#96-what-a-re-encoded-picture-is-written-with) | [D290](architecture.md#decision-records) |
+| Where a change of the navigator's order goes, when `navigator::UseUsualOrder` is offered, and which order a space shows before and after the account's answers and reports | [113. A space's own room order](#113-a-spaces-own-room-order) | [D450](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -29353,6 +29356,161 @@ asks first and keeps the accounts apart in time (component 11).
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 113. A space's own room order
+
+**Purpose.** The navigator's order may be set for one space
+([D450](architecture.md#decision-records)). The account seals that
+value, so a change is a command that is answered later, and what the
+account holds comes in reports on another channel. Where a change goes,
+what the list shows meanwhile and what the status line says are choices
+over plain data, so under D15 the core makes them:
+`kyubi-core::space_order`, specified on 2026-12-22 by the
+verus-specifier. It is not proved yet. The orders themselves and the
+file of the usual order are component 70's.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum ChangePlace { Space, File(WriteScope) }
+pub enum OrderNotice { Nothing, Refused, Overruled }
+pub struct SpaceOrder { /* private */ }
+pub fn change_place(on_space: bool, set_in_account: bool, set_in_profile: bool) -> ChangePlace;
+pub fn offers_usual(space: Option<&SpaceOrder>) -> bool;
+impl SpaceOrder {
+    pub fn unknown() -> SpaceOrder;
+    pub fn shown(&self, usual: RoomOrder) -> RoomOrder;
+    pub fn own(&self) -> Option<RoomOrder>;
+    pub fn press(&mut self, wanted: Option<RoomOrder>) -> u64;
+    pub fn answer(&mut self, ticket: u64, accepted: bool) -> OrderNotice;
+    pub fn report(&mut self, own: Option<RoomOrder>, applies: Option<RoomOrder>) -> bool;
+}
+```
+
+**The caller** is `kyubi-ui`'s navigator (`workspace/nav_style.rs`),
+planned for the same change. It keeps one `SpaceOrder` for each space of
+each account, passes the usual order as it is at each call of `shown`,
+sends each press to the account, and gives the answer back with its
+ticket. The state counts the tickets itself, so the shell owes nothing
+for them but to keep them with their state: a state made anew must not
+get an answer meant for the one before it.
+
+**What the specification assumes of the account**, and does not check:
+
+- It carries out one change at a time in the order they were asked for,
+  and answers in that order. Once it has stopped, it answers every
+  outstanding change as refused.
+- After every accepted change it sends a report made after it. Reports
+  arrive in the order they were made. An answer and a report may arrive
+  in either order, whichever was sent first.
+- The own value it reports is what the space itself has, the value of an
+  old table in the account's settings file included (D146), and not one
+  the space takes from a space that holds it.
+
+**Properties.** A change *waits* from its press until its answer or the
+next press. What is *noted* is the last report, or the newest change
+where the account accepted it and no report has come since.
+
+- SO-1. Where a change goes. To the space exactly while its tab is
+  shown, whatever the files set, and on any other tab to the file RO-8
+  names. Second statements: three literal clauses of `change_place`,
+  which name every case.
+- SO-2. The way back. Offered exactly when a space's tab is shown and
+  the space has an own value as shown (SO-3). Second statements: three
+  literal clauses of `offers_usual` and
+  `lemma_so6_the_way_back_in_values`.
+- SO-3. What is shown. While a change waits, the order it asks for, or
+  the usual order for the way back. Otherwise the usual order for a
+  space with no own value, whatever was reported to apply, and for one
+  with an own value the order that applies, or the usual one where that
+  could not be found out. The own value as shown is the newest change's
+  while it waits, and else the noted one. Second statements: the literal
+  clauses of `shown`, `own` and `unknown`, and the three lemmas in
+  values.
+- SO-4. A press. The change waits in the place of an earlier one, under
+  a ticket that differs from the last; what is noted stays. Second
+  statements: the literal clauses of `press` and
+  `lemma_so5_two_presses_in_values`.
+- SO-5. An answer. It counts exactly when its ticket is that of the
+  change that waits; any other changes nothing and says nothing.
+  Refused, what is noted shows again and the status line says why.
+  Accepted, its value is the space's own and is shown until a report
+  comes. Second statements: the literal clauses of `answer`,
+  `lemma_so5_two_presses_in_values` and
+  `lemma_so6_the_way_back_in_values`.
+- SO-6. A report. It is noted whole and changes nothing of a change that
+  waits. Second statements: the literal clauses of `report` and the
+  lemmas in values of SO-6 and SO-7.
+- SO-7. Something else decides. Said when the account has accepted a
+  change to an own value and a report with that value names another
+  order as the one that applies: with the report, or with the answer
+  where the report came first. It is said at most once for each accepted
+  change, and never over the way back or over an order that could not be
+  found out. Second statements: the literal clauses of `answer` and
+  `report`, and `lemma_so7_reports_around_an_answer_in_values`.
+- SO-8. Totality. No function has a precondition or panics, and each
+  answer and next state depends only on the arguments. The signatures
+  state it.
+
+**Readings chosen**, where D450 is silent:
+
+1. **No own value means the usual order**, as the shell has it now, and
+   what was reported to apply is not read. So a change of the usual
+   order shows at once, also for an account that has stopped and reports
+   nothing. The settings' resolver would give such a space the value of
+   a space that holds it, since a space's chain has the spaces above it
+   ([configuration.md](configuration.md#layer-order)); D450 says that a
+   space the user never sorted follows the usual order, and that is what
+   is shown. The navigator's tabs are the top-level spaces, which no
+   joined space holds, so the two rarely differ.
+2. **A report whose own value is not the accepted one is shown.** It is
+   either older than the change, and then the change's own report is
+   right behind it, or something else changed the value. Waiting for a
+   report that agrees would show a wrong order for ever in the second
+   case; taking it shows the old order for a moment in the first. The
+   shell can keep that moment off the screen: if the account sends its
+   report before its answer, both wait by the time the answer is read.
+   What there is to say of the change stays open until a report has its
+   value.
+3. **An answer to an older change is ignored**, accepted or refused. If
+   the older one was accepted and the newest is then refused, the space
+   shows what was last noted until the report of the older one comes,
+   which D450 allows: "only the answer to the newest change counts".
+   Nothing is said of an older change something else decides over.
+4. **"What the account last reported" includes what it accepted since.**
+   A change refused after an accepted one goes back to the accepted one,
+   although its report has not come.
+5. **A report that came before the answer is kept.** Where it already
+   has the accepted value, what it says applies is shown, and the answer
+   says `Overruled`. It is not checked that such a report is newer than
+   the press.
+6. **An own value whose order could not be found out** shows the usual
+   order and is still an own value, so the way back is offered. Nothing
+   is said, and the next report that knows may say it.
+7. **Said for a change the user has gone past.** While a newer change
+   waits, the report of the accepted one before it may still say that
+   something else decides. If the newer one is accepted too, its report
+   says so again: once for each.
+8. **The same value asked for again.** Where a report has already said
+   that the value applies, accepting it again opens nothing, so a policy
+   that comes later is not announced. A policy that comes with no change
+   before it never is.
+9. **The way back is not offered while one waits**, and is offered for a
+   first own order at once.
+10. **Tickets run out** after 2^64 presses in one space. The count then
+    starts again at 0. An answer would be taken for the wrong change
+    only if 2^64 presses had passed it by.
+
+**Not proved.** What is assumed of the account, above. That the shell
+asks `change_place` and `offers_usual` before it acts, sends what was
+pressed, draws what `shown` says and prints the notices. That the second
+press goes on from the order on screen, which is
+`next_order(state.shown(usual))` in the shell. That a sequence of steps
+ends at what the account holds, once every answer and report has
+arrived: a model showed it on random runs (ledger), and the property
+test is to check it.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -29560,6 +29718,7 @@ island lands.
 | Wrong-account guards | `kyubi-matrix` for the acts, `kyubi-ui` for the paste | Not built: `kyubi-core::wrong_account` is specified, audited and proved (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D350 and D351 without reading the module's specification functions, and exhaustive, with each list built through a `match` with no wildcard: `act_check` over every act and every read of the setting; `check` over two accounts of one profile and one of another as copier and paster, the text on the clipboard or not, every read of the setting, and each set of accounts allowed before; and a note made for the next copy asking again. And in the actor's tests, that each command of the window counts as the act D350 names, that a private answer reaches the SDK as a private receipt, and that a typing notice that is on is ended when the room becomes read-only |
 | Kept sends | `kyubi-matrix` | Built in part, 2026-12-22, in `tests/send_queue.rs`, by neither Verus role ([D77](architecture.md#decision-records)), written from D320 and not from the specification functions: counts 0 to 39, with and without a seed, against D107's windows written out in milliseconds; `switches_on` over every pair of states and `switch_due` over every state; and random runs of reports with a timer that ends or stays, for what arms it and how the count moves. In `kyubi-e2e`'s `outage` module: messages sent while the network is cut go out once after it is back (B39), one refused with a server error while sync runs goes out without a step of the state, and what an earlier run left goes out once the room list is complete. Not built: the simulated queue, which would ask at the end of a random run of failures, reports, steps, timers and late switches whether what is kept still goes out, and that nothing went out in a state other than `Syncing` and `Error` |
 | What a re-encoded picture is written with | `kyubi-media` | Built for WR-1 to WR-7 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-22, `tests/written.rs`), written from D290 without reading `written`'s specification functions: `clear_hidden` over random pixels against a walk over the pixels; `kept_name` over random stems and extensions in random case, for JPEG and WebP, against the standard library's `Path::extension`; and pictures sent through the re-encode and decoded again, with no colour under a pixel of alpha 0. AT-20, AT-21, AT-23 and AT-32 go through the real decoder and encoder in `tests/pipeline.rs` since the same day, and a still image's re-encode is clean and gets a permit with no question |
+| A space's own room order | `kyubi-ui` | Not built (2026-12-22, [TODO.md](../TODO.md), "The test of a space's own room order"), by neither Verus role ([D77](architecture.md#decision-records)), planned in `tests/core` from D450: the eight cases of `change_place`; the way back on a space's tab and on another; and random runs of presses, answers and reports against a model of an account that carries changes out in order, whose answers and reports arrive in every order the two channels allow, after which the space shows what the account holds |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

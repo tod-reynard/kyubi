@@ -5248,6 +5248,31 @@ debug_variants!(crate::room_order::RoomOrder {
 
 debug_variants!(crate::room_order::WriteScope { Account, Profile });
 
+// A space's own order (SO-1 to SO-8). A state names no space, and a user's
+// own values are not written.
+debug_variants!(crate::space_order::OrderNotice {
+    Nothing,
+    Refused,
+    Overruled
+});
+
+impl fmt::Debug for crate::space_order::ChangePlace {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Space => f.write_str("Space"),
+            Self::File(scope) => f.debug_tuple("File").field(scope).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::space_order::SpaceOrder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SpaceOrder").finish_non_exhaustive()
+    }
+}
+
+debug_model!(crate::space_order::SpaceOrderModel => "SpaceOrderModel");
+
 impl fmt::Debug for crate::room_order::NamedRoom {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("NamedRoom")

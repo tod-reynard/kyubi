@@ -7995,3 +7995,65 @@ notification and were not in the inbox (B376).
   automatic back-pagination on, with as many events a request. Kyubi
   leaves that off (D175), since it asks in rooms that missed nothing
   too.
+
+### D450. A space may have a room order of its own, kept sealed (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-22 for the order the navigator lists rooms in
+to be saved as a setting, with an optional value for a space. The
+setting exists since [D175](#decision-records) and is read again when an
+account starts. This record adds the value of a space, and amends D175's
+rule for the file a button writes where that button is the order's.
+
+- **One setting, one more place for it.** `navigator.sort` may be set as
+  narrowly as a space (max scope `space`). The value set for the
+  application, a profile or the account is the account's
+  **usual order**. The Rooms and Direct messages tabs always show it.
+  `navigator.rows` stays as it was: one look for all of an account's
+  tabs.
+- **A space's value is sealed.** It is one of the account's own values
+  for a room ([D146](#decision-records)): written through the account's
+  actor into its `rooms.enc`, never into a settings file, since it names
+  a space the account is in. The window knows the space by its key.
+- **What a change is for follows from the tab** (**proposed**). While
+  the navigator shows a space's tab, the button and `navigator::SetSort`
+  give that space an order of its own. On the other tabs they change the
+  usual order, in the file D175 names. So what is changed is always what
+  is on screen, and a space the user never sorted follows the usual
+  order, later changes of it included. The button's tooltip and label
+  say when an order is the space's own.
+- **The way back.** `navigator::UseUsualOrder` (`space n u`, the command
+  palette, the menus of the order button and of a space's tab) takes the
+  space's own value away. It is offered only for a space that has one,
+  and refused otherwise.
+- **An own order equal to the usual one is still its own.** It stays
+  when the usual order changes. The interface therefore needs to know
+  whether a space has a value, and not only what applies.
+- **What is shown.** A change shows at once, before it is sealed. Until
+  the account has answered, a second press goes on from the order on
+  screen, and only the answer to the newest change counts. Refused, the
+  list goes back to what the account last reported, and the status line
+  says why. Before the account has reported anything, a space shows the
+  usual order. Where something else decides the order over the space's
+  own value (a policy, the command line, a condition), the report says
+  so, the list shows what applies, and the status line says so once.
+- **The tab's order is the whole tree's.** A subspace under the shown
+  space is listed in the tab's order, not in one of its own: one list
+  has one order, and one button.
+- **Sealed settings that could not be read** ([D147](#decision-records))
+  leave every space with the usual order, and a change is refused with
+  the reason until they are discarded.
+- **One request for all of an account's spaces.** The actor asks the
+  settings store for the order of every space the account has joined,
+  when it starts, when the settings change and when a sync names a space
+  or the account leaves a room. So a tab opens in its own order at once.
+  Nothing is asked of a server.
+
+Which place a change goes to, what is shown before and after an answer,
+and which answers and reports count are `kyubi-core`'s
+(`kyubi_core::space_order`, component 113 of
+[verification.md](verification.md)).
+
+Reason: spaces differ in what order suits them, a small one read in full
+and a large one looked things up in, while asking the user to choose
+between "here" and "everywhere" at every press would cost more than the
+rare change of the usual order from another tab.
