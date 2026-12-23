@@ -166,6 +166,7 @@ mod notifier;
 pub use notifier::end_if_over as end_dnd_if_over;
 #[cfg(test)]
 mod open_by_mouse_tests;
+mod page_turns;
 #[cfg(test)]
 mod palette_tests;
 mod paste_check;
@@ -531,6 +532,8 @@ pub struct Workspace {
     /// Each timeline panel's list and each shown timeline's paging watch
     /// (`timeline_list.rs`).
     lists: timeline_list::TimelineLists,
+    /// When the accounts' requests for older rows go (D332).
+    page_turns: page_turns::PageTurns,
     /// The thread panels and thread lists (`threads`).
     threads: threads::ThreadsUi,
     /// Logins in flight, for the idle signal.
@@ -788,6 +791,7 @@ impl Workspace {
             timeline_ui: HashMap::new(),
             sends: 0,
             lists: timeline_list::TimelineLists::default(),
+            page_turns: page_turns::PageTurns::new(cx.background_executor().now()),
             threads: threads::ThreadsUi::default(),
             pending_logins: 0,
             tor_told: HashSet::new(),
@@ -2845,6 +2849,10 @@ impl Workspace {
                         id: p.raw(),
                         view: self.panel_view_name(p),
                         label: self.panel_title(p),
+                        plain_label: matches!(
+                            self.panel_kind(p),
+                            PanelKind::View(_) | PanelKind::Kept(_)
+                        ),
                         preview: self.layout.is_preview(p),
                         model: self.panel_model(p, cx),
                     })

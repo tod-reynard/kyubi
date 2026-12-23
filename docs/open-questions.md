@@ -3814,9 +3814,9 @@ document in brackets at the end of an entry is the one that raised it.
   longer above a short room. Is that range right, and should "leave with
   all my accounts" and the other fan-outs share it? Recommendation: one
   to five seconds. Links: D11; verification.md §11 (Timing schedule) and
-  §36 reading 42; Q370. Since D332 (2026-12-23, not built) the range
-  also says how long after one account's request another's still waits:
-  a random gap of the range, and at once when that is over.
+  §36 reading 42; Q370. Since D332 (2026-12-23) the range also says how
+  long after one account's request another's still waits: a random gap
+  of the range, and at once when that is over.
 
 - **Q379. May the requesting account's own client be read again through
   `Room::decrypt_event`, under its own permit, as a second sanctioned

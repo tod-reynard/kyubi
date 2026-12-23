@@ -169,8 +169,12 @@ pub struct PanelSnap {
     pub id: u64,
     /// Its view kind.
     pub view: &'static str,
-    /// Its accessible label: the view's title, or a timeline's room name.
+    /// Its accessible label: the view's title, with the names of the
+    /// account, the room or the person it is about.
     pub label: String,
+    /// Whether the label is the view kind's own title, which names nobody.
+    /// Any other may hold a name, so only this one is no secret.
+    pub plain_label: bool,
     /// Whether it is a preview, which the next preview replaces (D99).
     pub preview: bool,
     /// Its view model, for the views that have one.
