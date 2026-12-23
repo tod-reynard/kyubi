@@ -17,6 +17,11 @@
 //! a sender's bytes. The account's own image that is still being sent is read
 //! from the media store the SDK put it in, and no request goes out for it.
 //!
+//! An animated image that is to play is asked for apart (D751): the
+//! homeserver's thumbnail stands still, so its file is fetched whole, by
+//! `media_loads` and `kyubi_core::animation::file_step`, and kept in the same
+//! cache. The UI gets a [`Player`], which hands out pixels.
+//!
 //! Every ask is answered, so that the row can say why it shows no image. No
 //! `mxc://` URI, file key or file name crosses to the UI or into a log.
 
@@ -24,21 +29,25 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use kyubi_core::animation::{FileFacts, FileStep, Motion, MoveFacts, file_step, worth_trying};
 use kyubi_core::egress::{
     MediaKind, PreviewFetch, PreviewFile, PreviewImage, PreviewOver, SenderThumbnail,
     preview_fetch, preview_limit, preview_over,
 };
 use kyubi_core::timing::delay_in;
+use kyubi_media::MediaError;
+use kyubi_media::animation::{Animation, Player, moves};
 use matrix_sdk::Client;
 use matrix_sdk::media::{MediaFormat, MediaRequestParameters, MediaThumbnailSettings};
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::{MxcUri, OwnedMxcUri, uint};
 use matrix_sdk_base::media::store::IgnoreMediaRetentionPolicy;
-use tokio::sync::{Semaphore, mpsc};
+use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio::task::JoinSet;
 use tracing::Instrument as _;
 
 use super::actor::AccountEvent;
+use super::attachments::Reviewed;
 use super::avatars::over_limit;
 use super::media_rules::{MediaGate, Rules};
 use super::room_settings::RoomSettingsLookups;
@@ -199,6 +208,9 @@ pub struct PreviewPixels {
     pub height: u32,
     /// The pixels.
     pub rgba: Vec<u8>,
+    /// Whether the image moves, where they were made from the whole file
+    /// and not from a thumbnail of it.
+    pub moves: Option<bool>,
 }
 
 impl std::fmt::Debug for PreviewPixels {
@@ -237,6 +249,51 @@ impl PreviewAnswer {
     }
 }
 
+/// One animated image that is to play.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlayWant {
+    /// The image, as its preview is named.
+    pub preview: PreviewKey,
+    /// The room it is shown in.
+    pub room: RoomKey,
+    /// What its event says of its moving. What its file proved to be is
+    /// known here, and not asked of the UI.
+    pub facts: MoveFacts,
+    /// Whether the user pressed play. The pointer on it and the selection of
+    /// its message are no press.
+    pub pressed: bool,
+    /// Whether it plays because the setting says always, and not because of
+    /// anything the user did just now.
+    pub by_itself: bool,
+}
+
+/// What came of asking for an animated image.
+#[derive(Debug)]
+pub enum PlayAnswer {
+    /// It moves, and hands out its frames.
+    Playing(Player),
+    /// It stands still.
+    Still,
+    /// Its file waits for a press.
+    Held,
+    /// It is larger than any that plays, in bytes or in pixels.
+    TooLarge,
+    /// Its file could not be fetched.
+    Failed,
+}
+
+impl PlayAnswer {
+    const fn name(&self) -> &'static str {
+        match self {
+            Self::Playing(_) => "playing",
+            Self::Still => "still",
+            Self::Held => "held",
+            Self::TooLarge => "too_large",
+            Self::Failed => "failed",
+        }
+    }
+}
+
 /// The account's preview loads. They end when this is stopped or dropped:
 /// none outlives the actor.
 pub struct Previews {
@@ -265,6 +322,7 @@ impl Previews {
                 reads: Arc::new(Semaphore::new(READS_AT_A_TIME)),
                 learnt: Arc::default(),
                 loading: Arc::default(),
+                opening: Arc::default(),
             },
             tasks: JoinSet::new(),
         }
@@ -287,6 +345,45 @@ impl Previews {
         }
     }
 
+    /// Opens the animated image `want`, and answers `done`. An asker that
+    /// drops its receiver gives it up.
+    pub fn play(&mut self, want: PlayWant, mut done: oneshot::Sender<PlayAnswer>) {
+        while self.tasks.try_join_next().is_some() {}
+        let loader = self.loader.clone();
+        self.tasks.spawn(
+            async move {
+                let answer = tokio::select! {
+                    answer = loader.play(want) => answer,
+                    () = done.closed() => return,
+                };
+                tracing::debug!(name: log_events::ACCOUNT_ANIMATION, outcome = answer.name());
+                let _given_up = done.send(answer);
+            }
+            .instrument(tracing::Span::current()),
+        );
+    }
+
+    /// Opens the animated image of a prepared attachment, from memory.
+    pub(super) fn play_item(&mut self, item: Option<Reviewed>, done: oneshot::Sender<PlayAnswer>) {
+        while self.tasks.try_join_next().is_some() {}
+        self.tasks.spawn(
+            async move {
+                let answer = match item {
+                    Some(item) => match opened(item.item().bytes().to_vec()).await.1 {
+                        Ok(Some(player)) => PlayAnswer::Playing(player),
+                        Ok(None) | Err(MediaError::Decode) => PlayAnswer::Still,
+                        Err(MediaError::Size) => PlayAnswer::TooLarge,
+                        Err(_) => PlayAnswer::Failed,
+                    },
+                    None => PlayAnswer::Failed,
+                };
+                tracing::debug!(name: log_events::ACCOUNT_ANIMATION, outcome = answer.name());
+                let _given_up = done.send(answer);
+            }
+            .instrument(tracing::Span::current()),
+        );
+    }
+
     /// Ends every load, and returns once none holds the client any more.
     pub async fn stop(&mut self) {
         self.tasks.shutdown().await;
@@ -307,6 +404,9 @@ struct Loader {
     learnt: Arc<Mutex<HashMap<PreviewKey, Learnt>>>,
     /// The previews on their way, each for the room it is shown in.
     loading: Arc<Mutex<HashSet<(PreviewKey, RoomKey)>>>,
+    /// Held while an animated image is opened, so that one drawn in several
+    /// places is fetched once.
+    opening: Arc<Mutex<HashMap<PreviewKey, Arc<tokio::sync::Mutex<()>>>>>,
 }
 
 /// What the files fetched for a preview proved to be.
@@ -318,6 +418,8 @@ struct Learnt {
     thumbnail: Option<u64>,
     /// Whether what was fetched is no image kyubi decodes.
     no_image: bool,
+    /// Whether the image moves, once its whole file was read.
+    moves: Option<bool>,
 }
 
 /// A preview on its way, until this is dropped: also when the load is ended
@@ -467,18 +569,31 @@ impl Loader {
         side: u32,
     ) -> PreviewAnswer {
         if len(bytes) <= preview_limit(fetch, want.clicked) {
-            let answer = decoded(Arc::clone(bytes), side).await;
-            if answer == PreviewAnswer::Refused {
-                self.learn(want, |learnt| learnt.no_image = true);
+            let mut answer = decoded(Arc::clone(bytes), side).await;
+            match &mut answer {
+                PreviewAnswer::Refused => {
+                    self.learn(want.preview, |learnt| learnt.no_image = true);
+                }
+                PreviewAnswer::Loaded(pixels)
+                    if matches!(
+                        fetch,
+                        PreviewFetch::Stored | PreviewFetch::Fetch(PreviewFile::Image)
+                    ) =>
+                {
+                    let known = moves(bytes);
+                    pixels.moves = Some(known);
+                    self.learn(want.preview, |learnt| learnt.moves = Some(known));
+                }
+                _ => {}
             }
             return answer;
         }
         match fetch {
             PreviewFetch::Fetch(PreviewFile::Image) => {
-                self.learn(want, |learnt| learnt.image = Some(len(bytes)));
+                self.learn(want.preview, |learnt| learnt.image = Some(len(bytes)));
             }
             PreviewFetch::Fetch(PreviewFile::SenderThumbnail) => {
-                self.learn(want, |learnt| learnt.thumbnail = Some(len(bytes)));
+                self.learn(want.preview, |learnt| learnt.thumbnail = Some(len(bytes)));
             }
             _ => {}
         }
@@ -486,8 +601,104 @@ impl Loader {
     }
 
     /// Remembers what a fetched file taught, while the account runs.
-    fn learn(&self, want: PreviewWant, what: impl FnOnce(&mut Learnt)) {
-        what(locked(&self.learnt).entry(want.preview).or_default());
+    fn learn(&self, preview: PreviewKey, what: impl FnOnce(&mut Learnt)) {
+        what(locked(&self.learnt).entry(preview).or_default());
+    }
+
+    /// Opens an animated image: from the account's media cache, or else from
+    /// its homeserver, where the core lets its file be fetched. The rules are
+    /// read again after the wait for a slot, as for a preview.
+    async fn play(&self, want: PlayWant) -> PlayAnswer {
+        let Some(files) = self.keys.preview_files(want.preview) else {
+            return PlayAnswer::Failed;
+        };
+        let opening = Arc::clone(locked(&self.opening).entry(want.preview).or_default());
+        let _alone = opening.lock().await;
+        let learnt = locked(&self.learnt)
+            .get(&want.preview)
+            .copied()
+            .unwrap_or_default();
+        let facts = MoveFacts {
+            learned: learnt.moves,
+            ..want.facts
+        };
+        let Some(request) = files.request(PreviewFile::Image) else {
+            return PlayAnswer::Failed;
+        };
+        // The core's step for the file, once it is known to have `found`
+        // bytes, where anything is.
+        let step = async |found: Option<u64>| {
+            let rules = self.gate.rules(Some(want.room)).await?;
+            Some(file_step(FileFacts {
+                motion: Motion::Plays,
+                tried: worth_trying(facts, want.pressed),
+                pressed: want.pressed,
+                rested: true,
+                size: files.bytes.max(found),
+                loads: self.allows(&request, &rules, want.pressed),
+                local: files.pending,
+            }))
+        };
+        if let Some(answer) = refused(step(learnt.image).await) {
+            return answer;
+        }
+        let kept = if files.pending {
+            request.clone()
+        } else {
+            kept_as(&request)
+        };
+        let bytes = if let Some(bytes) = self.read(&kept).await {
+            bytes
+        } else if files.pending {
+            return PlayAnswer::Failed;
+        } else {
+            if want.by_itself {
+                let wait = random_seed().map_or(SPREAD_MS, |seed| delay_in(seed, 0, SPREAD_MS));
+                tokio::time::sleep(Duration::from_millis(wait.into())).await;
+            }
+            let Ok(_slot) = self.slots.acquire().await else {
+                return PlayAnswer::Failed;
+            };
+            if let Some(answer) = refused(step(learnt.image).await) {
+                return answer;
+            }
+            let media = self.client.media();
+            let fetched = tokio::time::timeout(TIMEOUT, media.get_media_content(&request, false));
+            match fetched.await {
+                Ok(Ok(bytes)) => bytes,
+                Ok(Err(_)) | Err(_) => return PlayAnswer::Failed,
+            }
+        };
+        let found = len(&bytes);
+        if let Some(answer) = refused(step(Some(found)).await) {
+            self.learn(want.preview, |learnt| learnt.image = Some(found));
+            return answer;
+        }
+        let (bytes, opened) = opened(bytes).await;
+        // Kept once it proved to be an image, as a preview's file is.
+        if !files.pending && !matches!(opened, Err(MediaError::Decode)) {
+            keep(&self.client, &kept, &bytes).await;
+        }
+        match opened {
+            Ok(Some(player)) => {
+                self.learn(want.preview, |learnt| learnt.moves = Some(true));
+                PlayAnswer::Playing(player)
+            }
+            // What is no image kyubi decodes does not move either.
+            Ok(None) | Err(MediaError::Decode) => {
+                self.learn(want.preview, |learnt| learnt.moves = Some(false));
+                PlayAnswer::Still
+            }
+            Err(MediaError::Size) => PlayAnswer::TooLarge,
+            Err(_) => PlayAnswer::Failed,
+        }
+    }
+
+    /// The file the account's media store holds for `request`, once it is
+    /// this read's turn.
+    async fn read(&self, request: &MediaRequestParameters) -> Option<Vec<u8>> {
+        let _turn = self.reads.acquire().await.ok()?;
+        cached(&self.client, request).await
     }
 
     /// Whether the file `request` names loads under `rules`: the core's
@@ -497,6 +708,31 @@ impl Loader {
         self.gate
             .allows(MediaKind::Media, uri(&request.source), rules, clicked)
     }
+}
+
+/// The answer to an ask whose file the core does not let through, `None`
+/// where it does. Rules that cannot be read let nothing through.
+const fn refused(step: Option<FileStep>) -> Option<PlayAnswer> {
+    match step {
+        Some(FileStep::Fetch) => None,
+        Some(FileStep::Nothing) => Some(PlayAnswer::Still),
+        Some(FileStep::WaitsForPress) => Some(PlayAnswer::Held),
+        Some(FileStep::TooLarge) => Some(PlayAnswer::TooLarge),
+        None => Some(PlayAnswer::Failed),
+    }
+}
+
+/// The file in `bytes` as an animation that plays, `None` where it stands
+/// still, opened on a blocking thread, and the bytes again.
+async fn opened(bytes: Vec<u8>) -> (Arc<[u8]>, Result<Option<Player>, MediaError>) {
+    let bytes: Arc<[u8]> = bytes.into();
+    let file = Arc::clone(&bytes);
+    let opened = tokio::task::spawn_blocking(move || {
+        Animation::open(file)?.map(Animation::play).transpose()
+    });
+    // A decoder that panicked has no image kyubi decodes.
+    let opened = opened.await.unwrap_or(Err(MediaError::Decode));
+    (bytes, opened)
 }
 
 /// The file in the account's own media cache, if it is there.
@@ -570,6 +806,7 @@ pub(super) async fn decoded(bytes: Arc<Vec<u8>>, side: u32) -> PreviewAnswer {
             width: image.width(),
             height: image.height(),
             rgba: image.into_raw(),
+            moves: None,
         }),
         Ok(Err(_)) => PreviewAnswer::Refused,
         Err(_) => PreviewAnswer::Failed,

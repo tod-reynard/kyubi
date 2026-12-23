@@ -758,6 +758,13 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         crate::workspace::preview_actions::ShowImage::default(),
         TL,
     ));
+    // Play or pause the selected message's animated image
+    // (ui-and-keyboard.md, Animated pictures, D750).
+    rows.push(bare(
+        "g m",
+        crate::workspace::motion_actions::PlayImage::default(),
+        MESSAGES,
+    ));
     // The selected row's text, and `1` to `9` for the reactions it already
     // has (ui-and-keyboard.md, Default keymap: TimelineEvent).
     rows.push(bare("y", accounts::CopyText, TL));
@@ -1309,6 +1316,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("alt-n", review::ToggleKeepName, CAPTION),
             all("alt-q", review::ToggleOriginalQuality, CAPTION),
             all("alt-c", review::ConfirmFindings, CAPTION),
+            all("alt-p", review::PlayPicture, CAPTION),
         ]);
     }
     // The account manager: its list, and its device-rename dialog, whose
@@ -1564,6 +1572,8 @@ fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
         all("secondary-s", viewer::Save, VIEWER),
         bare("s", viewer::Save, VIEWER),
         all("f5", viewer::Retry, VIEWER),
+        bare("p", viewer::PlayPause, VIEWER),
+        all("alt-p", viewer::PlayPause, VIEWER),
         vim("r", accounts::Reply, VIEWER),
         vim("shift-r", accounts::PickReaction, VIEWER),
         bare("q", viewer::Close, VIEWER),

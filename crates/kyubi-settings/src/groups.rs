@@ -851,6 +851,20 @@ pub enum UnsupportedEvents {
     Hide,
 }
 
+/// When animated images, stickers and custom emoji play. In the
+/// full-screen viewer they always do.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum AnimatedImages {
+    /// As long as they are on screen.
+    Always,
+    /// While the pointer is on them, or their message is selected.
+    #[default]
+    Hover,
+    /// Only once you press play.
+    Never,
+}
+
 /// # Timeline
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "timeline", order = 400)]
@@ -873,6 +887,15 @@ pub struct Timeline {
     /// is never shown.
     #[setting(keywords = ["unknown", "custom", "fallback"])]
     pub unsupported_events: UnsupportedEvents,
+
+    /// # Play animated images
+    /// When animated images, stickers and custom emoji play. One that
+    /// stands still has a badge, which plays it. In the full-screen viewer
+    /// they always play. Playing one loads the whole file, so your
+    /// homeserver learns when you looked at it. If your system asks for
+    /// less motion, nothing plays until you press play.
+    #[setting(keywords = ["gif", "webp", "apng", "animation", "motion", "stickers", "autoplay"])]
+    pub animated_images: AnimatedImages,
 }
 
 impl Default for Timeline {
@@ -881,6 +904,7 @@ impl Default for Timeline {
             show_membership_events: true,
             event_visibility: BTreeMap::new(),
             unsupported_events: UnsupportedEvents::Show,
+            animated_images: AnimatedImages::Hover,
         }
     }
 }

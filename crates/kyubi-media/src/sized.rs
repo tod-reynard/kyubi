@@ -26,7 +26,7 @@ use crate::sniff::sniff;
 /// The filter a picture is made with for drawing: a cubic whose support
 /// covers every source pixel under a screen pixel, sharper than a tent and
 /// without Lanczos's ringing at a hard edge.
-const DRAWN: FilterType = FilterType::CatmullRom;
+pub(crate) const DRAWN: FilterType = FilterType::CatmullRom;
 
 /// What decoding a message's image for its preview may take: a photo of 50
 /// megapixels, which an encrypted room's sender gives without a thumbnail,

@@ -1166,6 +1166,7 @@ security-ordered, with the safe end first.
 | `timeline.show_membership_events` | **`true`**, `false` | room | replace | |
 | `timeline.event_visibility` | map: event type to `shown`, `collapsed`, `hidden` | room | deep-merge | |
 | `timeline.unsupported_events` | **`show`**, `stub`, `hide` | room | replace | the generic fallback renderer of [features-and-mscs.md](features-and-mscs.md) |
+| `timeline.animated_images` | `always`, **`hover`**, `never` | room | replace | [D750](architecture.md#decision-records); while a room's value has not been read nothing plays there unasked |
 | `timeline.group_window_minutes` | integer, bounded | room | replace | |
 | `composer.send_key` | **`enter`**, `ctrl-enter` | room | replace | |
 | `composer.markdown` | **`true`**, `false` | room | replace | |

@@ -1616,6 +1616,31 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "timeline.animated_images": {
+      "description": "When animated images, stickers and custom emoji play. One that\nstands still has a badge, which plays it. In the full-screen viewer\nthey always play. Playing one loads the whole file, so your\nhomeserver learns when you looked at it. If your system asks for\nless motion, nothing plays until you press play.",
+      "type": "string",
+      "enum": [
+        "always",
+        "hover",
+        "never"
+      ],
+      "enumDescriptions": [
+        "As long as they are on screen.",
+        "While the pointer is on them, or their message is selected.",
+        "Only once you press play."
+      ],
+      "markdownEnumDescriptions": [
+        "As long as they are on screen.",
+        "While the pointer is on them, or their message is selected.",
+        "Only once you press play."
+      ],
+      "title": "Play animated images",
+      "markdownDescription": "When animated images, stickers and custom emoji play. One that\nstands still has a badge, which plays it. In the full-screen viewer\nthey always play. Playing one loads the whole file, so your\nhomeserver learns when you looked at it. If your system asks for\nless motion, nothing plays until you press play.",
+      "default": "hover",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "timeline.event_visibility": {
       "type": "object",
       "additionalProperties": {
@@ -4214,6 +4239,31 @@ expression: s
     "timeline": {
       "type": "object",
       "properties": {
+        "animated_images": {
+          "description": "When animated images, stickers and custom emoji play. One that\nstands still has a badge, which plays it. In the full-screen viewer\nthey always play. Playing one loads the whole file, so your\nhomeserver learns when you looked at it. If your system asks for\nless motion, nothing plays until you press play.",
+          "type": "string",
+          "enum": [
+            "always",
+            "hover",
+            "never"
+          ],
+          "enumDescriptions": [
+            "As long as they are on screen.",
+            "While the pointer is on them, or their message is selected.",
+            "Only once you press play."
+          ],
+          "markdownEnumDescriptions": [
+            "As long as they are on screen.",
+            "While the pointer is on them, or their message is selected.",
+            "Only once you press play."
+          ],
+          "title": "Play animated images",
+          "markdownDescription": "When animated images, stickers and custom emoji play. One that\nstands still has a badge, which plays it. In the full-screen viewer\nthey always play. Playing one loads the whole file, so your\nhomeserver learns when you looked at it. If your system asks for\nless motion, nothing plays until you press play.",
+          "default": "hover",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "event_visibility": {
           "type": "object",
           "additionalProperties": {
@@ -4922,6 +4972,31 @@ expression: s
           "x-kyubi-safe-order": {
             "safe": false
           }
+        },
+        "timeline.animated_images": {
+          "description": "When animated images, stickers and custom emoji play. One that\nstands still has a badge, which plays it. In the full-screen viewer\nthey always play. Playing one loads the whole file, so your\nhomeserver learns when you looked at it. If your system asks for\nless motion, nothing plays until you press play.",
+          "type": "string",
+          "enum": [
+            "always",
+            "hover",
+            "never"
+          ],
+          "enumDescriptions": [
+            "As long as they are on screen.",
+            "While the pointer is on them, or their message is selected.",
+            "Only once you press play."
+          ],
+          "markdownEnumDescriptions": [
+            "As long as they are on screen.",
+            "While the pointer is on them, or their message is selected.",
+            "Only once you press play."
+          ],
+          "title": "Play animated images",
+          "markdownDescription": "When animated images, stickers and custom emoji play. One that\nstands still has a badge, which plays it. In the full-screen viewer\nthey always play. Playing one loads the whole file, so your\nhomeserver learns when you looked at it. If your system asks for\nless motion, nothing plays until you press play.",
+          "default": "hover",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
         },
         "timeline.event_visibility": {
           "type": "object",
@@ -5965,6 +6040,31 @@ expression: s
         "timeline": {
           "type": "object",
           "properties": {
+            "animated_images": {
+              "description": "When animated images, stickers and custom emoji play. One that\nstands still has a badge, which plays it. In the full-screen viewer\nthey always play. Playing one loads the whole file, so your\nhomeserver learns when you looked at it. If your system asks for\nless motion, nothing plays until you press play.",
+              "type": "string",
+              "enum": [
+                "always",
+                "hover",
+                "never"
+              ],
+              "enumDescriptions": [
+                "As long as they are on screen.",
+                "While the pointer is on them, or their message is selected.",
+                "Only once you press play."
+              ],
+              "markdownEnumDescriptions": [
+                "As long as they are on screen.",
+                "While the pointer is on them, or their message is selected.",
+                "Only once you press play."
+              ],
+              "title": "Play animated images",
+              "markdownDescription": "When animated images, stickers and custom emoji play. One that\nstands still has a badge, which plays it. In the full-screen viewer\nthey always play. Playing one loads the whole file, so your\nhomeserver learns when you looked at it. If your system asks for\nless motion, nothing plays until you press play.",
+              "default": "hover",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "event_visibility": {
               "type": "object",
               "additionalProperties": {

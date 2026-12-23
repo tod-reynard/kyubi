@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 62;
+pub const PROTOCOL_VERSION: u32 = 63;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -487,6 +487,9 @@ pub struct ViewerSnapshot {
     pub row: Option<String>,
     /// `loading`, `shown`, `too_large`, `held` or `failed`.
     pub image: String,
+    /// What the image does (D750, protocol 63): `plays`, `holds` its frame,
+    /// `ended` after its last round, or `still`.
+    pub motion: String,
     /// The scale in thousandths of a device pixel for each image pixel; none
     /// while the image is fitted to the window.
     pub scale: Option<u32>,
@@ -1942,6 +1945,11 @@ pub struct RichSnapshot {
     /// `kyubi.panel.timeline.<p>.row.<k>.image` (protocol 37).
     #[serde(default)]
     pub image: Option<String>,
+    /// What an image that may move does (D750, protocol 63): `plays`,
+    /// `holds` its frame, `ended` after its last round, or `still`; none for
+    /// any other row. Its button is `….image.play` or `….image.pause`.
+    #[serde(default)]
+    pub motion: Option<String>,
     /// Where the save of the message's file is (D300, protocol 40): `here`
     /// while there is none, `fetching`, `asking` while the save dialog is
     /// open, or `writing`; none for a row without a file.

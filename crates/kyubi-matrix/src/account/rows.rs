@@ -22,6 +22,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use kyubi_core::animation::ImageKind;
 use kyubi_core::key_pool::{OwnDecryption, PoolResult, RowStanding, row_standing};
 use kyubi_core::rich_text::HtmlToken;
 pub use kyubi_core::room_list::Membership;
@@ -583,6 +584,29 @@ pub struct RowImage {
     /// Whether it is a sticker (`m.sticker`), which is drawn smaller and
     /// whose body describes it.
     pub sticker: bool,
+    /// Whether it moves, where the event says so (`info.is_animated`).
+    pub moves: Option<bool>,
+    /// What its declared type is, as far as it says something of moving.
+    pub kind: ImageKind,
+}
+
+/// The core's form of a declared MIME type.
+fn image_kind(mime: Option<&str>) -> ImageKind {
+    let essence = mime.and_then(|mime| mime.split(';').next()).map(str::trim);
+    let is = |name: &str| essence.is_some_and(|essence| essence.eq_ignore_ascii_case(name));
+    if is("image/gif") {
+        ImageKind::Gif
+    } else if is("image/apng") {
+        ImageKind::Apng
+    } else if is("image/png") {
+        ImageKind::Png
+    } else if is("image/webp") {
+        ImageKind::WebP
+    } else if is("image/jpeg") {
+        ImageKind::Jpeg
+    } else {
+        ImageKind::Other
+    }
 }
 
 /// A media message's file, by what the event declares of it. The sender sets
@@ -1531,6 +1555,8 @@ fn image(keys: &Keys, event: &EventTimelineItem) -> Option<RowImage> {
         bytes,
         captioned,
         sticker,
+        moves: info.and_then(|info| info.is_animated),
+        kind: image_kind(info.and_then(|info| info.mimetype.as_deref())),
     })
 }
 

@@ -2741,6 +2741,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `g +` | show who reacted to the event, or close that: a card with every reaction large, the people who sent it and its digit, which follows the selection; `pagedown` and `pageup` scroll it and `escape` closes it (`timeline::ShowReactions`, D267) | yes |
 | `g h` | reveal the message's spoilers, or mask them again (`timeline::ToggleSpoilers`; also a click on the masked text) | yes |
 | `g d` | open the message's collapsed `details`, or close them again (`timeline::ToggleDetails`, D139; also a click on a summary) | yes |
+| `g m` | play the message's animated image, or pause it (`timeline::PlayImage`, D750; also its badge) | yes |
 | `g i` | load the message's image where it waits for a click or did not load (`timeline::ShowImage`, D190; also a click on the tile in its place) | yes |
 | `g r` | select the root of the thread this reply is in, where replies show inline; a root not loaded opens in an event panel (D68) (`timeline::SelectThreadRoot`) | yes |
 | `space p p` / `space p u` | pin the event / unpin it, or the pinned list's selected entry (`pins::Pin` / `pins::Unpin`; pins module, only where the user may send `m.room.pinned_events`) | yes |
@@ -2981,7 +2982,9 @@ whose parse failed has nothing to confirm and is not sent
 the dialog's stage, what the step did, the kinds found, the flags, the
 caption's length, the name while it is the neutral one (protocol 13),
 the dimensions and whether a picture is shown and whether it is an
-animation (protocol 44).
+animation (protocol 44). An animation plays in the dialog as it would be
+sent ([Animated pictures](#animated-pictures)); `alt-p` plays or pauses
+it (`PlayPicture`).
 
 #### Composer
 
@@ -4710,7 +4713,7 @@ the [media viewer](#media-viewer), which fetches the image itself.
   interned key and the room it is shown in; a request nobody clicked for
   waits up to a second; at most four run at a time for an account; and
   the rules are read again just before one goes out. The actor decodes
-  the image (jpeg, png, gif or webp, the first frame alone) on a
+  the image (jpeg, png, gif or webp, the still picture alone) on a
   blocking thread, shrinks it to at most 640 pixels a side and hands the
   window its pixels. No bytes from a server or a sender reach GPUI. A
   file is kept in the account's media cache once it proved to be an
@@ -4747,6 +4750,48 @@ no custom emoji, and the images of messages that only the key pool could
 decrypt. A spoiler mark on an image is not read
 ([Q350](open-questions.md#for-the-user)).
 
+### Animated pictures
+
+*Built (2026-12-23, [D750, D751](architecture.md#decision-records)).* An
+animated GIF, WebP or APNG plays in its place: as the image of a
+message, as a sticker, as a custom emoji in a text, on a reaction or in
+a picker, in the attachment review and in the
+[media viewer](#media-viewer). Avatars and a person's picture stand
+still, but in the viewer.
+
+- **When it plays.** `timeline.animated_images` says so, for a room or
+  wider: `hover` (the default) plays what the pointer is on and the
+  selected message while its list has the keys, `always` what is on the
+  screen, `never` nothing. Custom emoji in a text play while the pointer
+  is anywhere on that text. The viewer plays whatever the setting is.
+- **Playing and pausing by hand.** A picture that stands still and is
+  known to move has a badge, *GIF*, in its corner. A click on it, or
+  `g m` for the selected message, plays the picture; the message's menu
+  and the palette hold the same. `g m` again pauses it. One that would
+  play on without the pointer shows a pause button while the pointer is
+  on it. In the viewer it is `p` or `alt-p` and a button in the head, in
+  the attachment review the badge and `alt-p`. What was pressed counts
+  until the picture leaves the screen.
+- **What stops it.** The pointer leaving it brings the still picture
+  back. In a window that is not active, or under the viewer, it holds
+  its frame. Off the screen it is closed. A file that names how often it
+  plays ends at its last frame, with the badge again.
+- **Less motion.** Where the system asks for less motion nothing plays
+  until it is pressed, in the viewer either.
+- **What it costs.** The file is fetched whole, once the pointer or the
+  selection has rested for 150 milliseconds, and what
+  `privacy.media.autoload` holds back or is over 8 MiB waits for a
+  press. A window plays at most 64 animations of 256 MiB together, and
+  none of more pixels than 3840 by 2160; what is over a limit stands
+  still, and a press says why. A frame is decoded only once the one
+  before it was painted.
+- **Without pixels.** The label says "Animated image" or "Animated
+  sticker". The buttons are `kyubi.panel.<view>.<p>.row.<k>.image.play`
+  and `.pause`, and `kyubi.media_viewer.play_pause`. The snapshot says
+  `rich.motion` for the row and `motion` for the viewer: `plays`,
+  `holds`, `ended` or `still` (automation protocol 63). The log has
+  `account.animation` with the outcome alone.
+
 ### Custom emoji and stickers
 
 *Built (2026-12-23, [D510](architecture.md#decision-records)).* A custom
@@ -4779,8 +4824,8 @@ way.
   description.
 
 No label, snapshot or log line holds the address of a picture. Not
-built: moving pictures, a message of emoji alone drawn larger, and
-making or editing a pack (`TODO.md`).
+built: a message of emoji alone drawn larger, and making or editing a
+pack (`TODO.md`).
 
 ### Files in messages
 
@@ -4868,6 +4913,7 @@ back to the panel it came from.
 | `shift` with an arrow or `h`, `j`, `k`, `l` | move a larger image |
 | `s`, `secondary-s` | save the file |
 | `f5` | fetch it again, after it failed |
+| `p`, `alt-p` | play an [animated image](#animated-pictures), or pause it (`media_viewer::PlayPause`) |
 | `escape`, `q` | close |
 
 The `standard` preset has no bare letters. With the mouse, a click on
@@ -4883,8 +4929,8 @@ closes the viewer.
   actor fetches that up to 64 MiB, decodes it as it does a preview and
   hands over at most 4096 pixels a side. The scale in the head counts
   those pixels, so a larger photo at 100 % is not drawn at its camera's
-  pixels; saving it gives the file as it was sent. An animation shows
-  its first frame.
+  pixels; saving it gives the file as it was sent. An animation plays
+  ([Animated pictures](#animated-pictures)).
 - **What it fetches** is the image it shows and never its neighbours.
 - **Answering it** ([D303](architecture.md#decision-records)). Under the
   image stand *Reply*, the message's reactions, the quick ones it does
@@ -4904,14 +4950,14 @@ closes the viewer.
   `workspace/view_place.rs`).
 - **Without pixels.** The viewer is a `Dialog` (`kyubi.media_viewer`)
   with the image (`.image`) and its buttons (`.previous`, `.next`,
-  `.zoom_out`, `.toggle_size`, `.zoom_in`, `.save`, `.retry`, `.close`,
-  `.reply`, `.react`, `.reaction.<n>`, `.thumbs_up`, `.heart`,
-  `.thumbs_down`). The snapshot's `viewer` names the panel, the row, the
-  image's state, the scale and which of how many it is (automation
-  protocol 40).
+  `.play_pause`, `.zoom_out`, `.toggle_size`, `.zoom_in`, `.save`,
+  `.retry`, `.close`, `.reply`, `.react`, `.reaction.<n>`, `.thumbs_up`,
+  `.heart`, `.thumbs_down`). The snapshot's `viewer` names the panel,
+  the row, the image's state, the scale and which of how many it is
+  (automation protocol 40).
 
-Not built: videos, sounds and animations, a room's media apart from its
-messages, and a strip of thumbnails.
+Not built: videos and sounds, a room's media apart from its messages,
+and a strip of thumbnails.
 
 ### Keyboard selection and focusable rows
 
@@ -5819,6 +5865,12 @@ Reduced motion is followed already: `gpui-base` 0.11.0's `init` reads
 the platform's reduced-motion preference into `App::reduce_motion` on
 macOS, Windows and Linux (`src/reduce_motion.rs`). kyubi's own
 transitions read that flag too.
+
+Pictures that people send may flash. By default none plays before the
+pointer or the selection rests on it, and with reduced motion none plays
+until it is pressed ([Animated pictures](#animated-pictures)), so what
+flashes can be left alone, and `never` keeps every message still (WCAG
+2.2 SC 2.2.2 and 2.3.1). kyubi does not look for flashes in a file.
 
 ### Account identity markers
 

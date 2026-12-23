@@ -157,6 +157,7 @@ mod membership_tests;
 mod membership_view;
 mod message_edit;
 mod messages_at;
+mod motions;
 #[cfg(test)]
 mod mouse_tests;
 mod nav_keys;
@@ -296,6 +297,8 @@ pub use media::actions as media_actions;
 pub use media_viewer::actions as media_viewer_actions;
 pub use members::actions as members_actions;
 pub use message_edit::actions as message_edit_actions;
+pub(crate) use motions::Scene;
+pub use motions::actions as motion_actions;
 use navigator::OpenRoom;
 pub use person::actions as person_actions;
 pub use pins::actions as pins_actions;
@@ -505,6 +508,8 @@ pub struct Workspace {
     avatars: avatars::AvatarsUi,
     /// The previews of images in messages (`previews.rs`).
     previews: previews::PreviewsUi,
+    /// The pictures that move (`motions.rs`).
+    motions: std::rc::Rc<motions::Motions>,
     /// The image packs of the rooms (`custom_emoji.rs`).
     packs: custom_emoji::PacksUi,
     /// The files being saved (`media.rs`).
@@ -732,6 +737,7 @@ impl Workspace {
                 ))),
             ),
         };
+        let motions = motions::Motions::new(cx);
         let which_key = cx.new(|cx| WhichKey::new(Tokens::for_look(ThemeMode::Light), window, cx));
         let appearance = cx.observe_window_appearance(window, |this: &mut Self, window, cx| {
             os_contrast::refresh(cx);
@@ -789,7 +795,8 @@ impl Workspace {
             },
             navigator: navigator::NavUi::default(),
             avatars: avatars::AvatarsUi::new(cx),
-            previews: previews::PreviewsUi::new(cx),
+            previews: previews::PreviewsUi::new(std::rc::Rc::clone(&motions), cx),
+            motions,
             packs: custom_emoji::PacksUi::new(cx),
             media: media::MediaUi::default(),
             forwards: forward::ForwardUi::default(),
@@ -3671,6 +3678,7 @@ impl Render for Workspace {
             return self.render_resting(window, cx);
         }
         self.frames = self.frames.wrapping_add(1);
+        self.motions.begin();
         rich_rows::forget_gone();
         self.head_baseline = head_line::HeadBaseline::measure(cx.text_system());
         self.window_units = window_units(window);
@@ -4661,6 +4669,9 @@ impl Render for Workspace {
                     this.show_image(a, cx);
                 }),
             )
+            .on_action(cx.listener(|this, a: &motions::actions::PlayImage, _, cx| {
+                this.play_image(a, cx);
+            }))
             .on_action(cx.listener(|this, _: &forward::actions::Forward, w, cx| {
                 this.forward_selected(w, cx);
             }))
@@ -5267,6 +5278,11 @@ impl Render for Workspace {
                     this.review_step(attachment_review::ReviewStep::ToggleOriginalQuality, w, cx);
                 },
             ))
+            .on_action(
+                cx.listener(|this, _: &attachment_review::actions::PlayPicture, w, cx| {
+                    this.review_step(attachment_review::ReviewStep::PlayPicture, w, cx);
+                }),
+            )
             .on_action(cx.listener(
                 |this, _: &attachment_review::actions::ConfirmFindings, w, cx| {
                     this.review_step(attachment_review::ReviewStep::ConfirmFindings, w, cx);

@@ -1926,6 +1926,9 @@ mod previews;
 /// Saving a message's file, and the media viewer (D300, D301).
 mod media;
 
+/// Animated pictures as they play (`view_tests/motions.rs`, D750).
+mod motions;
+
 /// Files pasted, dropped and reviewed (`view_tests/attaching.rs`).
 mod attaching;
 
@@ -3588,6 +3591,7 @@ impl AccountHandle for Reviewing {
                             width: 3,
                             height: 2,
                             rgba: vec![255; 24],
+                            moves: None,
                         })
                     }),
                     mime_type: "image/jpeg",

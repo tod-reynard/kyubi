@@ -21,6 +21,7 @@ use kyubi_matrix::account::edits::{Change, ChangeMessage, Done, Place, RedactRig
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::held::What;
 use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo};
+use kyubi_matrix::account::previews::PlayAnswer;
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, SendState};
 use kyubi_matrix::account::send_as::{SendAs, Target};
@@ -1198,6 +1199,45 @@ async fn a_file_that_failed_is_not_taken_for_the_text_after_it() {
     until_free(&mut account).await;
     let sent = requests(&account, "/send/", 1).await;
     assert_eq!(sent[0].1["body"], "after it");
+    account.stop().await;
+}
+
+/// An animation that is reviewed plays from the item the account holds, as it
+/// would be sent (D750), and no longer once the item is given up.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reviewed_animation_plays_until_it_is_given_up() {
+    let (mut account, _queue) = start("animation").await;
+    let mut file = Vec::new();
+    {
+        let mut encoder = image::codecs::gif::GifEncoder::new(&mut file);
+        for shade in [40, 200] {
+            let pixels = image::RgbaImage::from_pixel(8, 8, image::Rgba([shade, 0, 0, 255]));
+            encoder
+                .encode_frame(image::Frame::new(pixels))
+                .expect("a frame encodes");
+        }
+    }
+    let room = account.room;
+    let (done, review) = oneshot::channel();
+    account.command(Command::PrepareAttachment {
+        room,
+        attachment: Attachment {
+            bytes: file,
+            name: "fox.gif".to_owned(),
+        },
+        original_quality: None,
+        done,
+    });
+    let item = account.answer(review).await.expect("it is prepared").item;
+    let (done, played) = oneshot::channel();
+    account.command(Command::PlayAttachment { item, done });
+    let answer = account.answer(played).await;
+    assert!(matches!(answer, PlayAnswer::Playing(_)), "{answer:?}");
+    account.command(Command::DiscardAttachment { item });
+    let (done, played) = oneshot::channel();
+    account.command(Command::PlayAttachment { item, done });
+    let answer = account.answer(played).await;
+    assert!(matches!(answer, PlayAnswer::Failed), "{answer:?}");
     account.stop().await;
 }
 

@@ -145,6 +145,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                         spoilers: Some("masked".to_owned()),
                         details: vec!["closed".to_owned()],
                         image: Some("held".to_owned()),
+                        motion: None,
                     }),
                 },
                 RowSnapshot {

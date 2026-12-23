@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 62,
+  "protocol_version": 63,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -3223,6 +3223,14 @@ expression: schema
             ],
             "default": null
           },
+          "motion": {
+            "description": "What an image that may move does (D750, protocol 63): `plays`,\n`holds` its frame, `ended` after its last round, or `still`; none for\nany other row. Its button is `….image.play` or `….image.pause`.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
           "file": {
             "description": "Where the save of the message's file is (D300, protocol 40): `here`\nwhile there is none, `fetching`, `asking` while the save dialog is\nopen, or `writing`; none for a row without a file.",
             "type": [
@@ -5167,6 +5175,10 @@ expression: schema
             "description": "`loading`, `shown`, `too_large`, `held` or `failed`.",
             "type": "string"
           },
+          "motion": {
+            "description": "What the image does (D750, protocol 63): `plays`, `holds` its frame,\n`ended` after its last round, or `still`.",
+            "type": "string"
+          },
           "scale": {
             "description": "The scale in thousandths of a device pixel for each image pixel; none\nwhile the image is fitted to the window.",
             "type": [
@@ -5195,6 +5207,7 @@ expression: schema
         "required": [
           "panel",
           "image",
+          "motion",
           "count"
         ]
       },

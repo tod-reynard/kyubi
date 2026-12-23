@@ -96,7 +96,7 @@ use super::own_users::ProfileUsers;
 use super::person::{People, PersonCommand, PersonEvent};
 use super::pins::{PinCommand, PinEvent, Pins};
 use super::polls::{PollCommand, PollWatch, Polls};
-use super::previews::{PreviewAnswer, PreviewKey, PreviewWant, Previews};
+use super::previews::{PlayAnswer, PlayWant, PreviewAnswer, PreviewKey, PreviewWant, Previews};
 use super::quiet::{self, Mutes, Quiet, QuietCommand, Shown};
 use super::read_only::{self, ReadOnly};
 use super::readers::{MemberChanges, ReadBy, next_members, person_in};
@@ -639,6 +639,22 @@ pub enum Command {
         room: RoomKey,
         /// Answered with its pixels, or with why there are none.
         done: oneshot::Sender<PreviewAnswer>,
+    },
+    /// Open a message's animated image to play it (D751). Dropping the
+    /// receiver of `done` gives it up.
+    PlayImage {
+        /// The image, and why it is to play.
+        want: PlayWant,
+        /// Answered with its frames, or with why there are none.
+        done: oneshot::Sender<PlayAnswer>,
+    },
+    /// Open a prepared attachment's animated image to play it, as it would be
+    /// sent (D750).
+    PlayAttachment {
+        /// The item, by its handle.
+        item: u64,
+        /// Answered with its frames, or with why there are none.
+        done: oneshot::Sender<PlayAnswer>,
     },
     /// A summary of a child a browser lists, through this account
     /// (`spaces::Preview`).
@@ -2587,6 +2603,10 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }
             Command::LoadAvatars { wants } => actor.avatars.load(wants),
             Command::LoadPreviews { wants } => actor.previews.load(wants),
+            Command::PlayImage { want, done } => actor.previews.play(want, done),
+            Command::PlayAttachment { item, done } => {
+                actor.previews.play_item(actor.items.reviewed(item), done);
+            }
             Command::LoadImagePacks { room, drawn } => {
                 let online = matches!(actor.sync.state().get(), SyncState::Running);
                 actor.packs.load(room, drawn, online);

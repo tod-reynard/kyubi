@@ -402,6 +402,7 @@ impl Workspace {
         );
 
         needs(self.image_waits(), &["timeline::ShowImage"]);
+        needs(self.may_play_selected(), &["timeline::PlayImage"]);
         let (file, opens) = self.media_offered();
         needs(file, &["media::Save"]);
         needs(opens, &["media::Open"]);

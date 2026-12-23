@@ -8,10 +8,12 @@
 //! goes out and waits for its questions.
 
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use eyeball_im::VectorDiff;
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_core::layout::{OpenKind, PanelId};
+use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{
     AccountEvent, AccountHandle, AccountState, ActorGone, Command, SendError, StickerSend,
 };
@@ -40,6 +42,8 @@ struct Asked {
     packs: Vec<RoomKey>,
     /// The pictures asked for, with the room each is shown in.
     pictures: Vec<(PreviewKey, RoomKey)>,
+    /// The pictures that were to play, and whether they were pressed.
+    plays: Vec<(PreviewKey, bool)>,
     texts: Vec<DraftText>,
     reactions: Vec<(RowKey, String)>,
     stickers: Vec<Sent>,
@@ -78,6 +82,9 @@ impl AccountHandle for Account {
             Command::LoadPreviews { wants } => {
                 let wants = wants.iter().map(|want| (want.preview, want.room));
                 asked.pictures.extend(wants);
+            }
+            Command::PlayImage { want, .. } => {
+                asked.plays.push((want.preview, want.pressed));
             }
             Command::SendText { body, done, .. } => {
                 asked.texts.push(body);
@@ -322,6 +329,7 @@ fn pixels() -> PreviewAnswer {
         width: 4,
         height: 4,
         rgba: vec![200; 64],
+        moves: None,
     })
 }
 
@@ -376,6 +384,32 @@ fn a_custom_emoji_is_asked_for_when_it_is_drawn(cx: &mut TestAppContext) {
     for answer in [pixels(), PreviewAnswer::Failed] {
         w.picture_comes(1, answer);
     }
+}
+
+/// The custom emoji of a message play while it is selected (D750), once the
+/// selection rested on it, and stand still in the others.
+#[gpui::test]
+fn the_emoji_of_the_selected_message_play(cx: &mut TestAppContext) {
+    cx.update(|cx| crate::features::install(Modules::collect(), cx));
+    let mut w = Window::new(cx);
+    w.cx.update(|window, _| window.activate_window());
+    super::motions::set(&w.workspace, w.cx, "hover");
+    w.rows(vec![
+        emoji_row(5, ("", "")),
+        html_row(6, "hello", "<p>hello</p>"),
+    ]);
+    w.picture_comes(1, pixels());
+    let wait = |w: &mut Window<'_>| {
+        draw(w.cx);
+        w.cx.executor().advance_clock(Duration::from_millis(200));
+        w.cx.run_until_parked();
+    };
+    w.cx.dispatch_action(accounts::SelectRow { row: 6 });
+    wait(&mut w);
+    assert!(w.asked().plays.is_empty(), "another is selected");
+    w.cx.dispatch_action(accounts::SelectRow { row: 5 });
+    wait(&mut w);
+    assert_eq!(w.asked().plays, [(PreviewKey(1), false)]);
 }
 
 /// A reaction whose key is a picture is asked for with the packs that name

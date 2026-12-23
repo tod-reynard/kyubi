@@ -52,6 +52,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{App, Div, Global, KeyBinding, KeyBindingContextPredicate, Stateful, Window};
+use kyubi_core::animation::AnimatedImages;
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::gate::{
     Arrivals, FlagRead, GateScope, Resolution, ShownRoom, answer_kept, flag_value, gate_change,
@@ -707,6 +708,21 @@ impl FeatureState {
         )
     }
 
+    /// `timeline.animated_images` for a room, as its actor resolved it for a
+    /// panel of the room or of a thread in it: `None` while it has not, or
+    /// where it could not be read.
+    pub fn animated_images(&self, index: usize, room: RoomKey) -> Option<AnimatedImages> {
+        let value = [LookupFor::Room, LookupFor::Thread]
+            .into_iter()
+            .find_map(|target| self.room_value(index, room, target, ANIMATED_IMAGES))?;
+        match value.as_str()? {
+            "always" => Some(AnimatedImages::Always),
+            "hover" => Some(AnimatedImages::Hover),
+            "never" => Some(AnimatedImages::Never),
+            _ => None,
+        }
+    }
+
     /// Whether `composer.markdown` is on for a room or its threads, so that its composer
     /// colours Markdown (D180). As for a module's flag, a value its actor has
     /// not resolved is off (GT-8): the actor reads the setting again at each
@@ -967,6 +983,9 @@ impl FeatureState {
 /// The room-scope setting that says how an unsupported event looks.
 const UNSUPPORTED_EVENTS: &str = "timeline.unsupported_events";
 
+/// The room-scope setting that says when animated pictures play (D750).
+const ANIMATED_IMAGES: &str = "timeline.animated_images";
+
 /// The room-scope settings a room watch asks its actor to resolve: every
 /// module's flag, and the settings the workspace reads itself.
 fn room_setting_keys(modules: &Modules) -> Vec<String> {
@@ -974,7 +993,16 @@ fn room_setting_keys(modules: &Modules) -> Vec<String> {
         .modules()
         .iter()
         .map(|m| m.flag_key.clone())
-        .chain([UNSUPPORTED_EVENTS, MARKDOWN, READ_ONLY, PASTE_CHECK].map(str::to_owned))
+        .chain(
+            [
+                UNSUPPORTED_EVENTS,
+                ANIMATED_IMAGES,
+                MARKDOWN,
+                READ_ONLY,
+                PASTE_CHECK,
+            ]
+            .map(str::to_owned),
+        )
         .collect()
 }
 

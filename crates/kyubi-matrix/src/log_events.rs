@@ -302,6 +302,9 @@ pub const ACCOUNT_AVATAR: &str = "account.avatar";
 /// loaded; `outcome` is `loaded`, `held` (until a click), `too_large`,
 /// `failed` or `refused` (bytes that are no image kyubi decodes).
 pub const ACCOUNT_PREVIEW: &str = "account.preview";
+/// An animated image was to play; `outcome` is `playing`, `still` (it does
+/// not move), `held` (until a press), `too_large` or `failed`.
+pub const ACCOUNT_ANIMATION: &str = "account.animation";
 /// A room's image packs were read from the account's store; `packs` counts
 /// them.
 pub const ACCOUNT_IMAGE_PACKS: &str = "account.image_packs";
@@ -949,6 +952,11 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_PREVIEW,
+        level: "debug",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_ANIMATION,
         level: "debug",
         fields: &[("outcome", "string")],
     },

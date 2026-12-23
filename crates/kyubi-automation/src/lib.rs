@@ -1127,6 +1127,7 @@ fn rich(r: &kyubi_ui::snapshot::RichSnap) -> RichSnapshot {
         spoilers: r.spoilers.map(str::to_owned),
         details: r.details.iter().map(|d| (*d).to_owned()).collect(),
         image: r.image.map(str::to_owned),
+        motion: r.motion.map(str::to_owned),
         file: r.file.map(str::to_owned),
     }
 }
@@ -1306,6 +1307,7 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
             panel: v.panel,
             row: v.row.map(|row| format!("msg:{row}")),
             image: v.image.to_owned(),
+            motion: v.motion.to_owned(),
             scale: v.scale,
             nth: v.nth,
             count: v.count,

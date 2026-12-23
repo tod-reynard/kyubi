@@ -194,6 +194,7 @@ fn a_body_is_parsed_off_the_ui_thread(cx: &mut TestAppContext) {
         Some(RichSnap {
             shortened: false,
             image: None,
+            motion: None,
             file: None,
             spoilers: Some("masked"),
             details: Vec::new(),
@@ -204,6 +205,7 @@ fn a_body_is_parsed_off_the_ui_thread(cx: &mut TestAppContext) {
         Some(RichSnap {
             shortened: true,
             image: None,
+            motion: None,
             file: None,
             spoilers: None,
             details: Vec::new(),

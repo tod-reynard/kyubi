@@ -22,8 +22,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, Bounds, Context, Div, IntoElement as _, ParentElement as _, Pixels, SharedString,
-    Styled as _, TextLayout, canvas, div, point, size,
+    AnyElement, Bounds, Context, Div, Hitbox, HitboxBehavior, IntoElement as _, ParentElement as _,
+    Pixels, SharedString, Styled as _, TextLayout, canvas, div, point, size,
 };
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::image_packs::{ImagePack, PackImage};
@@ -33,10 +33,11 @@ use kyubi_matrix::markdown::NO_NAME;
 use tokio::sync::mpsc;
 
 use super::Workspace;
+use super::motions::{Made, Spot, moving, watched};
 use super::previews::Shown;
 use super::rich_rows::pill_pieces;
 use crate::palette::fold;
-use crate::picture::{Cut, Picture, paint_whole, pictured};
+use crate::picture::{Cut, Picture, paint_made, paint_whole, pictured};
 use crate::theme::scaled;
 
 /// A room of one account: whose packs they are.
@@ -240,9 +241,15 @@ pub(super) fn fitted(picture: Option<Rc<Picture>>, side: f32) -> Div {
         .justify_center()
         .children(picture.map(|picture| {
             let (width, height) = shares(&picture);
-            pictured(picture, Cut::Square)
-                .w(scaled(width * side))
-                .h(scaled(height * side))
+            let sized = |d: Div| d.w(scaled(width * side)).h(scaled(height * side));
+            sized(div()).child(match picture.scene().cloned() {
+                Some(scene) => moving(picture, scene, Cut::Square, Made::Now)
+                    .size_full()
+                    .into_any_element(),
+                None => pictured(picture, Cut::Square)
+                    .size_full()
+                    .into_any_element(),
+            })
         }))
 }
 
@@ -259,18 +266,28 @@ fn shares(picture: &Picture) -> (f32, f32) {
 }
 
 /// Paints each picture over its place in `text`, once its `layout` is
-/// placed.
+/// placed. The pointer anywhere on the text plays those that move: one is
+/// too small to aim at (D750). `at` names the place of the one it is given
+/// the number of.
 pub(super) fn over_text(
     layout: TextLayout,
     text: String,
     pictures: Vec<(Range<usize>, Rc<Picture>)>,
+    at: impl Fn(usize) -> Spot + 'static,
 ) -> impl gpui::IntoElement {
     canvas(
-        |_, _, _| (),
-        move |_, (), window, _| {
-            for (range, picture) in &pictures {
-                if let Some(place) = pill_pieces(&layout, &text, range).first() {
-                    paint_whole(picture, within(*place, shares(picture)), window);
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |_, hitbox: Hitbox, window, cx| {
+            let pointed = watched(&hitbox, window);
+            for (n, (range, picture)) in pictures.iter().enumerate() {
+                let Some(place) = pill_pieces(&layout, &text, range).first().copied() else {
+                    continue;
+                };
+                let place = within(place, shares(picture));
+                let scene = picture.scene().map(|scene| scene.at(at(n)));
+                match scene.and_then(|scene| scene.frame(place, pointed, window, cx)) {
+                    Some(image) => paint_made(image, Cut::Square, place, window),
+                    None => paint_whole(picture, place, window),
                 }
             }
         },

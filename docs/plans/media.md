@@ -153,7 +153,9 @@ pixels. The window keeps a decoded-thumbnail cache per window with a
 byte budget, least recently drawn first out, and drops a panel's images
 when it closes (settling Q59 on the way). Animated GIF and WebP draw
 their first frame and play while the row is selected or hovered, as
-Nheko's "animate on hover"; a setting may make them always play.
+Nheko's "animate on hover"; a setting may make them always play. *Built
+2026-12-23, with APNG beside them
+([D750, D751](../architecture.md#decision-records)).*
 
 **Remote servers.** `own_server` comes from the item's `mxc://` server
 name (`own_media_server`), so `privacy.media.autoload_other_servers`
@@ -365,7 +367,7 @@ plan contacts a third party.
 - **Q355.** Preview sizes and limits: the largest encrypted file kyubi
   downloads whole to make a preview without a click, the decode limits,
   the per-window image budget, and whether animations play on hover or
-  always.
+  always (answered 2026-12-23, D750).
 
 ## Work
 

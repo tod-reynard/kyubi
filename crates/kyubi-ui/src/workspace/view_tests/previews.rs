@@ -9,6 +9,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use gpui::{Entity, TestAppContext, VisualTestContext};
+use kyubi_core::animation::ImageKind;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, ActorGone, Command};
 use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey, PreviewPixels, PreviewWant};
 use kyubi_matrix::account::rows::{RoomKey, RowImage, RowKey, TimelineRow};
@@ -61,6 +62,8 @@ fn image_row(key: u64) -> TimelineRow {
             bytes: Some(2_000_000),
             captioned: false,
             sticker: false,
+            moves: None,
+            kind: ImageKind::Other,
         });
     }
     row
@@ -116,6 +119,7 @@ fn pixels(width: u32, height: u32) -> PreviewAnswer {
         width,
         height,
         rgba: vec![200; bytes],
+        moves: None,
     })
 }
 
@@ -248,6 +252,7 @@ fn a_bad_or_late_answer_is_harmless(cx: &mut TestAppContext) {
         width: 10,
         height: 10,
         rgba: vec![0; 3],
+        moves: None,
     });
     answer(&workspace, cx, 1, short);
     assert_eq!(state(&workspace, cx, 5), Some("failed"));

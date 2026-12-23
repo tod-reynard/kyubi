@@ -199,8 +199,10 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::FetchSentEvent { .. }
         | Command::PrepareAttachment { .. }
         | Command::DiscardAttachment { .. }
+        | Command::PlayAttachment { .. }
         | Command::LoadAvatars { .. }
         | Command::LoadPreviews { .. }
+        | Command::PlayImage { .. }
         | Command::LoadImagePacks { .. }
         | Command::FetchFile { .. }
         | Command::ViewImage { .. }

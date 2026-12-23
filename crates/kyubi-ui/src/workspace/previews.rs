@@ -14,7 +14,8 @@
 //! the user's own wish.
 //!
 //! A preview is shrunk to the device pixels it covers off the main thread
-//! (`picture::pictured_later`; D143).
+//! (`picture::paint_later`; D143). One that may move plays in its place
+//! (`motions.rs`; D750).
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -31,10 +32,11 @@ use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey, PreviewWant};
 use kyubi_matrix::account::rows::{RoomKey, RowImage, RowKey, TimelineRow};
 use tokio::sync::mpsc;
 
+use super::motions::{self, Made, Motions, Scene, moving};
 use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::device_px::preview_size;
-use crate::picture::{Cut, Picture, pictured_later};
+use crate::picture::{Cut, Picture};
 use crate::theme::{RADIUS_CONTROL, scaled};
 
 /// The longest a preview is drawn on either side, in design pixels.
@@ -122,6 +124,8 @@ struct Entry {
 /// The window's image previews.
 pub(super) struct PreviewsUi {
     answers: HashMap<Place, Entry>,
+    /// What of them moves.
+    motions: Rc<Motions>,
     /// What was asked for and is not asked for again. Drawing only reads
     /// the workspace, so it is behind a cell.
     asked: RefCell<HashSet<Place>>,
@@ -130,7 +134,7 @@ pub(super) struct PreviewsUi {
 
 impl PreviewsUi {
     /// No previews yet, with the task that carries the asks to the actors.
-    pub(super) fn new(cx: &mut Context<'_, Workspace>) -> Self {
+    pub(super) fn new(motions: Rc<Motions>, cx: &mut Context<'_, Workspace>) -> Self {
         let (wants, mut asked) = mpsc::unbounded_channel::<(usize, PreviewWant)>();
         cx.spawn(async move |this, cx| {
             while let Some(first) = asked.recv().await {
@@ -157,6 +161,7 @@ impl PreviewsUi {
         .detach();
         Self {
             answers: HashMap::new(),
+            motions,
             asked: RefCell::default(),
             wants,
         }
@@ -217,10 +222,17 @@ impl PreviewsUi {
         let (shown, bytes) = match answer {
             PreviewAnswer::Loaded(pixels) => {
                 let bytes = pixels.rgba.len();
-                RgbaImage::from_raw(pixels.width, pixels.height, pixels.rgba)
-                    .map_or((Shown::Failed, 0), |image| {
-                        (Shown::Picture(Rc::new(Picture::new(image))), bytes)
-                    })
+                if let Some(moves) = pixels.moves {
+                    self.motions.learn(place, moves);
+                }
+                let scene = Scene::emoji(&self.motions, place);
+                RgbaImage::from_raw(pixels.width, pixels.height, pixels.rgba).map_or(
+                    (Shown::Failed, 0),
+                    |image| {
+                        let picture = Picture::new(image).with_scene(scene);
+                        (Shown::Picture(Rc::new(picture)), bytes)
+                    },
+                )
             }
             PreviewAnswer::Held => (Shown::Held, 0),
             PreviewAnswer::TooLarge => (Shown::TooLarge, 0),
@@ -275,6 +287,7 @@ impl PreviewsUi {
     pub(super) fn forget_account(&mut self, account: usize) {
         self.answers.retain(|(of, ..), _| *of != account);
         self.asked.borrow_mut().retain(|(of, ..)| *of != account);
+        self.motions.forget_account(account);
     }
 }
 
@@ -388,7 +401,7 @@ impl Workspace {
             .items_start()
             .gap(scaled(4.))
             .min_w_0()
-            .child(self.render_preview(p, row.key, image, shown, asks))
+            .child(self.render_preview(p, row.key, (account, room), image, shown, asks))
             .when(texted, |d| d.child(div().w_full().min_w_0().child(text)))
             .into_any_element()
     }
@@ -398,6 +411,7 @@ impl Workspace {
         &self,
         p: u64,
         key: RowKey,
+        (account, room): (usize, RoomKey),
         image: RowImage,
         shown: Shown,
         asks: bool,
@@ -426,6 +440,25 @@ impl Workspace {
                 panel: Some(p),
                 row: Some(key.0),
             };
+            let scene = Scene::row(
+                &self.motions,
+                p,
+                key,
+                (account, room, image.preview),
+                &image,
+            );
+            let marks = scene.marks();
+            let words = if marks.badge || marks.moving {
+                format!("Animated {}", words.to_lowercase())
+            } else {
+                words
+            };
+            let play = motions::actions::PlayImage {
+                panel: Some(p),
+                row: Some(key.0),
+            };
+            let keys = self.focus_handles.get(&p).cloned().into_iter().collect();
+            let button = self.play_button(&id, &scene, (width, height), Box::new(play), keys);
             return frame(width, height)
                 .role(Role::Image)
                 .aria_label(words)
@@ -434,7 +467,10 @@ impl Workspace {
                     cx.stop_propagation();
                     window.dispatch_action(Box::new(open.clone()), cx);
                 })
-                .child(pictured_later(picture, Cut::Rounded(RADIUS_CONTROL)).size_full())
+                .child(
+                    moving(picture, scene, Cut::Rounded(RADIUS_CONTROL), Made::Later).size_full(),
+                )
+                .children(button)
                 .into_any_element();
         }
         let loading = matches!(shown, Shown::Loading);
@@ -536,7 +572,7 @@ impl Workspace {
 }
 
 /// The image of a row that shows one.
-fn image_of(row: &TimelineRow) -> Option<RowImage> {
+pub(super) fn image_of(row: &TimelineRow) -> Option<RowImage> {
     row.source.as_deref()?.image
 }
 

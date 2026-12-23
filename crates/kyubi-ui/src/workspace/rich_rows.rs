@@ -79,6 +79,7 @@ use super::focused_row::{PanelRow, Shows};
 use super::identity::Element;
 use super::key_tip::Words;
 use super::link_opener::{LinkAsk, facts};
+use super::motions::Spot;
 use super::navigator_view::tip;
 use super::page_turns::AskedBy;
 use super::previews::Shown;
@@ -2202,8 +2203,14 @@ impl Workspace {
             let pictures: Vec<(Range<usize>, Rc<Picture>)> = over_places
                 .filter_map(|p| Some((p.range.clone(), Rc::clone(loaded.get(&p.uri)?))))
                 .collect();
-            let pictures = (!pictures.is_empty())
-                .then(|| over_text(styled.layout().clone(), block.text.clone(), pictures));
+            let pictures = (!pictures.is_empty()).then(|| {
+                over_text(
+                    styled.layout().clone(),
+                    block.text.clone(),
+                    pictures,
+                    move |n| Spot::Text(p, key, at, n),
+                )
+            });
             // The pills are painted under the text, at the places its
             // layout gives once it is placed. One in a masked spoiler would
             // show through the mask that something is there.
@@ -2496,6 +2503,7 @@ impl Workspace {
             }),
             shortened: rich.as_ref().is_some_and(|r| r.shortened),
             image: self.preview_state((account, room), row),
+            motion: self.motion_state(p, (account, room), row),
             file: self.file_state((account, room), row),
             spoilers: rich
                 .as_ref()

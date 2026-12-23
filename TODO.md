@@ -3474,10 +3474,9 @@ What M6 built is under Done. What is left of the rules in
     list of types, which GPUI keeps to itself.
   - A picture copied on macOS may arrive as TIFF alone, which kyubi does
     not decode, so pasting it says so. Not tried on macOS or Windows.
-  - The dialog says that a picture is an animation and shows one still
-    of it. Wanted: it plays, or every frame can be looked at, since a
-    later frame may show what the first does not, and an APNG's still
-    may be no frame of it at all.
+  - An animation plays in the dialog since 2026-12-23 (D750). Wanted
+    still: every frame can be looked at one by one, since a single one
+    may show what the others do not.
   - The dialog does not show whether the room is encrypted, a duration,
     or what was removed beside what remains; `alt-c` confirms every
     finding at once, not one by one. No blurhash or thumbnail is sent.
@@ -9955,9 +9954,8 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `media_loads`; tested by `kyubi-ui`'s `view_tests/previews.rs` and
       `kyubi-matrix`'s `tests/previews.rs`. The media viewer opens them
       since the same day (D301). Left: images in rows only the key pool
-      could decrypt (their rows carry no source), a click on the tile in
-      thread and event panels, and animation. Done when each is built or
-      ruled out.
+      could decrypt (their rows carry no source) and a click on the tile
+      in thread and event panels. Done when each is built or ruled out.
 
 - [ ] Write the media design (the owner, 2026-12-18) as a design
       document, raising Q-numbers for what it cannot settle (first step
@@ -10026,12 +10024,12 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 - [ ] What the media viewer and saving leave out
       ([D300, D301](docs/architecture.md#decision-records), 2026-12-22;
-      [plan](docs/plans/media.md)). *Problem:* a video, a sound and an
-      animation can be saved but not played; the viewer steps only
-      through the images its panel has loaded; the image or file of a
-      message that only the key pool could decrypt can be neither opened
-      nor saved; a save shows no progress; and on Windows a saved file
-      enters the recent documents, since GPUI's dialog has no switch for
+      [plan](docs/plans/media.md)). *Problem:* a video and a sound can
+      be saved but not played; the viewer steps only through the images
+      its panel has loaded; the image or file of a message that only the
+      key pool could decrypt can be neither opened nor saved; a save
+      shows no progress; and on Windows a saved file enters the recent
+      documents, since GPUI's dialog has no switch for
       `FOS_DONTADDTORECENT`. *Intended outcome:* each built, or ruled
       out with a reason: progress in the
       [background tasks view](docs/plans/background-tasks-view.md),

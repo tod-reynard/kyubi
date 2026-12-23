@@ -490,6 +490,13 @@ pub(crate) const ROWS: &[Row] = &[
         "Open the selected message's link",
     ),
     on_message("timeline::ShowImage", "Load the selected message's image"),
+    found_by(
+        MESSAGE,
+        IN_MESSAGES,
+        "timeline::PlayImage",
+        "Play or pause the selected message's animated image",
+        "gif animation sticker",
+    ),
     one(
         MESSAGE,
         IN_MESSAGES,

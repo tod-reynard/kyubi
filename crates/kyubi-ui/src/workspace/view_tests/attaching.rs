@@ -42,6 +42,8 @@ struct Asked {
     holds_sends: bool,
     sending: Vec<oneshot::Sender<SendOutcome>>,
     discarded: Vec<u64>,
+    /// The items whose animation was to play.
+    plays: Vec<u64>,
 }
 
 /// An actor that answers a prepare only when the test does.
@@ -79,6 +81,7 @@ impl AccountHandle for Keeping {
                 }
             }
             Command::DiscardAttachment { item } => asked.discarded.push(item),
+            Command::PlayAttachment { item, .. } => asked.plays.push(item),
             _ => {}
         }
         Ok(())
@@ -116,6 +119,7 @@ pub(super) fn picture(item: u64, name: &str, found: bool) -> Review {
             width: 30,
             height: 20,
             rgba: vec![200; 2400],
+            moves: None,
         })),
         mime_type: "image/jpeg",
         original_quality: false,
@@ -541,8 +545,7 @@ fn one_step_runs_at_a_time(cx: &mut TestAppContext) {
     assert_eq!(held(&asked).files.len(), 2);
 }
 
-/// The dialog says what of a picture it does not show: that it moves, and
-/// that it is too large to be shown.
+/// The dialog says that a picture is too large to be shown.
 #[gpui::test]
 fn what_is_not_pictured_is_said(cx: &mut TestAppContext) {
     let (workspace, cx, asked) = open(cx);
@@ -556,16 +559,37 @@ fn what_is_not_pictured_is_said(cx: &mut TestAppContext) {
     attach(&workspace, cx, panel, "fox.jpg");
     answer(&asked, cx, picture(1, "fox.jpg", false));
     assert_eq!(note(cx), None);
-    let mut moving = picture(2, "fox.jpg", false);
-    moving.animated = true;
-    attach(&workspace, cx, panel, "fox.gif");
-    answer(&asked, cx, moving);
-    assert!(note(cx).is_some_and(|said| said.contains("animation")));
-    let mut large = picture(3, "fox.jpg", false);
+    let mut large = picture(2, "fox.jpg", false);
     large.picture = None;
     attach(&workspace, cx, panel, "large.jpg");
     answer(&asked, cx, large);
     assert!(note(cx).is_some_and(|said| said.contains("large")));
+}
+
+/// An animation plays in the dialog as it would be sent (D750): its key asks
+/// the account for the item that is held, and for no file of the server's.
+#[gpui::test]
+fn an_animation_plays_in_the_dialog(cx: &mut TestAppContext) {
+    let (workspace, cx, asked) = open(cx);
+    cx.update(|window, _| window.activate_window());
+    let panel = focused(&workspace, cx);
+    attach(&workspace, cx, panel, "fox.jpg");
+    answer(&asked, cx, picture(1, "fox.jpg", false));
+    cx.simulate_keystrokes("alt-p");
+    settle(cx);
+    assert!(held(&asked).plays.is_empty(), "it does not move");
+
+    let mut moving = picture(2, "fox.gif", false);
+    moving.animated = true;
+    attach(&workspace, cx, panel, "fox.gif");
+    answer(&asked, cx, moving);
+    draw(cx);
+    assert!(held(&asked).plays.is_empty(), "nobody asked for it");
+    cx.simulate_keystrokes("alt-p");
+    settle(cx);
+    draw(cx);
+    settle(cx);
+    assert_eq!(held(&asked).plays, [2]);
 }
 
 /// The lines stand beside the picture where the panel has room for both,
@@ -580,6 +604,7 @@ fn the_lines_go_under_the_picture_in_a_narrow_panel(cx: &mut TestAppContext) {
         width: 300,
         height: 200,
         rgba: vec![0; 300 * 200 * 4],
+        moves: None,
     }));
     answer(&asked, cx, review);
     let lines: &'static str = format!("attachment-lines-{panel}").leak();

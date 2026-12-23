@@ -40,6 +40,7 @@ use super::forward::actions::Forward;
 use super::inbox::Line;
 use super::membership::actions as membership;
 use super::message_edit::actions as edits;
+use super::motions::actions::PlayImage;
 use super::navigator::tab_key;
 use super::pointed::pointed;
 use super::quiet::actions as quiet_actions;
@@ -806,6 +807,9 @@ impl Workspace {
             use super::media::actions as media;
             if file.kind == FileKind::Image {
                 items.on_chosen("open", "Open image", media::Open::default());
+                if let Some(play) = self.play_offered(panel, key) {
+                    items.on_chosen("play", play, PlayImage::default());
+                }
             }
             items.on_chosen("save", "Save file", media::Save::default());
             items.line();

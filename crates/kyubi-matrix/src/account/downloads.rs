@@ -29,6 +29,7 @@ use std::time::Duration;
 use kyubi_core::attachment::saved_name;
 use kyubi_core::egress::MediaKind;
 use kyubi_core::received::{ReceivedImage, WholeFetch, image_fetch, image_kept};
+use kyubi_media::animation::moves;
 use kyubi_platform::write_received;
 use matrix_sdk::Client;
 use matrix_sdk::media::{MediaFetcher as _, MediaFormat, MediaRequestParameters};
@@ -375,7 +376,10 @@ impl Loader {
             return PreviewAnswer::TooLarge;
         }
         let bytes = Arc::new(bytes);
-        let answer = decoded(Arc::clone(&bytes), VIEW_SIDE).await;
+        let mut answer = decoded(Arc::clone(&bytes), VIEW_SIDE).await;
+        if let PreviewAnswer::Loaded(pixels) = &mut answer {
+            pixels.moves = Some(moves(&bytes));
+        }
         if fetched && matches!(answer, PreviewAnswer::Loaded(_)) {
             keep(&self.client, &kept, &bytes).await;
         }

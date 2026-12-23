@@ -42,7 +42,7 @@ const MAX_ALLOC: u64 = 512 * 1024 * 1024;
 /// ICC profile is stored compressed and unpacked before anything can ask its
 /// size, a thousand times larger than in the file at worst (B140). A printer's
 /// profile takes a few megabytes.
-const MAX_PNG_EXTRA: u64 = 16 * 1024 * 1024;
+pub(crate) const MAX_PNG_EXTRA: u64 = 16 * 1024 * 1024;
 
 /// What a decoder may take of the machine.
 #[derive(Clone, Copy, Debug)]
@@ -56,7 +56,7 @@ pub(crate) struct Bounds {
 
 impl Bounds {
     /// The bounds as `image` takes them, with `alloc` bytes to allocate.
-    fn limits(self, alloc: u64) -> Limits {
+    pub(crate) fn limits(self, alloc: u64) -> Limits {
         let mut limits = Limits::default();
         limits.max_image_width = Some(self.side);
         limits.max_image_height = Some(self.side);
@@ -308,6 +308,17 @@ fn decode<D: ImageDecoder>(
     Ok(Decoded { image, icc, tag })
 }
 
+/// How the pictures of `decoder`'s file are to be turned, by its EXIF block.
+pub(crate) fn turned(decoder: &mut impl ImageDecoder) -> Result<Orientation, MediaError> {
+    let exif = decoder
+        .exif_metadata()
+        .map_err(|_exif| MediaError::Decode)?;
+    let tag = exif
+        .as_deref()
+        .map_or(0, crate::metadata::orientation_value);
+    Ok(orientation(orientation_transform(tag)))
+}
+
 /// `image`'s name for the core's transform. The eight correspond one to
 /// one, both following the EXIF table.
 const fn orientation(transform: Transform) -> Orientation {
@@ -328,7 +339,7 @@ const fn orientation(transform: Transform) -> Orientation {
 /// image is applied to its grey samples. A profile of inks describes samples
 /// the decoder has already turned into RGB, so it says nothing of these
 /// pixels, and they are taken as sRGB.
-fn to_srgb(image: &DynamicImage, icc: &[u8]) -> Result<DynamicImage, MediaError> {
+pub(crate) fn to_srgb(image: &DynamicImage, icc: &[u8]) -> Result<DynamicImage, MediaError> {
     let source = ColorProfile::new_from_slice(icc).map_err(|_icc| MediaError::Colour)?;
     let (width, height) = (image.width(), image.height());
     let grey = source.color_space == DataColorSpace::Gray;

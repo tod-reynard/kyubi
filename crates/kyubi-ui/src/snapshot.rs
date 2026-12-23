@@ -55,6 +55,8 @@ pub struct ViewerSnap {
     pub row: Option<u64>,
     /// `loading`, `shown`, `too_large`, `held` or `failed`.
     pub image: &'static str,
+    /// `plays`, `holds`, `ended` or `still`.
+    pub motion: &'static str,
     /// The scale in thousandths of a device pixel for each image pixel; none
     /// while the image is fitted to the window.
     pub scale: Option<u32>,
@@ -1149,6 +1151,9 @@ pub struct RichSnap {
     /// What stands for an image message's image: `loading`, `shown`,
     /// `held`, `too_large` or `failed`; none for any other row (D190).
     pub image: Option<&'static str>,
+    /// What an image that may move does: `plays`, `holds`, `ended` or
+    /// `still`; none for any other row (D750).
+    pub motion: Option<&'static str>,
     /// Where the save of the message's file is: `here` while there is none,
     /// `fetching`, `asking` while the save dialog is open, or `writing`; none
     /// for a row without a file (D300).
