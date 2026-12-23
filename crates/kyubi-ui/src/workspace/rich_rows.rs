@@ -66,7 +66,8 @@ use kyubi_core::rich_text::{HtmlAttr, HtmlToken, Kind, Limits, Rgb, RichToken, T
 use kyubi_feature_api::dispatch::{Choice, Fallback};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::focused::FocusTarget;
-use kyubi_matrix::account::links::{LinkCommand, LinkTarget, LinkedEvent, link_reply};
+use kyubi_matrix::account::knocking::Place;
+use kyubi_matrix::account::links::{LinkCommand, LinkError, LinkTarget, LinkedEvent, link_reply};
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
     RoomKey, RowContent, RowKey, SPOILER_TEXT, SentAs, TimelineRow, may_hold_spoiler,
@@ -78,6 +79,7 @@ use super::custom_emoji::over_text;
 use super::focused_row::{PanelRow, Shows};
 use super::identity::Element;
 use super::key_tip::Words;
+use super::knocking::{From, Wish};
 use super::link_opener::{LinkAsk, facts};
 use super::navigator_view::tip;
 use super::page_turns::AskedBy;
@@ -2799,6 +2801,18 @@ impl Workspace {
                         if at.is_some_and(|at| !this.still_shows(at, cx)) => {}
                     Ok(Ok(LinkTarget::AskJoin)) => this.ask_link(panel, LinkAsk::Join { href }, cx),
                     Ok(Ok(LinkTarget::AskChat)) => this.ask_link(panel, LinkAsk::Chat { href }, cx),
+                    // It may be a room that takes requests to join.
+                    Ok(Err(LinkError::JoinForbidden)) => {
+                        let wish = Wish {
+                            panel,
+                            account,
+                            place: Place::Link(href),
+                            join_refused: true,
+                            reason: String::new(),
+                            from: From::Panel,
+                        };
+                        this.ask_to_knock(wish, window, cx);
+                    }
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
                     Err(_gone) => this.status = Some("Refused: the account has stopped".into()),
                 }

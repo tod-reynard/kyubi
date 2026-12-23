@@ -1,0 +1,383 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! T0 tests of requests to join, both ways (D741, D742), against
+//! matrix-sdk's `MatrixMockServer`: which rooms' requests are read and for
+//! whom, what of them reaches the window, and what the account is told of
+//! its own request. Every identifier is synthetic.
+
+use std::future::Future;
+
+use matrix_sdk::ruma::events::{AnyStrippedStateEvent, AnySyncStateEvent};
+use matrix_sdk::ruma::serde::Raw;
+use matrix_sdk::ruma::{RoomId, room_id};
+use matrix_sdk::test_utils::mocks::MatrixMockServer;
+use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex, query_param};
+use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
+use matrix_sdk_test::{InvitedRoomBuilder, JoinedRoomBuilder, KnockedRoomBuilder, LeftRoomBuilder};
+use serde_json::{Value, json};
+
+use super::*;
+
+/// A read that failed waits twice as long each time, up to a bound.
+#[test]
+fn failed_reads_wait_longer_each_time() {
+    assert_eq!(retry_wait(1), 30_000);
+    assert_eq!(retry_wait(2), 60_000);
+    assert_eq!(retry_wait(5), 480_000);
+    assert_eq!(retry_wait(6), LONGEST_WAIT_MS);
+    assert_eq!(retry_wait(u32::MAX), LONGEST_WAIT_MS);
+}
+
+const HOST: &str = "@hana:hs.test";
+
+fn tea() -> &'static RoomId {
+    room_id!("!tea:hs.test")
+}
+
+struct Following {
+    server: MatrixMockServer,
+    client: Client,
+    keys: Keys,
+    requests: Requests,
+    events: mpsc::UnboundedReceiver<AccountEvent>,
+}
+
+impl Drop for Following {
+    fn drop(&mut self) {
+        self.requests.stop();
+    }
+}
+
+fn member(user: &str, sender: &str, content: &Value) -> Value {
+    json!({
+        "type": "m.room.member",
+        "state_key": user,
+        "sender": sender,
+        "event_id": format!("$member-{}", user.len()),
+        "origin_server_ts": 1_000,
+        "content": content,
+    })
+}
+
+fn state(kind: &str, content: &Value) -> Value {
+    json!({
+        "type": kind,
+        "state_key": "",
+        "sender": HOST,
+        "event_id": format!("${kind}"),
+        "origin_server_ts": 1_000,
+        "content": content,
+    })
+}
+
+impl Following {
+    async fn new() -> Self {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        server.mock_room_state_encryption().plain().mount().await;
+        let keys = Keys::default();
+        let (events, rx) = mpsc::unbounded_channel();
+        let acct = AcctId::new_random();
+        let (requests, _handlers) = Requests::start(Parts {
+            acct,
+            client: client.clone(),
+            keys: keys.clone(),
+            ids: None,
+            lookups: None,
+            read_only: ReadOnly::new(client.clone(), keys.clone(), acct, None),
+            events,
+        });
+        Self {
+            server,
+            client,
+            keys,
+            requests,
+            events: rx,
+        }
+    }
+
+    fn me(&self) -> String {
+        self.client.user_id().expect("signed in").to_string()
+    }
+
+    /// The account is in the room, whose join rule is `rule`, with `power`.
+    async fn joined(&self, rule: &str, power: i64) {
+        let me = self.me();
+        let mut room = JoinedRoomBuilder::new(tea());
+        for event in [
+            json!({
+                "type": "m.room.create", "state_key": "", "sender": HOST,
+                "event_id": "$create", "origin_server_ts": 1,
+                "content": { "room_version": "10", "creator": HOST },
+            }),
+            member(&me, &me, &json!({ "membership": "join" })),
+            state("m.room.join_rules", &json!({ "join_rule": rule })),
+            state(
+                "m.room.power_levels",
+                &json!({ "users": { HOST: 100, &me: power }, "invite": 50, "kick": 50, "ban": 60 }),
+            ),
+        ] {
+            let event: Raw<AnySyncStateEvent> =
+                Raw::new(&event).expect("an event").cast_unchecked();
+            room = room.add_state_event(event);
+        }
+        self.server.sync_room(&self.client, room).await;
+    }
+
+    /// The homeserver says that `people` ask, each with a reason and a time.
+    async fn asking(&self, people: &[(&str, Option<&str>, u64)]) {
+        let chunk: Vec<Value> = people
+            .iter()
+            .map(|(user, reason, at)| {
+                let mut content = json!({ "membership": "knock", "displayname": "Guest" });
+                if let Some(reason) = reason {
+                    content["reason"] = json!(reason);
+                }
+                let mut event = member(user, user, &content);
+                event["origin_server_ts"] = json!(at);
+                event["room_id"] = json!(tea());
+                event
+            })
+            .collect();
+        self.answers(&json!({ "chunk": chunk })).await;
+    }
+
+    async fn answers(&self, body: &Value) {
+        Mock::given(method("GET"))
+            .and(path_regex("/members$"))
+            .and(query_param("membership", "knock"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .mount(self.server.server())
+            .await;
+    }
+
+    /// How often the list was asked for.
+    async fn reads(&self) -> usize {
+        let all = self.server.server().received_requests().await;
+        all.unwrap_or_default()
+            .iter()
+            .filter(|request| request.url.path().ends_with("/members"))
+            .count()
+    }
+
+    async fn event(&mut self) -> AccountEvent {
+        within(self.events.recv()).await.expect("the task runs")
+    }
+
+    async fn list(&mut self) -> RoomRequests {
+        match self.event().await {
+            AccountEvent::Requests(list) => list,
+            other => panic!("a list of requests, not {other:?}"),
+        }
+    }
+
+    async fn answered(&mut self) -> (&'static str, Option<String>) {
+        match self.event().await {
+            AccountEvent::Answered(answered) => {
+                assert_eq!(answered.room, self.keys.room(tea()));
+                (outcome_name(answered.outcome), answered.reason)
+            }
+            other => panic!("an answer, not {other:?}"),
+        }
+    }
+
+    /// Nothing reaches the window for a while.
+    async fn quiet(&mut self) {
+        let next = tokio::time::timeout(Duration::from_millis(300), self.events.recv()).await;
+        assert!(next.is_err(), "nothing is told");
+    }
+
+    /// The account asked to join.
+    async fn knocked(&self) {
+        let me = self.me();
+        let own = member(
+            &me,
+            &me,
+            &json!({ "membership": "knock", "reason": "mine" }),
+        );
+        let own: Raw<AnyStrippedStateEvent> = Raw::new(&own).expect("an event").cast_unchecked();
+        let room = KnockedRoomBuilder::new(tea()).add_state_event(own);
+        self.server.sync_room(&self.client, room).await;
+    }
+
+    /// The account is out of the room by a change `sender` made.
+    async fn out(&self, membership: &str, sender: &str, reason: &str) {
+        let me = self.me();
+        let own = member(
+            &me,
+            sender,
+            &json!({ "membership": membership, "reason": reason }),
+        );
+        let room = LeftRoomBuilder::new(tea())
+            .add_timeline_event(Raw::new(&own).expect("an event").cast_unchecked());
+        self.server.sync_room(&self.client, room).await;
+    }
+}
+
+async fn within<T>(wait: impl Future<Output = T>) -> T {
+    tokio::time::timeout(Duration::from_secs(20), wait)
+        .await
+        .expect("in time")
+}
+
+/// The start reads the rooms that take requests, with who asks and why, the
+/// newest first, and what the account may answer; a reason goes no further
+/// than it is shown.
+#[tokio::test]
+async fn the_start_lists_who_asks() {
+    let mut f = Following::new().await;
+    f.joined("knock", 50).await;
+    let long = "a".repeat(2_000);
+    f.asking(&[
+        ("@bo:hs.test", Some("We met\u{202e} at the fair"), 1_000),
+        ("@cleo:hs.test", None, 3_000),
+        ("@dan:hs.test", Some(&long), 2_000),
+    ])
+    .await;
+    f.quiet().await;
+    assert_eq!(f.reads().await, 0, "nothing is read before the list is in");
+    f.requests.loaded();
+    let list = f.list().await;
+    assert_eq!(list.room, f.keys.room(tea()));
+    assert!(list.start && list.notices.is_some());
+    assert_eq!((list.total, list.told.len()), (3, 3));
+    let ids: Vec<_> = list
+        .people
+        .iter()
+        .map(|p| p.person.id.as_deref().unwrap_or_default())
+        .collect();
+    assert_eq!(ids, ["@cleo:hs.test", "@dan:hs.test", "@bo:hs.test"]);
+    let [cleo, dan, bo] = &list.people[..] else {
+        panic!("three ask");
+    };
+    assert_eq!((cleo.reason.as_deref(), cleo.cut), (None, false));
+    assert!(dan.cut);
+    assert!(dan.reason.as_ref().is_some_and(|r| r.len() < long.len()));
+    assert!(bo.reason.as_ref().is_some_and(|r| !r.contains('\u{202e}')));
+    // Power 50 invites and removes; a ban takes 60.
+    assert!(cleo.lets_in && cleo.turns_down && !cleo.bans && cleo.told);
+}
+
+/// A room without requests by its rule, and one where the account may answer
+/// nobody, are not read.
+#[tokio::test]
+async fn rooms_that_are_not_the_accounts_to_answer_are_not_read() {
+    for (rule, power) in [("invite", 100), ("public", 100), ("knock", 0)] {
+        let mut f = Following::new().await;
+        f.joined(rule, power).await;
+        f.asking(&[("@bo:hs.test", None, 1_000)]).await;
+        f.requests.loaded();
+        f.quiet().await;
+        assert_eq!(f.reads().await, 0, "{rule} with power {power}");
+    }
+}
+
+/// A request whose text a moderator deleted still waits; entries of another
+/// membership, and what is no event, do not count.
+#[tokio::test]
+async fn a_deleted_reason_is_still_a_request() {
+    let mut f = Following::new().await;
+    f.joined("knock", 100).await;
+    let mut deleted = member(
+        "@bo:hs.test",
+        "@bo:hs.test",
+        &json!({ "membership": "knock" }),
+    );
+    deleted["room_id"] = json!(tea());
+    deleted["unsigned"] = json!({
+        "redacted_because": {
+            "type": "m.room.redaction", "sender": HOST, "event_id": "$r",
+            "room_id": tea(), "origin_server_ts": 5, "redacts": "$member-11",
+            "content": { "redacts": "$member-11" },
+        },
+    });
+    let mut left = member(
+        "@cleo:hs.test",
+        "@cleo:hs.test",
+        &json!({ "membership": "leave" }),
+    );
+    left["room_id"] = json!(tea());
+    f.answers(&json!({ "chunk": [deleted, left, { "type": 7 }] }))
+        .await;
+    f.requests.loaded();
+    let list = f.list().await;
+    assert_eq!((list.total, list.people.len()), (1, 1));
+    assert_eq!(list.people[0].reason, None);
+}
+
+/// A failed read is not an empty list.
+#[tokio::test]
+async fn a_failed_read_tells_nothing() {
+    let mut f = Following::new().await;
+    f.joined("knock", 100).await;
+    Mock::given(method("GET"))
+        .and(path_regex("/members$"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(f.server.server())
+        .await;
+    f.requests.loaded();
+    f.quiet().await;
+    assert_eq!(f.reads().await, 1, "and it is not tried again at once");
+}
+
+/// A room that starts to take requests is read when the sync says so.
+#[tokio::test]
+async fn a_change_of_the_rule_reads_the_room() {
+    let mut f = Following::new().await;
+    f.joined("invite", 100).await;
+    f.asking(&[("@bo:hs.test", None, 1_000)]).await;
+    f.requests.loaded();
+    f.quiet().await;
+    f.joined("knock", 100).await;
+    let list = f.list().await;
+    assert_eq!((list.total, list.start), (1, false));
+}
+
+/// Somebody who let the account in, turned it down or banned it is told
+/// apart, with the reason they gave.
+#[tokio::test]
+async fn the_account_hears_what_became_of_its_request() {
+    let mut f = Following::new().await;
+    f.knocked().await;
+    f.out("leave", HOST, "Full").await;
+    assert_eq!(f.answered().await, ("turned_down", Some("Full".to_owned())));
+
+    f.knocked().await;
+    f.out("ban", HOST, "Spam").await;
+    assert_eq!(f.answered().await, ("banned", Some("Spam".to_owned())));
+
+    f.knocked().await;
+    f.server
+        .sync_room(&f.client, InvitedRoomBuilder::new(tea()))
+        .await;
+    assert_eq!(f.answered().await, ("let_in", None));
+
+    f.knocked().await;
+    f.server
+        .sync_room(&f.client, JoinedRoomBuilder::new(tea()))
+        .await;
+    assert_eq!(f.answered().await.0, "joined");
+    f.server
+        .sync_room(&f.client, LeftRoomBuilder::new(tea()))
+        .await;
+    f.quiet().await;
+}
+
+/// A request the account took back on this computer ends without a word;
+/// one it took back elsewhere is told as withdrawn, not as turned down.
+#[tokio::test]
+async fn a_request_taken_back_is_no_refusal() {
+    let mut f = Following::new().await;
+    f.knocked().await;
+    let me = f.me();
+    f.out("leave", &me, "").await;
+    assert_eq!(f.answered().await.0, "withdrawn");
+
+    f.knocked().await;
+    f.requests.own().withdrew(f.keys.room(tea()));
+    tokio::task::yield_now().await;
+    f.quiet().await;
+    f.out("leave", &me, "").await;
+    f.quiet().await;
+}

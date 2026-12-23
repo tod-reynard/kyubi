@@ -81,6 +81,7 @@ use gpui::{
     Window, div, px, uniform_list,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
+use kyubi_core::knocking::{ShownReason, shown_reason};
 use kyubi_core::layout::{
     AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
 };
@@ -176,6 +177,9 @@ pub mod actions {
         [
             /// Open the members of the focused room, through the panel's account.
             OpenMembers,
+            /// Open the members view of the room shown or selected at those
+            /// who ask to join it.
+            OpenRequests,
             /// Show or hide the room's members at the side of the focused
             /// timeline.
             ToggleMembers,
@@ -470,6 +474,26 @@ const fn role_heading(role: MemberRole) -> &'static str {
 
 /// How high one line of a members list is, in design pixels.
 const MEMBER_LINE: f32 = 38.;
+/// How much higher a line is that has somebody's reason to ask.
+const REASON_LINE: f32 = 16.;
+
+/// How high the lines of a list are: all of one list alike, as the list
+/// needs them.
+fn line_height(list: Membership) -> f32 {
+    match list {
+        Membership::Asking => MEMBER_LINE + REASON_LINE,
+        _ => MEMBER_LINE,
+    }
+}
+
+/// A reason as it is drawn, with a mark where it goes on.
+fn with_end(reason: &ShownReason) -> String {
+    if reason.cut {
+        format!("{}…", reason.text)
+    } else {
+        reason.text.clone()
+    }
+}
 
 impl Default for PanelState {
     fn default() -> Self {
@@ -650,7 +674,7 @@ impl Workspace {
         self.open_members_of(self.nav.account, space, window, cx);
     }
 
-    fn open_members_of(
+    pub(super) fn open_members_of(
         &mut self,
         account: usize,
         room: RoomKey,
@@ -1063,6 +1087,13 @@ impl Workspace {
         self.order_members(panel.raw(), cx);
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// The list the members panel `panel` shows; `None` for another panel.
+    pub(super) fn shown_membership(&self, panel: PanelId) -> Option<Membership> {
+        self.members_of(panel)?;
+        let state = self.members.panels.get(&panel.raw());
+        Some(state.map_or(Membership::Joined, |state| state.membership))
     }
 
     /// `members::Show`: shows one of the lists in the focused members view.
@@ -1610,7 +1641,9 @@ impl Workspace {
             .unwrap_or_default()
             .iter()
             .filter_map(|line| match line {
-                Line::Role(role, count) => Some(self.role_line(*role, *count)),
+                Line::Role(role, count) => {
+                    Some(self.role_line(*role, *count, line_height(state.membership)))
+                }
                 Line::Member(at) => {
                     let member = members.get(*state.shown.get(*at)?)?;
                     let line = self.member_line(panel, (account, room), member, *at, state);
@@ -1630,10 +1663,10 @@ impl Workspace {
     }
 
     /// The heading of a role, with how many have it.
-    fn role_line(&self, role: MemberRole, count: usize) -> AnyElement {
+    fn role_line(&self, role: MemberRole, count: usize, height: f32) -> AnyElement {
         div()
             .w_full()
-            .h(scaled(MEMBER_LINE))
+            .h(scaled(height))
             .px(scaled(12.))
             .pb(scaled(3.))
             .flex()
@@ -1699,11 +1732,33 @@ impl Workspace {
                     })
                     .child(id_text(member.user_id.clone(), &[member.user_id.as_str()])),
             );
+        // What a stranger wrote: cut as the core does, and on one line.
+        let reason = (member.membership == Membership::Asking)
+            .then(|| member.reason.as_deref().and_then(shown_reason))
+            .flatten();
+        let tooltip = match &reason {
+            Some(reason) => format!("{tooltip}\n{}", with_end(reason)),
+            None => tooltip,
+        };
+        let names = names.children(reason.as_ref().map(|reason| {
+            div()
+                .truncate()
+                .text_size(scaled(11.5))
+                .line_height(scaled(REASON_LINE))
+                .text_color(t.text)
+                .child(crate::emoji::text(
+                    with_end(reason).replace(char::is_whitespace, " "),
+                ))
+        }));
         div()
             .id(SharedString::from(format!("members-{panel}-{key}")))
             .role(Role::ListItem)
             .aria_label({
                 let mut said = format!("{label}, {}", member.role.name());
+                if let Some(reason) = &reason {
+                    said.push_str(", reason: ");
+                    said.push_str(&with_end(reason));
+                }
                 for more in power
                     .iter()
                     .map(String::as_str)
@@ -1745,7 +1800,7 @@ impl Workspace {
             .menu_of(Subject::Member { panel, member: key })
             .tooltip(id_tip(tooltip, &[member.user_id.as_str()]))
             .cursor_pointer()
-            .h(scaled(MEMBER_LINE))
+            .h(scaled(line_height(state.membership)))
             .mx(scaled(6.))
             .px(scaled(6.))
             .flex()

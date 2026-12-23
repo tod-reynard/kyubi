@@ -776,6 +776,10 @@ impl AccountModel {
             | AccountEvent::Members(_)
             // And what a room is set to to the Manage views that show it.
             | AccountEvent::Moderation(_)
+            // And who asks to join a room, and what became of the account's
+            // own requests (`workspace/requests.rs`, `workspace/knocking.rs`).
+            | AccountEvent::Requests(_)
+            | AccountEvent::Answered(_)
             // And a search's results and what a room is to their views.
             | AccountEvent::Search(_)
             | AccountEvent::RoomInfo(_)

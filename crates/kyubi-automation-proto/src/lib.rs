@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 62;
+pub const PROTOCOL_VERSION: u32 = 63;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -312,10 +312,44 @@ pub struct Snapshot {
     /// while it is open (D470, protocol 46).
     #[serde(default)]
     pub acting: Option<ActingSnapshot>,
+    /// The question before a request to join is sent, while it is open
+    /// (D740, protocol 63).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub knock: Option<KnockSnapshot>,
+    /// The rooms somebody asks to join whom an account may answer (D742,
+    /// protocol 63).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requests: Vec<RequestsSnapshot>,
     /// The message being sent to several rooms (D132) or being prepared,
     /// and how many rooms the last one did not reach.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub broadcast: Option<BroadcastSnapshot>,
+}
+
+/// The question before a request to join is sent (D740).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct KnockSnapshot {
+    /// The panel it stands in.
+    pub panel: u64,
+    /// Whether it names the room.
+    pub named: bool,
+    /// Whether the request is out.
+    pub sending: bool,
+    /// The reason's length.
+    pub reason_chars: usize,
+}
+
+/// Who asks to join one room (D742): nobody by name.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct RequestsSnapshot {
+    /// `acct:<n>`: the account that may answer.
+    pub account: String,
+    /// `room:<k>`.
+    pub room: String,
+    /// `user:<k>` of each who is listed, the newest first.
+    pub people: Vec<String>,
+    /// How many ask, those who are not listed included.
+    pub total: usize,
 }
 
 /// The question before people are acted on (D470): nobody by name.
@@ -1535,6 +1569,10 @@ pub struct InvitationSnapshot {
     pub inviter: bool,
     /// How many characters their reason has.
     pub reason_chars: usize,
+    /// What became of the account's own request to join: `let_in`, `joined`,
+    /// `turned_down`, `banned`, `withdrawn` or `ended` (D741, protocol 63).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered: Option<String>,
     /// `accept`, `decline` or `withdraw` while that request is out.
     pub sending: Option<String>,
 }

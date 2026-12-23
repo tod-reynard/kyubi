@@ -1874,6 +1874,10 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
     );
 }
 
+/// Asking to join a room, and the requests of others
+/// (`view_tests/knocking.rs`, D740 to D742).
+mod knocking;
+
 /// The members view's own tests (`view_tests/members.rs`).
 mod members;
 

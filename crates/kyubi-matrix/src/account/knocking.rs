@@ -483,3 +483,7 @@ pub(super) async fn run(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "knocking_tests.rs"]
+mod tests;

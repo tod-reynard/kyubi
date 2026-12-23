@@ -169,6 +169,7 @@ fn once_a_press(action: &dyn Action) -> bool {
             rename::Submit::name_for_type(),
             rename::SendAnyway::name_for_type(),
             moderate::Confirm::name_for_type(),
+            super::knocking_actions::question::Confirm::name_for_type(),
             manage::Save::name_for_type(),
             manage::Confirm::name_for_type(),
             super::room_settings_actions::ConfirmReset::name_for_type(),

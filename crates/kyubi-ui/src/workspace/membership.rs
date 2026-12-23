@@ -207,6 +207,8 @@ pub struct InvitationSnap {
     pub inviter: bool,
     /// How many characters their reason has.
     pub reason_chars: usize,
+    /// What became of the account's request to join, by name (D741).
+    pub answered: Option<&'static str>,
     /// `accept`, `decline` or `withdraw` while that is out.
     pub sending: Option<&'static str>,
 }
@@ -684,6 +686,7 @@ impl Workspace {
             reason_chars: read
                 .and_then(|i| i.reason.as_deref())
                 .map_or(0, |reason| reason.chars().count()),
+            answered: self.answered_name(account, room),
             sending: self
                 .membership
                 .sent((account, room))

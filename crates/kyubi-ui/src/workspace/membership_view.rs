@@ -97,6 +97,7 @@ impl Workspace {
         let read = self.membership.invitation((account, room));
         let name = model.room_name(room);
         let heading = match (offered.accept, read.is_some_and(|i| i.space)) {
+            (true, false) if self.was_let_in(account, room) => "You asked to join, and were let in",
             (true, false) => "Invitation to a room",
             (true, true) => "Invitation to a space",
             (false, _) => "You asked to join this room",

@@ -372,6 +372,8 @@ impl Kyubi {
                 | AccountEvent::Activity(_)
                 | AccountEvent::Members(_)
                 | AccountEvent::Moderation(_)
+                | AccountEvent::Requests(_)
+                | AccountEvent::Answered(_)
                 | AccountEvent::Search(_)
                 | AccountEvent::RoomInfo(_)
                 | AccountEvent::Person(_)

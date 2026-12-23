@@ -659,7 +659,7 @@ async fn settle_these(parts: &Parts, mine: &mut HashSet<OwnedRoomId>, changed: V
             continue;
         }
         mine.remove(&id);
-        let (by_self, reason) = who_ended(&room, now).await;
+        let (now, by_self, reason) = who_ended(&room, now).await;
         let Some(outcome) = outcome(Some(Membership::Knocked), Some(now), by_self) else {
             continue;
         };
@@ -675,42 +675,31 @@ async fn settle_these(parts: &Parts, mine: &mut HashSet<OwnedRoomId>, changed: V
     }
 }
 
-/// Whether this account itself made the change to `now`, and the reason that
-/// came with it, from its own member event. `None` where the client holds no
-/// event of that change: the last it holds may be the request itself, whose
-/// sender is the account.
-async fn who_ended(room: &Room, now: Membership) -> (Option<bool>, Option<String>) {
+/// The account's membership after a request ended, whether this account
+/// itself made the change, and the reason that came with it, from its own
+/// member event. A room the client holds as left is one the account was
+/// banned from where that event says so: a plain sync tells the two apart by
+/// nothing else. No word on who made it where the client holds no event of
+/// that change: the last it holds may be the request itself, whose sender is
+/// the account.
+async fn who_ended(room: &Room, now: Membership) -> (Membership, Option<bool>, Option<String>) {
     let own = room.own_user_id();
     let Ok(Some(member)) = room.get_member_no_sync(own).await else {
-        return (None, None);
+        return (now, None, None);
     };
-    let fits = match now {
-        Membership::Left => *member.membership() == MembershipState::Leave,
-        Membership::Banned => *member.membership() == MembershipState::Ban,
-        _ => false,
+    let now = match (now, member.membership()) {
+        (Membership::Left | Membership::Banned, MembershipState::Ban) => Membership::Banned,
+        (Membership::Left, MembershipState::Leave) => Membership::Left,
+        _ => return (now, None, None),
     };
-    if !fits {
-        return (None, None);
-    }
     let reason = member
         .event()
         .reason()
         .and_then(shown_reason)
         .map(|reason| reason.text);
-    (Some(member.event().sender() == own), reason)
+    (now, Some(member.event().sender() == own), reason)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A read that failed waits twice as long each time, up to a bound.
-    #[test]
-    fn failed_reads_wait_longer_each_time() {
-        assert_eq!(retry_wait(1), 30_000);
-        assert_eq!(retry_wait(2), 60_000);
-        assert_eq!(retry_wait(5), 480_000);
-        assert_eq!(retry_wait(6), LONGEST_WAIT_MS);
-        assert_eq!(retry_wait(u32::MAX), LONGEST_WAIT_MS);
-    }
-}
+#[path = "requests_tests.rs"]
+mod tests;

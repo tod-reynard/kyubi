@@ -560,6 +560,13 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::OpenMembers",
         "Open the members in a tab",
     ),
+    found_by(
+        ROOM,
+        ANYWHERE,
+        "timeline::OpenRequests",
+        "Show who asks to join",
+        "knock request members let in",
+    ),
     one(
         ROOM,
         IN_TIMELINE,
@@ -585,6 +592,13 @@ pub(crate) const ROWS: &[Row] = &[
         NOT_JOINED,
         "room::WithdrawRequest",
         "Withdraw the request to join",
+    ),
+    found_by(
+        ROOM,
+        NOT_JOINED,
+        "room::AskToJoin",
+        "Ask to join again",
+        "knock request",
     ),
     found_by(
         ROOM,

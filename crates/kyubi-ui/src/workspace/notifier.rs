@@ -46,7 +46,7 @@
 //! What it posts goes out through `crate::notify::post`, which an
 //! automation session withholds from the operating system and counts.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use gpui::{App, Context, Global, SharedString, Subscription, SystemNotification, Task, Window};
@@ -62,6 +62,13 @@ use crate::accounts::AccountModel;
 use crate::notify;
 use crate::settings::SettingsGlobal;
 
+/// What stands for a room's requests to join among its events' numbers,
+/// which count up from one.
+const REQUESTS: u64 = u64::MAX;
+
+/// What a notification of requests to join says.
+const ASKED: &str = "Someone asks to join a room";
+
 /// What the window's notifier keeps.
 #[derive(Default)]
 pub(super) struct Notifier {
@@ -75,6 +82,9 @@ pub(super) struct Notifier {
     /// Each posted notification's context, by its number: the account, by
     /// its index, and the room.
     opens: HashMap<u64, (usize, RoomKey)>,
+    /// The numbers of the notifications that open a room's requests to join
+    /// and not its messages (D742).
+    requests: HashSet<u64>,
     /// The latest posted notification's number.
     latest: Option<u64>,
     /// The latest posted notification's title and body, for the snapshot.
@@ -195,6 +205,43 @@ impl Notifier {
             .unwrap_or(u64::MAX)
             .saturating_add(1);
         *self.numbers.entry((event.room, event.id)).or_insert(next)
+    }
+
+    /// Posts that somebody asks to join the room `opens` names: nobody and
+    /// no room by name (D742). One for a room takes the place of the last,
+    /// and `shared` is the profile's number for the room.
+    pub(super) fn post_requests(
+        &mut self,
+        (window, profile): (u64, u32),
+        opens: (usize, RoomKey),
+        shared: u64,
+        cx: &mut App,
+    ) -> (SharedString, u64) {
+        let number = self.number(SharedEvent {
+            room: shared,
+            id: REQUESTS,
+        });
+        self.opens.insert(number, opens);
+        self.requests.insert(number);
+        self.latest = Some(number);
+        self.latest_text = Some((ASKED.to_owned(), String::new()));
+        let tag = notify::tag(window, profile, number);
+        notify::post(
+            SystemNotification {
+                tag: tag.clone(),
+                title: ASKED.into(),
+                body: SharedString::default(),
+                actions: Vec::new(),
+            },
+            cx,
+        );
+        (tag, number)
+    }
+
+    /// Whether notification `id`, or the latest, is of requests to join.
+    fn is_of_requests(&self, id: Option<u64>) -> bool {
+        id.or(self.latest)
+            .is_some_and(|id| self.requests.contains(&id))
     }
 
     /// The latest posted notification's title and body.
@@ -422,7 +469,11 @@ impl Workspace {
             cx.notify();
             return;
         };
-        self.open_room(account, room, OpenKind::Target, window, cx);
+        if self.notifier.is_of_requests(id) {
+            self.open_requests(account, room, window, cx);
+        } else {
+            self.open_room(account, room, OpenKind::Target, window, cx);
+        }
         self.data_revision += 1;
         cx.notify();
     }
