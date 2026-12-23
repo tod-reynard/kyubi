@@ -1176,6 +1176,11 @@ document in brackets at the end of an entry is the one that raised it.
   and a root kyubi set up itself is sound, since `set_owner_only`
   applies inheritance to what is already there.
 
+  *Answered by the user, 2026-12-23*
+  ([D825](architecture.md#decision-records)): yes, the check refuses an
+  owner who is neither the user kyubi runs as nor root. What was added
+  to this question on 2026-12-19 stays open.
+
 - **Q160. Which media loads without a click outside a joined room, and
   from other servers?**
   [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)
@@ -1827,6 +1832,10 @@ document in brackets at the end of an entry is the one that raised it.
   ([TODO.md](../TODO.md), Matrix links in the shell). [D11, D46,
   privacy-and-security.md]
 
+  *Answered by the user, 2026-12-23*
+  ([D821](architecture.md#decision-records)): asked about every time, by
+  a question that names both accounts.
+
 - **Q255. Should an MP3 stripped of its tags still sniff as MP3?** The
   `attachment` fuzz target found it on 2026-12-12 (in its first
   60-second run, on Windows): an MP3 whose ID3v2 tag is followed by two
@@ -1938,6 +1947,10 @@ document in brackets at the end of an entry is the one that raised it.
   be read. Confirm. (4) A user ID is compared byte for byte. Should an
   ID the user typed be brought to one spelling first, and which (the
   server name in lower case)? [verification.md, accounts-and-crypto.md]
+
+  *Part (1) answered by the user, 2026-12-23*
+  ([D821](architecture.md#decision-records)): every account kyubi holds,
+  not only the profile's. Parts (2) to (4) stay open.
 
 - **Q259. What does kyubi do with a verification request that comes from
   another of the user's own accounts?** The room that carries it exists
@@ -2680,6 +2693,10 @@ document in brackets at the end of an entry is the one that raised it.
   shell half changes component 13 and needs a D-record, a specification
   and a proof. [verification.md §13, TODO.md]
 
+  *Answered by the user, 2026-12-23*
+  ([D822](architecture.md#decision-records)): (a), refused, whichever
+  Tor the account uses.
+
 - **Q311. A harness file with an empty allowlist: close the gap in ST-3
   or in NP-1?** A development build under a data-root override whose
   `harness.json` lists no homeserver gets the fixture store (ST-3),
@@ -2713,6 +2730,10 @@ document in brackets at the end of an entry is the one that raised it.
   is [Q258](#for-the-user)'s question asked for verification. A line
   saying an invite is public, for every invitee, would need no decision.
   [TODO.md, "Encryption in the UI"; accounts-and-crypto.md]
+
+  *Answered by the user, 2026-12-23*
+  ([D821](architecture.md#decision-records)): (c), kyubi asks before
+  sending.
 
 - **Q313. The wait before a verification request in a new direct room:
   what ends it, and what a cancel does.** D47 has kyubi make the direct
@@ -2920,6 +2941,10 @@ document in brackets at the end of an entry is the one that raised it.
 
   [TODO.md, the navigator's selection when its list reorders]
 
+  *Answered by the user, 2026-12-23*
+  ([D824](architecture.md#decision-records)): yes, and it moves to the
+  nearest row when the room leaves the list.
+
 - **Q323. Which module actions a space browser installs.** Spec batch S3
   (plan task 21C, 2026-12-15) froze GT-16 (`gate::browser_installs`) as
   M6 task 12A built it, with two readings the owner has not confirmed:
@@ -3034,6 +3059,10 @@ document in brackets at the end of an entry is the one that raised it.
 
   [TODO.md, the name typed at login; privacy-and-security.md, Logs and
   the verified redactor]
+
+  *Answered by the user, 2026-12-23*
+  ([D823](architecture.md#decision-records)): the field is dropped. The
+  port was not asked about and stays.
 
 - **Q330. A refused copy tried again.** `kyubi_ui::clipboard` tries a
   plain copy once and then says "not copied". On Windows another program
@@ -5223,6 +5252,9 @@ document in brackets at the end of an entry is the one that raised it.
   of them in the first minutes. *Working choice, 2026-12-22:* yes, as
   recommended, picked by an agent while both are being built. The user
   has not answered and may still take them out. [milestones.md]
+
+  *Answered by the user, 2026-12-23*
+  ([D820](architecture.md#decision-records)): yes.
 
 - **Q480. Does the account's own image stay shown once it is sent?**
   (Raised 2026-12-21 by the second audit of the image previews' spec,

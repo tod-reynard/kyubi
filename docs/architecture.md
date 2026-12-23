@@ -11094,6 +11094,109 @@ order, in place of the order in which the sets were built.
 Reason: a name is what a reader looks for in such a list.
 `named_sets_are_listed_by_name` in `kyubi-settings` checks both.
 
+### D820. M6 ends with a usable, installable release, and the rest is M7 (accepted)
+
+M6 asked for every *Verified core* item to be closed. Each new feature
+adds a component with its tests and passes, so the list grew faster than
+it closed (44 components on 2026-12-18, 86 on 2026-12-23) and the
+milestone had no end. The owner chose the new contents on 2026-12-23:
+
+- **M6 keeps** what could hurt or stop a user: known bugs of kyubi's own
+  that lose data, leak something or act as the wrong account; weak
+  specifications in those three areas; daily use by the mouse alone and
+  by the keyboard alone; and a package for Windows and for Linux.
+- **M7 takes** the rest of the open items of the sections M6 closed: the
+  further independent tests and mutation passes, benchmarks, fuzz
+  targets, what built features still leave out, dependencies, and macOS.
+- **A new feature's own rules stay.** It still lands with its proof, its
+  audit and its ledger entries, and a new bug of the three kinds above
+  counts against M6.
+
+[milestones.md](milestones.md#m6-first-usable-release) lists the items.
+This also answers Q501: the mouse gaps count for M6.
+
+### D821. Kyubi asks before one of the user's accounts reaches another (accepted)
+
+An invite or a direct chat between two accounts of the user shows both
+homeservers that they belong together (D11, D37). The owner decided on
+2026-12-23, answering Q312, Q239 and the first part of Q258:
+
+- **Asked every time.** An invite whose invitee is another account kyubi
+  holds, and a direct chat with one, from a link, the members view or
+  the room dialog, asks before anything is sent. The question names both
+  accounts and says that their homeservers will see the link.
+- **Every account counts**, those of other profiles too, and the list a
+  verification is refused by (KV-13 to KV-16) is the same one.
+- **The cost, accepted.** The question, or the refusal, shows in one
+  profile's window that another profile holds that account.
+
+Whether to ask is the core's, over the acting account, the user ID typed
+and the accounts held (D15). Parts 2 to 4 of Q258 (a locked account, a
+list that was not read, the spelling of a typed ID) stay open. Not built
+yet: [TODO.md](../TODO.md), "Ask before one of the user's accounts
+reaches another".
+
+### D822. An onion address that ends in a dot is refused (accepted)
+
+`http://name.onion.` is an onion host to kyubi's rules and an ordinary
+name to C tor, which would hand it to an exit relay (read from the
+source, not tested). The owner decided on 2026-12-23, answering Q310:
+account policy (NP-1) and the hop rules (EG-16, EG-25) refuse an onion
+host written with trailing dots, whichever Tor an account uses. Taking
+the dots off was the other choice; a refusal needs no second spelling of
+a host. Not built yet: [TODO.md](../TODO.md), "Network decisions not yet
+made".
+
+### D823. The name typed at login is dropped from the log (accepted)
+
+matrix-sdk's `info` record of a login holds what the user typed in the
+field `identifier`, and the redactor leaves a localpart typed alone. The
+owner decided on 2026-12-23, answering Q329: the logging layer drops the
+field, as it drops the device ID and key fields (D78). Whether the
+homeserver's port stays was not asked, and it stays. Not built yet:
+[TODO.md](../TODO.md), "The name typed at login stays in clear in the
+log".
+
+### D824. The navigator's selection follows its room (accepted)
+
+The selection was a place in the list, so a new message could put
+another room under it. The owner decided on 2026-12-23, answering Q322:
+after a change of the list, the folds or the order, the selection is on
+the room it was on, and moves to the nearest row when that room leaves
+the list. Which row is nearest is for the specification to say, in
+`kyubi_core::navigator` (D15). Not built yet: [TODO.md](../TODO.md),
+"The navigator's selection follows its room".
+
+### D825. On Unix the directory check reads the owner too (accepted)
+
+A directory with mode `0700` that another user owns passes a check of
+the mode alone, although that user reads everything in it. The owner
+decided on 2026-12-23, answering Q159's question of who may own it: the
+check refuses a directory whose owner is neither the user kyubi runs as
+nor root, as arti's `fs-mistrust` does. ST-11 and ST-12 take the two
+user IDs, compared in the core. Not built yet: [TODO.md](../TODO.md),
+"The Unix startup check of file modes".
+
+### D826. The first release has a Windows installer and an AppImage, unsigned (accepted)
+
+The owner chose on 2026-12-23:
+
+- **Windows:** an installer for one user that asks for no administrator
+  rights.
+- **Linux:** one AppImage.
+- **No signature on the installer** for the first release. Windows then
+  warns at each new version until the user goes on, and a company's
+  policy can block it
+  ([Microsoft, read 2026-12-23](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)).
+  SignPath signs open source projects free of charge in its foundation's
+  name, but only what is already released, and asks that the project
+  list its team ([terms, read 2026-12-23](https://signpath.org/terms)).
+  That is a choice for a later release.
+
+Neither package checks for updates (inventory row 22 of
+[privacy-and-security.md](privacy-and-security.md)). Not built yet:
+[TODO.md](../TODO.md), "Packages for Windows and Linux".
+
 ### D840. Questions with a clear best answer are decided by recommendation (proposed; the owner may change any of them)
 
 On 2026-12-23 the owner said that there were more open questions than
