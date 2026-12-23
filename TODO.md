@@ -3277,6 +3277,15 @@ What M6 built is under Done. What is left of the rules in
       no wildcard; and `can_jump` in `tests/layout/jumps.rs` against
       what a jump then does (LT-60).
 
+- [ ] The property test of the feature switches (SW-1 to SW-6, component
+      133;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by an agent that has not read the
+      specification functions of `kyubi-core::switch` (D77). What it
+      covers is in that table's row, "What a feature switch turns off".
+      Done when it stands in `kyubi-ui` and `kyubi-feature-api` and
+      passes on the proved bodies.
+
 ## Testing and automation
 
 - [ ] Two tests of the readers beside messages fail when the machine is

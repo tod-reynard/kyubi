@@ -139,6 +139,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [129. Sealed settings](#129-sealed-settings)
   - [130. Encrypted databases](#130-encrypted-databases)
   - [132. Reactions of one meaning](#132-reactions-of-one-meaning)
+  - [133. What a feature switch turns off](#133-what-a-feature-switch-turns-off)
   - [139. The message a reply answers](#139-the-message-a-reply-answers)
   - [148. Where a closed panel goes](#148-where-a-closed-panel-goes)
 - [Order of work](#order-of-work)
@@ -258,6 +259,7 @@ attempt, successful or not, is recorded in
 | 129 | Sealed settings | `kyubi-core::sealed_settings` | SD-1 to SD-8 | An account's settings count as unread wherever a file that is there could not be read or the plain and the sealed one say different things, a sealed file that did not open is never written over, and the old plain file goes only when the sealed one holds the same; while sealed settings are edited as text, every new text without a mistake is taken and no other, the session ends only when asked to, "Done" keeps a file that holds a mistake, a text that could not be applied, or something that could not be read, and a change made in the app is written to the file only where that writes over no save ([D620, D622](architecture.md#decision-records)); specified 2026-12-23 and revised after its audit and verified the same day |
 | 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 132 | Reactions of one meaning | `kyubi-core::reactions` | RX-1 to RX-7 | Keys that mean one emoji are shown as one reaction, where the first of them stands; whoever sent any of them is counted once; it is marked as the account's own exactly if the account sent one of its keys, and a press then takes back each that the account sent, and else sends the emoji ([D513](architecture.md#decision-records)); specified and proved 2026-12-23 |
+| 133 | What a feature switch turns off | `kyubi-core::switch` | SW-1 to SW-6 | A module without a switch is on, whatever a settings file holds, and one with a switch only when it was read as `true`; what a module shows in a room, beyond acting there, is offered exactly where every check of the gate but the room predicate passes, so never in a room known to have its switch off; and `timeline.unsupported_events = hide` leaves a stub of an event whose module is not active ([D650](architecture.md#decision-records)); specified 2026-12-23 |
 | 139 | The message a reply answers | `kyubi-core::replied` | RP-1 to RP-12 | Over any run of inputs the account's homeserver is asked for the message that a reply answers at most once, and once more for each press of *Try again* and each return of the account, never two at once if the shell says truly whether one is out, and only when the device does not hold it and it is on screen at its account's turn or the user pressed; a deleted message stays deleted, whatever answer was on its way, and what was found or refused is never asked for again; of a list's rows exactly the ones on screen are asked for, each message once; the quote says that the message was deleted before anything else and shows nothing of a person the account ignores, and another account's text only as the key pool's; and a stored draft goes out only as the reply it is, asking first for a pooled message ([D690, D691, D692](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); verified 2026-12-23 |
 
@@ -616,6 +618,7 @@ existing one:
 | Which of an account's settings files counts, and when the old plain one is moved or deleted; what becomes of a save, of a change made in the app, and of the file, while sealed settings are edited as text | [129. Sealed settings](#129-sealed-settings) | [D620, D622](architecture.md#decision-records) |
 | Whether an account may be restarted for another connection or new Tor circuits and with which policy it starts again; which of its devices are signed out and what the question warns of; when the request for that, or for a deactivation, is sent, what its answer means and how the deed ends; and whether kyubi sends it at all | [121. Editing an account](#121-editing-an-account) | [D540 to D544](architecture.md#decision-records) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
+| Whether a feature module's switch lets it run, and that a module without one runs; whether what it shows in a room is offered there; and how `timeline.unsupported_events` counts for an event whose module is not active | [133. What a feature switch turns off](#133-what-a-feature-switch-turns-off) | [D650](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -35980,6 +35983,106 @@ a message with n reactions costs O(n log n).
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 133. What a feature switch turns off
+
+**Purpose.** A feature module may have a switch, its `features.<id>`
+setting. Kyubi's basic parts, spaces first, have none
+([D650](architecture.md#decision-records)). Whether a switch lets its
+module run, which of the module's parts it takes away in a room, and
+what is left of the events it no longer draws are choices over plain
+data (D15): `kyubi-core::switch`. The gate itself is component 8's, the
+fallback's table component 31's.
+
+**Status.** Specified with stub bodies on 2026-12-23 (ledger entry "What
+a feature switch turns off, not verified").
+
+*Sketch (as frozen):*
+
+```rust
+pub fn switch_value(has_switch: bool, read: FlagRead) -> bool;
+pub fn offered_in_room(account_level: Option<Resolution>, room: Option<Resolution>) -> bool;
+pub fn fallback_setting(reason: FallbackReason, setting: UnsupportedEvents) -> UnsupportedEvents;
+```
+
+**The callers**, planned for the same change:
+
+- `kyubi-ui`'s `features.rs` asks `switch_value` for each module, for an
+  account (`flags_for`) and for a room (`room_flags`), and gives the
+  answer to `resolve` as its `flag`.
+- `kyubi-ui`'s `workspace/pins.rs` asks `offered_in_room` whether the
+  list of pinned messages is offered. The room's resolution is `None`
+  until its facts and settings arrive (GT-9), and while nothing watches
+  the room (GT-14).
+- `kyubi-feature-api`'s `dispatch.rs` (`choose`, `parse_failed`) gives
+  `fallback_row` the answer of `fallback_setting`.
+
+**Properties.**
+
+- SW-1. The switch. A module without a switch is on, whatever a read
+  gave: its key is no setting, and a value left in a file has no effect.
+  A module with one is on exactly when the setting was read as the
+  boolean `true`; not read, or not a boolean, is off, as GT-8 has it.
+  Second statements: the clauses of `switch_value` for a module without
+  a switch and for one with; and, over the gate,
+  `lemma_sw1_only_a_switch_turns_a_module_off`.
+- SW-2. The offer. With a resolution for the room, what a module shows
+  there is offered exactly when the module is active there or its reason
+  is `Room`. Without one, exactly when the account-level resolution is
+  there and active. With neither it is not offered. Second statements:
+  the clauses of `offered_in_room`, one for each case; and
+  `lemma_sw2_pinned_messages_by_example`.
+- SW-3. The offer against the gate. For a resolution that `resolve` gave
+  the room, it is offered exactly when every check but the room
+  predicate passes, whatever the account's resolution is. So a room
+  whose switch is off never offers it. Where the room's switch is the
+  account's, the answer from the account's resolution, before the room's
+  arrives, is the same. It relates SW-2 to the gate's own checks, and so
+  is a second statement itself:
+  `lemma_sw3_every_check_but_the_room_predicate`, by
+  `lemma_gt4_the_room_check_is_last` of `gate`.
+- SW-4. The setting of a fallback row. For an event whose module is not
+  active, `hide` counts as `stub`. Any other setting, and the setting
+  for any other reason, stays. Second statements: the clauses of
+  `fallback_setting`, one an answer, each exactly when.
+- SW-5. A trace is left. With that setting, `fallback_row` gives an
+  event whose module is not active the hidden row only when it is an
+  edit of another event, which has no row of its own under any setting
+  (RN-5). A message-like event that replaces no other is never hidden,
+  and is a stub under `hide`. An event Kyubi does not know is still
+  hidden under `hide`. It relates SW-4 to the fallback's table, and so
+  is a second statement itself:
+  `lemma_sw5_an_inactive_modules_event_leaves_a_trace` and
+  `lemma_sw5_hide_still_hides_the_unknown`.
+- SW-6. Totality. No function has a precondition or panics. The
+  signatures carry it.
+
+**Readings chosen**, where D650 leaves room:
+
+- *The room's resolution decides alone when there is one.* A room whose
+  switch is on offers the list although the account's switch is off.
+- *Until a room's resolution arrives the account's stands in for it.* A
+  room whose own switch is off may offer the list for that moment, and
+  for as long as nothing watches the room.
+- *An event whose renderer could not parse it is hidden under `hide`*,
+  though Kyubi knows its kind. D650 changes the setting for an inactive
+  module only.
+- *A row the key pool shows counts as one with no renderer* (`choose`
+  asks so), so `hide` hides it, whether its module is active or not.
+
+**Not proved.**
+
+- That the shell says truly whether a module has a switch, and asks
+  `switch_value` also where it has no read for the module.
+- That the shell gives `offered_in_room` the two resolutions in their
+  places: they have one type, so a call that exchanges them compiles.
+  The second check is to use pairs that differ.
+- That the reason given to `fallback_setting` is the one the row went to
+  the fallback for.
+- That a list already open closes when its room's answer turns to no:
+  the shell asks again after each resolution and closes it.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 139. The message a reply answers
 
 **Purpose.** Over a reply stands what it answers. Until
@@ -36586,6 +36689,7 @@ island lands.
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 | Reactions of one meaning | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of merged reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D513 and the prose of RX-1 to RX-7 and not from the specification functions: random reactions of few meanings and few people, empty and repeated ones among them, with the account's user known, unknown and not among them, against a model that groups with the standard library's maps and sets; and random runs of presses and of other people's reactions on a message the test keeps itself, after each of which a press on a marked reaction leaves none of its keys from the account, and one on any other adds exactly one key |
 | The message a reply answers | `kyubi-matrix`; `kyubi-ui` (the callers) | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the message a reply answers"), for neither Verus role ([D77](architecture.md#decision-records)), from D690 to D692 and the prose of RP-1 to RP-12 and not from the specification functions. Random runs of every input at every moment against a model that keeps the whole list of what happened and works out from it, each time, what is known of the message and which requests are allowed, with the requests counted; runs as a homeserver would make them, an answer for each request and none without; every stage under every input, each list built through a `match` with no wildcard; random rows with few numbers, screens that end before they begin or past the list, and numbers that wait, against a walk with the standard library's sets; `quote_shown` over every input against D691's table, and `draft_step` over every input against D692's sentences. In the shell: one request goes for a reply on screen and none for one scrolled past; a redaction that comes while the request is out; the network lost and back; an answer that is another event counts as a failure |
+| What a feature switch turns off | `kyubi-ui`, `kyubi-feature-api` | Not built: `kyubi-core::switch` is specified (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The property test of the feature switches"), by neither Verus role ([D77](architecture.md#decision-records)), from D650 and the gate's table in features-and-mscs.md, every list built through a `match` with no wildcard: a module with and without a switch under every read; every pair of an account's and a room's resolution, none included, made by `resolve` from facts that fail each check in turn, the two arguments never the same; and every reason under every setting, carried through `fallback_row` for a message, an edit and a state event |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real
