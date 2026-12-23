@@ -10170,7 +10170,10 @@ were never built. The owner asked for them on 2026-12-23.
   one of AT-1's list, or `bin`.
 - **The hash is of what is sent**, after the metadata is removed, the
   picture is turned upright and written again. A hash of the original
-  would tell whoever holds the original that this is it.
+  would tell whoever holds the original that this is it. A file that is
+  sent unchanged (a PDF, a text, anything while `strip` is off) has the
+  hash of the original all the same, and the review dialog says so there
+  ([Q871](open-questions.md#for-the-user)).
 - **SHA-256, and as many digits as a random name has** (**proposed**). A
   hash that few programs use would say which client sent the file (D23),
   to anyone who tries it on the bytes. The two kinds of name look alike,
@@ -10178,14 +10181,21 @@ were never built. The owner asked for them on 2026-12-23.
   tried here too. Sixteen digits are 64 bits: enough that two files of a
   room do not meet by chance.
 - **Neutral stays the default.** A hash is the same wherever the same
-  file is sent, so anyone who sees two copies can tell that it is the
-  same file, in two rooms or from two accounts, also where the files
-  themselves are encrypted and only the names are compared. A random
+  file is sent, so anyone who sees the name twice can tell that it is
+  the same file, in two rooms or from two accounts, also where they see
+  only the names, in a list of saved files or a screenshot. A random
   name does not say that. Both differ from what other clients send.
-- **In several rooms at once** (D232) each room gets a random name of
-  its own.
+- **In several rooms at once** (D232) the way is the one chosen for the
+  file, and with `random` each room's copy gets a name of its own. The
+  question then says that each room gets another random name, in place
+  of a name.
 - **For each send** the review dialog has the choice, and starts it at
   the room's setting. It shows the name that will be sent.
+- **No bytes, no name.** Where the system gives no random bytes, or no
+  hash of what is sent is at hand, the core gives no name for that way,
+  and nothing is sent under a made-up one.
+- **For files from the message field.** A voice message, an avatar, a
+  sticker and a pack's image keep the names they have.
 - **It replaces `privacy.attachments.keep_filenames`.** That key is
   known no longer: a file that still holds it is read as before, with a
   note that no setting has that name, and the default is the safer of

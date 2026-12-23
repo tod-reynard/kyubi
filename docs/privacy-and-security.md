@@ -2990,19 +2990,21 @@ file came from.
   - `hash`: the first sixteen hexadecimal digits of the SHA-256 of the
     bytes that are sent, after stripping, orientation and re-encoding,
     never of the original file, which would let anyone who holds the
-    original check for a match.
+    original check for a match. A file that is sent unchanged has the
+    hash of the original, and the review dialog says so (Q871).
   - `original`: the file's own name.
 
-  A hash is the same wherever the same file is sent. Whoever sees two
-  copies can tell that they are one file, in two rooms or from two
-  accounts, by the names alone where the files are encrypted. A random
-  name says nothing of the kind. Under D23 either differs from the
-  `image.png` other clients send, which is why `neutral` is the default.
+  A hash is the same wherever the same file is sent. Whoever sees the
+  name twice can tell that it is one file, in two rooms or from two
+  accounts, also from the names alone, in a list of saved files or a
+  screenshot. A random name says nothing of the kind. Under D23 either
+  differs from the `image.png` other clients send, which is why
+  `neutral` is the default.
 
 - **`body` and `filename`.** The spec requires `body` in media events,
   so an empty body is not an option. With a caption, `body` is the
-  caption and `filename` the neutral name. Without one, `body` is the
-  neutral name.
+  caption and `filename` the name the file is sent under. Without one,
+  `body` is that name.
 
 - **Generated text in a fixed language.** Every string kyubi generates
   for others to read (voice-message and location fallbacks, poll
