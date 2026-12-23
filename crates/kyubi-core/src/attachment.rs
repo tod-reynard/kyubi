@@ -4,7 +4,7 @@
 //! user wrote.
 //!
 //! Component 17 of [verification.md](../../../docs/verification.md),
-//! properties AT-1 to AT-29 and AT-32 to AT-45. What kyubi sends carries metadata too: a local
+//! properties AT-1 to AT-29 and AT-32 to AT-46. What kyubi sends carries metadata too: a local
 //! file name, fallback text in the UI's language, a time that shows the
 //! timezone (D16,
 //! [privacy-and-security.md](../../../docs/privacy-and-security.md#metadata-in-content)).
@@ -13,10 +13,10 @@
 //! item is sent under from its sniffed type alone, one of a small fixed set
 //! (AT-1 to AT-3). [`outbound_name`] gives the name for the way it is to be
 //! named, a [`Naming`]: that neutral name, sixteen hexadecimal digits that
-//! write eight bytes the shell drew or took from the hash of what is sent,
-//! or the original name (D583; AT-4 and AT-42 to AT-44). [`naming`] makes
-//! the [`Naming`] from the user's choice and what there is to name the item
-//! from (AT-45), and [`body_and_filename`] places the name in the event
+//! write eight bytes the shell drew or the first eight of the hash of what
+//! is sent, or the original name (D583; AT-4 and AT-42 to AT-44). [`naming`]
+//! makes the [`Naming`] from the user's choice and what there is to name the
+//! item from (AT-45), and none where that is missing (AT-46), and [`body_and_filename`] places the name in the event
 //! (AT-4). [`attachment_permit`] issues the capability the upload path
 //! takes, only for an item whose independent re-parse found nothing or
 //! whose findings the user confirmed one by one (AT-6, AT-7).
@@ -151,20 +151,43 @@ pub ghost enum NamingModel {
     Original(Seq<char>),
 }
 
-/// AT-45. The way of naming that a mode stands for, from the bytes drawn,
-/// the bytes of the hash and the original name: each mode takes what it is
-/// named for, and nothing of the others.
+/// AT-45, AT-46. The way of naming that a mode stands for, from the bytes
+/// drawn, the whole hash and the original name: each mode takes what it is
+/// named for, and nothing of the others. Of the hash it takes the first
+/// eight bytes. There is no way when what the mode takes is absent.
 pub closed spec fn spec_naming(
     mode: NameMode,
-    drawn: Seq<u8>,
-    hash: Seq<u8>,
+    drawn: Option<Seq<u8>>,
+    hash: Option<Seq<u8>>,
     original: Seq<char>,
-) -> NamingModel {
+) -> Option<NamingModel> {
     match mode {
-        NameMode::Neutral => NamingModel::Neutral,
-        NameMode::Random => NamingModel::Random(drawn),
-        NameMode::Hash => NamingModel::Hash(hash),
-        NameMode::Original => NamingModel::Original(original),
+        NameMode::Neutral => Some(NamingModel::Neutral),
+        NameMode::Random => match drawn {
+            Some(bytes) => Some(NamingModel::Random(bytes)),
+            None => None,
+        },
+        NameMode::Hash => match hash {
+            Some(digest) => Some(NamingModel::Hash(digest.subrange(0, 8))),
+            None => None,
+        },
+        NameMode::Original => Some(NamingModel::Original(original)),
+    }
+}
+
+/// AT-45, AT-46. The name an item is sent under, straight from the mode and
+/// what there is to name it from, or none. The lemmas over both steps,
+/// [`naming`] and [`outbound_name`], are said of it.
+pub closed spec fn spec_name_from(
+    mode: NameMode,
+    drawn: Option<Seq<u8>>,
+    hash: Option<Seq<u8>>,
+    original: Seq<char>,
+    sniffed: Sniffed,
+) -> Option<Seq<char>> {
+    match spec_naming(mode, drawn, hash, original) {
+        Some(way) => Some(spec_outbound_name(way, sniffed)),
+        None => None,
     }
 }
 
@@ -384,6 +407,22 @@ pub closed spec fn spec_text_of(text: Option<String>) -> Option<Seq<char>> {
 pub closed spec fn spec_text_of_str(text: Option<&str>) -> Option<Seq<char>> {
     match text {
         Some(text) => Some(text@),
+        None => None,
+    }
+}
+
+/// The bytes of an optional array.
+pub closed spec fn spec_bytes_of<const N: usize>(bytes: Option<[u8; N]>) -> Option<Seq<u8>> {
+    match bytes {
+        Some(bytes) => Some(bytes@),
+        None => None,
+    }
+}
+
+/// The way of naming, as a spec value, where there is one.
+pub closed spec fn spec_way_of(way: Option<Naming<'_>>) -> Option<NamingModel> {
+    match way {
+        Some(way) => Some(way@),
         None => None,
     }
 }
@@ -626,15 +665,19 @@ pub enum NameMode {
 }
 
 /// What there is to name an item from, whichever way is chosen. [`naming`]
-/// takes from it what a [`NameMode`] needs.
+/// takes from it what a [`NameMode`] needs, and gives no way where that is
+/// absent, so a source the shell does not have is `None` and never a value
+/// made up for it (AT-46).
 #[derive(Clone, Copy)]
 pub struct NameSources<'a> {
     /// Eight bytes from the operating system's randomness, drawn for this
-    /// upload and used for no other.
-    pub drawn: [u8; 8],
-    /// The first eight bytes of the SHA-256 of the bytes that are uploaded,
-    /// after the processing step, and never of the file as the user gave it.
-    pub hash: [u8; 8],
+    /// upload and used for no other. `None` when the system gave none.
+    pub drawn: Option<[u8; 8]>,
+    /// The whole SHA-256 of the bytes that are uploaded, after the
+    /// processing step. For a file that is sent unchanged that is the hash
+    /// of the file as the user gave it, which the review dialog says (Q871).
+    /// `None` when it is not at hand.
+    pub hash: Option<[u8; 32]>,
     /// The original name. For a re-encoded picture it is what
     /// [`kept_name`] made of it.
     pub original: &'a str,
@@ -963,23 +1006,42 @@ pub fn neutral_name(sniffed: Sniffed) -> (name: String)
 /// shows, and the account's actor for the permit.
 ///
 /// - AT-45: `Neutral` takes nothing, `Random` the bytes that were drawn,
-///   `Hash` those of the hash and `Original` the original name, each as it
-///   is, and none takes anything of another.
+///   `Hash` the first eight bytes of the hash, in their order, and
+///   `Original` the original name, and none takes anything of another.
+/// - AT-46: `None` exactly when what the mode takes is absent: the drawn
+///   bytes for `Random`, the hash for `Hash`. `Neutral` and `Original` always
+///   have a way. The caller then sends nothing under that mode.
 /// - AT-2: so the original name is in the answer for `Original` alone.
 /// - AT-8: no precondition, no panic.
-pub fn naming(mode: NameMode, sources: NameSources<'_>) -> (way: Naming<'_>)
+pub fn naming(mode: NameMode, sources: NameSources<'_>) -> (way: Option<Naming<'_>>)
     ensures
-        way@ == spec_naming(mode, sources.drawn@, sources.hash@, sources.original@),
-        mode is Neutral <==> way is Neutral,
-        mode is Random <==> way is Random,
-        mode is Hash <==> way is Hash,
-        mode is Original <==> way is Original,
-        way matches Naming::Random(bytes) ==> bytes@ == sources.drawn@,
-        way matches Naming::Hash(bytes) ==> bytes@ == sources.hash@,
-        way matches Naming::Original(original) ==> original@ == sources.original@,
+        spec_way_of(way) == spec_naming(
+            mode,
+            spec_bytes_of(sources.drawn),
+            spec_bytes_of(sources.hash),
+            sources.original@,
+        ),
+        way matches Some(chosen) ==> {
+            &&& mode is Neutral <==> chosen is Neutral
+            &&& mode is Random <==> chosen is Random
+            &&& mode is Hash <==> chosen is Hash
+            &&& mode is Original <==> chosen is Original
+        },
+        way matches Some(Naming::Random(bytes)) ==> {
+            &&& sources.drawn is Some
+            &&& bytes@ == sources.drawn->Some_0@
+        },
+        way matches Some(Naming::Hash(bytes)) ==> {
+            &&& sources.hash is Some
+            &&& forall|i: int|
+                0 <= i < 8 ==> #[trigger] bytes@[i] == sources.hash->Some_0@[i]
+        },
+        way matches Some(Naming::Original(original)) ==> original@ == sources.original@,
+        way is None <==> (mode is Random && sources.drawn is None) || (mode is Hash
+            && sources.hash is None),
 {
     let _ = (mode, sources);
-    Naming::Neutral
+    None
 }
 
 /// Gives the name a processed item is sent under, for the way it is to be
@@ -1422,23 +1484,26 @@ pub proof fn lemma_at1_bytes_are_the_characters(sniffed: Sniffed)
 }
 
 /// AT-2. The original name never leaks: unless the user chose the original
-/// name, the name an item is sent under, and the `body` and `filename` made
+/// name, whether there is a name, the name an item is sent under, and the `body` and `filename` made
 /// from it, are the same for every original name.
 pub proof fn lemma_at2_original_name_never_leaks(
     caption: Option<Seq<char>>,
     mode: NameMode,
-    drawn: Seq<u8>,
-    hash: Seq<u8>,
+    drawn: Option<Seq<u8>>,
+    hash: Option<Seq<u8>>,
     sniffed: Sniffed,
     original: Seq<char>,
     other: Seq<char>,
 )
     ensures
         !(mode is Original) ==> {
-            let one = spec_outbound_name(spec_naming(mode, drawn, hash, original), sniffed);
-            let two = spec_outbound_name(spec_naming(mode, drawn, hash, other), sniffed);
+            let one = spec_name_from(mode, drawn, hash, original, sniffed);
+            let two = spec_name_from(mode, drawn, hash, other, sniffed);
             &&& one == two
-            &&& spec_body_filename(caption, one) == spec_body_filename(caption, two)
+            &&& one is Some ==> spec_body_filename(caption, one->Some_0) == spec_body_filename(
+                caption,
+                two->Some_0,
+            )
         },
 {
 }
@@ -1460,23 +1525,100 @@ pub proof fn lemma_at42_a_name_of_digits(bytes: Seq<u8>, sniffed: Sniffed)
 }
 
 /// AT-42. Names in values: every digit once and in order, for a photo; the
-/// first eight bytes of the SHA-256 of no bytes at all and of `abc` (the
-/// hash's own published examples), for a text and for a type without an
-/// entry; and bytes whose digits begin with zeros, for a voice message.
+/// whole SHA-256 of no bytes at all and of `abc` (the hash's own published
+/// examples), of which the name has the first sixteen digits, for a text and
+/// for a type without an entry; and bytes whose digits begin with zeros, for
+/// a voice message.
 pub proof fn lemma_at42_names_in_values()
     ensures
         spec_outbound_name(
             NamingModel::Random(seq![0x01u8, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef]),
             Sniffed { stem: Stem::Image, mime: Some(MimeKey::Jpeg) },
         ) == "0123456789abcdef.jpg"@,
-        spec_outbound_name(
-            NamingModel::Hash(seq![0xe3u8, 0xb0, 0xc4, 0x42, 0x98, 0xfc, 0x1c, 0x14]),
+        spec_name_from(
+            NameMode::Hash,
+            None,
+            Some(
+                seq![
+                    0xe3u8,
+                    0xb0,
+                    0xc4,
+                    0x42,
+                    0x98,
+                    0xfc,
+                    0x1c,
+                    0x14,
+                    0x9a,
+                    0xfb,
+                    0xf4,
+                    0xc8,
+                    0x99,
+                    0x6f,
+                    0xb9,
+                    0x24,
+                    0x27,
+                    0xae,
+                    0x41,
+                    0xe4,
+                    0x64,
+                    0x9b,
+                    0x93,
+                    0x4c,
+                    0xa4,
+                    0x95,
+                    0x99,
+                    0x1b,
+                    0x78,
+                    0x52,
+                    0xb8,
+                    0x55,
+                ],
+            ),
+            "notes"@,
             Sniffed { stem: Stem::File, mime: Some(MimeKey::Text) },
-        ) == "e3b0c44298fc1c14.txt"@,
-        spec_outbound_name(
-            NamingModel::Hash(seq![0xbau8, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea]),
+        ) == Some("e3b0c44298fc1c14.txt"@),
+        spec_name_from(
+            NameMode::Hash,
+            None,
+            Some(
+                seq![
+                    0xbau8,
+                    0x78,
+                    0x16,
+                    0xbf,
+                    0x8f,
+                    0x01,
+                    0xcf,
+                    0xea,
+                    0x41,
+                    0x41,
+                    0x40,
+                    0xde,
+                    0x5d,
+                    0xae,
+                    0x22,
+                    0x23,
+                    0xb0,
+                    0x03,
+                    0x61,
+                    0xa3,
+                    0x96,
+                    0x17,
+                    0x7a,
+                    0x9c,
+                    0xb4,
+                    0x10,
+                    0xff,
+                    0x61,
+                    0xf2,
+                    0x00,
+                    0x15,
+                    0xad,
+                ],
+            ),
+            "notes"@,
             Sniffed { stem: Stem::File, mime: None },
-        ) == "ba7816bf8f01cfea.bin"@,
+        ) == Some("ba7816bf8f01cfea.bin"@),
         spec_outbound_name(
             NamingModel::Random(seq![0x00u8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0a]),
             Sniffed { stem: Stem::VoiceMessage, mime: Some(MimeKey::Ogg) },
@@ -1522,8 +1664,8 @@ pub proof fn lemma_at44_drawn_and_hashed_look_alike(bytes: Seq<u8>, sniffed: Sni
 /// AT-45. Each way reads its own source and no other: over two sets of
 /// sources, the neutral names are the same, the random ones are the same
 /// exactly when the same bytes were drawn, the hashed ones exactly when the
-/// hashes begin alike, and the original ones exactly when the original
-/// names, neither of them empty, are the same.
+/// digests begin alike, in their first eight bytes, and the original ones
+/// exactly when the original names, neither of them empty, are the same.
 pub proof fn lemma_at45_each_way_reads_its_own(
     mode: NameMode,
     sniffed: Sniffed,
@@ -1536,22 +1678,81 @@ pub proof fn lemma_at45_each_way_reads_its_own(
 )
     requires
         drawn.len() == 8,
-        hash.len() == 8,
+        hash.len() == 32,
         other_drawn.len() == 8,
-        other_hash.len() == 8,
+        other_hash.len() == 32,
     ensures
         ({
-            let one = spec_outbound_name(spec_naming(mode, drawn, hash, original), sniffed);
-            let two = spec_outbound_name(
-                spec_naming(mode, other_drawn, other_hash, other_original),
+            let one = spec_name_from(mode, Some(drawn), Some(hash), original, sniffed);
+            let two = spec_name_from(
+                mode,
+                Some(other_drawn),
+                Some(other_hash),
+                other_original,
                 sniffed,
             );
+            &&& one is Some && two is Some
             &&& mode is Neutral ==> one == two
             &&& mode is Random ==> (one == two <==> drawn == other_drawn)
-            &&& mode is Hash ==> (one == two <==> hash == other_hash)
+            &&& mode is Hash ==> (one == two <==> forall|i: int|
+                0 <= i < 8 ==> #[trigger] hash[i] == other_hash[i])
             &&& mode is Original && original.len() > 0 && other_original.len() > 0 ==> (one == two
                 <==> original == other_original)
         }),
+{
+}
+
+/// AT-46. No bytes, no name, and nothing made up. With nothing drawn there
+/// is no random name, also where the hash is at hand, and without the hash
+/// no hashed one, also where bytes were drawn. The neutral and the original
+/// name are there with neither. A source that a way does not take changes
+/// nothing by being absent.
+pub proof fn lemma_at46_no_bytes_no_name(
+    drawn: Option<Seq<u8>>,
+    hash: Option<Seq<u8>>,
+    original: Seq<char>,
+    sniffed: Sniffed,
+)
+    ensures
+        spec_name_from(NameMode::Random, None, hash, original, sniffed) is None,
+        spec_name_from(NameMode::Hash, drawn, None, original, sniffed) is None,
+        spec_name_from(NameMode::Neutral, None, None, original, sniffed) == Some(
+            spec_neutral(sniffed),
+        ),
+        original.len() > 0 ==> spec_name_from(NameMode::Original, None, None, original, sniffed)
+            == Some(original),
+        original.len() == 0 ==> spec_name_from(NameMode::Original, None, None, original, sniffed)
+            == Some(spec_neutral(sniffed)),
+        drawn is Some ==> spec_name_from(NameMode::Random, drawn, None, original, sniffed) is Some,
+        hash is Some ==> spec_name_from(NameMode::Hash, None, hash, original, sniffed) is Some,
+        spec_name_from(NameMode::Neutral, drawn, hash, original, sniffed) == spec_name_from(
+            NameMode::Neutral,
+            None,
+            None,
+            original,
+            sniffed,
+        ),
+        spec_name_from(NameMode::Random, drawn, hash, original, sniffed) == spec_name_from(
+            NameMode::Random,
+            drawn,
+            None,
+            original,
+            sniffed,
+        ),
+        spec_name_from(NameMode::Hash, drawn, hash, original, sniffed) == spec_name_from(
+            NameMode::Hash,
+            None,
+            hash,
+            original,
+            sniffed,
+        ),
+        spec_name_from(NameMode::Original, drawn, hash, original, sniffed) == spec_name_from(
+            NameMode::Original,
+            None,
+            None,
+            original,
+            sniffed,
+        ),
 {
 }
 
