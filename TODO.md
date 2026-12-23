@@ -9341,6 +9341,27 @@ What is left:
       has a peer ask in a room where it has not written before and kyubi
       is still shown the request.
 
+- [ ] The test of from where a room's last messages are read again for a
+      verification, which does not come from the specification
+      ([verification.md §25](docs/verification.md#25-verification-actions),
+      KV-18 to KV-22). The verus-specifier wrote the rule on 2026-12-23
+      and nothing checks it apart from them. *Intended outcome:* a test
+      in `kyubi-matrix`, by neither Verus role
+      ([D77](docs/architecture.md#decision-records)), written from D394,
+      D395, Q247 and matrix-sdk-crypto's source without reading the
+      specification functions. Done when it runs every list of up to
+      three messages over every flag, kind and flow, built through a
+      `match` with no wildcard, against a model of the SDK's
+      verification machine that takes the messages one by one: no
+      reading asks again about a flow that has ended or cancels one that
+      runs, and none that would have helped without that is left out;
+      when it runs times at and beside both bounds, with the
+      milliseconds at both ends of a second, against
+      `is_timestamp_valid`'s rule on ruma's own time types; and when
+      actor tests show that a late key beside a request that has ended
+      does not ask the user again, and that one for a running flow
+      leaves that flow running.
+
 - [ ] MSC4268 history to an invitee that has not fetched the inviter's
       identity ([Q123](docs/open-questions.md#waiting-on-upstream)).
       Under `cross-signed-or-legacy` the invitee drops the bundle; the

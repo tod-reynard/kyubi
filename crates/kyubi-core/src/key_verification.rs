@@ -10,7 +10,9 @@
 //! ([`cross_sign_permit`]), which takes no flow at all. KV-13 to KV-17 are
 //! in the submodule `own`: no flow runs between two of the user's own
 //! accounts ([`request_permit`], [`party`], [`permits_with`],
-//! [`allowed_with`]).
+//! [`allowed_with`]). KV-18 to KV-22 are in the submodule `late`: from which
+//! of a room's last messages on they are read again when a key came late
+//! ([`read_from`]).
 //!
 //! "Verification" in the rest of this file is Matrix's: two devices
 //! compare a short authentication string, shown as emoji, and sign each
@@ -53,12 +55,14 @@
 use vstd::prelude::*;
 
 mod cross;
+mod late;
 mod own;
 
 pub use cross::{
     CrossFacts, CrossPair, CrossQueryPermit, CrossRefusal, CrossSignPermit, MASTER_KEY_LEN,
     cross_query_permit, cross_sign_permit,
 };
+pub use late::{FlowSeen, LateKind, LateMessage, read_from};
 pub use own::{
     Party, PartyKind, RequestPermit, RequestStep, allowed_with, party, permits_with, request_permit,
 };
