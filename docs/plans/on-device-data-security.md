@@ -339,6 +339,17 @@ Windows 11 build 26200 testing (May 2026, checked 2026-12-10):
 
 ## 2. Passphrase mode: first-class option and automatic fallback
 
+*Built since, 2026-12-23 ([D392](../architecture.md#decision-records)):*
+the automatic fallback, with `keys.enc` as in 2.2 but for its payload,
+which is not JSON: the state key's 32 bytes, then for each account the
+16 bytes of its `acct-id` and the 32 of its store key. So no copy of a
+key passes through a text encoder. The core's rules are ST-19 to ST-22
+of
+[verification.md §20](../verification.md#20-storage-decisions),
+whose numbers this plan uses for other things. Not built: choosing the
+passphrase where a keyring works, 2.4's cooldown, change, migration and
+reset, key files, and everything after section 2.
+
 [D14](../architecture.md#decision-records) already decided that Kyubi
 supports a passphrase-backed key store (`privacy.at_rest.key_storage`:
 `keyring` | `passphrase`), and `kyubi-core::storage` already proves

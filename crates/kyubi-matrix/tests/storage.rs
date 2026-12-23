@@ -162,6 +162,43 @@ fn the_registry_round_trips_sealed_and_never_in_plain_text() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// D392: with the keys in a file that a passphrase opens, a session of any
+/// size goes to `session.enc`, so a refreshed token leaves `keys.enc` as it
+/// was; and what kyubi writes is the owner's alone.
+#[test]
+fn a_session_never_goes_into_the_keys_file() {
+    let dir = scratch("keys-session");
+    let quick = kyubi_matrix::storage::Stretch {
+        m_kib: 16_384,
+        passes: 1,
+        lanes: 1,
+    };
+    let store =
+        kyubi_matrix::storage::PassphraseStore::create_with(&dir, "seven paper cranes", quick)
+            .unwrap();
+    let acct = AcctId::new_random();
+    let key = StoreKey::create(&store, acct).unwrap();
+    let keys_file = dir.join(kyubi_matrix::storage::KEYS_FILE);
+    let before = std::fs::read(&keys_file).unwrap();
+    for size in [64, 3000] {
+        assert_eq!(
+            session::persist(&store, &dir, acct, &key, &session_with_token(size)).unwrap(),
+            SessionPlace::File
+        );
+        assert!(session::load(&store, &dir, acct, &key).unwrap().is_some());
+    }
+    assert_eq!(std::fs::read(&keys_file).unwrap(), before);
+    #[cfg(unix)]
+    for file in [keys_file, session::session_path(&dir, acct)] {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(file).unwrap().permissions().mode();
+        assert!(kyubi_core::storage::mode_acceptable(mode), "{mode:o}");
+    }
+    session::delete(&store, &dir, acct).unwrap();
+    assert!(session::load(&store, &dir, acct, &key).unwrap().is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn a_session_that_fits_goes_to_the_keyring_and_a_larger_one_to_session_enc() {
     let dir = scratch("session");
@@ -326,7 +363,7 @@ fn a_registry_the_harness_did_not_write_is_left_as_it_is() {
     for _ in 0..2 {
         assert!(matches!(
             AccountBook::open(&fixture, &data),
-            Err(BookError::NotTheHarnessRegistry)
+            Err(BookError::NotThisStores)
         ));
         let names: Vec<_> = std::fs::read_dir(&data)
             .unwrap()

@@ -64,7 +64,7 @@ found is answered under I or V, which would have come before it.
 | W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 117: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B221, B223, B230, B233, B235, B236, B237, B239, B241, B242, B243, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B391, B401, B402, B406, B408, B420, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B480 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 48: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B403, B404, B409, B430 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 13: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 3: B1, B91, B251 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
+| P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 4: B1, B91, B251, B457 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 10: B7, B51, B130, B141, B240, B262, B300, B356, B380, B490 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 7: B6, B80, B127, B220, B302, B320, B321 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
@@ -5238,18 +5238,80 @@ found is answered under I or V, which would have come before it.
 
 - **Found by**: the same runs as B333, in about one of thirty.
 - **Where**: matrix-sdk-crypto 0.20.1's handling of `/keys/query`
-  answers, reached by `kyubi-matrix`'s `account/actor.rs`, `recover`,
-  unverified shell.
-- **What goes wrong**: the cause of B333 on another path. Recovery signs
-  the device and reads it back signed; an answer to an older key query,
-  handled last, puts the unsigned device back into the store. Kyubi
-  shows the device as unverified, and refuses to send encrypted, until
-  the account's keys are asked for again.
+  answers and matrix-sdk 0.20.1's `SecretStore::import_secrets`, reached
+  by `kyubi-matrix`'s `account/actor.rs`, `recover`, unverified shell.
+- **What goes wrong**: two things, told apart on 2026-12-23. The cause
+  of B333 on another path: recovery signs the device and reads it back
+  signed, and an answer to an older key query, handled last, puts the
+  unsigned device back into the store. Or the signature is not on the
+  server at all: a recovery right after the sign-in signed the device
+  while its own keys were still being uploaded, and reported success.
+  Kyubi shows the device as unverified, and refuses to send encrypted.
+  Asking again heals the first and not the second.
 - **Since**: the actor's first recovery command (M2).
-- **Would have caught it first**: as for B333, on the recovery tests.
-- **Regression test**: none yet.
-- **Fixed by**: open; the `TODO.md` item "A recovered device that still
-  counts as unverified".
+- **Would have caught it first**: as for B333, on the recovery tests; it
+  needs an assertion that the recovered device reads as verified.
+- **Regression test**:
+  `e2ee::a_device_that_an_old_answer_made_unverified_heals` and
+  `e2ee::a_device_whose_signature_was_lost_signs_itself`, which provoke
+  the two and fail without the request; and the end of
+  `e2ee::a_reset_gives_a_new_identity_and_deletes_nothing_before_it`.
+- **Fixed by**: the commit of D393.
+
+### B337. 2026-12-23, a second kyubi on the same data deletes keys of the first
+
+- **Found by**: the shell-reviewer's review of the passphrase fallback,
+  before it landed.
+- **Where**: `kyubi-matrix`'s `storage/key_file.rs`,
+  `PassphraseStore::change`, unverified shell.
+- **What goes wrong**: `keys.enc` was read once and each write replaced
+  it from memory. A second kyubi, open since before an account was
+  added, wrote its old copy at its own next login, tried or done, and
+  the account's store key was gone.
+- **Since**: the first version of D392's store; never on master.
+- **Would have caught it first**: a test, for every store with several
+  writers, that two open handles write in turn and at once and nothing
+  either wrote is lost.
+- **Regression test**:
+  `storage::key_file::tests::a_second_kyubi_loses_none_of_the_firsts_keys`.
+- **Fixed by**: the commit that brought D392.
+
+### B338. 2026-12-23, an old passphrase window shuts out accounts added meanwhile
+
+- **Found by**: the same review.
+- **Where**: `kyubi-matrix`'s `storage/key_file.rs`,
+  `PassphraseStore::create_with`, and `kyubi`'s `unlock`, unverified
+  shell.
+- **What goes wrong**: the core was asked whether a new passphrase may
+  be asked for when the window opened, and not again when it was given.
+  With the window left open, a keyring started and an account added by
+  another kyubi, submitting it made a `keys.enc` that every later start
+  used and that opens nothing.
+- **Since**: the first version of D392's window; never on master.
+- **Would have caught it first**: a check that a core answer about the
+  disk is asked again under a lock where the shell acts on it, which a
+  test finds by changing the root while the window is open.
+- **Regression test**:
+  `storage::key_file::tests::no_file_is_made_beside_accounts_of_a_keyring`.
+- **Fixed by**: the commit that brought D392.
+
+### B339. 2026-12-23, asking for the own keys again could ask nothing
+
+- **Found by**: the same review, by reading; not reproduced.
+- **Where**: `kyubi-matrix`'s `account/actor/own_keys.rs`, unverified
+  shell.
+- **What goes wrong**: the request was made only if the store had the
+  device unsigned, and the core decides by `verification_state`, which
+  matrix-sdk 0.20.1 sets some requests after it writes the store
+  (`encryption/mod.rs`, `update_state_after_keys_query`). A connection
+  lost between the two left the store signed and the state unverified,
+  and every request then ended without asking.
+- **Since**: the first version of D393's request; never on master.
+- **Would have caught it first**: a rule that the step which acts on a
+  decision reads the fact the decision was made from, and no other.
+- **Regression test**: none: the moment between the two is inside the
+  SDK.
+- **Fixed by**: the commit that brought D393.
 
 ### B340. 2026-12-22, the same announcement twice is spoken once
 
@@ -6850,6 +6912,169 @@ found is answered under I or V, which would have come before it.
   `view_tests::message_edit::an_edit_goes_to_no_other_room`.
 - **Fixed by**: the composer's stored drafts (D410 to D412), which
   refuse it for want of a draft; this entry's commit adds the test.
+
+### B450. 2026-12-23, a verification's replies wait up to 30 seconds
+
+- **Found by**: the T1a test
+  `sas_verification_between_two_users_verifies_both_identities`, which
+  failed once in a run of all encryption tests, and a capture of the
+  requests between kyubi and tuwunel.
+- **Where**: matrix-sdk 0.20.1, `SlidingSync::send_sync_request`, and
+  kyubi's verification with another user, which rested on it.
+- **What goes wrong**: the replies the SDK makes while the room list's
+  sync handles a message (the SAS key, the signature of the other user's
+  identity) are sent only around a request of the encryption's sync,
+  which is mostly in a long poll then. The user waits half a minute at
+  the emoji, or before the other user reads as verified.
+  [Q125](open-questions.md#settled-by-a-test-or-prototype) had seen the
+  wait and blamed the server.
+- **Since**: verification with another user (2026-12-02).
+- **Would have caught it first**: a limit on the time from one step of a
+  flow to the next in the T1a tests, instead of 150 seconds allowed for
+  a wait nobody had explained.
+- **Regression test**: `kyubi-e2e`'s
+  `e2ee::a_ready_that_comes_before_its_key_is_read_again`, which fails
+  without the fix for the last step's reply each time, and for the
+  others in about every second run; without it, 11 of 17 runs of the
+  two-user test took 35 seconds or more, and with it none of 72 took
+  more than 13.
+- **Fixed by**: the commit that brought D394.
+
+### B451. 2026-12-23, a "ready" that comes before its key is never noticed
+
+- **Found by**: a stress run of the same test: 2 of 25 runs, with B450
+  fixed, stood still at "waiting for the request to be ready", and a
+  capture of one more showed the message and its key arriving on two
+  connections within a millisecond.
+- **Where**: matrix-sdk-base 0.20.1,
+  `response_processors/e2ee/decrypt.rs`, and kyubi's verification with
+  another user.
+- **What goes wrong**: the SDK hands a message to its verification only
+  while it handles the sync response that brings it. The other side's
+  first message under a new room key can be handled before the key; it
+  decrypts later for the timeline alone, and the flow stands still until
+  it expires. [Q247](open-questions.md#waiting-on-upstream) knew the
+  same for a request.
+- **Since**: verification with another user (2026-12-02).
+- **Would have caught it first**: fault injection that delays each of an
+  account's two syncs in turn ([Relay](testing-and-automation.md)), run
+  over every encryption test.
+- **Regression test**: `kyubi-e2e`'s
+  `e2ee::a_ready_that_comes_before_its_key_is_read_again`, which holds
+  the encryption's sync back and fails without the fix each time.
+- **Fixed by**: the commit that brought D394, for a flow that runs, and
+  the one that brought D395, for a request.
+
+### B452. 2026-12-23, every step of a verification asked for all devices
+
+- **Found by**: the review of D394, by reading; then measured through
+  the test relay: 15 requests in one flow.
+- **Where**: `kyubi-matrix`'s `account/actor/sync.rs`, unverified shell.
+- **What goes wrong**: each short sync was a new connection, and
+  matrix-sdk 0.20.1 marks every user it tracks as out of date before a
+  connection's first request with the encryption extension
+  (`SlidingSync::generate_sync_request`). An account in large encrypted
+  rooms asked for thousands of users' devices at each step.
+- **Since**: the first version of D394; never on master.
+- **Would have caught it first**: a count of each kind of request in the
+  T1a tests, with a limit for each.
+- **Regression test**: `kyubi-e2e`'s
+  `e2ee::a_ready_that_comes_before_its_key_is_read_again`, which allows
+  five and sees one or two.
+- **Fixed by**: the commit that brought D394.
+
+### B453. 2026-12-23, a second reading that failed was not repeated
+
+- **Found by**: the same review, by reading; not reproduced.
+- **Where**: `kyubi-matrix`'s `account/crypto.rs`, unverified shell.
+- **What goes wrong**: the room's last events were read again once for
+  each key. If that request failed or took over ten seconds, nothing
+  asked again, since the key comes once, and the flow stood still as in
+  B451. It was also read for keys that came in time, whose answer could
+  empty the room's open timeline.
+- **Since**: the first version of D394; never on master.
+- **Would have caught it first**: fault injection that refuses each
+  request a feature makes, once, and expects the feature to end well.
+- **Regression test**: none yet; `TODO.md` names it.
+- **Fixed by**: the commit that brought D394.
+
+### B454. 2026-12-23, a Tor bridge that comes back ended a rest from sync
+
+- **Found by**: the same review, by reading; not reproduced.
+- **Where**: `kyubi-matrix`'s `account/actor/bridge.rs`, unverified
+  shell.
+- **What goes wrong**: while a reset of the identity offers the new
+  keys, sync rests, so that no older answer about keys comes in between
+  (B333). The restart timer respected that; a bridge that came back
+  started sync at once.
+- **Since**: D390.
+- **Would have caught it first**: a rule that sync starts through one
+  function, which knows whether it rests.
+- **Regression test**: none: it needs a Tor bridge that goes and comes
+  back within a reset.
+- **Fixed by**: the commit that brought D394; both starts now ask
+  `Actor::start_waits`.
+
+### B455. 2026-12-23, reading a room again could cancel a verification
+
+- **Found by**: the audit of the first specification of KV-18, by
+  reading the SDK; not reproduced.
+- **Where**: `kyubi-matrix`'s `account/crypto.rs`, unverified shell.
+- **What goes wrong**: a late key had the room's last 16 events read
+  again. A request among them that had ended less than ten minutes ago
+  was new to the SDK, which had forgotten it, and cancels every other
+  flow with that user when a new request comes: the flow the reading was
+  to help.
+- **Since**: the first version of D394; never on master.
+- **Would have caught it first**: a model of what the SDK does with
+  every event a request brings, not only with the one it was made for.
+- **Regression test**: `kyubi-e2e`'s
+  `e2ee::a_request_that_comes_before_its_key_is_shown`, which fails when
+  the reading begins 20 events back; KV-20 and KV-21 of the verified
+  core.
+- **Fixed by**: the commit that brought D395.
+
+### B456. 2026-12-23, a late message could be taken as read too early
+
+- **Found by**: the review of D395, by reading; not reproduced.
+- **Where**: `kyubi-matrix`'s `account/late.rs`, unverified shell.
+- **What goes wrong**: three gaps in what the account remembered. A step
+  that a reading brought while its own key was still missing counted as
+  read, and was not read again when that key came. Every step under a
+  key counted as late, also those in time, and each needless reading has
+  the SDK renew the account's room key. And the keys were not taken in
+  while a reading waited for the network, though the SDK keeps only ten
+  arrivals, so a new request's key could be dropped.
+- **Since**: the first version of D395; never on master.
+- **Would have caught it first**: unit tests of what the shell remembers
+  between two looks, written with the type and not after a review.
+- **Regression test**: `kyubi-matrix`'s `account/late_tests.rs`.
+- **Fixed by**: the commit that brought D395.
+
+### B457. 2026-12-23, a device added while an account starts stays unknown
+
+- **Found by**: `kyubi-e2e`'s `e2ee` tests, repeated before a landing: a
+  verification request from a new device was never shown, twice in a
+  row. The same time-out had stopped landings on 2026-12-21 and
+  2026-12-22 and was put down to a slow key query (Q247).
+- **Where**: matrix-sdk 0.20.1, `sliding_sync/mod.rs`. A first request
+  has no `pos`, so its answer names no changed devices; the SDK marks
+  every tracked user as out of date instead, and asks for their keys
+  beside that request, not after its answer.
+- **What goes wrong**: a device whose keys reach the server after the
+  key query's answer and before the first sync answer is in neither. In
+  three traced runs that gap was 0.2 to 0.7 s; over Tor it is longer.
+  Kyubi does not know the device until the user's devices change again:
+  its verification requests are dropped, and it gets no room keys from
+  this account.
+- **Since**: sliding sync in the SDK; kyubi since its first sync.
+- **Would have caught it first**: randomised peers
+  ([P](#checks-the-entries-call-for)), many at a time, with a new device
+  that logs in as an account starts.
+- **Regression test**: none yet. `kyubi-e2e`'s two tests of verifying an
+  own device now have the server announce the user's devices again when
+  a request was lost, and then ask once more.
+- **Fixed by**: open; [TODO.md](../TODO.md) has what it needs.
 
 ### B470. 2026-12-23, a list's scroll bar is as long as its frame after its width changes
 

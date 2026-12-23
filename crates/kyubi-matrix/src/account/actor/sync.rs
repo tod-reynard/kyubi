@@ -18,8 +18,15 @@ use std::ops::Deref;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
+use futures_util::StreamExt as _;
+use matrix_sdk::ruma::api::client::sync::sync_events::msc4186::request::{E2EE, RoomSubscription};
+use matrix_sdk::ruma::{RoomId, UInt};
+use matrix_sdk::{Client, SlidingSync};
 use matrix_sdk_ui::sync_service::SyncService;
+use tokio::sync::watch;
 use tokio::time::Instant;
+
+use crate::log_events;
 
 /// How long after a start [`AccountSync::stop`] waits before it stops the
 /// service: far longer than its loops, which are spawned at the start, take
@@ -30,17 +37,40 @@ const LOOPS_RUN: Duration = Duration::from_millis(500);
 /// loop to stop again.
 const STOP_AGAIN: Duration = Duration::from_millis(100);
 
+/// The connection name of [`AccountSync::send_replies`]' requests: the one
+/// matrix-sdk's guide gives a sliding sync, so that the name says nothing
+/// of kyubi (D23). It differs from [`READ_CONNECTION`], since a server drops
+/// what it knows of a connection when a request without a position names it.
+const REPLIES_CONNECTION: &str = "main-sync";
+
+/// The connection name of [`AccountSync::read_again`]'s requests: the one of
+/// matrix-sdk-ui's notification client, which reads a room's last events in
+/// the same way.
+const READ_CONNECTION: &str = "notifications";
+
+/// How long a short sync waits for its answer. The server is asked not to
+/// wait itself.
+const SHORT_ANSWER: Duration = Duration::from_secs(30);
+
 /// The account's `SyncService` and when it was last started.
 pub(in crate::account) struct AccountSync {
     service: SyncService,
     started: Mutex<Option<Instant>>,
+    /// Whether the service is meant to run: false from the moment a stop
+    /// begins, which ends [`Self::send_replies`].
+    runs: watch::Sender<bool>,
+    /// The sync [`Self::send_replies`] asks with, made for the first of
+    /// them, and held while a short sync runs, one at a time.
+    replies: tokio::sync::Mutex<Option<SlidingSync>>,
 }
 
 impl AccountSync {
-    pub(super) const fn new(service: SyncService) -> Self {
+    pub(super) fn new(service: SyncService) -> Self {
         Self {
             service,
             started: Mutex::new(None),
+            runs: watch::Sender::new(false),
+            replies: tokio::sync::Mutex::new(None),
         }
     }
 
@@ -48,6 +78,88 @@ impl AccountSync {
     pub(super) async fn start(&self) {
         self.service.start().await;
         *self.started.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+        self.runs.send_replace(true);
+    }
+
+    /// Sends the encryption requests the SDK holds back, such as the replies
+    /// of a verification in a room; nothing while the service is stopped.
+    ///
+    /// matrix-sdk 0.20.1 makes those replies while the room list's sync
+    /// handles the other side's message, and sends them only around a
+    /// request of a sliding sync with the encryption extension
+    /// (`SlidingSync::send_sync_request`): the encryption's, which is mostly
+    /// in a long poll of 30 seconds then (B450). The sending is not public,
+    /// so this makes one such request of its own, which the server is asked
+    /// to answer at once. It takes no to-device messages, which only the
+    /// encryption's sync may ([`EncryptionSyncService::new`]). If it fails,
+    /// the encryption's sync sends the replies with its next request.
+    ///
+    /// All of them are one connection, kept as long as the client: the SDK
+    /// asks for the devices of every user it tracks again before a request
+    /// without a position, which the first one is (B452).
+    ///
+    /// [`EncryptionSyncService::new`]:
+    ///     matrix_sdk_ui::encryption_sync_service::EncryptionSyncService::new
+    pub(in crate::account) async fn send_replies(&self, client: &Client) {
+        let mut replies = self.replies.lock().await;
+        let sent = self.unless_stopped(async {
+            if replies.is_none() {
+                *replies = short_sync(client, REPLIES_CONNECTION, true).await;
+            }
+            let Some(sync) = replies.as_ref() else {
+                return false;
+            };
+            // The first try fails if the server has forgotten the
+            // connection; the SDK then begins it anew.
+            asked(sync).await || asked(sync).await
+        });
+        if sent.await == Some(false) {
+            tracing::warn!(name: log_events::ACCOUNT_REPLIES_LATE, "no answer to the short sync");
+        }
+    }
+
+    /// Reads the last `count` events of `room` once more, for a verification
+    /// there; whether it did. It does nothing while the service is stopped.
+    ///
+    /// The other side's message and the key that opens it come on two
+    /// connections, the room list's and the encryption's. matrix-sdk 0.20.1
+    /// hands a message to its verification only while it handles the sync
+    /// response that brings it, so one handled before its key is decrypted
+    /// later for the timeline, and the verification never hears of it
+    /// (B451). Which events are read again is the core's to say
+    /// (`super::super::late`). The SDK takes no step twice for one it has handled.
+    ///
+    /// The request has no encryption extension, so that it brings the
+    /// events without waiting for the SDK's requests.
+    pub(in crate::account) async fn read_again(
+        &self,
+        client: &Client,
+        room: &RoomId,
+        count: usize,
+    ) -> bool {
+        let _one = self.replies.lock().await;
+        let read = self.unless_stopped(async {
+            let Some(sync) = short_sync(client, READ_CONNECTION, false).await else {
+                return false;
+            };
+            let mut last = RoomSubscription::default();
+            last.timeline_limit = UInt::try_from(count).unwrap_or(UInt::MAX);
+            sync.add_room_subscriptions(&[room], Some(last), false);
+            asked(&sync).await
+        });
+        read.await == Some(true)
+    }
+
+    /// Runs a short sync for at most [`SHORT_ANSWER`], and says whether it
+    /// was answered; `None` when the service is stopped or stops meanwhile.
+    async fn unless_stopped(&self, sync: impl Future<Output = bool>) -> Option<bool> {
+        let mut runs = self.runs.subscribe();
+        tokio::select! {
+            biased;
+            // The sender lives as long as `self`.
+            _ = runs.wait_for(|runs| !runs) => None,
+            answered = tokio::time::timeout(SHORT_ANSWER, sync) => Some(answered.unwrap_or(false)),
+        }
     }
 
     /// Stops the service, once its loops have run ([`LOOPS_RUN`]), and asks
@@ -58,7 +170,13 @@ impl AccountSync {
     /// only one whose stop is public (`RoomListService::stop_sync`); asked
     /// again, it ends once it runs. The encryption's loop is asked once,
     /// after it, which is what the wait is for.
+    ///
+    /// A short sync that runs ends first, and none starts: a rest from sync
+    /// is one from those too (B333). Only what the SDK does with an answer
+    /// it already has goes on, as it does for the service's own syncs.
     pub(in crate::account) async fn stop(&self) {
+        self.runs.send_replace(false);
+        drop(self.replies.lock().await);
         let started = *self.started.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(started) = started {
             tokio::time::sleep_until(started + LOOPS_RUN).await;
@@ -75,6 +193,28 @@ impl AccountSync {
             }
         }
     }
+}
+
+/// A sync whose requests the server answers at once, with the encryption
+/// extension if it is to send the SDK's requests.
+async fn short_sync(client: &Client, connection: &str, sends: bool) -> Option<SlidingSync> {
+    let mut builder = client
+        .sliding_sync(connection)
+        .ok()?
+        .poll_timeout(Duration::ZERO)
+        .network_timeout(SHORT_ANSWER);
+    if sends {
+        let mut e2ee = E2EE::default();
+        e2ee.enabled = true;
+        builder = builder.with_e2ee_extension(e2ee);
+    }
+    builder.build().await.ok()
+}
+
+/// Makes one request of `sync`; whether its answer came and was handled.
+async fn asked(sync: &SlidingSync) -> bool {
+    let mut answers = std::pin::pin!(sync.sync());
+    matches!(answers.next().await, Some(Ok(_)))
 }
 
 /// Its state and its room list are the service's own.

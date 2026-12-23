@@ -69,6 +69,9 @@ pub const ACCOUNT_VERIFICATION_CHANGED: &str = "account.verification_changed";
 /// The room subscriptions of running in-room verifications were set;
 /// `rooms` counts them.
 pub const ACCOUNT_VERIFICATION_ROOMS: &str = "account.verification_rooms";
+/// The replies of a verification in a room did not leave at once; the
+/// encryption's sync sends them with its next request.
+pub const ACCOUNT_REPLIES_LATE: &str = "account.replies_late";
 /// The recovery state changed.
 pub const ACCOUNT_RECOVERY_CHANGED: &str = "account.recovery_changed";
 /// The key-backup state changed.
@@ -80,6 +83,10 @@ pub const ACCOUNT_RECOVERY_ENABLED: &str = "account.recovery_enabled";
 /// A reset of the account's identity moved on; `stage` is the core's name
 /// for where it stands.
 pub const ACCOUNT_IDENTITY_RESET: &str = "account.identity_reset";
+/// The account asked for its own keys again, since its device reads as
+/// unverified (D393); `number` counts such requests since the account's
+/// start.
+pub const ACCOUNT_OWN_KEYS_ASKED: &str = "account.own_keys_asked";
 /// The device was signed out for "Remove account" (`Client::logout`); `ok`
 /// says whether the server accepted it.
 pub const ACCOUNT_SIGNED_OUT: &str = "account.signed_out";
@@ -355,6 +362,9 @@ pub const KEY_POOL_KEYS_RECEIVED: &str = "key_pool.keys_received";
 /// handles as a lag of its room-key stream (KS-45); `permit` is the new
 /// answer and `rows` counts the account's own rows read again.
 pub const KEY_POOL_LAG: &str = "key_pool.lag";
+/// The account asked its own key backup for one session's key (KS-42);
+/// `outcome` names how that ended.
+pub const BACKUP_KEY_FETCHED: &str = "backup.key_fetched";
 /// The account's own client was asked about a row of its own; `permit`
 /// is whether it was read under an `OwnReadPermit`, and `answer` names
 /// what it gave.
@@ -525,6 +535,11 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("rooms", "number")],
     },
     EventDecl {
+        name: ACCOUNT_REPLIES_LATE,
+        level: "warn",
+        fields: &[],
+    },
+    EventDecl {
         name: ACCOUNT_RECOVERY_CHANGED,
         level: "info",
         fields: &[("state", "string")],
@@ -543,6 +558,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_IDENTITY_RESET,
         level: "info",
         fields: &[("stage", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_OWN_KEYS_ASKED,
+        level: "info",
+        fields: &[("number", "number")],
     },
     EventDecl {
         name: ACCOUNT_RECOVERY_ENABLED,
@@ -1023,6 +1043,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: KEY_POOL_LAG,
         level: "info",
         fields: &[("permit", "boolean"), ("rows", "number")],
+    },
+    EventDecl {
+        name: BACKUP_KEY_FETCHED,
+        level: "info",
+        fields: &[("outcome", "string")],
     },
     EventDecl {
         name: KEY_POOL_OWN_READ,

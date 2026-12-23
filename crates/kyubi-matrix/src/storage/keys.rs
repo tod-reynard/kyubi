@@ -18,7 +18,7 @@ use zeroize::Zeroizing;
 use super::secrets::{AcctId, SecretName, SecretStore, StoreError};
 
 /// A 32-byte key from the OS random number generator, zeroed on drop.
-fn random_key() -> Result<Zeroizing<[u8; 32]>, StoreError> {
+pub(super) fn random_key() -> Result<Zeroizing<[u8; 32]>, StoreError> {
     let key = Key::<XChaCha20Poly1305>::try_generate().map_err(|_rng| StoreError::Random)?;
     let mut out = Zeroizing::new([0u8; 32]);
     out.copy_from_slice(key.as_slice());

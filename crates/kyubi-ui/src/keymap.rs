@@ -1032,6 +1032,13 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         const STOPPED: &str = "Verification && reset_stopped && !Input";
         const PASSWORD: &str = "ResetPassword > Input";
         rows.extend([
+            // The window that asks for the passphrase (D392).
+            all(
+                "enter",
+                crate::unlock::actions::Submit,
+                "UnlockPassphrase > Input",
+            ),
+            all("secondary-q", crate::unlock::actions::Quit, "Unlock"),
             vim("space o v", verification::Open::default(), WS),
             bare("j", verification::SelectNext, VERIFY),
             all("down", verification::SelectNext, VERIFY),

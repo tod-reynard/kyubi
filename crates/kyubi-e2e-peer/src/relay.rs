@@ -16,7 +16,9 @@
 //!
 //! [`Relay::fail`] does the same to one request by its method and path, or
 //! has the homeserver do what it asks and loses the answer ([`Fault`]). The
-//! identity reset's test uses both.
+//! identity reset's test uses both. It can also keep an answer the
+//! homeserver gave and give it again later, as an answer to an older
+//! request that comes last (bug B336).
 //!
 //! While [`Relay::cut`] is on, the relay closes every connection it relays
 //! and closes each new one as soon as it accepts it, so the client's
@@ -50,18 +52,66 @@ pub enum Fault {
     /// Forwards it, waits for the homeserver's answer and answers with the
     /// refusal instead.
     LoseAnswer,
+    /// Forwards it, hands the homeserver's answer on and keeps it, in place
+    /// of the one kept before.
+    Keep,
+    /// Forwards nothing and answers with what [`Fault::Keep`] kept.
+    Repeat,
+    /// Forwards the first of them and hands the homeserver's answer on, as
+    /// it was given, once [`Relay::relay_all`] or another fault has ended
+    /// this one. The others go through.
+    LateOnce,
 }
 
-/// The fault that is set, with the start of the request lines it is for.
-type Rule = Arc<std::sync::Mutex<Option<(Fault, String)>>>;
+/// The requests a fault is for.
+#[derive(Clone, Debug)]
+struct Which {
+    /// How their request lines start, in lower case.
+    line: String,
+    /// What their bodies hold; nothing for any body.
+    body: Vec<u8>,
+}
+
+impl Which {
+    fn is(&self, line: &str, request: &[u8]) -> bool {
+        line.starts_with(&self.line)
+            && (self.body.is_empty()
+                || request
+                    .windows(self.body.len())
+                    .any(|part| part == self.body.as_slice()))
+    }
+}
+
+/// The fault that is set, with the requests it is for.
+type Rule = Arc<std::sync::Mutex<Option<(Fault, Which)>>>;
+
+/// The answer [`Fault::Keep`] kept, as it was sent.
+type Kept = Arc<std::sync::Mutex<Option<Vec<u8>>>>;
+
+/// The last request [`Fault::Keep`] forwarded.
+type Asked = Arc<std::sync::Mutex<Option<Vec<u8>>>>;
+
+/// The first lines of the requests that came, in lower case.
+type Lines = Arc<std::sync::Mutex<Vec<String>>>;
+
+/// What a relayed connection reads of its [`Relay`].
+#[derive(Clone, Debug)]
+struct Shared {
+    upstream: SocketAddr,
+    refuse: Arc<AtomicBool>,
+    refused: Arc<AtomicUsize>,
+    rule: Rule,
+    kept: Kept,
+    asked: Asked,
+    late: Arc<AtomicBool>,
+    lines: Lines,
+}
 
 /// A running relay; it stops when dropped.
 #[derive(Debug)]
 pub struct Relay {
     url: String,
-    refuse: Arc<AtomicBool>,
-    refused: Arc<AtomicUsize>,
-    rule: Rule,
+    shared: Shared,
     cut: watch::Sender<bool>,
     task: JoinHandle<()>,
 }
@@ -82,11 +132,17 @@ impl Relay {
     pub async fn start(upstream: SocketAddr) -> std::io::Result<Self> {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
         let url = format!("http://{}", listener.local_addr()?);
-        let refuse = Arc::new(AtomicBool::new(false));
-        let refused = Arc::new(AtomicUsize::new(0));
-        let (flag, count) = (Arc::clone(&refuse), Arc::clone(&refused));
-        let rule = Rule::default();
-        let ruled = Arc::clone(&rule);
+        let shared = Shared {
+            upstream,
+            refuse: Arc::default(),
+            refused: Arc::default(),
+            rule: Rule::default(),
+            kept: Kept::default(),
+            asked: Asked::default(),
+            late: Arc::default(),
+            lines: Lines::default(),
+        };
+        let accepting = shared.clone();
         let (cut, watching) = watch::channel(false);
         let task = tokio::spawn(async move {
             while let Ok((socket, _)) = listener.accept().await {
@@ -94,21 +150,12 @@ impl Relay {
                     drop(socket);
                     continue;
                 }
-                tokio::spawn(relay(
-                    socket,
-                    upstream,
-                    Arc::clone(&flag),
-                    Arc::clone(&count),
-                    Arc::clone(&ruled),
-                    watching.clone(),
-                ));
+                tokio::spawn(relay(socket, accepting.clone(), watching.clone()));
             }
         });
         Ok(Self {
             url,
-            refuse,
-            refused,
-            rule,
+            shared,
             cut,
             task,
         })
@@ -122,14 +169,23 @@ impl Relay {
 
     /// Turns the refusal of media uploads on or off.
     pub fn refuse_uploads(&self, on: bool) {
-        self.refuse.store(on, Ordering::SeqCst);
+        self.shared.refuse.store(on, Ordering::SeqCst);
     }
 
     /// Does `fault` to every request of `method` whose path starts with
     /// `path`, until [`Relay::relay_all`].
     pub fn fail(&self, fault: Fault, method: &str, path: &str) {
-        let line = format!("{method} {path}").to_ascii_lowercase();
-        self.set_rule(Some((fault, line)));
+        self.fail_holding(fault, method, path, "");
+    }
+
+    /// As [`Relay::fail`], only for the requests whose body holds `body`:
+    /// two syncs differ in nothing else.
+    pub fn fail_holding(&self, fault: Fault, method: &str, path: &str, body: &str) {
+        let which = Which {
+            line: format!("{method} {path}").to_ascii_lowercase(),
+            body: body.into(),
+        };
+        self.set_rule(Some((fault, which)));
     }
 
     /// Ends what [`Relay::fail`] set.
@@ -137,17 +193,58 @@ impl Relay {
         self.set_rule(None);
     }
 
-    fn set_rule(&self, to: Option<(Fault, String)>) {
+    fn set_rule(&self, to: Option<(Fault, Which)>) {
         *self
+            .shared
             .rule
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = to;
     }
 
+    /// The answer [`Fault::Keep`] kept, as text.
+    #[must_use]
+    pub fn kept(&self) -> Option<String> {
+        let kept = self.shared.kept()?;
+        Some(String::from_utf8_lossy(&kept).into_owned())
+    }
+
+    /// Sends the last request [`Fault::Keep`] forwarded once more and keeps
+    /// its answer, so that a test need not wait until an account asks again.
+    pub async fn keep_again(&self) {
+        let asked = self.shared.asked.lock();
+        let asked = asked
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        if let Some(request) = asked
+            && let Some(answer) = whole_answer(self.shared.upstream, &request).await
+        {
+            self.shared.keep(&answer);
+        }
+    }
+
+    /// Whether [`Fault::LateOnce`] has held an answer back.
+    #[must_use]
+    pub fn late(&self) -> bool {
+        self.shared.late.load(Ordering::SeqCst)
+    }
+
+    /// How many requests of `method` whose path starts with `path` came.
+    #[must_use]
+    pub fn count(&self, method: &str, path: &str) -> usize {
+        let start = format!("{method} {path}").to_ascii_lowercase();
+        self.shared
+            .lines
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .filter(|line| line.starts_with(&start))
+            .count()
+    }
+
     /// How many requests the relay has answered itself.
     #[must_use]
     pub fn refused(&self) -> usize {
-        self.refused.load(Ordering::SeqCst)
+        self.shared.refused.load(Ordering::SeqCst)
     }
 
     /// Cuts the network or restores it: while it is cut, every relayed
@@ -168,15 +265,8 @@ async fn connect(upstream: SocketAddr) -> std::io::Result<TcpStream> {
 
 /// Relays one connection until either side closes it or the network is
 /// cut, which closes both.
-async fn relay(
-    client: TcpStream,
-    upstream: SocketAddr,
-    refuse: Arc<AtomicBool>,
-    refused: Arc<AtomicUsize>,
-    rule: Rule,
-    mut cut: watch::Receiver<bool>,
-) {
-    let Ok(server) = connect(upstream).await else {
+async fn relay(client: TcpStream, shared: Shared, mut cut: watch::Receiver<bool>) {
+    let Ok(server) = connect(shared.upstream).await else {
         return;
     };
     let (from_client, to_client) = client.into_split();
@@ -184,7 +274,7 @@ async fn relay(
     let to_client = Arc::new(Mutex::new(to_client));
     let back = tokio::spawn(copy_back(from_server, Arc::clone(&to_client)));
     tokio::select! {
-        () = forward(from_client, to_server, &to_client, upstream, &refuse, &refused, &rule) => {}
+        () = forward(from_client, to_server, &to_client, &shared) => {}
         _cut = cut.wait_for(|cut| *cut) => {}
     }
     back.abort();
@@ -195,10 +285,7 @@ async fn forward(
     mut from_client: OwnedReadHalf,
     mut to_server: OwnedWriteHalf,
     to_client: &Mutex<OwnedWriteHalf>,
-    upstream: SocketAddr,
-    refuse: &AtomicBool,
-    refused: &AtomicUsize,
-    rule: &std::sync::Mutex<Option<(Fault, String)>>,
+    shared: &Shared,
 ) {
     let mut buf: Vec<u8> = Vec::new();
     loop {
@@ -227,19 +314,46 @@ async fn forward(
         }
         let request: Vec<u8> = buf.drain(..total).collect();
         let line = head.lines().next().unwrap_or_default();
+        shared
+            .lines
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(line.to_owned());
         let upload =
             line.starts_with("post ") && line.contains("/media/") && line.contains("/upload");
-        let fault = rule
+        let fault = shared
+            .rule
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
-            .filter(|(_, start)| line.starts_with(start.as_str()))
-            .map(|(fault, _)| *fault);
-        if fault == Some(Fault::LoseAnswer) && !answered(upstream, &request).await {
+            .filter(|(_, which)| which.is(line, &request))
+            .map(|(fault, _)| *fault)
+            .filter(|fault| *fault != Fault::LateOnce || !shared.late.swap(true, Ordering::SeqCst));
+        if let Some(fault @ (Fault::Keep | Fault::Repeat | Fault::LateOnce)) = fault {
+            let answer = if fault == Fault::Repeat {
+                shared.kept()
+            } else {
+                whole_answer(shared.upstream, &request).await
+            };
+            if fault == Fault::Keep {
+                shared.remember(&request);
+            }
+            match (fault, &answer) {
+                (Fault::Keep, Some(answer)) => shared.keep(answer),
+                (Fault::LateOnce, Some(_)) => shared.held_back().await,
+                _ => {}
+            }
+            let Some(answer) = answer else { break };
+            if to_client.lock().await.write_all(&answer).await.is_err() {
+                break;
+            }
+            continue;
+        }
+        if fault == Some(Fault::LoseAnswer) && !answered(shared.upstream, &request).await {
             break;
         }
-        if fault.is_some() || (upload && refuse.load(Ordering::SeqCst)) {
-            refused.fetch_add(1, Ordering::SeqCst);
+        if fault.is_some() || (upload && shared.refuse.load(Ordering::SeqCst)) {
+            shared.refused.fetch_add(1, Ordering::SeqCst);
             let answer = format!(
                 "HTTP/1.1 413 Payload Too Large\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{REFUSAL}",
                 REFUSAL.len()
@@ -259,6 +373,68 @@ async fn forward(
             break;
         }
     }
+}
+
+impl Shared {
+    /// Waits until [`Fault::LateOnce`] has ended.
+    async fn held_back(&self) {
+        let holds = || {
+            let rule = self.rule.lock();
+            let rule = rule.unwrap_or_else(std::sync::PoisonError::into_inner);
+            matches!(*rule, Some((Fault::LateOnce, _)))
+        };
+        while holds() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    }
+
+    fn keep(&self, answer: &[u8]) {
+        *self
+            .kept
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(answer.to_vec());
+    }
+
+    fn remember(&self, request: &[u8]) {
+        *self
+            .asked
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(request.to_vec());
+    }
+
+    fn kept(&self) -> Option<Vec<u8>> {
+        self.kept
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+}
+
+/// Sends `request` to the homeserver on a connection of its own and returns
+/// its whole answer, whose body ends with its `content-length` or, sent in
+/// chunks, with the last chunk; `None` for any other.
+async fn whole_answer(upstream: SocketAddr, request: &[u8]) -> Option<Vec<u8>> {
+    let (mut from, mut to) = connect(upstream).await.ok()?.into_split();
+    to.write_all(request).await.ok()?;
+    let mut answer = Vec::new();
+    let head_end = read_head(&mut from, &mut answer).await?;
+    let head = String::from_utf8_lossy(&answer[..head_end]).to_ascii_lowercase();
+    if head.contains("transfer-encoding: chunked") {
+        while !answer.ends_with(b"\r\n0\r\n\r\n") {
+            read_more(&mut from, &mut answer).await?;
+        }
+        return Some(answer);
+    }
+    let length = head
+        .lines()
+        .find_map(|l| l.strip_prefix("content-length:"))
+        .and_then(|v| v.trim().parse::<usize>().ok())?;
+    let total = head_end + 4 + length;
+    while answer.len() < total {
+        read_more(&mut from, &mut answer).await?;
+    }
+    answer.truncate(total);
+    Some(answer)
 }
 
 /// Sends `request` to the homeserver on a connection of its own, and

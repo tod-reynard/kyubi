@@ -32,9 +32,9 @@
 //! to be stopped. The waits are the same for every account and start from the
 //! account's own readings, so nothing is sent for several accounts at once
 //! (D11).
-use super::Stage;
 #[cfg(verus_only)]
 use super::spec_running;
+use super::{Stage, is_running};
 use vstd::prelude::*;
 
 verus! {
@@ -341,11 +341,38 @@ pub fn own_keys_step(state: OwnKeys, input: OwnKeysInput, facts: OwnKeysFacts) -
         state.work is Nothing || state.work is Waiting && !(input is WaitOver)
             || state.work is Asking && input is Answered),
 {
-    // A stub (D71): the verus-prover writes the body. It never waits, which
-    // IR-21 refuses.
-    let _ = input;
-    let _ = facts;
-    (state, None)
+    let resetting = is_running(facts.reset);
+    let verified = matches!(facts.device, OwnDevice::Verified);
+    let online = matches!(input, OwnKeysInput::Online);
+    let asked = if verified || online {
+        0
+    } else {
+        state.asked
+    };
+    if matches!(state.work, OwnKeysWork::Asking) && !matches!(input, OwnKeysInput::Answered) {
+        return if resetting {
+            (OwnKeys { asked, work: OwnKeysWork::Nothing }, Some(OwnKeysAction::DropRequest))
+        } else {
+            (OwnKeys { asked, work: OwnKeysWork::Asking }, None)
+        };
+    }
+    let unverified = matches!(facts.device, OwnDevice::Unverified);
+    let holds_key = matches!(facts.holds_key, Some(true));
+    let wanted = unverified && holds_key && !resetting && asked < MOST_ASKS;
+    if !wanted {
+        (OwnKeys { asked, work: OwnKeysWork::Nothing }, None)
+    } else if !matches!(state.work, OwnKeysWork::Waiting) {
+        let ms = if asked == 0 {
+            FIRST_WAIT_MS
+        } else {
+            SECOND_WAIT_MS
+        };
+        (OwnKeys { asked, work: OwnKeysWork::Waiting }, Some(OwnKeysAction::Wait { ms }))
+    } else if matches!(input, OwnKeysInput::WaitOver) {
+        (OwnKeys { asked: asked + 1, work: OwnKeysWork::Asking }, Some(OwnKeysAction::Ask))
+    } else {
+        (OwnKeys { asked, work: OwnKeysWork::Waiting }, None)
+    }
 }
 
 /// IR-20, IR-21, IR-22. D393 in values: a device that was recovered and reads
@@ -457,6 +484,9 @@ pub proof fn lemma_ir21_each_request_follows_its_wait(
     ensures
         exists|i: int| #[trigger] spec_waited_since(inputs, i, j),
 {
+    hide(spec_own_run);
+    let i = lemma_a_wait_began(inputs, j);
+    assert(spec_waited_since(inputs, i, j));
 }
 
 /// IR-22. Over any run of inputs from the start, a stretch in which no reading
@@ -476,6 +506,7 @@ pub proof fn lemma_ir22_two_requests_until_verified_or_online(
     ensures
         spec_asks_from(inputs, from) <= 2,
 {
+    lemma_asks_are_counted(inputs, from);
 }
 
 /// IR-22, IR-24. Coming back online is a reading that forgets the requests
@@ -564,6 +595,105 @@ pub proof fn lemma_ir24_one_request_at_a_time(
     ensures
         exists|m: int| m < j && #[trigger] spec_request_ended_at(inputs, i, m),
 {
+    if forall|m: int| m < j ==> !#[trigger] spec_request_ended_at(inputs, i, m) {
+        lemma_out_until_ended(inputs, i, j);
+    }
+}
+
+/// The state before a run's first input.
+proof fn lemma_own_run_start(inputs: Seq<(OwnKeysInput, OwnKeysFacts)>)
+    ensures
+        spec_own_run(inputs.take(0)) == spec_own_start(),
+{
+}
+
+/// The state after one input more of a run.
+proof fn lemma_own_run_step(inputs: Seq<(OwnKeysInput, OwnKeysFacts)>, k: int)
+    requires
+        0 <= k < inputs.len(),
+    ensures
+        spec_own_run(inputs.take(k + 1)) == spec_own_keys(
+            spec_own_run(inputs.take(k)),
+            inputs[k].0,
+            inputs[k].1,
+        ).0,
+{
+    assert(inputs.take(k + 1).drop_last() =~= inputs.take(k));
+}
+
+/// For IR-21: whether input `i` of a run began a wait that still goes on before
+/// input `k`, with every reading since then speaking for the request.
+spec fn spec_waits_since(inputs: Seq<(OwnKeysInput, OwnKeysFacts)>, i: int, k: int) -> bool {
+    &&& 0 <= i < k <= inputs.len()
+    &&& spec_own_action_at(inputs, i) == Some(OwnKeysAction::Wait { ms: 5_000 })
+        || spec_own_action_at(inputs, i) == Some(OwnKeysAction::Wait { ms: 30_000 })
+    &&& forall|n: int|
+        i < n < k ==> !((#[trigger] inputs[n]).0 is WaitOver) && spec_own_action_at(
+            inputs,
+            n,
+        ) is None
+    &&& forall|n: int|
+        i <= n < k ==> (#[trigger] inputs[n]).1.device is Unverified && inputs[n].1.holds_key
+            == Some(true) && inputs[n].1.reset is Idle
+}
+
+/// For IR-21: a state that waits has an input that began the wait.
+proof fn lemma_a_wait_began(inputs: Seq<(OwnKeysInput, OwnKeysFacts)>, k: int) -> (i: int)
+    requires
+        0 <= k <= inputs.len(),
+        spec_own_run(inputs.take(k)).work is Waiting,
+    ensures
+        spec_waits_since(inputs, i, k),
+    decreases k,
+{
+    // An unfolded run names the input before it, which triggers the
+    // quantifiers of `spec_waits_since`, which name the run before that.
+    hide(spec_own_run);
+    if k == 0 {
+        lemma_own_run_start(inputs);
+        0
+    } else {
+        lemma_own_run_step(inputs, k - 1);
+        if spec_own_run(inputs.take(k - 1)).work is Waiting {
+            lemma_a_wait_began(inputs, k - 1)
+        } else {
+            k - 1
+        }
+    }
+}
+
+/// For IR-22: the count of the state is at most two after any run, and at least
+/// the requests of the stretch, since nothing in it sets the count to 0.
+proof fn lemma_asks_are_counted(inputs: Seq<(OwnKeysInput, OwnKeysFacts)>, from: int)
+    requires
+        0 <= from,
+        forall|n: int|
+            from <= n < inputs.len() ==> !((#[trigger] inputs[n]).1.device is Verified) && !(
+            inputs[n].0 is Online),
+    ensures
+        spec_asks_from(inputs, from) <= spec_own_run(inputs).asked <= 2,
+    decreases inputs.len(),
+{
+    if inputs.len() > 0 {
+        lemma_asks_are_counted(inputs.drop_last(), from);
+    }
+}
+
+/// For IR-24: a request is out as long as no input ended it.
+proof fn lemma_out_until_ended(inputs: Seq<(OwnKeysInput, OwnKeysFacts)>, i: int, k: int)
+    requires
+        0 <= i < k <= inputs.len(),
+        spec_own_action_at(inputs, i) == Some(OwnKeysAction::Ask),
+        forall|m: int| m < k ==> !#[trigger] spec_request_ended_at(inputs, i, m),
+    ensures
+        spec_own_run(inputs.take(k)).work is Asking,
+    decreases k,
+{
+    lemma_own_run_step(inputs, k - 1);
+    if i < k - 1 {
+        lemma_out_until_ended(inputs, i, k - 1);
+        assert(!spec_request_ended_at(inputs, i, k - 1));
+    }
 }
 
 } // verus!

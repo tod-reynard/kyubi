@@ -11,15 +11,16 @@
 
 use std::sync::{Arc, OnceLock};
 
-use gpui::{App, Hsla, Pixels, Rems, Rgba, Window, px, rems, rgb};
-use kyubi_core::appearance::ThemeMode;
+use gpui::{App, Hsla, Pixels, Rems, Rgba, Window, WindowAppearance, px, rems, rgb};
+use kyubi_core::appearance::{self, AppearanceMode, ContrastSetting, OsAppearance, ThemeMode};
 use kyubi_core::identity::{Palette, identity_colour};
 use kyubi_core::palette::{Expansion, expand_palette};
 use kyubi_core::rich_text::Rgb;
 use kyubi_core::theme::ThemeColours;
-use kyubi_settings::groups::Zoom;
+use kyubi_settings::groups::{self, Zoom};
 
 use crate::assets::{MONO, SANS};
+use crate::os_contrast;
 
 /// The corner radius of a control: a button, an input, a list row.
 pub const RADIUS_CONTROL: Rems = scaled(5.);
@@ -59,6 +60,32 @@ pub struct Look {
     pub mode: ThemeMode,
     /// Whether text has 7:1 and nothing is drawn fainter than its token.
     pub high_contrast: bool,
+}
+
+impl Look {
+    /// The theme the settings ask for in `window`, by the core's answer
+    /// (AP-1 to AP-6). The conversions of `WindowAppearance` and of the two
+    /// settings are the only shell part.
+    pub(crate) fn wanted(setting: &groups::Appearance, window: &Window, cx: &App) -> Self {
+        let os = match window.appearance() {
+            WindowAppearance::Light | WindowAppearance::VibrantLight => OsAppearance::Light,
+            WindowAppearance::Dark | WindowAppearance::VibrantDark => OsAppearance::Dark,
+        };
+        let mode = match setting.mode {
+            groups::AppearanceMode::System => AppearanceMode::System,
+            groups::AppearanceMode::Light => AppearanceMode::Light,
+            groups::AppearanceMode::Dark => AppearanceMode::Dark,
+        };
+        let contrast = match setting.contrast {
+            groups::Contrast::System => ContrastSetting::System,
+            groups::Contrast::Normal => ContrastSetting::Normal,
+            groups::Contrast::High => ContrastSetting::High,
+        };
+        Self {
+            mode: appearance::resolve(mode, os),
+            high_contrast: appearance::use_high_contrast(contrast, os_contrast::now(cx)),
+        }
+    }
 }
 
 /// The theme of ordinary contrast.

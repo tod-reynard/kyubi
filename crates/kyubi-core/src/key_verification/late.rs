@@ -96,8 +96,9 @@ pub enum FlowSeen {
     Never,
     /// The SDK holds the flow, and it is neither done nor cancelled.
     Runs,
-    /// The flow was done or cancelled since kyubi started, whether or not
-    /// the SDK still remembers it.
+    /// The flow is over: it was done or cancelled since kyubi started,
+    /// whether or not the SDK still remembers it, or the room's messages
+    /// show that it is.
     Ended,
 }
 
@@ -129,8 +130,8 @@ pub enum LateKind {
 /// One of a room's last messages, as the shell reads it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct LateMessage {
-    /// Whether one of the keys that just came opens it, so that it was
-    /// handled before its key.
+    /// Whether it was handled before the key that opens it, and the SDK has
+    /// not had it with its key since.
     pub opened: bool,
     /// Whether the account's own user ID sent it, from any device. Another
     /// of the user's accounts is not the account's own here, whatever
@@ -209,8 +210,49 @@ pub fn read_from(messages: &[LateMessage], now_ms: u64) -> (from: Option<usize>)
                     k < j < messages@.len() && spec_harmful(#[trigger] messages@[j], now_ms)
         }),
 {
-    let _ = (messages, now_ms);
-    None
+    let now_s = now_ms / 1000;
+    let mut from: Option<usize> = None;
+    let mut i = messages.len();
+    while i > 0
+        invariant
+            i <= messages@.len(),
+            now_s == now_ms / 1000,
+            from matches Some(f) ==> i <= f < messages@.len() && spec_wanted(
+                messages@[f as int],
+                now_ms,
+            ),
+            forall|k: int|
+                i <= k < messages@.len() && (from matches Some(f) ==> k < f) ==> !spec_wanted(
+                    #[trigger] messages@[k],
+                    now_ms,
+                ),
+            forall|j: int|
+                i <= j < messages@.len() ==> !spec_harmful(#[trigger] messages@[j], now_ms),
+        decreases i,
+    {
+        i -= 1;
+        let message = messages[i];
+        let sent_s = message.sent_ms / 1000;
+        let old = now_s > sent_s + 600;
+        let ahead = sent_s > now_s + 300;
+        let (wanted, harmful) = match message.kind {
+            LateKind::Request { to_me: true, flow: FlowSeen::Never, beside: false } => (
+                !old && !ahead,
+                false,
+            ),
+            LateKind::Request { to_me: true, flow: FlowSeen::Never, beside: true }
+            | LateKind::Request { to_me: true, flow: FlowSeen::Ended, .. } => (false, !old),
+            LateKind::Step { flow: FlowSeen::Runs } => (true, false),
+            _ => (false, false),
+        };
+        if harmful && !message.own {
+            return from;
+        }
+        if wanted && message.opened && !message.own {
+            from = Some(i);
+        }
+    }
+    from
 }
 
 /// KV-18 in values. The last moment a request is taken and the first it is
@@ -415,20 +457,32 @@ pub proof fn lemma_kv21_the_answer_in_values()
             let gives = |messages: Seq<LateMessage>, from: Option<usize>|
                 spec_reads_from(messages, now, from);
             &&& gives(seq![], None)
-            &&& gives(seq![text, over], None)
+            &&& gives(
+                seq![text, over],
+                None,
+            )
             // The first wanted one, not the last, and only from there.
             &&& gives(seq![step], Some(0))
             &&& gives(seq![text, new, text], Some(1))
             &&& gives(seq![step, text, step], Some(0))
-            &&& gives(seq![new, step], Some(0))
+            &&& gives(
+                seq![new, step],
+                Some(0),
+            )
             // A harmful one after it forbids it; one before it does not.
             &&& gives(seq![step, over], None)
             &&& gives(seq![new, text, beside], None)
             &&& gives(seq![step, ahead], None)
             &&& gives(seq![over, step], Some(1))
-            &&& gives(seq![beside, over, text, new], Some(3))
+            &&& gives(
+                seq![beside, over, text, new],
+                Some(3),
+            )
             // One that is too old is no longer in the way.
-            &&& gives(seq![step, past], Some(0))
+            &&& gives(
+                seq![step, past],
+                Some(0),
+            )
             // What can still be read is read, though not all that is wanted.
             &&& gives(seq![step, over, text, new, step], Some(3))
             &&& gives(seq![step, over, step, beside], None)
@@ -458,6 +512,11 @@ pub proof fn lemma_kv21_the_first_wanted_after_the_last_harmful(
                 clear <= k < messages.len() ==> !spec_wanted(#[trigger] messages[k], now_ms),
         },
 {
+    // From `clear` on, a reading may begin exactly at what is wanted.
+    assert forall|k: int| clear <= k < messages.len() implies spec_wanted(
+        #[trigger] messages[k],
+        now_ms,
+    ) == spec_may_begin(messages, now_ms, k) by {}
 }
 
 /// KV-21. There is one answer for a list and a moment.

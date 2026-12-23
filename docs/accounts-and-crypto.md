@@ -156,14 +156,16 @@ started; a registry that does not open under its own key stops startup
 instead of being replaced. In a run whose secrets go to the harness's
 fixture store, a registry with no key in that store stops startup as
 well, before anything in the root is created or moved: its key may be in
-the OS keyring (ST-18, 2026-12-22). Every password login records its
-account once the session is stored, labelled "Account N" with N from
-`next_account_label` (ST-6), ordered by `next_order` (ST-7), and in the
-profile of the window it was added from (D37). One lock serializes the
-writes. `profile` was added without a version bump: a registry written
-before it reads every account into `default`. `kyubi` passes the
-registry's homeservers to the automation gate as the root's stored
-accounts (AG-1). Accounts are not restored at startup yet
+the OS keyring (ST-18, 2026-12-22). The same goes for a `keys.enc` that
+opens and holds no state key ([D392](architecture.md#decision-records)).
+Every password login records its account once the session is stored,
+labelled "Account N" with N from `next_account_label` (ST-6), ordered by
+`next_order` (ST-7), and in the profile of the window it was added from
+(D37). One lock serializes the writes. `profile` was added without a
+version bump: a registry written before it reads every account into
+`default`. `kyubi` passes the registry's homeservers to the automation
+gate as the root's stored accounts (AG-1). Accounts are not restored at
+startup yet
 ([Restoring at startup](#restoring-at-startup)).
 
 ### What each account owns
@@ -1139,7 +1141,7 @@ settings when the actor builds the `Client`. Their SDK types are in
 |---|---|---|
 | `EncryptionSettings::auto_enable_cross_signing` | `true` | Every account gets an identity. Without one, MSC4268 sharing and identity-based key distribution cannot work. |
 | `EncryptionSettings::auto_enable_backups` | `true` | A new device can read old history. Pooled decryption writes no key into a store, so nothing pooled reaches a backup ([Backups and their download](#backups-and-their-download)). |
-| `EncryptionSettings::backup_download_strategy` | from `encryption.backup_download`: `once` (default) is `OneShot`; `once-and-per-message` is proposed as `OneShot` plus kyubi's own per-message download | [D46][dr]: the whole backup is downloaded once after recovery, so a pooled decryption never fetches from the decrypting account's backup. The earlier design picked `AfterDecryptionFailure`. `Manual` is the SDK default. The mapping and its alternative are in [Backups and their download](#backups-and-their-download). |
+| `EncryptionSettings::backup_download_strategy` | from `encryption.backup_download`: `once` (default) is `OneShot`; `once-and-per-message` is `OneShot` plus kyubi's own per-message download ([D391][dr]) | [D46][dr]: the whole backup is downloaded once after recovery, so a pooled decryption never fetches from the decrypting account's backup. The earlier design picked `AfterDecryptionFailure`. `Manual` is the SDK default. The mapping and its alternative are in [Backups and their download](#backups-and-their-download). |
 | Recipient strategy (`CollectStrategy`) | from `encryption.send_to`: `cross-signed-devices` (default) is `IdentityBasedStrategy` | MSC4153 ([below](#excluding-insecure-devices-msc4153)). |
 | `DecryptionSettings::sender_device_trust_requirement` | from `encryption.receive_from`: `any-device` (default since [D135][dr]) is `Untrusted` | MSC4153 and D135: the row shows the SDK's shield instead of hiding the message. |
 | Share history on invite | on | MSC4268, [D12][dr], kept by [D46][dr]. |
@@ -1151,13 +1153,14 @@ reaches the builder as `ClientSpec::send_to` the way
 registered (2026-12-12) and reaches the builder as
 `ClientSpec::receive_from`, resolved in each restored account's own
 context and in the window's profile for a new login; it is read when the
-account starts, so a change applies at its next start (restarting the
-actor on a change is not built, TODO.md). `encryption.backup_download`
-reaches the builder as `ClientSpec::backup_download`, resolved for the
-window's profile when the account manager adds an account. Both of its
-values build with `OneShot` for now. The per-row fetch that
-`once-and-per-message` adds is not built: whether a row may fetch is the
-key-pool policy's answer (KS-25), which the shell will ask (TODO.md).
+account starts, so a change applies at its next start, which the
+settings editor says beside each of these settings (restarting the actor
+on a change is not built, TODO.md). `encryption.backup_download` reaches
+the builder as `ClientSpec::backup_download`, resolved for the window's
+profile when the account manager adds an account. Both of its values
+build with `OneShot`; the per-row fetch that `once-and-per-message` adds
+is the account's asker's, as `Options::backup_download` says
+([Backups and their download](#backups-and-their-download)).
 
 ### Cross-signing bootstrap
 
@@ -1627,8 +1630,14 @@ two T1a runs stalled after kyubi confirmed, and the peer's SAS never
 finished (observed 2026-12-02). The likely cause is that kyubi missed
 the peer's MAC, which the peer sends immediately before its done
 *[inferred]*. With the subscription, every run passed. A room
-subscription carries up to 20 events. A request that a room subscription
-delivers again maps to the flow already held.
+subscription carries up to 20 events. Two gaps that were behind such
+stalls are closed since 2026-12-23 ([D394][dr]): after each step of the
+flow the actor makes one short sync request, which sends the replies the
+SDK holds back (`AccountSync::send_replies`), and when a key opens a
+verification message that is already there, a request included, one that
+reads the room again from that message on ([D395][dr],
+`account/late.rs`). A request that a room subscription delivers again
+maps to the flow already held.
 
 A request from another user is lost when kyubi cannot decrypt it as its
 sync brings it, for the reason above
@@ -1661,10 +1670,10 @@ has come back with a sync. Not built yet: when the wait ends and what a
 cancel undoes wait on a core specification (TODO.md), and until then the
 actor refuses a request when the SDK finds no direct room with the user
 (`Client::get_dm_room`), so no room is made and nothing is sent
-(2026-12-13). Kyubi often sees the other side's event about 30 seconds
-late, one sliding-sync long poll; a traced run placed the delay on the
-server's side
-([Q125](open-questions.md#settled-by-a-test-or-prototype)).
+(2026-12-13). The 30 seconds that a step often took were kyubi's own
+replies waiting in the SDK
+([Q125](open-questions.md#settled-by-a-test-or-prototype)); D394 sends
+them at once.
 
 The actor cannot tell whether the other user is another local account.
 So nothing yet enforces the rule against interactive verification
@@ -2105,9 +2114,7 @@ Where the build differs from or adds to the text below:
   row or of its sender ([D56](architecture.md#decision-records), built
   2026-12-04), and the actor refuses each unconfirmed one too.
 - **What is not built.** The shield of a pooled row as the decrypting
-  account's view (the timeline draws the row's own shield since D135),
-  and the per-message backup fetch of `once-and-per-message`
-  ([Backups and their download](#backups-and-their-download)).
+  account's view (the timeline draws the row's own shield since D135).
 
 #### Which accounts are asked
 
@@ -2378,7 +2385,8 @@ writes nothing to any store, so nothing pooled reaches a backup, and
   [Q122](open-questions.md#settled-by-a-test-or-prototype).
 - **`once-and-per-message` adds a fallback** for keys another client
   writes to the backup later. Turning it on accepts the timing link D46
-  names. Proposed mapping: `OneShot`, plus kyubi's own call to
+  names. The mapping ([D391](architecture.md#decision-records)):
+  `OneShot`, plus kyubi's own call to
   `Backups::download_room_key(room, session)` (backups `mod.rs` L503
   *[source]*) for the account's own undecryptable rows only, never for a
   pooled attempt. Under this mapping a pooled attempt still never
@@ -2390,9 +2398,17 @@ writes nothing to any store, so nothing pooled reaches a backup, and
   `mod.rs` L1981–1986), which is the link D46 describes, and the whole
   download is lost, because `download_all_room_keys` is private and runs
   only under `OneShot`; kyubi would replace it with
-  `download_room_keys_for_room` (L471) per room. Which mapping to build
-  is open for the owner's review; the proposed one keeps the link
-  smaller than D46 assumed.
+  `download_room_keys_for_room` (L471) per room. The mapping built keeps
+  the link smaller than D46 assumed. *Built, 2026-12-22:*
+  `kyubi-matrix`'s `key_pool.rs` (`Fetches`) asks the core at each sight
+  of a row (KS-42) and makes the request; the key then reaches the row
+  through the account's own store, as one from a sync does. A row
+  fetches once in a run. When a row may be fetched for again is
+  [Q308](open-questions.md#for-the-user). The T1a test
+  `a_row_fetches_its_key_from_the_backup_when_the_setting_says_so`
+  recovers a device while the server fails the whole download: its rows
+  decrypt under `once-and-per-message` and stay undecryptable under
+  `once`.
 
 #### Linkability and blast radius
 

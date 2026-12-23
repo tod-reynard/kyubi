@@ -123,9 +123,7 @@ impl super::Actor {
     pub(super) async fn restart_if_due(&mut self) {
         let state = self.state.get();
         if kyubi_core::sync_restart::restart_due(state) {
-            // Sync rests: it starts when the call it rests for has ended.
-            if let Some(starts) = &mut self.sync_rests {
-                *starts = true;
+            if self.start_waits() {
                 return;
             }
             tracing::info!(name: log_events::ACCOUNT_SYNC_RESTARTED, state = super::state_name(state));
@@ -135,6 +133,16 @@ impl super::Actor {
 }
 
 impl super::Actor {
+    /// Whether a start of sync must wait, since sync rests; it then starts
+    /// when the call it rests for has ended ([`Self::resume_sync`]).
+    pub(super) const fn start_waits(&mut self) -> bool {
+        if let Some(starts) = &mut self.sync_rests {
+            *starts = true;
+            return true;
+        }
+        false
+    }
+
     /// Starts sync again after it rested while a reset offered new keys to
     /// the server (`super::super::identity_reset::carry_out`), if it ran
     /// before or a start came due meanwhile, and the account may still be
@@ -146,6 +154,7 @@ impl super::Actor {
         if starts
             && (kyubi_core::sync_restart::restart_due(state) || state == AccountState::Starting)
         {
+            self.asking.sync_resumes();
             self.sync.start().await;
         }
     }

@@ -180,7 +180,13 @@ pub fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     temp_name.push(format!(".tmp-{}", uuid::Uuid::new_v4().simple()));
     let temp = dir.join(temp_name);
     let result = (|| {
-        let mut file = std::fs::File::create_new(&temp)?;
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        // The owner's alone: a file sealed under a passphrase can be guessed
+        // at by whoever can read it.
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut file = options.open(&temp)?;
         file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);

@@ -31,6 +31,7 @@ pub mod filter;
 pub mod focused;
 pub mod held;
 pub mod identity_reset;
+mod late;
 pub mod latest;
 pub mod layouts;
 pub mod links;
@@ -326,14 +327,21 @@ pub enum BackupDownload {
     /// The whole backup once, and also a missing key per undecryptable row
     /// of the account's own timeline. The per-row fetch is kyubi's own call
     /// to `Backups::download_room_key`, asked of the core's key-pool policy
-    /// (KS-25), never the SDK's `AfterDecryptionFailure`, whose task would
-    /// also fetch for a pooled attempt (D46). It is not built yet (TODO.md,
-    /// the per-row backup fetch); until then this value downloads as
-    /// [`BackupDownload::Once`] does.
+    /// (KS-42), never the SDK's `AfterDecryptionFailure`, whose task would
+    /// also fetch for a pooled attempt (D46, D391).
     OnceAndPerMessage,
 }
 
 impl BackupDownload {
+    /// What the setting downloads, as the core's `download_plan` says
+    /// (KS-25).
+    pub(crate) fn plan(self) -> kyubi_core::key_pool::DownloadPlan {
+        kyubi_core::key_pool::download_plan(match self {
+            Self::Once => kyubi_core::key_pool::BackupDownload::Once,
+            Self::OnceAndPerMessage => kyubi_core::key_pool::BackupDownload::OnceAndPerMessage,
+        })
+    }
+
     /// The SDK strategy the client is built with: `OneShot` for both values
     /// (accounts-and-crypto.md, Backups and their download). One client has
     /// one strategy, and only `OneShot` downloads the whole backup
@@ -345,11 +353,7 @@ impl BackupDownload {
     /// answer.
     #[must_use]
     pub fn strategy(self) -> BackupDownloadStrategy {
-        let setting = match self {
-            Self::Once => kyubi_core::key_pool::BackupDownload::Once,
-            Self::OnceAndPerMessage => kyubi_core::key_pool::BackupDownload::OnceAndPerMessage,
-        };
-        if kyubi_core::key_pool::download_plan(setting).one_shot {
+        if self.plan().one_shot {
             BackupDownloadStrategy::OneShot
         } else {
             BackupDownloadStrategy::Manual

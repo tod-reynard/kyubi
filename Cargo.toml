@@ -137,7 +137,7 @@ zip = { version = "9.9.0", default-features = false }
 
 # Keys, secrets and the keyring (D14).
 apple-native-keyring-store = { version = "1.0.3", default-features = false, features = ["keychain"] }
-argon2 = "0.6.0"
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
 chacha20poly1305 = "0.11.0"
 keyring-core = "1.1.0"
 secrecy = "0.10.3"
@@ -304,6 +304,9 @@ debug = false
 [profile.dev.package]
 taffy = { opt-level = 3 }    # GPUI layout (a gpui 0.3.0 dependency); Zed does the same
 resvg = { opt-level = 3 }
+# Stretching a passphrase takes many seconds without it.
+argon2 = { opt-level = 3 }
+blake2 = { opt-level = 3 }
 # The view tests spend most of their time in these three (D222).
 gpui = { opt-level = 1 }
 gpui-base = { opt-level = 1 }

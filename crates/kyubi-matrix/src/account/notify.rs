@@ -490,7 +490,7 @@ fn flagged_as(event: &RawAnySyncOrStrippedTimelineEvent) -> FlaggedAs {
 /// core's `NotifySession::start` takes it: `None` where the clock stands
 /// before the epoch or past what a `u64` holds. It converts and decides
 /// nothing: what a session without a start reports is the core's (NT-16).
-fn now_ms() -> Option<u64> {
+pub(super) fn now_ms() -> Option<u64> {
     let since = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()?;

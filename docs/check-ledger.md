@@ -5225,6 +5225,23 @@ Backfilled on 2026-12-19 (issue 2).
   before the landing is asked for again.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, the two-user verification test, real bugs
+
+- **Check**: `kyubi-e2e`'s T1a test
+  `e2ee::sas_verification_between_two_users_verifies_both_identities`,
+  in a run of all encryption tests against a local tuwunel.
+- **Change under test**: a merge of waiting features, which could not
+  reach the test.
+- **What failed**: "timed out waiting for the request to be ready" after
+  60 seconds, as once in CI on 2026-12-17 (job 154174021608).
+- **Cause**: two gaps between the SDK's two syncs, which the test meets
+  by chance.
+- **Bug**: [B450 and B451](bug-ledger.md).
+- **Follow-up**: fixed in this entry's commit
+  ([D394](architecture.md#decision-records)); 72 runs, six at a time,
+  passed within 13 seconds each.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, the build of the fuzz targets, slip
 
 - **Check**: `cargo check --locked --bins` in `fuzz/` with warnings
@@ -5392,6 +5409,40 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test expects the room's draft now.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, `e2ee::a_device_that_an_old_answer_made_unverified_heals`, upstream
+
+- **Check**: `kyubi-e2e`'s 27 `e2ee` tests in the cloud container, on
+  the merge that was to land; one of about 15 runs of the suite failed.
+- **Change under test**: the healing of a device (D393) and its tests.
+- **What failed**: within 60 s the relay kept no answer to a key query
+  that names both of the user's devices.
+- **Cause**: most likely B457, found in the next entry's test an hour
+  later; not shown for this one, which passed 378 more runs alone. In
+  nearly all of those exactly one query names both devices.
+- **Bug**: [B457](bug-ledger.md).
+- **Follow-up**: the relay sends the query again itself
+  (`Relay::keep_again`) until an answer names both.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the end-to-end test of SAS with a peer device times out, upstream
+
+- **Check**: the same tests, repeated after the entry above; then 12
+  copies of
+  `e2ee::sas_verification_between_a_peer_device_and_kyubi_ends_trusted`
+  at a time.
+- **Change under test**: none that reaches it; as on 2026-12-21 and
+  2026-12-22.
+- **What failed**: "timed out waiting for the incoming request", though
+  the peer asks twice since the entry of 2026-12-22. Of the 12 copies,
+  each met it within five runs.
+- **Cause**: kyubi was starting as the peer logged in, and never asked
+  for the keys of the new device. The earlier entry's reading, a key
+  query that returns late, explains only some of the runs.
+- **Bug**: [B457](bug-ledger.md).
+- **Follow-up**: before the peer, or the second device, asks again, one
+  more device logs in, so that the server announces the change.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, the relay test of a cut upload on Windows, test
 
 - **Check**: `kyubi-matrix`'s tests on Windows, through `on-ci.yml`.
@@ -5547,4 +5598,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none, nothing had landed.
 - **Follow-up**: `hidden_with` alone writes the reason, into the message
   it makes.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `kyubi` does not compile beside another feature, limit
+
+- **Check**: `cargo clippy` in the cloud container, on the merge of the
+  passphrase window (D392) with a runtime for each account (D233),
+  before the landing.
+- **Change under test**: that merge; git had joined both without a
+  conflict.
+- **What failed**: `main` ends the accounts as kyubi quits, and with the
+  passphrase window it no longer holds them.
+- **Cause**: one feature moved the opening of the accounts out of
+  `main`; the other used what was there.
+- **Bug**: none.
+- **Follow-up**: the start leaves the accounts for `main` once they are
+  shown.
 - **Model**: `claude-opus-5-6`, in Claude Code.

@@ -473,18 +473,18 @@ pub fn choose_secret_store(
         r.keyring_unavailable <==> !(build is Development && !(root is PlatformDefaults)
             && harness_file) && setting is Keyring && !keyring_opens,
 {
-    // The body from before D392 (D71): it does not look at the file, which
-    // ST-19 refuses. The verus-prover writes the new one.
-    let _ = keys_file;
     let development = matches!(build, BuildKind::Development);
     let overridden = !matches!(root, RootSource::PlatformDefaults);
     let wants_keyring = matches!(setting, KeyStorage::Keyring);
     if development && overridden && harness_file {
         SecretStoreChoice { store: SecretStore::FixtureFile, keyring_unavailable: false }
-    } else if wants_keyring && keyring_opens {
+    } else if !keys_file && wants_keyring && keyring_opens {
         SecretStoreChoice { store: SecretStore::OsKeyring, keyring_unavailable: false }
     } else {
-        SecretStoreChoice { store: SecretStore::Passphrase, keyring_unavailable: wants_keyring }
+        SecretStoreChoice {
+            store: SecretStore::Passphrase,
+            keyring_unavailable: wants_keyring && !keyring_opens,
+        }
     }
 }
 
@@ -507,11 +507,13 @@ pub fn passphrase_start(keys_file: bool, registry_exists: bool) -> (r: Passphras
         r is AskNew <==> !keys_file && !registry_exists,
         r is Refuse <==> !keys_file && registry_exists,
 {
-    // A stub (D71): the verus-prover writes the body. It refuses every start,
-    // which ST-20 does not.
-    let _ = keys_file;
-    let _ = registry_exists;
-    PassphraseStart::Refuse
+    if keys_file {
+        PassphraseStart::AskExisting
+    } else if registry_exists {
+        PassphraseStart::Refuse
+    } else {
+        PassphraseStart::AskNew
+    }
 }
 
 /// Decides whether Argon2id may run with the numbers in a `keys.enc`'s header:
@@ -531,11 +533,10 @@ pub fn kdf_params_acceptable(m_kib: u32, passes: u32, lanes: u32) -> (r: bool)
         // What Argon2 asks for beside its ranges.
         r ==> m_kib >= 8 * lanes,
 {
-    // A stub (D71): the verus-prover writes the body. It accepts nothing.
-    let _ = m_kib;
-    let _ = passes;
-    let _ = lanes;
-    false
+    let memory_fits = (LEAST_KDF_MEMORY_KIB..=MOST_KDF_MEMORY_KIB).contains(&m_kib);
+    let passes_fit = (1..=MOST_KDF_PASSES_OR_LANES).contains(&passes);
+    let lanes_fit = (1..=MOST_KDF_PASSES_OR_LANES).contains(&lanes);
+    memory_fits && passes_fit && lanes_fit
 }
 
 /// Checks a new passphrase that the user typed twice. `chars` is the number of
@@ -558,10 +559,13 @@ pub fn check_new_passphrase(chars: usize, alike: bool) -> (r: Result<(), Passphr
         r == Err::<(), PassphraseRefusal>(PassphraseRefusal::TooShort) <==> chars < 8,
         r == Err::<(), PassphraseRefusal>(PassphraseRefusal::NotAlike) <==> chars >= 8 && !alike,
 {
-    // A stub (D71): the verus-prover writes the body. It takes no passphrase.
-    let _ = chars;
-    let _ = alike;
-    Err(PassphraseRefusal::TooShort)
+    if chars < LEAST_PASSPHRASE_CHARS {
+        Err(PassphraseRefusal::TooShort)
+    } else if !alike {
+        Err(PassphraseRefusal::NotAlike)
+    } else {
+        Ok(())
+    }
 }
 
 /// Whether `number` is one of `used`.
@@ -686,16 +690,14 @@ pub fn state_key_action(store: SecretStore, key_present: bool, registry_exists: 
         r is Refuse <==> !key_present && registry_exists && (store is FixtureFile
             || store is Passphrase),
 {
-    // The body from before the amendment of ST-18 (D71): it sets the registry
-    // aside with the passphrase store too. The verus-prover writes the new one.
     if key_present {
         StateKeyAction::UseExisting
     } else if !registry_exists {
         StateKeyAction::CreateFresh
-    } else if matches!(store, SecretStore::FixtureFile) {
-        StateKeyAction::Refuse
-    } else {
+    } else if matches!(store, SecretStore::OsKeyring) {
         StateKeyAction::SetAsideRegistry
+    } else {
+        StateKeyAction::Refuse
     }
 }
 
@@ -715,10 +717,7 @@ pub fn session_place(store: SecretStore, too_large: bool) -> (r: SessionPlace)
         r is SealedFile <==> store is Passphrase || too_large,
         r is Keyring <==> (store is OsKeyring || store is FixtureFile) && !too_large,
 {
-    // The body from before the amendment of ST-9 (D71): it does not look at
-    // the store. The verus-prover writes the new one.
-    let _ = store;
-    if too_large {
+    if matches!(store, SecretStore::Passphrase) || too_large {
         SessionPlace::SealedFile
     } else {
         SessionPlace::Keyring

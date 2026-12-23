@@ -33,14 +33,16 @@ use matrix_sdk_test::event_factory::EventFactory;
 use matrix_sdk_ui::timeline::{
     Timeline, TimelineBuilder, TimelineFocus, TimelineItem, TimelineReadReceiptTracking,
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 
-use super::{Ask, KeyPool, Request, Seat, SeatTasks, asker, spawn, take_seat, watch_keys};
-use crate::account::ReceiveFrom;
+use super::{
+    Answer, Ask, Fetches, KeyPool, Request, Seat, SeatTasks, asker, spawn, take_seat, watch_keys,
+};
 use crate::account::actor::AccountEvent;
 use crate::account::focused::Focused;
 use crate::account::rows::Keys;
+use crate::account::{BackupDownload, ReceiveFrom};
 use crate::storage::AcctId;
 
 /// How long one awaited step may take before the test fails.
@@ -172,7 +174,10 @@ impl Scene {
             .expect("A's seat");
         let keys = Keys::default();
         let (tasks, asks) = if asker == Asker::Runs {
-            (spawn(&seat, a_tasks, a, &client, &keys), None)
+            (
+                spawn(&seat, a_tasks, a, &client, BackupDownload::Once, &keys),
+                None,
+            )
         } else {
             let SeatTasks {
                 asks,
@@ -373,6 +378,70 @@ async fn an_event_focused_panel_reports_its_rows_again_when_asked() {
     scene.stop();
 }
 
+/// D46: an account asked for a pooled decryption fetches nothing from its
+/// own backup, also when its own rows would fetch there
+/// (`once-and-per-message`, D391). B has a backup and its key, is in the
+/// room, and lacks the session.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pooled_attempt_asks_no_backup() {
+    let mut scene = Scene::start(true, true, true).await;
+    let request = scene.asked().await;
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    server.mock_add_room_keys_version().ok().mount().await;
+    client
+        .encryption()
+        .backups()
+        .create()
+        .await
+        .expect("B's backup is made");
+    let _room = server
+        .sync_room(&client, JoinedRoomBuilder::new(room_id!("!pooled:hs.test")))
+        .await;
+    let (requests, served) = mpsc::unbounded_channel();
+    let (_asks, asks) = mpsc::unbounded_channel();
+    let (seat, _tasks) = scene
+        .pool
+        .attach(scene.b, ReceiveFrom::CrossSignedOrLegacy, false)
+        .expect("B's seat");
+    let b_tasks = SeatTasks {
+        asks,
+        requests: served,
+        keys: None,
+    };
+    let tasks = spawn(
+        &seat,
+        b_tasks,
+        scene.b,
+        &client,
+        BackupDownload::OnceAndPerMessage,
+        &Keys::default(),
+    );
+    let (reply, answer) = oneshot::channel();
+    requests
+        .send(Request { reply, ..request })
+        .map_err(|_closed| "B's requests closed")
+        .expect("B's requests are open");
+    let answer = tokio::time::timeout(STEP, answer)
+        .await
+        .expect("B answers in time")
+        .expect("B answers");
+    assert!(matches!(answer, Answer::NotHeld), "B lacks the session");
+    tokio::time::sleep(QUIET).await;
+    let asked = server
+        .received_requests()
+        .await
+        .expect("the mock records requests")
+        .iter()
+        .filter(|request| request.url.path().contains("/room_keys/keys"))
+        .count();
+    assert_eq!(asked, 0, "B's backup is not asked");
+    for task in &tasks {
+        task.abort();
+    }
+    scene.stop();
+}
+
 /// D11 (review answer): a read of the own client due later waits for its
 /// turn, counted from when it was sent and not from when the asker took
 /// it, and the timelines are then asked to report again; nothing before.
@@ -396,7 +465,8 @@ async fn a_read_due_later_waits_for_its_turn_then_has_the_timelines_report_again
         })
         .map_err(|_closed| "A's asks closed")
         .expect("A's asks are open");
-    let task = tokio::spawn(asker(seat.clone(), client, tasks.asks));
+    let (fetches, _ends) = Fetches::new(BackupDownload::Once.plan());
+    let task = tokio::spawn(asker(seat.clone(), client, fetches, tasks.asks));
 
     assert!(
         tokio::time::timeout(Duration::from_millis(1_000), reports.recv())

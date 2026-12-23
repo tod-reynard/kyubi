@@ -50,7 +50,7 @@ use kyubi_matrix::account::{
 };
 use kyubi_matrix::key_pool::KeyPool;
 use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, SecretStore, StoreKey};
-use matrix_sdk::encryption::verification::{SasVerification, Verification};
+use matrix_sdk::encryption::verification::{SasVerification, Verification, VerificationRequest};
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId};
 use secrecy::SecretString;
@@ -62,24 +62,24 @@ use crate::real::settings_route;
 /// How long one scenario step may take.
 const STEP: Duration = Duration::from_secs(60);
 
-/// How long a step of an in-room verification may take. Against tuwunel
-/// v2.1.0 the peer's event sometimes reaches kyubi one sliding-sync long
-/// poll (30 seconds) late, and the emoji wait spans two of the peer's
-/// events (Q125).
-const IN_ROOM_STEP: Duration = Duration::from_secs(150);
+/// How long a step of an in-room verification may take. No step waits for
+/// one of kyubi's long polls (Q125, D394); the emoji's spans two of the
+/// peer's events.
+const IN_ROOM_STEP: Duration = STEP;
 
 /// How long kyubi may take to see what the encryption sync brings: a
 /// peer's to-device verification request, or a device-list change. On CI
 /// run 47000394719 (2026-12-03) the own-device request took longer than
 /// [`STEP`] to arrive and the rerun passed: to-device events come with
-/// sliding sync's long poll, as the in-room ones of Q125 do.
+/// sliding sync's long poll.
 const TO_DEVICE_STEP: Duration = Duration::from_secs(150);
 
 /// How long to wait before a device asks a second time to verify another.
 /// matrix-sdk drops a request whose sending device it has not stored yet
-/// (Q247), and a device that has just logged in may ask before kyubi's key
-/// query for it has returned: once in 120 runs of the peer's test on
-/// 2026-12-22. Longer than one long poll (Q125).
+/// (Q247). A device that has just logged in may ask before kyubi's key query
+/// for it has returned, or kyubi may not know of it at all because it was
+/// starting (B457; see [`announce_devices`]). Longer than one long poll
+/// (Q125).
 const ASK_AGAIN: Duration = Duration::from_secs(40);
 
 fn fixture() -> Fixture {
@@ -225,6 +225,7 @@ impl Account {
         let options = actor::Options {
             pool,
             receive_from: how.receive_from,
+            backup_download: how.backup,
             send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,
             room_settings: how.confirm_send.map(|value| {
                 settings_route(vec![
@@ -381,6 +382,15 @@ impl Account {
                 }
             }
         }
+    }
+
+    /// Stops the actor and waits until it has ended.
+    async fn stop(self) {
+        let (done, stopped) = oneshot::channel();
+        self.handle
+            .command(Command::Stop { done })
+            .expect("the actor runs");
+        stopped.await.expect("the actor stopped");
     }
 
     async fn room(&mut self, name: &str) -> RoomKey {
@@ -626,6 +636,26 @@ async fn peer_until_within(
     }
 }
 
+/// Logs one more device of `user`'s in, which has the homeserver announce the
+/// user's devices as changed: an account that missed one while it was
+/// starting (B457) asks for them all again.
+async fn announce_devices(fixture: &Fixture, user: &User) {
+    let extra = Peer::login(&fixture.homeserver, &user.localpart, &user.password, None)
+        .await
+        .expect("one more device logs in");
+    let own = extra.client().device_id().expect("a device").to_owned();
+    peer_until(&extra, "its keys on the server", async || {
+        let devices = extra
+            .client()
+            .encryption()
+            .get_user_devices(&user.user_id)
+            .await
+            .expect("the device list");
+        devices.get(&own).is_some()
+    })
+    .await;
+}
+
 /// Whether the peer's store, as last synced, holds `user`'s identity as
 /// verified: its own user-signing signature over that user's master key,
 /// which it holds once its homeserver serves the signature back.
@@ -753,6 +783,8 @@ async fn sas_verification_between_a_peer_device_and_kyubi_ends_trusted() {
         .expect("the peer asks to verify kyubi's device");
     if !kyubi.was_asked().await {
         request.cancel().await.expect("the peer takes it back");
+        announce_devices(&fixture, &user).await;
+        tokio::time::sleep(Duration::from_secs(3)).await;
         request = device
             .request_verification()
             .await
@@ -894,18 +926,19 @@ async fn sas_verification_between_a_peer_device_and_kyubi_ends_trusted() {
     .await;
 }
 
-/// Verification between two users: a kyubi account asks a peer user to
-/// verify, which sends the request in the direct room the two share (the
-/// spec has two users verify in a room); the peer accepts, kyubi starts
-/// SAS, the peer accepts it, both see the same seven emoji and confirm.
-/// Each ends trusting the other's device and, through a signature of its
-/// user-signing key, the other's identity.
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
-async fn sas_verification_between_two_users_verifies_both_identities() {
-    let fixture = fixture();
-    let kyubi_user = new_user(&fixture, "verify-a").await;
-    let peer_user = new_user(&fixture, "peer-a").await;
+/// Two users who can verify each other in a direct room they share: the
+/// peer's, and kyubi's, whose account is signed in at `homeserver`.
+struct Pair {
+    peer: Peer,
+    peer_user: User,
+    kyubi: Account,
+    kyubi_user: User,
+    direct: OwnedRoomId,
+}
+
+async fn pair(fixture: &Fixture, homeserver: &str) -> Pair {
+    let kyubi_user = new_user(fixture, "verify-a").await;
+    let peer_user = new_user(fixture, "peer-a").await;
     // The peer needs a cross-signing identity of its own before kyubi
     // fetches it: the SDK takes the identities a SAS verifies when the SAS
     // starts.
@@ -920,13 +953,7 @@ async fn sas_verification_between_two_users_verifies_both_identities() {
     peer.bootstrap_cross_signing(&peer_user.password)
         .await
         .expect("the peer sets up cross-signing");
-    let mut kyubi = Account::login(
-        &fixture.homeserver,
-        &kyubi_user,
-        "verify-a",
-        BackupDownload::Once,
-    )
-    .await;
+    let mut kyubi = Account::login(homeserver, &kyubi_user, "verify-a", BackupDownload::Once).await;
     kyubi
         .until("kyubi's device to be cross-signed", |a| {
             a.device == Some(DeviceStatus::Verified)
@@ -962,6 +989,24 @@ async fn sas_verification_between_two_users_verifies_both_identities() {
             a.rooms.iter().any(|e| e.room == at_kyubi && e.direct)
         })
         .await;
+    Pair {
+        peer,
+        peer_user,
+        kyubi,
+        kyubi_user,
+        direct,
+    }
+}
+
+/// Has kyubi ask the peer to verify, and returns the request on both sides.
+async fn ask_the_peer(pair: &mut Pair) -> (FlowKey, VerificationRequest) {
+    let Pair {
+        peer,
+        peer_user,
+        kyubi,
+        direct,
+        ..
+    } = pair;
     let mut requests = peer.verification_requests();
 
     let requested: FlowOutcome = kyubi
@@ -985,9 +1030,31 @@ async fn sas_verification_between_two_users_verifies_both_identities() {
     assert!(!request.is_self_verification(), "a request between users");
     assert_eq!(
         request.room_id(),
-        Some(direct.as_ref()),
+        Some(&**direct),
         "the request is in the direct room the two share"
     );
+    (flow, request)
+}
+
+/// Verification between two users: a kyubi account asks a peer user to
+/// verify, which sends the request in the direct room the two share (the
+/// spec has two users verify in a room); the peer accepts, kyubi starts
+/// SAS, the peer accepts it, both see the same seven emoji and confirm.
+/// Each ends trusting the other's device and, through a signature of its
+/// user-signing key, the other's identity.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn sas_verification_between_two_users_verifies_both_identities() {
+    let fixture = fixture();
+    let mut pair = pair(&fixture, &fixture.homeserver).await;
+    let (flow, request) = ask_the_peer(&mut pair).await;
+    let Pair {
+        peer,
+        peer_user,
+        mut kyubi,
+        kyubi_user,
+        ..
+    } = pair;
     request.accept().await.expect("the peer accepts");
     kyubi
         .until("the request to be ready", |a| {
@@ -1097,6 +1164,242 @@ async fn sas_verification_between_two_users_verifies_both_identities() {
         .expect("the device")
         .expect("kyubi's device");
     assert!(kyubi_device.is_verified(), "the peer trusts kyubi's device");
+}
+
+/// The other side's "ready" handled before the key that opens it moves the
+/// flow on once the key is there (B451), and what the SDK then answers
+/// leaves at once, not when the encryption's sync asks again (B450).
+///
+/// The relay holds that sync's answer back, and with it the key. The peer
+/// sends one key for all its messages here, so the rest of the flow meets
+/// no late key.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_ready_that_comes_before_its_key_is_read_again() {
+    let fixture = fixture();
+    let relay = Relay::start(upstream(&fixture))
+        .await
+        .expect("the relay starts");
+    let mut pair = pair(&fixture, relay.url()).await;
+    let (flow, request) = ask_the_peer(&mut pair).await;
+    let Pair {
+        peer,
+        mut kyubi,
+        kyubi_user,
+        ..
+    } = pair;
+    let asked = relay.count("POST", "/_matrix/client/v3/keys/query");
+    let signed = relay.count("POST", "/_matrix/client/v3/keys/signatures/upload");
+    let ready = |a: &Account| {
+        a.steps
+            .iter()
+            .any(|(f, s)| *f == flow && matches!(s, VerificationStep::Ready))
+    };
+    relay.fail_holding(
+        Fault::LateOnce,
+        "POST",
+        "/_matrix/client/unstable/org.matrix.simplified_msc3575/sync",
+        "\"conn_id\":\"encryption\"",
+    );
+    // The sync that waits now ends on its own, after 30 seconds at most.
+    tokio::time::timeout(STEP, async {
+        while !relay.late() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the encryption's sync asks again");
+    request.accept().await.expect("the peer accepts");
+    // Time for the message to come; without it the test proves less, and
+    // still passes.
+    assert!(
+        !kyubi.reaches(Duration::from_secs(3), ready).await,
+        "no key, no step"
+    );
+    relay.relay_all();
+    kyubi.until("the request to be ready", ready).await;
+
+    // The encryption's sync catches up, and sends what waits each time it
+    // asks again; then it waits for 30 seconds.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    kyubi
+        .flow_command(|done| Command::StartSas { flow, done })
+        .await;
+    let sas = std::sync::Mutex::new(None);
+    peer_until(&peer, "kyubi's SAS start at the peer", async || {
+        let verification = peer
+            .client()
+            .encryption()
+            .get_verification(&kyubi_user.user_id, request.flow_id())
+            .await;
+        *sas.lock().unwrap() = verification.and_then(Verification::sas);
+        sas.lock().unwrap().is_some()
+    })
+    .await;
+    let sas = sas.into_inner().unwrap().expect("the peer's SAS");
+    sas.accept().await.expect("the peer accepts SAS");
+    // Kyubi's key is one of the replies.
+    let soon = Duration::from_secs(15);
+    peer_until_within(&peer, "kyubi's key at the peer", soon, async || {
+        sas.emoji().is_some()
+    })
+    .await;
+    kyubi
+        .until("kyubi's emoji", |a| {
+            a.steps
+                .iter()
+                .any(|(f, s)| *f == flow && matches!(s, VerificationStep::Emoji(_)))
+        })
+        .await;
+
+    // So is its signature of the peer's identity, after the last step.
+    sas.confirm().await.expect("the peer confirms");
+    kyubi
+        .flow_command(|done| Command::ConfirmSas { flow, done })
+        .await;
+    peer_until_within(&peer, "kyubi's signature", soon, async || {
+        relay.count("POST", "/_matrix/client/v3/keys/signatures/upload") > signed
+    })
+    .await;
+    // The short syncs are one connection: only its first request has the SDK
+    // ask for everyone's devices again (B452). One or two are seen, and 15
+    // with a connection for each.
+    let asked = relay.count("POST", "/_matrix/client/v3/keys/query") - asked;
+    assert!(asked <= 5, "{asked} requests for devices in one flow");
+}
+
+/// A request that comes before the room key that opens it is shown once the
+/// key is there (D395, Q247). The peer writes it under a new key, and the
+/// relay holds the encryption's sync back, and with it the key.
+///
+/// The user has declined a request of the peer just before. That one is not
+/// read again: the SDK has forgotten it by then, passes over the account's
+/// own refusal, and would cancel the two together (B455).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_request_that_comes_before_its_key_is_shown() {
+    let fixture = fixture();
+    let relay = Relay::start(upstream(&fixture))
+        .await
+        .expect("the relay starts");
+    let kyubi_user = new_user(&fixture, "verify-l").await;
+    let peer_user = new_user(&fixture, "peer-l").await;
+    let peer = Peer::login(
+        &fixture.homeserver,
+        &peer_user.localpart,
+        &peer_user.password,
+        None,
+    )
+    .await
+    .expect("the peer logs in");
+    peer.bootstrap_cross_signing(&peer_user.password)
+        .await
+        .expect("the peer sets up cross-signing");
+    let mut kyubi =
+        Account::login(relay.url(), &kyubi_user, "verify-l", BackupDownload::Once).await;
+    kyubi
+        .until("kyubi's device to be cross-signed", |a| {
+            a.device == Some(DeviceStatus::Verified)
+        })
+        .await;
+    let name = format!("direct-{}", random_tag());
+    let direct = peer
+        .create_direct_room(&name, &kyubi_user.user_id)
+        .await
+        .expect("the peer opens a direct room with kyubi");
+    let at_kyubi = kyubi.room(&name).await;
+    kyubi.join(at_kyubi).await;
+    // Kyubi's first message fetches the peer's device and identity, and the
+    // peer reads up to it before it writes itself, as in the test above.
+    kyubi.open(at_kyubi);
+    kyubi.send(at_kyubi, "hello from kyubi").await;
+    kyubi
+        .identity_until(&peer_user.user_id, "the peer's identity at kyubi", |s| {
+            s != IdentityStatus::Unknown
+        })
+        .await;
+    peer.wait_for_text(&direct, "hello from kyubi", STEP)
+        .await
+        .expect("the peer sees kyubi's message");
+
+    let encryption = peer.client().encryption();
+    let identity = encryption
+        .request_user_identity(&kyubi_user.user_id)
+        .await
+        .expect("the peer asks for kyubi's identity")
+        .expect("kyubi's identity");
+    let asked = |a: &Account| {
+        let steps = a.steps.iter();
+        steps
+            .filter(|(_, s)| matches!(s, VerificationStep::Requested { .. }))
+            .count()
+    };
+    let cancelled = |a: &Account| {
+        let steps = a.steps.iter();
+        steps
+            .filter(|(_, s)| matches!(s, VerificationStep::Cancelled { .. }))
+            .count()
+    };
+    let first = identity
+        .request_verification()
+        .await
+        .expect("the peer asks kyubi");
+    assert_eq!(
+        first.room_id(),
+        Some(&*direct),
+        "the peer asks in the direct room"
+    );
+    kyubi.until("the first request", |a| asked(a) == 1).await;
+    let flow = kyubi
+        .steps
+        .iter()
+        .find(|(_, s)| matches!(s, VerificationStep::Requested { .. }))
+        .map(|(flow, _)| *flow)
+        .expect("the first request's flow");
+    kyubi
+        .flow_command(|done| Command::CancelVerification { flow, done })
+        .await;
+    kyubi.until("its end", |a| cancelled(a) == 1).await;
+    peer_until(&peer, "its end at the peer", async || first.is_cancelled()).await;
+
+    relay.fail_holding(
+        Fault::LateOnce,
+        "POST",
+        "/_matrix/client/unstable/org.matrix.simplified_msc3575/sync",
+        "\"conn_id\":\"encryption\"",
+    );
+    tokio::time::timeout(STEP, async {
+        while !relay.late() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the encryption's sync asks again");
+    let at_peer = peer.client().get_room(&direct).expect("the peer's room");
+    at_peer
+        .discard_room_key()
+        .await
+        .expect("the peer drops its room key");
+    let _second = identity
+        .request_verification()
+        .await
+        .expect("the peer asks kyubi again");
+    kyubi
+        .until("a message kyubi has no key for", |a| {
+            a.rows
+                .get(&at_kyubi)
+                .is_some_and(|rows| rows.iter().any(|r| r.content == RowContent::Undecryptable))
+        })
+        .await;
+    assert_eq!(asked(&kyubi), 1, "no key, no request");
+    relay.relay_all();
+    kyubi.until("the second request", |a| asked(a) == 2).await;
+    // Time for the looks that follow, and for what they could spoil.
+    let spoiled = |a: &Account| asked(a) != 2 || cancelled(a) != 1;
+    assert!(
+        !kyubi.reaches(Duration::from_secs(8), spoiled).await,
+        "the second request stands and the first stays away"
+    );
 }
 
 /// A request to a user who shares no direct room with the account is
@@ -1387,6 +1690,81 @@ async fn a_second_device_recovers_and_reads_old_messages_from_the_backup() {
         .await;
 }
 
+/// `encryption.backup_download`: a second device recovers while the server
+/// fails the download of the whole backup, so it holds the backup's key and
+/// no room key. Under `once-and-per-message` each row it then opens has its
+/// key fetched from the backup, and shows its message (KS-42); under `once`
+/// the rows stay undecryptable. No other device of the user runs then.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_row_fetches_its_key_from_the_backup_when_the_setting_says_so() {
+    let fixture = fixture();
+    let user = new_user(&fixture, "fetch").await;
+    let hs = &fixture.homeserver;
+    let mut first = Account::login(hs, &user, "fetch-1", BackupDownload::Once).await;
+    let bodies = [
+        format!("to fetch one {}", fixture.run_id),
+        format!("to fetch two {}", fixture.run_id),
+    ];
+    let refs: Vec<&str> = bodies.iter().map(String::as_str).collect();
+    let (_creator, _room_id, _room) =
+        room_with_history(&fixture, &mut first, &user, "fetch-room", &refs).await;
+    let key: Result<RecoveryKey, CryptoError> =
+        first.ask(|done| Command::EnableRecovery { done }).await;
+    let key = key.expect("recovery is set up, every key backed up");
+    // A device that runs answers another's request for a key itself.
+    first.stop().await;
+
+    let relay = Relay::start(upstream(&fixture))
+        .await
+        .expect("the relay starts");
+    // The whole backup is asked for with a query alone; one session's key
+    // has a path of its own.
+    relay.fail(Fault::Refuse, "GET", "/_matrix/client/v3/room_keys/keys?");
+    for (name, backup) in [
+        ("fetch-2", BackupDownload::Once),
+        ("fetch-3", BackupDownload::OnceAndPerMessage),
+    ] {
+        let refused = relay.refused();
+        let pool = KeyPool::new();
+        let how = How {
+            backup,
+            ..How::pooled(&pool, "fetch", 0, ReceiveFrom::default())
+        };
+        let mut device = Account::login_with(relay.url(), &user, name, how).await;
+        device.recover(&key).await.expect("the device recovers");
+        assert!(relay.refused() > refused, "the whole download was refused");
+        let room = device.room("fetch-room").await;
+        device.open(room);
+        if backup == BackupDownload::OnceAndPerMessage {
+            device
+                .until("each row's key to be fetched", |a| {
+                    bodies.iter().all(|b| a.shows(b))
+                })
+                .await;
+            device.stop().await;
+            continue;
+        }
+        device
+            .until("the rows to be there", |a| {
+                a.rows.get(&room).is_some_and(|rows| {
+                    let locked = rows
+                        .iter()
+                        .filter(|r| r.content == RowContent::Undecryptable);
+                    locked.count() == bodies.len()
+                })
+            })
+            .await;
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        device.drain();
+        assert!(
+            !bodies.iter().any(|b| device.shows(b)),
+            "nothing fetches under `once`"
+        );
+        device.stop().await;
+    }
+}
+
 /// Verifying a new device with one already verified: the new device asks
 /// the account's other devices (`Command::RequestOwnVerification`), both
 /// compare the same emoji and confirm, and the new one is then verified and
@@ -1455,6 +1833,8 @@ async fn a_second_device_verified_by_the_first_reads_old_messages() {
                 done,
             })
             .await;
+        announce_devices(&fixture, &user).await;
+        tokio::time::sleep(Duration::from_secs(3)).await;
         let asked: FlowOutcome = second
             .ask(|done| Command::RequestOwnVerification { done })
             .await;
@@ -1604,11 +1984,167 @@ async fn a_reset_gives_a_new_identity_and_deletes_nothing_before_it() {
         .recover(&old)
         .await
         .expect_err("the old key opens nothing any more");
-    // Not that the device then counts as verified: B336.
     fourth
         .recover(&new)
         .await
         .expect("the new key recovers a device");
+    // Some of these runs meet B336, and the account then asks again.
+    fourth
+        .until_within("the recovered device, verified", TO_DEVICE_STEP, |a| {
+            a.device == Some(DeviceStatus::Verified)
+        })
+        .await;
+}
+
+/// The path matrix-sdk asks for users' keys at.
+const KEYS_QUERY: &str = "/_matrix/client/v3/keys/query";
+
+/// The path it uploads signatures of devices and identities at.
+const SIGNATURES: &str = "/_matrix/client/v3/keys/signatures/upload";
+
+/// Logs a second device of the user's in through `relay`, waits until the
+/// homeserver has its keys, and leaves the relay holding an answer from then:
+/// it names both devices, and no signature on the new one. The relay asks for
+/// it itself: the accounts nearly always ask once the new keys are there, but
+/// one run of the suite waited for that in vain.
+async fn login_unsigned(relay: &Relay, user: &User, name: &str) -> Account {
+    relay.fail(Fault::Keep, "POST", KEYS_QUERY);
+    let account = Account::login(relay.url(), user, name, BackupDownload::Once).await;
+    let both = |answer: String| answer.matches("\"device_id\":").count() == 2;
+    tokio::time::timeout(STEP, async {
+        while !relay.kept().is_some_and(both) {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            relay.keep_again().await;
+        }
+    })
+    .await
+    .expect("an answer names both devices");
+    relay.relay_all();
+    account
+}
+
+/// A device that has read as verified turns unverified when an answer to an
+/// older key query is handled last (B336). The account holds its
+/// self-signing key, so it asks for its own keys again (D393, IR-20).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_device_that_an_old_answer_made_unverified_heals() {
+    let fixture = fixture();
+    let relay = Relay::start(upstream(&fixture))
+        .await
+        .expect("the relay starts");
+    let user = new_user(&fixture, "stale").await;
+    let hs = &fixture.homeserver;
+    let mut first = Account::login(relay.url(), &user, "stale-1", BackupDownload::Once).await;
+    let key: Result<RecoveryKey, CryptoError> =
+        first.ask(|done| Command::EnableRecovery { done }).await;
+    let key = key.expect("recovery is set up");
+
+    let mut second = login_unsigned(&relay, &user, "stale-2").await;
+    second.recover(&key).await.expect("the key recovers");
+    second
+        .until("the recovered device, verified", |a| {
+            a.device == Some(DeviceStatus::Verified)
+        })
+        .await;
+
+    // Another device's keys make the second ask, and it gets the answer from
+    // before it was signed, also when it asks about them once more.
+    relay.fail(Fault::Repeat, "POST", KEYS_QUERY);
+    let _third = Account::login(hs, &user, "stale-3", BackupDownload::Once).await;
+    second
+        .until_within("the old answer to count", TO_DEVICE_STEP, |a| {
+            a.device == Some(DeviceStatus::Unverified)
+        })
+        .await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    relay.relay_all();
+    second
+        .until("the device to be verified again", |a| {
+            a.device == Some(DeviceStatus::Verified)
+        })
+        .await;
+}
+
+/// A recovery that imports the private keys and cannot store the device's
+/// signature leaves the device unsigned on the server too (B336). It holds
+/// the self-signing key, so it signs itself when it asks again (D393).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_device_whose_signature_was_lost_signs_itself() {
+    let fixture = fixture();
+    let relay = Relay::start(upstream(&fixture))
+        .await
+        .expect("the relay starts");
+    let user = new_user(&fixture, "unsigned").await;
+    let mut first = Account::login(relay.url(), &user, "unsigned-1", BackupDownload::Once).await;
+    let key: Result<RecoveryKey, CryptoError> =
+        first.ask(|done| Command::EnableRecovery { done }).await;
+    let key = key.expect("recovery is set up");
+
+    let mut second = login_unsigned(&relay, &user, "unsigned-2").await;
+    relay.fail(Fault::Refuse, "POST", SIGNATURES);
+    let _failed = second
+        .recover(&key)
+        .await
+        .expect_err("the signature is refused");
+    assert_eq!(relay.refused(), 1, "one signature was refused");
+    relay.relay_all();
+    second
+        .until("the device to be verified", |a| {
+            a.device == Some(DeviceStatus::Verified)
+        })
+        .await;
+}
+
+/// A reset that begins while the account's request for its own keys is out
+/// ends that request first (IR-23). Its answer is from before the server took
+/// the new keys; handled after that, it would have the SDK throw them away
+/// (B333).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_reset_ends_the_request_for_the_own_keys() {
+    let fixture = fixture();
+    let relay = Relay::start(upstream(&fixture))
+        .await
+        .expect("the relay starts");
+    let user = new_user(&fixture, "beside").await;
+    let mut first = Account::login(relay.url(), &user, "beside-1", BackupDownload::Once).await;
+    let key: Result<RecoveryKey, CryptoError> =
+        first.ask(|done| Command::EnableRecovery { done }).await;
+    let key = key.expect("recovery is set up");
+    let mut second = login_unsigned(&relay, &user, "beside-2").await;
+    relay.fail(Fault::Refuse, "POST", SIGNATURES);
+    let _failed = second
+        .recover(&key)
+        .await
+        .expect_err("the signature is refused");
+
+    // The device holds its key and is unsigned: it asks after 5 s, when
+    // nothing else asks any more.
+    relay.relay_all();
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    relay.fail(Fault::LateOnce, "POST", KEYS_QUERY);
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert!(relay.late(), "the request is out");
+    second.reset_move(ResetMove::Confirm).await;
+    second.reset_until(ResetStage::Password, None).await;
+    second
+        .reset_move(ResetMove::password(user.password.clone()))
+        .await;
+    let finished = Said::Ended(Outcome::Finished);
+    second.reset_until(ResetStage::Idle, Some(finished)).await;
+    second
+        .until("the device to be verified", |a| {
+            a.device == Some(DeviceStatus::Verified)
+        })
+        .await;
+    // The old answer comes now, if anything still waits for it.
+    relay.relay_all();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let renewed: Result<RecoveryKey, CryptoError> =
+        second.ask(|done| Command::RenewRecoveryKey { done }).await;
+    let _key = renewed.expect("the account still holds its private keys");
 }
 
 /// A reset whose steps fail after the server took the new keys (IR-6,

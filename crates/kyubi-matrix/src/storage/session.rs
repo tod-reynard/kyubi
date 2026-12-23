@@ -12,6 +12,7 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use kyubi_core::storage::{SessionPlace as CorePlace, session_place};
 use matrix_sdk::authentication::matrix::MatrixSession;
 use matrix_sdk::authentication::oauth::OAuthSession;
 use serde::{Deserialize, Serialize};
@@ -121,8 +122,18 @@ pub fn persist(
 ) -> Result<SessionPlace, SessionError> {
     let bytes = session.to_bytes()?;
     let file = session_path(data_dir, acct);
-    match store.set(SecretName::Session(acct), &bytes) {
-        Ok(()) => {
+    // The core says where it goes (ST-9): never into the keys file that a
+    // passphrase opens, and else where the store takes it.
+    let written = match session_place(store.kind(), false) {
+        CorePlace::Keyring => store.set(SecretName::Session(acct), &bytes),
+        CorePlace::SealedFile => Err(StoreError::TooLarge),
+    };
+    let place = match &written {
+        Err(StoreError::TooLarge) => session_place(store.kind(), true),
+        _ => CorePlace::Keyring,
+    };
+    match (place, written) {
+        (CorePlace::Keyring, Ok(())) => {
             match std::fs::remove_file(&file) {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -130,7 +141,7 @@ pub fn persist(
             }
             Ok(SessionPlace::Keyring)
         }
-        Err(StoreError::TooLarge) => {
+        (CorePlace::SealedFile, _) => {
             write_sealed(&file, key.as_bytes(), Purpose::Session, &bytes)
                 .map_err(SessionError::Seal)?;
             store
@@ -138,7 +149,7 @@ pub fn persist(
                 .map_err(SessionError::Store)?;
             Ok(SessionPlace::File)
         }
-        Err(e) => Err(SessionError::Store(e)),
+        (CorePlace::Keyring, Err(e)) => Err(SessionError::Store(e)),
     }
 }
 

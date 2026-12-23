@@ -70,6 +70,9 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("navigator::ShowLastSpace", &["navigator::ShowNthSpace"]),
     ("navigator::NextSort", &["navigator::SetSort"]),
     ("navigator::ToggleRows", &["navigator::SetRows"]),
+    // The window before the first one, which has no palette (D392).
+    ("unlock::Submit", &[]),
+    ("unlock::Quit", &[]),
     ("create_join::NextPage", &[]),
     ("create_join::PrevPage", &[]),
     ("create_join::ToggleEncryption", &[]),
