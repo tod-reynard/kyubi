@@ -130,6 +130,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [116. Names of saved layouts](#116-names-of-saved-layouts)
   - [118. Image packs](#118-image-packs)
   - [122. The palette's order](#122-the-palettes-order)
+  - [130. Encrypted databases](#130-encrypted-databases)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -238,6 +239,7 @@ attempt, successful or not, is recorded in
 | 116 | Names of saved layouts | `kyubi-core::saved_layouts` | SV-1 to SV-6 | A layout is saved or renamed only under a name of 1 to 40 characters, with single spaces and none at the ends, that is neither a preset's nor `previous`; a name that is taken is asked about before its layout is replaced, and a rename never takes another layout's name; a profile that keeps 100 layouts gets no new one; what was saved opens by its name ([D480](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23 |
 | 118 | Image packs | `kyubi-core::image_packs` | IP-1 to IP-7 | Every image pack that was seen is listed once, the nearest first, in the content of the specification's event where there is one; an image is for what it says, or what its pack says, or both uses; a custom emoji is called by its title, or else its alt, without colons and white space at the ends; a room's packs are asked for again only after ten minutes ([D510, D511](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-9 to KT-11), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23 |
+| 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified 2026-12-23, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -390,7 +392,8 @@ the proofs:
    route out of the machine, `AttachmentPermit` for an upload,
    `HierarchyPermit` for a page of a space's hierarchy,
    `SpaceEditPermit` for an edit of a space's children, `LeavePermit`
-   for leaving a room, `Authorized` for a SOCKS connection. It has
+   for leaving a room, `ReplacePermit` for renaming an encrypted copy
+   over its database, `Authorized` for a SOCKS connection. It has
    private fields, no public constructor and no `Clone`, and the shell's
    effect function takes it by value. Its type invariant records the
    facts that held when it was issued.
@@ -33320,6 +33323,286 @@ nothing, is not the core's to see.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 130. Encrypted databases
+
+**Purpose.** The files matrix-sdk keeps for an account are encrypted
+page by page, and those from before are moved once
+([D630, D631](architecture.md#decision-records)). How a file is opened,
+whether a copy may take the original's place, and what a new connection
+does are choices over plain data, so under D15 the core makes them:
+`kyubi-core::database`, specified on 2026-12-23 by the verus-specifier
+and revised twice the same day, for the findings of its two audits
+(D89). Not proved yet: the exec bodies are stubs.
+
+*Sketch (as specified):*
+
+```rust
+pub enum FileSeen { Missing, Empty, Plain, Other, Unreadable }
+pub enum FirstStep { OpenWithKey, MoveFirst, DoNotOpen }
+pub enum Beside { Absent, Empty, Filled, Unknown }
+pub struct MoveFacts { original_held: bool, log: Beside, journal: Beside, beside_flushed: bool,
+    copy_intact: bool, copy_same: bool, copy_flushed: bool, copy_seen: FileSeen }
+pub enum Unmet { NotAlone, LeftBeside, BesideNotFlushed, CopyNotIntact, CopyDiffers,
+    CopyNotFlushed, CopyNotEncrypted }
+pub struct ReplacePermit { /* private */ }
+pub enum MoveEnd { Replace(ReplacePermit), Keep(Unmet) }
+pub enum OpenWith { WithKey, WithoutKey, NotAtAll }
+pub enum Registered { WithKey, Moving, WithoutKey }
+pub enum Place { Outside, Inside, Unknown }
+pub enum ConnectionStep { LeaveAlone, UseKey, OpenWithoutKey, Refuse }
+pub fn first_step(seen: FileSeen, leftover: bool) -> (r: FirstStep);
+pub fn end_of_move(facts: MoveFacts) -> (r: MoveEnd);
+pub fn open_after_move(seen: FileSeen, flushed: bool) -> (r: OpenWith);
+pub fn connection_step(place: Place, registered: Option<Registered>, has_bytes: bool,
+    moves_own: bool) -> (r: ConnectionStep);
+```
+
+**The caller** is `kyubi-sqlite` (D631), in the same feature. As an
+account starts, and before matrix-sdk opens anything, it reads the first
+16 bytes of each of the account's databases, looks for a copy left over
+beside it, and asks `first_step`. On `OpenWithKey` it registers
+`WithKey` for the database; on `DoNotOpen` nothing. On `MoveFirst` it
+registers `Moving` and moves it: it deletes a copy left over, holds the
+original, copies, checks, asks `end_of_move`, and renames with the
+`ReplacePermit` of `Replace` alone. Then it syncs the directory, looks
+at the file again and asks `open_after_move`, registers `WithKey` or
+`WithoutKey` as that says, and nothing on `NotAtAll`. The function
+SQLite calls for every new connection asks `connection_step` with what
+is registered. What the shell is to do beside that:
+
+- **`Plain`** is SQLite's 16 bytes, all of them. A file of 1 to 15 bytes
+  is `Unreadable`, and so is one of which the shell cannot tell whether
+  it is there: only the answer "not found" is `Missing`.
+- **A copy is left over** when anything has the copy's name, whole or
+  not, empty or not, and when the shell cannot tell. Whoever deletes an
+  account's databases on purpose deletes the copies too, or the next
+  database of that name is not opened.
+- **A database's file is not opened and closed while a connection to it
+  is open.** On Unix that gives up the locks this process has on it. So
+  the first bytes are read before the move holds the original and after
+  it let go, and `has_bytes` comes from the file system's record of the
+  file. One the shell cannot tell of is given as a file without bytes.
+- **A check that was not made is not passed.** The shell may stop at the
+  first that fails, and gives those after it as `false`, `Unknown` or
+  `Unreadable`. The reason named is then the one that failed, if the
+  checks are made in the order of `Unmet`.
+- **The log's removal is flushed before the rename.** SQLite deletes the
+  log without a flush of the directory when a database leaves that mode
+  (`sqlite3WalClose` in 3.54.1), so the shell syncs the directory after
+  that, and after any change of the journal. A sync that the system
+  refuses is one that failed, on every system alike. A log or a journal
+  that is there and empty is synced itself too, since a sync of the
+  directory does not cover what a file holds; or it is deleted.
+- **The copy is one file when it is checked.** A log or a journal of its
+  own does not go with the rename, so `copy_intact` is true only of a
+  copy read back with neither beside it.
+- **The permit is for the two files it was asked about.** It names none,
+  so the shell uses it at once and for them alone.
+- **Nothing is written to the original once it is compared**, and the
+  connection that holds it touches nothing by its path after the rename,
+  since the log and the journal of that name are the new database's
+  then.
+- **The original's bytes are not overwritten before the rename is on the
+  disk**, that is, before the directory was synced after it. Until then
+  a stopped machine can give the name back to them.
+- **After a move the shell asks with what it sees then**, and `flushed`
+  is whether the directory was synced after the last attempt to rename,
+  whatever that reported. A sync that failed is not made good by a later
+  one that succeeds: the system may report a lost write only once.
+- **A start flushes the directory before it asks `first_step`**, for
+  each database it sees begin with other bytes than the plain header. A
+  kyubi that was stopped between its rename and its flush leaves such a
+  one, and the rename can still be undone. The question is asked with
+  what was seen before the flush, or the flush is made again: another
+  kyubi may have renamed since.
+- **What is registered lasts until the account starts again.** Each
+  start looks at the files anew and registers anew, so a database that
+  stayed plain is tried again, and one created since is encrypted.
+- **Finding the place is the shell's**, since it takes the file system
+  (canonical names). It says `Outside` only where it could tell.
+
+**Properties.** DB-1 to DB-6 are the ones for the owner to read: a wrong
+DB-2 loses an account's encryption keys, a wrong DB-1 or DB-4 hides that
+they are lost behind a new, empty database, and a wrong DB-5 writes a
+database that is not encrypted.
+
+- DB-1. What a start does first. A database that begins with SQLite's
+  plain header is moved first, and only such a one. A name that holds
+  nothing, no file or an empty one, is not opened while a copy is left
+  over beside it, and neither is one that could not be read: the copy
+  may be all that is left of the database, and a new one would hide
+  that. Any other is opened with the key: one with other bytes, copy or
+  not; and, with no copy beside it, a name that holds nothing, where the
+  database is created, and one that could not be read, which fails
+  there. What could not be read is never moved. Second statements: the
+  three literal clauses of `first_step`, `lemma_db1_each_file_in_values`
+  over all ten inputs, and `lemma_db5_an_account_opens_as_answered`.
+
+- DB-2. When a copy replaces the original. Exactly when all of these
+  hold: one connection has held the original alone from before the
+  copying until now; the log and the journal beside it are each absent
+  or empty; that is on the disk, so that neither comes back when the
+  machine stops; the copy was read back whole with the key and passed
+  the integrity check; it holds what the original holds; it was flushed
+  to the disk; and it begins with 16 bytes that are not the plain
+  header. What the shell does not know counts as not holding. The answer
+  is then a `ReplacePermit`, which nothing else makes, which cannot be
+  copied, and which was issued for these facts. Second statements: the
+  clause of `end_of_move` on `Replace`,
+  `lemma_db3_each_reason_in_values`, and DB-6, which fails for each of
+  the eight facts left out.
+
+- DB-3. What the log is told. When the original stays, the reason given
+  is the first of these that does not hold, in the order of DB-2. Second
+  statements: the clause of `end_of_move` that says that the reason
+  named does not hold, and `lemma_db3_each_reason_in_values`, with each
+  fact missing alone and, for the order, with all after it missing too.
+
+- DB-4. How a database is opened after its move, from what its file
+  begins with then and whether the directory was flushed since. Without
+  a key exactly when it is plain: the original is there. With the key
+  exactly when it begins with other bytes and the directory was flushed:
+  the copy is there, and stays. Not at all otherwise: when the copy is
+  there and the rename may still be undone, since what the account wrote
+  to it would be lost with the name; and when the name holds nothing, no
+  file or an empty one, or cannot be read, since before the move there
+  was a database and a new one would hide the loss. Second statements:
+  the three literal clauses of `open_after_move`,
+  `lemma_db4_each_end_in_values` over all ten inputs,
+  `lemma_db5_an_account_opens_as_answered`, and DB-6.
+
+- DB-5. What a new connection does. One of a database known to be
+  outside the accounts' directories is left alone, and no other; where
+  the shell cannot tell, it is treated as inside. Inside:
+  - with nothing registered it is refused, a move's own connection
+    included;
+  - registered with the key, it takes the key, and a move's own
+    connection is refused;
+  - being moved, it opens without a key for the move's own connection,
+    as long as the file has bytes, and is refused for every other;
+  - registered without a key, it opens without while the file has bytes,
+    and is refused when it has none: a database that vanished during the
+    run is not made anew. A move's own connection is refused.
+
+  So no connection creates a database that is not encrypted. Second
+  statements: the four literal clauses of `connection_step`;
+  `lemma_db5_each_connection_in_values` over all sixteen inputs inside,
+  with `lemma_db5_a_place_that_cannot_be_told` for the other thirty-two;
+  and `lemma_db5_an_account_opens_as_answered`, which joins it to DB-1
+  and DB-4: an account's own connection is without a key exactly for a
+  file with bytes that was plain before the move and after it, is with
+  the key after a move only once the directory was flushed, and is
+  refused where the name holds nothing, or cannot be read, although a
+  database was there or a copy is left over.
+
+- DB-6. Nothing is lost at any step. The model is a directory with the
+  file that has the database's name, what the original's log and journal
+  hold and whether that is on the disk, and the copy. Any run of steps
+  may happen to it: the copy becomes any file, the log and the journal
+  change, the shell asks `end_of_move` with facts and renames on
+  `Replace`, the directory is flushed, or the machine stops, which
+  leaves whatever was not flushed as any other, a deleted log that is
+  back included. A rename leaves the name undecided until the directory
+  is flushed: a machine that stops before may leave the original under
+  it, as it was, or the copy. A log or journal of the original that
+  holds something beside a renamed copy ruins it. After every such run
+  that began with a plain database and whose questions were asked with
+  true facts, the name holds the original, unchanged, or a copy that is
+  encrypted, on the disk and its equal, to which no log or journal of
+  the original's can come back. While the rename can still be undone no
+  connection of the account's opens the database, so it neither reads
+  nor writes there. Otherwise what the account reads through DB-1, DB-4
+  and DB-5 is what was kept, in that run of kyubi once the directory was
+  flushed, and after the next start, which flushes it first, with a copy
+  left over or without; and while the move lasts its own connection
+  reads the original and no other reads anything. Nothing is asked of
+  the copy the run begins with, so a copy left over is never what is
+  opened. Second statements: the property is a relation between the
+  answers and the directory,
+  `lemma_db6_the_name_never_loses_the_database`, and so is itself a
+  second statement of DB-1 to DB-5; and `lemma_db6_a_move_in_values`
+  walks one move in values, with a copy of another database left over,
+  with a machine that stops between the rename and the flush, with a
+  write made in between, which is lost, and with a log whose removal did
+  not reach the disk.
+
+- DB-7. Totality. None of the four has a precondition, none panics, and
+  each depends on its arguments alone.
+
+**Readings chosen**, where D630 is silent or leaves room:
+
+- **The order of the reasons** is that of the checks a move makes, and
+  the copy's own header comes last.
+- **The copy's first bytes come as what was seen**, not as a yes or no,
+  so that a copy that is missing, empty or unreadable is refused by the
+  core and not by the shell's reading of "not plain".
+- **"Nothing left beside" comes as what was seen too**, for the log and
+  the journal each, and one that cannot be looked at counts as holding
+  something.
+- **"Plain for this run"** (D630's "used as it is") lasts until the
+  account starts again, in the same run of kyubi or the next.
+- **"Whole" is relative to what the original gives.** A plain database
+  that is damaged is copied only as far as it can be read and compared;
+  where that fails, it stays as it is.
+- **A name that holds nothing where a database was is not opened**, and
+  the account does not start with it (since the audit). D630 wants no
+  user kept from their account by a move that failed; there the database
+  is still whole, here it is gone, and opening would replace it with an
+  empty one. D630 says that a copy left over is never used, so nothing
+  puts it back. What becomes of an account at `DoNotOpen` or `NotAtAll`
+  is [Q920](open-questions.md#for-the-user); until it is answered the
+  account does not start, says so, and leaves the files as they are.
+- **A copy left over beside a database that is there** stops nothing.
+- **The new database is used from the flush on, not from the rename on**
+  (since the second audit). D630 says "from then on the new one" of the
+  rename; until the flush the rename can be undone, and then the log of
+  the new database could be played into the original that came back,
+  since the cipher's log carries checksums that hold without the key.
+- **A file that could not be read** is not opened after a move, nor
+  beside a copy left over (since the second audit): opening it could
+  only fail, or make a new database if it vanished meanwhile. At a start
+  with no copy beside it, it is opened with the key, which fails.
+- **A plain database that vanished during the run** is not made anew
+  (since the second audit). An encrypted one that vanishes is: what is
+  registered with the key may be a database that does not exist yet, and
+  the core is not told which.
+
+**Not proved.**
+
+- That the facts are true when the shell gives them: DB-6 rests on it.
+  In particular that the comparison sees every table, that SQLite's
+  exclusive mode keeps every other process out, and that a flush reaches
+  the disk.
+- What happens between the answer and the rename. On Unix the connection
+  can hold the original over the rename. On Windows SQLite 3.54.1 opens
+  its files without allowing others to rename them (`winOpen` shares
+  reading and writing alone), so the connection has to be closed first,
+  and the shell answers for the moment between. Kyubi has no lock that
+  keeps a second one from the same data yet ([TODO.md](../TODO.md)).
+- That the permit is used for the files it was asked about, and before
+  anything about them changes: nothing in it names them.
+- That a process which opened the original's file before the rename, and
+  waited for its lock, does not go on writing to the file that has lost
+  its name.
+- That a rename is one step, which the operating system promises or does
+  not, and that a machine that stops leaves the name with the one file
+  or the other. That the original is whole if it comes back rests on the
+  shell, which overwrites its bytes only after the flush.
+- That a start flushes the directory before it asks. `first_step` is not
+  told whether it did, nor whether the flush failed: DB-6 speaks only of
+  a start whose flush succeeded.
+- That the shell asks before every open, that the place it gives is that
+  of the file SQLite opens, that the file does not lose its bytes
+  between the answer and the open, and that it passes a refusal on, as
+  SQLite then does from `sqlite3_open_v2`. SQLite calls the function for
+  a connection's own database, not for one that is attached to it later;
+  matrix-sdk-sqlite 0.20.1 attaches none.
+- What the cipher does, and that a file that begins with other bytes is
+  a database of this key.
+
+**Effort.** Not measured yet; the ledger entry of the proof will give
+it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -33543,6 +33826,7 @@ island lands.
 | Names of saved layouts | `kyubi-ui` | Built 2026-12-23 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `workspace/saved_layout_name_tests.rs`, from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It asks through the shell's own `typed`, `folded` and `reserved`: a table of names by hand, names one in case alone (ΟΔΟΣ and οδος, STRASSE and straße, with the capital ẞ), every character against the fold of its upper and its lower case, each preset and `previous` reserved, a full profile, a damaged list, and random runs of saves, renames and deletions against a model that keeps plain text. It found B430 in the shell's fold and nothing in the core. Its mutation pass by someone who wrote neither ([D84](architecture.md#decision-records)) is open |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
+| Encrypted databases | `kyubi-sqlite` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of encrypted databases"), by neither Verus role and by somebody who has not read `database`'s specification functions ([D77](architecture.md#decision-records)), from D630 and the prose of DB-1 to DB-7: the four functions over every input (10, 2,560, 10 and 48), the lists built through a `match` with no wildcard arm, against tables written from D630; and, with real SQLite files, a move stopped after each of its steps, after each of which the next start reads every row of the original, with a copy left over, whole, half written or of another database, beside it, and one whose directory could not be flushed after the rename, which is not opened |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

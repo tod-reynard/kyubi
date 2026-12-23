@@ -5662,6 +5662,17 @@ What M6 built is under Done. What is left of the rules in
       no wildcard; and `can_jump` in `tests/layout/jumps.rs` against
       what a jump then does (LT-60).
 
+- [ ] The tests of encrypted databases (DB-1 to DB-7, component 130;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::database`'s specification functions (D77), in
+      `kyubi-sqlite`, written from
+      [D630 and D631](docs/architecture.md#decision-records). What they
+      cover is in the row "Encrypted databases": each function over
+      every input, and moves of real files stopped after each step. Done
+      when those of the functions fail on the frozen spec's stub bodies,
+      and all pass on the proved ones.
+
 ## Testing and automation
 
 - [ ] Two tests of the readers beside messages fail when the machine is

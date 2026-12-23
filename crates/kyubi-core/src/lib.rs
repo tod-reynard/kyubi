@@ -168,6 +168,8 @@ pub mod ctl;
 
 pub mod custom_event;
 
+pub mod database;
+
 pub mod device_name;
 
 pub mod dirs;
