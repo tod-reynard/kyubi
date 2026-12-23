@@ -514,6 +514,37 @@ def test_batch_of_others() -> None:
                 status, len(batch), set(box.checked), box.remote("refs/heads/master"), box.git("rev-parse", "master")),
                 (0, 2, {tip}, tip, tip))
 
+    # A run that passed is landed by whoever waits, once its scripts are
+    # gone; one whose request was taken back is not, nor one that failed.
+    for case in ("passed", "just now", "taken back", "failed"):
+        with sandbox() as box:
+            box.commit("mine", b="b\n")
+            other = box.ask("two", c="c\n")
+            land_together.fetch()
+            theirs = next(r for r in land_together.requests() if r.sha == other)
+            tip, _ = land_together.build(land.out("rev-parse", land.MASTER), theirs, [], [])
+            box.git("push", "-q", "origin", f"{tip}:{land.LOCK}")
+            box.holder_gone = case != "just now"
+            if case == "failed":
+                box.bad = lambda files: "c" in files
+            if case == "taken back":
+                box.git("push", "-q", "origin", f":{theirs.ref}")
+            waits = []
+
+            def later() -> None:
+                waits.append(1)
+                box.holder_gone = True
+
+            box.on_wait = later
+            status, report = box.land()
+            box.git("fetch", "-q", "origin")
+            there = box.git("rev-list", "origin/master").split()
+            expect(f"a run whose scripts are gone lands as it is if it may: {case}", (
+                status, tip in there, "landing it for them" in report, bool(waits)),
+                (0, case in ("passed", "just now"), case in ("passed", "just now"), case == "just now"))
+            expect("and the script goes on with its own feature", box.git("log", "-1", "--format=%s", "origin/master"),
+                   "Land the feature")
+
     # One that was withdrawn after its batch failed takes the blame.
     with sandbox() as box:
         box.commit("mine", b="b\n")

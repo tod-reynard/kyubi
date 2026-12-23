@@ -45,6 +45,9 @@ BATCH = 6
 # How often a script asks that did not start the run it waits for. GitHub
 # answers an account 5000 calls an hour, whatever the number of threads.
 WAIT_SECONDS = 60
+# How long after a run has passed another script lands it: those whose
+# features it holds ask every minute, so theirs are gone by then.
+LEFT_MINUTES = 5
 # Who made a commit, when, and its message: what a request and the commit that
 # lands it have in common, and nothing else does.
 FIELDS = "%H%x01%an%x01%ae%x01%at%x01%cn%x01%ce%x01%ct%x01%B"
@@ -314,6 +317,12 @@ def acquire(own: Request, env: dict[str, str], head: str, branch: str, known: di
             wrong = bool(known.get(holder)) or land.broken(jobs, failed)
             if own.who in lot and not wrong:
                 return Run(holder, base, lot, mine=False)
+            if (passed(ci, jobs, failed) and land.age_minutes(ci["updatedAt"]) > LEFT_MINUTES
+                    and one(holder) in {r.who for r in requests()}
+                    and land.git("merge-base", "--is-ancestor", base, holder, check=False).returncode == 0):
+                land.say(f"{holder[:9]} passed, but the threads landing it are gone; landing it for them")
+                push_master(Run(holder, base, lot, mine=False), head, branch)
+                continue
             if not wrong and not (ci is not None and ci["left"]):
                 if holder != waiting_for:
                     land.say(f"another thread is landing {holder[:9]}; waiting for it")
@@ -364,6 +373,12 @@ def foresee(own: Request, base: str, holder: str) -> None:
         pass
 
 
+def passed(ci: dict | None, jobs: list[dict], failed: dict[str, str]) -> bool:
+    """Whether the gate and every other workflow of a push have passed."""
+    gate = any(j["name"] == "gate" and j["conclusion"] == "success" for j in jobs)
+    return ci is not None and gate and ci["others_over"] and not failed
+
+
 def watch(env: dict[str, str], run: Run) -> tuple[dict[str, str], bool] | None:
     """Wait until the gate and every other workflow of the push have passed:
     no failures. The first failure ends it, so the next run can start: the
@@ -372,8 +387,7 @@ def watch(env: dict[str, str], run: Run) -> tuple[dict[str, str], bool] | None:
     pushed = time.monotonic()
     while True:
         ci, jobs, failed = land.verdict(env, run.sha)
-        gate = any(j["name"] == "gate" and j["conclusion"] == "success" for j in jobs)
-        if ci is not None and gate and ci["others_over"] and not failed:
+        if passed(ci, jobs, failed):
             for job in jobs:
                 if job["name"] in land.TRIAL_JOBS and job["conclusion"] != "success":
                     land.say(f"note: the trial job {job['name']} is {job['conclusion'] or job['status']}; "

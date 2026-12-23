@@ -3869,13 +3869,16 @@ every commit on master has passed `gate` as itself, a frozen spec aside.
    is taken over by moving the branch to the new landing's commit: at
    once when the lock's commit is on master already or CI failed on it,
    and otherwise when its CI runs have been over for 30 minutes, since
-   its threads then died. The script that takes it over also ends the CI
-   run of the commit it replaced, with GitHub's force-cancel: the push
-   cancels that run, but the new one starts only when it is over, and a
-   job that ignored the cancellation, or `gate` waiting for a runner,
-   kept it open for 5 to 10 minutes (runs 51166855107 and 51162763926,
-   2026-12-22). A landing whose script was cut off goes on when the same
-   command is run again, as long as HEAD and the message are the same.
+   its threads then died. A run that passed is not thrown away: if its
+   last request still stands and nobody has pushed it to master for five
+   minutes, a script that waits does so, and then takes its own turn.
+   The script that takes it over also ends the CI run of the commit it
+   replaced, with GitHub's force-cancel: the push cancels that run, but
+   the new one starts only when it is over, and a job that ignored the
+   cancellation, or `gate` waiting for a runner, kept it open for 5 to
+   10 minutes (runs 51166855107 and 51162763926, 2026-12-22). A landing
+   whose script was cut off goes on when the same command is run again,
+   as long as HEAD and the message are the same.
 3. It waits for `gate`, and for `a11y-linux` and `fuzz` where the change
    started them. The first failure ends the run, with the command that
    prints the failed job's log. If the feature was alone in it, the
