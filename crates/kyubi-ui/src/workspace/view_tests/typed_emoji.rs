@@ -17,8 +17,9 @@ use crate::assets::{EMOJI_FAMILIES, SANS};
 use crate::emoji::faces::tests::Written;
 
 /// A heart with its selector, whose character the text face has too, and a
-/// flag, which the system's face on Windows has not.
-const TYPED: &str = "I \u{2764}\u{fe0f} \u{1f1ef}\u{1f1f5}!";
+/// flag, which the system's face on Windows has not. It follows a word of
+/// the field's own: GPUI lays a line out once for all that show it.
+const TYPED: &str = " \u{2764}\u{fe0f} \u{1f1ef}\u{1f1f5}";
 
 /// The parts of the last line laid out that was `text`, each with its face.
 fn faces_of(written: &Written, text: &str) -> Vec<(String, String)> {
@@ -32,17 +33,22 @@ fn faces_of(written: &Written, text: &str) -> Vec<(String, String)> {
                 .collect::<String>()
                 == text
         })
-        .unwrap_or_else(|| panic!("no line is {text:?}"))
+        .unwrap_or_else(|| panic!("no line is {text:?}: {:?}", written.lines()))
 }
 
-/// The heart and the flag of [`TYPED`] are in emoji faces and the rest in
-/// the text's.
-fn assert_faces(written: &Written, field: &str) {
-    let parts = faces_of(written, TYPED);
+/// The heart and the flag of [`TYPED`] after `word` are in emoji faces and
+/// the rest in the text's.
+fn assert_faces(written: &Written, word: &str, field: &str) {
+    let parts = faces_of(written, &format!("{word}{TYPED}"));
     let texts: Vec<&str> = parts.iter().map(|(part, _)| part.as_str()).collect();
     assert_eq!(
         texts,
-        ["I ", "\u{2764}\u{fe0f}", " ", "\u{1f1ef}\u{1f1f5}", "!"],
+        [
+            &format!("{word} "),
+            "\u{2764}\u{fe0f}",
+            " ",
+            "\u{1f1ef}\u{1f1f5}"
+        ],
         "{field}"
     );
     for (part, face) in &parts {
@@ -53,9 +59,9 @@ fn assert_faces(written: &Written, field: &str) {
     }
 }
 
-/// Emoji typed in a composer, the command palette and the emoji picker's
-/// filter are laid out in an emoji face, which gives them the widths the
-/// caret, the selection and the wrap go by.
+/// Emoji typed in a composer and in the command palette are laid out in an
+/// emoji face, which gives them the widths the caret, the selection and
+/// the wrap go by.
 #[gpui::test]
 fn typed_emoji_are_laid_out_in_the_emoji_faces(cx: &mut TestAppContext) {
     let written = Arc::new(Written::default());
@@ -73,11 +79,11 @@ fn typed_emoji_are_laid_out_in_the_emoji_faces(cx: &mut TestAppContext) {
         ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
     });
     cx.run_until_parked();
-    let typed = |cx: &mut VisualTestContext, field: &str| {
+    let typed = |cx: &mut VisualTestContext, word: &str, field: &str| {
         written.forget();
-        cx.simulate_input(TYPED);
+        cx.simulate_input(&format!("{word}{TYPED}"));
         cx.run_until_parked();
-        assert_faces(&written, field);
+        assert_faces(&written, word, field);
     };
 
     workspace.update_in(cx, |ws, window, cx| {
@@ -87,9 +93,9 @@ fn typed_emoji_are_laid_out_in_the_emoji_faces(cx: &mut TestAppContext) {
         window.focus(&focus, cx);
     });
     cx.run_until_parked();
-    typed(cx, "the composer");
+    typed(cx, "one", "the composer");
 
     cx.dispatch_action(actions::palette::Open);
     cx.run_until_parked();
-    typed(cx, "the command palette");
+    typed(cx, "two", "the command palette");
 }

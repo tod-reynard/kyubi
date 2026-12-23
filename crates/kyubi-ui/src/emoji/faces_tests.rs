@@ -61,6 +61,16 @@ impl Written {
         self.lines().pop().expect("a line")
     }
 
+    /// The number of `font`, given at its first use.
+    fn id(&self, font: &Font) -> FontId {
+        let mut fonts = self.fonts.lock().expect("fonts");
+        let at = fonts.iter().position(|known| known == font);
+        FontId(at.unwrap_or_else(|| {
+            fonts.push(font.clone());
+            fonts.len() - 1
+        }))
+    }
+
     /// Forgets the lines laid out so far.
     pub(crate) fn forget(&self) {
         self.lines.lock().expect("lines").clear();
@@ -79,15 +89,10 @@ impl PlatformTextSystem for Written {
             font.fallbacks.is_none(),
             "the platform is asked for {font:?}"
         );
-        let mut fonts = self.fonts.lock().expect("fonts");
         if font.family == "Missing" {
             anyhow::bail!("no such face");
         }
-        let at = fonts.iter().position(|known| known == font);
-        Ok(FontId(at.unwrap_or_else(|| {
-            fonts.push(font.clone());
-            fonts.len() - 1
-        })))
+        Ok(self.id(font))
     }
     fn font_metrics(&self, id: FontId) -> FontMetrics {
         self.family(id);
@@ -108,6 +113,7 @@ impl PlatformTextSystem for Written {
     fn glyph_raster_bounds(&self, params: &RenderGlyphParams) -> Result<Bounds<DevicePixels>> {
         // Two pixels wide and one high at a scale of 1, half a pixel left
         // of the origin.
+        #[expect(clippy::cast_possible_truncation, reason = "a few pixels")]
         let at = |pixels: f32| DevicePixels((pixels * params.scale_factor).round() as i32);
         Ok(Bounds {
             origin: point(at(-0.5), at(-1.)),
@@ -142,7 +148,7 @@ impl PlatformTextSystem for Written {
         lines.push((text.to_owned(), runs.to_vec()));
         LineLayout {
             font_size,
-            width: font_size * runs.len() as f32,
+            width: runs.iter().map(|_| font_size).sum(),
             len: text.len(),
             ..LineLayout::default()
         }
@@ -233,7 +239,8 @@ fn a_font_that_asks_has_an_id_for_each_setting() {
         ..asks(SANS, EmojiStyle::Twemoji)
     };
     assert_ne!(twemoji, id(&bold));
-    assert!(system.font_id(&asks("Missing", EmojiStyle::Noto)).is_err());
+    let missing = system.font_id(&asks("Missing", EmojiStyle::Noto));
+    missing.expect_err("no font");
     // Each of these fails for an ID the platform did not give out.
     system.font_metrics(twemoji);
     system.glyph_for_char(twemoji, 'm');
