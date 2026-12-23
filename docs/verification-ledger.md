@@ -55514,3 +55514,106 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   over runs in values rest on two private ones, the end of a send that
   met one thing and of one that met two, stated through `spec_gives`,
   the end a single step gives.
+
+### 2026-12-23, Screen-capture exclusion (the notices), not verified
+
+- **Component and properties**:
+  [23. Screen-capture exclusion](verification.md#23-screen-capture-exclusion),
+  SC-5 to SC-8, new properties for bug B60, in `kyubi-core::capture`
+  (`capture_notices` with `CaptureCall`, `WindowNotice` and
+  `CaptureNotices`). SC-1 to SC-4, verified in
+  [the entry of 2026-12-01](#2026-12-01-network-decisions-redirect-hops-the-socks-port-and-screen-capture-exclusion-verified),
+  are unchanged but for one doc comment: `CaptureRead::Failed` also
+  covers a value that stands in for one that could not be read (D147).
+  Specified and frozen; not audited and not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent (Claude Code harness, cloud container), at
+  a reasoning-effort setting of 8. No switch of model; no subagent was
+  started.
+
+- **Size**: one specification function, one contract over a stub, three
+  types and three lemmas with empty bodies: 211 lines added to
+  `capture.rs` and 4 removed, by `git diff --numstat`. Three `Debug`
+  impls in `fmt.rs`.
+
+- **Effort**: one session, in a disposable cloud container, where Verus
+  ran locally. `cargo verus focus` on the module in the crate: 11
+  verified, 1 error, the stub of `capture_notices`. The three lemmas
+  verify as they stand. On a copy that was thrown away, a body that
+  branches as the specification function does proved the whole module,
+  12 verified, 0 errors, also without the clause that names that
+  function; so the statements can be met, and the literal clauses alone
+  fix the answer. Clippy with all targets, rustdoc and the API scan are
+  clean on `kyubi-core`. The unfocused gate was not run.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: SC-5: its two clauses and
+  `lemma_sc5_failed_read_in_values`. SC-6: its four clauses, that lemma
+  and `lemma_sc6_calls_in_values`. SC-7: its two clauses and
+  `lemma_sc7_given_once_and_owed_until_then`, over four calls in a row.
+  SC-8: the signature.
+
+- **Mutants**: planned for the independent mutation pass (D84). The
+  specifier ran each on the copy above; Verus rejected all. Misreadings,
+  applied to the specification function and the body together: (1) SC-5
+  and SC-7, a hidden window gets the first-hidden notice before a failed
+  read is looked at (B60): the lemmas of SC-5 and SC-7, and the clauses
+  for the pair, `StaysHidden` and `FirstHidden`; (2) SC-6, `StaysHidden`
+  after a failed read on `Unsupported`: the clauses for `StaysHidden`
+  and for a platform that does not hide, and a value; (3) SC-6, every
+  failed call is `HideFailed`: the clauses for both failures, and both
+  value lemmas; (4) SC-7, any hidden window makes the notice count as
+  shown: the clause for the flag, and the lemmas of SC-5 and SC-7; (5)
+  SC-5, a failed read is said only where the window was hidden: the
+  clause for `read_failed`, and four values; (6) SC-7, every hidden
+  window gets the notice: the clause for `FirstHidden`, and the lemmas
+  of SC-6 and SC-7; (7) SC-6 and SC-7, a failed call to hide gives the
+  first-hidden notice: the clauses for the pair, `HideFailed` and
+  `FirstHidden`, and two lemmas; (8) SC-5 and SC-6, a failed read
+  silences a failed call: the clauses for both failures, and two values;
+  (9) SC-5, no settings (`Absent`) is a failed read: the clauses for
+  `read_failed`, `StaysHidden` and `FirstHidden`, and no lemma. Slips,
+  the body alone, each caught by the clauses of the function: (10)
+  `!hide` for `hide`; (11) the flag handed back as it came; (12)
+  `read_failed` negated; (13) nothing said at all, the stub.
+
+- **Second check**: missing, for SC-1 to SC-4 too, which had no row. The
+  test owed is described in the component's new row in verification.md's
+  *Property tests in the shell*, for neither Verus role (D77), and is an
+  item of `TODO.md` ("The property test of the screen-capture
+  decisions").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D42, D147,
+  privacy-and-security.md's *Screen capture*, finding HS23-1 of the
+  audit of 2026-12-19 and the cases the task listed; then, once the
+  contract was written, against the caller, `Workspace::apply_capture`,
+  and the profile switch in `stage.rs`. In this caller the direction of
+  a failed call follows from the read; it stays an argument, since the
+  sentence is about the call that was made. What reading them changed:
+  `Failed` covers the value that stands in for an unreadable one, since
+  the shell passes `Value(true)` for it and would then give the advice
+  SC-5 forbids; and the section asks the shell to take an earlier
+  answer's text out of the line. On the high-stakes list: the owner has
+  not read the top-level statements yet. The audit (D89) is to come. Not
+  reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body, the verus-prover's; what the shell
+  passes and shows (section 23, *Not proved*).
+
+- **Notes**: for the prover. No hint was needed beyond the body. The
+  planned caller is `Workspace::apply_capture`, in the same work.

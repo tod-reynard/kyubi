@@ -2704,10 +2704,26 @@ What M6 built is under Done. What is left of the rules in
       "could not be hidden" is shown also when the failed call was the
       one that shows the window. Which notice shows is a decision over
       the read's outcome, the call's outcome and the shown-before flag,
-      which D15 would put in the core. Done when each case shows what
-      privacy-and-security.md's Screen capture asks for, with a test of
-      the notices; what a failed call does waits on
-      [Q390](docs/open-questions.md#for-the-user) (b).
+      so it is the core's (D15): `kyubi_core::capture::capture_notices`,
+      specified 2026-12-23 (SC-5 to SC-8,
+      [verification.md §23](docs/verification.md#23-screen-capture-exclusion)).
+      Left: its proof; `Workspace::apply_capture` asking it, as that
+      section's "What the shell supplies and must do" says, which
+      includes passing `Failed` where the value in force stands in for
+      one that could not be read (D147: today a damaged settings file
+      gives `Value(true)`, and the first-hidden notice then names that
+      setting) and taking the texts of the last call out of the line.
+      Done when each case shows what privacy-and-security.md's Screen
+      capture asks for, with a test of the notices; what a failed call
+      does waits on [Q390](docs/open-questions.md#for-the-user) (b).
+
+- [ ] The property test of the screen-capture decisions (SC-1 to SC-8,
+      component 23;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by an agent that has not read the
+      specification functions of `kyubi-core::capture` (D77). What it
+      covers is in that table's row. Done when it stands in `kyubi-ui`
+      and passes on the proved bodies.
 
 - [ ] Smaller findings of Fable's second look
   ([2026-12-19](docs/audits/2026-12-19-fable-second-look.md)):
