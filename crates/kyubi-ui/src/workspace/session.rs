@@ -1155,19 +1155,9 @@ impl Workspace {
         .detach();
     }
 
-    /// Loads `file` through the core's checked loader, which never
-    /// refuses, and swaps it in. Every room and thread panel is a
-    /// placeholder that waits for its account.
-    pub(super) fn restore_window(
-        &mut self,
-        file: &WindowFile,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) -> Restored {
-        let own = self.session.profile.clone();
-        let profile = self
-            .session
-            .profile_ref(own.as_deref().unwrap_or(DEFAULT_PROFILE));
+    /// Every account that is not removed, with the profile it is at home in,
+    /// for an edit that opens a panel in the window's profile (LT-44).
+    pub(super) fn account_homes(&mut self) -> Vec<AccountHome> {
         let mut homes = Vec::new();
         for at in 0..self.accounts.len() {
             let Some(model) = self.accounts.get(at).filter(|m| !m.removed) else {
@@ -1182,6 +1172,23 @@ impl Workspace {
                 profile: self.session.profile_ref(&name),
             });
         }
+        homes
+    }
+
+    /// Loads `file` through the core's checked loader, which never
+    /// refuses, and swaps it in. Every room and thread panel is a
+    /// placeholder that waits for its account.
+    pub(super) fn restore_window(
+        &mut self,
+        file: &WindowFile,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Restored {
+        let own = self.session.profile.clone();
+        let profile = self
+            .session
+            .profile_ref(own.as_deref().unwrap_or(DEFAULT_PROFILE));
+        let homes = self.account_homes();
         let (desc, unavailable) = self.load_desc(file);
         let fallback = Preset::Classic.desc();
         let (layout, report) = Layout::restore_session_within(

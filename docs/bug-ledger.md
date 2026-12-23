@@ -61,9 +61,9 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 91: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B221, B223, B230, B233, B235, B236, B237, B239, B241, B242, B243, B266, B273, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B344, B345, B346, B347, B349, B420 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 93: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B221, B223, B230, B233, B235, B236, B237, B239, B241, B242, B243, B266, B273, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B420 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 43: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
-| N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 12: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
+| N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 13: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 3: B1, B91, B251 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 7: B7, B51, B130, B141, B240, B262, B300 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 7: B6, B80, B127, B220, B302, B320, B321 | no |
@@ -4959,6 +4959,156 @@ found is answered under I or V, which would have come before it.
   `mouse_tests::a_messages_buttons_leave_its_marks_alone`.
 - **Fixed by**: this entry's commit: the buttons stand before the marks,
   which they neither cover nor take the pointer from.
+
+### B330. 2026-12-22, a recovery key can be lost before anyone saw it
+
+- **Found by**: an agent reading the code, while it built the identity
+  reset.
+- **Where**: `kyubi-ui::workspace::verification`, unverified shell.
+- **What goes wrong**: the user sets up recovery and closes the
+  verification panel before the account answers, which takes as long as
+  the backup's upload. The new recovery key then arrives for an account
+  with no open panel, and the next frame drops it with everything else
+  no panel shows. Recovery is on, and nobody ever saw its key. The first
+  fix left half of it, which the `shell-reviewer` found before it
+  landed: a panel that is a tab behind another counted as having shown
+  the key, so closing that tab dropped it.
+- **Since**: the panel's first version (2026-12-07).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with an actor that answers late: a
+  panel closed between a command and its answer, judged by "what an
+  account gives out once is shown before it is dropped". The walk has no
+  such late answers.
+- **Regression test**:
+  `identity_reset_tests::a_recovery_key_that_comes_late_waits_for_its_panel`,
+  `a_tab_behind_another_has_not_shown_the_key` and
+  `a_waiting_key_outlives_a_panel_opened_behind`.
+- **Fixed by**: this entry's commit: the key is kept until a panel on
+  screen has shown it; a notice says where it waits, and the navigator's
+  banner too.
+
+### B331. 2026-12-22, an account removed during an identity reset counts as having its recovery key
+
+- **Found by**: the `shell-reviewer` (D90), reviewing the identity reset
+  before it landed.
+- **Where**: `kyubi-matrix`'s `account/actor.rs`, `read_key_loss`,
+  unverified shell.
+- **What goes wrong**: the reset's last step sets recovery up again, and
+  the SDK says `Enabled` before that call returns the new key, or though
+  it fails afterwards. "Remove account" then reads that recovery is set
+  up and does not warn that the encrypted history is lost, while nobody
+  holds the key.
+- **Since**: the reset's first version; never landed.
+- **Would have caught it first**: random faults at the harness relay
+  ([N](#checks-the-entries-call-for)) during a reset, judged by
+  "recovery counts as set up only when a key that was given out opens
+  it".
+- **Regression test**: the T1a test
+  `a_reset_that_stops_goes_on_where_it_stopped` reads it at the stopped
+  last step.
+- **Fixed by**: this entry's commit: while a reset runs, recovery counts
+  as not set up.
+
+### B332. 2026-12-22, a panel closed during an identity reset forgets the reset
+
+- **Found by**: the `shell-reviewer` (D90), reviewing the identity reset
+  before it landed.
+- **Where**: `kyubi-ui::workspace::verification`, unverified shell.
+- **What goes wrong**: a panel drawn between the user's confirmation and
+  the account's first report marks a reset's end as seen, though none
+  was said. With the panel then closed, each later report is dropped by
+  the next frame. The panel opened again asks for no password and offers
+  no second try, while the account waits for either.
+- **Since**: the reset's first version; never landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with an actor that answers late,
+  as for B330, judged by "a panel opened again says what the account
+  said last".
+- **Regression test**:
+  `identity_reset_tests::a_panel_closed_during_a_reset_shows_it_when_opened_again`.
+- **Fixed by**: this entry's commit: an end counts as seen only once
+  there is one and a panel on screen has said it, and each new report
+  starts over.
+
+### B333. 2026-12-22, an identity reset loses the new identity's private keys
+
+- **Found by**: the T1a test of a whole reset, run six at a time.
+- **Where**: matrix-sdk-crypto 0.20.1,
+  `IdentityManager::check_private_identity`, reached by `kyubi-matrix`'s
+  `account/identity_reset.rs`, unverified shell.
+- **What goes wrong**: the server answers a `/keys/query` just before it
+  takes the reset's new keys, and the SDK handles that answer just after
+  it stored them. It takes the old identity in it for a newer one and
+  clears the new private keys. The account then has a new identity that
+  no device holds the keys of, and the reset ends as failed. Nothing was
+  deleted, and another reset repairs it.
+- **Since**: the reset's first version; never landed.
+- **Would have caught it first**: an end-to-end test repeated under load
+  before its feature is called done, which is how it was found.
+- **Regression test**:
+  `e2ee::a_reset_gives_a_new_identity_and_deletes_nothing_before_it`,
+  under load;
+  `e2ee_mock::a_reset_waits_for_the_approval_and_can_be_cancelled`
+  checks that sync rests.
+- **Fixed by**: this entry's commit narrows it: sync rests while new
+  keys are offered, and one key query of the account's own, and at least
+  a second, comes first. A task of the SDK's that outlives sync, and an
+  encrypted send, can still ask at that moment, and nothing can wait for
+  either, so closing it for good takes a change there.
+
+### B334. 2026-12-22, a recovery key made right after a start recovers nothing
+
+- **Found by**: the same runs as B333.
+- **Where**: `kyubi-matrix`'s `account/actor.rs`, `enable_recovery`,
+  unverified shell, and matrix-sdk 0.20.1's `Recovery::setup`.
+- **What goes wrong**: a client that starts makes a key backup by itself
+  where the server has none. Setting recovery up in the same second made
+  another one, wrote its key to secret storage and gave the recovery key
+  out; the client's own backup then replaced it. Recovering with that
+  key fails with an inconsistent backup key.
+- **Since**: the actor's first recovery command (M2).
+- **Would have caught it first**: as for B333, on the existing recovery
+  tests, each of which sets recovery up right after a login.
+- **Regression test**: as for B333.
+- **Fixed by**: this entry's commit: setting recovery up, using a
+  recovery key, making a new one and a reset first wait until the
+  client's own work at its start has ended.
+
+### B335. 2026-12-22, an account stopped right after its sync started never stops
+
+- **Found by**: the same runs as B333, once a reset stopped sync and
+  started it again.
+- **Where**: matrix-sdk-ui 0.20.0's `SyncService::stop`, reached by
+  `kyubi-matrix`'s `account/actor.rs`, unverified shell.
+- **What goes wrong**: the encryption's sync loop subscribes to its stop
+  channel only when it is first polled. A stop sent before that is lost,
+  and the stop waits for ever. The workaround of 2026-12-12 covered the
+  room list's loop and took for granted that the encryption's had run by
+  then; a stop 4 ms after a start showed that it had not.
+- **Since**: that workaround; before it, the actor's first version.
+- **Would have caught it first**: as for B333, on a test that starts and
+  stops an account at once.
+- **Regression test**: as for B333.
+- **Fixed by**: this entry's commit: `AccountSync` never stops the
+  service sooner than half a second after it started it. No test shows
+  it without load.
+
+### B336. 2026-12-22, a device recovered with the key sometimes still counts as unverified
+
+- **Found by**: the same runs as B333, in about one of thirty.
+- **Where**: matrix-sdk-crypto 0.20.1's handling of `/keys/query`
+  answers, reached by `kyubi-matrix`'s `account/actor.rs`, `recover`,
+  unverified shell.
+- **What goes wrong**: the cause of B333 on another path. Recovery signs
+  the device and reads it back signed; an answer to an older key query,
+  handled last, puts the unsigned device back into the store. Kyubi
+  shows the device as unverified, and refuses to send encrypted, until
+  the account's keys are asked for again.
+- **Since**: the actor's first recovery command (M2).
+- **Would have caught it first**: as for B333, on the recovery tests.
+- **Regression test**: none yet.
+- **Fixed by**: open; the `TODO.md` item "A recovered device that still
+  counts as unverified".
 
 ### B340. 2026-12-22, the same announcement twice is spoken once
 

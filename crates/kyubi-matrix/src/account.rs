@@ -29,6 +29,7 @@ pub mod facts;
 pub mod filter;
 pub mod focused;
 pub mod held;
+pub mod identity_reset;
 pub mod latest;
 pub mod layouts;
 pub mod links;

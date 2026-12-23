@@ -7700,6 +7700,12 @@ built.
 - **Nothing beside it.** While a reset runs, the account refuses to set
   up recovery, to take or replace the recovery key and to verify this
   device with another.
+- **Sync rests while keys are offered.** The account stops syncing while
+  the server is asked to take the new keys, and goes on after. That is
+  up to two minutes for an approval, and longer while a failing server
+  makes the SDK repeat the request. matrix-sdk 0.20.1 otherwise may read
+  an older answer about the user's keys as a newer one and throw the new
+  private keys away ([B333](bug-ledger.md#entries)).
 - **Safer ways first** (**proposed**). The dialog names another device
   and the recovery key unless the account is known to have neither, and
   the reset's button is shown only while the device is unverified or

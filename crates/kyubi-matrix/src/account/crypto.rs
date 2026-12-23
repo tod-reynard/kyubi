@@ -30,10 +30,41 @@ use matrix_sdk::encryption::verification::{
 };
 use matrix_sdk::ruma::OwnedUserId;
 use secrecy::{ExposeSecret as _, SecretString};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use super::actor::AccountEvent;
 use crate::log_events;
+
+/// The end of the work the SDK does for an account's encryption when its
+/// client starts, which every act on the recovery, the backup or the identity
+/// waits for. Among that work is making a key backup where the server has
+/// none (`auto_enable_backups`), which takes no notice of one being made: it
+/// replaced the backup whose key a recovery key had just been given for, and
+/// that recovery key then recovered nothing (B334; matrix-sdk 0.20.1,
+/// `Recovery::setup`).
+#[derive(Clone)]
+pub(super) struct Settled(watch::Receiver<()>);
+
+impl Settled {
+    /// For `client`, and the task that waits for its work, to be run once.
+    pub(super) fn after_start(client: Client) -> (Self, impl Future<Output = ()>) {
+        let (ended, settled) = watch::channel(());
+        let settling = async move {
+            // Dropped at the end, which is what the receivers wait for.
+            let _ended = ended;
+            client
+                .encryption()
+                .wait_for_e2ee_initialization_tasks()
+                .await;
+        };
+        (Self(settled), settling)
+    }
+
+    /// Waits until that work has ended, however it ended.
+    pub(super) async fn wait(&mut self) {
+        while self.0.changed().await.is_ok() {}
+    }
+}
 
 /// A verification flow, as the UI names it: an interned key, never the
 /// flow ID, the other device or the other user.
@@ -280,6 +311,14 @@ pub enum CryptoError {
     /// The account has no session, so no user of its own to verify as.
     #[error("the account is not logged in")]
     NoSession,
+    /// The account's identity is being reset, or a reset that stopped waits
+    /// to be finished; nothing was sent.
+    #[error("the account's identity is being reset; finish that first")]
+    Resetting,
+    /// Recovery is not set up and complete on this device, so there is no
+    /// recovery key to replace; nothing was sent.
+    #[error("recovery is not set up on this device")]
+    NoRecovery,
     /// No such failed invite.
     #[error("the invite is not known")]
     UnknownInvite,
@@ -379,6 +418,8 @@ pub(super) enum Incoming {
     Sas(FlowKey, SasVerification),
     /// A flow's watcher stopped: the flow finished or was cancelled.
     Ended(FlowKey),
+    /// A call of the account's identity reset ended.
+    Reset(super::identity_reset::Answer),
 }
 
 /// One flow the actor holds.
@@ -591,13 +632,18 @@ pub(super) async fn watch_status(client: Client, events: mpsc::UnboundedSender<A
     }
 }
 
-fn send_recovery(events: &mpsc::UnboundedSender<AccountEvent>, state: RecoveryState) -> bool {
-    let status = match state {
+/// The SDK's recovery state as the panel's.
+pub(super) const fn recovery_status(state: RecoveryState) -> RecoveryStatus {
+    match state {
         RecoveryState::Unknown => RecoveryStatus::Unknown,
         RecoveryState::Enabled => RecoveryStatus::Enabled,
         RecoveryState::Disabled => RecoveryStatus::Disabled,
         RecoveryState::Incomplete => RecoveryStatus::Incomplete,
-    };
+    }
+}
+
+fn send_recovery(events: &mpsc::UnboundedSender<AccountEvent>, state: RecoveryState) -> bool {
+    let status = recovery_status(state);
     tracing::info!(name: log_events::ACCOUNT_RECOVERY_CHANGED, state = ?status);
     events.send(AccountEvent::Recovery(status)).is_ok()
 }

@@ -50,7 +50,10 @@
 //! which parts of the stretch are copied as text, and which stand for a
 //! masked spoiler ([`copied`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
-//! their order and how many are avatars ([`readers`]). For adding an account:
+//! their order and how many are avatars ([`readers`]). For an account's
+//! identity reset: which call comes next, and that the old key backup is
+//! deleted only once the server took the new keys; what else may touch the
+//! account's recovery meanwhile ([`identity_reset`]). For adding an account:
 //! what an add that is not kept undoes and leaves on the server, whether a user
 //! has an account here already, what becomes of the page of a login through the
 //! browser, and what is warned of about a proxy's address ([`add_account`]).
@@ -59,12 +62,9 @@
 //! ([`inbox`]). For the status bar: how long a message stays, whether the bar
 //! and the accounts' routes are drawn, and which accounts are ([`status_bar`]).
 //! For what an account's send queue kept: when it is tried again
-//! ([`send_queue`]). For an account's identity reset: which call comes next,
-//! and that the old key backup is deleted only once the server took the new
-//! keys; what else may touch the account's recovery meanwhile
-//! ([`identity_reset`]). For timed mutes and quiet hours: whether they silence
-//! what the notification decision would show, what the account's push rules
-//! mean, and why a message or a room does or does not notify ([`quiet`]). For
+//! ([`send_queue`]). For timed mutes and quiet hours: whether they silence what
+//! the notification decision would show, what the account's push rules mean,
+//! and why a message or a room does or does not notify ([`quiet`]). For
 //! received files: what opening a message does, whether the media viewer
 //! fetches an image whole, which body is accepted, and its zoom ([`received`]).
 //! For a message sent to several rooms: which rooms a flag or the picker names,

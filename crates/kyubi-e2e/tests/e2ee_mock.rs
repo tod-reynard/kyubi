@@ -17,7 +17,7 @@
 //! `/v3/sync` responses this file writes, and its sends are read back from
 //! the requests the mock server recorded.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -26,6 +26,10 @@ use kyubi_core::egress::Stage;
 use kyubi_core::network::Environment;
 use kyubi_matrix::account::actor::{
     self, AccountEvent, AccountHandle as _, ActorHandle, Command, Options, SessionWriter,
+};
+use kyubi_matrix::account::crypto::CryptoError;
+use kyubi_matrix::account::identity_reset::{
+    Cause, Outcome, ResetMove, ResetReport, ResetStage, Said,
 };
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey, RowContent, SendState, TimelineRow};
 use kyubi_matrix::account::send_as::SendAs;
@@ -353,6 +357,8 @@ struct Account {
     events: mpsc::UnboundedReceiver<AccountEvent>,
     rooms: Vector<RoomEntry>,
     rows: std::collections::HashMap<RoomKey, Vector<TimelineRow>>,
+    /// Every report of an identity reset, in order.
+    resets: Vec<ResetReport>,
 }
 
 impl Account {
@@ -429,6 +435,7 @@ impl Account {
             events,
             rooms: Vector::new(),
             rows: std::collections::HashMap::new(),
+            resets: Vec::new(),
         }
     }
 
@@ -445,8 +452,36 @@ impl Account {
                     diff.apply(rows);
                 }
             }
+            AccountEvent::IdentityReset(report) => self.resets.push(report),
             _ => {}
         }
+    }
+
+    /// Makes a move of the identity reset, which the actor takes.
+    async fn reset_move(&self, by_user: ResetMove) {
+        let (done, taken) = oneshot::channel();
+        self.handle
+            .command(Command::ResetIdentity { by_user, done })
+            .expect("the actor runs");
+        let taken = taken.await.expect("the actor answers");
+        taken.expect("the actor takes the move");
+    }
+
+    /// Waits for a report of the reset after the first `skip` that `wanted`
+    /// takes, and returns it.
+    async fn reset_until(
+        &mut self,
+        what: &str,
+        skip: usize,
+        wanted: impl Fn(&ResetReport) -> bool,
+    ) -> ResetReport {
+        self.until(what, |a| a.resets.iter().skip(skip).any(&wanted))
+            .await;
+        let mut after = self.resets.iter().skip(skip);
+        after
+            .find(|r| wanted(r))
+            .cloned()
+            .expect("the report is there")
     }
 
     #[expect(
@@ -604,4 +639,143 @@ async fn a_member_who_is_banned_ends_the_rooms_megolm_session() {
     let (alice, room) = two_sends_before(&scene).await;
     scene.carl_becomes(&alice.client, "ban", BOB).await;
     rotated_after(&scene, alice, room, "the ban").await;
+}
+
+/// The page on which the mock's authorization server would have the user
+/// approve a reset.
+const APPROVAL: &str = "https://auth.hs.test/account?action=org.matrix.cross_signing_reset";
+
+/// An identity reset on a server that wants it approved on a page of its
+/// own (MSC4312's `m.oauth` stage, which matrix-sdk asks about every half
+/// second). The page's address is reported; the wait can be cancelled and
+/// ends the reset with nothing changed; sync rests while it lasts (B333). A
+/// second reset goes on by itself once the approval counts. While one stands, the account asks no other
+/// device to verify it and makes no recovery key.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reset_waits_for_the_approval_and_can_be_cancelled() {
+    let scene = Scene::new().await;
+    let (client, writer, root, acct) = Account::client(&scene.server).await;
+    scene.learn(&client, &[ALICE]).await;
+    let approved = Arc::new(AtomicBool::new(false));
+    let asks = Arc::clone(&approved);
+    let answers = Arc::new(AtomicUsize::new(0));
+    let answered = Arc::clone(&answers);
+    Mock::given(method("POST"))
+        .and(path_regex(
+            r"^/_matrix/client/.*/keys/device_signing/upload$",
+        ))
+        .and(move |_: &Request| !asks.load(Ordering::SeqCst))
+        .respond_with(move |_: &Request| {
+            answered.fetch_add(1, Ordering::SeqCst);
+            ResponseTemplate::new(401).set_body_json(json!({
+                "session": "approval",
+                "flows": [{ "stages": ["m.oauth"] }],
+                "params": { "m.oauth": { "url": APPROVAL } },
+            }))
+        })
+        .with_priority(1)
+        .named("new signing keys, not approved yet")
+        .mount(scene.server.server())
+        .await;
+    let mut alice = Account::start(client, writer, root, acct).await;
+    let identity = master_key(&alice.client).await;
+
+    alice.reset_move(ResetMove::Confirm).await;
+    let asked = alice
+        .reset_until("the approval page", 0, |r| r.stage == ResetStage::Approval)
+        .await;
+    assert_eq!(asked.approval.as_deref(), Some(APPROVAL));
+    let (done, verified) = oneshot::channel();
+    alice
+        .handle
+        .command(Command::RequestOwnVerification { done })
+        .expect("the actor runs");
+    let verified = verified.await.expect("the actor answers");
+    assert!(matches!(verified, Err(CryptoError::Resetting)));
+    let (done, renewed) = oneshot::channel();
+    alice
+        .handle
+        .command(Command::RenewRecoveryKey { done })
+        .expect("the actor runs");
+    let renewed = renewed.await.expect("the actor answers");
+    assert!(matches!(renewed, Err(CryptoError::Resetting)));
+
+    alice.reset_move(ResetMove::Approved).await;
+    alice
+        .reset_until("the wait for the approval", 0, |r| {
+            r.stage == ResetStage::CheckingApproval { cancelled: false }
+        })
+        .await;
+    // Sync has stopped once the keys are offered.
+    let before = answers.load(Ordering::SeqCst);
+    asked_again(&answers, before + 1).await;
+    let synced = scene.requests("/sync").await.len();
+    asked_again(&answers, before + 3).await;
+    assert_eq!(
+        scene.requests("/sync").await.len(),
+        synced,
+        "sync rests while the server is asked to take the keys"
+    );
+    alice.reset_move(ResetMove::Cancel).await;
+    let cancelled = Some(Said::Ended(Outcome::Unchanged(Cause::Cancelled)));
+    alice
+        .reset_until("the end of the cancelled reset", 0, |r| {
+            r.stage == ResetStage::Idle && r.said == cancelled
+        })
+        .await;
+    assert_eq!(
+        master_key(&alice.client).await,
+        identity,
+        "a cancelled reset changes nothing"
+    );
+    let deadline = tokio::time::Instant::now() + STEP;
+    while scene.requests("/sync").await.len() == synced {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "sync goes on after the reset"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    let first = alice.resets.len();
+    alice.reset_move(ResetMove::Confirm).await;
+    alice
+        .reset_until("the approval page again", first, |r| {
+            r.stage == ResetStage::Approval
+        })
+        .await;
+    alice.reset_move(ResetMove::Approved).await;
+    approved.store(true, Ordering::SeqCst);
+    alice
+        .reset_until("the steps after the approval", first, |r| {
+            r.stage == ResetStage::Signing
+        })
+        .await;
+    assert_ne!(
+        master_key(&alice.client).await,
+        identity,
+        "the server took a new identity"
+    );
+    alice.stop().await;
+}
+
+/// Waits until the server has answered `count` offers of new keys.
+async fn asked_again(answers: &AtomicUsize, count: usize) {
+    let deadline = tokio::time::Instant::now() + STEP;
+    while answers.load(Ordering::SeqCst) < count {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the server is asked again"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// The public master key of the client's own identity, in its store.
+async fn master_key(client: &Client) -> Option<String> {
+    let user = client.user_id().expect("the client is signed in");
+    let identity = client.encryption().get_user_identity(user).await;
+    let identity = identity.expect("the store is read")?;
+    let key = identity.master_key().get_first_key()?;
+    Some(key.to_base64())
 }

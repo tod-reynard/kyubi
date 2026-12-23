@@ -26,12 +26,11 @@
 //! shown, and given in the snapshot in clear: they are what the user
 //! compares, and say nothing once the flow has ended.
 //!
-//! An incoming request for an account whose panel is not open leaves a
-//! notice, and the navigator shows a banner for the browsed account; the
-//! panel is not opened for the user, because focus moves only on the user's
-//! action and the layout core has no open that leaves focus where it is
-//! (TODO.md, Encryption in the UI). What the panel draws is in
-//! `verification/view.rs`.
+//! An incoming request opens the account's panel behind what the user is
+//! at, as a tab that is not activated, because focus moves only on the
+//! user's action (LT-47; Q251). While the panel is not on screen, a notice
+//! says that a request waits, and the navigator shows a banner for the
+//! browsed account. What the panel draws is in `verification/view.rs`.
 //!
 //! The recovery key: `verification::SetUpRecovery` has the actor set up
 //! recovery (`Command::EnableRecovery`) and shows the key it answers with
@@ -45,7 +44,8 @@
 //! text, which has no node of its own. `EnterRecoveryKey` opens a masked
 //! field that publishes no value (`with_value_exposed(false)`);
 //! `SubmitRecoveryKey` sends what it holds as `Command::Recover` and clears
-//! it.
+//! it. A key that is lost is replaced, and an identity nobody can verify a
+//! device with is reset, in `verification/reset.rs`.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -69,7 +69,10 @@ use super::{PanelKind, SettingsOf, Workspace, move_in};
 use crate::accounts::Reader;
 use crate::secret_clipboard::{self, ClipboardError};
 
+mod reset;
 mod view;
+
+pub use reset::ResetSnap;
 
 /// The view name in accessibility IDs and snapshots.
 pub(super) const VERIFICATION_VIEW: &str = "verification";
@@ -159,6 +162,31 @@ pub mod actions {
             SubmitRecoveryKey,
             /// Close the recovery-key field without using it.
             CancelRecoveryKey,
+            /// Ask whether to make a new recovery key, for one that is
+            /// lost; the old one then stops working.
+            RenewRecoveryKey,
+            /// Ask whether to reset the account's identity, when no other
+            /// device and no recovery key can verify this one.
+            ResetIdentity,
+            /// Do what the panel asks: reset the identity, or make the new
+            /// recovery key.
+            ConfirmQuestion,
+            /// Drop what the panel asks; nothing is sent.
+            CancelQuestion,
+            /// Send the account's password, which the server wants before
+            /// it takes the new identity.
+            SubmitResetPassword,
+            /// Open the server's page on which the reset is approved.
+            OpenApproval,
+            /// Copy the address of the server's approval page.
+            CopyApproval,
+            /// Say the reset is approved on the server's page, and go on.
+            ResetApproved,
+            /// Try the step of the reset that failed again.
+            RetryReset,
+            /// Cancel the reset, while the server has not taken the new
+            /// identity yet.
+            CancelReset,
         ]
     );
 
@@ -247,6 +275,11 @@ struct AccountCrypto {
     backup: BackupStatus,
     /// The recovery key, while it is shown, the one time it is given out.
     key: Option<RecoveryKey>,
+    /// Whether a panel on screen has shown that key. One that came while
+    /// none was is kept until one has.
+    key_seen: bool,
+    /// The reset of the account's identity, and the panel's questions.
+    reset: reset::ResetUi,
     /// The recovery-key field, while it is open.
     entry: Option<Entity<InputState>>,
     /// The latest recovery command's state: `setting_up`, `set_up`,
@@ -294,6 +327,8 @@ impl Default for AccountCrypto {
             recovery: RecoveryStatus::Unknown,
             backup: BackupStatus::Unknown,
             key: None,
+            key_seen: false,
+            reset: reset::ResetUi::default(),
             entry: None,
             task: None,
             trouble: None,
@@ -362,6 +397,11 @@ impl VerificationUi {
             }
             AccountEvent::Device(status) => {
                 state.device = status;
+                false
+            }
+            AccountEvent::IdentityReset(report) => {
+                state.reset.report = Some(report);
+                state.reset.end_seen = false;
                 false
             }
             _ => false,
@@ -436,6 +476,8 @@ pub struct VerificationSnap {
     /// The latest copy of the key: `copied`, `refused`, `failed` or
     /// `cleared`.
     pub clipboard: Option<&'static str>,
+    /// The reset of the account's identity, and what the panel asks.
+    pub reset: ResetSnap,
 }
 
 /// One verification of a panel.
@@ -655,20 +697,32 @@ impl Workspace {
     }
 
     /// Takes an encryption event of account `account`. A request that
-    /// arrives while the account's panel is not open leaves a notice; the
-    /// panel is not opened for the user.
+    /// arrives opens the account's panel behind the focused one, and leaves
+    /// a notice unless the panel is on screen.
     pub(super) fn verification_event(
         &mut self,
         account: usize,
         event: AccountEvent,
         cx: &mut Context<'_, Self>,
     ) {
+        let event = match event {
+            AccountEvent::NewRecoveryKey(key) => {
+                self.recovery_key_came(account, key);
+                self.data_revision += 1;
+                cx.notify();
+                return;
+            }
+            event => event,
+        };
         let moved = matches!(event, AccountEvent::Verification { .. });
         let arrived = self.verification.apply(account, event);
         if moved {
             self.verification_moved(account, cx);
         }
-        if arrived && !self.verification_shown(account) {
+        if arrived {
+            self.open_verification_behind(account, cx);
+        }
+        if arrived && !self.verification_on_screen(account) {
             // The notice is in the accessibility tree too, so it says the
             // account's place and not its user ID (D96).
             self.notice = Some(
@@ -681,6 +735,33 @@ impl Workspace {
         }
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// Opens account `account`'s verification panel for a request that
+    /// arrived, behind what the user is at: as a tab that is not activated,
+    /// or in place of a start panel that is not focused (LT-47). Where the
+    /// core refuses, as on a focused start panel, no panel opens and the
+    /// notice alone says it (Q251).
+    fn open_verification_behind(&mut self, account: usize, cx: &mut Context<'_, Self>) {
+        if self.verification_shown(account) {
+            return;
+        }
+        let Some(facts) = self.verification_facts(account) else {
+            return;
+        };
+        let homes = self.account_homes();
+        if self.layout.open_background(facts, &homes).is_ok() {
+            self.layout_changed(cx);
+        }
+    }
+
+    /// Whether a panel with account `account`'s verifications is drawn, and
+    /// not a tab behind another or in a group out of sight.
+    fn verification_on_screen(&self, account: usize) -> bool {
+        self.layout
+            .panels()
+            .into_iter()
+            .any(|p| self.panel_kind(p) == PanelKind::Verification(account) && self.on_screen(p))
     }
 
     /// Whether a panel shows account `account`'s verifications.
@@ -937,27 +1018,28 @@ impl Workspace {
             let outcome: Result<RecoveryOutcome, _> = answer.await;
             let _updated = this.update(cx, |this, cx| {
                 this.verification.pending = this.verification.pending.saturating_sub(1);
-                let state = this.verification.accounts.entry(account).or_default();
-                match outcome {
-                    Ok(Ok(key)) => {
-                        state.key = Some(key);
-                        state.task = Some("set_up");
-                        state.clipboard = None;
-                    }
-                    Ok(Err(e)) => {
-                        state.task = Some("setup_failed");
-                        this.command_failed(account, &format!("Recovery setup failed: {e}"));
-                    }
-                    Err(_) => {
-                        state.task = Some("setup_failed");
-                        this.status = Some("Refused: the account has stopped".into());
-                    }
-                }
+                this.recovery_key_answered(account, outcome, "Recovery setup failed");
                 this.data_revision += 1;
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    /// Takes the answer to a command that makes a recovery key.
+    fn recovery_key_answered<E>(
+        &mut self,
+        account: usize,
+        outcome: Result<RecoveryOutcome, E>,
+        failed: &str,
+    ) {
+        let why = match outcome {
+            Ok(Ok(key)) => return self.recovery_key_came(account, key),
+            Ok(Err(e)) => format!("{failed}: {e}"),
+            Err(_) => "Refused: the account has stopped".to_owned(),
+        };
+        self.verification.accounts.entry(account).or_default().task = Some("setup_failed");
+        self.command_failed(account, &why);
     }
 
     /// `verification::CopyRecoveryKey`: copies the shown key through the
@@ -1143,10 +1225,16 @@ impl Workspace {
         .detach();
     }
 
-    /// Drops what no open panel shows: the selection, a shown key and an
-    /// open field of an account whose panel was closed. The flows stay, so
-    /// a panel opened again lists them.
-    pub(super) fn reconcile_verification(&mut self) {
+    /// Drops what no open panel shows: a key a panel has shown, a question
+    /// and an open field of an account whose panel was closed. The flows
+    /// stay, so a panel opened again lists them, and so does a key that
+    /// came while the panel was closed, which nothing could show again.
+    /// Opens and closes the password field of a reset.
+    pub(super) fn reconcile_verification(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let shown: Vec<usize> = self
             .layout
             .panels()
@@ -1156,12 +1244,43 @@ impl Workspace {
                 _ => None,
             })
             .collect();
+        // A panel that is a tab behind another shows nothing, so it counts
+        // as open but not as having shown a key or a reset's end.
+        let drawn: Vec<usize> = shown
+            .iter()
+            .copied()
+            .filter(|account| self.verification_on_screen(*account))
+            .collect();
         for (account, state) in &mut self.verification.accounts {
+            if drawn.contains(account) {
+                state.key_seen = state.key.is_some();
+                state.reset.end_seen = state.reset.ended();
+            }
             if !shown.contains(account) {
-                state.key = None;
+                if state.key_seen {
+                    state.key = None;
+                    state.key_seen = false;
+                }
+                if state.reset.end_seen {
+                    state.reset.report = None;
+                    state.reset.end_seen = false;
+                }
                 state.entry = None;
+                state.reset.question = None;
             }
         }
+        self.reconcile_reset_fields(window, cx);
+    }
+
+    /// Account `account`'s open password field, for a test to type in.
+    #[cfg(test)]
+    pub(super) fn reset_password(&self, account: usize) -> Option<Entity<InputState>> {
+        self.verification
+            .accounts
+            .get(&account)?
+            .reset
+            .password
+            .clone()
     }
 
     /// Account `account`'s open recovery-key field, for a test to type in.
@@ -1182,7 +1301,8 @@ impl Workspace {
     pub(super) fn verification_key_context(&self, account: usize) -> &'static str {
         match self.verification.accounts.get(&account) {
             Some(s) if s.key.is_some() => "Verification key_shown",
-            _ => "Verification",
+            Some(s) => Self::reset_key_context(s),
+            None => "Verification",
         }
     }
 
@@ -1221,6 +1341,7 @@ impl Workspace {
             recovery_entry_open: state.is_some_and(|s| s.entry.is_some()),
             recovery_task: state.and_then(|s| s.task),
             clipboard: state.and_then(|s| s.clipboard),
+            reset: state.map_or_else(|| reset::ResetUi::default().snap(), |s| s.reset.snap()),
         })
     }
 }

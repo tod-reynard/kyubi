@@ -47300,6 +47300,367 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   and be wrong for the user: every statement of it agreed with the
   reading that had been written down.
 
+### 2026-12-22, Identity reset, not verified
+
+- **Component and properties**:
+  [106. Identity reset](verification.md#106-identity-reset), IR-1 to
+  IR-19: `step`, `is_running`, `safer_ways`, `authentication`,
+  `ask_answer`, `check_answer`, `may_act`, `takes` and `shows_reset` of
+  `kyubi-core::identity_reset`
+  ([D390](architecture.md#decision-records)). Specified and frozen with
+  stub bodies; nothing is proved. First frozen as IR-1 to IR-12 with the
+  first three functions; amended the same day after the audit
+  (*Spec review*).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that designed the reset and
+  builds its shell (Claude Code harness); the reasoning-effort setting
+  was not shown to the task. No switch of model; no subagent was
+  started. The amendment: the same model in the same role, in a second
+  session.
+
+- **Size**: `identity_reset.rs` as amended 1,892 lines, 1,319 without
+  blank and comment lines: nine exec functions with stub bodies, 30
+  specification functions, 23 lemmas with empty bodies, and the types
+  (1,199, 855, three, 21 and fifteen as first frozen). `Debug` for the
+  types is in `fmt.rs` (D30).
+
+- **Effort**: one session, and one for the amendment. Neither Verus nor
+  verusfmt is installed where the spec was written; the plain build,
+  clippy and rustdoc passed there. Run on CI of `a601d4c`, the first
+  commit of this spec: `check-verus` 51121209558, well formed, 5,529
+  verified and 12 errors. Three are the stubs, each failing its mirror
+  clause and a literal one. Nine are the lemmas over runs of inputs,
+  whose empty bodies leave the induction to the prover:
+  `lemma_ir1_nothing_is_done_before_a_confirmation`,
+  `lemma_ir4_nothing_is_deleted_before_the_keys_are_taken`, the two of
+  IR-5, `lemma_ir6_a_reset_that_was_taken_is_finished`,
+  `lemma_ir6_the_steps_succeed_in_order`, the two of IR-8 and
+  `lemma_ir9_every_reset_can_end`. The six lemmas about one or two steps
+  verified as they are. `check` 51121209600: clippy passed; the lint
+  stage failed on verusfmt 0.7.4's layout of five places in
+  `identity_reset.rs`, which the next commit, `5449046`, applied,
+  changing nothing else in the code. The amendment, run on CI of
+  `ba23bdd`: `check-verus` 51132888882, well formed, 5,544 verified and
+  21 errors. Nine are the stubs, each failing its mirror clause and a
+  literal one. Nine are the lemmas named above. The other three are
+  `lemma_ir14_the_password_is_all_that_is_left` and
+  `lemma_ir14_flows_in_values`, which need the filter and the quantifier
+  unfolded, and `lemma_ir16_a_backup_in_the_way_is_deleted_first`, an
+  induction over runs. The other five new lemmas verified as they are.
+  `check` 51132888717: the lint stage failed on verusfmt's layout, which
+  the commit that holds this paragraph applies, changing nothing else in
+  the code, and clippy stopped at `kyubi-matrix`, which still calls the
+  API before the amendment.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: IR-1: the clauses on `Ask` and the three
+  refusals, `lemma_ir2_before_the_keys_are_taken_in_values`,
+  `lemma_ir1_nothing_is_done_before_a_confirmation`. IR-2: the clauses
+  on `SendPassword`, `AwaitApproval`, `Sign`, `Password`, `Approval` and
+  the causes `WantsOther` and `Failed`, and the same values lemma. IR-3:
+  the clauses on the cancelled stages, `StopWaiting`, `Cancelled` and
+  `Failed`, and
+  `lemma_ir3_a_cancel_ends_all_but_a_reset_that_was_taken`. IR-4: the
+  clause on `DeleteBackup`, and
+  `lemma_ir4_nothing_is_deleted_before_the_keys_are_taken`. IR-5:
+  `lemma_ir5_unchanged_means_nothing_was_deleted` and
+  `lemma_ir5_a_later_deletion_is_another_resets`. IR-6: the clauses on
+  the three requests, the three stops and `Finished`,
+  `lemma_ir6_after_the_keys_are_taken_in_values`,
+  `lemma_ir6_a_reset_that_was_taken_is_finished` and
+  `lemma_ir6_the_steps_succeed_in_order`. IR-7: the two clauses on
+  `spec_waits_for`, and `lemma_ir7_only_what_is_waited_for_counts`.
+  IR-8: `lemma_ir8_one_request_at_a_time`,
+  `lemma_ir8_the_first_answer_is_waited_for` and the clauses on the
+  stage each action leaves. IR-9: `lemma_ir9_every_answer_moves_on` and
+  `lemma_ir9_every_reset_can_end`. IR-10: the literal clauses and
+  `lemma_ir10_running_is_where_another_is_refused`. IR-11: the six
+  literal clauses. IR-12: none; it is carried by the signatures. IR-13:
+  the clause on `Taken` of `ask_answer` and of `check_answer`, written
+  out without a specification function, and
+  `lemma_ir13_taken_keys_in_values`. IR-14: the clauses on `Approval`
+  and `Password`, `lemma_ir14_the_password_is_all_that_is_left` and
+  `lemma_ir14_flows_in_values`. IR-15: the clauses on each answer, and
+  `lemma_ir15_the_end_of_a_call_in_the_reset`. IR-16: the clauses on the
+  three stops, the row of `lemma_ir6_after_the_keys_are_taken_in_values`
+  and `lemma_ir16_a_backup_in_the_way_is_deleted_first`. IR-17: the
+  clauses on `Ok`, `Resetting` and `NoRecovery`, and
+  `lemma_ir17_the_gate_is_shut_while_a_reset_runs`. IR-18: the five
+  clauses by move, and `lemma_ir18_a_move_is_taken_where_it_counts`.
+  IR-19: the five literal clauses, and
+  `lemma_ir19_a_shown_button_starts_a_reset`.
+
+- **Mutants**: planned for the independent mutation pass (D84), none
+  run. Misreadings, applied to the specification function and the body
+  together: (1) IR-1, a `Confirm` at `Stopped` starts a new reset: the
+  clauses on `Ask` and `Busy`, the values lemma's `Stopped` row and
+  `lemma_ir10_running_is_where_another_is_refused`; (2) IR-1, recovery
+  is named before a verification: the clauses on the two refusals and
+  the values lemma; (3) IR-2, a wrong password ends the reset: the
+  clauses on `Password` and `Failed`, and the values lemma; (4) IR-2, an
+  approval that did not come ends it: the same for `Approval`; (5) IR-2,
+  `WantsOther` is asked for as a password: the clauses on `Password` and
+  `WantsOther`; (6) IR-3, a cancel during a request ends the reset at
+  once: the clauses on the cancelled stages and on `Cancelled`, IR-3's
+  relation and `lemma_ir8_one_request_at_a_time`; (7) IR-3, a cancelled
+  reset ends also when the keys were taken: the clauses on `Sign` and
+  `Cancelled`, and IR-3's relation; (8) IR-3, a cancel is forgotten when
+  the server wants a password: the clauses on `Password` and
+  `Cancelled`, and IR-3's relation; (9) IR-3, IR-6, a stopped reset can
+  be cancelled: the clause on `Cancelled`,
+  `lemma_ir6_after_the_keys_are_taken_in_values` and
+  `lemma_ir6_a_reset_that_was_taken_is_finished`; (10) IR-4, the SDK's
+  own order, `DeleteBackup` on `Confirm` and `Ask` after it: the clauses
+  on `Ask` and `DeleteBackup`, and
+  `lemma_ir4_nothing_is_deleted_before_the_keys_are_taken`; (11) IR-4,
+  the backup is deleted on `Taken` and the device signed after: the
+  clauses on the two requests, the IR-6 values and
+  `lemma_ir6_the_steps_succeed_in_order`; (12) IR-6, `Retry` starts from
+  `Sign` whichever step failed: the clauses on the three requests and
+  the IR-6 values; (13) IR-6, `Retry` begins with `Ask`: the clause on
+  `Ask` and the IR-6 values; (14) IR-6, a failed deletion is passed
+  over: the clauses on `SetUpRecovery` and the stops, and
+  `lemma_ir6_the_steps_succeed_in_order`; (15) IR-7, a `StepDone` counts
+  for whichever step is under way: the clauses on `DeleteBackup` and
+  `spec_waits_for`, and `lemma_ir7_only_what_is_waited_for_counts`; (16)
+  IR-9, an answer of the other checking stage changes nothing: the
+  clause on `Failed` and `lemma_ir9_every_answer_moves_on`; (17) IR-10,
+  a stopped reset is not running: the clause on `Stopped`, and IR-10's
+  relation; (18) IR-11, an unknown answer leaves the way out: the two
+  clauses on `None`; (19) IR-11, a way is named only where the other is
+  missing: the clauses on `Some(false)`. Slips, the body alone, each
+  failing the mirror clause and a literal one inside its function: (20)
+  IR-1, the two flags of `Confirm` swapped; (21) IR-2, `Password` and
+  `Approval` swapped at `Asking`; (22) IR-3, `StopWaiting` on every
+  cancel; (23) IR-4, the answer not looked at after `Sign`; (24) IR-5,
+  the causes `WantsOther` and `Failed` swapped; (25) IR-6, `Stopped` at
+  the step after the one that failed; (26) IR-7, `Checked` counted at
+  `Asking`; (27) IR-8, `CheckingApproval` entered as cancelled; (28)
+  IR-10, `Signing` not running; (29) IR-11, the two reads swapped. Added
+  by the amendment, misreadings: (30) IR-13, a call that says it is done
+  counts as taken without the store: the clause on `Taken` of both
+  functions, and IR-15's lemma; (31) IR-13, taken counts only when the
+  call succeeded too: the same clause; (32) IR-13, a failed read before
+  the request counts as no identity, so that the old key counts as new:
+  the same clause and the values lemma; (33) IR-13, the private keys are
+  not asked for: the same two; (34) IR-14, a flow counts when it has a
+  password stage at all: the values lemma and
+  `lemma_ir14_the_password_is_all_that_is_left`; (35) IR-14, the
+  completed stages are not looked at: the same two; (36) IR-14, a
+  password comes before the server's page: the clause on `Approval`;
+  (37) IR-15, a stopped wait is a failure: the clause on `Stopped` and
+  IR-15's lemma; (38) IR-15, a call that says it is done with the key
+  unchanged is an approval that did not come: the clause on
+  `NotApproved`; (39) IR-3, a cancelled reset ends as cancelled when the
+  request failed: the clauses on `Cancelled` and `Failed`, IR-3's
+  relation and IR-15's lemma; (40) IR-3, a cancel at `CheckingPassword`
+  waits on: the clause on `StopWaiting`, and
+  `lemma_ir18_a_move_is_taken_where_it_counts` does not see it, since
+  the stage changes; (41) IR-16, a backup in the way stops the reset at
+  `SetUpRecovery`: the clauses on the stops, the IR-6 values and IR-16's
+  lemma; (42) IR-16, a backup in the way is deleted at once, without the
+  user's retry: the clause on `DeleteBackup` and the IR-6 values; (43)
+  IR-16, the answer stops the reset at the deletion from every step, the
+  signing included: the clauses on the stops; (44) IR-17, a stopped
+  reset lets the acts through: the clause on `Resetting` and IR-17's
+  lemma; (45) IR-17, a new recovery key is allowed where recovery is
+  incomplete, or not known: the clause on `NoRecovery`, and the lemma's
+  row for the first; (46) IR-17, giving the recovery key wants recovery
+  enabled: the clause on `Ok` and the lemma's row; (47) IR-18, a second
+  cancel is taken: the clause on `Cancel`, IR-18's lemma and
+  `lemma_ir7_only_what_is_waited_for_counts`; (48) IR-18, a signing can
+  be cancelled: the same three; (49) IR-19, an unknown device shows the
+  button: the clause on `None` and the values; (50) IR-19, recovery that
+  is off shows it: the two clauses without `Incomplete` and the values;
+  (51) IR-19, both reasons are needed: the clauses for each alone.
+  Slips: (52) IR-13, `before` and `now` swapped, which only an account
+  without an identity before tells apart; (53) IR-13, the two keys
+  compared by length; (54) IR-14, only the first flow is looked at; (55)
+  IR-14, the last stage is not looked at; (56) IR-15, `WantsPassword`
+  and `WantsOther` swapped; (57) IR-15, a refused approval is a wrong
+  password; (58) IR-16, `BackupInTheWay` counted as done; (59) IR-17,
+  the two refusals swapped; (60) IR-18, `Retry` taken at `Idle`; (61)
+  IR-19, the stage not looked at.
+
+- **Second check**: none. The test is an open item of `TODO.md` ("The
+  identity reset's property test"), for neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against
+  accounts-and-crypto.md's table and bullets, D390, and matrix-sdk
+  0.20.1's `CrossSigningResetHandle`, `Backups::disable_and_delete` and
+  `Recovery::enable`. A throwaway Python model of the clauses and the
+  lemmas found no counterexample: every stage under every input (15 by
+  23); every run of up to four inputs (292,561), every run of up to nine
+  inputs the stages wait for, and 60,000 random runs of up to 28. In the
+  same model the literal clauses of `step` leave one answer for each
+  stage and input without the mirror clause. `step`'s stub fails IR-1,
+  `is_running`'s IR-10 and `safer_ways`'s IR-11. Reading the SDK showed
+  that a retry of `SetUpRecovery` could fail for good (now IR-16). The
+  verus-auditor (its report does not name its model to the specifier;
+  its definition names Fable 5.2 at `high`) read the first freeze,
+  `5449046` ([D89](architecture.md#decision-records)): nothing wrong,
+  and these gaps, each answered by a change to the specification, as the
+  session that builds the shell decided. (a) Whether the keys were taken
+  was decided in the shell: IR-13 to IR-15. (b) After a restart in the
+  middle nothing goes on with the reset: that stays, and the design and
+  the readings say so. (c) `StepDone`'s `ok` could not say that a backup
+  was in the way, and the text had the actor delete one that the core
+  had not asked to delete: `StepAnswer` and IR-16. (d) What else touches
+  recovery while a reset runs was not specified, and the design asked
+  for a verified device where the actor asks for recovery enabled:
+  IR-17, and the design follows the actor. (e) A cancel at
+  `CheckingPassword` left the SDK trying for two minutes: `StopWaiting`
+  there too. (f) A request that failed after a cancel ended as
+  cancelled: it ends as failed, and `CheckAnswer::Stopped` is the wait
+  that was stopped. (g) The panel and the actor compared stages to find
+  out whether a move counts: IR-18. (h) When the button is shown was the
+  panel's rule: IR-19. The amendment went through the same Python model,
+  brought up to it: no counterexample over every stage under every input
+  (15 by 27), 83,362 runs (every run of up to three inputs, every run of
+  up to eight that the stages wait for, and 60,000 random ones of up to
+  30) and every flow of up to four stages; and the literal clauses of
+  `step` still leave one answer each without the mirror clause. The
+  stub of `authentication` fails IR-14, those of `ask_answer` and
+  `check_answer` IR-13, `may_act`'s IR-17, `takes`'s IR-18 and
+  `shows_reset`'s IR-19. Reading the SDK for (b) showed a restart
+  after which recovery counts as enabled while secret storage holds
+  the old identity's secrets (section 106, the reading on the
+  stage). The verus-auditor read the amendment too, as frozen in
+  `ee76928`: nothing wrong and nothing weak. Its one doubt was a
+  sentence of the design, that an unknown device does not show the
+  button, which now says that it does not by itself; and it found
+  that the actor read the private keys before the public one, the
+  wrong way round, which is fixed. The component is on the
+  high-stakes list; the owner has not read the top-level clauses.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the nine bodies and the proofs, the
+  verus-prover's; the actor's calls (EX-4).
+
+- **Notes**: the stubs start no reset, count none as running, name both
+  safer ways, take no move, show no button and refuse every act on
+  recovery, so until the proof lands a confirmation does nothing.
+
+### 2026-12-22, Identity reset, verified
+
+- **Component and properties**:
+  [106. Identity reset](verification.md#106-identity-reset), IR-1 to
+  IR-19, against the spec frozen in `ee76928`. Proved: the whole
+  contracts of `step`, `is_running`, `safer_ways`, `authentication`,
+  `ask_answer`, `check_answer`, `may_act`, `takes` and `shows_reset`,
+  whose stubs failed before, and the twelve lemmas that failed with
+  empty bodies. The other eleven lemmas verified before with their empty
+  bodies and are unchanged. Not proved: none. The entry of the
+  specification is
+  ["Identity reset, not verified"](#2026-12-22-identity-reset-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the reset's shell (Claude Code harness); the
+    reasoning-effort setting was not shown to the task. No switch of
+    model; no subagent was started; no escalation to the specifier.
+
+- **Size**: `identity_reset.rs` is 2,498 lines, 1,860 without blank and
+  comment lines. Counted in the diff against `ee76928`, without blank
+  and comment lines: 252 added for the nine bodies and ten private exec
+  functions, their `ensures` and loop invariants included, and 317 for
+  the proofs, which are the bodies of the twelve lemmas, ten private
+  specification functions and thirteen private lemmas (1.3 lines of
+  proof to one of the rest).
+
+- **Effort**: one session. The bodies were written first, in `e77ba96`;
+  `cargo test -p kyubi-ui --lib --locked identity_reset` then passed all
+  five of its tests, of which four had failed on the stubs. No run of
+  Verus on that commit finished, since the next push cancelled it. The
+  proofs went through at the second run:
+  - `348a4ad`, on the module alone (`on-ci` 51140234014): 73 verified, 3
+    errors. `authentication` lacked `!approval` in its loop's invariant
+    (a missing invariant). The proof of `lemma_ir9_every_reset_can_end`
+    and its helper `lemma_goes_on_to_the_end` spent the rlimit in a
+    matching loop: an unfolded run names the input before it, which
+    triggers the quantifier over the inputs, which names the run before
+    that. Each step got a lemma of its own with the runs hidden. The
+    other ten lemmas verified at this first run. The lint stage failed
+    on verusfmt's layout of three places (`check` 51140235964), since
+    verusfmt was not installed where the proof was written.
+  - `0b273dd`: the module 80 verified, 0 errors (`on-ci` 51141356544,
+    which then failed on compiler warnings that the gate only prints),
+    and the gate `check-verus` 51141358274, 5,592 verified, 0 errors.
+  - `d9421e6`, after the trim: the module 78 verified, 0 errors (`on-ci`
+    51150243996), and the gate `check-verus` 51150249041,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+    5,590 verified, 0 errors, with the erasure stage built and the lint
+    stage of `check` 51150248831 passed. The module takes 7.2 s of
+    solver time; its largest function, `lemma_history`, 9.5 million
+    rlimit units, then `lemma_ir6_the_steps_succeed_in_order` 6.8
+    million, against a limit of about 30 million.
+
+  The trim (`on-ci` 51142422352, 21 runs of the module in 31 minutes)
+  tried 107 assertions, lemma calls and `hide`s and found 70 unneeded,
+  one function at a time. Its set for `lemma_goes_on_to_the_end` failed
+  when tried as a whole, so that lemma was left as it was. The `hide`s
+  of the IR-9 proof were kept, also the ones found unneeded, because
+  they are what stops the loop above. Two private lemmas went with the
+  hints that called them. `scripts/verus-api-check.py` found nothing in
+  489 files.
+
+- **Exec bugs a failed proof exposed**: none. `authentication` returned
+  the right answer; its loop only did not say why.
+
+- **Second statements**: as in the entry above.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none. The test is an open item of `TODO.md` ("The
+  identity reset's property test"), for neither Verus role. The five
+  tests of `kyubi-ui` drive the panel and the dialog against the core,
+  and are not that check.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: `ee76928` was audited before this proof
+  ([D89](architecture.md#decision-records)), as the entry above records.
+  The prover changed no specification function, `requires`, `ensures` or
+  public signature, and found no gap in the spec. The component is on
+  the high-stakes list; the owner has not read the top-level clauses.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the actor's calls (EX-4), and what section 106
+  lists under *Not proved*.
+
+- **Notes**: the lemmas over runs that end in an `exists` (IR-1, IR-4,
+  the second of IR-5 and the order of IR-6) rest on one induction,
+  `lemma_history`, which names for the stage before an input the inputs
+  that led to it: the begin, the taken keys, the signing and the
+  deletion. The other two of IR-5 and IR-6 rest on `lemma_stays_taken`.
+  `lemma_still_out` carries IR-8, and `lemma_a_deletion_between` IR-16.
+
 ### 2026-12-22, Sending to several rooms, not verified
 
 - **Component and properties**:
@@ -48321,257 +48682,6 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   component 101, 6,029 verified, each with 0 errors.
 
 - **Exec bugs a failed proof exposed**: none.
-
-### 2026-12-22, Identity reset, not verified
-
-- **Component and properties**:
-  [106. Identity reset](verification.md#106-identity-reset), IR-1 to
-  IR-19: `step`, `is_running`, `safer_ways`, `authentication`,
-  `ask_answer`, `check_answer`, `may_act`, `takes` and `shows_reset` of
-  `kyubi-core::identity_reset`
-  ([D390](architecture.md#decision-records)). Specified and frozen with
-  stub bodies; nothing is proved. First frozen as IR-1 to IR-12 with the
-  first three functions; amended the same day after the audit
-  (*Spec review*).
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the specification, `claude-opus-5-6`, as the
-  verus-specifier, a subagent of the session that designed the reset and
-  builds its shell (Claude Code harness); the reasoning-effort setting
-  was not shown to the task. No switch of model; no subagent was
-  started. The amendment: the same model in the same role, in a second
-  session.
-
-- **Size**: `identity_reset.rs` as amended 1,892 lines, 1,319 without
-  blank and comment lines: nine exec functions with stub bodies, 30
-  specification functions, 23 lemmas with empty bodies, and the types
-  (1,199, 855, three, 21 and fifteen as first frozen). `Debug` for the
-  types is in `fmt.rs` (D30).
-
-- **Effort**: one session, and one for the amendment. Neither Verus nor
-  verusfmt is installed where the spec was written; the plain build,
-  clippy and rustdoc passed there. Run on CI of `a601d4c`, the first
-  commit of this spec: `check-verus` 51121209558, well formed, 5,529
-  verified and 12 errors. Three are the stubs, each failing its mirror
-  clause and a literal one. Nine are the lemmas over runs of inputs,
-  whose empty bodies leave the induction to the prover:
-  `lemma_ir1_nothing_is_done_before_a_confirmation`,
-  `lemma_ir4_nothing_is_deleted_before_the_keys_are_taken`, the two of
-  IR-5, `lemma_ir6_a_reset_that_was_taken_is_finished`,
-  `lemma_ir6_the_steps_succeed_in_order`, the two of IR-8 and
-  `lemma_ir9_every_reset_can_end`. The six lemmas about one or two steps
-  verified as they are. `check` 51121209600: clippy passed; the lint
-  stage failed on verusfmt 0.7.4's layout of five places in
-  `identity_reset.rs`, which the next commit, `5449046`, applied,
-  changing nothing else in the code. The amendment, run on CI of
-  `ba23bdd`: `check-verus` 51132888882, well formed, 5,544 verified and
-  21 errors. Nine are the stubs, each failing its mirror clause and a
-  literal one. Nine are the lemmas named above. The other three are
-  `lemma_ir14_the_password_is_all_that_is_left` and
-  `lemma_ir14_flows_in_values`, which need the filter and the quantifier
-  unfolded, and `lemma_ir16_a_backup_in_the_way_is_deleted_first`, an
-  induction over runs. The other five new lemmas verified as they are.
-  `check` 51132888717: the lint stage failed on verusfmt's layout, which
-  the commit that holds this paragraph applies, changing nothing else in
-  the code, and clippy stopped at `kyubi-matrix`, which still calls the
-  API before the amendment.
-
-- **Exec bugs a failed proof exposed**: none. No body is written.
-
-- **Second statements**: IR-1: the clauses on `Ask` and the three
-  refusals, `lemma_ir2_before_the_keys_are_taken_in_values`,
-  `lemma_ir1_nothing_is_done_before_a_confirmation`. IR-2: the clauses
-  on `SendPassword`, `AwaitApproval`, `Sign`, `Password`, `Approval` and
-  the causes `WantsOther` and `Failed`, and the same values lemma. IR-3:
-  the clauses on the cancelled stages, `StopWaiting`, `Cancelled` and
-  `Failed`, and
-  `lemma_ir3_a_cancel_ends_all_but_a_reset_that_was_taken`. IR-4: the
-  clause on `DeleteBackup`, and
-  `lemma_ir4_nothing_is_deleted_before_the_keys_are_taken`. IR-5:
-  `lemma_ir5_unchanged_means_nothing_was_deleted` and
-  `lemma_ir5_a_later_deletion_is_another_resets`. IR-6: the clauses on
-  the three requests, the three stops and `Finished`,
-  `lemma_ir6_after_the_keys_are_taken_in_values`,
-  `lemma_ir6_a_reset_that_was_taken_is_finished` and
-  `lemma_ir6_the_steps_succeed_in_order`. IR-7: the two clauses on
-  `spec_waits_for`, and `lemma_ir7_only_what_is_waited_for_counts`.
-  IR-8: `lemma_ir8_one_request_at_a_time`,
-  `lemma_ir8_the_first_answer_is_waited_for` and the clauses on the
-  stage each action leaves. IR-9: `lemma_ir9_every_answer_moves_on` and
-  `lemma_ir9_every_reset_can_end`. IR-10: the literal clauses and
-  `lemma_ir10_running_is_where_another_is_refused`. IR-11: the six
-  literal clauses. IR-12: none; it is carried by the signatures. IR-13:
-  the clause on `Taken` of `ask_answer` and of `check_answer`, written
-  out without a specification function, and
-  `lemma_ir13_taken_keys_in_values`. IR-14: the clauses on `Approval`
-  and `Password`, `lemma_ir14_the_password_is_all_that_is_left` and
-  `lemma_ir14_flows_in_values`. IR-15: the clauses on each answer, and
-  `lemma_ir15_the_end_of_a_call_in_the_reset`. IR-16: the clauses on the
-  three stops, the row of `lemma_ir6_after_the_keys_are_taken_in_values`
-  and `lemma_ir16_a_backup_in_the_way_is_deleted_first`. IR-17: the
-  clauses on `Ok`, `Resetting` and `NoRecovery`, and
-  `lemma_ir17_the_gate_is_shut_while_a_reset_runs`. IR-18: the five
-  clauses by move, and `lemma_ir18_a_move_is_taken_where_it_counts`.
-  IR-19: the five literal clauses, and
-  `lemma_ir19_a_shown_button_starts_a_reset`.
-
-- **Mutants**: planned for the independent mutation pass (D84), none
-  run. Misreadings, applied to the specification function and the body
-  together: (1) IR-1, a `Confirm` at `Stopped` starts a new reset: the
-  clauses on `Ask` and `Busy`, the values lemma's `Stopped` row and
-  `lemma_ir10_running_is_where_another_is_refused`; (2) IR-1, recovery
-  is named before a verification: the clauses on the two refusals and
-  the values lemma; (3) IR-2, a wrong password ends the reset: the
-  clauses on `Password` and `Failed`, and the values lemma; (4) IR-2, an
-  approval that did not come ends it: the same for `Approval`; (5) IR-2,
-  `WantsOther` is asked for as a password: the clauses on `Password` and
-  `WantsOther`; (6) IR-3, a cancel during a request ends the reset at
-  once: the clauses on the cancelled stages and on `Cancelled`, IR-3's
-  relation and `lemma_ir8_one_request_at_a_time`; (7) IR-3, a cancelled
-  reset ends also when the keys were taken: the clauses on `Sign` and
-  `Cancelled`, and IR-3's relation; (8) IR-3, a cancel is forgotten when
-  the server wants a password: the clauses on `Password` and
-  `Cancelled`, and IR-3's relation; (9) IR-3, IR-6, a stopped reset can
-  be cancelled: the clause on `Cancelled`,
-  `lemma_ir6_after_the_keys_are_taken_in_values` and
-  `lemma_ir6_a_reset_that_was_taken_is_finished`; (10) IR-4, the SDK's
-  own order, `DeleteBackup` on `Confirm` and `Ask` after it: the clauses
-  on `Ask` and `DeleteBackup`, and
-  `lemma_ir4_nothing_is_deleted_before_the_keys_are_taken`; (11) IR-4,
-  the backup is deleted on `Taken` and the device signed after: the
-  clauses on the two requests, the IR-6 values and
-  `lemma_ir6_the_steps_succeed_in_order`; (12) IR-6, `Retry` starts from
-  `Sign` whichever step failed: the clauses on the three requests and
-  the IR-6 values; (13) IR-6, `Retry` begins with `Ask`: the clause on
-  `Ask` and the IR-6 values; (14) IR-6, a failed deletion is passed
-  over: the clauses on `SetUpRecovery` and the stops, and
-  `lemma_ir6_the_steps_succeed_in_order`; (15) IR-7, a `StepDone` counts
-  for whichever step is under way: the clauses on `DeleteBackup` and
-  `spec_waits_for`, and `lemma_ir7_only_what_is_waited_for_counts`; (16)
-  IR-9, an answer of the other checking stage changes nothing: the
-  clause on `Failed` and `lemma_ir9_every_answer_moves_on`; (17) IR-10,
-  a stopped reset is not running: the clause on `Stopped`, and IR-10's
-  relation; (18) IR-11, an unknown answer leaves the way out: the two
-  clauses on `None`; (19) IR-11, a way is named only where the other is
-  missing: the clauses on `Some(false)`. Slips, the body alone, each
-  failing the mirror clause and a literal one inside its function: (20)
-  IR-1, the two flags of `Confirm` swapped; (21) IR-2, `Password` and
-  `Approval` swapped at `Asking`; (22) IR-3, `StopWaiting` on every
-  cancel; (23) IR-4, the answer not looked at after `Sign`; (24) IR-5,
-  the causes `WantsOther` and `Failed` swapped; (25) IR-6, `Stopped` at
-  the step after the one that failed; (26) IR-7, `Checked` counted at
-  `Asking`; (27) IR-8, `CheckingApproval` entered as cancelled; (28)
-  IR-10, `Signing` not running; (29) IR-11, the two reads swapped. Added
-  by the amendment, misreadings: (30) IR-13, a call that says it is done
-  counts as taken without the store: the clause on `Taken` of both
-  functions, and IR-15's lemma; (31) IR-13, taken counts only when the
-  call succeeded too: the same clause; (32) IR-13, a failed read before
-  the request counts as no identity, so that the old key counts as new:
-  the same clause and the values lemma; (33) IR-13, the private keys are
-  not asked for: the same two; (34) IR-14, a flow counts when it has a
-  password stage at all: the values lemma and
-  `lemma_ir14_the_password_is_all_that_is_left`; (35) IR-14, the
-  completed stages are not looked at: the same two; (36) IR-14, a
-  password comes before the server's page: the clause on `Approval`;
-  (37) IR-15, a stopped wait is a failure: the clause on `Stopped` and
-  IR-15's lemma; (38) IR-15, a call that says it is done with the key
-  unchanged is an approval that did not come: the clause on
-  `NotApproved`; (39) IR-3, a cancelled reset ends as cancelled when the
-  request failed: the clauses on `Cancelled` and `Failed`, IR-3's
-  relation and IR-15's lemma; (40) IR-3, a cancel at `CheckingPassword`
-  waits on: the clause on `StopWaiting`, and
-  `lemma_ir18_a_move_is_taken_where_it_counts` does not see it, since
-  the stage changes; (41) IR-16, a backup in the way stops the reset at
-  `SetUpRecovery`: the clauses on the stops, the IR-6 values and IR-16's
-  lemma; (42) IR-16, a backup in the way is deleted at once, without the
-  user's retry: the clause on `DeleteBackup` and the IR-6 values; (43)
-  IR-16, the answer stops the reset at the deletion from every step, the
-  signing included: the clauses on the stops; (44) IR-17, a stopped
-  reset lets the acts through: the clause on `Resetting` and IR-17's
-  lemma; (45) IR-17, a new recovery key is allowed where recovery is
-  incomplete, or not known: the clause on `NoRecovery`, and the lemma's
-  row for the first; (46) IR-17, giving the recovery key wants recovery
-  enabled: the clause on `Ok` and the lemma's row; (47) IR-18, a second
-  cancel is taken: the clause on `Cancel`, IR-18's lemma and
-  `lemma_ir7_only_what_is_waited_for_counts`; (48) IR-18, a signing can
-  be cancelled: the same three; (49) IR-19, an unknown device shows the
-  button: the clause on `None` and the values; (50) IR-19, recovery that
-  is off shows it: the two clauses without `Incomplete` and the values;
-  (51) IR-19, both reasons are needed: the clauses for each alone.
-  Slips: (52) IR-13, `before` and `now` swapped, which only an account
-  without an identity before tells apart; (53) IR-13, the two keys
-  compared by length; (54) IR-14, only the first flow is looked at; (55)
-  IR-14, the last stage is not looked at; (56) IR-15, `WantsPassword`
-  and `WantsOther` swapped; (57) IR-15, a refused approval is a wrong
-  password; (58) IR-16, `BackupInTheWay` counted as done; (59) IR-17,
-  the two refusals swapped; (60) IR-18, `Retry` taken at `Idle`; (61)
-  IR-19, the stage not looked at.
-
-- **Second check**: none. The test is an open item of `TODO.md` ("The
-  identity reset's property test"), for neither Verus role.
-
-- **Human help**: none.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: checked by the specifier against
-  accounts-and-crypto.md's table and bullets, D390, and matrix-sdk
-  0.20.1's `CrossSigningResetHandle`, `Backups::disable_and_delete` and
-  `Recovery::enable`. A throwaway Python model of the clauses and the
-  lemmas found no counterexample: every stage under every input (15 by
-  23); every run of up to four inputs (292,561), every run of up to nine
-  inputs the stages wait for, and 60,000 random runs of up to 28. In the
-  same model the literal clauses of `step` leave one answer for each
-  stage and input without the mirror clause. `step`'s stub fails IR-1,
-  `is_running`'s IR-10 and `safer_ways`'s IR-11. Reading the SDK showed
-  that a retry of `SetUpRecovery` could fail for good (now IR-16). The
-  verus-auditor (its report does not name its model to the specifier;
-  its definition names Fable 5.2 at `high`) read the first freeze,
-  `5449046` ([D89](architecture.md#decision-records)): nothing wrong,
-  and these gaps, each answered by a change to the specification, as the
-  session that builds the shell decided. (a) Whether the keys were taken
-  was decided in the shell: IR-13 to IR-15. (b) After a restart in the
-  middle nothing goes on with the reset: that stays, and the design and
-  the readings say so. (c) `StepDone`'s `ok` could not say that a backup
-  was in the way, and the text had the actor delete one that the core
-  had not asked to delete: `StepAnswer` and IR-16. (d) What else touches
-  recovery while a reset runs was not specified, and the design asked
-  for a verified device where the actor asks for recovery enabled:
-  IR-17, and the design follows the actor. (e) A cancel at
-  `CheckingPassword` left the SDK trying for two minutes: `StopWaiting`
-  there too. (f) A request that failed after a cancel ended as
-  cancelled: it ends as failed, and `CheckAnswer::Stopped` is the wait
-  that was stopped. (g) The panel and the actor compared stages to find
-  out whether a move counts: IR-18. (h) When the button is shown was the
-  panel's rule: IR-19. The amendment went through the same Python model,
-  brought up to it: no counterexample over every stage under every input
-  (15 by 27), 83,362 runs (every run of up to three inputs, every run of
-  up to eight that the stages wait for, and 60,000 random ones of up to
-  30) and every flow of up to four stages; and the literal clauses of
-  `step` still leave one answer each without the mirror clause. The
-  stub of `authentication` fails IR-14, those of `ask_answer` and
-  `check_answer` IR-13, `may_act`'s IR-17, `takes`'s IR-18 and
-  `shows_reset`'s IR-19. Reading the SDK for (b) showed a restart
-  after which recovery counts as enabled while secret storage holds
-  the old identity's secrets (section 106, the reading on the
-  stage). The amendment itself is not audited. The component is on
-  the high-stakes list; the owner has not read the top-level
-  clauses.
-
-- **Upgrade breakage**: none.
-
-- **Left unverified**: the nine bodies and the proofs, the
-  verus-prover's; the actor's calls (EX-4).
-
-- **Notes**: the stubs start no reset, count none as running, name both
-  safer ways, take no move, show no button and refuse every act on
-  recovery, so until the proof lands a confirmation does nothing.
 
 ### 2026-12-22, Quiet and its reasons, not verified
 

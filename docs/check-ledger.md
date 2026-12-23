@@ -3777,6 +3777,27 @@ Backfilled on 2026-12-19 (issue 2).
   readable space table reaches the room.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, the identity reset before its landing, slip
+
+- **Check**: clippy on CI over the branch, `cargo doc` with
+  `-D warnings`, and `cargo test --workspace` in the cloud container.
+- **Change under test**: the identity reset and the new recovery key
+  (D390).
+- **What failed**: clippy, on two `match`es of `kyubi-e2e` that had no
+  arm for the new events; `cargo doc`, on two links from a public
+  module's text to private items; the automation protocol's pinned
+  schema; and `the_window_leads_to_an_unverified_device`.
+- **Cause**: the crates that match every event were not built before the
+  push; the schema's snapshot was not taken with the new protocol
+  number; the view test counted on a start panel with the focus, whose
+  place an arriving request does not take, and a new window's has none.
+- **Bug**: none.
+- **Follow-up**: all fixed before landing. In the same run three tests
+  that need IPv6, or that waited 20 s for a sync while the machine was
+  busy, failed for the container's sake: the last passed when run by
+  itself.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, clippy on a frozen spec's stubs, slip
 
 - **Check**: clippy, CI job 157812595306 of `check` run 51105758030.

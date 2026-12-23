@@ -181,6 +181,8 @@ fn asks(command: &Command) -> Asks<'_> {
         // Others can look up a device's name and keys, and D350 leaves
         // both to the user.
         | Command::EnableRecovery { .. }
+        | Command::RenewRecoveryKey { .. }
+        | Command::ResetIdentity { .. }
         | Command::Recover { .. }
         | Command::RenameDevice(_)
         | Command::SignOut { .. }

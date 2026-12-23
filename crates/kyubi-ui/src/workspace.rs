@@ -104,6 +104,8 @@ mod history;
 pub(crate) mod id_draw;
 mod id_words;
 mod identity;
+#[cfg(test)]
+mod identity_reset_tests;
 mod inbox;
 mod inbox_view;
 mod invites;
@@ -210,7 +212,7 @@ mod trust_mark;
 mod typing;
 mod unread;
 mod verification;
-pub use verification::{FlowSnap, VerificationSnap};
+pub use verification::{FlowSnap, ResetSnap, VerificationSnap};
 #[cfg(test)]
 mod contract_tests;
 mod unsent;
@@ -3003,7 +3005,7 @@ impl Workspace {
                     body.child(self.render_room_info(panel, account, room))
                 }
                 PanelKind::Verification(account) => {
-                    body.child(self.render_verification(panel, account))
+                    body.child(self.render_verification(panel, account, cx))
                 }
                 PanelKind::Source(_, _, context) => {
                     body.child(self.render_source_panel(panel.raw(), context))
@@ -3349,7 +3351,7 @@ impl Render for Workspace {
         self.reconcile_members(window, cx);
         self.reconcile_search(window, cx);
         self.reconcile_room_info();
-        self.reconcile_verification();
+        self.reconcile_verification(window, cx);
         self.reconcile_browsers();
         self.reconcile_source();
         self.reconcile_log(window, cx);
@@ -4614,6 +4616,59 @@ impl Render for Workspace {
                     this.cancel_recovery_key(w, cx);
                 },
             ))
+            .on_action(
+                cx.listener(|this, _: &verification::actions::RenewRecoveryKey, _, cx| {
+                    this.ask_new_recovery_key(cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &verification::actions::ResetIdentity, _, cx| {
+                    this.ask_identity_reset(cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &verification::actions::ConfirmQuestion, _, cx| {
+                    this.confirm_question(cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &verification::actions::CancelQuestion, _, cx| {
+                    this.cancel_question(cx);
+                }),
+            )
+            .on_action(cx.listener(
+                |this, _: &verification::actions::SubmitResetPassword, w, cx| {
+                    this.submit_reset_password(w, cx);
+                },
+            ))
+            .on_action(
+                cx.listener(|this, _: &verification::actions::OpenApproval, _, cx| {
+                    this.open_approval(cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &verification::actions::CopyApproval, _, cx| {
+                    this.copy_approval(cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &verification::actions::ResetApproved, _, cx| {
+                    this.reset_move(
+                        kyubi_matrix::account::identity_reset::ResetMove::Approved,
+                        cx,
+                    );
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &verification::actions::RetryReset, _, cx| {
+                    this.reset_move(kyubi_matrix::account::identity_reset::ResetMove::Retry, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &verification::actions::CancelReset, _, cx| {
+                    this.reset_move(kyubi_matrix::account::identity_reset::ResetMove::Cancel, cx);
+                }),
+            )
             .on_action(cx.listener(
                 |this, _: &verification::actions::RequestVerification, w, cx| {
                     this.request_member_verification(w, cx);
@@ -4965,7 +5020,9 @@ impl Workspace {
             event @ (kyubi_matrix::account::actor::AccountEvent::Verification { .. }
             | kyubi_matrix::account::actor::AccountEvent::Recovery(_)
             | kyubi_matrix::account::actor::AccountEvent::Backup(_)
-            | kyubi_matrix::account::actor::AccountEvent::Device(_)) => {
+            | kyubi_matrix::account::actor::AccountEvent::Device(_)
+            | kyubi_matrix::account::actor::AccountEvent::IdentityReset(_)
+            | kyubi_matrix::account::actor::AccountEvent::NewRecoveryKey(_)) => {
                 this.verification_event(index, event, cx);
                 None
             }

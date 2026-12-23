@@ -77,6 +77,9 @@ pub const ACCOUNT_BACKUP_CHANGED: &str = "account.backup_changed";
 pub const ACCOUNT_DEVICE_CHANGED: &str = "account.device_changed";
 /// Recovery was set up, or setting it up failed.
 pub const ACCOUNT_RECOVERY_ENABLED: &str = "account.recovery_enabled";
+/// A reset of the account's identity moved on; `stage` is the core's name
+/// for where it stands.
+pub const ACCOUNT_IDENTITY_RESET: &str = "account.identity_reset";
 /// The device was signed out for "Remove account" (`Client::logout`); `ok`
 /// says whether the server accepted it.
 pub const ACCOUNT_SIGNED_OUT: &str = "account.signed_out";
@@ -503,6 +506,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_DEVICE_CHANGED,
         level: "info",
         fields: &[("state", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_IDENTITY_RESET,
+        level: "info",
+        fields: &[("stage", "string")],
     },
     EventDecl {
         name: ACCOUNT_RECOVERY_ENABLED,

@@ -2017,6 +2017,18 @@ expression: schema
                   "string",
                   "null"
                 ]
+              },
+              "reset": {
+                "description": "The reset of the account's identity, and what the panel asks\n(protocol 48).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ResetSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               }
             },
             "required": [
@@ -4007,6 +4019,54 @@ expression: schema
         "required": [
           "symbol",
           "description"
+        ]
+      },
+      "ResetSnapshot": {
+        "description": "The reset of an account's identity in a verification panel, and the\nquestion the panel asks. It carries no password, no key and no address.",
+        "type": "object",
+        "properties": {
+          "question": {
+            "description": "What the panel asks: `reset` or `new_recovery_key`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "safer": {
+            "description": "The ways that keep the identity, which the reset's question names\nfirst: `device`, `recovery_key`.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "stage": {
+            "description": "The stage of the reset, `idle` when none runs.",
+            "type": "string"
+          },
+          "said": {
+            "description": "What the account last said about it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approval": {
+            "description": "Whether the server gave a page to approve the reset on.",
+            "type": "boolean"
+          },
+          "offers": {
+            "description": "The actions the stage offers.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "safer",
+          "stage",
+          "approval",
+          "offers"
         ]
       },
       "FeatureRowSnapshot": {

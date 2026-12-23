@@ -219,8 +219,8 @@ From
   (the log table's order), `IE-` (identifier escapes), `EP-` (emoji
   presentation), `SE-` (settings search), `RD-` (row readers), `DK-`
   (docks and the centre's edits), `ZM-` (interface zoom), `PI-` (image
-  previews, in `egress`), `PC-` (the pieces of a copied stretch), `BR-`
-  (sending to several rooms), `IR-` (the identity reset), `AA-` (adding
+  previews, in `egress`), `PC-` (the pieces of a copied stretch), `IR-`
+  (the identity reset), `BR-` (sending to several rooms), `AA-` (adding
   an account), `BA-` (the status bar), `MS-` (message search), `QT-`
   (quiet and its reasons), `JL-` (joining and leaving a room), `QS-`
   (the quick switcher's order), `IB-` (the inbox, in `inbox`), `PF-`

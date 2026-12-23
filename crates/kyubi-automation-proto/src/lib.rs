@@ -1013,6 +1013,10 @@ pub enum PanelModel {
         /// The latest copy of the recovery key: `copied`, `refused` (the
         /// platform cannot mark it), `failed` or `cleared`.
         clipboard: Option<String>,
+        /// The reset of the account's identity, and what the panel asks
+        /// (protocol 48).
+        #[serde(default)]
+        reset: Option<ResetSnapshot>,
     },
     /// The Features view: each account's feature modules, whether each is
     /// active for the account and why, and what its services last
@@ -1202,6 +1206,25 @@ pub struct ServiceStatusSnapshot {
     pub service: String,
     /// The status word it reported last.
     pub status: String,
+}
+
+/// The reset of an account's identity in a verification panel, and the
+/// question the panel asks. It carries no password, no key and no address.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ResetSnapshot {
+    /// What the panel asks: `reset` or `new_recovery_key`.
+    pub question: Option<String>,
+    /// The ways that keep the identity, which the reset's question names
+    /// first: `device`, `recovery_key`.
+    pub safer: Vec<String>,
+    /// The stage of the reset, `idle` when none runs.
+    pub stage: String,
+    /// What the account last said about it.
+    pub said: Option<String>,
+    /// Whether the server gave a page to approve the reset on.
+    pub approval: bool,
+    /// The actions the stage offers.
+    pub offers: Vec<String>,
 }
 
 /// One verification of a verification panel, named by the app's key: no

@@ -1287,8 +1287,8 @@ key nor the field's text reaches the snapshot, a log line or an error.
 The view test `the_recovery_key_is_shown_once_and_never_snapshotted`
 checks the snapshot and GPUI's clipboard for the key. The marker states
 are built (2026-12-13,
-[Cross-signing bootstrap](#cross-signing-bootstrap)); the
-`is_last_device()` check is not.
+[Cross-signing bootstrap](#cross-signing-bootstrap)), and so is the
+`is_last_device()` check, which the reset's question reads (2026-12-22).
 
 ### Resetting the identity
 
@@ -1340,6 +1340,15 @@ what just happened (component 106):
 - **Unchanged means that nothing was deleted.** Every way a run ends
   before the server took the new keys leaves the backup, secret storage
   and the device's own keys as they were.
+- **Sync rests while new keys are offered**, from the request until its
+  answer, and goes on after. An answer to a key query that the server
+  gave before it took the keys would otherwise make matrix-sdk 0.20.1
+  throw the new private keys away (B333). One task of the SDK's outlives
+  the pause; if it still did that, the identity is new, the run ends as
+  failed or stops while signing, and another reset repairs it.
+- **It begins once the client has started.** A reset, setting recovery
+  up, using a recovery key and making a new one wait for what the SDK
+  does for encryption at a start, which may be making a backup (B334).
 - **A cancel during a request does not take the request back.** The run
   remembers it and ends when the answer comes, unless the answer is that
   the server took the keys: then the identity has changed and the run
@@ -1372,8 +1381,8 @@ off. A read that failed counts as "there may be one".
 
 **Where the reset is offered.** Its button is shown while the device is
 known not to be verified, or while recovery is incomplete, and not while
-a reset runs. A device whose state is not known yet does not show it.
-The palette offers the reset for any account.
+a reset runs. A device whose state is not known yet does not show it by
+itself. The palette offers the reset for any account.
 
 **What else waits.** While a reset runs, one that stopped at a step
 included, the account refuses to set up recovery, to take the recovery
@@ -1421,7 +1430,12 @@ palette *[source-read, not tested]*. Nothing tells the user so yet.
 system browser by the rules for any link
 ([privacy-and-security.md](privacy-and-security.md#egress-inventory),
 row 5): shown in full, opened only when the user asks, with a warning
-for a `proxy` account, and only ever copied for a Tor account.
+for a `proxy` account, and only ever copied for a Tor account. An
+address that is no web page's is neither opened nor copied.
+
+**While a reset runs the account counts as having no recovery key** in
+"Remove account"'s key-loss check, whatever the SDK says: it says that
+recovery is enabled before anybody was given the new key.
 
 **A new recovery key without a reset.** Where recovery is enabled, which
 the SDK says when secret storage is set up and this device holds every
@@ -1429,9 +1443,27 @@ secret, a user who lost only the recovery key gets a new one with
 `Recovery::reset_key()`: the same identity and the same backup, in
 secret storage under a new key. The old recovery key stops working. In
 any other state of recovery it is refused, since secret storage is
-written anew from this device and a secret it lacks would be lost. That
-the device is verified is not asked. It is refused while a reset runs,
-as above.
+written anew from this device and a secret it lacks would be lost. When
+it fails, the server may have taken the new key all the same, so the
+panel says that the old one may have stopped working and to make one
+again. That the device is verified is not asked. It is refused while a
+reset runs, as above.
+
+*Built, 2026-12-22.* The actor's `Command::ResetIdentity` carries the
+user's moves, and `AccountEvent::IdentityReset` says where the run
+stands; `account/identity_reset.rs` asks the core and makes the calls.
+`Command::RenewRecoveryKey` makes a new recovery key without a reset.
+The verification panel asks, shows and offers both
+([ui-and-keyboard.md](ui-and-keyboard.md#verification-panel)). The T1a
+tests `a_reset_gives_a_new_identity_and_deletes_nothing_before_it`,
+`a_reset_that_stops_goes_on_where_it_stopped` (a refused deletion, then
+a new backup whose answer the harness relay loses) and
+`a_new_recovery_key_takes_the_old_ones_place` run them against tuwunel,
+which asks for the password. An approval on a server's page (`m.oauth`)
+is tested against matrix-sdk's mock server (T0,
+`a_reset_waits_for_the_approval_and_can_be_cancelled`) up to the step
+after the server took the keys; against a real server it needs OAuth
+accounts (tier T2).
 
 ### Verification
 
@@ -1445,12 +1477,12 @@ as above.
   kyubi's own devices have by default, is shown by its device ID. kyubi
   does not invent a name for it, locally or on the server ([D23][dr]).
 - **Own devices.** An incoming request opens a verification panel in
-  that account's context, with the account marker in its title. The
-  panel may be in the background when the request arrives. Several
-  accounts can have requests open at once, and a request for account A
-  is never shown in a dialog that could be read as B's. On a desktop the
-  QR method is "show QR" (`m.qr_code.show.v1`). Scanning needs a camera,
-  which most desktops lack.
+  that account's context, with the account marker in its title, behind
+  what the user is at ([Q251](open-questions.md#for-the-user); built
+  2026-12-22). Several accounts can have requests open at once, and a
+  request for account A is never shown in a dialog that could be read as
+  B's. On a desktop the QR method is "show QR" (`m.qr_code.show.v1`).
+  Scanning needs a camera, which most desktops lack.
 - **Other users.** `UserIdentity::request_verification()` sends the
   request in a DM room shared with that user, creating one if needed
   ([users.rs L147–153](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/encryption/identities/users.rs#L147)
