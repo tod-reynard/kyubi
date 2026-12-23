@@ -58689,3 +58689,89 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: DB-6 is an induction over the run with its own `ensures` as
   the invariant, so the proof needed no helper.
+
+### 2026-12-23, Reading a room (the fourth freeze), verified
+
+- **Component and properties**:
+  [119. Reading a room](verification.md#119-reading-a-room), RR-1 to
+  RR-13, in `kyubi-core::reading`, against the spec frozen a fourth time
+  in `848ed6ce` for bug B527 (the entry "Reading a room (frozen a fourth
+  time, after its property test), not verified" of this date). Proved:
+  all of it, the ten functions that entry left open among them. Not
+  proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry named above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. It started from the
+    specifier's scratch proof (`claude-opus-5-6`). No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `git diff --numstat` gives 89 lines added to `reading.rs`
+  and 5 removed: about 12 in the bodies of `mark_of`, `start` and
+  `buttons`, the rest proof, 31 of them a new private lemma. The whole
+  module was not counted again (2.5 proof lines to one of code in the
+  entry "Reading a room, verified").
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. The scratch proof verified as it was (110 verified). Two
+  focused runs then failed, with two and three functions, each because a
+  hint had been taken out that the proof needs: in `read_again`, that
+  `Mark::Row(key)` and `Mark::Before` make the same rows unread where
+  the row is not loaded, with both terms as triggers; in
+  `lemma_rr5_a_row_named_before_it_came_brings_the_line`, the place of
+  the key among the early rows and which rows are on screen; in
+  `lemma_rr4_a_receipt_ahead_is_taken_up_when_it_arrives`, the first new
+  row after `Mark::Before`. Seven other hints went. The module: 111
+  verified, 0 errors, about 2 minutes a run. The gate,
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  8,223 verified, 0 errors. `scripts/verus-api-check.py`: 0 findings.
+  `verusfmt` 0.7.4 changes nothing. The plain build, clippy, rustdoc and
+  the shell's tests were not run for this entry.
+
+- **Exec bugs a failed proof exposed**: none. The bodies of `mark_of`
+  and `buttons` followed the third freeze, and had to change with the
+  spec; the bug (B527) was found by a test.
+
+- **Second statements**: as section 119 lists them; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plans of the
+  entries above stand as the specifier wrote them.
+
+- **Second check**: exists: `kyubi-ui`'s `reading_tests`, as the entry
+  named above says. Not run against this body here.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited after the fourth freeze (D89) with nothing to
+  change, as the session that gave this task reports. The prover changed
+  no specification function, `requires`, `ensures`, lemma statement or
+  signature, found none false or unprovable, and noticed no slip or
+  misreading that the spec lets through.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 119 lists under *Not proved*.
+
+- **Notes**:
+  - `start` reads from what `first_new` found whether the receipt's row
+    is loaded, and does not look it up again. So `opened` and `look`
+    make two passes and `read_again` three, within the table under
+    *Cost*.
+  - The auditor noted that a line is only ever held together with an
+    event. `lemma_a_line_has_an_event` proves it, over the specification
+    functions: it holds of every reader who opens, and `look`,
+    `read_again`, `drawn`, `jumped` and `carried` keep it. `acted`,
+    `went_to_first` and `back` change neither field, by their contracts.
+    No contract states it, and the type invariant does not: `place_mark`
+    would need a `requires` for that.
