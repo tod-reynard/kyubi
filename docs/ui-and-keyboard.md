@@ -3216,6 +3216,8 @@ account in focus. In an open search both only narrow or widen it.
   case. `from:hana` finds one person's messages, and `has:image` those
   with an image; `has:` also takes `video`, `audio`, `file`, `link`,
   `poll` and `sticker`. The view says so while the field is empty.
+- **A spoiler stays hidden**: its text is neither shown nor found, and
+  "[Spoiler]" stands in its place.
 - **Opening a message** selects it in its room's timeline, and opens it
   in an event panel (D68) where the timeline has not loaded it. The
   search stays open.

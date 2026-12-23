@@ -65,8 +65,10 @@ use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy, BusyGuard};
 use super::links::LinkedEvent;
-use super::rows::{Keys, Person, RoomKey};
+use super::notify::html_body;
+use super::rows::{Keys, Person, RoomKey, SPOILER_TEXT, may_hold_spoiler};
 use crate::log_events;
+use crate::markdown::without_spoilers;
 
 /// How many results a search shows at most; it counts the rest.
 pub const RESULTS: usize = 200;
@@ -635,17 +637,34 @@ impl Content {
     }
 }
 
+/// The most `<` a formatted body is read with here: the parser takes time
+/// by the square of the nesting, and a room may hold many messages.
+const MARKUP: usize = 1_000;
+
+/// `body`, a message's text or its caption, with the spoilers of its
+/// formatted body masked: `body` holds their text in the clear, and a
+/// result has no way to reveal one. So what a spoiler hides is not found
+/// either.
+fn masked(message: &MessageType, body: &str) -> String {
+    let Some(html) = html_body(message).filter(|html| may_hold_spoiler(html)) else {
+        return body.to_owned();
+    };
+    if html.bytes().filter(|b| *b == b'<').count() > MARKUP {
+        return SPOILER_TEXT.to_owned();
+    }
+    without_spoilers(&html).unwrap_or_else(|| SPOILER_TEXT.to_owned())
+}
+
 /// What a message of this type says; `None` for one that is no message to
 /// read, such as a request to verify a device.
 fn of_message(message: &MessageType) -> Option<Content> {
     let words = |text: &str| Content {
-        parts: vec![text.to_owned()],
+        parts: vec![masked(message, text)],
         has: None,
     };
     let file = |has: Has, name: &str, caption: Option<&str>| Content {
-        parts: std::iter::once(name)
-            .chain(caption)
-            .map(ToOwned::to_owned)
+        parts: std::iter::once(name.to_owned())
+            .chain(caption.map(|caption| masked(message, caption)))
             .collect(),
         has: Some(has),
     };

@@ -18,7 +18,6 @@ eyeball-im.workspace = true
 gpui.workspace = true
 gpui-base.workspace = true
 gpui-component.workspace = true
-html5ever.workspace = true
 # The pixel buffer and frame GPUI draws a picture from (D143); the same
 # image 0.25.10 that gpui and kyubi-media build. `bmp`, which gpui turns on
 # too, reads a screenshot pasted on Windows (`workspace/pasted.rs`).

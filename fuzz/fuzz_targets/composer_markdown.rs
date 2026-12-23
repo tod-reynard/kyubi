@@ -16,6 +16,8 @@
 
 use libfuzzer_sys::fuzz_target;
 
+#[path = "../../crates/kyubi-matrix/src/html.rs"]
+mod html;
 #[path = "../../crates/kyubi-matrix/src/markdown.rs"]
 mod markdown;
 
@@ -53,6 +55,8 @@ fn check(draft: &str, message: &Outgoing) {
         None => assert_eq!(message.body, draft, "a plain message is the draft"),
         Some(html) => {
             assert!(html.len() + message.body.len() <= markdown::MAX_FORMATTED);
+            // The message search reads it back.
+            let _ = markdown::without_spoilers(html);
             // A mention's stand-in is for the parser alone.
             let stand_in = |c: &char| ('\u{F0000}'..='\u{FFFFD}').contains(c);
             if !draft.contains(|c| stand_in(&c)) {

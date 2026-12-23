@@ -308,6 +308,7 @@ mod tests {
             },
             pool: None,
             source: None,
+            pooled_html: None,
             fallback: None,
             poll: None,
             thread,

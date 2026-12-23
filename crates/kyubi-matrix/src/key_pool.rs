@@ -80,6 +80,7 @@ use matrix_sdk::deserialized_responses::{
     TimelineEventKind, UnableToDecryptReason, VerificationLevel, VerificationState,
 };
 use matrix_sdk::ruma::events::room::encrypted::OriginalSyncRoomEncryptedEvent;
+use matrix_sdk::ruma::events::room::message::Relation;
 use matrix_sdk::ruma::events::{
     AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent,
 };
@@ -202,8 +203,14 @@ pub(crate) fn provenance_of(
 /// What a pooled decryption shows.
 #[derive(Clone, PartialEq, Eq)]
 pub enum PooledContent {
-    /// An `m.room.message`'s body.
-    Message(String),
+    /// An `m.room.message`.
+    Message {
+        /// Its body.
+        body: String,
+        /// Its HTML formatted body, or a media message's formatted
+        /// caption: how the text looks, and what of it is a spoiler.
+        html: Option<Arc<str>>,
+    },
     /// Another event that has a row of its own, a sticker or a poll's
     /// start: the generic fallback draws it (`kyubi_feature_api::dispatch`).
     Dispatched {
@@ -223,7 +230,18 @@ impl PooledContent {
             SyncMessageLikeEvent::Original(message),
         ))) = event.deserialize()
         {
-            return Self::Message(message.content.body().to_owned());
+            // An edit has a row of its own here. Some clients format its
+            // new content alone, which then says what a spoiler hides.
+            let html = crate::account::notify::html_body(&message.content.msgtype).or_else(|| {
+                let Some(Relation::Replacement(edit)) = &message.content.relates_to else {
+                    return None;
+                };
+                crate::account::notify::html_body(&edit.new_content.msgtype)
+            });
+            return Self::Message {
+                body: message.content.body().to_owned(),
+                html: html.map(Arc::from),
+            };
         }
         match event.get_field::<String>("type") {
             Ok(Some(event_type))
@@ -242,7 +260,7 @@ impl PooledContent {
 impl std::fmt::Debug for PooledContent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Message(_) => f.write_str("Message(..)"),
+            Self::Message { .. } => f.write_str("Message(..)"),
             Self::Dispatched { .. } => f.write_str("Dispatched(..)"),
             Self::Other => f.write_str("Other"),
         }
@@ -2502,7 +2520,10 @@ mod tests {
             .expect("B's seat is open");
         pool.shown(a, &event);
         let _answered = request.reply.send(Answer::Decrypted {
-            content: PooledContent::Message("pooled".to_owned()),
+            content: PooledContent::Message {
+                body: "pooled".to_owned(),
+                html: None,
+            },
             reported: policy::Reported::Verified,
             shield: crate::account::rows::Shield::None,
             room: RoomKey(0),
@@ -2570,6 +2591,56 @@ mod tests {
         assert_eq!(PooledContent::of(&answer), PooledContent::Other);
     }
 
+    /// A message another account decrypted keeps its formatted body, or a
+    /// file its formatted caption: without it a spoiler shows in the clear.
+    #[test]
+    fn a_pooled_message_keeps_what_hides_its_spoiler() {
+        let html = "the end: <span data-mx-spoiler>secret</span>";
+        let shown = |content: serde_json::Value| {
+            PooledContent::of(
+                &Raw::<super::AnySyncTimelineEvent>::from_json_string(
+                    serde_json::json!({
+                        "type": "m.room.message",
+                        "event_id": "$e:example.org",
+                        "sender": "@mallory:example.org",
+                        "origin_server_ts": 1,
+                        "content": content,
+                    })
+                    .to_string(),
+                )
+                .unwrap(),
+            )
+        };
+        let hides = PooledContent::Message {
+            body: "the end: secret".to_owned(),
+            html: Some(std::sync::Arc::from(html)),
+        };
+        let mut content = serde_json::json!({
+            "msgtype": "m.text", "body": "the end: secret",
+            "format": "org.matrix.custom.html", "formatted_body": html,
+        });
+        assert_eq!(shown(content.clone()), hides);
+        content["msgtype"] = "m.file".into();
+        content["filename"] = "fox.txt".into();
+        content["url"] = "mxc://example.org/fox".into();
+        assert_eq!(shown(content), hides);
+        // An edit whose sender formatted its new content alone.
+        let edit = serde_json::json!({
+            "msgtype": "m.text", "body": "the end: secret",
+            "m.new_content": {
+                "msgtype": "m.text", "body": "the end: secret",
+                "format": "org.matrix.custom.html", "formatted_body": html,
+            },
+            "m.relates_to": { "rel_type": "m.replace", "event_id": "$o:example.org" },
+        });
+        assert_eq!(shown(edit), hides);
+        let plain = serde_json::json!({ "msgtype": "m.text", "body": "hello" });
+        let PooledContent::Message { html, .. } = shown(plain) else {
+            panic!("a message has a row");
+        };
+        assert_eq!(html, None);
+    }
+
     /// KS-32 (audit K-1): a candidate's decryption that arrives after the
     /// user turned the pool off is not recorded, so nothing of it shows.
     #[tokio::test]
@@ -2585,7 +2656,10 @@ mod tests {
             .expect("B's seat is open");
         pool.set_enabled("p", policy::EnabledRead::Value(false));
         let _answered = request.reply.send(Answer::Decrypted {
-            content: PooledContent::Message("pooled".to_owned()),
+            content: PooledContent::Message {
+                body: "pooled".to_owned(),
+                html: None,
+            },
             reported: policy::Reported::Verified,
             shield: crate::account::rows::Shield::None,
             room: RoomKey(0),

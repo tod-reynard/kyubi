@@ -120,6 +120,7 @@ fn linked_row(key: u64, href: &str) -> TimelineRow {
             replaces: kyubi_matrix::account::edits::Replaces::Nothing,
             unsent: None,
         })),
+        pooled_html: None,
         fallback: None,
         poll: None,
         thread: None,

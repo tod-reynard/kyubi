@@ -54,6 +54,7 @@ fn message(key: u64, sender: &str, own: bool, body: &str) -> TimelineRow {
         },
         pool: None,
         source: None,
+        pooled_html: None,
         fallback: None,
         poll: None,
         thread: None,

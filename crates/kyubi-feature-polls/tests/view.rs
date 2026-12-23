@@ -124,6 +124,7 @@ fn row(content: RowContent, json: Option<&str>, poll: Option<PollRelations>) -> 
                 unsent: None,
             })
         }),
+        pooled_html: None,
         fallback: json.map(|j| Arc::new(FallbackText::from_json(j))),
         poll: poll.map(Arc::new),
         thread: None,

@@ -2331,7 +2331,13 @@ decrypting account's context, where the action needs no confirmation
 to ask the same; since 2026-12-22 it is refused instead, under `allow`
 too, and the refusal names the way round, which is to forward it from an
 account that read it ([D252](architecture.md#decision-records)): the
-pool does not say whether the text is a file's name or hides a spoiler.
+pool does not say whether the text is a file's name. It gives a
+message's formatted body or caption with its text, so the row is drawn
+with its formatting and keeps its spoilers hidden (B440). Its links are
+refused under `allow` too, and the refusal names the same way round: a
+join would tell the sender that this account read what only another
+could, and a web page would open by this account's network policy and
+not by the other's, which may be Tor.
 
 Deleting a pooled message asks once, not twice: the question every
 deletion asks carries the pool's warning as well

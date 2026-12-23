@@ -948,6 +948,37 @@ fn a_deletion_answered_in_another_layout_asks_nowhere(cx: &mut TestAppContext) {
     assert!(says.contains("Nothing was changed"), "{says}");
 }
 
+/// The text of an edit is not sent to other rooms as a new message, and stays
+/// in the composer (B443).
+#[gpui::test]
+fn an_edit_goes_to_no_other_room(cx: &mut TestAppContext) {
+    let (handle, _) = Changing::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    let panel = open(&workspace, cx, vec![own(1)], false);
+    select(&workspace, cx, 1);
+    cx.simulate_keystrokes("e");
+    cx.simulate_input(" and more");
+    cx.run_until_parked();
+    let text = draft(&workspace, cx, panel, false);
+    let send = |cx: &mut VisualTestContext, given: Option<&str>| {
+        let asked = Broadcast {
+            text: given.map(str::to_owned),
+            to: None,
+        };
+        workspace.update_in(cx, |ws, window, cx| {
+            assert_eq!(ws.open_broadcast(panel.raw(), asked, window, cx), Ok(()));
+        });
+        cx.run_until_parked();
+        workspace.read_with(cx, |ws, _| ws.broadcasts.flow.is_some())
+    };
+    assert!(!send(cx, None));
+    let says = status(&workspace, cx).expect("it says so");
+    assert!(says.contains("finish the edit"), "{says}");
+    assert!(!send(cx, Some("something else")));
+    assert_eq!(state(&workspace, cx, panel).0, Some(1));
+    assert_eq!(draft(&workspace, cx, panel, false), text);
+}
+
 /// An edit never goes to another panel's draft: a loaded layout may give the
 /// panel it carries the number another panel had.
 #[gpui::test]

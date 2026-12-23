@@ -968,7 +968,15 @@ fn later_reply() -> Raw<AnySyncTimelineEvent> {
 
 /// Opens the one listed thread, closes it, syncs `between` if given, opens
 /// it again, and asks that both opens name the root.
+///
+/// Unconstrained, or a mock dropped by `sync_room` can wait for ever: its
+/// lock is not served in a poll that has used tokio's budget up.
 async fn reopened_root(between: Option<JoinedRoomBuilder>) {
+    tokio::task::unconstrained(reopen(between)).await;
+}
+
+/// The body of [`reopened_root`].
+async fn reopen(between: Option<JoinedRoomBuilder>) {
     let mut account = account(
         ThreadingSupport::Enabled {
             with_subscriptions: false,

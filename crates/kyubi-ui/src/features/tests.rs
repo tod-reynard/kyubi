@@ -1044,6 +1044,7 @@ fn note_row(content: &serde_json::Value) -> TimelineRow {
             event_type: SEND_TYPE.to_owned(),
         },
         pool: None,
+        pooled_html: None,
         fallback: Some(Arc::new(FallbackText::from_json(&json))),
         poll: None,
         thread: None,

@@ -11,7 +11,10 @@ use proptest::collection::vec;
 use proptest::prelude::*;
 use proptest::sample::select;
 
-use super::{Content, EXCERPT, Found, Has, Message, fold, from_marks, show};
+use matrix_sdk::deserialized_responses::TimelineEvent;
+use serde_json::{Value, json};
+
+use super::{Content, EXCERPT, Found, Has, MARKUP, Message, Read, fold, from_marks, read, show};
 use crate::account::avatars::Face;
 use crate::account::rows::{Person, RoomKey, UserKey};
 
@@ -103,6 +106,63 @@ fn the_parts_of_a_message_stand_on_one_line() {
         has: Some(Has::Image),
     };
     assert_eq!(content.text(), "tea.jpg for  later");
+}
+
+/// The text the search has of a message event with this content.
+fn text_read(content: &Value) -> String {
+    let event = json!({
+        "type": "m.room.message",
+        "event_id": "$event:hs.test",
+        "sender": "@hana:hs.test",
+        "origin_server_ts": 1,
+        "content": content,
+    });
+    let raw = serde_json::from_value(event).expect("a raw event");
+    match read(&TimelineEvent::from_plaintext(raw)) {
+        Some(Read::Message(content)) => content.text(),
+        Some(Read::Edit { content, .. }) => content.expect("a readable edit").text(),
+        None => panic!("the event is a message"),
+    }
+}
+
+/// What a spoiler hides is neither shown nor found, in a message, a
+/// caption and an edit, though the plain body has it in the clear (B442).
+/// What stands outside it is.
+#[test]
+fn a_result_never_gives_a_spoiler() {
+    let html = "The end: <span data-mx-spoiler>it <b>rains</b></span>, sadly";
+    let said = |kind: &str| {
+        json!({
+            "msgtype": kind,
+            "body": "The end: it rains, sadly",
+            "format": "org.matrix.custom.html",
+            "formatted_body": html,
+        })
+    };
+    let masked = "The end: [Spoiler], sadly";
+    for kind in ["m.text", "m.notice", "m.emote"] {
+        assert_eq!(text_read(&said(kind)), masked, "{kind}");
+    }
+    let mut picture = said("m.image");
+    picture["filename"] = json!("end.jpg");
+    picture["url"] = json!("mxc://hs.test/end");
+    assert_eq!(text_read(&picture), format!("end.jpg {masked}"));
+    let edit = json!({
+        "msgtype": "m.text",
+        "body": "* The end: it rains, sadly",
+        "m.new_content": said("m.text"),
+        "m.relates_to": { "rel_type": "m.replace", "event_id": "$first:hs.test" },
+    });
+    assert_eq!(text_read(&edit), masked);
+
+    // Without a spoiler the plain body is what is searched.
+    let mut open = said("m.text");
+    open["formatted_body"] = json!("The end: it <b>rains</b>, sadly");
+    assert_eq!(text_read(&open), "The end: it rains, sadly");
+    // Nothing is parsed that could take long, and nothing of it is shown.
+    let mut deep = said("m.text");
+    deep["formatted_body"] = json!(format!("{}{html}", "<i>".repeat(MARKUP)));
+    assert_eq!(text_read(&deep), "Message with a spoiler");
 }
 
 /// A mark stands on whole characters of the text shown, also where one

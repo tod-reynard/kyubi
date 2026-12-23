@@ -571,6 +571,7 @@ pub(super) fn message_row(key: u64, pinned: bool) -> kyubi_matrix::account::rows
         },
         pool: None,
         source: None,
+        pooled_html: None,
         fallback: None,
         poll: None,
         thread: None,

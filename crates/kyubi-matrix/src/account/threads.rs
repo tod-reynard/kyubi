@@ -62,7 +62,7 @@ use super::polls::PollWatch;
 use super::readers::{MemberChanges, ReadBy, next_members};
 use super::receipts;
 use super::room_settings::{LookupFor, RoomSettingsLookups};
-use super::rows::{self, Keys, RoomKey, RootSummary, RowThread, TimelineRow};
+use super::rows::{self, Keys, RoomKey, RootSummary, RowThread, TimelineRow, quoted_text};
 use super::send_as::{SendAs, Target};
 use crate::key_pool::{self, Seat};
 use crate::log_events;
@@ -1229,7 +1229,7 @@ impl Roots {
                         latest
                             .content
                             .as_message()
-                            .map_or_else(String::new, |m| m.body().to_owned()),
+                            .map_or_else(String::new, |m| quoted_text(m.msgtype())),
                     ),
                 ),
                 _ => (None, None),
@@ -1447,7 +1447,7 @@ fn body(event: &ThreadListItemEvent) -> String {
     event
         .content
         .as_ref()
-        .and_then(|c| c.as_message().map(|m| m.body().to_owned()))
+        .and_then(|c| c.as_message().map(|m| quoted_text(m.msgtype())))
         .unwrap_or_default()
 }
 
@@ -1811,7 +1811,7 @@ impl ForwardThread {
                 let text = event
                     .content()
                     .as_message()
-                    .map_or_else(String::new, |m| m.body().to_owned());
+                    .map_or_else(String::new, |m| quoted_text(m.msgtype()));
                 root = Some((name, text));
             } else if own {
                 own_reply = true;

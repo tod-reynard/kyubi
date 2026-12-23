@@ -1686,6 +1686,14 @@ mod facts {
     /// its own.
     #[tokio::test(flavor = "multi_thread")]
     async fn one_profile_names_an_event_once_for_every_account() {
+        // Unconstrained, or a mock dropped by `sync_room` or a dropped
+        // server can wait for ever: its lock is not served in a poll that
+        // has used tokio's budget up.
+        tokio::task::unconstrained(two_accounts_one_event()).await;
+    }
+
+    /// The body of [`one_profile_names_an_event_once_for_every_account`].
+    async fn two_accounts_one_event() {
         let first = Server::new().await;
         let second = Server::new().await;
         let ids = ProfileIds::default();
