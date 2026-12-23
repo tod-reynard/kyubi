@@ -73,9 +73,11 @@
 //! fetches an image whole, which body is accepted, and its zoom ([`received`]).
 //! For a message sent to several rooms: which rooms a flag or the picker names,
 //! through which account each goes, whether the user is asked first, and in
-//! which order they are sent ([`broadcast`]). For a room an account is invited
-//! to, has joined or has asked to join: what it may do about it, which way it
-//! is left, and what leaving it warns of ([`membership`]). Against acting as
+//! which order they are sent ([`broadcast`]); and whether a room's send queue
+//! takes such a message, and what one that failed there comes to
+//! ([`broadcast_queue`]). For a room an account is invited to, has joined or
+//! has asked to join: what it may do about it, which way it is left, and what
+//! leaving it warns of ([`membership`]). Against acting as
 //! the wrong account: what an account may do where it is read-only, and when a
 //! paste asks first ([`wrong_account`]). For administrators and moderators:
 //! what an account may do to a person in a room or to the room itself, which
@@ -145,6 +147,8 @@ pub mod appearance;
 pub mod attachment;
 
 pub mod broadcast;
+
+pub mod broadcast_queue;
 
 pub mod capture;
 

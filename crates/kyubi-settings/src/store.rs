@@ -444,6 +444,16 @@ pub struct Inspection {
     pub layers: Vec<LayerReport>,
 }
 
+impl Inspection {
+    /// Whether the value only stands in for one that could not be read: the
+    /// layer it came from is such a layer (D147).
+    pub fn stands_in(&self) -> bool {
+        self.layers
+            .iter()
+            .any(|layer| layer.unread && layer.role == Role::Winner)
+    }
+}
+
 /// The settings of every scope, read from `<config>`.
 pub struct Settings {
     registry: Registry,

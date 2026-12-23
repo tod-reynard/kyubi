@@ -25,6 +25,8 @@ mod avatars;
 mod backup_refetch;
 #[path = "../broadcast.rs"]
 mod broadcast;
+#[path = "../broadcast_queue.rs"]
+mod broadcast_queue;
 #[path = "../cross_verify.rs"]
 mod cross_verify;
 #[path = "../custom_reactions.rs"]
@@ -73,6 +75,8 @@ mod mock_server;
 mod moderation;
 #[path = "../notify.rs"]
 mod notify;
+#[path = "../notify_apart.rs"]
+mod notify_apart;
 #[path = "../own_accounts.rs"]
 mod own_accounts;
 #[path = "../permalink.rs"]

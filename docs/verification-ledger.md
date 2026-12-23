@@ -54695,6 +54695,118 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `#` before one long server name would each read that name again. MT-15
   is ID-13's round trip and ID-12's lemma that the two forms are apart.
 
+### 2026-12-23, Screen-capture exclusion (the notices), verified
+
+- **Component and properties**:
+  [23. Screen-capture exclusion](verification.md#23-screen-capture-exclusion),
+  SC-5 to SC-8, new properties for bug B60, in `kyubi-core::capture`
+  (`capture_notices` with `CaptureCall`, `WindowNotice` and
+  `CaptureNotices`). SC-1 to SC-4, verified in
+  [the entry of 2026-12-01](#2026-12-01-network-decisions-redirect-hops-the-socks-port-and-screen-capture-exclusion-verified),
+  are unchanged but for one doc comment: `CaptureRead::Failed` also
+  covers a value that stands in for one that could not be read (D147).
+  Specified, audited and verified the same day.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent (Claude Code harness, cloud container), at
+  a reasoning-effort setting of 8. The audit, `claude-fable-5-2`, as the
+  verus-auditor. The body, `claude-opus-5-6` in the session that built
+  the shell, which wrote none of the spec's clauses.
+
+- **Size**: one specification function, one contract over a stub, three
+  types and three lemmas with empty bodies: 211 lines added to
+  `capture.rs` and 4 removed, by `git diff --numstat`. Three `Debug`
+  impls in `fmt.rs`.
+
+- **Effort**: one session, in a disposable cloud container, where Verus
+  ran locally. `cargo verus focus` on the module in the crate: 11
+  verified, 1 error, the stub of `capture_notices`. The three lemmas
+  verify as they stand. On a copy that was thrown away, a body that
+  branches as the specification function does proved the whole module,
+  12 verified, 0 errors, also without the clause that names that
+  function; so the statements can be met, and the literal clauses alone
+  fix the answer. Clippy with all targets, rustdoc and the API scan are
+  clean on `kyubi-core`. The body was then written in one attempt: 12
+  verified, 0 errors on the module.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: SC-5: its two clauses and
+  `lemma_sc5_failed_read_in_values`. SC-6: its four clauses, that lemma
+  and `lemma_sc6_calls_in_values`. SC-7: its two clauses and
+  `lemma_sc7_given_once_and_owed_until_then`, over four calls in a row.
+  SC-8: the signature.
+
+- **Mutants**: planned for the independent mutation pass (D84). The
+  specifier ran each on the copy above; Verus rejected all. Misreadings,
+  applied to the specification function and the body together: (1) SC-5
+  and SC-7, a hidden window gets the first-hidden notice before a failed
+  read is looked at (B60): the lemmas of SC-5 and SC-7, and the clauses
+  for the pair, `StaysHidden` and `FirstHidden`; (2) SC-6, `StaysHidden`
+  after a failed read on `Unsupported`: the clauses for `StaysHidden`
+  and for a platform that does not hide, and a value; (3) SC-6, every
+  failed call is `HideFailed`: the clauses for both failures, and both
+  value lemmas; (4) SC-7, any hidden window makes the notice count as
+  shown: the clause for the flag, and the lemmas of SC-5 and SC-7; (5)
+  SC-5, a failed read is said only where the window was hidden: the
+  clause for `read_failed`, and four values; (6) SC-7, every hidden
+  window gets the notice: the clause for `FirstHidden`, and the lemmas
+  of SC-6 and SC-7; (7) SC-6 and SC-7, a failed call to hide gives the
+  first-hidden notice: the clauses for the pair, `HideFailed` and
+  `FirstHidden`, and two lemmas; (8) SC-5 and SC-6, a failed read
+  silences a failed call: the clauses for both failures, and two values;
+  (9) SC-5, no settings (`Absent`) is a failed read: the clauses for
+  `read_failed`, `StaysHidden` and `FirstHidden`, and no lemma. Slips,
+  the body alone, each caught by the clauses of the function: (10)
+  `!hide` for `hide`; (11) the flag handed back as it came; (12)
+  `read_failed` negated; (13) nothing said at all, the stub.
+
+- **Second check**: `capture_notices_tests` in `kyubi-ui` (2026-12-23),
+  by an agent of neither Verus role that did not read the specification:
+  all five reads, all fifty inputs and all runs of three calls. It
+  passed at once. The test is described in the component's new row in
+  verification.md's *Property tests in the shell*.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D42, D147,
+  privacy-and-security.md's *Screen capture*, finding HS23-1 of the
+  audit of 2026-12-19 and the cases the task listed; then, once the
+  contract was written, against the caller, `Workspace::apply_capture`,
+  and the profile switch in `stage.rs`. In this caller the direction of
+  a failed call follows from the read; it stays an argument, since the
+  sentence is about the call that was made. What reading them changed:
+  `Failed` covers the value that stands in for an unreadable one, since
+  the shell passes `Value(true)` for it and would then give the advice
+  SC-5 forbids; and the section asks the shell to take an earlier
+  answer's text out of the line. On the high-stakes list: the owner has
+  not read the top-level statements yet. Not reviewed by a person. The
+  audit (D89) found the clauses tight and four points about what the
+  shell passes. (1) The first-hidden notice counted as shown in a
+  workspace that is never drawn: bug B471, now an obligation of the
+  shell with its test. (2) When a value in force counts as not read was
+  left open: section 23 now says it, from the resolver's own report, and
+  `Inspection::stands_in` reads it there. (3) `HideFailed` claimed more
+  than is known: its words are hedged. (4) A failed read is also said on
+  a platform that hides nothing: kept, since it is true and rare.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell passes and shows (section 23,
+  *Not proved*).
+
+- **Notes**: no hint was needed. The caller is
+  `Workspace::apply_capture`.
+
 ### 2026-12-22, The passphrase fallback, and asking for the own keys again, not verified
 
 - **Component and properties**: two additions decided the same day.
@@ -55228,6 +55340,292 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: the loop walks back from the last message and stops at the
   first harmful one. Its invariant says that no message from `i` on is
   harmful, and that `from` is the first wanted one of them.
+
+### 2026-12-23, A broadcast's message in the send queue, not verified
+
+- **Component and properties**:
+  [91. A broadcast's message in the send queue](verification.md#91-a-broadcasts-message-in-the-send-queue),
+  a new component, BQ-1 to BQ-8, in a new module,
+  `kyubi-core::broadcast_queue` (`admit`, `hear`, `look`,
+  `Unsent::settle`, `Removed::why`), for
+  [D231](architecture.md#decision-records) and, for an account that
+  stops, [D232](architecture.md#decision-records). Specified with stub
+  bodies, audited, revised and frozen in the commit that adds this
+  entry; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, as the verus-specifier, a
+  subagent in the Claude Code harness in a cloud container, at a
+  reasoning-effort setting of 8, and the same again for the revision
+  after the audit. No switch of model; no subagent was started. The
+  audit was the verus-auditor's, `claude-fable-5-2`.
+
+- **Size**: `broadcast_queue.rs` 729 lines, 447 without blank and
+  comment lines (621 and 378 before the audit): nineteen specification
+  functions, seven lemmas with empty bodies, and five exec functions, of
+  which four are stubs and `Removed::why` reads its field. In `fmt.rs`
+  91 lines of `Debug`.
+
+- **Effort**: one session, and one for the revision. Verus was not run:
+  there is none in the container, and the session that asked for the
+  spec starts the run on CI. So it is not known yet that the
+  specification is well formed; the plain build does not check erased
+  code. `cargo check` and clippy of `kyubi-core` passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: BQ-1: the four clauses of `admit`, one an
+  answer, and `lemma_bq1_admission_in_values`. BQ-2: the clauses of
+  `hear` that name the reports one by one. BQ-3: the clauses of `look`,
+  one an answer, and `lemma_bq3_a_look_in_values`. BQ-4: the clauses of
+  `settle` on the end and the reason, those of `hear` and `look` on a
+  step that ended, and `lemma_bq6_sends_in_values`. BQ-5: the clauses of
+  the three functions on `spec_stopped` and `restart`, the type
+  invariant of `Unsent`, and
+  `lemma_bq5_started_again_only_after_its_own_failure`. BQ-6: it is a
+  relation itself, `lemma_bq6_every_send_has_one_end`; in values
+  `lemma_bq6_sends_in_values`. BQ-7: `lemma_bq7_what_an_end_says_is_so`,
+  over a model of the message's place, and
+  `lemma_bq7_ways_of_a_message_in_values`, that the model holds the
+  cases it is there for. BQ-8: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. Misreadings, applied to the specification function and the body
+  together:
+  1. BQ-1, `again` also admits to a held-up queue: `admit`'s clause on
+     `HeldUp`, and BQ-1's lemma;
+  2. BQ-1, a held-up queue refuses only while it is stopped, or only the
+     first message counts: the same two;
+  3. BQ-1, any message that waits refuses (the letter of D231): the
+     clauses on `Take` and `StartAndTake`, and BQ-1's lemma;
+  4. BQ-1, a stopped queue is started without `again`: the clauses on
+     `Stopped` and `StartAndTake`;
+  5. BQ-2, another message's failure is waited through: `hear`'s clauses
+     on `Wait` and `HeldUp`;
+  6. BQ-2, another message's `Sent` or `Cancelled` ends this send:
+     `hear`'s clauses, and for `Sent` BQ-7's lemma;
+  7. BQ-3, a message the queue no longer holds was not sent: `look`'s
+     clause on `Sent`, and BQ-3's lemma;
+  8. BQ-3, another's failure comes before its own: the clauses on
+     `NotSent` and `HeldUp`, and the last value of BQ-3's lemma;
+  9. BQ-3, a stopped queue is waited for: the clauses on `Stopped` and
+     `Wait`;
+  10. BQ-4, a message the store refused to give back has failed:
+      `settle`'s clauses on `Failed` and `StillQueued`, and BQ-7's
+      lemma;
+  11. BQ-4, a message no longer in the queue has failed: `settle`'s
+      clauses, and BQ-7's lemma;
+  12. BQ-5, the queue is started after any end that found it stopped,
+      another's failure among them: `hear`'s and `look`'s clauses on
+      `spec_stopped`, the type invariant, and BQ-5's lemma;
+  13. BQ-5, it is started also when the message could not be taken out:
+      `settle`'s clause on `restart`, and BQ-5's lemma;
+  14. BQ-6, the end of the time only says that nothing was heard, and
+      the wait goes on: `hear`'s clauses, and BQ-6's lemma;
+  15. BQ-7, a cancelled message is told as sent: `hear`'s clauses, and
+      BQ-7's lemma;
+  16. BQ-2, a stop is like the end of the time, and the message is taken
+      out: `hear`'s clauses on `StillQueued` and `NoAnswer`, and BQ-6's
+      two lemmas;
+  17. BQ-2, a stop is waited through: `hear`'s clauses on `Wait` and
+      `StillQueued`, and BQ-6's lemma;
+  18. BQ-3, reports that wait to be read do not matter to a look, or
+      only where the queue still holds the message: `look`'s clauses,
+      and the last values of BQ-3's lemma;
+  19. BQ-5, the queue is started again also for an account that stops:
+      `settle`'s two clauses on `restart`, and BQ-5's lemma.
+
+  Slips, the body alone: (20) BQ-1, `enabled` and `again` exchanged;
+  (21) BQ-2, `own` not read for `Cancelled`; (22) BQ-3, the walk over
+  the queue stops at the message itself, so that a failure behind it is
+  not seen; (23) BQ-3, a failure of the message taken for another's;
+  (24) BQ-3, `pending` and `enabled` exchanged; (25) BQ-4, `Out` and
+  `Gone` exchanged; (26) BQ-4, the reason given is always `NotSent`;
+  (27) BQ-5, `stopped` set to `enabled`; (28) BQ-5, `running` negated;
+  (29) BQ-6, `Lost` answered with `Wait`; (30) BQ-7, `Refused` answered
+  with `Sent`; (31) BQ-8, the walk reads one place past the queue's end.
+
+- **Second check**: the row "A broadcast's message in the send queue" of
+  verification.md's *Property tests in the shell*. It does not exist; it
+  is an open item of [TODO.md](../TODO.md), for neither Verus role. The
+  present tests of `kyubi-matrix::account::broadcast` cover the
+  functions this replaces, against the real queue.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none known before the first run.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D231 and the two
+  guarantees of the `TODO.md` item, and against matrix-sdk 0.20.1's
+  `send_queue/mod.rs` and `upload.rs`. The specifier had read the
+  shell's four functions and their tests before writing, since the task
+  asked for a judgement on them; where the spec differs from them, in
+  when it is read whether a failure stopped the queue and in what a look
+  says of that, section 91 lists it as a reading. A script outside the
+  tree, not committed, held a transcription of the specification
+  functions against one of the literal clauses and of the lemmas of BQ-5
+  to BQ-7, over every queue of up to four messages and runs of up to
+  three steps: each answer's clause holds exactly where that answer is
+  given, and the lemmas hold. It was written anew for the revised
+  specification, with the same result, and shows that each end the model
+  of BQ-7 allows is reached. It is the specifier's own and no second
+  check. Not on the high-stakes list, like component 99: it does not
+  choose who sends what to whom. Not reviewed by a person.
+
+- **Audit (D89)**: the `verus-auditor` (`claude-fable-5-2`), on
+  2026-12-23, on the first form of the freeze, before any proof. Nothing
+  wrong and nothing that blocks the freeze; three places too weak and
+  one note.
+  1. Taken: a stopping account. Between the actor's `set_enabled(false)`
+     and the end of its tasks, a failure heard with the queue off had
+     the message taken out and the queue started again, against D232 and
+     D320. New: `Heard::Stopping`, which ends the send as `StillQueued`
+     with nothing taken out, and an argument `running` of `settle`,
+     without which nothing is restarted, for a stop between the failure
+     and the queue's answer. What the shell owes is in section 91
+     (*When the shell asks*, 6) and in the `TODO.md` item.
+  2. Taken: BQ-7's model said that a message taken out, or cancelled,
+     never reaches the room. matrix-sdk's `cancel_event` answers
+     `Ok(true)` also for a request on its way, and only notes a
+     redaction. New: the place `OnItsWay`; `spec_passes`, by which the
+     queue may send the message between what was met and its answer, so
+     that a look that held the message and the answer `Gone` no longer
+     contradict each other and the lemma is not empty there;
+     `lemma_bq7_ways_of_a_message_in_values`; and BQ-7's text, which now
+     says "in the room at most to be redacted".
+  3. Taken: after `Lagged` the receiver may still hold the message's own
+     failure or cancelling, and a look at a stopped queue gave `Stopped`
+     with no restart, where D231 wants `NotSent` and a restart. New: the
+     argument `pending` of `look`, which answers `Wait` while reports
+     are unread, and the shell's order (*When the shell asks*, 3). It
+     also narrows the assumption that a message no longer held was sent
+     to the case where no report is left to read.
+  4. Note, taken as a sentence in *Not proved*: one end is proved of
+     `spec_end` over a run, not of the functions, which a caller can ask
+     twice. No token was added: `hear` and `look` would have to consume
+     and give back one at every report, to guard what the shell's
+     `outcome(self)` has already.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 91 lists under *Not proved*.
+
+- **Notes**: for the prover. `admit` and `look` need one pass over the
+  queue that finds whether some message failed, whether the message is
+  there and whether it failed itself; the three are quantified over
+  places, so a loop carries them over its first `i`. `settle`'s last
+  clause needs `use_type_invariant`. BQ-6's lemma is an induction over
+  `more`, and one unfolding for a run with one step more. The lemmas in
+  values need the first message of a `seq!` named for the `exists` of
+  `spec_holds_own`. verusfmt was not at hand, so the file's layout
+  inside `verus!` is by hand.
+
+### 2026-12-23, A broadcast's message in the send queue, verified
+
+- **Component and properties**:
+  [91. A broadcast's message in the send queue](verification.md#91-a-broadcasts-message-in-the-send-queue),
+  BQ-1 to BQ-8, in `kyubi-core::broadcast_queue`, against the spec
+  frozen in `73ca95ee2`. Proved: the whole contracts of `admit`, `hear`,
+  `look`, `Unsent::settle` and `Removed::why`, and the seven lemmas. Not
+  proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: `claude-opus-5-6`, as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent in the
+    Claude Code harness in a cloud container, at a reasoning-effort
+    setting of 8; the agent definition names Opus 5.5 at `high`. No
+    switch of model; no subagent was started; no escalation to the
+    specifier.
+
+- **Size**: `broadcast_queue.rs` grows from 729 to 870 lines, and from
+  447 to 575 without blank and comment lines. By `git diff`, 139 such
+  lines are added; 8 are verusfmt's layout of two frozen clauses. The
+  other 131, counted by hand: 63 exec (the four bodies, and `walk` with
+  the struct it returns) and 68 proof (the contract, invariant and
+  `decreases` of `walk`, one `use_type_invariant`, a private
+  specification function, two private lemmas, and the bodies of five of
+  the seven lemmas). Ratio of proof to exec about 1.1 to 1.
+
+- **Effort**: one session of about an hour, most of it waiting for CI,
+  where all of Verus ran. Four runs of the module through `on-ci.yml`:
+  1. 51281566991: 22 verified, 1 error. `lemma_bq6_sends_in_values`
+     lacked the end of a run of one failure whose message was taken out:
+     one call of `lemma_end_of_one` was missing. Everything else went
+     through at this first run.
+  2. 51282124678: 23 verified, 0 errors. The job itself failed after
+     Verus, because it denies build warnings and Verus's build of the
+     crate has many (`CARGO_BUILD_WARNINGS=warn` in `just verify`), so
+     the trimming that was to follow did not run.
+  3. 51282665976: the same text, 23 verified, 0 errors, 212 ms in the
+     solver and 1.14 million rlimit units; then each of the 34 hints
+     taken out in turn, leaving out what the module verified without.
+     Eleven assertions went: both of BQ-1's lemma, six of the seven of
+     BQ-3's and three of BQ-6's. The other 23 are needed.
+  4. 51288613449: the final text, 23 verified, 0 errors, 313 ms in the
+     solver and 1.18 million rlimit units.
+
+  The gate of the whole crate, `check-verus` 51288625245 on the final
+  text:
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+  7,261 verified, 0 errors, with the erasure build; 51282126714 gave the
+  same count before the trimming. `scripts/verus-api-check.py`: 0
+  findings. `check` 51288615509 passed lint, with verusfmt 0.7.4, and
+  clippy; the one before the layout was mended, 51281568918, had failed
+  on verusfmt alone.
+
+- **Exec bugs a failed proof exposed**: none. The one failed run lacked
+  a hint.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing. The test is described in the row "A
+  broadcast's message in the send queue" of verification.md's
+  *Property tests in the shell*, and is an open item of
+  [TODO.md](../TODO.md), for neither Verus role (D77).
+
+- **Human help**: none. The specifier's entry named the walk, the
+  `use_type_invariant`, the induction over `more` and the witnesses; the
+  proof follows it.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audit is in the entry above. The prover changed
+  no specification function, `requires`, `ensures` or public signature,
+  apart from the layout of two clauses, which verusfmt asked for, and
+  the `decreases` that the induction of BQ-6's lemma needs. No statement
+  was found false or unprovable, and no slip or misreading was noticed
+  that the spec lets through.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the component; what the shell reads
+  for the arguments and does with the answers, as section 91's
+  *Not proved* says. No caller exists yet.
+
+- **Notes**: the plan of the proof. `walk` passes over the queue once
+  and carries the three quantified facts over the places before `at`;
+  `admit` and `look` are then case splits, as `hear` and `settle` are.
+  BQ-6's lemma is an induction over `more` without its last. The lemmas
+  over runs in values rest on two private ones, the end of a send that
+  met one thing and of one that met two, stated through `spec_gives`,
+  the end a single step gives.
 
 ### 2026-12-23, The room's sidebar, not verified
 

@@ -1013,6 +1013,61 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
     account.stop().await;
 }
 
+/// An account that is stopped while a broadcast's message is on its way
+/// answers that it may still go, and keeps it in a queue that stays
+/// stopped, for the next start (D232, B186).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopped_account_keeps_a_broadcasts_message() {
+    let account = Account::start("broadcast-stop", 3, 3).await;
+    account
+        .server
+        .mock_room_state_encryption()
+        .ignore_access_token()
+        .plain()
+        .mount()
+        .await;
+    account
+        .server
+        .mock_room_send()
+        .ignore_access_token()
+        .with_delay(Duration::from_secs(60))
+        .ok(event_id!("$late:hs.test"))
+        .mount()
+        .await;
+    let (done, mut sent) = oneshot::channel();
+    account.command(Command::Broadcast(BroadcastCommand::Send(BroadcastSend {
+        send_as: SendAs::new(account.handle.acct()),
+        room: account.room,
+        thread: None,
+        body: "hello".to_owned(),
+        file: None,
+        again: false,
+        done,
+    })));
+    let room = account.client.rooms().remove(0);
+    let queue = room.send_queue();
+    tokio::time::timeout(STEP, async {
+        while queue.subscribe().await.expect("the queue").0.is_empty() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the message is queued");
+    assert!(sent.try_recv().is_err(), "it has no outcome yet");
+
+    let (done, stopped) = oneshot::channel();
+    account.command(Command::Stop { done });
+    tokio::time::timeout(STEP, stopped)
+        .await
+        .expect("the actor stops in time")
+        .expect("the actor stopped");
+    let told = sent.try_recv().expect("answered before the stop is");
+    assert!(matches!(told, Err(BroadcastError::StillQueued)), "{told:?}");
+    assert!(!queue.is_enabled(), "nothing starts the queue again");
+    assert_eq!(queue.subscribe().await.expect("the queue").0.len(), 1);
+    let _removed = std::fs::remove_dir_all(&account.dir);
+}
+
 /// Where the settings refuse a file for what was found in it; `InThreads` is
 /// a `[thread]` block.
 #[derive(Clone, Copy)]

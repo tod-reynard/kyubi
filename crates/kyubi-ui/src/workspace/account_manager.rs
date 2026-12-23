@@ -149,6 +149,9 @@ struct RenameDialog {
     /// The account, by its index in the window's accounts.
     account: usize,
     stage: Stage,
+    /// The number of the rename it asked for last ([`ManagerUi::asked`]),
+    /// 0 before the first.
+    asked: u64,
     /// The field, made once the user goes on past the warning.
     name: Option<Entity<InputState>>,
 }
@@ -177,6 +180,9 @@ pub(super) struct ManagerUi {
     last: Option<usize>,
     /// Each panel's open rename dialog, by `PanelId`.
     dialogs: HashMap<u64, RenameDialog>,
+    /// How many renames were asked for. An answer is for the dialog that
+    /// waits for its number, and for no later one (B62).
+    asked: u64,
     /// Renames in flight, for the idle signal.
     pub(super) pending: usize,
 }
@@ -325,6 +331,7 @@ impl Workspace {
             .or_insert_with(|| RenameDialog {
                 account,
                 stage: Stage::Warning,
+                asked: 0,
                 name: None,
             });
         self.data_revision += 1;
@@ -433,8 +440,11 @@ impl Workspace {
             cx.notify();
             return;
         }
+        self.manager.asked += 1;
+        let asked = self.manager.asked;
         if let Some(dialog) = self.manager.dialogs.get_mut(&panel) {
             dialog.stage = Stage::Sending;
+            dialog.asked = asked;
         }
         self.manager.pending += 1;
         self.data_revision += 1;
@@ -443,7 +453,7 @@ impl Workspace {
             let outcome = answer.await.unwrap_or(Err(RenameError::NoSession));
             let _updated = this.in_place(cx, |this, window, cx| {
                 this.manager.pending = this.manager.pending.saturating_sub(1);
-                this.renamed((panel, account), name, outcome, window, cx);
+                this.renamed((panel, asked), name, outcome, window, cx);
             });
         })
         .detach();
@@ -454,15 +464,15 @@ impl Workspace {
     /// failed, with the field kept.
     fn renamed(
         &mut self,
-        (panel, account): (u64, usize),
+        (panel, asked): (u64, u64),
         name: String,
         outcome: Result<(), RenameError>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        // The dialog may be gone and the panel's number another's.
-        let sending =
-            |d: &&mut RenameDialog| d.account == account && matches!(d.stage, Stage::Sending);
+        // The dialog may be gone, the panel's number another's, or another
+        // dialog open in its place.
+        let sending = |d: &&mut RenameDialog| d.asked == asked && matches!(d.stage, Stage::Sending);
         let dialog = self.manager.dialogs.get_mut(&panel).filter(sending);
         match outcome {
             Ok(()) => {

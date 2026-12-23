@@ -6363,6 +6363,31 @@ Reason: a broadcast is watched less closely than one message, so what it
 reports must be final, and nothing it leaves behind may act later on its
 own.
 
+### D234. Which send queue a broadcast is refused by, and what stops one (proposed)
+
+Chosen on 2026-12-23. It corrects two sentences of
+[D231](#decision-records), whose other text stands, to what matrix-sdk
+0.20.1 does and `kyubi-core::broadcast_queue` was proved for
+([component 91](verification.md#91-a-broadcasts-message-in-the-send-queue)).
+
+- **What stops a queue.** D231 says that matrix-sdk stops a room's queue
+  when a send fails for good. It is the other way round: a failure that
+  may pass stops the queue. A message that failed for good is marked in
+  the store, and holds up what is behind it while the queue runs on.
+- **Which queue is refused.** D231 refuses a queue that holds other
+  unsent messages, and lets the user's retry start it. A queue is
+  refused when it is stopped, which a retry starts, or when a message in
+  it failed for good, which a retry cannot help: the user sends or drops
+  that message first. Messages that only wait refuse nothing.
+- **Known limit.** A message the user drops in the room's timeline just
+  as its broadcast's wait ends for another reason is reported as sent,
+  since the queue only says that it is no longer there. The room lacks a
+  message the user dropped, and never has one twice.
+
+Reason: the two sentences were written before the library's source was
+read for the proof. Following them would refuse a broadcast to every
+room with a message on its way.
+
 ### D240. Each active profile has its own workspace, and a switch changes which one a window shows (proposed)
 
 Chosen on 2026-12-22 for the profile switcher (D134;
@@ -9525,6 +9550,38 @@ Reason: the owner's rule of D146, applied to the one other file that
 would have held room IDs. Nothing is lost with the plain file that
 anyone uses today, since nothing read it; a layout to share or to keep
 beside one's configuration can be an export of an arrangement later.
+
+### D600. How thick the icons' lines are is a setting (accepted)
+
+The owner asked on 2026-12-23 whether the thickness that
+[D210](#decision-records) gives Lucide's icons can be changed while
+kyubi runs. It can: `assets.rs` puts the stroke into each file as GPUI
+asks for it. `appearance.icon_stroke` now says which. D210 stands, and
+its stroke of 2.4 is the default.
+
+- **A percentage of the set's own thickness**, 120 by default. 100 is
+  the stroke of 2 on a grid of 24 that Lucide draws with. A whole number
+  gets the settings editor's number field with its bounds, and keeps its
+  meaning if icons ever come from another set that is drawn in lines.
+- **From 50 to 200.** Thinner lines are fainter than one pixel on most
+  icons, and thicker ones fill the gaps of small icons.
+- **At once.** GPUI keeps a drawn icon by its path and size, and asks
+  for the file only the first time. The thickness is therefore part of
+  the path (`kyubi/lucide/pin.svg#120`), and an icon drawn before is
+  drawn afresh when the setting changes. The window's own buttons on
+  Windows follow it too. The mark (D129) is no line drawing and stays as
+  it is.
+- **For a profile at most**, as the rest of `appearance` (D145). It is
+  one value for the process, so what
+  [Q424](open-questions.md#settled-by-a-test-or-prototype) says of the
+  theme holds for it.
+
+The name leaves `appearance.icons` free for a choice of icon sets, which
+is still open ([TODO.md](../TODO.md)).
+
+Reason: how heavy an icon should look depends on the screen, its scale
+and the eyes in front of it, and the stroke was already set in one
+place.
 
 ### D610. A room's sidebar holds one list, its members or its threads (accepted; the choices listed as proposed are proposed)
 

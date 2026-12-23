@@ -5088,13 +5088,14 @@ handling, and stable accessibility IDs.
   (`timeline::ToggleSpoilers`, in the palette under `standard`) reveals
   the selected message's spoilers, or masks them again, and a click on
   masked text reveals that message's; a link inside a masked spoiler
-  takes no click until it is revealed. The panel keeps which rows are
-  revealed, and the snapshot's row says `rich.spoilers` (`masked` or
-  `revealed`). Since 2026-12-22 a thread panel and an event panel do the
-  same, each with its own revealed rows, and forget them when the thread
-  or the event is loaded again (D382). The spoiler's reason is not shown
-  yet. Since 2026-12-14 (M6 task 19D) `g h` also reveals the spoilers of
-  a row the generic fallback draws from a formatted `m.text`
+  takes no click until it is revealed. `o` refuses such a link too, and
+  says why (2026-12-23). The panel keeps which rows are revealed, and
+  the snapshot's row says `rich.spoilers` (`masked` or `revealed`).
+  Since 2026-12-22 a thread panel and an event panel do the same, each
+  with its own revealed rows, and forget them when the thread or the
+  event is loaded again (D382). The spoiler's reason is not shown yet.
+  Since 2026-12-14 (M6 task 19D) `g h` also reveals the spoilers of a
+  row the generic fallback draws from a formatted `m.text`
   ([features-and-mscs.md](features-and-mscs.md#the-generic-fallback-and-view-source)).
 
   A message's plain `body` holds a spoiler's text in the clear, so a
