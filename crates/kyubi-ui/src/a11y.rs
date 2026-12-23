@@ -406,7 +406,7 @@ mod tests {
     /// itself.
     #[test]
     fn every_click_handler_is_a_hint_target() {
-        const LISTED: [(&str, usize, &str); 4] = [
+        const LISTED: [(&str, usize, &str); 5] = [
             ("a11y.rs", 1, "Pressable itself"),
             (
                 "workspace/timeline_view.rs",
@@ -415,6 +415,11 @@ mod tests {
                  and a sender's avatar and name, which open the profile as `u` does",
             ),
             ("workspace/chrome.rs", 1, "the lone view's grip, likewise"),
+            (
+                "workspace/dividers.rs",
+                1,
+                "a divider's handle, whose double click evens the split as `workspace::Equalize` does",
+            ),
             (
                 "workspace/manage_view.rs",
                 1,

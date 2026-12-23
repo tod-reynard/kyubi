@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
-description = "Kyubi, a keyboard-driven Matrix client: the application binary"
+description = "Kyubi, a Matrix client for mouse and keyboard alike: the application binary"
 
 [lints]
 workspace = true

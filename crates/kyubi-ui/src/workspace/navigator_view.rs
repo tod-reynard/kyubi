@@ -36,7 +36,7 @@ use super::key_tip::Words;
 use super::keys_mark::wedge;
 use super::nav_style::LatestLine;
 use super::navigator::{NavRow, OpenRoom};
-use super::{PanelKind, Workspace, labels, nav_style};
+use super::{CLEAR_FILTER, PanelKind, Workspace, labels, nav_style};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, AccountModel, navigator};
 use crate::actions::panel::What;
@@ -907,7 +907,22 @@ impl Workspace {
                         .overflow_hidden()
                         .child(Input::new(&filter.input)),
                 )
-                .children(self.frame_keys.nav_filter(p).map(|k| self.key_cap(&k)))
+                .map(|d| {
+                    let clear = self.clear_button(
+                        p,
+                        format!("kyubi.panel.navigator.{p}.filter.clear"),
+                        CLEAR_FILTER,
+                        &filter.input,
+                        Box::new(navigator::ClearFilter),
+                        cx,
+                    );
+                    // The key that reaches the field gives its place to the
+                    // button once something is typed.
+                    match clear {
+                        Some(clear) => d.child(clear),
+                        None => d.children(self.frame_keys.nav_filter(p).map(|k| self.key_cap(&k))),
+                    }
+                })
                 .into_any_element(),
         )
     }
@@ -1011,6 +1026,13 @@ impl Workspace {
                     "Look everywhere",
                     false,
                     Box::new(crate::actions::switcher::Open),
+                ))
+                .child(self.text_button(
+                    p,
+                    format!("kyubi.panel.navigator.{p}.show_all"),
+                    CLEAR_FILTER,
+                    false,
+                    Box::new(navigator::ClearFilter),
                 ))
             })
             .when(!none && !filtered && awaited.is_none(), |d| {

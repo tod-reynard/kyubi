@@ -39,7 +39,7 @@ fn room(cx: &mut VisualTestContext, nth: usize) -> Pressed {
 }
 
 /// Clicks the navigator's room at row `nth`, from 0.
-fn click_room(cx: &mut VisualTestContext, nth: usize) {
+pub(super) fn click_room(cx: &mut VisualTestContext, nth: usize) {
     let at = room(cx, nth).bounds.center();
     click(cx, at);
 }
@@ -69,7 +69,10 @@ fn drafts(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<(u64
 }
 
 /// What the centre's panels show, by kind, and how many groups it has.
-fn centre(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (Vec<PanelKind>, usize) {
+pub(super) fn centre(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> (Vec<PanelKind>, usize) {
     cx.update(|_, cx| {
         let ws = workspace.read(cx);
         let kinds = ws
@@ -87,7 +90,7 @@ fn centre(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (Vec<Pan
 }
 
 /// Whether the last frame drew a pressable tab with some size: a tab bar.
-fn tab_bar(cx: &mut VisualTestContext) -> bool {
+pub(super) fn tab_bar(cx: &mut VisualTestContext) -> bool {
     cx.update(|window, cx| {
         Pressables::drawn(window, cx)
             .iter()

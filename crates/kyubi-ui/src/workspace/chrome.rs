@@ -10,21 +10,23 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement as _,
-    MouseButton, ParentElement as _, Role, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, Window, div, transparent_black,
+    Action, AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _,
+    IntoElement as _, MouseButton, ParentElement as _, Role, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, div, transparent_black,
 };
+use gpui_base::input::InputState;
 use gpui_component::TitleBar;
 use kyubi_core::identity::{FocusBorder, Frame, focus_frame};
 use kyubi_core::layout::{Axis, DockPress, Layout, NodeId, PanelId, Region};
 use kyubi_core::thread_rules::RoomBadge;
 use kyubi_matrix::account::rows::RoomKey;
 
-use super::context_menu::actions::Subject;
-use super::context_menu::{HasMenu as _, side_of};
+use super::context_menu::actions::{At, Open as OpenMenu, Subject};
+use super::context_menu::{APP_MENU, HasMenu as _, side_of};
 use super::identity::{Element, quiet_frame};
 use super::key_tip::{Words, key_cap};
 use super::navigator_view::{id_text, id_tip};
+use super::status_bar::at_click;
 use super::window_buttons::{End, window_buttons};
 use super::{PanelKind, SettingsOf, Workspace, node_name, region_name};
 use crate::a11y::{self, Pressable as _};
@@ -46,7 +48,7 @@ const BAR_FIELD: f32 = 360.;
 /// The least width of that field while it is centred: its words.
 const BAR_FIELD_LEAST: f32 = 210.;
 /// What the mark and the name take at the bar's left, their spaces included.
-const BAR_NAME: f32 = 90.;
+const BAR_NAME: f32 = 104.;
 /// What the window's own three buttons take, where kyubi draws them.
 const BAR_WINDOW_BUTTONS: f32 = 102.;
 /// What the profile's button takes at most beside the name.
@@ -164,6 +166,32 @@ impl Workspace {
             .when(on, |d| d.bg(t.selection))
             .when(!on, |d| d.hover(|d| d.bg(t.hover)))
             .child(icon(which, 15.).text_color(if on { t.text } else { t.text_muted }))
+    }
+
+    /// The button at the end of panel `panel`'s filter field that empties
+    /// it, `named` by what it clears; none while `input` is empty.
+    pub(super) fn clear_button(
+        &self,
+        panel: u64,
+        accessibility_id: String,
+        named: &'static str,
+        input: &Entity<InputState>,
+        action: Box<dyn Action>,
+        cx: &App,
+    ) -> Option<AnyElement> {
+        (!input.read(cx).value().is_empty()).then(|| {
+            self.icon_button(
+                accessibility_id,
+                Icon::Close,
+                named,
+                false,
+                Some(panel),
+                action,
+            )
+            // It stands in a field one line high.
+            .size(scaled(20.))
+            .into_any_element()
+        })
     }
 
     /// The button that hides dock `dock`, drawn at the end of the tab bar or
@@ -344,23 +372,7 @@ impl Workspace {
                     .flex_row()
                     .items_center()
                     .gap(scaled(8.))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_none()
-                            .items_center()
-                            .gap(scaled(8.))
-                            .debug_selector(|| "bar-mark".to_owned())
-                            .child(icon(Icon::Kamon, 17.).text_color(t.accent))
-                            .when(!crowded, |d| {
-                                d.child(
-                                    div()
-                                        .text_size(scaled(13.5))
-                                        .font_weight(FontWeight::BOLD)
-                                        .child("Kyubi"),
-                                )
-                            }),
-                    )
+                    .child(self.bar_mark(!crowded))
                     .children(chip)
                     .children((!resting).then(|| self.jump_buttons())),
             )
@@ -411,6 +423,58 @@ impl Workspace {
                     .child(search)
                     .child(div().w(scaled(BAR_ENDS)).flex_shrink(1.))
             }))
+            .into_any_element()
+    }
+
+    /// Kyubi's mark, with its `named` name where there is room for it. A
+    /// click opens the menu of what acts on Kyubi as a whole (D810), for a
+    /// hand on the mouse that would otherwise have to type a command's name.
+    /// With no profile connected there is nothing for a menu to act on.
+    fn bar_mark(&self, named: bool) -> AnyElement {
+        let t = &self.tokens;
+        let mark = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(scaled(8.))
+            .debug_selector(|| "bar-mark".to_owned())
+            .child(icon(Icon::Kamon, 17.).text_color(t.accent))
+            .when(named, |d| {
+                d.child(
+                    div()
+                        .text_size(scaled(13.5))
+                        .font_weight(FontWeight::BOLD)
+                        .child("Kyubi"),
+                )
+            });
+        if self.resting {
+            return mark.into_any_element();
+        }
+        let open = |at: Option<At>| OpenMenu {
+            on: Some(Subject::App),
+            at,
+        };
+        mark.gap(scaled(6.))
+            .id(APP_MENU)
+            .role(Role::Button)
+            .aria_label("Kyubi menu")
+            .pressable(APP_MENU, move |event, window, cx| {
+                window.dispatch_action(Box::new(open(Some(at_click(event)))), cx);
+            })
+            .menu_of(Subject::App)
+            .tooltip(self.key_tip(Words::say("Kyubi menu"), None, Box::new(open(None))))
+            .occlude()
+            .cursor_pointer()
+            // The hover's ground stands around the mark, which stays where
+            // it was.
+            .mx(scaled(-4.))
+            .px(scaled(4.))
+            .py(scaled(3.))
+            .rounded(RADIUS_CONTROL)
+            .hover(|d| d.bg(t.hover))
+            .when(named, |d| {
+                d.child(icon(Icon::ChevronDown, 11.).text_color(t.text_muted))
+            })
             .into_any_element()
     }
 

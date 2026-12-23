@@ -6166,6 +6166,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the assertion went, since the type says as much.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, `every_click_handler_is_a_hint_target` on a divider's double click, slip
+
+- **Check**: `kyubi-ui`'s unit tests, in a cloud container.
+- **Change under test**: a double click on a split's divider evens the
+  split.
+- **What failed**: the click handler stood outside `Pressable` and was
+  not in the test's list of those that may.
+- **Cause**: the author did not know the list. The handle is no button:
+  its key is `workspace::Equalize`.
+- **Bug**: none.
+- **Follow-up**: listed with its reason.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, the view test of declining with a reason, caught a mistake before landing
 
 - **Check**: `an_invitation_is_declined_with_a_reason`, a new view test

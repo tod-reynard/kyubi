@@ -941,7 +941,7 @@ impl Workspace {
 }
 
 /// Where a click was, for the menu it opens; a hint's is its button.
-fn at_click(event: &gpui::ClickEvent) -> At {
+pub(super) fn at_click(event: &gpui::ClickEvent) -> At {
     let at = event.position();
     At {
         x: at.x.into(),

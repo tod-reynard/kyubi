@@ -12017,6 +12017,55 @@ redistributable, which needs an administrator.
 Reason: a user who shares a binary they built would share their user
 name, and a package that starts only on the newest system is none.
 
+### D810. The mark in the window bar opens the menu of Kyubi as a whole (accepted)
+
+What acts on one message, room or panel has a button or a right-click
+menu ([D161](#decision-records), [D200](#decision-records)). What acts
+on the app as a whole did not: read in the code on 2026-12-23, a search
+through every room, the zoom, "do not disturb", a closed tab and the
+layouts were reached by a key or by a command's name typed into the
+palette.
+
+- **The way.** Kyubi's mark at the left end of the window bar is a
+  button. A click or a right click opens a menu of `context_menu` with
+  the subject `App`: search the rooms of the focused account; new tab,
+  reopen closed tab; do not disturb; zoom in, out and back; layouts,
+  reset the layout; inbox, accounts, settings, log, and the status bar
+  while it is hidden; quit. What `Workspace::idle` says would do nothing
+  is left out, as the palette leaves it out.
+- **At rest** the bar gains a small arrow beside the name, which goes
+  with the name in a narrow window. While no profile is connected the
+  mark stays a picture.
+- **No new action.** Each entry is an action that had a key or a palette
+  entry before.
+
+Reason: it holds what a menu bar would, in the corner where one starts,
+and one button for all of it keeps the bar as quiet as D200 asks. A row
+of icon buttons would crowd the bar with what is seldom used.
+
+### D811. A verification opens as a preview and is kept once used (accepted)
+
+Verification opened in a split beside the account manager that started
+it, where everything else a click opens takes the one place
+([D205](#decision-records)). As a plain preview it would lose something:
+closing the panel drops a recovery key that is shown once, an open
+recovery-key field and a question, and the next click closes a preview.
+
+- **It opens as a preview**, from every way in, as the settings and the
+  accounts do.
+- **It becomes an ordinary tab** (`panel::KeepOpen`'s edit,
+  `pin_preview`) at the first thing done in it that acts on the account,
+  when another person is asked to verify from outside it, when a request
+  from another device arrives while it is open, and when it draws a
+  recovery key, a verification that can still be cancelled or a reset
+  that runs, also one that began before it opened. Moving the selection
+  between verifications does not keep it.
+
+Reason: looking leaves nothing behind, and what goes on there cannot end
+unseen. Making it an ordinary tab from the start would put a tab bar
+before everybody who only looked. The shell has no rule of its own about
+what still runs: the core says it (KV-1, IR-10).
+
 ### D820. M6 ends with a usable, installable release, and the rest is M7 (accepted)
 
 M6 asked for every *Verified core* item to be closed. Each new feature
