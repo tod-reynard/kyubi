@@ -51,6 +51,11 @@ mod slots;
 
 pub use ice::{IceUri, ice_keeps, ice_kept};
 pub use link::{LinkAction, LinkFacts, LinkModel, link_action};
+#[cfg(verus_only)]
+pub use link::{
+    lemma_la6_confirm_agrees_with_the_route, lemma_la7_the_answer_is_a_function_of_the_link,
+    spec_link_action,
+};
 pub use media::{MediaItem, MediaKind, media_loads, own_media_server, preview_requested};
 pub use open::{HeldRoom, LinkOpens, PanelPolicy, link_action_for, link_opens};
 pub use preview::{
