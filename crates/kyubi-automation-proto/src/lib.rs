@@ -1775,7 +1775,7 @@ pub struct SettingRowSnapshot {
     /// The policy layer that pins the value, when one does.
     pub managed_by: Option<String>,
     /// Other file sections that set it: `acct:<n>` for another account of
-    /// the profile, and `elsewhere` for accounts of other profiles
+    /// the profile, and `elsewhere`, once, for all accounts outside it
     /// (protocol 61).
     pub also_set_in: Vec<String>,
     /// Whether it is selected.

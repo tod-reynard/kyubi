@@ -8,8 +8,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, IntoElement as _, ParentElement as _, Role,
-    Styled as _, Window, div,
+    AnyElement, App, AppContext as _, Context, Entity, Focusable as _, IntoElement as _,
+    ParentElement as _, Role, Styled as _, Window, div,
 };
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::{AcctRef, ContextKey, PanelAccounts, PanelFacts, PanelId, PanelRole};
@@ -56,8 +56,9 @@ pub mod actions {
     }
 }
 
-/// Said where the account whose tab was shown has left the window.
-const TAB_GONE: &str = "That account is no longer in this profile. Its tab is gone";
+/// Said in place of the settings where the account whose tab was shown has
+/// left the window.
+const TAB_GONE: &str = "That account is leaving this profile, or has left it. Choose another tab";
 
 /// Said where a scope is asked for that the editor has no tab for.
 const NO_TAB: &str = "This editor has no such tab";
@@ -66,6 +67,15 @@ const NO_TAB: &str = "This editor has no such tab";
 const WHICH: &str = "Say which account, by its position on the rail";
 
 impl Workspace {
+    /// The accounts with a tab: those signed in, but for one whose removal
+    /// has closed its panels, since a change to it would be lost, or would
+    /// make its deleted settings file again.
+    fn settings_accounts(&self) -> Vec<usize> {
+        let mut accounts = self.live_accounts();
+        accounts.retain(|a| !self.removal.leaving.contains(a));
+        accounts
+    }
+
     /// The scope tabs of a settings editor of `of`: all profiles, the
     /// window's profile and each account of it, in the rail's order; or the
     /// room or the space alone.
@@ -73,21 +83,18 @@ impl Workspace {
         match of {
             SettingsOf::Window => [Tab::Application, Tab::Profile]
                 .into_iter()
-                .chain(self.live_accounts().into_iter().map(Tab::Account))
+                .chain(self.settings_accounts().into_iter().map(Tab::Account))
                 .collect(),
             SettingsOf::Room(..) => vec![Tab::Itself],
         }
     }
 
-    /// The tab shown where `tab` was chosen: that one, or the profile's once
-    /// its account has left the window.
-    pub(super) fn shown_tab(&self, of: SettingsOf, tab: Tab) -> Tab {
-        let tabs = self.tabs(of);
-        let place = tab.place(&tabs).or_else(|| Tab::Profile.place(&tabs));
-        place
-            .and_then(|i| tabs.get(i))
-            .copied()
-            .unwrap_or(Tab::Itself)
+    /// The tab shown where `tab` was chosen: that one, or none once its
+    /// account has left the window. The editor then lists nothing until
+    /// another tab is chosen, so that keys pressed for the account are not
+    /// taken for the profile.
+    pub(super) fn shown_tab(&self, of: SettingsOf, tab: Tab) -> Option<Tab> {
+        tab.place(&self.tabs(of)).map(|_| tab)
     }
 
     /// What tab `tab` of a settings editor of `of` is for, or why it shows
@@ -101,7 +108,7 @@ impl Workspace {
         const STOPPED: &str = "This editor's account has stopped";
         let account = |a: usize| self.accounts.get(a).ok_or(STOPPED);
         let accounts = || {
-            let live = self.live_accounts().into_iter();
+            let live = self.settings_accounts().into_iter();
             live.filter_map(|a| Some((a + 1, self.accounts.get(a)?.acct.to_string())))
                 .collect()
         };
@@ -157,6 +164,14 @@ impl Workspace {
     /// tab they show if they are open, and else on the profile's.
     pub(super) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.open_editor(SettingsOf::Window, window, cx);
+        let panel = self.layout.focused_panel().raw();
+        let gone = |e: &EditorState| self.shown_tab(SettingsOf::Window, e.tab).is_none();
+        if self.editors.get(&panel).is_some_and(gone)
+            && let Some(editor) = self.editors.get_mut(&panel)
+        {
+            editor.show(Tab::Profile);
+            self.data_revision += 1;
+        }
     }
 
     /// `account::OpenSettings`: opens the window's settings on the tab of
@@ -170,7 +185,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) -> bool {
         let from = self.layout.focused_panel();
-        let live = self.live_accounts();
+        let live = self.settings_accounts();
         let account = match account {
             Some(n) => n.checked_sub(1),
             None => self
@@ -218,6 +233,9 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         self.change_scope(window, cx, |tabs, now| {
+            let Some(now) = now else {
+                return Ok(Tab::Profile);
+            };
             let to = move_in(now.place(tabs), tabs.len(), step);
             Ok(to.and_then(|i| tabs.get(i)).copied().unwrap_or(now))
         });
@@ -230,7 +248,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let live = self.live_accounts();
+        let live = self.settings_accounts();
         let tab = match (asked.scope, asked.account, live.as_slice()) {
             (TargetArg::Application, ..) => Ok(Tab::Application),
             (TargetArg::Profile, ..) => Ok(Tab::Profile),
@@ -249,7 +267,7 @@ impl Workspace {
         &mut self,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
-        to: impl FnOnce(&[Tab], Tab) -> Result<Tab, &'static str>,
+        to: impl FnOnce(&[Tab], Option<Tab>) -> Result<Tab, &'static str>,
     ) {
         let panel = self.layout.focused_panel();
         let PanelKind::Settings(of) = self.panel_kind(panel) else {
@@ -271,50 +289,38 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Whether settings editor `panel` of `of` still shows the tab it was
-    /// left on. Where that tab's account has left the window it now shows
-    /// the profile's, with nothing open on a row, so that what was meant for
-    /// the account is not written for the profile.
-    fn settle_tab(&mut self, panel: u64, of: SettingsOf) -> bool {
-        let Some(tab) = self.editors.get(&panel).map(|e| e.tab) else {
-            return false;
-        };
-        let now = self.shown_tab(of, tab);
-        if now == tab {
-            return true;
-        }
-        if let Some(editor) = self.editors.get_mut(&panel) {
-            editor.show(now);
-            editor.fail(None, TAB_GONE);
-        }
-        false
-    }
-
-    /// An account left the window: no editor shows its tab any more. Where
-    /// the keys were in a field that closes with it, the settings get them.
+    /// An account left the window, or is about to: an editor that shows its
+    /// tab closes what was open there and lists nothing. Where the keys were
+    /// in one of its fields, the panel gets them, whose keys then do nothing
+    /// but choose another tab.
     pub(super) fn settle_tabs(&mut self, cx: &mut Context<'_, Self>) {
         for panel in self.layout.panels() {
             let PanelKind::Settings(of) = self.panel_kind(panel) else {
                 continue;
             };
-            let editor = self.editors.get(&panel.raw());
-            let field = editor.and_then(|e| e.field_handle(cx));
-            if self.settle_tab(panel.raw(), of) {
-                continue;
-            }
-            let Some(field) = field else {
+            let Some(tab) = self.editors.get(&panel.raw()).map(|e| e.tab) else {
                 continue;
             };
+            if self.shown_tab(of, tab).is_some() {
+                continue;
+            }
+            let Some(editor) = self.editors.get_mut(&panel.raw()) else {
+                continue;
+            };
+            editor.show(tab);
+            let fields = [&editor.input, &editor.search].map(|f| f.read(cx).focus_handle(cx));
             let window = self.window;
             cx.spawn(async move |this, cx| {
                 let _gone = in_window(&this, window, cx, |ws, window, cx| {
-                    if field.is_focused(window) {
+                    if fields.iter().any(|field| field.is_focused(window)) {
                         ws.sync_focus(window, cx);
                     }
                 });
             })
             .detach();
         }
+        self.data_revision += 1;
+        cx.notify();
     }
 
     /// Opens the settings editor of `of` as the navigator's preview (D205).
@@ -375,7 +381,15 @@ impl Workspace {
         );
         self.editors.insert(
             panel,
-            EditorState::new(self.shown_tab(of, Tab::Profile), input, search, searching),
+            EditorState::new(
+                match of {
+                    SettingsOf::Window => Tab::Profile,
+                    SettingsOf::Room(..) => Tab::Itself,
+                },
+                input,
+                search,
+                searching,
+            ),
         );
         self.report_room(panel, of, cx);
     }
@@ -398,15 +412,14 @@ impl Workspace {
         let PanelKind::Settings(of) = self.panel_kind(panel) else {
             return;
         };
-        if !self.settle_tab(panel.raw(), of) {
-            self.sync_focus(window, cx);
-            self.data_revision += 1;
-            cx.notify();
-            return;
-        }
         let Some(tab) = self.editors.get(&panel.raw()).map(|e| e.tab) else {
             return;
         };
+        if self.shown_tab(of, tab).is_none() {
+            // A press may have put the keys in the search field.
+            self.sync_focus(window, cx);
+            return;
+        }
         let Ok(subject) = self.subject(of, tab, cx) else {
             return;
         };
@@ -442,12 +455,13 @@ impl Workspace {
         panel: u64,
         of: SettingsOf,
         cx: &App,
-    ) -> Result<(&EditorState, Tab, EditorView), String> {
+    ) -> Result<(&EditorState, Option<Tab>, EditorView), String> {
         let settings = cx
             .try_global::<SettingsGlobal>()
             .ok_or("No settings store in this window")?;
         let state = self.editors.get(&panel);
-        let tab = self.shown_tab(of, state.map_or(Tab::Profile, |s| s.tab));
+        let shown = self.shown_tab(of, state.map_or(Tab::Profile, |s| s.tab));
+        let tab = shown.unwrap_or_default();
         let subject = self.subject(of, tab, cx).map_err(|why| {
             // What went wrong, where the rows would stand.
             let failed = state.and_then(|s| s.message.as_ref()).filter(|m| m.error);
@@ -466,13 +480,19 @@ impl Workspace {
             &state.query(cx),
             &notes,
         )
-        .map(|view| (state, tab, view))
+        .map(|mut view| {
+            if shown.is_none() {
+                view.rows.clear();
+                view.order.clear();
+            }
+            (state, shown, view)
+        })
         .map_err(|e| e.to_string())
     }
 
     /// What each account of the profile is called in an editor's rows.
     fn account_names(&self) -> Vec<(String, Text)> {
-        let live = self.live_accounts().into_iter();
+        let live = self.settings_accounts().into_iter();
         live.filter_map(|a| {
             let model = self.accounts.get(a)?;
             let name = Text::new(|reader| model.name(reader).to_owned());
@@ -492,7 +512,7 @@ impl Workspace {
     /// The scope tabs of an editor of `of` that shows `shown`. An account's
     /// has its avatar and its user ID, as its other panels' titles do, so
     /// that two accounts of one display name are told apart.
-    pub(super) fn tab_views(&self, of: SettingsOf, shown: Tab, cx: &App) -> Vec<TabView> {
+    pub(super) fn tab_views(&self, of: SettingsOf, shown: Option<Tab>, cx: &App) -> Vec<TabView> {
         let view = |tab: Tab| {
             let subject = self.subject(of, tab, cx).ok()?;
             let model = match tab {
@@ -518,7 +538,7 @@ impl Workspace {
                 tab,
                 name: tab.name(&subject),
                 label,
-                selected: tab == shown,
+                selected: Some(tab) == shown,
                 account,
             })
         };
@@ -548,6 +568,7 @@ impl Workspace {
                     searching: self.frame_keys.settings_searching(p),
                     reset_tip: Rc::new(self.key_tip(Words::say("Reset"), Some(p), reset)),
                     tabs: self.tab_views(of, tab, cx),
+                    gone: tab.is_none().then_some(TAB_GONE),
                     names: self.account_names(),
                     open_file: self.edited_file(p, of, cx).map(|_| {
                         self.text_button(
@@ -585,7 +606,7 @@ impl Workspace {
     pub(super) fn settings_model(&self, panel: u64, of: SettingsOf, cx: &App) -> Option<ModelSnap> {
         let shown = self.shown_tab(of, self.editors.get(&panel)?.tab);
         let account = match shown {
-            Tab::Account(account) => Some(account),
+            Some(Tab::Account(account)) => Some(account),
             _ => of.account(),
         };
         let room = match of {
@@ -623,7 +644,7 @@ impl Workspace {
         let targets = self
             .tab_names(of, cx)
             .into_iter()
-            .map(|(t, name)| (name, t == tab))
+            .map(|(t, name)| (name, Some(t) == tab))
             .collect();
         let scopes = view.targets;
         let target = |i: usize| scopes.get(i).cloned();
@@ -666,7 +687,10 @@ impl Workspace {
             choosing,
             search: state.query(cx),
             total: view.order.len(),
-            message: state.message.clone().map(|m| (m.text, m.error)),
+            message: match tab {
+                Some(_) => state.message.clone().map(|m| (m.text, m.error)),
+                None => Some((TAB_GONE.to_owned(), true)),
+            },
             rows,
             targets,
         })

@@ -152,6 +152,9 @@ pub struct Asked {
     pub reset_tip: Tip,
     /// The scope tabs.
     pub tabs: Vec<TabView>,
+    /// What stands in place of the settings, where the tab last shown is
+    /// gone.
+    pub gone: Option<&'static str>,
     /// What each account of the profile is called, by its name in a row.
     pub names: Vec<(String, Text)>,
     /// The button that opens the edited scope's file in a text editor, where
@@ -178,14 +181,15 @@ pub fn render(
     }
     let header = header(&view, state, p, heading, &mut asked, t, cx);
     let empty = view.rows.is_empty().then(|| {
+        let text = asked.gone.unwrap_or("No setting matches the search");
         div()
             .id(SharedString::from(format!("settings-empty-{p}")))
             .role(Role::Status)
-            .aria_label("No setting matches the search")
+            .aria_label(text)
             .accessibility_id(format!("kyubi.panel.settings.{p}.empty"))
             .p(scaled(16.))
             .text_color(t.text_muted)
-            .child("No setting matches the search")
+            .child(text)
     });
     let drawing = Rc::new(Drawing {
         panel: p,

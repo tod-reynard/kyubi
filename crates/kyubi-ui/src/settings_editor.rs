@@ -410,7 +410,7 @@ fn layer_label(name: &str, reader: Reader, names: &Names) -> String {
         );
     }
     match name {
-        ELSEWHERE => "an account of another profile".to_owned(),
+        ELSEWHERE => "an account outside this profile".to_owned(),
         "application" => "all profiles".to_owned(),
         "account" => "this account".to_owned(),
         "policy" => "your policy file".to_owned(),
@@ -1081,8 +1081,15 @@ impl Found {
             .filter(|place| shown_section.as_ref() != Some(*place))
             .map(|(id, section)| section_name(id, section, subject))
             .collect();
-        // Several accounts of other profiles go by one name.
-        also_set_in.dedup();
+        // Several accounts of other profiles go by one name, said last.
+        let outside = |name: &String| {
+            name.strip_suffix(ELSEWHERE)
+                .is_some_and(|b| b.is_empty() || b.ends_with("] in "))
+        };
+        let mut elsewhere: Vec<String> = also_set_in.extract_if(.., |n| outside(n)).collect();
+        elsewhere.sort_unstable();
+        elsewhere.dedup();
+        also_set_in.append(&mut elsewhere);
         let overriding = match own {
             Some(_) => theirs.overriding(meta.key, &occurrences)?,
             None => Vec::new(),
@@ -2033,6 +2040,8 @@ mod tests {
     fn a_shared_tab_names_the_accounts_that_differ() {
         const SECOND: &str = "acct-00000000-0000-4000-8000-000000000002";
         const OTHER: &str = "acct-00000000-0000-4000-8000-000000000003";
+        // Sorts before the others.
+        const FIRST: &str = "acct-00000000-0000-4000-8000-000000000000";
         let file = |acct: &str| format!("accounts/{acct}/settings.jsonc");
         let quiet = "{ \"privacy.typing.send\": false }";
         let dir = config(
@@ -2048,6 +2057,7 @@ mod tests {
                 ),
                 (&file(SECOND), quiet),
                 (&file(OTHER), quiet),
+                (&file(FIRST), quiet),
             ],
         );
         let mut settings = load(&dir);
@@ -2083,7 +2093,7 @@ mod tests {
         assert_eq!(typing.also_set_in, ["acct:1", "acct:3", "elsewhere"]);
         assert_eq!(
             typing.notes(Reader::Tree, &names),
-            ["Also set for Account 1, Account 3, an account of another profile"]
+            ["Also set for Account 1, Account 3, an account outside this profile"]
         );
         // On the first account's own tab the value is its own, and the other
         // accounts are still named.

@@ -60,7 +60,7 @@ struct Shown {
     account: Option<usize>,
     /// Its tabs.
     tabs: Vec<String>,
-    /// The one shown.
+    /// The one shown; empty where it is gone.
     tab: String,
     editing: bool,
     message: Option<(String, bool)>,
@@ -92,8 +92,10 @@ fn shown(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> Shown {
             panic!("the focused panel is no settings editor");
         };
         let mut chosen = targets.iter().filter(|(_, selected)| *selected);
-        let tab = chosen.next().expect("a tab is shown").0.clone();
-        assert!(chosen.next().is_none(), "one tab is shown");
+        let tab = chosen
+            .next()
+            .map_or_else(String::new, |(tab, _)| tab.clone());
+        assert!(chosen.next().is_none(), "at most one tab is shown");
         Shown {
             account,
             tabs: targets.into_iter().map(|(name, _)| name).collect(),
@@ -294,54 +296,101 @@ fn a_typed_value_stays_with_its_tab(cx: &mut TestAppContext) {
     assert_eq!(config.read(&files[0]), "");
 }
 
+/// The keys a user may still be typing when the tab goes: among the rows
+/// they would reset, change and switch what is selected.
+const TYPED: [&str; 7] = ["x", "e", "a", "enter", "j", "enter", "delete"];
+
 /// An account that is signed out while its tab is shown, with a value typed:
-/// its tab goes, the profile's is shown with a word on why, and `enter`
-/// writes the value to nobody. The other accounts keep their names.
+/// its tab goes, no other takes its place, and what is still typed or
+/// pressed changes nothing for the profile. Another tab is a key or a press
+/// away, and the other accounts keep their names.
 #[gpui::test]
 fn a_tab_goes_with_its_account(cx: &mut TestAppContext) {
     let config = Config::new(&[]);
     let (ws, files, cx) = two(cx, &config);
-    let key = "accounts.marker_tag";
+    for key in ["accounts.marker_tag", TYPING] {
+        run(cx, set(key, if key == TYPING { "true" } else { "P" }));
+    }
+    let profile = config.read("profiles/default/settings.jsonc");
+    assert!(profile.contains(TYPING) && profile.contains("marker_tag"));
+
     run(cx, to_account(Some(1)));
-    run(
-        cx,
-        Select {
-            key: key.to_owned(),
-        },
-    );
+    let select = |key: &str| Select {
+        key: key.to_owned(),
+    };
+    run(cx, select("accounts.marker_tag"));
     press(cx, "enter");
+    assert!(shown(&ws, cx).editing);
     cx.simulate_input("W");
     ws.update(cx, |ws, cx| ws.account_removed(0, cx));
     cx.run_until_parked();
-    let now = shown(&ws, cx);
-    assert_eq!(now.tabs, ["application", "profile:default", "acct:2"]);
-    assert_eq!((now.editing, &*now.tab), (false, "profile:default"));
-    assert!(now.said().contains("no longer in this profile"));
-    press(cx, "enter");
+    let gone = |cx: &mut VisualTestContext| {
+        let now = shown(&ws, cx);
+        assert_eq!(now.tabs, ["application", "profile:default", "acct:2"]);
+        assert_eq!((now.editing, &*now.tab, now.rows.len()), (false, "", 0));
+        assert!(now.said().contains("Choose another tab"), "{}", now.said());
+    };
+    gone(cx);
+    for key in TYPED {
+        press(cx, key);
+        gone(cx);
+    }
+    // A press on a control of the last frame names a setting, but no tab.
+    run(cx, set(TYPING, "false"));
+    run(cx, select(TYPING));
+    gone(cx);
+    assert_eq!(config.read("profiles/default/settings.jsonc"), profile);
     for file in files.iter().map(String::as_str) {
         assert_eq!(config.read(file), "");
     }
-    assert!(!config.read("profiles/default/settings.jsonc").contains(key));
-    // An action that comes before the next frame is not carried out for the
-    // profile either.
+    press(cx, "right");
+    let now = shown(&ws, cx);
+    assert_eq!((&*now.tab, now.said()), ("profile:default", ""));
+    assert_eq!(now.here(TYPING), Some("true"));
+    // The settings opened again leave the tab that went, too.
     run(cx, to_account(Some(2)));
-    assert_eq!(shown(&ws, cx).tab, "acct:2", "{}", shown(&ws, cx).said());
-    ws.update_in(cx, |ws, window, cx| {
-        ws.accounts[1].removed = true;
-        ws.editor_action(
-            crate::settings_editor::EditorAction::Set {
-                key: TYPING.to_owned(),
-                value: "true".to_owned(),
-            },
-            window,
-            cx,
-        );
+    ws.update(cx, |ws, cx| ws.account_removed(1, cx));
+    cx.run_until_parked();
+    assert_eq!(shown(&ws, cx).tab, "");
+    run(cx, actions::OpenSettings);
+    assert_eq!(shown(&ws, cx).tab, "profile:default");
+}
+
+/// From the moment a removal closes the account's panels its settings have
+/// no tab, so that no change makes its deleted file again; an account whose
+/// removal failed has it back. So does moving an account close its tab.
+#[gpui::test]
+fn an_account_that_is_leaving_has_no_tab(cx: &mut TestAppContext) {
+    let config = Config::new(&[]);
+    let (ws, [ada, bob], cx) = two(cx, &config);
+    run(cx, to_account(Some(1)));
+    ws.update(cx, |ws, cx| {
+        ws.removal.leaving.push(0);
+        ws.settle_tabs(cx);
     });
     cx.run_until_parked();
+    run(cx, set(TYPING, "true"));
+    run(cx, to_account(Some(1)));
+    run(cx, account_settings::OpenSettings { account: Some(1) });
     let now = shown(&ws, cx);
-    assert_eq!(&*now.tab, "profile:default");
-    assert_eq!(now.here(TYPING), None);
-    assert_eq!(now.tabs, ["application", "profile:default"]);
+    assert_eq!(now.tabs, ["application", "profile:default", "acct:2"]);
+    assert_eq!(&*now.tab, "");
+    assert_eq!(config.read(&ada), "");
+    ws.update(cx, |ws, cx| {
+        ws.removal.leaving.clear();
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert_eq!(shown(&ws, cx).tab, "acct:1", "the removal failed");
+
+    run(cx, to_account(Some(2)));
+    let parted = ws.update_in(cx, |ws, window, cx| ws.part_with(1, window, cx).is_some());
+    assert!(parted);
+    cx.run_until_parked();
+    run(cx, set(TYPING, "true"));
+    assert_eq!(shown(&ws, cx).tab, "");
+    assert_eq!(config.read(&bob), "");
+    assert_eq!(config.read("profiles/default/settings.jsonc"), "");
 }
 
 /// The window has one settings panel. An account's menu and the action open
@@ -477,7 +526,7 @@ fn the_tabs_name_accounts_to_each_reader(cx: &mut TestAppContext) {
     let tabs = cx.update(|_, cx| {
         let ws = ws.read(cx);
         let tabs = ws
-            .tab_views(SettingsOf::Window, Tab::Profile, cx)
+            .tab_views(SettingsOf::Window, Some(Tab::Profile), cx)
             .into_iter();
         tabs.map(|tab| (tab.label.drawn, tab.label.label))
             .collect::<Vec<_>>()

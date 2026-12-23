@@ -2487,17 +2487,17 @@ A write goes through `Settings::write`, and a refusal shows the
 file being edited shows D40's style notice. A move closes the value
 field and the list of choices, and so does another scope tab, so what
 was typed for one setting or account is never applied to another. When
-the account of the tab shown leaves the profile, the profile's tab is
-shown and says so, and nothing under way is written. A feature module's
-settings name it; an `Experimental` module's come last, under
-"Experimental" (`kyubi.panel.settings.<p>.heading.experimental`); a
-setting read when an account's client is built says that it takes effect
-at the account's next start; `network.direct.ipv4_only`, read when kyubi
-starts, that it takes effect when kyubi is restarted; and
-`network.require_tor`, which stops the accounts it rules out as soon as
-it is on, that turning it off waits for a restart. On an account's tab a
-module whose gate is closed for the account marks its settings "inactive
-here"
+the account of the tab shown leaves the profile, the editor lists
+nothing and says to choose another tab, and until then no key or press
+changes a setting. A feature module's settings name it; an
+`Experimental` module's come last, under "Experimental"
+(`kyubi.panel.settings.<p>.heading.experimental`); a setting read when
+an account's client is built says that it takes effect at the account's
+next start; `network.direct.ipv4_only`, read when kyubi starts, that it
+takes effect when kyubi is restarted; and `network.require_tor`, which
+stops the accounts it rules out as soon as it is on, that turning it off
+waits for a restart. On an account's tab a module whose gate is closed
+for the account marks its settings "inactive here"
 ([features-and-mscs.md](features-and-mscs.md#settings-contributions)).
 
 | Keys | Action | Not in text |

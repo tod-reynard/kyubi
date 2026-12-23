@@ -59,7 +59,7 @@ impl Workspace {
     /// The file that settings editor `panel` of `of` edits in, if it is one
     /// to open in a text editor.
     pub(super) fn edited_file(&self, panel: u64, of: SettingsOf, cx: &App) -> Option<FileId> {
-        let tab = self.shown_tab(of, self.editors.get(&panel)?.tab);
+        let tab = self.shown_tab(of, self.editors.get(&panel)?.tab)?;
         let subject = self.subject(of, tab, cx).ok()?;
         file_of(&subject, tab.target(&subject))
     }

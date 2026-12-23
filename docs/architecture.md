@@ -9770,9 +9770,10 @@ D150's other rules stand.
   uses. The other two show what holds where no account differs, and a
   row there names each account of the profile whose own value is used
   instead ("Overridden by"), or that sets one where the tab's file has
-  none ("Also set for"). An account of another profile is only "an
-  account of another profile": which one is not said, since profiles
-  keep accounts apart (D134).
+  none ("Also set for"). Any other account, of another profile or
+  removed with its settings kept, is only "an account outside this
+  profile": neither which nor how many is said, since profiles keep
+  accounts apart (D134).
 - **An account is drawn by its avatar and its user ID**, as in the
   titles of its other panels, and named by its label to a screen reader.
   A display name would not do: two accounts may share one.
@@ -9788,9 +9789,11 @@ D150's other rules stand.
 - **A change goes to the tab it was made on, or nowhere.** Another tab
   closes the open field or list, as D150 has it for another setting.
   When the account of the tab shown is signed out or moved to another
-  profile, its tab goes, the profile's is shown with a word on why, and
-  an action that was under way is dropped, not carried out for the
-  profile.
+  profile, its tab goes and no other takes its place: the editor lists
+  nothing and asks for another tab, so that what is still typed for the
+  account is not taken for the profile. A removal takes the tab when it
+  closes the account's panels, before it deletes the settings, and a
+  removal that fails gives it back.
 - **The panel's tab has the settings icon** and no other mark: no
   avatar, no account's badge and no account's colour, whichever scope
   tab is shown.
