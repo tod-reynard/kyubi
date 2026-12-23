@@ -65,7 +65,8 @@
 //! For the inbox: which messages it lists and which count as read, its groups
 //! and their order, the next unread room, and where its selection goes
 //! ([`inbox`]). For the status bar: how long a message stays, whether the bar
-//! and the accounts' routes are drawn, and which accounts are ([`status_bar`]).
+//! and the accounts' routes are drawn, which accounts are, and what a press on
+//! a view's button does ([`status_bar`]).
 //! For what an account's send queue kept: when it is tried again
 //! ([`send_queue`]). For timed mutes and quiet hours: whether they silence what
 //! the notification decision would show, what the account's push rules mean,

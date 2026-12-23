@@ -230,7 +230,7 @@ attempt, successful or not, is recorded in
 | 99 | Kept sends | `kyubi-core::send_queue` | SQ-1 to SQ-9 | What an account's send queue kept after a failure goes again after each step of the account into `Syncing`, and, after a failed send or reports that were missed, when the account's one timer ends; a report starts that timer only while none is pending, with a delay from the sync restarts' window for the timers armed since a request was last sent (1–2 s to 30–60 s, never at once), so rooms that fail together count once; the state is read when the switch is made, for a step as for the timer, and only `Syncing` and `Error` pass, so no signed-out, paused, stopped, locked or unsupported account sends anything again and none waiting for its Tor bridge; over any run, while something is kept either its report is still to come, or the timer is pending, or a switch a step asked for is, or the account is not `Syncing`, so nothing is forgotten ([D320](architecture.md#decision-records), [D11](architecture.md#decision-records), [D6](architecture.md#decision-records)); specified 2026-12-22, amended after the audit and verified the same day |
 | 106 | Identity reset | `kyubi-core::identity_reset` | IR-1 to IR-26 | Over any run of inputs an identity reset deletes the old key backup only after the server took the new keys in the same reset, and does nothing before a confirmation that was not refused; every end before the keys are taken leaves the account unchanged; after it nothing can be cancelled, a step that failed is tried again where it stopped, and the only end is the finished one, after all three steps in order; one request is out at a time and no answer is lost; no stage is a dead end; a backup in the way of the new one is deleted through the core before another try; the dialog leaves out a way that loses nothing only when that way is known not to exist; the keys count as taken only when the crypto store holds a new master key with its private keys, whatever the call said; nothing else touches the account's recovery while a reset runs; and a move is offered and the reset's button shown exactly where they count. IR-1 to IR-19 specified and frozen 2026-12-22, amended after the audit and proved the same day. An account whose own device reads as unverified while it holds its self-signing key asks for its own keys again after 5 s and after another 30, never more than twice until the device has read as verified or the account has come back online, and never while a reset runs ([D393](architecture.md#decision-records); IR-20 to IR-24, specified, frozen and proved the same day). Since 2026-12-23 every account also asks for them once, 5 s after each return of its connection, whatever its device reads as, and the core says with each request whether the account may sign after it ([D396](architecture.md#decision-records); IR-20 to IR-24 amended and IR-25 and IR-26 new, specified, frozen, audited and proved that day) |
 | 108 | Completion, the emoji grid and stored drafts | `kyubi-core::completion` | CM-1 to CM-13 | A menu opens only by a sign that starts its word, so an address, `:)` and `10:30` open nothing; what an entry replaces holds no white space and no mention and ends at the caret; a command is completed only where the draft would be run as one; the arrows reach every cell of the emoji grid and never land on none; what was typed is never replaced by a stored draft, and an emptied draft takes the stored one away at once ([D410, D411, D412](architecture.md#decision-records)); specified and proved 2026-12-22 |
-| 109 | The status bar | `kyubi-core::status_bar` | BA-1 to BA-9 | A message stays 60 ms for each character, at least 6 s and at most 20 s, and a failure or a message that is kept has no limit; a hidden bar is drawn while it has a message; an account that syncs is fine, one that connects, waits for Tor or is paused waits, and any other is in trouble; routes are said for all accounts once one does not go directly; at most six accounts are drawn, in the list's order, those in trouble chosen first, then those that wait ([D420](architecture.md#decision-records)); specified and proved 2026-12-22 |
+| 109 | The status bar | `kyubi-core::status_bar` | BA-1 to BA-11 | A message stays 60 ms for each character, at least 6 s and at most 20 s, and a failure or a message that is kept has no limit; a hidden bar is drawn while it has a message; an account that syncs is fine, one that connects, waits for Tor or is paused waits, and any other is in trouble; routes are said for all accounts once one does not go directly; at most six accounts are drawn, in the list's order, those in trouble chosen first, then those that wait ([D420](architecture.md#decision-records)); specified and proved 2026-12-22. A press on a view's button puts away the dock in which the view is on screen, by hiding it or, where it hides itself then, by moving focus to the centre, and otherwise opens the view ([D436](architecture.md#decision-records), BA-10 and BA-11); specified 2026-12-23, not proved |
 | 110 | The inbox | `kyubi-core::inbox` | IB-1 to IB-14 | The inbox lists what the notification decision would show with notifications on and do-not-disturb off, one event once, under the account that received it first, or the first that it mentions; an (account, room) has at most one group, a muted one none, with the newest five messages the filter wants; invitations stand first, then rooms with an unread mention, the other unread rooms and the rest, the latest first in each; the next unread room is the first of these that is not focused; when rows leave, the selection goes to the next row still there ([D430, D431](architecture.md#decision-records)); specified and verified on 2026-12-22, IB-2 changed and verified again the same day |
 | 94 | Message heads | `kyubi-core::message_heads` | MH-1 to MH-6 | A message drawn without its sender's name and avatar stands under a head that names its own sender, drawn alike, with nothing drawn between the two but messages of that sender; it has none exactly when it shows no quote and is no thread's reply among the room's messages, and the nearest drawn row above it is a message of the same sender, drawn alike and at most five minutes apart in either order, that is neither such a thread's reply nor a thread's root with its line about the thread; the first drawn row has a head; and a row that is not drawn changes nothing for the others ([D264](architecture.md#decision-records)); specified, audited, frozen again and proved 2026-12-22 |
 | 111 | Person panel | `kyubi-core::person` | PV-1 to PV-17 | A panel that came back with a saved window asks the homeserver nothing; the profile is asked only when the user opened the panel or asked again, the mutual rooms only with it, where the server offers it and never of oneself, and a key query only on its own button and for a person whose device list matrix-sdk does not follow; a server's word adds no mutual room the account is not joined to; whether a device reads what the account sends, and if not why, is what matrix-sdk-crypto 0.20.1 does under each value of `encryption.send_to`, a block that it passes over included, and of the account's own user's other devices that one held as verified gets any key it asks for; a long text is cut to the longest beginning within its limits of characters and lines, a biography at 4,000 and 60, any other field at 256 and one ([D440, D441](architecture.md#decision-records)); specified, audited and amended 2026-12-22, proved 2026-12-22 |
@@ -558,7 +558,7 @@ existing one:
 | Which rows of the log viewer's table are chosen after a click, a key or a new listing, and from where a range is drawn | [59. The log table's selection](#59-the-log-tables-selection) | [D157](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#logviewer) |
 | Which parts of a selected stretch of a message's text are copied as text, and which as "(spoiler)" | [86. Copied text](#86-copied-text) | [D207](architecture.md#decision-records) |
 | Which messages the inbox lists and which count as read; its groups under a filter and their order; which rooms "Mark all read" covers; which unread room is next; where the selection goes when a row leaves | [110. The inbox](#110-the-inbox) | [D430, D431](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-inbox) |
-| How long a message stays in the status bar, whether the bar is drawn, how an account's state counts in it, whether the accounts' routes are said, and which accounts are drawn | [109. The status bar](#109-the-status-bar) | [D420](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-status-bar) |
+| How long a message stays in the status bar, whether the bar is drawn, how an account's state counts in it, whether the accounts' routes are said, which accounts are drawn, and what a press on a button that shows a view does | [109. The status bar](#109-the-status-bar) | [D420, D436](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-status-bar) |
 | Whether a log value holds a credential, so that the ring keeps no clear form of it | [6. Log redactor](#6-log-redactor), LR-13 | [D155](architecture.md#decision-records) |
 | Whether an edit meant for the centre's tab groups may run on a tab group, or which dock the group is in | [61. Docks and the centre's edits](#61-docks-and-the-centres-edits) | [D160](architecture.md#decision-records) |
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
@@ -30758,15 +30758,20 @@ that waits asks again when its composition ends; the store and its seal.
 
 **Purpose.** What the bar at the window's foot shows, and for how long
 ([D420](architecture.md#decision-records);
-[ui-and-keyboard.md](ui-and-keyboard.md#the-status-bar)). Five decisions
-over plain data, which under [D15](architecture.md#decision-records) are
-the core's, in `kyubi-core::status_bar`. Specified on 2026-12-22 by the
+[ui-and-keyboard.md](ui-and-keyboard.md#the-status-bar)), and what a
+press on a button that shows a view does
+([D436](architecture.md#decision-records)). Six decisions over plain
+data, which under [D15](architecture.md#decision-records) are the
+core's, in `kyubi-core::status_bar`. Specified on 2026-12-22 by the
 verus-specifier (ledger entry "The status bar"), audited the same day
 ([D89](architecture.md#decision-records)) with no WRONG and no clause
 changed, and proved the same day by the verus-prover (the entry of that
 name with the outcome "verified"). The mutation pass
 ([D84](architecture.md#decision-records)) has not run. The timings, the
 count of accounts and what is said when are proposed values of D420.
+`view_press`, BA-10 and BA-11, was specified on 2026-12-23 by the
+verus-specifier (ledger entry "The status bar (a press on a view's
+button)"), and is neither audited nor proved.
 
 *Sketch (as frozen):*
 
@@ -30784,6 +30789,13 @@ pub fn routes_said(routes: &[NetworkPolicy]) -> (said: bool)
     ensures said == spec_routes_said(routes@), /* and the clauses below */;
 pub fn drawn_accounts(states: &[AccountState]) -> (drawn: DrawnAccounts)
     ensures drawn.places@ == spec_places(states@, states@.len() as int), /* and the clauses below */;
+
+pub struct ViewPlace {
+    pub region: Region, pub visibility: Visibility, pub on_screen: bool, pub overlay: bool,
+}
+pub enum ViewPress { Open, Hide(Region), Leave }
+pub fn view_press(place: Option<ViewPlace>) -> (press: ViewPress)
+    ensures press == spec_view_press(place), /* and the clauses below */;
 ```
 
 **What the shell supplies** (`kyubi-ui`'s status bar, written in the
@@ -30800,7 +30812,30 @@ same change):
 - `keep` and `shown`, the settings `appearance.status_bar.keep_messages`
   and `appearance.status_bar.shown`;
 - `states` and `routes`, one entry for each account of the bar's list,
-  those not drawn included, both in the order the accounts are drawn in.
+  those not drawn included, both in the order the accounts are drawn in;
+- `place`, of the panel that `Layout::find` answers for the view, the
+  one `Layout::open` would focus, or `None` when it answers none. All of
+  it is read from one `Layout`, for the window's size in text units that
+  the last frame was drawn at:
+  - `region`, from `group_of` and `region_of`, and `visibility`, from
+    `dock_visibility`;
+  - `on_screen`, that the panel is its group's active tab and
+    `draw_state` answers `Full` for the group (`Workspace::on_screen`).
+    The dock's visibility does not say it: a shown dock is not drawn in
+    a window too small for it or while a group elsewhere is zoomed, and
+    a collapsed group is drawn as a strip (LT-27);
+  - `overlay`, that dock's `DockExtent::overlay` from `dock_extents`
+    (LT-23), and false for the centre.
+
+It carries the answer out so. `Open` is what the view's "open" action
+does. `Hide(d)` is `Layout::set_dock_visibility(d, Hidden)`, which is
+refused for the centre alone (LT-23), and BA-10 never names it. `Leave`
+is `Layout::toggle_dock_focus`, which from a dock always goes to the
+centre (LT-21). Focus is in that dock then: a dock that hides itself, or
+is drawn as one that does, is drawn only while it holds the focus
+(LT-23, LT-27). So whether the keyboard is there is not asked. "Focus"
+is the layout's, which a menu or the palette over the window does not
+move.
 
 The time is counted by the shell (`Workspace::time_message`): while the
 window is active, and from the start again when it becomes active or the
@@ -30844,15 +30879,28 @@ message is uncovered. View tests hold it to that
   trouble, all drawn are; it comes after every one drawn that counts
   alike), where `spec_ahead` counts the accounts ahead of one; and
   `lemma_ba8_drawn_in_values`.
-- BA-9. Totality. The five functions have no precondition and never
-  panic, for any length and any number of accounts. Second statement:
-  the signatures.
+- BA-9. Totality. The six functions have no precondition and never
+  panic, for any length, any number of accounts and any place, one the
+  layout never answers included. Second statement: the signatures.
+- BA-10. When a press puts the view away, and how. It does exactly when
+  the view is on screen in a dock that is not hidden: that dock is
+  hidden when it is shown beside the centre, and the keyboard goes back
+  to the centre when the dock hides itself or is drawn as one that does.
+  Second statement: the literal clauses, which name for each of the
+  three docks the one place from which it is hidden, say that the centre
+  never is, and say exactly when the keyboard leaves.
+- BA-11. Otherwise the press opens the view: when no panel shows it,
+  when its panel is not on screen, when it is in the centre, and when
+  its dock is hidden. Second statement: the literal clauses, one for
+  each of the four.
 
 *Determinacy.* The literal clauses alone fix each answer: those of BA-6
 to BA-8 leave one list of places, which was tried for every list of up
-to nine accounts (ledger entry). The stubs of the frozen spec fail their
-contracts: no limit for a result, a bar never drawn, every state fine,
-routes never said, no account drawn.
+to nine accounts (ledger entry), and those of BA-10 and BA-11 one answer
+for every place, which Verus proved (ledger entry of 2026-12-23). The
+stubs of the frozen spec fail their contracts: no limit for a result, a
+bar never drawn, every state fine, routes never said, no account drawn,
+a press that always opens.
 
 **Readings chosen**, where D420 is silent or says two things:
 
@@ -30882,6 +30930,25 @@ routes never said, no account drawn.
   does. Without an account nothing is said.
 - **Any message draws a hidden bar**, a result as much as a refusal. An
   account in trouble does not: whether one is, is not an input.
+- **"On screen" is the view, not only its dock** (BA-10). D436 asks for
+  the view in front and its dock on screen. A view whose group is a
+  collapsed strip, or behind another group that is zoomed, meets that in
+  part and shows nothing, so a press shows it. Hiding its dock would
+  answer the first press with nothing the user can see.
+- **A shown dock that the window is too small for** is drawn while it
+  holds the focus, and D436 does not name it.
+  [Regions](ui-and-keyboard.md#regions) has it behave exactly like a
+  dock that hides itself, so the keyboard leaves it, and it is back
+  beside the centre when the window grows.
+- **A zoomed view in a dock** is on screen. A press hides its dock, or
+  leaves it where it hides itself, and either ends the zoom. While a
+  group is zoomed `dock_extents` calls no dock an overlay, so a shown
+  dock that would not fit the window is hidden then, not left.
+- **Where the keyboard is makes no difference** for a dock beside the
+  centre: a press hides it, whether the keyboard is in it, in another
+  dock or in the centre.
+- **Of several panels with the view** only the one that "open" would
+  focus counts, though another may be on screen.
 
 **Not proved.** That the shell counts the time as said above, takes the
 message away when it is up, and draws what is answered, which its view
@@ -30889,7 +30956,8 @@ tests check; that a failure is passed as one, since a failure put as
 plain text has a time limit; that the announcer is heard while the bar
 is hidden, for which it is drawn outside the bar; the words for a state,
 which name it in full; that `routes` and `states` speak of the same
-accounts.
+accounts; that a `ViewPlace` is what the layout answers, and that the
+shell carries a `ViewPress` out as said above.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -34258,7 +34326,7 @@ island lands.
 | Sending to several rooms | `kyubi-ui` | Built 2026-12-23 by neither Verus role, by an author who had not read the module, its specification or the views that call it ([D77](architecture.md#decision-records)), from D132, D230, D231, Q402 to Q410 and the plan. `src/broadcast_rules_tests.rs`: `barred` over all 256 combinations of facts, for a room and for a thread; the relations over random panels; random leaf and parent toggles, relation keys and changed lists over a small tree of three accounts whose rooms overlap, with threads and barred targets, against a naive picker over sets, after each of which no room is through two accounts, nothing barred is checked and each parent's state says what its toggle then does; lists that give a target two answers, on what holds whichever counts; the composer's and the rail's ties; `plan` over both settings, a failed read, targets that ask, a run going, a composer's account given or not, and accounts outside the rail; `confirm` with lists that lost or barred a target; runs that hear outcomes in random order, twice, of strangers and after a stop, against one queue for each account; a flag from its panels to its plan; and `read_flags` over random words and every line end against a reader that splits the text with the standard library (4,000 cases each). All 19 deliberate slips in its models, tried one at a time, made it fail, and all 11 tests fail on the frozen spec's stubs. It leaves open what the design does not settle: whether a tie inside a parent counts as a room left, which account gets a room that only accounts outside the rail offer, and whether the blanks before the text belong to it |
 | A broadcast's message in the send queue | `kyubi-matrix` | For `admit`, `hear`, `look`, `Unsent::settle` and `Removed::why` of `kyubi-core::broadcast_queue`, by neither Verus role and by an agent that had read neither the module nor its caller ([D77](architecture.md#decision-records)), from D231, D232 and the prose of section 91 (`tests/broadcast_queue.rs`, 2026-12-23): `admit` and `look` over every queue of up to four messages, each the broadcast's own or not and failed for good or not, running and stopped, asked again or not, and with and without reports waiting; `hear` over every report and the stop, the list built through a `match` with no wildcard; `settle` for every report and every look that takes the message out, under every answer, with the account running and stopping; and 20,000 random runs from a fixed seed, of up to four tries each, against a simulated queue that fails, stops, loses reports, holds some back, takes a message out while its request is on its way and refuses to give messages back, for an account that may stop at any moment, with the message sent again where the end says it failed or it was refused, judged by "the room keeps the message at most once, and has it when the user was told so" (but for one the user dropped in that moment), "no queue is started after the stop", "a send that ends by the stop leaves its message in the queue" and "a queue the message itself stopped runs again once it is out". The runs must reach each of 24 cases. Each of 24 wrong versions of the functions made a test fail, and all five tests fail on the frozen spec's stubs. The queue and its caller are the test's own: what the shell does is tested by `kyubi-matrix`'s `broadcast` tests |
 | Adding an account | `kyubi-matrix` | Not built: `kyubi-core::add_account` is specified and proved (2026-12-22). It is an open item of [TODO.md](../TODO.md) ("The property test of adding an account"). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D310, accounts-and-crypto.md and privacy-and-security.md without reading `add_account`'s specification functions: `may_drop`, `undo` and `left_behind` over every stage and flag, built through a `match` with no wildcard, and every status from 0 to 1,000 and none, against a table written by hand; `same_user` against the standard library's `eq_ignore_ascii_case` over random IDs with letters of both cases, the bytes beside them (`@`, `[`, the grave accent, `{`) and text outside ASCII; `held_as` against `Iterator::position` over lists with repeats and with user IDs that are not known; `login_page` over every policy, `require_tor`, another account's login through a browser or none, and the schemes `https`, `HTTPS`, `http`, `ftp`, `mailto`, `file`, `javascript` and none, against inventory row 5 and against `link_action`; `hop_warnings` over every policy, system, scheme and an address unchanged or not, against the sentences of privacy-and-security.md, *DNS*, with hosts split by the real URL library from `socks5h`, `http` and `https` URLs, their kind taken from the standard library's `Ipv4Addr` and `Ipv6Addr` and its `is_loopback`; `browser_method` over all eight inputs against a table written by hand from D311 |
-| The status bar | `kyubi-ui` | Not built ([TODO.md](../TODO.md)): owed by neither Verus role ([D77](architecture.md#decision-records)), written from D420 and ui-and-keyboard.md without reading `status_bar`'s specification functions: `message_time` for each kind, kept and not, at every length up to 400 and at the largest, against the two sentences of the design; `bar_drawn` over its four inputs; `state_tone` over every state, the list built through a `match` with no wildcard, against the design's two lists of words; `routes_said` over every list of up to four policies; `drawn_accounts` over every list of up to nine accounts of one state a tone, and random longer ones of all states, against a stable sort by tone cut to six and put back in the list's order |
+| The status bar | `kyubi-ui` | Not built ([TODO.md](../TODO.md)): owed by neither Verus role ([D77](architecture.md#decision-records)), written from D420 and ui-and-keyboard.md without reading `status_bar`'s specification functions: `message_time` for each kind, kept and not, at every length up to 400 and at the largest, against the two sentences of the design; `bar_drawn` over its four inputs; `state_tone` over every state, the list built through a `match` with no wildcard, against the design's two lists of words; `routes_said` over every list of up to four policies; `drawn_accounts` over every list of up to nine accounts of one state a tone, and random longer ones of all states, against a stable sort by tone cut to six and put back in the list's order; `view_press` for no panel and for every `ViewPlace`, the lists of regions and visibilities built through a `match` with no wildcard, against D436's bullets and *What the shell supplies* of section 109 |
 | Quiet and its reasons | `kyubi-ui` | Not built: `kyubi-core::quiet` is specified, audited and proved (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D340 to D342 without reading `quiet`'s specification functions: quiet hours at every minute of a week, for spans within a day, over midnight and of equal times, against a week of 10,080 minutes painted span by span; mutes around their ends and at the largest time; `next_end` against a sorted list; `decide_with_quiet` over every setting, mute and quiet hours on and off, against `decide_notification` and the first line of a table of reasons that holds; `room_outlook` against `decide_with_quiet` for a plain message, for every push rule state, setting and quiet, with settings and a local time that are not known; "do not disturb" as the window passes it, by its own name; `keep_outcome` over every run of three outcomes; `why_message` over every outcome and push rule; and `classify_rule` and `classify_room` over every input and, in `kyubi-matrix`, over rule sets that ruma and matrix-sdk evaluate themselves (the server's defaults, a muted room, mentions only, a muted sender, the master rule on), each list built through a `match` with no wildcard |
 | Message edits and deletions | `kyubi-ui`, `kyubi-matrix` | Built 2026-12-22 (`message_edit_tests.rs`), by the implementer of the composer's edits, neither Verus role ([D77](architecture.md#decision-records)), from the bullets of D250: `may_edit`, `edit_draft`, `submit_edit` and `deletion` over every input, built through a `match` with no wildcard arm; `last_editable` over every list of up to eight rows against the standard library's `rposition`; and random runs of writing, begins and ends against a model that keeps the first draft. These six fail on the frozen spec's stubs and pass on the proved bodies (a scratch crate on `kyubi-core` alone, at the spec's commit). Built the same day by an agent that wrote neither the spec nor the proof and read neither, from D251, D252 and the prose of [section 93](#93-message-edits-and-deletions): in the same file, `forwarded_as` over all sixteen inputs and `place_forward` over all forty, built through a `match` with no wildcard arm, and the two together over all 128 (ME-11, ME-12), five tests that fail on the frozen spec's stubs and pass on the proved bodies; and in `kyubi-matrix`'s `tests/held_by.rs`, `held_by` over every list of up to six requests, refused or not, each with no failed one, one at every place and one past the end, and the queue on and off, against the standard library's `position`, that no request is named that never failed, and the design's cases by hand (ME-10), three tests that pass on the proved body and fail on one that answers only `Nothing`, only `Unknown` or the first of the list |
 | Completion, the emoji grid and stored drafts | `kyubi-ui` | Built 2026-12-22 by neither Verus role ([D77](architecture.md#decision-records)), in `completion_property_tests.rs`, from D410 to D412, the prose of CM-1 to CM-13 and the signatures: `completion_at` over the design's examples, every draft of up to four of twelve characters, 12,000 random drafts with well-formed and malformed mention lists and drafts near the 128 bytes, at every caret and under both flags, against a model that searches the draft's characters backwards from the caret, and over arbitrary bytes for the absence of a panic; `menu_move` against an iterator that goes round; `space_after` over every byte; `grid_move` over all 341 grids of up to four rows of up to three cells against the list of their cells; and the three steps of the draft over every input. All 17 fail on the frozen spec's stubs and pass on the proved bodies. Four readings of the prose are asserted and agree with the code: an empty draft with none stored writes nothing, a caret inside a character is answered bytewise, a second `/` behind the caret counts as following, and CM-4's 128 bytes are counted without the leading marks. Which menu opens for bytes that are not UTF-8 is not said, and not tested |

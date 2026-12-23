@@ -1259,14 +1259,17 @@ What M6 built is under Done. What is left of the rules in
       spec's stubs, and the row "Wrong-account guards" of that table
       says so.
 
-- [ ] The status bar's independent test (BA-1 to BA-8, component 109;
+- [ ] The status bar's independent test (BA-1 to BA-8, BA-10 and BA-11,
+      component 109;
       [verification.md](docs/verification.md#property-tests-in-the-shell),
-      D77). `kyubi-core::status_bar` is proved (2026-12-22) and has no
-      test that does not come from its specification. Written by neither
-      Verus role, from [D420](docs/architecture.md#decision-records) and
+      D77). `kyubi-core::status_bar` is proved (2026-12-22), but for
+      `view_press`, which is specified (2026-12-23), and has no test
+      that does not come from its specification. Written by neither
+      Verus role, from
+      [D420 and D436](docs/architecture.md#decision-records) and
       [The status bar](docs/ui-and-keyboard.md#the-status-bar), without
       reading the module's specification functions. Done when a test in
-      `kyubi-ui` holds the five functions to the cases in the row "The
+      `kyubi-ui` holds the six functions to the cases in the row "The
       status bar" of that table, and the row says so.
 
 - [ ] The independent test of quiet and its reasons (QT-1 to QT-9, QT-11
