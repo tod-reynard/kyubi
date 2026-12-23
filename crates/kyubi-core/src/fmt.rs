@@ -6344,8 +6344,9 @@ impl fmt::Debug for crate::command::Name {
     }
 }
 
-// The person panel's decisions (PV-1 to PV-17): flags and names, which say
-// nothing of who the person is.
+// The person panel's decisions (PV-1 to PV-27): flags, names, places in the
+// profile's list and the numbers the shell gives rooms, which say nothing of who
+// the person is or which rooms they are.
 impl fmt::Debug for crate::person::Cause {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -6472,6 +6473,67 @@ impl fmt::Debug for crate::person::Field {
             Self::Bio => "Bio",
             Self::Other => "Other",
         })
+    }
+}
+
+impl fmt::Debug for crate::person::Local {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Local")
+            .field("gone", &self.gone)
+            .field("online", &self.online)
+            .field("itself", &self.itself)
+            .field("same_server", &self.same_server)
+            .field("follows", &self.follows)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::person::Through {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Through")
+            .field("rooms", &self.rooms)
+            .field("names", &self.names)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::person::LookFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LookFacts")
+            .field("online", &self.online)
+            .field("own", &self.own)
+            .field("mutual_offered", &self.mutual_offered)
+            .field("follows", &self.follows)
+            .field("names", &self.names)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::person::LookAsk {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LookAsk")
+            .field("mutual", &self.mutual)
+            .field("names", &self.names)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::person::In {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("In")
+            .field("room", &self.room)
+            .field("account", &self.account)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::person::SharedRoom {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SharedRoom")
+            .field("room", &self.room)
+            .field("opens", &self.opens)
+            .field("accounts", &self.accounts)
+            .finish()
     }
 }
 

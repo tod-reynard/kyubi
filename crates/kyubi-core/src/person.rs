@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The person panel's decisions: what it asks the homeserver, which rooms
 //! are mutual, whether a device of the person can read what the account
-//! sends, and where a long text is cut (D440, D441).
+//! sends, where a long text is cut (D440, D441), and what the profile's other
+//! accounts add to it (D442).
 //!
 //! Component 111 of [verification.md](../../../docs/verification.md),
-//! properties PV-1 to PV-17.
+//! properties PV-1 to PV-27.
 //!
 //! Asking for a profile tells servers whom the user looks at, so
 //! [`person_asks`] lets a request out only for something the user did.
@@ -13,6 +14,11 @@
 //! not in. [`device_reads`] says what matrix-sdk-crypto 0.20.1 does with the
 //! account's room keys, when a message is sent and when a device asks for a
 //! key, not what kyubi would like it to do.
+//!
+//! [`looked_through`] says through which other accounts of the profile the
+//! panel looks, [`look_asks`] what each asks its own homeserver,
+//! [`shared_rooms`] puts the rooms of all of them together, and
+//! [`next_account`] goes round the accounts a room may open as.
 use vstd::prelude::*;
 
 verus! {
@@ -1427,6 +1433,717 @@ pub proof fn lemma_pv17_fields_in_values()
         lemma_a_cut_goes_no_further(""@, 4_000, 60, 0);
         lemma_a_cut_goes_no_further(""@, 256, 1, 0);
     }
+}
+
+/// One account of the window's profile, as the panel may look through it
+/// (D442).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Local {
+    /// Its slot is empty: the account was removed, or moved to another
+    /// profile.
+    pub gone: bool,
+    /// It is syncing, so it may be asked.
+    pub online: bool,
+    /// The person is this account's own user.
+    pub itself: bool,
+    /// Its user is of the person's homeserver.
+    pub same_server: bool,
+    /// It keeps the person's device list up to date by itself, as far as is
+    /// known.
+    pub follows: bool,
+}
+
+/// Which accounts the panel looks through, as places into the profile's.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Through {
+    /// Those whose shared rooms are listed beside the panel's own, rising.
+    pub rooms: Vec<usize>,
+    /// The one the devices' names come through.
+    pub names: Option<usize>,
+}
+
+/// What is known when an account other than the panel's may ask.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct LookFacts {
+    /// It is syncing.
+    pub online: bool,
+    /// Whether the person is this account's own user.
+    pub own: bool,
+    /// Whether this account's homeserver offers the mutual-rooms request.
+    pub mutual_offered: bool,
+    /// Whether this account keeps the person's device list up to date by
+    /// itself.
+    pub follows: bool,
+    /// Whether it is the one the devices' names come through:
+    /// [`Through::names`].
+    pub names: bool,
+}
+
+/// What an account other than the panel's asks its homeserver, each at most
+/// once.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct LookAsk {
+    /// The rooms the server says it shares with the person.
+    pub mutual: bool,
+    /// The names of the person's devices.
+    pub names: bool,
+}
+
+/// An account is in a room it shares with the person.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct In {
+    /// A number the shell gives each room, the same through every account.
+    pub room: u64,
+    /// The account's place among the profile's.
+    pub account: usize,
+}
+
+/// A room that at least one account shares with the person.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SharedRoom {
+    /// The room's number, as in [`In`].
+    pub room: u64,
+    /// The account it opens as.
+    pub opens: usize,
+    /// The accounts in it, rising: its badges.
+    pub accounts: Vec<usize>,
+}
+
+/// PV-18 and PV-19. Whether the panel looks through other accounts at all:
+/// its own is a place of the list, is not gone, and is not the person.
+pub closed spec fn spec_looks(view: int, accounts: Seq<Local>) -> bool {
+    0 <= view < accounts.len() && !accounts[view].gone && !accounts[view].itself
+}
+
+/// PV-18. The places, rising, of the accounts other than `view` that are
+/// neither gone nor the person.
+pub closed spec fn spec_others(view: int, accounts: Seq<Local>) -> Seq<int>
+    decreases accounts.len(),
+{
+    if accounts.len() == 0 {
+        Seq::empty()
+    } else {
+        let before = spec_others(view, accounts.drop_last());
+        let place = accounts.len() - 1;
+        if place != view && !accounts.last().gone && !accounts.last().itself {
+            before.push(place)
+        } else {
+            before
+        }
+    }
+}
+
+/// PV-18. The accounts whose shared rooms are listed beside the panel's own.
+pub closed spec fn spec_rooms_through(view: int, accounts: Seq<Local>) -> Seq<int> {
+    if spec_looks(view, accounts) {
+        spec_others(view, accounts)
+    } else {
+        Seq::empty()
+    }
+}
+
+/// PV-20. How good a source of the devices' names an account other than the
+/// panel's is: 0 where it is none, and otherwise more is better.
+pub closed spec fn spec_name_worth(account: Local) -> int {
+    if account.gone || !account.same_server {
+        0
+    } else if account.itself {
+        3
+    } else if account.follows {
+        2
+    } else if account.online {
+        1
+    } else {
+        0
+    }
+}
+
+/// PV-20. The best source of the devices' names among the accounts other than
+/// `view`, the first of the best ones.
+pub closed spec fn spec_best_source(view: int, accounts: Seq<Local>) -> Option<int>
+    decreases accounts.len(),
+{
+    if accounts.len() == 0 {
+        None
+    } else {
+        let before = spec_best_source(view, accounts.drop_last());
+        let place = accounts.len() - 1;
+        let worth = spec_name_worth(accounts.last());
+        let better = match before {
+            Some(best) => worth > spec_name_worth(accounts[best]),
+            None => worth > 0,
+        };
+        if place != view && better {
+            Some(place)
+        } else {
+            before
+        }
+    }
+}
+
+/// PV-19 and PV-20. The account the devices' names come through.
+pub closed spec fn spec_names_through(view: int, unnamed: bool, accounts: Seq<Local>) -> Option<
+    int,
+> {
+    if unnamed && spec_looks(view, accounts) && !accounts[view].same_server {
+        spec_best_source(view, accounts)
+    } else {
+        None
+    }
+}
+
+/// An account's place, as a number of the specification.
+pub closed spec fn spec_as_place(place: Option<usize>) -> Option<int> {
+    match place {
+        Some(place) => Some(place as int),
+        None => None,
+    }
+}
+
+/// Decides which accounts of the profile the panel looks through, as places
+/// into `accounts`, the profile's in the order of its rail. `view` is the
+/// panel's account; `unnamed` says that some device the panel's account lists
+/// has no name there.
+///
+/// - PV-18: the shared rooms are those of every account other than the
+///   panel's that is neither gone nor the person, rising; and of none where
+///   the panel's account is gone, is the person, or is no place of the list.
+/// - PV-19: names are taken through another account only where a device has
+///   none, the panel looks through others, and its account is on another
+///   homeserver than the person.
+/// - PV-20: they come through an account on the person's homeserver that is
+///   not gone: the person's own, else one that follows the person's devices,
+///   else one that is online; the first of the list among equals. The first
+///   two need not be online, since what they know is in their store.
+/// - PV-27: the function has no precondition and never panics.
+pub fn looked_through(view: usize, unnamed: bool, accounts: &[Local]) -> (through: Through)
+    ensures
+        through.rooms@.map_values(|place: usize| place as int) == spec_rooms_through(
+            view as int,
+            accounts@,
+        ),
+        spec_as_place(through.names) == spec_names_through(view as int, unnamed, accounts@),
+        // PV-18. None is the panel's own, gone, or the person, and the panel's
+        // own is neither gone nor the person.
+        forall|k: int|
+            0 <= k < through.rooms@.len() ==> (#[trigger] through.rooms@[k]) < accounts@.len()
+                && through.rooms@[k] != view,
+        forall|k: int|
+            0 <= k < through.rooms@.len() ==> !accounts@[(#[trigger] through.rooms@[k]) as int].gone
+                && !accounts@[through.rooms@[k] as int].itself,
+        through.rooms@.len() > 0 ==> view < accounts@.len() && !accounts@[view as int].gone
+            && !accounts@[view as int].itself,
+        // PV-18. No other account is left out, offline ones included.
+        view < accounts@.len() && !accounts@[view as int].gone && !accounts@[view as int].itself
+            ==> forall|i: int|
+            0 <= i < accounts@.len() && i != view && !(#[trigger] accounts@[i]).gone
+                && !accounts@[i].itself ==> exists|k: int|
+                0 <= k < through.rooms@.len() && (#[trigger] through.rooms@[k]) as int == i,
+        // PV-18. Rising, so each once.
+        forall|j: int, k: int|
+            0 <= j < k < through.rooms@.len() ==> (#[trigger] through.rooms@[j]) < (
+            #[trigger] through.rooms@[k]),
+        // PV-19. When names are taken through another account.
+        through.names is Some ==> unnamed && view < accounts@.len() && !accounts@[view as int].gone
+            && !accounts@[view as int].itself && !accounts@[view as int].same_server,
+        // PV-20. Who may give them.
+        through.names matches Some(k) ==> k < accounts@.len() && k != view
+            && !accounts@[k as int].gone && accounts@[k as int].same_server && (
+        accounts@[k as int].itself || accounts@[k as int].follows || accounts@[k as int].online),
+        // PV-20. Where one may, one does.
+        unnamed && view < accounts@.len() && !accounts@[view as int].gone
+            && !accounts@[view as int].itself && !accounts@[view as int].same_server ==> forall|
+            i: int,
+        |
+            0 <= i < accounts@.len() && i != view && (#[trigger] accounts@[i]).same_server
+                && !accounts@[i].gone && (accounts@[i].itself || accounts@[i].follows
+                || accounts@[i].online) ==> through.names is Some,
+        // PV-20. No other that may is the person where the one taken is not,
+        // nor follows where the one taken neither follows nor is the person.
+        through.names matches Some(k) ==> forall|i: int|
+            0 <= i < accounts@.len() && i != view && (#[trigger] accounts@[i]).same_server
+                && !accounts@[i].gone ==> (accounts@[i].itself ==> accounts@[k as int].itself) && (
+            accounts@[i].follows ==> accounts@[k as int].follows || accounts@[k as int].itself),
+        // PV-20. And none that stands before it would do as well.
+        through.names matches Some(k) ==> forall|i: int|
+            0 <= i < k && i != view && (#[trigger] accounts@[i]).same_server && !accounts@[i].gone
+                ==> !accounts@[i].itself && (accounts@[i].follows ==> accounts@[k as int].itself)
+                && (accounts@[i].online ==> accounts@[k as int].itself
+                || accounts@[k as int].follows),
+{
+    // The frozen spec's stub.
+    let _ = (view, unnamed, accounts);
+    Through { rooms: Vec::new(), names: None }
+}
+
+/// PV-21 and PV-22. What an account other than the panel's asks.
+pub closed spec fn spec_look_asks(cause: Cause, facts: LookFacts) -> LookAsk {
+    if !facts.online || facts.own {
+        LookAsk { mutual: false, names: false }
+    } else {
+        match cause {
+            Cause::Opened | Cause::Refreshed => LookAsk {
+                mutual: facts.mutual_offered,
+                names: facts.names && !facts.follows,
+            },
+            Cause::KeysAsked => LookAsk { mutual: false, names: facts.names && !facts.follows },
+            Cause::Restored => LookAsk { mutual: false, names: false },
+        }
+    }
+}
+
+/// Decides what an account of the profile other than the panel's asks its own
+/// homeserver, when its turn in the queue of D332 has come.
+///
+/// - PV-21: the rooms it shares with the person, exactly when the user opened
+///   the panel or asked again, the account is online, its server offers the
+///   request and the person is not the account's own user.
+/// - PV-22: the names of the person's devices, exactly when the user did
+///   something (opened, asked again or asked for the devices), the account is
+///   online, it is the one the names come through, and it neither follows the
+///   person's devices nor is the person.
+/// - PV-27: the function has no precondition and never panics.
+pub fn look_asks(cause: Cause, facts: LookFacts) -> (ask: LookAsk)
+    ensures
+        ask == spec_look_asks(cause, facts),
+        // PV-21 and PV-22. A restored panel asks nothing through anybody, an
+        // account that is offline is not asked, and none asks about itself.
+        cause == Cause::Restored || !facts.online || facts.own ==> !ask.mutual && !ask.names,
+        // PV-21. The button for the devices asks for no rooms, and no server
+        // is asked what it does not offer.
+        ask.mutual ==> (cause == Cause::Opened || cause == Cause::Refreshed)
+            && facts.mutual_offered,
+        // PV-21. And always otherwise.
+        (cause == Cause::Opened || cause == Cause::Refreshed) && facts.online && !facts.own
+            && facts.mutual_offered ==> ask.mutual,
+        // PV-22. Only through the account the names come through, and only
+        // where its own store does not have them; and always otherwise.
+        ask.names ==> facts.names && !facts.follows,
+        cause != Cause::Restored && facts.online && !facts.own && facts.names && !facts.follows
+            ==> ask.names,
+{
+    // The frozen spec's stub.
+    let _ = (cause, facts);
+    LookAsk { mutual: false, names: false }
+}
+
+/// PV-23. The rooms of a list of entries, each once, in the order of their
+/// first entries.
+pub closed spec fn spec_rooms_seen(seen: Seq<In>) -> Seq<u64>
+    decreases seen.len(),
+{
+    if seen.len() == 0 {
+        Seq::empty()
+    } else {
+        let before = spec_rooms_seen(seen.drop_last());
+        if before.contains(seen.last().room) {
+            before
+        } else {
+            before.push(seen.last().room)
+        }
+    }
+}
+
+/// PV-24. Whether a list of entries says that an account is in a room.
+pub closed spec fn spec_is_in(seen: Seq<In>, room: u64, account: usize) -> bool {
+    exists|i: int|
+        0 <= i < seen.len() && (#[trigger] seen[i]).room == room && seen[i].account == account
+}
+
+/// PV-24 and PV-25. Whether a room of the answer has the accounts it must
+/// have, and opens as the one it must.
+pub closed spec fn spec_is_shared(
+    view: usize,
+    seen: Seq<In>,
+    room: u64,
+    opens: usize,
+    accounts: Seq<usize>,
+) -> bool {
+    &&& accounts.len() > 0
+    &&& forall|m: int, n: int|
+        0 <= m < n < accounts.len() ==> (#[trigger] accounts[m]) < (#[trigger] accounts[n])
+    &&& forall|account: usize| #[trigger]
+        accounts.contains(account) <==> spec_is_in(seen, room, account)
+    &&& opens == if accounts.contains(view) {
+        view
+    } else {
+        accounts[0]
+    }
+}
+
+/// PV-23 and PV-24. Whether an answer has an entry's room with its account in
+/// it.
+pub closed spec fn spec_has_entry(shared: Seq<SharedRoom>, entry: In) -> bool {
+    exists|k: int|
+        0 <= k < shared.len() && (#[trigger] shared[k]).room == entry.room
+            && shared[k].accounts@.contains(entry.account)
+}
+
+/// PV-23. Whether a list has an entry of the one room before any of the other.
+pub closed spec fn spec_first_before(seen: Seq<In>, one: u64, other: u64) -> bool {
+    exists|i: int|
+        0 <= i < seen.len() && (#[trigger] seen[i]).room == one && forall|h: int|
+            0 <= h <= i ==> (#[trigger] seen[h]).room != other
+}
+
+/// Puts together the rooms the accounts share with the person. `view` is the
+/// panel's account, and `seen` holds an entry for each account in each room,
+/// in any order, a repeat changing nothing.
+///
+/// - PV-23: each room that has an entry stands in the answer once, in the
+///   order of the first entries, and no other does.
+/// - PV-24: a room's accounts are exactly those with an entry for it, each
+///   once, rising.
+/// - PV-25: a room opens as the panel's account where that one is in it, and
+///   otherwise as the first of its accounts.
+/// - PV-27: the function has no precondition and never panics.
+pub fn shared_rooms(view: usize, seen: &[In]) -> (shared: Vec<SharedRoom>)
+    ensures
+        shared@.map_values(|shared: SharedRoom| shared.room) == spec_rooms_seen(seen@),
+        forall|k: int|
+            0 <= k < shared@.len() ==> spec_is_shared(
+                view,
+                seen@,
+                (#[trigger] shared@[k]).room,
+                shared@[k].opens,
+                shared@[k].accounts@,
+            ),
+        // PV-23 and PV-24. No entry is left out, neither its room nor its
+        // account.
+        forall|i: int| 0 <= i < seen@.len() ==> spec_has_entry(shared@, #[trigger] seen@[i]),
+        // PV-23 and PV-24. And nothing is there without an entry: every room
+        // has an account, and every account of a room is in it.
+        forall|k: int| 0 <= k < shared@.len() ==> (#[trigger] shared@[k]).accounts@.len() > 0,
+        forall|k: int, m: int|
+            0 <= k < shared@.len() && 0 <= m < shared@[k].accounts@.len() ==> spec_is_in(
+                seen@,
+                shared@[k].room,
+                #[trigger] shared@[k].accounts@[m],
+            ),
+        // PV-23. Each room once, in the order of the first entries.
+        forall|j: int, k: int|
+            0 <= j < k < shared@.len() ==> (#[trigger] shared@[j]).room != (
+            #[trigger] shared@[k]).room && spec_first_before(
+                seen@,
+                shared@[j].room,
+                shared@[k].room,
+            ),
+        // PV-24. Each account once, rising.
+        forall|k: int, m: int, n: int|
+            0 <= k < shared@.len() && 0 <= m < n < shared@[k].accounts@.len() ==> (
+            #[trigger] shared@[k].accounts@[m]) < (#[trigger] shared@[k].accounts@[n]),
+        // PV-25. The panel's account where it is in the room, and otherwise
+        // the least of those that are.
+        forall|k: int, m: int|
+            0 <= k < shared@.len() && 0 <= m < shared@[k].accounts@.len() && (
+            #[trigger] shared@[k].accounts@[m]) == view ==> shared@[k].opens == view,
+        forall|k: int|
+            0 <= k < shared@.len() ==> (#[trigger] shared@[k]).accounts@.contains(shared@[k].opens),
+        forall|k: int, m: int|
+            0 <= k < shared@.len() && 0 <= m < shared@[k].accounts@.len() ==> shared@[k].opens
+                == view || shared@[k].opens <= #[trigger] shared@[k].accounts@[m],
+{
+    // The frozen spec's stub.
+    let _ = (view, seen);
+    Vec::new()
+}
+
+/// PV-26. The first place an account stands at among those of a room.
+pub closed spec fn spec_place_of(accounts: Seq<usize>, at: usize) -> Option<int>
+    decreases accounts.len(),
+{
+    if accounts.len() == 0 {
+        None
+    } else {
+        let before = spec_place_of(accounts.drop_last(), at);
+        if before is None && accounts.last() == at {
+            Some(accounts.len() - 1)
+        } else {
+            before
+        }
+    }
+}
+
+/// PV-26. The account after `at`, the first where none is.
+pub closed spec fn spec_next_account(accounts: Seq<usize>, at: usize) -> Option<usize> {
+    if accounts.len() == 0 {
+        None
+    } else {
+        match spec_place_of(accounts, at) {
+            Some(place) => if place + 1 < accounts.len() {
+                Some(accounts[place + 1])
+            } else {
+                Some(accounts[0])
+            },
+            None => Some(accounts[0]),
+        }
+    }
+}
+
+/// Decides which account a room would open as next, when the user asks for
+/// another than `at`.
+///
+/// - PV-26: the one after `at` in the room's order, the first after the last;
+///   the first where `at` is not among them; none for an empty list. An
+///   account named twice counts where it stands first.
+/// - PV-27: the function has no precondition and never panics.
+pub fn next_account(accounts: &[usize], at: usize) -> (next: Option<usize>)
+    ensures
+        next == spec_next_account(accounts@, at),
+        // PV-26. None for an empty list alone.
+        next is None <==> accounts@.len() == 0,
+        // PV-26. From one that has another after it, to that one.
+        forall|i: int, after: int|
+            0 <= i && after == i + 1 && after < accounts@.len() && (#[trigger] accounts@[i]) == at
+                && (forall|j: int| 0 <= j < i ==> (#[trigger] accounts@[j]) != at) ==> next == Some(
+                #[trigger] accounts@[after],
+            ),
+        // PV-26. From the last, or from one not among them, to the first.
+        accounts@.len() > 0 && (forall|j: int|
+            0 <= j < accounts@.len() - 1 ==> (#[trigger] accounts@[j]) != at) ==> next == Some(
+            accounts@[0],
+        ),
+{
+    // The frozen spec's stub.
+    let _ = (accounts, at);
+    None
+}
+
+/// PV-18 to PV-20. An account that is gone gives nothing more, neither rooms
+/// nor names, and takes nothing of another's with it: every other account
+/// that was looked through still is, and the names come through the same one
+/// if they did not come through it. Where it is the panel's own, nobody is
+/// looked through.
+pub proof fn lemma_pv18_a_gone_account_takes_only_its_own(
+    view: int,
+    unnamed: bool,
+    accounts: Seq<Local>,
+    left: int,
+)
+    requires
+        0 <= left < accounts.len(),
+    ensures
+        ({
+            let after = accounts.update(left, Local { gone: true, ..accounts[left] });
+            let rooms = spec_rooms_through(view, accounts);
+            let rooms_after = spec_rooms_through(view, after);
+            let names = spec_names_through(view, unnamed, accounts);
+            let names_after = spec_names_through(view, unnamed, after);
+            &&& !rooms_after.contains(left)
+            &&& names_after != Some(left)
+            &&& left == view ==> rooms_after.len() == 0 && names_after is None
+            &&& left != view ==> forall|i: int|
+                i != left ==> (#[trigger] rooms_after.contains(i) <==> rooms.contains(i))
+            &&& left != view && names != Some(left) ==> names_after == names
+        }),
+{
+}
+
+/// PV-20 and PV-22. Whatever the user did, the names of the account chosen are
+/// in its own store, since it is the person or follows their devices, or it
+/// asks for them, and never both. So the choice falls on none that has no names
+/// and may not ask.
+pub proof fn lemma_pv22_names_are_read_or_asked_for(
+    view: int,
+    accounts: Seq<Local>,
+    cause: Cause,
+    offered: bool,
+)
+    ensures
+        spec_names_through(view, true, accounts) matches Some(k) ==> 0 <= k < accounts.len() && ({
+            let source = accounts[k];
+            let facts = LookFacts {
+                online: source.online,
+                own: source.itself,
+                mutual_offered: offered,
+                follows: source.follows,
+                names: true,
+            };
+            cause != Cause::Restored ==> (spec_look_asks(cause, facts).names <==> !source.itself
+                && !source.follows)
+        }),
+{
+}
+
+/// PV-21. An account that is online asks for its rooms exactly when it would
+/// if the panel were its own (PV-3).
+pub proof fn lemma_pv21_the_rule_of_the_panels_account(
+    cause: Cause,
+    facts: LookFacts,
+    followed: bool,
+)
+    requires
+        facts.online,
+    ensures
+        spec_look_asks(cause, facts).mutual == spec_person_asks(
+            cause,
+            PersonFacts {
+                own: facts.own,
+                mutual_offered: facts.mutual_offered,
+                devices_followed: followed,
+            },
+        ).mutual,
+{
+}
+
+/// An account that is online, on another homeserver than the person, and
+/// knows nothing of them, for the examples below.
+pub closed spec fn spec_plain_local() -> Local {
+    Local { gone: false, online: true, itself: false, same_server: false, follows: false }
+}
+
+/// PV-18 to PV-20 in a profile written out: the panel's account, one like it,
+/// one that is offline, and five on the person's homeserver: online, two that
+/// follow the person's devices, the person's own, and one that is gone.
+pub proof fn lemma_pv18_to_pv20_in_values()
+    ensures
+        ({
+            let plain = spec_plain_local();
+            let near = Local { same_server: true, ..plain };
+            let follows = Local { same_server: true, follows: true, online: false, ..plain };
+            let person = Local { same_server: true, itself: true, online: false, ..plain };
+            let accounts = seq![
+                plain,
+                plain,
+                Local { online: false, ..plain },
+                near,
+                follows,
+                follows,
+                person,
+                Local { gone: true, ..person },
+            ];
+            &&& spec_rooms_through(0, accounts) == seq![1int, 2, 3, 4, 5]
+            &&& spec_rooms_through(3, accounts) == seq![
+                0int,
+                1,
+                2,
+                4,
+                5,
+            ]
+            // The panel's account is the person, is gone, or is no place.
+            &&& spec_rooms_through(6, accounts) == Seq::<int>::empty()
+            &&& spec_rooms_through(7, accounts) == Seq::<int>::empty()
+            &&& spec_rooms_through(8, accounts) == Seq::<
+                int,
+            >::empty()
+            // The names: the person's own account, else the first that
+            // follows, else one that is online, else none.
+            &&& spec_names_through(0, true, accounts) == Some(6int)
+            &&& spec_names_through(0, true, accounts.take(6)) == Some(4int)
+            &&& spec_names_through(0, true, accounts.take(4)) == Some(3int)
+            &&& spec_names_through(0, true, accounts.take(3)) == None::<
+                int,
+            >
+            // Every device has a name, or the panel's account is on the
+            // person's homeserver or is the person.
+            &&& spec_names_through(0, false, accounts) == None::<int>
+            &&& spec_names_through(3, true, accounts) == None::<int>
+            &&& spec_names_through(6, true, accounts) == None::<int>
+        }),
+        // One on the person's homeserver that is offline and does not follow
+        // has no names and cannot ask.
+        ({
+            let plain = spec_plain_local();
+            let away = Local { same_server: true, online: false, ..plain };
+            &&& spec_names_through(0, true, seq![plain, away]) == None::<int>
+            &&& spec_names_through(1, true, seq![Local { online: true, ..away }, plain]) == Some(
+                0int,
+            )
+        }),
+{
+}
+
+/// PV-24 and PV-25. A room's accounts and the one it opens as are the only
+/// ones that meet the rule.
+pub proof fn lemma_pv24_only_one_answer(
+    view: usize,
+    seen: Seq<In>,
+    room: u64,
+    opens: usize,
+    accounts: Seq<usize>,
+    other_opens: usize,
+    other_accounts: Seq<usize>,
+)
+    requires
+        spec_is_shared(view, seen, room, opens, accounts),
+        spec_is_shared(view, seen, room, other_opens, other_accounts),
+    ensures
+        accounts == other_accounts,
+        opens == other_opens,
+{
+}
+
+/// PV-23 to PV-25 in a list written out: three rooms, one entry given twice,
+/// the panel's account in the first room alone and not first in the list.
+pub proof fn lemma_pv23_to_pv25_in_values()
+    ensures
+        ({
+            let seen = seq![
+                In { room: 7, account: 2 },
+                In { room: 3, account: 2 },
+                In { room: 7, account: 0 },
+                In { room: 7, account: 2 },
+                In { room: 9, account: 1 },
+                In { room: 3, account: 1 },
+            ];
+            &&& spec_rooms_seen(seen) == seq![7u64, 3, 9]
+            &&& spec_is_shared(0, seen, 7, 0, seq![0usize, 2])
+            &&& spec_is_shared(0, seen, 3, 1, seq![1usize, 2])
+            &&& spec_is_shared(
+                0,
+                seen,
+                9,
+                1,
+                seq![1usize],
+            )
+            // Through another account, the same rooms open as that one.
+            &&& spec_is_shared(2, seen, 7, 2, seq![0usize, 2])
+            &&& spec_is_shared(2, seen, 3, 2, seq![1usize, 2])
+            &&& spec_is_shared(2, seen, 9, 1, seq![1usize])
+        }),
+        spec_rooms_seen(Seq::empty()) == Seq::<u64>::empty(),
+{
+}
+
+/// PV-26. The account reached from `at` by asking for the next one `times`
+/// times.
+pub closed spec fn spec_after_presses(accounts: Seq<usize>, at: usize, times: nat) -> Option<usize>
+    decreases times,
+{
+    if times == 0 {
+        Some(at)
+    } else {
+        match spec_after_presses(accounts, at, (times - 1) as nat) {
+            Some(before) => spec_next_account(accounts, before),
+            None => None,
+        }
+    }
+}
+
+/// PV-26. From the first account of a room, whose accounts stand there once
+/// each, every one is reached in its order, and then the first again.
+pub proof fn lemma_pv26_every_account_comes_round(accounts: Seq<usize>, times: nat)
+    requires
+        times < accounts.len(),
+        forall|j: int, k: int|
+            0 <= j < k < accounts.len() ==> (#[trigger] accounts[j]) != (#[trigger] accounts[k]),
+    ensures
+        spec_after_presses(accounts, accounts[0], times) == Some(accounts[times as int]),
+        spec_after_presses(accounts, accounts[0], accounts.len()) == Some(accounts[0]),
+{
+}
+
+/// PV-26 in lists written out.
+pub proof fn lemma_pv26_next_in_values()
+    ensures
+        spec_next_account(seq![2usize, 5, 7], 2) == Some(5usize),
+        spec_next_account(seq![2usize, 5, 7], 5) == Some(7usize),
+        spec_next_account(seq![2usize, 5, 7], 7) == Some(2usize),
+        // Not among them: the first, not the next greater one.
+        spec_next_account(seq![2usize, 5, 7], 4) == Some(2usize),
+        spec_next_account(seq![5usize], 5) == Some(5usize),
+        spec_next_account(Seq::empty(), 5) == None::<usize>,
+{
 }
 
 } // verus!
