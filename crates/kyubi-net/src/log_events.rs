@@ -31,6 +31,10 @@ pub const TOR_HELPER_LISTENING: &str = "net.tor_helper_listening";
 /// The helper reported bootstrap progress: `info` once it is ready, `debug`
 /// on the way there.
 pub const TOR_BOOTSTRAP: &str = "net.tor_bootstrap";
+/// Tor cannot connect at all, as arti sees it: its bootstrap stopped at
+/// `percent`. Said once until it goes on. Arti's own words for it stay out,
+/// since they can name an address.
+pub const TOR_BLOCKED: &str = "net.tor_blocked";
 /// The helper reported a recoverable error.
 pub const TOR_HELPER_ERROR: &str = "net.tor_helper_error";
 /// A line the helper wrote to stderr, passed on for the redactor.
@@ -69,6 +73,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: TOR_BOOTSTRAP,
         level: "debug|info",
         fields: &[("percent", "number"), ("ready", "boolean")],
+    },
+    EventDecl {
+        name: TOR_BLOCKED,
+        level: "warn",
+        fields: &[("percent", "number")],
     },
     EventDecl {
         name: TOR_HELPER_ERROR,

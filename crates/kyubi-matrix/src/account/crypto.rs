@@ -345,7 +345,33 @@ pub enum CryptoError {
 }
 
 impl CryptoError {
-    pub(super) fn at<E>(step: &'static str) -> impl FnOnce(E) -> Self
+    /// The error in a written-out word for the log; `None` for a failed
+    /// call, whose cause says why.
+    pub(crate) const fn reason(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::Failed { .. } => return None,
+            Self::NoIdentity => "no_identity",
+            Self::NoOtherDevice => "no_other_device",
+            Self::AlreadyVerifying => "already_verifying",
+            Self::UnknownUser => "unknown_user",
+            Self::DirectRoom => "direct_room",
+            Self::NoDirectRoom => "no_direct_room",
+            Self::UnknownFlow => "unknown_flow",
+            Self::NotAllowed => "not_allowed",
+            Self::OwnAccount => "own_account",
+            Self::NoSession => "no_session",
+            Self::Resetting => "resetting",
+            Self::NoRecovery => "no_recovery",
+            Self::UnknownInvite => "unknown_invite",
+            Self::OutOfInviteKeys => "out_of_invite_keys",
+            Self::UnknownRoom => "unknown_room",
+            Self::InviteFailed(_) => "invite_failed",
+            Self::HeldBack(why) => why.name(),
+            Self::Gone => "gone",
+        })
+    }
+
+    pub(crate) fn at<E>(step: &'static str) -> impl FnOnce(E) -> Self
     where
         E: std::error::Error + Send + Sync + 'static,
     {

@@ -40,6 +40,7 @@ use super::notify::{ProfileIds, ReadPart, event_time, not_after_now};
 use super::receipts;
 use super::room_settings::{LookupFor, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
+use crate::fault::{Cause, Fault};
 use crate::log_events;
 
 /// A room to mark read.
@@ -129,7 +130,14 @@ impl MarkReader {
     /// out.
     async fn send(&self, chosen: Option<(Room, Vec<Chosen>)>) -> Option<Vec<(ReadPart, u64)>> {
         let Some((room, receipts)) = chosen else {
-            tracing::warn!(name: log_events::ACCOUNT_ROOM_MARK_FAILED, reason = "no_event");
+            let Cause { why, status, code } = Cause::default();
+            tracing::warn!(
+                name: log_events::ACCOUNT_ROOM_MARK_FAILED,
+                reason = "no_event",
+                why,
+                status,
+                code
+            );
             return None;
         };
         let public = self.public(&room, LookupFor::Room).await;
@@ -148,8 +156,15 @@ impl MarkReader {
             let sent = room
                 .send_single_receipt(kind, receipt.thread, receipt.event)
                 .await;
-            if sent.is_err() {
-                tracing::warn!(name: log_events::ACCOUNT_ROOM_MARK_FAILED, reason = "request");
+            if let Err(error) = sent {
+                let Fault { why, status, code } = Fault::of(&error);
+                tracing::warn!(
+                    name: log_events::ACCOUNT_ROOM_MARK_FAILED,
+                    reason = "request",
+                    why,
+                    status,
+                    code
+                );
                 return None;
             }
             read.extend(receipt.part.map(|part| (part, receipt.at)));

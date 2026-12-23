@@ -30,6 +30,7 @@ use matrix_sdk::{Client, Room};
 use tokio::sync::oneshot;
 
 use super::rows::{Keys, RoomKey};
+use crate::fault;
 use crate::log_events;
 
 /// What to create.
@@ -163,6 +164,7 @@ fn request(name: &str, kind: NewRoomKind) -> Result<Request, serde_json::Error> 
 async fn send(client: &Client, name: &str, kind: NewRoomKind) -> Result<Room, CreateError> {
     let request = request(name, kind).map_err(|_unwritable| CreateError::Request)?;
     client.create_room(request).await.map_err(|error| {
+        fault::failed("create_room", &error);
         let broken = error
             .as_client_api_error()
             .is_some_and(|e| e.status_code.is_server_error());

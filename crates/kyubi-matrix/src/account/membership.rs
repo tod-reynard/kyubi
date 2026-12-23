@@ -36,6 +36,7 @@ use matrix_sdk::{Client, ROOM_VERSION_RULES_FALLBACK, Room, RoomMemberships, Roo
 use tokio::sync::oneshot;
 
 use super::rows::{Keys, Person, RoomKey};
+use crate::fault;
 use crate::log_events;
 
 /// An ask about the account's membership of a room.
@@ -187,6 +188,13 @@ impl MembershipError {
         )
     }
 
+    /// As [`Self::of`], and logs why `command` failed, which the answer to
+    /// the UI does not carry.
+    fn logged(command: &'static str, error: &matrix_sdk::Error) -> Self {
+        fault::failed(command, error);
+        Self::of(error)
+    }
+
     /// Converts the server's error code, `None` where no answer of the
     /// specification's form came back. `broken` says that the server
     /// answered with its own fault (a 5xx status), which does not say
@@ -308,7 +316,10 @@ async fn leave(client: &Client, keys: &Keys, permit: LeavePermit) -> Result<(), 
     let sdk_room =
         room_of(client, keys, RoomKey(permit.room())).ok_or(MembershipError::UnknownRoom)?;
     match permit.way() {
-        LeaveWay::WithTheSdk => sdk_room.leave().await.map_err(|e| MembershipError::of(&e)),
+        LeaveWay::WithTheSdk => sdk_room
+            .leave()
+            .await
+            .map_err(|e| MembershipError::logged("leave", &e)),
         LeaveWay::ThisRoomOnly => {
             let request = leave_room::v3::Request::new(sdk_room.room_id().to_owned());
             let sent = client
@@ -317,10 +328,13 @@ async fn leave(client: &Client, keys: &Keys, permit: LeavePermit) -> Result<(), 
                 .await;
             match sent {
                 Ok(_left) => Ok(()),
-                Err(e) => match MembershipError::of(&e.into()) {
-                    MembershipError::NotAllowed => Ok(()),
-                    other => Err(other),
-                },
+                Err(e) => {
+                    let e = matrix_sdk::Error::from(e);
+                    match MembershipError::of(&e) {
+                        MembershipError::NotAllowed => Ok(()),
+                        _ => Err(MembershipError::logged("leave", &e)),
+                    }
+                }
             }
         }
     }
@@ -443,7 +457,7 @@ async fn accept(client: &Client, room: &Room) -> MembershipOutcome {
     let answered = within(ASK_WAITS, async {
         join(client, room.room_id())
             .await
-            .map_err(|e| MembershipError::of(&e))
+            .map_err(|e| MembershipError::logged("accept_invitation", &e))
     })
     .await;
     let space = room.is_space();

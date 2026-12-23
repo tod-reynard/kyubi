@@ -69,6 +69,7 @@ use super::receipts;
 use super::room_settings::{LookupFor, RoomSettingsLookups};
 use super::rows::{self, Keys, Person, RoomKey, RootSummary, RowThread, TimelineRow, quoted};
 use super::send_as::{SendAs, Target};
+use crate::fault::{self, Cause, Fault};
 use crate::key_pool::{self, Seat};
 use crate::log_events;
 use crate::storage::sealed::{Purpose, open, seal};
@@ -889,20 +890,27 @@ impl Threads {
         // Every option explicit (skill gotcha 10): other people's receipts
         // at the message-like events (D185). Opening a thread sends nothing;
         // `MarkRead` sends the receipt.
-        let Ok(timeline) = TimelineBuilder::new(&sdk_room)
+        let built = TimelineBuilder::new(&sdk_room)
             .with_focus(TimelineFocus::Thread {
                 thread_id: root.clone(),
             })
             .track_read_marker_and_receipts(TimelineReadReceiptTracking::MessageLikeEvents)
             .build()
-            .await
-        else {
-            tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command = "thread_open");
-            return;
+            .await;
+        let timeline = match built {
+            Ok(timeline) => timeline,
+            Err(error) => {
+                fault::failed_in("thread_open", room.0, Fault::of(&error));
+                return;
+            }
         };
         let timeline = Arc::new(timeline);
         let (items, stream) = timeline.subscribe().await;
-        tracing::debug!(name: log_events::ACCOUNT_THREAD_OPENED, rows = items.len());
+        tracing::debug!(
+            name: log_events::ACCOUNT_THREAD_OPENED,
+            room = room.0,
+            rows = items.len()
+        );
         let forward = ForwardThread {
             room,
             thread,
@@ -926,13 +934,23 @@ impl Threads {
         // (TODO.md, "Threads: the rest of the module"). `run_backwards_until`
         // runs rounds until the start of the thread or 30 events.
         let thread_cache = match self.client.event_cache() {
-            Some(event_cache) => event_cache.thread(sdk_room.room_id(), &root).await.ok(),
-            None => None,
+            Some(event_cache) => event_cache
+                .thread(sdk_room.room_id(), &root)
+                .await
+                .map_err(|error| Fault::of(&error)),
+            None => Err(Fault::plain("event_cache")),
         };
-        if let Some((cache, _handles)) = thread_cache {
-            let _filled = cache.pagination().run_backwards_until(30).await;
-        } else {
-            tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command = "thread_page");
+        let filled = match thread_cache {
+            Ok((cache, _handles)) => cache
+                .pagination()
+                .run_backwards_until(30)
+                .await
+                .map(|_page| ())
+                .map_err(|error| Fault::of(&error)),
+            Err(fault) => Err(fault),
+        };
+        if let Err(fault) = filled {
+            fault::failed_in("thread_page", room.0, fault);
         }
         self.timelines.insert(
             (room, thread),
@@ -1417,10 +1435,19 @@ async fn find_event(timeline: &Timeline, event: &EventId) -> Option<bool> {
         .map(|e| e.content().is_unable_to_decrypt())
 }
 
-/// Logs a failed thread command by its name and reason, never its cause.
+/// Logs a failed thread command by its name, its reason and what was
+/// beneath it.
 fn logged(command: &'static str, result: ThreadOutcome) -> ThreadOutcome {
     if let Err(e) = &result {
-        tracing::warn!(name: log_events::ACCOUNT_THREAD_FAILED, command, reason = e.name());
+        let Cause { why, status, code } = fault::cause(e);
+        tracing::warn!(
+            name: log_events::ACCOUNT_THREAD_FAILED,
+            command,
+            reason = e.name(),
+            why,
+            status,
+            code
+        );
     }
     result
 }

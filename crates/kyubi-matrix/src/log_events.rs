@@ -31,6 +31,33 @@
 //! - **A question to the user, or a refusal that the user's own setting or
 //!   the room's rules asked for, is no failure.**
 //!
+//! # What an event says (D771)
+//!
+//! An event is read by somebody who asks why something happened, and who has
+//! only the log. So beside what happened it says what tells one occurrence
+//! from another:
+//!
+//! - **A failure says why**, in the fields `why`, `status` and `code` that
+//!   [`Fault`](crate::fault::Fault) gives: `connection_refused` or
+//!   `disk_full`, or for an answer of the homeserver its HTTP status and its
+//!   Matrix error code. A `reason` or `error` is kyubi's own name for the
+//!   failure, and `why` what was beneath it. Never drop an error with
+//!   `map_err(|_| ..)` or `let _ = ..` without logging its fault.
+//! - **A change says from what and by what**: `from`, `state`, `cause`.
+//! - **What is about a room says which**, in `room`: the account's own
+//!   number for it ([`RoomKey`](crate::account::rows::RoomKey)), given in
+//!   the order the account met its rooms since it started, and never its ID.
+//!   Another account has another number for the same room. An event of
+//!   several accounts at once has no `room`.
+//! - **What can be slow says how long it took**, in `ms`.
+//! - **What does nothing where the user expects something says so.**
+//! - **An event has no text beside its fields**: its name says it.
+//!
+//! Every value is a number, a boolean or a word written out in kyubi's
+//! source. The text of an error is none: it can hold a URL, an ID or what a
+//! server wrote. A setting's value, a layout's or an account's name and a
+//! file's name are none either.
+//!
 //! `tests/log_events.rs` holds every call to the level and the fields its
 //! event declares.
 
@@ -77,8 +104,15 @@ pub const ACCOUNT_SPAN: &str = "account";
 /// The actor started: sync and the room list are built. `presence_offline`
 /// says whether presence was set offline before the first sync.
 pub const ACCOUNT_STARTED: &str = "account.started";
-/// The account's state changed.
+/// The account's state changed, `from` one to another; `cause` is what
+/// reported: `sync` the sync service, `sync_answer` an answer to it, `token`
+/// a rejected access token, `tor` the account's way through Tor, `server`
+/// the check of what the server supports, `restore` the application's start
+/// and `stop` the end of the account's actor.
 pub const ACCOUNT_STATE_CHANGED: &str = "account.state_changed";
+/// The account's sync ended, and why. Said once for each reason until sync
+/// works again, since it is tried again and again.
+pub const ACCOUNT_SYNC_FAILED: &str = "account.sync_failed";
 /// The core armed a start of the account's sync after `ms` milliseconds;
 /// `failures` counts the failures since the last sync response (D107).
 pub const ACCOUNT_SYNC_RESTART_ARMED: &str = "account.sync_restart_armed";
@@ -105,6 +139,11 @@ pub const ACCOUNT_TIMELINE_REFILLED: &str = "account.timeline_refilled";
 /// An open timeline was closed, because no panel shows its room any more;
 /// `generation` is the one its next opening builds its row keys with.
 pub const ACCOUNT_TIMELINE_CLOSED: &str = "account.timeline_closed";
+/// A room was to be opened and could not be yet: `reason` is `unknown_room`
+/// before the account's rooms are there, and `not_joined` for an invitation.
+pub const ACCOUNT_TIMELINE_WAITS: &str = "account.timeline_waits";
+/// A page of older messages was loaded, in `ms` milliseconds.
+pub const ACCOUNT_PAGE_LOADED: &str = "account.page_loaded";
 /// A watched room's room-scope settings were resolved (D54); `keys` is how
 /// many.
 pub const ACCOUNT_ROOM_SETTINGS: &str = "account.room_settings";
@@ -186,7 +225,9 @@ pub const ACCOUNT_DATABASE_MOVED: &str = "account.database_moved";
 pub const PROFILE_STOPPED: &str = "profile.stopped";
 /// An invite was sent or failed; `history` says whether it shared history.
 pub const ACCOUNT_INVITE_SENT: &str = "account.invite_sent";
-/// A command the user gave failed; `command` names it.
+/// Something kyubi asked the SDK or the homeserver for failed; `command`
+/// names what. An event of the act itself may follow, which says what came
+/// of it.
 pub const ACCOUNT_COMMAND_FAILED: &str = "account.command_failed";
 /// The account's server facts changed and were sent to the UI; the fields
 /// count the versions, `unstable_features` flags and capabilities read.
@@ -527,7 +568,12 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_STATE_CHANGED,
         level: "info",
-        fields: &[("state", "string")],
+        fields: &[("from", "string"), ("state", "string"), ("cause", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_SYNC_FAILED,
+        level: "warn",
+        fields: &[("why", "string"), ("status", "number"), ("code", "string")],
     },
     EventDecl {
         name: ACCOUNT_SYNC_RESTART_ARMED,
@@ -552,27 +598,41 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_SESSION_PERSISTED,
         level: "debug|error",
-        fields: &[("ok", "boolean")],
+        fields: &[("ok", "boolean"), ("why", "string")],
     },
     EventDecl {
         name: ACCOUNT_TIMELINE_OPENED,
         level: "debug",
-        fields: &[("rows", "number")],
+        fields: &[("room", "number"), ("rows", "number"), ("ms", "number")],
     },
     EventDecl {
         name: ACCOUNT_TIMELINE_REBUILT,
         level: "debug",
-        fields: &[("generation", "number")],
+        fields: &[("room", "number"), ("generation", "number")],
     },
     EventDecl {
         name: ACCOUNT_TIMELINE_REFILLED,
         level: "debug",
-        fields: &[("rows", "number")],
+        fields: &[("room", "number"), ("rows", "number")],
     },
     EventDecl {
         name: ACCOUNT_TIMELINE_CLOSED,
         level: "debug",
-        fields: &[("generation", "number")],
+        fields: &[("room", "number"), ("generation", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_TIMELINE_WAITS,
+        level: "debug",
+        fields: &[("room", "number"), ("reason", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_PAGE_LOADED,
+        level: "debug",
+        fields: &[
+            ("room", "number"),
+            ("ms", "number"),
+            ("reached_start", "boolean"),
+        ],
     },
     EventDecl {
         name: ACCOUNT_ROOM_SETTINGS,
@@ -587,12 +647,17 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_ROOMS_WRITTEN,
         level: "debug|warn",
-        fields: &[("ok", "boolean")],
+        fields: &[("ok", "boolean"), ("why", "string")],
     },
     EventDecl {
         name: ACCOUNT_SEND_FAILED,
         level: "warn",
-        fields: &[("reason", "string")],
+        fields: &[
+            ("reason", "string"),
+            ("why", "string"),
+            ("status", "number"),
+            ("code", "string"),
+        ],
     },
     EventDecl {
         name: ACCOUNT_VERIFICATION_CHANGED,
@@ -607,7 +672,7 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_REPLIES_LATE,
         level: "warn",
-        fields: &[],
+        fields: &[("why", "string"), ("status", "number"), ("code", "string")],
     },
     EventDecl {
         name: ACCOUNT_RECOVERY_CHANGED,
@@ -666,6 +731,9 @@ pub const EVENTS: &[EventDecl] = &[
             ("step", "string"),
             ("failure", "string"),
             ("left", "string"),
+            ("why", "string"),
+            ("status", "number"),
+            ("code", "string"),
         ],
     },
     EventDecl {
@@ -676,12 +744,12 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_SESSION_UNSAVED,
         level: "error",
-        fields: &[],
+        fields: &[("why", "string")],
     },
     EventDecl {
         name: ACCOUNT_IDENTITY_FAILED,
         level: "warn",
-        fields: &[],
+        fields: &[("why", "string"), ("status", "number"), ("code", "string")],
     },
     EventDecl {
         name: ACCOUNT_RESTORE_LISTED,
@@ -696,7 +764,12 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_RESTORE_FAILED,
         level: "error|warn",
-        fields: &[("step", "string")],
+        fields: &[
+            ("step", "string"),
+            ("why", "string"),
+            ("status", "number"),
+            ("code", "string"),
+        ],
     },
     EventDecl {
         name: ACCOUNT_DATABASE_MOVED,
@@ -716,7 +789,13 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_COMMAND_FAILED,
         level: "warn",
-        fields: &[("command", "string")],
+        fields: &[
+            ("command", "string"),
+            ("room", "number"),
+            ("why", "string"),
+            ("status", "number"),
+            ("code", "string"),
+        ],
     },
     EventDecl {
         name: ACCOUNT_SERVER_FACTS,
@@ -745,7 +824,7 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_THREAD_OPENED,
         level: "debug",
-        fields: &[("rows", "number")],
+        fields: &[("room", "number"), ("rows", "number")],
     },
     EventDecl {
         name: ACCOUNT_THREAD_READ,
@@ -760,7 +839,13 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_THREAD_FAILED,
         level: "warn",
-        fields: &[("command", "string"), ("reason", "string")],
+        fields: &[
+            ("command", "string"),
+            ("reason", "string"),
+            ("why", "string"),
+            ("status", "number"),
+            ("code", "string"),
+        ],
     },
     EventDecl {
         name: ACCOUNT_THREADS_PAGED,
@@ -780,7 +865,7 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_DRAFTS_WRITTEN,
         level: "debug|warn",
-        fields: &[("written", "boolean")],
+        fields: &[("written", "boolean"), ("why", "string")],
     },
     EventDecl {
         name: ACCOUNT_MENTIONABLE_READ,
@@ -805,7 +890,13 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_PIN_FAILED,
         level: "warn",
-        fields: &[("pin", "boolean"), ("reason", "string")],
+        fields: &[
+            ("pin", "boolean"),
+            ("reason", "string"),
+            ("why", "string"),
+            ("status", "number"),
+            ("code", "string"),
+        ],
     },
     EventDecl {
         name: ACCOUNT_PINS_LISTED,
@@ -820,12 +911,17 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_MEMBERS_FAILED,
         level: "warn",
-        fields: &[("reason", "string")],
+        fields: &[
+            ("reason", "string"),
+            ("why", "string"),
+            ("status", "number"),
+            ("code", "string"),
+        ],
     },
     EventDecl {
         name: ACCOUNT_MEMBER_CHAT_FOUND,
         level: "debug",
-        fields: &[],
+        fields: &[("room", "number")],
     },
     EventDecl {
         name: ACCOUNT_MEMBER_CHAT_REFUSED,
@@ -849,7 +945,13 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_PERSON_ANSWERED,
         level: "debug|warn",
-        fields: &[("what", "string"), ("outcome", "string")],
+        fields: &[
+            ("what", "string"),
+            ("outcome", "string"),
+            ("why", "string"),
+            ("status", "number"),
+            ("code", "string"),
+        ],
     },
     EventDecl {
         name: ACCOUNT_SEARCH_RUN,
@@ -883,7 +985,12 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_FOCUS_FAILED,
         level: "warn",
-        fields: &[("stage", "string")],
+        fields: &[
+            ("stage", "string"),
+            ("why", "string"),
+            ("status", "number"),
+            ("code", "string"),
+        ],
     },
     EventDecl {
         name: ACCOUNT_REPORT_SENT,
@@ -893,7 +1000,13 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_REPORT_FAILED,
         level: "warn",
-        fields: &[("subject", "string"), ("error", "string")],
+        fields: &[
+            ("subject", "string"),
+            ("error", "string"),
+            ("why", "string"),
+            ("status", "number"),
+            ("code", "string"),
+        ],
     },
     EventDecl {
         name: ACCOUNT_DEVICE_RENAMED,
@@ -903,7 +1016,12 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_DEVICE_RENAME_FAILED,
         level: "warn",
-        fields: &[("error", "string")],
+        fields: &[
+            ("error", "string"),
+            ("why", "string"),
+            ("status", "number"),
+            ("code", "string"),
+        ],
     },
     EventDecl {
         name: ACCOUNT_ROOMS_SUBSCRIBED,
@@ -986,7 +1104,12 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_ROOM_MARK_FAILED,
         level: "warn",
-        fields: &[("reason", "string")],
+        fields: &[
+            ("reason", "string"),
+            ("why", "string"),
+            ("status", "number"),
+            ("code", "string"),
+        ],
     },
     EventDecl {
         name: UI_FONTS_NOT_LOADED,
@@ -1031,7 +1154,13 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_RECEIPT_FAILED,
         level: "warn",
-        fields: &[("kind", "string"), ("reason", "string")],
+        fields: &[
+            ("kind", "string"),
+            ("reason", "string"),
+            ("why", "string"),
+            ("status", "number"),
+            ("code", "string"),
+        ],
     },
     EventDecl {
         name: ACCOUNT_SPACE_EDITED,
@@ -1041,7 +1170,7 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_LINK_OPENED,
         level: "debug",
-        fields: &[],
+        fields: &[("room", "number")],
     },
     EventDecl {
         name: ACCOUNT_LINK_REFUSED,
@@ -1096,7 +1225,7 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_PERMALINK_WRITTEN,
         level: "debug",
-        fields: &[],
+        fields: &[("room", "number")],
     },
     EventDecl {
         name: ACCOUNT_PERMALINK_REFUSED,
@@ -1166,7 +1295,11 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: LAYOUT_WRITTEN,
         level: "debug|warn",
-        fields: &[("outcome", "string"), ("superseded", "number")],
+        fields: &[
+            ("outcome", "string"),
+            ("superseded", "number"),
+            ("why", "string"),
+        ],
     },
     EventDecl {
         name: LAYOUT_REJECTED_CLEARED,
@@ -1176,7 +1309,12 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: LAYOUT_SET_ASIDE,
         level: "warn",
-        fields: &[("reason", "string"), ("ok", "boolean"), ("copy", "boolean")],
+        fields: &[
+            ("reason", "string"),
+            ("ok", "boolean"),
+            ("copy", "boolean"),
+            ("why", "string"),
+        ],
     },
     EventDecl {
         name: LAYOUT_RESTORED,

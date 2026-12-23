@@ -38,6 +38,7 @@ use matrix_sdk_ui::{encryption_sync_service, room_list_service};
 use tokio::sync::mpsc;
 
 use super::AccountEvent;
+use crate::fault::Fault;
 use crate::log_events;
 
 /// The state's name, as logs, snapshots and the automation protocol give
@@ -157,7 +158,12 @@ impl StateCell {
         keys: bool,
     ) -> Self {
         let state = at_restore(enabled, keys);
-        tracing::info!(name: log_events::ACCOUNT_STATE_CHANGED, state = state_name(state));
+        tracing::info!(
+            name: log_events::ACCOUNT_STATE_CHANGED,
+            from = "none",
+            state = state_name(state),
+            cause = "restore"
+        );
         let _sent = events.send(AccountEvent::State(state));
         Self {
             state: Arc::new(Mutex::new(state)),
@@ -177,9 +183,25 @@ impl StateCell {
         sync_phase(self.get())
     }
 
+    /// Logs why sync ended, if `report` says that it did: once for each
+    /// reason in a row, since an account that stays offline fails again at
+    /// each restart. `failing` is the reason logged last. A sync that works
+    /// ends the row.
+    pub(super) fn log_failure(&self, report: &SyncState, failing: &mut Option<Fault>) {
+        let fault = match report {
+            SyncState::Error(error) => Some(Fault::of_sync(error)),
+            _ => None,
+        };
+        let Some(fault) = told_anew(self.get(), fault, failing) else {
+            return;
+        };
+        let Fault { why, status, code } = fault;
+        tracing::warn!(name: log_events::ACCOUNT_SYNC_FAILED, why, status, code);
+    }
+
     /// The sync service reported its state.
     pub fn sync_reported(&self, report: SyncReport) -> Stepped {
-        self.step(|current| after_sync(current, report))
+        self.step("sync", |current| after_sync(current, report))
     }
 
     /// A sync response arrived (AS-16). A step that leaves the state as it
@@ -199,7 +221,12 @@ impl StateCell {
             };
         }
         *state = next;
-        tracing::info!(name: log_events::ACCOUNT_STATE_CHANGED, state = state_name(next));
+        tracing::info!(
+            name: log_events::ACCOUNT_STATE_CHANGED,
+            from = state_name(last),
+            state = state_name(next),
+            cause = "sync_answer"
+        );
         let heard = self.events.send(AccountEvent::State(next)).is_ok();
         Stepped {
             next,
@@ -213,12 +240,12 @@ impl StateCell {
     /// The homeserver rejected the access token, with its `soft_logout`
     /// flag.
     pub fn token_rejected(&self, soft_logout: bool) -> Stepped {
-        self.step(|current| after_unknown_token(current, soft_logout))
+        self.step("token", |current| after_unknown_token(current, soft_logout))
     }
 
     /// The actor was shut down.
     pub fn stopped(&self) -> Stepped {
-        self.step(after_stop)
+        self.step("stop", after_stop)
     }
 
     /// The account's connect gate reported, for an account under `policy`
@@ -228,25 +255,30 @@ impl StateCell {
         policy: kyubi_core::egress::NetworkPolicy,
         report: BridgeReport,
     ) -> Stepped {
-        self.step(|current| after_bridge(current, policy, report))
+        self.step("tor", |current| after_bridge(current, policy, report))
     }
 
     /// The homeserver answered the check of D13: whether it offers
     /// simplified sliding sync (AS-13).
     pub fn server_checked(&self, supported: bool) -> Stepped {
-        self.step(|current| after_server_check(current, supported))
+        self.step("server", |current| after_server_check(current, supported))
     }
 
     /// One step: the state is read, the core is asked, and its answer is
     /// kept, logged where it is another state, and published before another
-    /// step can read the state.
-    fn step(&self, ask: impl FnOnce(AccountState) -> AccountState) -> Stepped {
+    /// step can read the state. `cause` names what reported, for the log.
+    fn step(&self, cause: &'static str, ask: impl FnOnce(AccountState) -> AccountState) -> Stepped {
         let mut state = self.state.lock().unwrap();
         let last = *state;
         let next = ask(last);
         *state = next;
         if next != last {
-            tracing::info!(name: log_events::ACCOUNT_STATE_CHANGED, state = state_name(next));
+            tracing::info!(
+                name: log_events::ACCOUNT_STATE_CHANGED,
+                from = state_name(last),
+                state = state_name(next),
+                cause
+            );
         }
         let heard = self.events.send(AccountEvent::State(next)).is_ok();
         Stepped {
@@ -256,5 +288,44 @@ impl StateCell {
             returned: sync_returned(sync_phase(last), sync_phase(next)),
             heard,
         }
+    }
+}
+
+/// The reason to log of a report that came in `state`, if it is another
+/// than `failing`, the one logged last. An account that syncs has none.
+fn told_anew(
+    state: AccountState,
+    fault: Option<Fault>,
+    failing: &mut Option<Fault>,
+) -> Option<Fault> {
+    if state == AccountState::Syncing {
+        *failing = None;
+    }
+    let anew = fault.filter(|fault| *failing != Some(*fault));
+    if anew.is_some() {
+        *failing = anew;
+    }
+    anew
+}
+
+#[cfg(test)]
+mod tests {
+    use kyubi_core::account_state::AccountState;
+
+    use super::told_anew;
+    use crate::fault::Fault;
+
+    #[test]
+    fn a_reason_is_told_once_until_sync_works_or_it_changes() {
+        let lost = Some(Fault::plain("timeout"));
+        let refused = Some(Fault::plain("connection_refused"));
+        let mut failing = None;
+        let mut told = |state, fault| told_anew(state, fault, &mut failing);
+        assert_eq!(told(AccountState::Syncing, lost), lost);
+        // The service reports in between that it starts again.
+        assert_eq!(told(AccountState::Offline, None), None);
+        assert_eq!(told(AccountState::Offline, lost), None);
+        assert_eq!(told(AccountState::Offline, refused), refused);
+        assert_eq!(told(AccountState::Syncing, refused), refused);
     }
 }

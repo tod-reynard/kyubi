@@ -42,6 +42,7 @@ use tracing::Instrument as _;
 use super::restart::SyncSignal;
 use crate::account::crypto::Incoming;
 use crate::account::identity_reset;
+use crate::fault;
 use crate::log_events;
 
 /// The account's requests for its own keys: the core's state, and what is
@@ -144,11 +145,8 @@ impl super::Actor {
             } else {
                 identity_reset::ask_own_user(&client).await
             };
-            if asked.is_err() {
-                tracing::warn!(
-                    name: log_events::ACCOUNT_COMMAND_FAILED,
-                    command = "ask_own_keys"
-                );
+            if let Err(error) = &asked {
+                fault::failed("ask_own_keys", error);
             }
             let _sent = incoming.send(Incoming::OwnKeysAnswered(number));
             drop(busy);

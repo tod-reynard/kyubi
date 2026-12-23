@@ -42,6 +42,7 @@ use tracing::Instrument as _;
 
 use super::actor::AccountEvent;
 use super::rows::{self, Keys, RoomKey, RowKey, TimelineRow};
+use crate::fault::{self, Cause, Fault};
 use crate::key_pool::Seat;
 use crate::log_events;
 
@@ -418,14 +419,17 @@ impl Pins {
         };
         // Every option explicit (skill gotcha 10): no receipt tracking, so
         // opening the list sends nothing.
-        let Ok(timeline) = TimelineBuilder::new(&sdk_room)
+        let built = TimelineBuilder::new(&sdk_room)
             .with_focus(TimelineFocus::PinnedEvents)
             .track_read_marker_and_receipts(TimelineReadReceiptTracking::Disabled)
             .build()
-            .await
-        else {
-            tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command = "pins_open");
-            return;
+            .await;
+        let timeline = match built {
+            Ok(timeline) => timeline,
+            Err(error) => {
+                fault::failed_in("pins_open", room.0, Fault::of(&error));
+                return;
+            }
         };
         self.opened += 1;
         let generation = PIN_ROW_SPACE + self.opened;
@@ -519,11 +523,17 @@ fn logged(pin: bool, result: PinOutcome) -> PinOutcome {
             pin,
             changed = *change == PinChange::Changed,
         ),
-        Err(e) => tracing::warn!(
-            name: log_events::ACCOUNT_PIN_FAILED,
-            pin,
-            reason = e.name(),
-        ),
+        Err(e) => {
+            let Cause { why, status, code } = fault::cause(e);
+            tracing::warn!(
+                name: log_events::ACCOUNT_PIN_FAILED,
+                pin,
+                reason = e.name(),
+                why,
+                status,
+                code
+            );
+        }
     }
     result
 }
