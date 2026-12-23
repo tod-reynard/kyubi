@@ -53,16 +53,16 @@ fn every_schema_compiles_with_only_local_refs() {
 fn a_setting_validates_flat_nested_and_mixed() {
     let s = schema(SchemaFile::Application);
     for instance in [
-        json!({ "privacy.receipts.public": true }),
-        json!({ "privacy": { "receipts": { "public": true } } }),
-        json!({ "privacy": { "receipts.public": true } }),
+        json!({ "privacy.typing.send": true }),
+        json!({ "privacy": { "typing": { "send": true } } }),
+        json!({ "privacy": { "typing.send": true } }),
         json!({ "$schema": "./schemas/application.schema.json", "log.filter": "debug" }),
     ] {
         assert!(valid(&s, &instance), "{instance}");
     }
     for instance in [
-        json!({ "privacy.receipts.public": "yes" }),
-        json!({ "privacy": { "receipts": { "unknown": 1 } } }),
+        json!({ "privacy.typing.send": "yes" }),
+        json!({ "privacy": { "typing": { "unknown": 1 } } }),
         json!({ "no.such.key": 1 }),
     ] {
         assert!(!valid(&s, &instance), "{instance}");
@@ -156,7 +156,7 @@ fn properties_carry_descriptions_and_metadata() {
         Some(&json!("tighten-only"))
     );
     let receipts = s
-        .pointer("/properties/privacy.receipts.public")
+        .pointer("/properties/privacy.receipts.send")
         .expect("registered");
     assert_eq!(receipts.get("x-kyubi-tags"), Some(&json!(["privacy"])));
 }

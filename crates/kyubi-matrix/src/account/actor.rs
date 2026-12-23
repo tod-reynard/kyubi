@@ -41,6 +41,7 @@ use matrix_sdk::event_handler::EventHandlerHandle;
 use matrix_sdk::room::reply::{EnforceThread, Reply, ReplyError};
 use matrix_sdk::ruma::api::client::room::get_room_event;
 use matrix_sdk::ruma::events::key::verification::request::ToDeviceKeyVerificationRequestEvent;
+use matrix_sdk::ruma::events::receipt::ReceiptThread;
 use matrix_sdk::ruma::events::room::message::{
     AddMentions, MessageType, OriginalSyncRoomMessageEvent, Relation,
     RoomMessageEventContentWithoutRelation,
@@ -98,6 +99,7 @@ use super::mentions::DraftText;
 use super::moderation::{Moderation, ModerationCommand, ModerationEvent};
 use super::new_room::{self, CreateRoom};
 use super::notify::{self, NotifyFacts, ProfileIds, ReadPart, ThreadsActive};
+use super::own_reads::KeptNews;
 use super::own_users::ProfileUsers;
 use super::person::{People, PersonCommand, PersonEvent};
 use super::pins::{PinCommand, PinEvent, Pins};
@@ -108,7 +110,7 @@ use super::quotes::QuoteCommand;
 use super::reactions::{self, Reacted};
 use super::read_only::{self, ReadOnly};
 use super::readers::{MemberChanges, ReadBy, next_members, person_in};
-use super::receipts::{ReceiptCommand, Receipts};
+use super::receipts::{ReceiptCommand, Receipts, Receiving};
 use super::removal::KeyLossFacts;
 use super::reporting::{self, ReportCommand};
 use super::room_info::{RoomInfoCommand, RoomInfoEvent, RoomInfos};
@@ -2103,6 +2105,7 @@ pub async fn start_prepared(
     // Desktop notifications: the handler is registered before sync starts,
     // so every flagged event reaches the core's session, which reports none
     // that arrives before the session's first completed sync (NT-10).
+    let (kept, kept_receipts) = KeptNews::new();
     if let Some(ids) = options.notify.clone() {
         // The room list's states tell the core's session when a sync of
         // the session has completed (NT-10).
@@ -2122,6 +2125,7 @@ pub async fn start_prepared(
                 threads: threads_active.clone(),
                 threading: options.threading,
                 events: events.clone(),
+                kept: kept_receipts,
             },
             list_states,
         );
@@ -2184,6 +2188,7 @@ pub async fn start_prepared(
     .with_polls(polls.watch())
     .with_seat(seat.clone())
     .with_numbers(options.notify.clone())
+    .with_kept(Some(kept.clone()))
     .with_settings(acct, options.room_settings.clone());
     let drafts = DraftStore::new(
         client.clone(),
@@ -2205,7 +2210,9 @@ pub async fn start_prepared(
         .with_numbers(found);
     let focused =
         Focused::new(client.clone(), keys.clone(), events.clone()).with_seat(seat.clone());
-    let receipts = Receipts::new(client.clone(), acct, options.room_settings.clone());
+    let threaded = !matches!(options.threading, Threading::Off);
+    let receipts = Receipts::new(client.clone(), acct, options.room_settings.clone())
+        .with_kept(threaded, Some(kept.clone()));
     let marks = MarkReader {
         client: client.clone(),
         keys: keys.clone(),
@@ -2214,7 +2221,8 @@ pub async fn start_prepared(
             .room_settings
             .clone()
             .map(|lookups| (acct.to_string(), lookups)),
-        threaded: !matches!(options.threading, Threading::Off),
+        threaded,
+        news: Some(kept),
     };
     let send_checks = SendChecks::new(acct, options.room_settings.clone());
     let read_only = ReadOnly::new(
@@ -3447,8 +3455,17 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     .receipts
                     .command(
                         command,
-                        |room| timelines.get(&room).map(|open| Arc::clone(&open.timeline)),
-                        |room, thread| threads.open_timeline(room, thread).map(|(open, _)| open),
+                        |room| {
+                            timelines.get(&room).map(|open| Receiving {
+                                timeline: Arc::clone(&open.timeline),
+                                thread: if open.hides {
+                                    ReceiptThread::Main
+                                } else {
+                                    ReceiptThread::Unthreaded
+                                },
+                            })
+                        },
+                        |room, thread| threads.receiving(room, thread),
                     )
                     .await;
             }

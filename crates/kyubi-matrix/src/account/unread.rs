@@ -17,12 +17,13 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use matrix_sdk::Room;
-use matrix_sdk::ruma::events::receipt::{ReceiptThread, ReceiptType};
+use matrix_sdk::ruma::events::receipt::ReceiptThread;
 use matrix_sdk::ruma::{EventId, OwnedEventId};
 use matrix_sdk_ui::timeline::{Timeline, TimelineItem};
 use tokio::sync::oneshot;
 
 use super::links::{LinkedEvent, Links, locate};
+use super::own_reads;
 use super::rows::{Keys, RoomKey, RowKey};
 
 /// The event the account's own read receipt stands on.
@@ -214,7 +215,8 @@ async fn loaded(room: &Room) -> Vec<OwnedEventId> {
 }
 
 /// The event of the latest receipt that a client of the account sent for
-/// the main timeline of `room`, or for all its threads at once: of two on
+/// the main timeline of `room`, or for all its threads at once, or that was
+/// kept here instead (D522): of two on
 /// `loaded` events the one on the later, one on such an event before one on
 /// another, and of two on others the one sent later.
 ///
@@ -227,7 +229,7 @@ async fn loaded(room: &Room) -> Vec<OwnedEventId> {
 async fn held(room: &Room, loaded: &[OwnedEventId]) -> Option<OwnedEventId> {
     let own = room.own_user_id();
     let mut held = Vec::new();
-    for kind in [ReceiptType::Read, ReceiptType::ReadPrivate] {
+    for kind in own_reads::kinds() {
         for thread in [ReceiptThread::Unthreaded, ReceiptThread::Main] {
             let receipt = room.load_user_receipt(kind.clone(), &thread, own).await;
             held.extend(receipt.ok().flatten());

@@ -1142,9 +1142,11 @@ mod facts {
     use kyubi_matrix::account::Threading;
     use kyubi_matrix::account::actor::AccountEvent;
     use kyubi_matrix::account::levels::Levels;
+    use kyubi_matrix::account::mark_read::{MarkRead, MarkReader, ReadRoom};
     use kyubi_matrix::account::notify::{
         NotifyFacts, ProfileIds, ReadPart, ThreadsActive, Watch, watch_from,
     };
+    use kyubi_matrix::account::own_reads::{KeptNews, KeptReceipt};
     use kyubi_matrix::account::own_users::{OwnUsers, ProfileUsers};
     use kyubi_matrix::account::room_settings::{RoomRequest, RoomSettingsLookups, RoomsOwn};
     use kyubi_matrix::account::rows::Keys;
@@ -1339,11 +1341,15 @@ mod facts {
     /// read or somebody deleted by then does not.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_mention_notifies_when_its_key_comes_late() {
-        for gone in ["", "read", "deleted"] {
+        for gone in ["", "read", "kept", "deleted"] {
             let server = Server::new().await;
             let ids = ProfileIds::default();
             let route = Some(at_level("mentions"));
-            let (client, mut rx) = account(&server, &ids, route, synced()).await;
+            let (news, kept) = KeptNews::new();
+            let threads = ThreadsActive::default();
+            let start = Some(0);
+            let account = account_with(&server, &ids, route, synced(), start, threads, None, kept);
+            let (client, mut rx) = account.await;
             let carol = Carol::new().await;
             server
                 .sync_room(
@@ -1369,6 +1375,32 @@ mod facts {
                     server
                         .sync_room(&client, after.add_receipt(receipt.into_event()))
                         .await;
+                }
+                // D522: read here, and no homeserver was told.
+                "kept" => {
+                    let keys = Keys::default();
+                    let read = ReadRoom {
+                        room: keys.room(room()),
+                        threads: Vec::new(),
+                    };
+                    let (done, mut marked) = mpsc::unbounded_channel();
+                    let reader = MarkReader {
+                        client: client.clone(),
+                        keys,
+                        ids: Some(ids.clone()),
+                        settings: None,
+                        threaded: true,
+                        news: Some(news.clone()),
+                    };
+                    reader
+                        .run(MarkRead {
+                            rooms: vec![read],
+                            turn: None,
+                            done,
+                        })
+                        .await;
+                    let marked = marked.recv().await.expect("an answer");
+                    assert!(marked.read.is_some(), "it is read");
                 }
                 "deleted" => {
                     let redaction = factory
@@ -1664,6 +1696,7 @@ mod facts {
             Some(0),
             ThreadsActive::default(),
             Some(own_users.profile("p")),
+            KeptNews::new().1,
         )
         .await;
         server
@@ -1725,10 +1758,13 @@ mod facts {
         started: Option<u64>,
         threads: ThreadsActive,
     ) -> (Client, mpsc::UnboundedReceiver<AccountEvent>) {
-        account_with(server, ids, route, states, started, threads, None).await
+        let (_, kept) = KeptNews::new();
+        account_with(server, ids, route, states, started, threads, None, kept).await
     }
 
-    /// [`account_from`], with the manager's list of the profile's accounts.
+    /// [`account_from`], with the manager's list of the profile's accounts
+    /// and the receipts that are kept here.
+    #[expect(clippy::too_many_arguments, reason = "what a test chooses")]
     async fn account_with(
         server: &MatrixMockServer,
         ids: &ProfileIds,
@@ -1737,6 +1773,7 @@ mod facts {
         started: Option<u64>,
         threads: ThreadsActive,
         own_users: Option<ProfileUsers>,
+        kept: mpsc::UnboundedReceiver<KeptReceipt>,
     ) -> (Client, mpsc::UnboundedReceiver<AccountEvent>) {
         let client = server.client_builder().build().await;
         let (events, rx) = mpsc::unbounded_channel();
@@ -1755,6 +1792,7 @@ mod facts {
                     subscriptions: false,
                 },
                 events,
+                kept,
             },
             states,
             started,

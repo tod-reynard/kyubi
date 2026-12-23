@@ -539,7 +539,7 @@ fn example_2_an_unpinned_space_cannot_loosen_a_room() {
         &dir,
         "accounts/acct-a/settings.yaml",
         &format!(
-            "spaces:\n  \"{S}\":\n    privacy.receipts.public: true\nrooms:\n  \"{Y}\":\n    settings_parent: \"{S}\"\n"
+            "spaces:\n  \"{S}\":\n    privacy.typing.send: true\nrooms:\n  \"{Y}\":\n    settings_parent: \"{S}\"\n"
         ),
     );
     let mut settings = load(&dir);
@@ -553,7 +553,7 @@ fn example_2_an_unpinned_space_cannot_loosen_a_room() {
             graph: &g,
         },
     };
-    let key = "privacy.receipts.public";
+    let key = "privacy.typing.send";
     let x = inspect(&settings, &at(X), key);
     assert_eq!(x.value, json!(false));
     assert_eq!(roles(&x), [(Origin::Space(S.to_owned()), CLAMPED)]);
@@ -568,7 +568,7 @@ fn example_2_an_unpinned_space_cannot_loosen_a_room() {
         &dir,
         "accounts/acct-a/settings.yaml",
         &format!(
-            "spaces:\n  \"{S}\":\n    privacy.receipts.public: true\nrooms:\n  \"{Y}\":\n    settings_parent: \"{S}\"\n    privacy.receipts.public: false\n"
+            "spaces:\n  \"{S}\":\n    privacy.typing.send: true\nrooms:\n  \"{Y}\":\n    settings_parent: \"{S}\"\n    privacy.typing.send: false\n"
         ),
     );
     let mut settings = load(&dir);
@@ -596,7 +596,7 @@ fn example_2_room_xs_own_table_overrides_the_unpinned_space() {
         &dir,
         "accounts/acct-a/settings.yaml",
         &format!(
-            "spaces:\n  \"{S}\":\n    privacy.receipts.public: true\nrooms:\n  \"{X}\":\n    privacy.receipts.public: false\n"
+            "spaces:\n  \"{S}\":\n    privacy.typing.send: true\nrooms:\n  \"{X}\":\n    privacy.typing.send: false\n"
         ),
     );
     let mut settings = load(&dir);
@@ -610,7 +610,7 @@ fn example_2_room_xs_own_table_overrides_the_unpinned_space() {
             graph: &g,
         },
     };
-    let x = inspect(&settings, &cx, "privacy.receipts.public");
+    let x = inspect(&settings, &cx, "privacy.typing.send");
     assert_eq!(x.value, json!(false));
     assert_eq!(
         roles(&x),
@@ -1154,7 +1154,7 @@ fn a_space_context_reads_its_own_table() {
     write(
         &dir,
         "accounts/acct-a/settings.yaml",
-        &format!("spaces:\n  \"{S}\":\n    privacy.receipts.public: true\n"),
+        &format!("spaces:\n  \"{S}\":\n    privacy.typing.send: true\n"),
     );
     let mut settings = load(&dir);
     account(&mut settings, "acct-a", "default", NetworkPolicy::Direct);
@@ -1170,7 +1170,7 @@ fn a_space_context_reads_its_own_table() {
     let i = settings
         .stack(&cx)
         .expect("stack")
-        .inspect("privacy.receipts.public")
+        .inspect("privacy.typing.send")
         .expect("inspects");
     assert_eq!(i.value, json!(true));
     assert_eq!(i.layers[0].origin, Origin::Space(S.to_owned()));
@@ -1187,7 +1187,7 @@ fn a_space_opened_as_a_room_takes_its_rooms_pin() {
         &dir,
         "accounts/acct-a/settings.yaml",
         &format!(
-            "rooms:\n  \"{S}\":\n    settings_parent: \"{top}\"\nspaces:\n  \"{top}\":\n    privacy.receipts.public: true\n"
+            "rooms:\n  \"{S}\":\n    settings_parent: \"{top}\"\nspaces:\n  \"{top}\":\n    privacy.typing.send: true\n"
         ),
     );
     let mut settings = load(&dir);
@@ -1202,10 +1202,7 @@ fn a_space_opened_as_a_room_takes_its_rooms_pin() {
             graph: &g,
         },
     };
-    assert_eq!(
-        value_at(&settings, &cx, "privacy.receipts.public"),
-        json!(true)
-    );
+    assert_eq!(value_at(&settings, &cx, "privacy.typing.send"), json!(true));
 }
 
 /// `room_values` answers a room lookup as the account actor asks it (D54):
@@ -1217,15 +1214,12 @@ fn room_values_take_the_rooms_own_table() {
     write(
         &dir,
         "accounts/acct-a/settings.yaml",
-        &format!("rooms:\n  \"{Y}\":\n    privacy.receipts.public: true\n"),
+        &format!("rooms:\n  \"{Y}\":\n    privacy.typing.send: true\n"),
     );
     let mut settings = load(&dir);
     account(&mut settings, "acct-a", "default", NetworkPolicy::Direct);
     let g = graph();
-    let keys = [
-        "privacy.receipts.public".to_owned(),
-        "no.such.key".to_owned(),
-    ];
+    let keys = ["privacy.typing.send".to_owned(), "no.such.key".to_owned()];
     let value = settings.room_values("acct-a", Y, facts(false, JoinRule::Invite), &g, &keys);
     assert_eq!(
         value,
@@ -1293,8 +1287,8 @@ fn a_thread_block_decides_for_threads_alone() {
         &dir,
         "accounts/acct-a/settings.yaml",
         &format!(
-            "privacy.receipts.public: true\n\
-             \"[thread]\":\n  privacy.receipts.public: false\n\
+            "privacy.typing.send: true\n\
+             \"[thread]\":\n  privacy.typing.send: false\n\
              rooms:\n  \"{Y}\":\n    \"[thread]\":\n      composer.markdown: false\n"
         ),
     );
@@ -1305,7 +1299,7 @@ fn a_thread_block_decides_for_threads_alone() {
         .expect("no sealed file");
     let g = graph();
     let keys = [
-        "privacy.receipts.public".to_owned(),
+        "privacy.typing.send".to_owned(),
         "composer.markdown".to_owned(),
     ];
     let at = |room, thread| {

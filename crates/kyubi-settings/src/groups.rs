@@ -989,15 +989,35 @@ impl Default for Media {
     }
 }
 
+/// Who learns how far you have read. Variants are listed from the safest to
+/// the least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum SendReceipts {
+    /// Nobody. Kyubi keeps it on this computer alone. Other apps of your
+    /// account, and the notifications on your phone, keep showing the
+    /// messages as unread.
+    None,
+    /// Your homeserver, which tells the other apps of your account.
+    #[default]
+    Private,
+    /// Everyone in the room, and your homeserver.
+    Public,
+}
+
 /// # Read receipts
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "privacy.receipts", order = 610)]
 pub struct Receipts {
-    /// # Send public read receipts
-    /// Send public read receipts, which tell everyone in the room how far
-    /// you have read. Off, Kyubi sends private receipts only.
-    #[setting(safe = false, sync = "default", tags = ["privacy"], keywords = ["read", "seen"])]
-    pub public: bool,
+    /// # Send read receipts
+    /// Who learns how far you have read. With `none`, nothing is sent and
+    /// rooms still become read in Kyubi on this computer. `private` tells
+    /// your homeserver, so that your other apps show the messages as read,
+    /// and `public` tells everyone in the room too.
+    #[setting(safe = "variants", sync = "default", tags = ["privacy"], keywords = ["read", "seen", "unread", "public"])]
+    pub send: SendReceipts,
 }
 
 /// # Typing notices

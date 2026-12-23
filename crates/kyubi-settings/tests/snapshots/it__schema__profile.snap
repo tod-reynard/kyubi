@@ -1665,12 +1665,27 @@ expression: s
         "safe": false
       }
     },
-    "privacy.receipts.public": {
-      "type": "boolean",
-      "title": "Send public read receipts",
-      "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-      "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-      "default": false,
+    "privacy.receipts.send": {
+      "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+      "type": "string",
+      "enum": [
+        "none",
+        "private",
+        "public"
+      ],
+      "enumDescriptions": [
+        "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+        "Your homeserver, which tells the other apps of your account.",
+        "Everyone in the room, and your homeserver."
+      ],
+      "markdownEnumDescriptions": [
+        "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+        "Your homeserver, which tells the other apps of your account.",
+        "Everyone in the room, and your homeserver."
+      ],
+      "title": "Send read receipts",
+      "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+      "default": "private",
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "default",
@@ -1678,7 +1693,11 @@ expression: s
         "privacy"
       ],
       "x-kyubi-safe-order": {
-        "safe": false
+        "safest-first": [
+          "none",
+          "private",
+          "public"
+        ]
       }
     },
     "privacy.screen_capture.exclude": {
@@ -4049,12 +4068,27 @@ expression: s
             "safe": false
           }
         },
-        "receipts.public": {
-          "type": "boolean",
-          "title": "Send public read receipts",
-          "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-          "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-          "default": false,
+        "receipts.send": {
+          "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+          "type": "string",
+          "enum": [
+            "none",
+            "private",
+            "public"
+          ],
+          "enumDescriptions": [
+            "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+            "Your homeserver, which tells the other apps of your account.",
+            "Everyone in the room, and your homeserver."
+          ],
+          "markdownEnumDescriptions": [
+            "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+            "Your homeserver, which tells the other apps of your account.",
+            "Everyone in the room, and your homeserver."
+          ],
+          "title": "Send read receipts",
+          "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+          "default": "private",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "default",
@@ -4062,7 +4096,11 @@ expression: s
             "privacy"
           ],
           "x-kyubi-safe-order": {
-            "safe": false
+            "safest-first": [
+              "none",
+              "private",
+              "public"
+            ]
           }
         },
         "screen_capture.exclude": {
@@ -4429,12 +4467,27 @@ expression: s
         "receipts": {
           "type": "object",
           "properties": {
-            "public": {
-              "type": "boolean",
-              "title": "Send public read receipts",
-              "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-              "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-              "default": false,
+            "send": {
+              "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+              "type": "string",
+              "enum": [
+                "none",
+                "private",
+                "public"
+              ],
+              "enumDescriptions": [
+                "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                "Your homeserver, which tells the other apps of your account.",
+                "Everyone in the room, and your homeserver."
+              ],
+              "markdownEnumDescriptions": [
+                "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                "Your homeserver, which tells the other apps of your account.",
+                "Everyone in the room, and your homeserver."
+              ],
+              "title": "Send read receipts",
+              "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+              "default": "private",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "default",
@@ -4442,7 +4495,11 @@ expression: s
                 "privacy"
               ],
               "x-kyubi-safe-order": {
-                "safe": false
+                "safest-first": [
+                  "none",
+                  "private",
+                  "public"
+                ]
               }
             }
           },
@@ -5351,12 +5408,27 @@ expression: s
             "safe": false
           }
         },
-        "privacy.receipts.public": {
-          "type": "boolean",
-          "title": "Send public read receipts",
-          "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-          "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-          "default": false,
+        "privacy.receipts.send": {
+          "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+          "type": "string",
+          "enum": [
+            "none",
+            "private",
+            "public"
+          ],
+          "enumDescriptions": [
+            "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+            "Your homeserver, which tells the other apps of your account.",
+            "Everyone in the room, and your homeserver."
+          ],
+          "markdownEnumDescriptions": [
+            "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+            "Your homeserver, which tells the other apps of your account.",
+            "Everyone in the room, and your homeserver."
+          ],
+          "title": "Send read receipts",
+          "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+          "default": "private",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "default",
@@ -5364,7 +5436,11 @@ expression: s
             "privacy"
           ],
           "x-kyubi-safe-order": {
-            "safe": false
+            "safest-first": [
+              "none",
+              "private",
+              "public"
+            ]
           }
         },
         "privacy.typing.send": {
@@ -6228,12 +6304,27 @@ expression: s
                 "safe": false
               }
             },
-            "receipts.public": {
-              "type": "boolean",
-              "title": "Send public read receipts",
-              "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-              "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-              "default": false,
+            "receipts.send": {
+              "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+              "type": "string",
+              "enum": [
+                "none",
+                "private",
+                "public"
+              ],
+              "enumDescriptions": [
+                "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                "Your homeserver, which tells the other apps of your account.",
+                "Everyone in the room, and your homeserver."
+              ],
+              "markdownEnumDescriptions": [
+                "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                "Your homeserver, which tells the other apps of your account.",
+                "Everyone in the room, and your homeserver."
+              ],
+              "title": "Send read receipts",
+              "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+              "default": "private",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "default",
@@ -6241,7 +6332,11 @@ expression: s
                 "privacy"
               ],
               "x-kyubi-safe-order": {
-                "safe": false
+                "safest-first": [
+                  "none",
+                  "private",
+                  "public"
+                ]
               }
             },
             "typing.send": {
@@ -6542,12 +6637,27 @@ expression: s
             "receipts": {
               "type": "object",
               "properties": {
-                "public": {
-                  "type": "boolean",
-                  "title": "Send public read receipts",
-                  "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-                  "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-                  "default": false,
+                "send": {
+                  "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+                  "type": "string",
+                  "enum": [
+                    "none",
+                    "private",
+                    "public"
+                  ],
+                  "enumDescriptions": [
+                    "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                    "Your homeserver, which tells the other apps of your account.",
+                    "Everyone in the room, and your homeserver."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                    "Your homeserver, which tells the other apps of your account.",
+                    "Everyone in the room, and your homeserver."
+                  ],
+                  "title": "Send read receipts",
+                  "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+                  "default": "private",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
                   "x-kyubi-sync": "default",
@@ -6555,7 +6665,11 @@ expression: s
                     "privacy"
                   ],
                   "x-kyubi-safe-order": {
-                    "safe": false
+                    "safest-first": [
+                      "none",
+                      "private",
+                      "public"
+                    ]
                   }
                 }
               },

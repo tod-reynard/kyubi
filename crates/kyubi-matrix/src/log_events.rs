@@ -301,6 +301,10 @@ pub const ACCOUNT_RECEIPT_SENT: &str = "account.receipt_sent";
 /// room, or none was on to end. `kind` and `thread` as for
 /// `account.receipt_sent`.
 pub const ACCOUNT_RECEIPT_NOT_NEEDED: &str = "account.receipt_not_needed";
+/// How far the account has read a room, or a thread of it where `thread`
+/// says so, was kept on this computer: `privacy.receipts.send` lets no
+/// receipt go out (D522).
+pub const ACCOUNT_RECEIPT_KEPT: &str = "account.receipt_kept";
 /// A command was refused because its room or account is read-only
 /// (`composer.read_only`, D350); `act` names what it would have done and
 /// `reason` is `read_only` or `setting_unread`.
@@ -993,6 +997,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_RECEIPT_NOT_NEEDED,
         level: "debug",
         fields: &[("kind", "string"), ("thread", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_RECEIPT_KEPT,
+        level: "info",
+        fields: &[("thread", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_ROOM_MARKED_READ,

@@ -6307,6 +6307,20 @@ Backfilled on 2026-12-19 (issue 2).
   `no_keys_mean_two_things_on_a_message` compares what holds there.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, clippy on `receipt_goes`, caught a mistake before landing
+
+- **Check**: `cargo clippy -p kyubi-core`, `match_same_arms`.
+- **Change under test**: where a read receipt goes (D522, SA-9).
+- **What failed**: two warnings, for two pairs of arms with one answer
+  each.
+- **Cause**: the proved body gave each case an arm of its own. The gate
+  that proved it does not run clippy, and its entry in the verification
+  ledger says that clippy was not run.
+- **Bug**: none, the answers were right.
+- **Follow-up**: the arms are merged, in this entry's commit, and the
+  module verifies as before.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, `stage_tests::a_quit_stops_each_profile_at_its_own_moment` by chance, flake
 
 - **Check**: the 50-seed view tests on Windows (`test-ui`), in a shared
@@ -6385,4 +6399,22 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none, nothing had landed.
 - **Follow-up**: `home` names only the views that belong in a dock, so
   features that add a view land in any order.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, tests of reads without a receipt hang now and then, wrong check
+
+- **Check**: `kyubi-matrix`'s tests, `account::own_reads::tests` and
+  `receipts::without_receipts_nothing_is_sent_and_the_room_is_read`, on
+  a busy container.
+- **Change under test**: a read that is not told (D522).
+- **What failed**: one in about three runs of all of them never ended.
+- **Cause**: wiremock waits for its own locks without tokio when a
+  server or a scoped mock is dropped (`wiremock-drop` in
+  `docs/upstream.toml`), which never ends in a poll that has used up
+  tokio's budget. Keeping a receipt and counting again is work without a
+  wait, so these polls do.
+- **Bug**: none.
+- **Follow-up**: the syncs of the one run without a budget, and the
+  other uses `mock_server::Server`; twelve runs of the first, four at a
+  time, ended.
 - **Model**: `claude-opus-5-6`, in Claude Code.

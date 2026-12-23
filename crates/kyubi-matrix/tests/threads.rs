@@ -13,7 +13,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use kyubi_core::thread_rules::Subscription;
+use kyubi_core::thread_rules::{Subscription, UnreadCounts};
 use kyubi_matrix::account::actor::AccountEvent;
 use kyubi_matrix::account::read_only::READ_ONLY;
 use kyubi_matrix::account::room_settings::{LookupFor, RoomSettingsLookups};
@@ -1103,6 +1103,24 @@ async fn info_root(
     }
 }
 
+/// The unread counts of `thread` as the actor said them last.
+fn info_counts(
+    events: &mut mpsc::UnboundedReceiver<AccountEvent>,
+    thread: ThreadKey,
+) -> Option<UnreadCounts> {
+    let mut last = None;
+    while let Ok(event) = events.try_recv() {
+        if let AccountEvent::Threads(ThreadEvent::Info {
+            thread: t, info, ..
+        }) = event
+            && t == thread
+        {
+            last = Some(info.counts);
+        }
+    }
+    last
+}
+
 /// A thread opened, closed and opened again names its root both times
 /// (TODO.md, "Threads: the rest of the module": a thread panel that the
 /// unread move filled, for a thread that had been open before, showed no
@@ -1112,7 +1130,7 @@ async fn info_root(
 /// from that cache.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reopened_thread_names_its_root_again() {
-    reopened_root(None).await;
+    Box::pin(reopened_root(None)).await;
 }
 
 /// As above, with a reply to the thread coming by sync while it is closed,
@@ -1120,9 +1138,9 @@ async fn a_reopened_thread_names_its_root_again() {
 /// reply joins the thread's cache, which the second open starts from.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_thread_reopened_after_a_synced_reply_names_its_root_again() {
-    reopened_root(Some(
+    Box::pin(reopened_root(Some(
         JoinedRoomBuilder::new(room_id!("!room:hs.test")).add_timeline_event(later_reply()),
-    ))
+    )))
     .await;
 }
 
@@ -1131,12 +1149,12 @@ async fn a_thread_reopened_after_a_synced_reply_names_its_root_again() {
 /// anew.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_thread_reopened_after_a_sync_gap_names_its_root_again() {
-    reopened_root(Some(
+    Box::pin(reopened_root(Some(
         JoinedRoomBuilder::new(room_id!("!room:hs.test"))
             .add_timeline_event(later_reply())
             .set_timeline_limited()
             .set_timeline_prev_batch("gap"),
-    ))
+    )))
     .await;
 }
 
@@ -1145,11 +1163,11 @@ async fn a_thread_reopened_after_a_sync_gap_names_its_root_again() {
 /// and only a limited timeline unloads all but its last chunk.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_thread_reopened_after_a_sync_with_a_token_names_its_root_again() {
-    reopened_root(Some(
+    Box::pin(reopened_root(Some(
         JoinedRoomBuilder::new(room_id!("!room:hs.test"))
             .add_timeline_event(later_reply())
             .set_timeline_prev_batch("token"),
-    ))
+    )))
     .await;
 }
 
@@ -1241,7 +1259,7 @@ async fn reopen(between: Option<JoinedRoomBuilder>) {
 }
 
 /// What a thread's receipt is under a settings route that answers
-/// `privacy.receipts.public` as `public` says from the lookup's room and
+/// `privacy.receipts.send` as `public` says from the lookup's room and
 /// whether it is for a thread: the receipt's type and the thread it names.
 async fn thread_receipt(
     public: impl Fn(Option<&RoomId>, bool) -> bool + Send + 'static,
@@ -1296,7 +1314,9 @@ async fn thread_receipt(
                 .iter()
                 .map(|k| match k.as_str() {
                     READ_ONLY => Some(json!(false)),
-                    "privacy.receipts.public" => Some(json!(value)),
+                    "privacy.receipts.send" => {
+                        Some(json!(if value { "public" } else { "private" }))
+                    }
                     _ => None,
                 })
                 .collect();
@@ -1335,7 +1355,7 @@ async fn thread_receipt(
     one
 }
 
-/// A thread marked read follows `privacy.receipts.public` as it resolves
+/// A thread marked read follows `privacy.receipts.send` as it resolves
 /// for the thread's own room (D54; audit finding S-1, bug B260): a room set
 /// to private receipts gets a private one where the account's value is
 /// public, and the other way round.
@@ -1357,23 +1377,26 @@ async fn marking_a_thread_read_follows_a_thread_block() {
     assert_eq!(kind, "m.read.private");
 }
 
-/// B98: a receipt for a thread is public or private as the room's own
-/// `privacy.receipts.public` says, and private when it cannot be read. In a
-/// read-only room, or one that cannot be told, it is private whatever that
-/// setting says (WA-2, WA-3).
+/// B98: a receipt for a thread is public, private or not sent as the room's
+/// own `privacy.receipts.send` says, and not sent when it cannot be read
+/// (D522). In a read-only room, or one that cannot be told, it is private
+/// at most (WA-2, WA-3).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_threads_receipt_follows_the_rooms_setting() {
     let off = Some(json!(false));
-    for (value, read_only, path) in [
-        (Some(json!(true)), off.clone(), "/receipt/m.read/"),
+    for (value, read_only, kind) in [
+        (Some(json!("public")), off.clone(), Some("m.read")),
         (
+            Some(json!("public")),
             Some(json!(true)),
-            Some(json!(true)),
-            "/receipt/m.read.private/",
+            Some("m.read.private"),
         ),
-        (Some(json!(true)), None, "/receipt/m.read.private/"),
-        (Some(json!(false)), off.clone(), "/receipt/m.read.private/"),
-        (None, off, "/receipt/m.read.private/"),
+        (Some(json!("public")), None, Some("m.read.private")),
+        (Some(json!("private")), off.clone(), Some("m.read.private")),
+        (Some(json!("none")), off.clone(), None),
+        (Some(json!("none")), Some(json!(true)), None),
+        (Some(json!(true)), off.clone(), None),
+        (None, off, None),
     ] {
         let mut account = account(
             ThreadingSupport::Enabled {
@@ -1425,7 +1448,7 @@ async fn a_threads_receipt_follows_the_rooms_setting() {
                     assert!(lookup.room_id.is_some(), "asked for the room");
                     let answers = lookup.keys.iter().map(|key| match key.as_str() {
                         READ_ONLY => read_only.clone(),
-                        "privacy.receipts.public" => answer.clone(),
+                        "privacy.receipts.send" => answer.clone(),
                         _ => None,
                     });
                     let _gone = lookup.reply.send(answers.collect());
@@ -1443,8 +1466,18 @@ async fn a_threads_receipt_follows_the_rooms_setting() {
             .command(ThreadCommand::MarkRead { room, thread, done })
             .await;
         answer.await.expect("answered").expect("marked");
-        assert_eq!(account.requests("POST", "/receipt/").await, 1);
-        assert_eq!(account.requests("POST", path).await, 1, "{value:?}");
+        let sent = account.requests("POST", "/receipt/").await;
+        assert_eq!(sent, usize::from(kind.is_some()), "{value:?}");
+        if let Some(kind) = kind {
+            let path = format!("/receipt/{kind}/");
+            assert_eq!(account.requests("POST", &path).await, 1, "{value:?}");
+        }
+        assert_eq!(account.requests("PUT", "marked_unread").await, 0);
+        // Either way the thread is read here, once the receipt is back.
+        if kind.is_none() {
+            let counts = info_counts(&mut account.events, thread);
+            assert_eq!(counts.map(|c| c.messages), Some(0), "{value:?}");
+        }
         account.threads.stop();
     }
 }

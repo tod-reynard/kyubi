@@ -87,12 +87,12 @@ setting's new max scope and the work.
 
 ## Overview
 
-A **setting** is one key, such as `privacy.receipts.public`, with a
-type, a default and metadata. A **setting group** is the Rust struct
-that declares a family of keys under one prefix. Every lookup is made
-for a [context](architecture.md#glossary) (an account and a room, an
-account and a space, or an account alone) as seen from one window. The
-window supplies the profile.
+A **setting** is one key, such as `privacy.receipts.send`, with a type,
+a default and metadata. A **setting group** is the Rust struct that
+declares a family of keys under one prefix. Every lookup is made for a
+[context](architecture.md#glossary) (an account and a room, an account
+and a space, or an account alone) as seen from one window. The window
+supplies the profile.
 
 `kyubi-settings` collects the values that apply to that context into a
 **layer stack**. A **layer** is the set of values one file section
@@ -803,12 +803,12 @@ user's values for S then reach that room. Therefore:
   security-ordered setting that must never come from a space at all gets
   max scope `account`.
 
-Example: the user sets `privacy.receipts.public = true` in community
+Example: the user sets `privacy.receipts.send = "public"` in community
 space S. An admin of S attaches the user's private room X. X's chain now
-contains S, but S's layer is untrusted for X, so `true` cannot loosen
-X's `false` default. In rooms the user pinned to S, `true` applies. The
-UI offers "pin all current rooms of S", which pins the rooms that exist
-now; rooms attached later are not pinned automatically.
+contains S, but S's layer is untrusted for X, so `public` cannot loosen
+X's `private` default. In rooms the user pinned to S, `public` applies.
+The UI offers "pin all current rooms of S", which pins the rooms that
+exist now; rooms attached later are not pinned automatically.
 
 ## Merge kinds, safety orders and layer trust
 
@@ -872,7 +872,7 @@ kind. Settings without a safety order take values from untrusted layers
 normally.
 
 This is how a `replace` setting that needs a per-room opt-in, such as
-`privacy.receipts.public`, stays safe against space admins: the user can
+`privacy.receipts.send`, stays safe against space admins: the user can
 loosen it in a room's own table, and no space binding or condition can.
 The same holds for every starred `replace` setting in
 [privacy-and-security.md](privacy-and-security.md#defaults).
@@ -934,11 +934,11 @@ Worked examples:
    `false`. Account A then says `true`: meet keeps `false`. A narrower
    scope cannot loosen what a broader one set, as the glossary's
    definition requires.
-2. `privacy.receipts.public` is `replace`, ordered `false` ⊑ `true`,
-   default `false`. Space S says `true` and is unpinned for room X: meet
-   gives `false`. Room Y is pinned to S, so S is trusted for Y and
-   `true` replaces. Room Y's own table then says `false`, which replaces
-   again.
+2. `privacy.receipts.send` is `replace`, ordered `none` ⊑ `private` ⊑
+   `public`, default `private`. Space S says `public` and is unpinned
+   for room X: meet gives `private`. Room Y is pinned to S, so S is
+   trusted for Y and `public` replaces. Room Y's own table then says
+   `none`, which replaces again.
 3. `privacy.media.autoload` is `replace`, ordered `never` ⊑ `joined` ⊑
    `all`, default `joined`. The account's `[dm]` block says `all`:
    `[dm]` is untrusted, so meet keeps `joined`. Its `[public]` block
@@ -1015,7 +1015,7 @@ registry test:
   reserved top-level key (`extends`, `rooms`, `spaces`,
   `settings_parent`, `$schema`).
 - An inline code span in a description that names a registered key, such
-  as `` `privacy.receipts.public` ``, becomes a link in the UI. A test
+  as `` `privacy.receipts.send` ``, becomes a link in the UI. A test
   fails on spans that look like keys but are not registered.
 - A deprecated key with `renamed_to` is still read and mapped to the new
   key, with a warning whose quick fix renames the key in the file
@@ -1201,7 +1201,7 @@ security-ordered, with the safe end first.
 | `privacy.media.autoload_other_servers` | `false`, **`true`** | room | replace | ordered; `false` holds back what another server than the account's own hosts until it is clicked ([D78](architecture.md#decision-records), Q160). Registered 2026-12-16 |
 | `privacy.media.check_own` | `never`, **`downloaded`**, `fetch` | room | replace | ordered; whether kyubi looks for metadata in the files the account sent, and whether it downloads its pictures for that, once each and slowly ([D581](architecture.md#decision-records), [Q870](open-questions.md#for-the-user)). Read by the account actor for each file that is drawn. Registered 2026-12-23 |
 | `privacy.media.mark_exposed` | **`false`**, `true` | room | replace | ordered; marks messages whose file gives something away, where the account may delete other people's messages ([D582](architecture.md#decision-records)). Registered 2026-12-23 |
-| `privacy.receipts.public` | **`false`**, `true` | room | replace | ordered |
+| `privacy.receipts.send` | `none`, **`private`**, `public` | room | replace | ordered; what tells others how far the account read. With `none` nothing is sent, the homeserver is told nothing either, and how far a room was read is kept on this computer ([D522](architecture.md#decision-records)). Registered 2026-12-23 in place of `privacy.receipts.public` (`true` is `public`, `false` is `private`), which is an unknown setting since |
 | `privacy.typing.send` | **`false`**, `true` | room | replace | ordered |
 | `privacy.presence.publish` | **`false`**, `true` | account | replace | ordered; effect account |
 | `privacy.profile.publish_timezone` | **`false`**, `true` | account | replace | ordered; effect account, since one publish acts on the account whatever window asks. Opts in to publishing the `m.tz` profile field, filled only from a value the user enters; kyubi never reads the OS timezone. `replace`, like `privacy.presence.publish`, so one account can opt in under an application-wide `false`. With max scope `account` no space or condition block can reach it, and the safety order would clamp an untrusted layer anyway. The owner kept it an opt-in rather than a fixed "never" on 2026-12-03 ([Q68](open-questions.md#for-the-user)) |
@@ -1391,7 +1391,7 @@ no schema.
 - Condition blocks are `patternProperties` matching `^(\[[a-z_]+\])+$`,
   whose sub-schema holds only room-settable settings.
 - Each setting appears twice, as a flat dotted property
-  (`"privacy.receipts.public"`) and inside nested objects, so completion
+  (`"privacy.receipts.send"`) and inside nested objects, so completion
   works in either style.
 - Unknown properties are not allowed (`additionalProperties: false`),
   but kyubi reports them as warnings, not errors (see
@@ -1456,7 +1456,7 @@ All three formats accept both styles, and they may be mixed in one file:
 
 ```jsonc
 {
-  "privacy.receipts.public": false,
+  "privacy.receipts.send": "private",
   "privacy": { "typing": { "send": false } }
 }
 ```
@@ -1469,8 +1469,8 @@ All three formats accept both styles, and they may be mixed in one file:
   (`"timeline.event_visibility.m.room.member"`) is an error. Event types
   and room IDs contain dots, so splitting would be ambiguous.
 - **TOML.** Dotted keys are already nested tables. Quoted keys
-  (`"privacy.receipts.public" = ...`) are a single key containing dots
-  and are split like a JSONC flat key.
+  (`"privacy.receipts.send" = ...`) are a single key containing dots and
+  are split like a JSONC flat key.
 - **Duplicates.** A setting given twice in one file section, as two flat
   keys, as a flat and a nested key, or as a YAML or JSONC duplicate key,
   is an error on every occurrence. The setting is then unset in that

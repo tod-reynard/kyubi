@@ -17,7 +17,8 @@
 //!   `TimelineFocusKind::receipt_thread`: `main` for a live timeline that
 //!   hides thread replies, unthreaded for one that shows them, the thread's
 //!   root for a thread timeline). It is public or private as
-//!   `privacy.receipts.public` resolves for the room;
+//!   `privacy.receipts.send` resolves for the room, and where that is
+//!   `none` it is kept on this computer instead (`super::own_reads`, D522);
 //! - a typing notice goes to the permit's room, through
 //!   `Room::typing_notice`, only while `privacy.typing.send` resolves to
 //!   `true` for it;
@@ -27,27 +28,27 @@
 //! A permit whose room or thread has no open timeline in this account sends
 //! nothing and answers [`ReceiptError::NotOpen`]. Both settings are read
 //! through the room-scope lookups of D54, and what the read gave goes to the
-//! core as it is: `kyubi_core::send::receipt_public` says whether the
-//! receipt is public (SA-9), and `typing_step` which typing notice is ended
-//! and whether one is turned on (SA-10). A setting that cannot be read
-//! gives the private receipt and no typing notice. In a read-only room the
-//! same two hold whatever the settings say (`super::read_only`, WA-2). This
-//! file decides
-//! nothing (D15).
+//! core as it is: `kyubi_core::send::receipt_goes` says who learns of the
+//! receipt (SA-9), and `typing_step` which typing notice is ended and
+//! whether one is turned on (SA-10). A setting that cannot be read sends
+//! neither. In a read-only room no receipt is public and there is no typing
+//! notice, whatever the settings say (`super::read_only`, WA-2). This file
+//! decides nothing (D15).
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use kyubi_core::key_pool::AcctId as CoreAcct;
 use kyubi_core::send::{
-    OwnReceipt, PrivacyRead, ReceiptKind, ReceiptPermit, TypingEnd, TypingStop, receipt_check,
-    receipt_public, typing_end, typing_step,
+    OwnReceipt, PrivacyRead, ReceiptGoes, ReceiptKind, ReceiptPermit, TypingEnd, TypingStop,
+    receipt_check, typing_end, typing_step,
 };
 use kyubi_core::wrong_account::{Act, ActAnswer};
-use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
+use matrix_sdk::ruma::events::receipt::ReceiptThread;
 use matrix_sdk::{Client, Room};
 use matrix_sdk_ui::timeline::Timeline;
 
+use super::own_reads::{self, KeptNews};
 use super::read_only;
 use super::room_settings::{self, LookupFor, RoomSettingsLookups};
 use super::rows::RoomKey;
@@ -56,8 +57,6 @@ use super::unread::{SentReceipt, would_send};
 use crate::log_events;
 use crate::storage::AcctId;
 
-/// The setting that makes read receipts public.
-const RECEIPTS_PUBLIC: &str = "privacy.receipts.public";
 /// The setting that allows typing notices.
 const TYPING_SEND: &str = "privacy.typing.send";
 
@@ -80,7 +79,7 @@ pub enum ReceiptError {
     /// The permit's room, or its thread, has no open timeline here.
     #[error("the permit's timeline is not open in this account")]
     NotOpen,
-    /// The read receipt's request failed.
+    /// The read receipt's request failed, or it could not be kept.
     #[error("the read receipt could not be sent")]
     Receipt(#[source] Box<matrix_sdk::Error>),
     /// The typing notice's request failed.
@@ -111,6 +110,12 @@ pub enum Done {
         /// Whether it was public.
         public: bool,
     },
+    /// `privacy.receipts.send` lets no read receipt go out, so how far the
+    /// account has read is kept on this computer (D522).
+    Kept {
+        /// Whether that was not known here yet.
+        news: bool,
+    },
     /// A typing notice was turned on.
     Typing,
     /// Typing notices are off for the room, so none was turned on.
@@ -132,9 +137,20 @@ impl Done {
         match self {
             Self::Read { sent, .. } => sent,
             Self::Typing => true,
+            Self::Kept { .. } => false,
             Self::TypingOff { ended } | Self::Stopped { ended } => ended,
         }
     }
+}
+
+/// An open timeline, as a receipt is sent on it.
+#[derive(Clone)]
+pub struct Receiving {
+    /// The timeline.
+    pub timeline: Arc<Timeline>,
+    /// What its receipts are for, as the SDK takes it from the timeline's
+    /// focus.
+    pub thread: ReceiptThread,
 }
 
 /// The account's automatic receipts: the route its settings are read
@@ -152,6 +168,10 @@ pub struct Receipts {
     /// The receipt sent last for each room's main timeline, for where the
     /// account stopped reading (`super::unread`).
     sent: HashMap<RoomKey, SentReceipt>,
+    /// Whether the client has threads apart from their rooms' timelines.
+    threaded: bool,
+    /// What a receipt that is kept here is told with.
+    news: Option<KeptNews>,
     client: Client,
 }
 
@@ -165,8 +185,19 @@ impl Receipts {
             settings: lookups.map(|l| (acct.to_string(), l)),
             typing: None,
             sent: HashMap::new(),
+            threaded: false,
+            news: None,
             client,
         }
+    }
+
+    /// Tells `news` of what is read without a receipt. `threaded` is whether
+    /// the client has threads apart from their rooms' timelines.
+    #[must_use]
+    pub fn with_kept(mut self, threaded: bool, news: Option<KeptNews>) -> Self {
+        self.threaded = threaded;
+        self.news = news;
+        self
     }
 
     /// The receipt sent last for `room`'s main timeline.
@@ -175,7 +206,8 @@ impl Receipts {
     }
 
     /// Carries out one command. `main` gives a room's open live timeline
-    /// and `thread` a thread's open timeline.
+    /// and `thread` a thread's open timeline, each with what its receipts
+    /// are for.
     ///
     /// # Errors
     ///
@@ -186,8 +218,8 @@ impl Receipts {
     pub async fn command(
         &mut self,
         command: ReceiptCommand,
-        main: impl Fn(RoomKey) -> Option<Arc<Timeline>> + Sync,
-        thread: impl Fn(RoomKey, ThreadKey) -> Option<Arc<Timeline>> + Sync,
+        main: impl Fn(RoomKey) -> Option<Receiving> + Sync,
+        thread: impl Fn(RoomKey, ThreadKey) -> Option<Receiving> + Sync,
     ) -> Result<Done, ReceiptError> {
         let mut on_thread = false;
         let (kind, result) = match command {
@@ -217,7 +249,9 @@ impl Receipts {
                     Done::TypingOff { ended: true } => ("typing_stop", false, false),
                     _ => (kind, false, false),
                 };
-                if done.sent() {
+                if matches!(done, Done::Kept { news: true }) {
+                    // `own_reads::keep` said so.
+                } else if done.sent() {
                     tracing::info!(name: log_events::ACCOUNT_RECEIPT_SENT, kind, thread, public);
                 } else {
                     tracing::debug!(name: log_events::ACCOUNT_RECEIPT_NOT_NEEDED, kind, thread);
@@ -235,17 +269,16 @@ impl Receipts {
     async fn read(
         &mut self,
         permit: OwnReceipt,
-        main: &(dyn Fn(RoomKey) -> Option<Arc<Timeline>> + Sync),
-        thread: &(dyn Fn(RoomKey, ThreadKey) -> Option<Arc<Timeline>> + Sync),
+        main: &(dyn Fn(RoomKey) -> Option<Receiving> + Sync),
+        thread: &(dyn Fn(RoomKey, ThreadKey) -> Option<Receiving> + Sync),
     ) -> Result<Done, ReceiptError> {
-        let timeline = named(&permit, main, thread).ok_or(ReceiptError::NotOpen)?;
+        let on = named(&permit, main, thread).ok_or(ReceiptError::NotOpen)?;
+        let timeline = on.timeline;
         let target = LookupFor::of(permit.thread().as_ref());
         let settings = self.settings.as_ref();
-        let public = public_in(&self.client, settings, timeline.room(), target).await;
-        let receipt = if public {
-            ReceiptType::Read
-        } else {
-            ReceiptType::ReadPrivate
+        let goes = own_reads::goes(&self.client, settings, timeline.room(), target).await;
+        let Some(receipt) = own_reads::sent_as(goes) else {
+            return self.keep(&timeline, &on.thread).await;
         };
         // Read before the request, which other events may arrive during.
         let ahead = match permit.thread() {
@@ -259,7 +292,25 @@ impl Receipts {
         if sent && let Some(ahead) = ahead {
             self.sent.insert(RoomKey(permit.room()), ahead);
         }
+        let public = goes == ReceiptGoes::Public;
         Ok(Done::Read { sent, public })
+    }
+
+    /// Keeps on this computer that the account has read `timeline` up to its
+    /// newest event, which a receipt would name.
+    async fn keep(
+        &self,
+        timeline: &Timeline,
+        thread: &ReceiptThread,
+    ) -> Result<Done, ReceiptError> {
+        let Some(event) = timeline.latest_event_id().await else {
+            return Ok(Done::Kept { news: false });
+        };
+        let room = timeline.room();
+        let news = own_reads::keep(room, self.threaded, thread, &event, self.news.as_ref())
+            .await
+            .map_err(|e| ReceiptError::Receipt(Box::new(e)))?;
+        Ok(Done::Kept { news })
     }
 
     /// Turns on the typing notice `permit` allows in its room, ending one
@@ -268,11 +319,11 @@ impl Receipts {
     async fn type_in(
         &mut self,
         permit: OwnReceipt,
-        main: &(dyn Fn(RoomKey) -> Option<Arc<Timeline>> + Sync),
-        thread: &(dyn Fn(RoomKey, ThreadKey) -> Option<Arc<Timeline>> + Sync),
+        main: &(dyn Fn(RoomKey) -> Option<Receiving> + Sync),
+        thread: &(dyn Fn(RoomKey, ThreadKey) -> Option<Receiving> + Sync),
     ) -> Result<Done, ReceiptError> {
-        let timeline = named(&permit, main, thread).ok_or(ReceiptError::NotOpen)?;
-        let room = timeline.room().clone();
+        let on = named(&permit, main, thread).ok_or(ReceiptError::NotOpen)?;
+        let room = on.timeline.room().clone();
         let target = LookupFor::of(permit.thread().as_ref());
         // A notice withheld in a read-only room (WA-2) is one its setting
         // turns off: one that is on is still ended.
@@ -330,31 +381,13 @@ impl Receipts {
     }
 }
 
-/// Whether a read receipt the account sends in `room`, or for a thread of
-/// it, is public, as `privacy.receipts.public` resolves there now (SA-9). In
-/// a read-only room it is private whatever that setting says (WA-2).
-pub(super) async fn public_in(
-    client: &Client,
-    settings: Option<&(String, RoomSettingsLookups)>,
-    room: &Room,
-    target: LookupFor,
-) -> bool {
-    let own = match read_only::in_room(client, settings, Act::ReadReceipt, room, target).await {
-        ActAnswer::Allowed => {
-            room_settings::privacy(client, settings, room, target, RECEIPTS_PUBLIC).await
-        }
-        _ => PrivacyRead::Value(false),
-    };
-    receipt_public(own)
-}
-
 /// The open timeline a permit names: the room's main timeline, or the
 /// thread's.
 fn named(
     permit: &OwnReceipt,
-    main: &(dyn Fn(RoomKey) -> Option<Arc<Timeline>> + Sync),
-    thread: &(dyn Fn(RoomKey, ThreadKey) -> Option<Arc<Timeline>> + Sync),
-) -> Option<Arc<Timeline>> {
+    main: &(dyn Fn(RoomKey) -> Option<Receiving> + Sync),
+    thread: &(dyn Fn(RoomKey, ThreadKey) -> Option<Receiving> + Sync),
+) -> Option<Receiving> {
     let room = RoomKey(permit.room());
     match permit.thread() {
         None => main(room),

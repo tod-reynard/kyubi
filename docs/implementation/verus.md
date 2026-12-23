@@ -73,7 +73,7 @@ and time is never read.
 `copied`, `identity_reset`, `status_bar`, `message_search`, `person`,
 `quiet`, `membership`, `switcher`, `space_order`, `moderation`,
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
-`message_text`, `command`, `reading`, `levels`, `database`,
+`message_text`, `command`, `reading`, `levels`, `kept_read`, `database`,
 `room_sidebar`, `image_packs`, `command_search`, `account_edit`,
 `reactions`, plus `trusted`. The names for components 8 to 18 are
 **proposed**. A new decision gets its own module, or a fold into an

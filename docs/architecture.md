@@ -5641,8 +5641,9 @@ message, at the right beside it, under its time.
 - **Nothing more is sent.** The receipts already arrive with the sync.
   Kyubi's own receipts go out as before, private by default, under the
   core's permit (D11, D61), so other people see the user's avatar only
-  where `privacy.receipts.public` is on. A reader's avatar image is
-  fetched as every other avatar is, from the account's homeserver.
+  where `privacy.receipts.send` is `public` (`privacy.receipts.public`
+  until D522). A reader's avatar image is fetched as every other avatar
+  is, from the account's homeserver.
 - **No "New messages" line yet.** The SDK's switch for receipts also
   turns on its read-marker row, which follows `m.fully_read`. Kyubi
   never moves that marker, so the line would stand where another client
@@ -7692,9 +7693,10 @@ gate in the account's actor.
   room sees anything it does. Refused are messages, replies, reactions,
   attachments, polls and votes, pins, invitations, changes to a space's
   list of rooms, and making a room or a direct chat. A typing notice is
-  not sent, and a read receipt goes out private whatever
-  `privacy.receipts.public` says: only the account's own homeserver sees
-  it, and without it unread counts would never clear.
+  not sent, and a read receipt goes out private at most, whatever
+  `privacy.receipts.send` says (none where that is `none`, D522): only
+  the account's own homeserver sees it, and without it unread counts
+  would never clear.
 - **What stays possible.** Joining and leaving, since they say which
   rooms one reads; reporting, which other members do not see; verifying
   a device or a person, and everything the encryption needs, since a
@@ -9281,8 +9283,9 @@ set kyubi apart (D23).
 
 - **An explicit act.** `notifications::MarkRead` sends a read receipt
   for the room's newest event the account holds, through the group's own
-  account. It is public or private as `privacy.receipts.public` resolves
-  for the room (SA-9), as an automatic receipt is.
+  account. It is public, private or kept on this computer only as
+  `privacy.receipts.send` resolves for the room (SA-9, D522), as an
+  automatic receipt is.
 - **For the whole room, threads too** (**proposed**), since the user
   says they are done with the room: the receipt is unthreaded, which
   covers its threads by the specification. It names the newest event
@@ -9292,6 +9295,12 @@ set kyubi apart (D23).
   gets a receipt of its own, since that SDK counts a thread as read by
   its own receipts alone. An older thread the inbox holds nothing of
   gets none, and such a client may go on counting it.
+- **A room and its threads can go two ways** (**proposed**), since a
+  setting for threads may differ from the room's (D522). An unthreaded
+  receipt would then speak for the threads too, so the room's is one for
+  what stands outside threads (`main`), and each thread goes as its own
+  setting says. Where only a reply could be named for the room, its
+  receipt is kept on this computer.
 - **Up to the moment it is asked for.** What the receipts name is chosen
   when the user confirms. A message that arrives after that stays
   unread, however long an account waits for its turn, and nothing leaves
@@ -10576,6 +10585,56 @@ button then leads back to the reply.
 Reason: a room that opens in the middle of its messages needs a short
 way to their end, and a jump that cannot be undone is one people learn
 not to make.
+
+### D522. An account can send no read receipts at all (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner was asked on 2026-12-23 whether Kyubi should be able to send
+no read receipts, and said yes. A private receipt is not seen by the
+people in the room, but the homeserver gets it: it learns which rooms
+are read, when, and how far.
+
+- **One setting, three values.** `privacy.receipts.send` is `none`,
+  `private` or `public`, from the safest to the least safe, and takes
+  the place of `privacy.receipts.public`. It holds where that one did,
+  for a room, a space, an account or all, and `private` stays the
+  default. The old key is not read any more: a file that has it is
+  reported as one with an unknown setting is (**proposed**, since nobody
+  has written it but the owner).
+- **`none` covers every receipt**: those that follow what is on screen,
+  a thread's, and those of the inbox's "mark read". The flag that marks
+  a room unread (`m.marked_unread`), which matrix-sdk takes back
+  together with a receipt, is left alone too, since taking it back says
+  the same. `m.fully_read` is written in no case.
+- **Threads that send none stay untold.** Where a room sends receipts
+  and its threads send none, marking the room read names only what is
+  outside threads (D431).
+- **What cannot be read counts as `none`**, as the safest value does for
+  every setting (D147). That changes SA-9, under which an unread setting
+  gave the private receipt.
+- **A read-only room** (D350) turns a public receipt into a private one
+  and leaves `none` as it is.
+- **Read all the same.** What would have been sent is kept on this
+  computer instead, so the room and its line "New messages" (D520), its
+  counts, its threads and the inbox go by it, now and after a restart.
+  It is kept in the account's encrypted matrix-sdk store, beside the
+  receipts that came from the server and under a type of its own, so no
+  new file is written and a receipt from another client does not
+  overwrite it. Of the two, the later one counts.
+- **What it costs.** Other clients of the account, and the server's
+  counts that a phone's notifications go by, keep showing the messages
+  as unread. A log-out loses the marks with the store. When the setting
+  goes back to `private`, the next receipt says how far everything was
+  read, the time without receipts included.
+- **What it does not hide.** The server still sees when a room's older
+  messages or its pictures are fetched, and that somebody writes. Those
+  have settings of their own, or none.
+
+*Built (2026-12-23):* `kyubi_core::send::receipt_goes` decides where a
+receipt goes, `kyubi-matrix`'s `account/own_reads.rs` keeps what goes
+nowhere, and `kyubi_core::kept_read` says what is unread after it. What
+was read this way does not notify either when its key comes late (D500).
+Tried in the running app: a room read under `none` stayed read after a
+restart, and the homeserver still had the earlier receipt.
 
 ### D540. The account manager has a page for each account (accepted as a feature; the choices listed as proposed are proposed)
 

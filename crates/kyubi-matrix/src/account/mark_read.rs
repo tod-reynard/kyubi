@@ -13,9 +13,12 @@
 //! up to there. So each thread with a later reply gets a receipt of its own,
 //! and so does each one the UI names, since the SDK counts a thread as read
 //! by its own receipts alone. All are public or private as
-//! `privacy.receipts.public` resolves for the room, and for its threads
-//! where the receipt is a thread's (SA-9), and private in a read-only room
-//! (WA-2), as an automatic receipt is (`super::receipts`).
+//! `privacy.receipts.send` resolves for the room, and for its threads
+//! where the receipt is a thread's (SA-9), and never public in a read-only
+//! room (WA-2), as an automatic receipt is (`super::receipts`). Where the
+//! setting is `none`, nothing is sent and each is kept on this computer
+//! instead (`super::own_reads`, D522). Where the room and its threads do not
+//! go the same way, the room's receipt is for what is outside threads alone.
 //!
 //! What each receipt names is chosen as soon as the command is heard, from
 //! the account's own store, so that a message which arrives while the
@@ -28,6 +31,7 @@
 //! caller's (`kyubi_core::inbox::to_mark`, `kyubi_core::timing`).
 
 use kyubi_core::notify::SharedEvent;
+use kyubi_core::send::ReceiptGoes;
 use matrix_sdk::deserialized_responses::TimelineEvent;
 use matrix_sdk::ruma::OwnedEventId;
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
@@ -37,7 +41,7 @@ use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 
 use super::notify::{ProfileIds, ReadPart, event_time, not_after_now};
-use super::receipts;
+use super::own_reads::{self, KeptNews};
 use super::room_settings::{LookupFor, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
 use crate::log_events;
@@ -70,14 +74,17 @@ pub struct Marked {
     /// The room.
     pub room: RoomKey,
     /// How far its receipts read it, each part up to a time, once all of
-    /// them went out; `None` where one did not. A thread the account holds
-    /// no reply of has no receipt of its own.
+    /// them went out or were kept here; `None` where one did not. A thread
+    /// the account holds no reply of has no receipt of its own.
     pub read: Option<Vec<(ReadPart, u64)>>,
 }
 
 /// One receipt to send.
 struct Chosen {
     thread: ReceiptThread,
+    /// Whether the event is known to stand outside threads, so that a receipt
+    /// for the room without them may name it.
+    outside: bool,
     /// `None` for a thread the profile's interner cannot name.
     part: Option<ReadPart>,
     event: OwnedEventId,
@@ -96,10 +103,12 @@ pub struct MarkReader {
     /// The profile's interner, which names the threads' roots.
     pub ids: Option<ProfileIds>,
     /// The account's `acct-id` and its room-scope settings route; `None`
-    /// gives the private receipt (SA-9).
+    /// sends no receipt (SA-9).
     pub settings: Option<(String, RoomSettingsLookups)>,
     /// Whether the client has threads apart from their rooms' timelines.
     pub threaded: bool,
+    /// Where receipts that are kept here are told of.
+    pub news: Option<KeptNews>,
 }
 
 impl MarkReader {
@@ -132,36 +141,49 @@ impl MarkReader {
             tracing::warn!(name: log_events::ACCOUNT_ROOM_MARK_FAILED, reason = "no_event");
             return None;
         };
-        let public = self.public(&room, LookupFor::Room).await;
-        let in_threads = self.public(&room, LookupFor::Thread).await;
+        let whole = self.goes(&room, LookupFor::Room).await;
+        let in_threads = self.goes(&room, LookupFor::Thread).await;
         let mut read = Vec::with_capacity(receipts.len());
         for receipt in receipts {
-            let shown = match receipt.thread {
+            let goes = match receipt.thread {
                 ReceiptThread::Thread(_) => in_threads,
-                _ => public,
+                _ => whole,
             };
-            let kind = if shown {
-                ReceiptType::Read
+            let (mut thread, event) = (receipt.thread, receipt.event);
+            let mut kind = own_reads::sent_as(goes);
+            // One receipt for the room and its threads tells of both, so it
+            // goes out only where both go the same way (D522).
+            let for_both = thread == ReceiptThread::Unthreaded && kind.is_some();
+            if for_both && self.threaded && in_threads != whole {
+                if receipt.outside {
+                    thread = ReceiptThread::Main;
+                } else {
+                    kind = None;
+                }
+            }
+            let done = if let Some(kind) = kind {
+                send(&room, kind, thread, event).await
             } else {
-                ReceiptType::ReadPrivate
+                own_reads::keep(&room, self.threaded, &thread, &event, self.news.as_ref())
+                    .await
+                    .map(|_news| ())
             };
-            let sent = room
-                .send_single_receipt(kind, receipt.thread, receipt.event)
-                .await;
-            if sent.is_err() {
+            if done.is_err() {
                 tracing::warn!(name: log_events::ACCOUNT_ROOM_MARK_FAILED, reason = "request");
                 return None;
             }
             read.extend(receipt.part.map(|part| (part, receipt.at)));
         }
-        tracing::info!(name: log_events::ACCOUNT_ROOM_MARKED_READ, public);
+        if whole != ReceiptGoes::Nowhere {
+            let public = whole == ReceiptGoes::Public;
+            tracing::info!(name: log_events::ACCOUNT_ROOM_MARKED_READ, public);
+        }
         Some(read)
     }
 
-    /// Whether a receipt for the room, or for a thread of it, is public
-    /// (SA-9), which it never is in a read-only room (WA-2).
-    async fn public(&self, room: &Room, target: LookupFor) -> bool {
-        receipts::public_in(&self.client, self.settings.as_ref(), room, target).await
+    /// Where a receipt for the room, or for a thread of it, goes (SA-9).
+    async fn goes(&self, room: &Room, target: LookupFor) -> ReceiptGoes {
+        own_reads::goes(&self.client, self.settings.as_ref(), room, target).await
     }
 
     /// The room's receipt and then its threads'. `None` where the account
@@ -174,7 +196,9 @@ impl MarkReader {
         let root_of = |event: &TimelineEvent| self.threaded.then(|| thread_root(event)).flatten();
         let outside = |event: &TimelineEvent| root_of(event).is_none();
         // A cache that holds replies alone still has the newest of them.
-        let (event, at) = newest(&held, outside)
+        let newest_outside = newest(&held, outside);
+        let is_outside = newest_outside.is_some();
+        let (event, at) = newest_outside
             .or_else(|| newest(&held, |_| true))
             .or_else(|| {
                 let latest = room.latest_event();
@@ -201,6 +225,7 @@ impl MarkReader {
         }
         let mut receipts = vec![Chosen {
             thread: ReceiptThread::Unthreaded,
+            outside: is_outside,
             part: Some(ReadPart::Whole),
             event,
             at,
@@ -221,6 +246,7 @@ impl MarkReader {
             receipts.push(Chosen {
                 part: ids.map(|ids| ReadPart::Thread(ids.event(room.room_id(), &root))),
                 thread: ReceiptThread::Thread(root),
+                outside: false,
                 event,
                 at,
             });
@@ -233,6 +259,22 @@ impl MarkReader {
         let (id, root) = self.ids.as_ref()?.event_id(shared)?;
         (id == room.room_id()).then_some(root)
     }
+}
+
+/// Sends a receipt. One for a room without its threads takes back that the
+/// room was marked unread, as the SDK does for one that covers both.
+async fn send(
+    room: &Room,
+    kind: ReceiptType,
+    thread: ReceiptThread,
+    event: OwnedEventId,
+) -> Result<(), matrix_sdk::Error> {
+    let alone = thread == ReceiptThread::Main;
+    room.send_single_receipt(kind, thread, event).await?;
+    if alone {
+        room.set_unread_flag(false).await?;
+    }
+    Ok(())
 }
 
 /// The root of the thread an event is a reply in, as the SDK reads it.

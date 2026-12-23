@@ -31,10 +31,10 @@ use futures_util::{FutureExt as _, StreamExt as _};
 use kyubi_core::attachment::AttachmentPermit;
 use kyubi_core::key_pool::{RowAction, needs_confirmation};
 use kyubi_core::notify::SharedEvent;
-use kyubi_core::send::SendPermit;
+use kyubi_core::send::{ReceiptGoes, SendPermit};
 use kyubi_core::thread_rules::{Subscription, ThreadFacts, UnreadCounts};
 use matrix_sdk::room::reply::{EnforceThread, Reply};
-use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
+use matrix_sdk::ruma::events::receipt::ReceiptThread;
 use matrix_sdk::ruma::events::relation::RelationType;
 use matrix_sdk::ruma::events::room::message::{
     AddMentions, ReplyWithinThread, RoomMessageEventContentWithoutRelation,
@@ -63,9 +63,10 @@ use super::actor::{AccountEvent, SendError};
 use super::attachments::{Reviewed, upload};
 use super::edits::RightsWatch;
 use super::mentions::DraftText;
+use super::own_reads;
 use super::polls::PollWatch;
 use super::readers::{MemberChanges, ReadBy, next_members};
-use super::receipts;
+use super::receipts::Receiving;
 use super::room_settings::{LookupFor, RoomSettingsLookups};
 use super::rows::{self, Keys, Person, RoomKey, RootSummary, RowThread, TimelineRow, quoted};
 use super::send_as::{SendAs, Target};
@@ -412,9 +413,9 @@ pub enum ThreadCommand {
     },
     /// Send a threaded read receipt on an open thread's latest event
     /// (MSC3771): the receipt's thread follows the timeline's focus. The
-    /// actor reads `privacy.receipts.public` for the thread's room, its
+    /// actor reads `privacy.receipts.send` for the thread's room, its
     /// `[thread]` blocks included, and the core says from that whether the
-    /// receipt is public (SA-9).
+    /// receipt is public, private or kept here (SA-9, D522).
     MarkRead {
         /// The room.
         room: RoomKey,
@@ -659,10 +660,11 @@ pub struct Threads {
     /// rows are marked from, as a room timeline's are.
     seat: Option<Seat>,
     /// The account's `acct-id` and its room-scope settings route (D54);
-    /// `None` reads nothing, so a receipt is private.
+    /// `None` reads nothing, so no receipt is sent.
     settings: Option<(String, RoomSettingsLookups)>,
     /// The profile's interner, by which the UI names a thread's root.
     numbers: Option<super::notify::ProfileIds>,
+    news: Option<own_reads::KeptNews>,
 }
 
 impl Threads {
@@ -690,6 +692,7 @@ impl Threads {
             seat: None,
             settings: None,
             numbers: None,
+            news: None,
         }
     }
 
@@ -720,6 +723,13 @@ impl Threads {
     /// named and found through (`super::saved`).
     pub(crate) fn ids(&self) -> &ThreadKeys {
         &self.ids
+    }
+
+    /// Tells `news` of what is read without a receipt.
+    #[must_use]
+    pub fn with_kept(mut self, news: Option<own_reads::KeptNews>) -> Self {
+        self.news = news;
+        self
     }
 
     /// Finds threads by the roots `numbers` numbered.
@@ -759,6 +769,16 @@ impl Threads {
         self.timelines
             .get(&(room, thread))
             .map(|open| (Arc::clone(&open.timeline), open.generation))
+    }
+
+    /// The same timeline, with the thread its receipts are for.
+    pub fn receiving(&self, room: RoomKey, thread: ThreadKey) -> Option<Receiving> {
+        let (timeline, _) = self.open_timeline(room, thread)?;
+        let (_, root) = self.ids.root(thread)?;
+        Some(Receiving {
+            timeline,
+            thread: ReceiptThread::Thread(root),
+        })
     }
 
     /// Carries out one command.
@@ -1116,24 +1136,25 @@ impl Threads {
             .timelines
             .get(&(room, thread))
             .ok_or(ThreadError::NotOpen)?;
-        let public = receipts::public_in(
-            &self.client,
-            self.settings.as_ref(),
-            open.timeline.room(),
-            LookupFor::Thread,
-        )
-        .await;
-        let receipt = if public {
-            ReceiptType::Read
-        } else {
-            ReceiptType::ReadPrivate
-        };
-        let sent = open
-            .timeline
-            .mark_as_read(receipt)
-            .await
-            .map_err(|e| ThreadError::Request(Box::new(e)))?;
-        tracing::info!(name: log_events::ACCOUNT_THREAD_READ, public, sent);
+        let timeline = Arc::clone(&open.timeline);
+        let settings = self.settings.as_ref();
+        let of = timeline.room();
+        let goes = own_reads::goes(&self.client, settings, of, LookupFor::Thread).await;
+        if let Some(receipt) = own_reads::sent_as(goes) {
+            let sent = timeline
+                .mark_as_read(receipt)
+                .await
+                .map_err(|e| ThreadError::Request(Box::new(e)))?;
+            let public = goes == ReceiptGoes::Public;
+            tracing::info!(name: log_events::ACCOUNT_THREAD_READ, public, sent);
+        } else if let Some(event) = timeline.latest_event_id().await {
+            let (_, root) = self.room(room, thread)?;
+            let on = ReceiptThread::Thread(root);
+            // Whether threads are apart matters to a room's counts alone.
+            let _news = own_reads::keep(of, true, &on, &event, self.news.as_ref())
+                .await
+                .map_err(|e| ThreadError::Request(Box::new(e)))?;
+        }
         self.send_info(room, thread).await;
         Ok(())
     }
@@ -1475,7 +1496,8 @@ pub(crate) async fn subscription_of(
 }
 
 /// Reads a thread's facts: its subscription from the local store, its
-/// unread counts from the event cache's store, and the memory, noting
+/// unread counts from the event cache's store, or from what was read
+/// without a receipt since (D522), and the memory, noting
 /// what was seen now (an unread mention, the user's own root or reply).
 async fn read_info(
     client: &Client,
@@ -1489,11 +1511,17 @@ async fn read_info(
     let subscription = subscription_of(client, &room_id, root).await;
     let counts = match client.event_cache() {
         Some(cache) => match cache.thread_info(&room_id, root).await {
-            Ok(Some(info)) => UnreadCounts {
-                messages: info.read_receipts.num_unread,
-                notifications: info.read_receipts.num_notifications,
-                mentions: info.read_receipts.num_mentions,
-            },
+            Ok(Some(info)) => {
+                let read = info.read_receipts;
+                let known = read.latest_active.as_ref().map(|known| &*known.event_id);
+                own_reads::thread_counts(room, root, known)
+                    .await
+                    .unwrap_or(UnreadCounts {
+                        messages: read.num_unread,
+                        notifications: read.num_notifications,
+                        mentions: read.num_mentions,
+                    })
+            }
             Ok(None) | Err(_) => no_counts(),
         },
         None => no_counts(),

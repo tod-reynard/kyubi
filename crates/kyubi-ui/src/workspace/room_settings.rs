@@ -676,7 +676,7 @@ mod tests {
         cx.dispatch_action(DiscardUnreadRoomSettings);
         assert!(said(&ws, cx).1.starts_with("Refused"));
 
-        let part = r#"{ "rooms": { "!r:example.org": { "privacy.receipts.public": 3 } } }"#;
+        let part = r#"{ "rooms": { "!r:example.org": { "privacy.typing.send": 3 } } }"#;
         give(cx, &acct, RoomsText::Text(part.to_owned()));
         let once = said(&ws, cx).0;
         assert!(once.starts_with(LOST));
