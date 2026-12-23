@@ -128,6 +128,12 @@ pub mod actions {
             /// Which.
             side: Side,
         },
+        /// A profile (D240).
+        Profile {
+            /// Its name; none for the one shown.
+            #[serde(default)]
+            name: Option<String>,
+        },
         /// The status bar.
         StatusBar,
     }
@@ -511,7 +517,10 @@ impl Workspace {
                 }
             }
             // Their actions name them.
-            Subject::Account { .. } | Subject::Dock { .. } | Subject::StatusBar => {}
+            Subject::Account { .. }
+            | Subject::Dock { .. }
+            | Subject::Profile { .. }
+            | Subject::StatusBar => {}
         }
         cx.notify();
         self.status.is_none()
@@ -610,6 +619,23 @@ impl Workspace {
             Subject::Dock { side } => {
                 self.dock_items(&mut items, *side);
                 "Dock"
+            }
+            Subject::Profile { name } => {
+                use crate::actions::profile;
+                let (rename, unload) = (name.clone(), name.clone());
+                items.named("switch", "Switch profile", profile::OpenSwitcher);
+                items.named(
+                    "rename",
+                    "Rename profile",
+                    profile::Rename {
+                        name: rename,
+                        label: None,
+                    },
+                );
+                items.named("new", "New profile", profile::Create { label: None });
+                items.line();
+                items.named("disconnect", "Disconnect", profile::Unload { name: unload });
+                "Profile"
             }
             Subject::StatusBar => {
                 for part in Part::ALL {
@@ -885,6 +911,16 @@ impl Workspace {
             "Manage accounts",
             workspace_actions::OpenAccountManager,
         );
+        if self.stage().is_some() {
+            items.named(
+                "move",
+                "Move to another profile",
+                crate::actions::profile::MoveAccount {
+                    account: Some(account),
+                    ..Default::default()
+                },
+            );
+        }
     }
 
     /// The entries of panel `raw`, by where it is: a dock's panel is not
@@ -1036,6 +1072,7 @@ impl Workspace {
                 let name = region_name(Self::dock(*side));
                 ("kyubi.bar.dock", format!(".{name}"))
             }
+            Subject::Profile { .. } => ("kyubi.bar.profile", ".profile".to_owned()),
             Subject::StatusBar => ("kyubi.status", ".view".to_owned()),
         };
         let inside = |b: Bounds<Pixels>| {

@@ -141,7 +141,7 @@ impl AvatarsUi {
 
 /// The letters that stand for a name: the first of its first two words,
 /// passing over the sigil of an ID or an alias.
-pub(super) fn initials(name: &str) -> String {
+pub(crate) fn initials(name: &str) -> String {
     name.split(|c: char| c.is_whitespace() || c == '-' || c == '_')
         .filter_map(|word| word.chars().find(|c| c.is_alphanumeric()))
         .take(2)

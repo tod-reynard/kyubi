@@ -846,6 +846,22 @@ expression: s
         "safe": false
       }
     },
+    "privacy.timing.within_profile": {
+      "type": "boolean",
+      "title": "Delay each account in a profile",
+      "description": "Whether an account waits its own random time before it connects when\nits profile is connected, and before it stops when the profile is\ndisconnected. Off, the accounts of a profile start and stop together.",
+      "markdownDescription": "Whether an account waits its own random time before it connects when\nits profile is connected, and before it stops when the profile is\ndisconnected. Off, the accounts of a profile start and stop together.",
+      "default": false,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": true
+      }
+    },
     "privacy.typing.send": {
       "type": "boolean",
       "title": "Send typing notices",
@@ -1910,6 +1926,22 @@ expression: s
             "safe": false
           }
         },
+        "timing.within_profile": {
+          "type": "boolean",
+          "title": "Delay each account in a profile",
+          "description": "Whether an account waits its own random time before it connects when\nits profile is connected, and before it stops when the profile is\ndisconnected. Off, the accounts of a profile start and stop together.",
+          "markdownDescription": "Whether an account waits its own random time before it connects when\nits profile is connected, and before it stops when the profile is\ndisconnected. Off, the accounts of a profile start and stop together.",
+          "default": false,
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
+        },
         "typing.send": {
           "type": "boolean",
           "title": "Send typing notices",
@@ -2189,6 +2221,28 @@ expression: s
               ],
               "x-kyubi-safe-order": {
                 "safe": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "timing": {
+          "type": "object",
+          "properties": {
+            "within_profile": {
+              "type": "boolean",
+              "title": "Delay each account in a profile",
+              "description": "Whether an account waits its own random time before it connects when\nits profile is connected, and before it stops when the profile is\ndisconnected. Off, the accounts of a profile start and stop together.",
+              "markdownDescription": "Whether an account waits its own random time before it connects when\nits profile is connected, and before it stops when the profile is\ndisconnected. Off, the accounts of a profile start and stop together.",
+              "default": false,
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
               }
             }
           },

@@ -21,6 +21,7 @@ use kyubi_settings::store::{Options, Settings};
 
 use super::Workspace;
 use super::preset_tests::account_one;
+use super::stage_tests::{Config, show, staged};
 use crate::accounts::navigator;
 use crate::actions;
 use crate::settings::SettingsGlobal;
@@ -116,35 +117,24 @@ fn bounds(cx: &mut VisualTestContext, selector: &'static str) -> Bounds<Pixels> 
 /// of profile brings that profile's own zoom (D145).
 #[gpui::test]
 fn each_profile_keeps_its_own_zoom(cx: &mut TestAppContext) {
-    let dir = config("profiles", "{}");
-    std::fs::create_dir_all(dir.join("profiles/work")).expect("the profile's directory");
-    let work = dir.join("profiles/work/settings.jsonc");
-    std::fs::write(&work, "{ \"appearance.zoom\": 150 }").expect("the profile's file");
-    let (ws, cx) = workspace(cx, KeymapPreset::Kyubi, load(&dir));
-    let switch = |cx: &mut VisualTestContext, profile: Option<&str>| {
-        let _restored = ws
-            .update_in(cx, |ws, window, cx| {
-                ws.switch_profile_now(profile.map(str::to_owned), window, cx)
-            })
-            .expect("the window switches");
-        cx.run_until_parked();
-    };
+    let config = Config::new(&[("work", "{ \"appearance.zoom\": 150 }")]);
+    let (stage, cx) = staged(cx, &config, None);
+    let ws = show(&stage, cx, "default");
     assert_eq!(zoom(&ws, cx), 100);
-    switch(cx, Some("work"));
+    let ws = show(&stage, cx, "work");
     assert_eq!(zoom(&ws, cx), 150, "the other profile's zoom");
     cx.simulate_keystrokes("secondary-=");
     assert_eq!(zoom(&ws, cx), 175);
-    let written = std::fs::read_to_string(&work).expect("the profile's file");
+    let written = config.read("profiles/work/settings.jsonc");
     assert!(written.contains("\"appearance.zoom\": 175"), "{written}");
     assert!(
-        !profile_file(&dir).contains("zoom"),
+        !config
+            .read("profiles/default/settings.jsonc")
+            .contains("zoom"),
         "the default's is left"
     );
-    switch(cx, None);
+    let ws = show(&stage, cx, "default");
     assert_eq!(zoom(&ws, cx), 100, "the default profile's again");
-    ws.update(cx, |ws, _| {
-        ws.session.saving = super::session_plan::Saving::Off;
-    });
 }
 
 #[gpui::test]

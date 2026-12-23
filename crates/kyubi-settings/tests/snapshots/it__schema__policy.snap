@@ -524,6 +524,20 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "application.start_profile": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+      "title": "Profile to start with",
+      "description": "The profile whose accounts connect when kyubi starts. last is the\nprofile you used last. ask connects nothing and shows your\nprofiles. Anything else is the name of a profile.\nkyubi --profile overrides this for one run.",
+      "markdownDescription": "The profile whose accounts connect when kyubi starts. `last` is the\nprofile you used last. `ask` connects nothing and shows your\nprofiles. Anything else is the name of a profile.\n`kyubi --profile` overrides this for one run.",
+      "default": "last",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
     "broadcast.confirm_accounts": {
       "description": "Ask before one message goes out through more than one of your\naccounts, or through another account than the one you are writing\nwith. Anyone who sees the same text from two accounts at once can\ntell that they belong to one person.",
       "type": "string",
@@ -1600,9 +1614,9 @@ expression: s
       "type": "integer",
       "format": "uint32",
       "minimum": 0,
-      "title": "Longest start delay",
-      "description": "The longest wait, in seconds, before an account starts when kyubi\nstarts. Each account waits its own random time up to this. 0 starts\nevery account at once.",
-      "markdownDescription": "The longest wait, in seconds, before an account starts when kyubi\nstarts. Each account waits its own random time up to this. 0 starts\nevery account at once.",
+      "title": "Longest delay",
+      "description": "The longest random wait, in seconds, of an account that waits before\nit starts or stops. 0 is no wait.",
+      "markdownDescription": "The longest random wait, in seconds, of an account that waits before\nit starts or stops. 0 is no wait.",
       "default": 30,
       "x-kyubi-max-scope": "application",
       "x-kyubi-merge": "replace",
@@ -1610,6 +1624,22 @@ expression: s
       "x-kyubi-tags": [
         "privacy"
       ]
+    },
+    "privacy.timing.within_profile": {
+      "type": "boolean",
+      "title": "Delay each account in a profile",
+      "description": "Whether an account waits its own random time before it connects when\nits profile is connected, and before it stops when the profile is\ndisconnected. Off, the accounts of a profile start and stop together.",
+      "markdownDescription": "Whether an account waits its own random time before it connects when\nits profile is connected, and before it stops when the profile is\ndisconnected. Off, the accounts of a profile start and stop together.",
+      "default": false,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": true
+      }
     },
     "privacy.typing.send": {
       "type": "boolean",
@@ -1645,6 +1675,17 @@ expression: s
       "x-kyubi-safe-order": {
         "safe": false
       }
+    },
+    "profile.label": {
+      "type": "string",
+      "maxLength": 64,
+      "title": "Profile label",
+      "description": "What the profile is called in the window. Empty shows the name of\nits settings folder. The label is kept in plain text, as every\nsetting is.",
+      "markdownDescription": "What the profile is called in the window. Empty shows the name of\nits settings folder. The label is kept in plain text, as every\nsetting is.",
+      "default": "",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
     },
     "timeline.event_visibility": {
       "type": "object",
@@ -1708,17 +1749,6 @@ expression: s
       "markdownDescription": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
       "default": "show",
       "x-kyubi-max-scope": "room",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
-    },
-    "window.default_profile": {
-      "type": "string",
-      "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
-      "title": "Profile of new windows",
-      "description": "The profile a new window opens with, unless kyubi --profile names\none or the window is restored with its own.",
-      "markdownDescription": "The profile a new window opens with, unless `kyubi --profile` names\none or the window is restored with its own.",
-      "default": "default",
-      "x-kyubi-max-scope": "application",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -2625,6 +2655,26 @@ expression: s
             }
           },
           "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "application": {
+      "type": "object",
+      "properties": {
+        "start_profile": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+          "title": "Profile to start with",
+          "description": "The profile whose accounts connect when kyubi starts. last is the\nprofile you used last. ask connects nothing and shows your\nprofiles. Anything else is the name of a profile.\nkyubi --profile overrides this for one run.",
+          "markdownDescription": "The profile whose accounts connect when kyubi starts. `last` is the\nprofile you used last. `ask` connects nothing and shows your\nprofiles. Anything else is the name of a profile.\n`kyubi --profile` overrides this for one run.",
+          "default": "last",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
         }
       },
       "additionalProperties": false
@@ -3900,9 +3950,9 @@ expression: s
           "type": "integer",
           "format": "uint32",
           "minimum": 0,
-          "title": "Longest start delay",
-          "description": "The longest wait, in seconds, before an account starts when kyubi\nstarts. Each account waits its own random time up to this. 0 starts\nevery account at once.",
-          "markdownDescription": "The longest wait, in seconds, before an account starts when kyubi\nstarts. Each account waits its own random time up to this. 0 starts\nevery account at once.",
+          "title": "Longest delay",
+          "description": "The longest random wait, in seconds, of an account that waits before\nit starts or stops. 0 is no wait.",
+          "markdownDescription": "The longest random wait, in seconds, of an account that waits before\nit starts or stops. 0 is no wait.",
           "default": 30,
           "x-kyubi-max-scope": "application",
           "x-kyubi-merge": "replace",
@@ -3910,6 +3960,22 @@ expression: s
           "x-kyubi-tags": [
             "privacy"
           ]
+        },
+        "timing.within_profile": {
+          "type": "boolean",
+          "title": "Delay each account in a profile",
+          "description": "Whether an account waits its own random time before it connects when\nits profile is connected, and before it stops when the profile is\ndisconnected. Off, the accounts of a profile start and stop together.",
+          "markdownDescription": "Whether an account waits its own random time before it connects when\nits profile is connected, and before it stops when the profile is\ndisconnected. Off, the accounts of a profile start and stop together.",
+          "default": false,
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
         },
         "typing.send": {
           "type": "boolean",
@@ -4253,9 +4319,9 @@ expression: s
               "type": "integer",
               "format": "uint32",
               "minimum": 0,
-              "title": "Longest start delay",
-              "description": "The longest wait, in seconds, before an account starts when kyubi\nstarts. Each account waits its own random time up to this. 0 starts\nevery account at once.",
-              "markdownDescription": "The longest wait, in seconds, before an account starts when kyubi\nstarts. Each account waits its own random time up to this. 0 starts\nevery account at once.",
+              "title": "Longest delay",
+              "description": "The longest random wait, in seconds, of an account that waits before\nit starts or stops. 0 is no wait.",
+              "markdownDescription": "The longest random wait, in seconds, of an account that waits before\nit starts or stops. 0 is no wait.",
               "default": 30,
               "x-kyubi-max-scope": "application",
               "x-kyubi-merge": "replace",
@@ -4263,6 +4329,22 @@ expression: s
               "x-kyubi-tags": [
                 "privacy"
               ]
+            },
+            "within_profile": {
+              "type": "boolean",
+              "title": "Delay each account in a profile",
+              "description": "Whether an account waits its own random time before it connects when\nits profile is connected, and before it stops when the profile is\ndisconnected. Off, the accounts of a profile start and stop together.",
+              "markdownDescription": "Whether an account waits its own random time before it connects when\nits profile is connected, and before it stops when the profile is\ndisconnected. Off, the accounts of a profile start and stop together.",
+              "default": false,
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
+              }
             }
           },
           "additionalProperties": false
@@ -4313,6 +4395,23 @@ expression: s
             }
           },
           "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "profile": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "maxLength": 64,
+          "title": "Profile label",
+          "description": "What the profile is called in the window. Empty shows the name of\nits settings folder. The label is kept in plain text, as every\nsetting is.",
+          "markdownDescription": "What the profile is called in the window. Empty shows the name of\nits settings folder. The label is kept in plain text, as every\nsetting is.",
+          "default": "",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
         }
       },
       "additionalProperties": false
@@ -4382,23 +4481,6 @@ expression: s
           "markdownDescription": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
           "default": "show",
           "x-kyubi-max-scope": "room",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        }
-      },
-      "additionalProperties": false
-    },
-    "window": {
-      "type": "object",
-      "properties": {
-        "default_profile": {
-          "type": "string",
-          "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
-          "title": "Profile of new windows",
-          "description": "The profile a new window opens with, unless kyubi --profile names\none or the window is restored with its own.",
-          "markdownDescription": "The profile a new window opens with, unless `kyubi --profile` names\none or the window is restored with its own.",
-          "default": "default",
-          "x-kyubi-max-scope": "application",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         }

@@ -100,6 +100,7 @@ use kyubi_matrix::account::rows::{RoomKey, UserKey};
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::Subject;
 use super::navigator_view::{id_text, id_tip};
+use super::staged::InPlace as _;
 use super::{PanelKind, Workspace, move_in};
 use crate::accounts::Reader;
 use crate::assets::{Icon, MONO};
@@ -1116,7 +1117,7 @@ impl Workspace {
         }
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await;
-            let _updated = this.update_in(cx, |this, window, cx| {
+            let _updated = this.in_place(cx, |this, window, cx| {
                 match outcome {
                     Ok(Ok(room)) => {
                         this.status = None;
@@ -1209,7 +1210,7 @@ impl Workspace {
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await;
-            let _updated = this.update_in(cx, |this, window, cx| {
+            let _updated = this.in_place(cx, |this, window, cx| {
                 if let Some(state) = this.members.panels.get_mut(&panel) {
                     state.starting = false;
                 }

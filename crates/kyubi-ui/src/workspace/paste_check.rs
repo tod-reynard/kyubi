@@ -198,7 +198,8 @@ impl Workspace {
             .as_ref()
             .filter(|_| self.paste_asking(panel))?;
         let into = self.accounts.get(self.panel_account(panel)?)?;
-        let from = self.accounts.iter().find(|m| ask.asked.is_from(m.acct));
+        let mut here = self.accounts.iter().filter(|m| !m.removed);
+        let from = here.find(|m| ask.asked.is_from(m.acct));
         let from = from.map_or("an account that is not in this window", |m| m.name(reader));
         Some(format!(
             "Paste as {}? This text was copied as {from}.",

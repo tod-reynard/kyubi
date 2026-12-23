@@ -215,6 +215,21 @@ impl Workspace {
         }
     }
 
+    /// Reports that no panel has the focus, as when another workspace takes
+    /// the window: a typing notice that is on ends, and the row in view is
+    /// asked about again when the workspace comes back.
+    pub(super) fn end_presence(&mut self) {
+        self.receipts.typed = None;
+        self.unread.end_reading();
+        let asks = self
+            .receipts
+            .watch
+            .step(facts(None, false, false, false), None, false);
+        if let Some(account) = asks.stop_typing {
+            self.stop_typing(account);
+        }
+    }
+
     /// Hands a permit to the actor of the account it names. Says whether
     /// the actor took it.
     fn send_permit(&self, permit: ReceiptPermit) -> bool {

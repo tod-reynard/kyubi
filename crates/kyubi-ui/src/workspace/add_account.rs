@@ -59,6 +59,7 @@ use kyubi_matrix::account::manager::{
 use kyubi_matrix::account::tor_service::{TorService, TorStatus};
 use kyubi_matrix::storage;
 
+use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{AccountStart, Workspace, drain_events, link_opener, move_in, require_tor};
 use crate::accounts::AccountsGlobal;
@@ -1167,8 +1168,20 @@ impl Workspace {
             cx.notify();
             return None;
         };
-        // The manager was given the setting when kyubi started; it may have
-        // been turned on since.
+        // The login is built with the profile's settings as they are now, not
+        // as they were when the profile was activated.
+        match crate::stage::profile_settings(&login.profile, cx) {
+            Ok(Some(settings)) => manager.set_profile(&login.profile, settings.client),
+            // Without a reader, as in tests, it keeps what it was told.
+            Ok(None) => {}
+            Err(why) => {
+                self.status = Some(StatusLine::refused(format!("Refused: {why}")));
+                cx.notify();
+                return None;
+            }
+        }
+        // One that is under way hears of it too, and so does this one if the
+        // setting cannot be read.
         if require_tor::profile_requires_tor(&login.profile, cx) {
             manager.require_tor(&login.profile);
         }
@@ -1183,7 +1196,7 @@ impl Workspace {
         if let Some(form) = form {
             cx.spawn_in(window, async move |this, cx| {
                 while let Some(told) = news.recv().await {
-                    let shown = this.update_in(cx, |this, window, cx| {
+                    let shown = this.in_place(cx, |this, window, cx| {
                         this.login_news(form, told, window, cx);
                     });
                     if shown.is_err() {
@@ -1195,7 +1208,7 @@ impl Workspace {
         }
         cx.spawn_in(window, async move |this, cx| {
             let result = outcome.await.unwrap_or_else(|_| Err(AddFailed::dropped()));
-            let started = this.update_in(cx, |this, window, cx| {
+            let started = this.in_place(cx, |this, window, cx| {
                 this.pending_logins = this.pending_logins.saturating_sub(1);
                 this.data_revision += 1;
                 cx.notify();

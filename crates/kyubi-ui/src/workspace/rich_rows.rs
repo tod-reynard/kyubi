@@ -72,6 +72,7 @@ use super::identity::Element;
 use super::key_tip::Words;
 use super::link_opener::{LinkAsk, facts};
 use super::navigator_view::tip;
+use super::staged::InPlace as _;
 use super::text_select::{self, Said, Selectable};
 use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
@@ -2100,7 +2101,7 @@ impl Workspace {
         }
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await;
-            let _updated = this.update_in(cx, |this, window, cx| {
+            let _updated = this.in_place(cx, |this, window, cx| {
                 match outcome {
                     Ok(Ok(LinkTarget::Room { room, event })) => {
                         this.status = None;

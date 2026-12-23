@@ -48,6 +48,7 @@ use kyubi_matrix::account::spaces::{JoinedRoom, SpaceRef, space_reply};
 
 use super::Workspace;
 use super::room_picker::RoomPicker;
+use super::staged::InPlace as _;
 use super::status::StatusLine;
 use crate::accounts::Text;
 use crate::snapshot::SpaceEditSnap;
@@ -503,7 +504,7 @@ impl Workspace {
             let Ok(mut rooms) = answer.await else {
                 return;
             };
-            let _updated = this.update_in(cx, |this, window, cx| {
+            let _updated = this.in_place(cx, |this, window, cx| {
                 let still = this
                     .browsers
                     .get(&context)

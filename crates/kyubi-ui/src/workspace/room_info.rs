@@ -205,6 +205,16 @@ impl Workspace {
         self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
     }
 
+    /// Forgets the rooms of account `index`, which left the window.
+    pub(super) fn forget_room_info_account(&mut self, index: usize) {
+        self.room_info
+            .rooms
+            .retain(|(account, _), _| *account != index);
+        self.room_info
+            .scrolls
+            .retain(|(_, account, _), _| *account != index);
+    }
+
     /// Follows every room an info view shows, and stops following those
     /// none shows any more.
     pub(super) fn reconcile_room_info(&mut self) {

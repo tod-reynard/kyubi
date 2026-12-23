@@ -30,6 +30,7 @@ use kyubi_matrix::account::rows::RoomKey;
 use kyubi_settings::store::FileId;
 use tokio::sync::oneshot;
 
+use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{PanelKind, SettingsOf, Workspace};
 use crate::settings::{RoomReports, SettingsGlobal};
@@ -97,7 +98,7 @@ const LOST: &str = "An account's room settings could not all be read, so the saf
 
 /// The accounts, by `acct-id`, whose sealed room settings could not be read
 /// in full.
-pub(super) fn lost(cx: &gpui::App) -> BTreeSet<String> {
+fn lost(cx: &gpui::App) -> BTreeSet<String> {
     let Some(settings) = cx.try_global::<SettingsGlobal>() else {
         return BTreeSet::new();
     };
@@ -287,7 +288,7 @@ impl Workspace {
                 // change is made all the same.
                 let _reported = report.await;
             }
-            let _updated = this.update_in(cx, |ws, window, cx| {
+            let _updated = this.in_place(cx, |ws, window, cx| {
                 let subject = ws.subject(SettingsOf::Room(account, room), cx);
                 let in_file = matches!(subject, Ok(Subject::Room(report)) if report.in_file());
                 if let Some(editor) = ws.asker(panel, asker) {
@@ -400,11 +401,22 @@ impl Workspace {
         )
     }
 
+    /// Those of [`lost`] that are this window's: another profile's are not
+    /// mentioned here (D37).
+    pub(super) fn lost_here(&self, cx: &gpui::App) -> BTreeSet<String> {
+        let mut lost = lost(cx);
+        lost.retain(|acct| {
+            let mut live = self.accounts.iter().filter(|a| !a.removed);
+            live.any(|a| a.acct.to_string() == *acct)
+        });
+        lost
+    }
+
     /// Says so when an account's room settings turn out to be lost, once for
     /// each. Its actor reads them after the window opened, so this runs
     /// whenever the settings change.
     pub(super) fn say_lost_rooms(&mut self, cx: &mut Context<'_, Self>) {
-        let lost = lost(cx);
+        let lost = self.lost_here(cx);
         if !lost.is_subset(&self.lost_rooms) {
             self.notice = Some(match self.notice.take() {
                 None => StatusLine::failed(LOST),

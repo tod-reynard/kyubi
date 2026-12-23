@@ -279,8 +279,9 @@ implementation document.
 | **local account**, **account** | One logged-in Matrix session on this machine: one user ID on one homeserver, one device, one `matrix_sdk::Client`, identified locally by its `acct-id`. Two accounts may have the same user ID only if the user deliberately logs in twice. |
 | **account actor** | The tokio task that owns one account's `Client` and services and talks to the UI over channels. |
 | **context** | What a panel, a setting lookup or an action applies to: (account, room), (account, space), (account, room, thread root), or a set of accounts for views such as the navigator's all-accounts view (D38). Rooms are always seen *through* an account. |
-| **window** | One OS window. It belongs to one **profile**, shows only that profile's accounts (D37), and has one **workspace**. |
-| **workspace** | A window's regions (the centre and three docks), the layout tree in each, the panels in them and the links between them (D17). |
+| **window** | One OS window. It shows one **active profile** at a time, only that profile's accounts (D37), through that profile's **workspace** (D240). |
+| **active profile** | A profile whose accounts run. One is activated at launch and others when the user switches to them; it stays active, shown or not, until the user disconnects it (D134). The accounts of an **inactive** profile do not connect and their stores are closed. |
+| **workspace** | What a window shows of one active profile: its regions (the centre and three docks), the layout tree in each, the panels in them and the links between them (D17). |
 | **region** | One part of a workspace: the **centre**, a free tiling layout tree, or one of the three **docks** (left, right, bottom), edge regions with their own size in text units that centre-wide operations leave alone (D17). |
 | **layout tree** | The verified data structure in `kyubi-core::layout` that each region holds. Its interior nodes are **splits** (an axis, two or more children, integer weights). Its other nodes are **tab groups** (an ordered list of panels, one active). Every panel lives in exactly one tab group of exactly one region. |
 | **panel** | A leaf of the workspace: one view instance with its context, for example the timeline of (account A, room R) or a thread of it. |
@@ -455,7 +456,7 @@ in the composed filter, because matrix-sdk-ui's `default_event_filter`
 drops unknown message-like types
 ([features-and-mscs.md](features-and-mscs.md)).
 
-### D11. Accounts must not be linked by timing (proposed; a broadcast's sends excepted by D132 on 2026-12-21)
+### D11. Accounts must not be linked by timing (proposed; between profiles replaced and within a profile made optional by D134 on 2026-12-22)
 
 Accounts start syncing after independent random delays. Receipts and
 typing notices go only from the focused panel's account. No user action
@@ -2043,7 +2044,7 @@ caches. Before this, every commit ran `just check` locally and went to
 master directly, and CI found what the Windows-only local gate missed
 only after the push.
 
-### D73. Accounts restore from their own store, one schedule for all (proposed)
+### D73. Accounts restore from their own store, one schedule for all (proposed; the accounts started at launch narrowed to one profile by D134 on 2026-12-22)
 
 Settled on 2026-12-07 (M6 R7-A), answering
 [Q71 and Q72](open-questions.md#settled-by-a-test-or-prototype). At
@@ -4244,6 +4245,10 @@ row and in the confirmation (D38), which is what protects them here:
 D11's delays hide that two accounts act together, and a broadcast says
 so in its text.
 
+Since 2026-12-22 the exception to D11 is not needed: a broadcast stays
+within the window's profile, where [D134](#decision-records) promises
+nothing about timing.
+
 ### D133. Emoji are drawn in an emoji face chosen by the verified core, with Twemoji and OpenMoji bundled (accepted)
 
 The owner reported on 2026-12-21 that a heart reaction draws as a
@@ -4324,6 +4329,55 @@ stays text as the sender's own client would show it, and one with it is
 emoji whatever the text face holds. A reaction key is meant as an emoji,
 so there a bare heart is emoji too (Q411). `system` stays the default so
 that kyubi looks like the platform until the owner chooses otherwise.
+
+### D134. Profiles keep accounts apart, and only an activated profile connects (accepted)
+
+The owner proposed the model on 2026-12-21, answering part of
+[Q347](open-questions.md#for-the-user), and accepted it on 2026-12-22
+with delays inside a profile off by default and turned on for a profile
+or for one account. It replaces what D11 says of accounts in different
+profiles, makes D11's delays within a profile a choice, and narrows
+D73's launch to one profile. D37 and D79 stand.
+
+- **The boundary.** Accounts that must not be linked go in different
+  profiles. No action, setting, schedule or store reaches the accounts
+  of two profiles, and an event that moves several profiles at once
+  without the user spreads them apart. Within one profile kyubi does not
+  promise that its accounts cannot be linked by timing.
+- **Activation.** A profile's accounts connect only once the user
+  activates the profile. Launch activates one profile at most (D241).
+  Activating another leaves the active ones running. An active profile
+  runs until the user disconnects it or kyubi quits; closing or
+  switching its window does not disconnect it.
+- **Where the user acts, no added delay.** Activating and disconnecting
+  fall at a time of the user's choosing, which a random delay would
+  barely blur.
+- **Where no person acts, delays between profiles.** After a resume or a
+  network change every account waits its own independent delay (D107,
+  D111), which keeps profiles apart too, whatever the choice below says.
+  So does a Tor account's gate after a helper restart (TM-10). A quit
+  with several active profiles stops them one at a time, in a random
+  order and with random gaps, within a bounded total.
+- **Within a profile, by choice.** `privacy.timing.within_profile` (off
+  by default; the application, a profile or an account may set it) gives
+  an account its own start delay when its profile is activated and its
+  own stop delay when it is disconnected, each up to
+  `privacy.timing.startup_delay_max_secs`. An account without it starts
+  and stops at once, and says nothing about one that has it: the delay
+  of each is its own seed's alone.
+- **Kept from D11 in every profile.** Receipts and typing notices go
+  only from the focused panel's account, one account per action stays
+  the rule, and a schedule that exists for another reason (a key-pool
+  read, a rotation's phase) keeps its gaps.
+- **Not covered.** A shared address, a shared homeserver and the user's
+  own back-and-forth between profiles can still link them. Kyubi says so
+  where profiles are made, and warns when two active profiles use one
+  route (Q415).
+
+Reason: the owner's model. A profile is already where accounts are kept
+apart on screen; making it the unit of connection gives a boundary the
+user chooses and can see, where random delays between accounts that run
+side by side only weaken a correlation they cannot remove.
 
 ### D135. Decrypt from any device by default, with the SDK's shield before the row's time; `encryption.send_to` registered (accepted)
 
@@ -7034,7 +7088,12 @@ Chosen on 2026-12-22 for bug B266 ([bug-ledger.md](bug-ledger.md)). When
   (D147).
 
 The setting is read again whenever the settings store changes, whatever
-wrote it. Turning it off takes effect at the next start.
+wrote it, and in every active profile, shown or not: each profile's own
+value decides for its accounts, and the application's for all of them,
+which then stop together. That is an exception to the rule between
+profiles too (D134), for the same reason. Turning it off takes effect
+when the profile is next activated (D240), at the latest at the next
+start.
 
 Reason: the setting is a promise about the user's address, so the moment
 it is on is the moment it has to be kept.

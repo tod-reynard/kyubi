@@ -4388,6 +4388,74 @@ expression: schema
           "selected"
         ]
       },
+      "ProfileSnapshot": {
+        "description": "One profile (D134).",
+        "type": "object",
+        "properties": {
+          "ref": {
+            "description": "Its number for as long as kyubi runs, which accessibility IDs use.",
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "label": {
+            "description": "What it is called, or a length marker.",
+            "type": "string"
+          },
+          "state": {
+            "description": "`shown`, `background`, `stopping` or `inactive`.",
+            "type": "string"
+          },
+          "accounts": {
+            "description": "How many accounts it has, whether they run or not.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "mentions": {
+            "description": "How many mentions wait in it, while it runs.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0
+          },
+          "shares_address": {
+            "description": "Whether it is not active and connecting it would show a server an\naddress that an active profile's accounts already use.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "label",
+          "state",
+          "accounts",
+          "shares_address"
+        ]
+      },
+      "SwitcherSnapshot": {
+        "description": "The profile switcher.",
+        "type": "object",
+        "properties": {
+          "asking": {
+            "description": "What it asks for: `profile`, or the name of a new one (`new_label`)\nor of one there is (`label`), or where an account moves to\n(`move_to`, and `new_for` for the name of a new one).",
+            "type": "string"
+          },
+          "selected": {
+            "description": "The number of the profile selected in it.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "asking"
+        ]
+      },
       "ViewerSnapshot": {
         "description": "The open media viewer (D301).",
         "type": "object",
@@ -4713,6 +4781,25 @@ expression: schema
               "muted_accounts": 0,
               "muted_rooms": 0
             }
+          },
+          "profiles": {
+            "description": "Every profile there is, `default` first; the regions, panels and\naccounts above are those of the one that is `shown` (protocol 49).",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/ProfileSnapshot"
+            },
+            "default": []
+          },
+          "switcher": {
+            "description": "The profile switcher, while it is open (protocol 49).",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/SwitcherSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "viewer": {
             "description": "The media viewer, while it is open: `kyubi.media_viewer` (D301,\nprotocol 40).",

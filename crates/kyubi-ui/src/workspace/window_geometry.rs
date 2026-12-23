@@ -130,12 +130,11 @@ pub(super) fn read(window: &Window, cx: &App) -> (GeometryFile, bool) {
     )
 }
 
-/// The geometry the default profile's entry holds in what a start read,
-/// if the entry parses: a window opens in the default profile until
-/// profiles can be chosen (D118, D121).
-pub(crate) fn saved(read: &WindowsRead) -> Option<GeometryFile> {
+/// The geometry `profile`'s entry holds in what a start read, if the entry
+/// parses; none for `profile` is the default's (D118, D121).
+pub(crate) fn saved(read: &WindowsRead, profile: Option<&str>) -> Option<GeometryFile> {
     match read {
-        WindowsRead::Read(bytes) => session_file::parse_profile(bytes, None)
+        WindowsRead::Read(bytes) => session_file::parse_profile(bytes, profile)
             .ok()
             .and_then(|(own, _)| own)
             .and_then(|own| own.window),

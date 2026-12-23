@@ -226,6 +226,30 @@ impl AccountBook {
         *registry = next;
         Ok(())
     }
+
+    /// Records that `acct` belongs to `profile` from now on, and writes the
+    /// sealed registry before returning; nothing else of its entry changes.
+    /// Answers whether it is there. Blocking: call it from `spawn_blocking`.
+    ///
+    /// # Errors
+    ///
+    /// When the registry cannot be written, in which case the entry keeps
+    /// its profile in memory too.
+    pub fn set_profile(&self, acct: AcctId, profile: &str) -> Result<bool, BookError> {
+        let mut registry = self
+            .registry
+            .lock()
+            .map_err(|_poison| BookError::Poisoned)?;
+        let mut next = registry.clone();
+        let Some(entry) = next.accounts.iter_mut().find(|e| e.acct == acct) else {
+            return Ok(false);
+        };
+        profile.clone_into(&mut entry.profile);
+        next.save(&self.data, &self.key)
+            .map_err(BookError::Registry)?;
+        *registry = next;
+        Ok(true)
+    }
 }
 
 impl AccountBook {

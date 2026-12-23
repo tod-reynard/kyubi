@@ -79,6 +79,9 @@ pub(super) struct Notifier {
     latest: Option<u64>,
     /// The latest posted notification's title and body, for the snapshot.
     latest_text: Option<(String, String)>,
+    /// Whether `notifications.enabled` read off for an account here the last
+    /// time the settings were looked at.
+    pub(super) muted: bool,
 }
 
 /// The names the window has for `account`, for a notification's title.
@@ -106,7 +109,7 @@ impl Notifier {
     /// for.
     pub(super) fn post(
         &mut self,
-        window: u64,
+        (window, profile): (u64, u32),
         account: usize,
         facts: &NotifyFacts,
         quiet: &QuietFacts,
@@ -168,7 +171,7 @@ impl Notifier {
         self.opens
             .insert(number, (opens, RoomKey(notification.opens.room)));
         self.latest = Some(number);
-        let tag = notify::tag(window, number);
+        let tag = notify::tag(window, profile, number);
         if merges && !notify::REPLACES {
             // The first account's notification of this event stays the only
             // one: a second would stand beside it (bug B269).
@@ -391,13 +394,13 @@ impl Workspace {
             )
         };
         let quiet = self.quiet_facts(account, facts.room, facts.hours, cx);
-        let window = self.window.as_u64();
+        let place = (self.window.as_u64(), self.profile_number);
         let posted = self
             .notifier
-            .post(window, account, facts, &quiet, &names, cx);
+            .post(place, account, facts, &quiet, &names, cx);
         let outcome = match posted {
             Some(Ok((tag, id))) => {
-                notify::route(tag, self.window, id, cx);
+                notify::route(tag, self.window, &cx.entity(), id, cx);
                 Outcome::Shown
             }
             Some(Err(reason)) => Outcome::Silent(reason),
@@ -408,7 +411,7 @@ impl Workspace {
 
     /// `notifications::Open`: opens the room notification `id` names, or
     /// the latest's, through the account it names first.
-    pub(super) fn open_notified(
+    pub(crate) fn open_notified(
         &mut self,
         id: Option<u64>,
         window: &mut Window,
@@ -510,14 +513,25 @@ impl Workspace {
         }
     }
 
-    /// After a settings write: where `notifications.enabled` reads off for
-    /// the profile of an account here, kyubi's toast history is cleared
-    /// (D62).
-    pub(super) fn notifications_settings_changed(&self, cx: &Context<'_, Self>) {
+    /// After a settings write: where `notifications.enabled` now reads off
+    /// for the profile of an account here and did not before, kyubi's toast
+    /// history is cleared (D62). The history is the whole application's, so
+    /// a profile that has them off already clears nothing of the others'.
+    pub(super) fn notifications_settings_changed(&mut self, cx: &Context<'_, Self>) {
+        let off = self.notifications_off(cx);
+        if off && !std::mem::replace(&mut self.notifier.muted, off) {
+            notify::clear_history_if_delivered(cx);
+        }
+        self.notifier.muted = off;
+    }
+
+    /// Whether `notifications.enabled` reads off for the profile of an
+    /// account here.
+    pub(super) fn notifications_off(&self, cx: &Context<'_, Self>) -> bool {
         let Some(settings) = cx.try_global::<SettingsGlobal>() else {
-            return;
+            return false;
         };
-        let off = self.accounts.iter().any(|account| {
+        self.accounts.iter().any(|account| {
             settings
                 .0
                 .stack(&kyubi_settings::store::Context::Window {
@@ -525,10 +539,7 @@ impl Workspace {
                 })
                 .and_then(|stack| stack.group::<kyubi_settings::groups::Notifications>())
                 .is_ok_and(|group| !group.enabled)
-        });
-        if off {
-            notify::clear_history_if_delivered(cx);
-        }
+        })
     }
 }
 
@@ -701,7 +712,7 @@ mod tests {
         for (account, title) in [(0, "@user0:hs.invalid"), (1, shared)] {
             cx.update(|cx| {
                 let facts = facts(7, ContentLevel::Generic);
-                let _posted = notifier.post(1, account, &facts, &LOUD, &names, cx);
+                let _posted = notifier.post((1, 0), account, &facts, &LOUD, &names, cx);
             });
             let delivered = cx.delivered_system_notifications();
             assert_eq!(delivered.len(), 1);
@@ -713,7 +724,7 @@ mod tests {
 
     fn post(cx: &mut TestAppContext, notifier: &mut Notifier, account: usize, facts: &NotifyFacts) {
         cx.update(|cx| {
-            let _posted = notifier.post(1, account, facts, &LOUD, &names, cx);
+            let _posted = notifier.post((1, 0), account, facts, &LOUD, &names, cx);
         });
     }
 
@@ -823,7 +834,7 @@ mod tests {
         "another room's text".clone_into(&mut forged.body);
         let mut opened = Vec::new();
         for (account, facts) in [(0, &first), (1, &forged)] {
-            let posted = cx.update(|cx| notifier.post(1, account, facts, &LOUD, &names, cx));
+            let posted = cx.update(|cx| notifier.post((1, 0), account, facts, &LOUD, &names, cx));
             let posted = posted.and_then(Result::ok);
             opened.push(notifier.opens(posted.map(|(_, id)| id)));
         }

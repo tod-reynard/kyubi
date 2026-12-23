@@ -30,8 +30,8 @@ mod session_file;
 mod window_place;
 
 use session_file::{
-    Contexts, LinksFile, Loaded, NodeFile, NodePath, OtherWindows, PanelFile, RegionFile,
-    RegionName, RegionsFile, RoleFile, TabsFile, VisibilityFile, WindowFile, WindowsFile,
+    Contexts, LastShown, LinksFile, Loaded, NodeFile, NodePath, PanelFile, RegionFile, RegionName,
+    RegionsFile, RoleFile, TabsFile, VisibilityFile, WindowFile, Windows, WindowsFile,
 };
 
 /// Three views: the start panel, a navigator, and a timeline of the one
@@ -221,7 +221,20 @@ fuzz_target!(|data: &[u8]| {
     let Ok((Some(first), others)) = session_file::parse_profile(data, None) else {
         return;
     };
-    let bytes = session_file::write_profile(&first, &others).expect("a parsed file is written");
+    // The file as the process holds it (D240): the profile's entry is put
+    // back in its place, and the profile shown last is kept.
+    let mut held = Windows::parse(data);
+    assert!(
+        held.profiles()
+            .iter()
+            .any(|name| name == session_file::DEFAULT_PROFILE)
+    );
+    assert_eq!(held.geometry(None), first.window);
+    held.put(&first).expect("a parsed entry is put back");
+    let bytes = held.bytes().expect("a parsed file is written");
+    let last = Windows::parse(&bytes).last;
+    assert_eq!(last, held.last, "the profile shown last is kept");
+    held.last = LastShown::Profile(session_file::DEFAULT_PROFILE.to_owned());
     let (again, kept) = session_file::parse_profile(&bytes, None).expect("a written file parses");
     let again = again.expect("with its profile's entry");
     assert_eq!(
@@ -259,11 +272,13 @@ fuzz_target!(|data: &[u8]| {
     if let Some(geometry) = &first.window {
         placed_within_a_display(geometry);
     }
-    let bytes = session_file::write_profile(&written, &others).expect("a window is written");
+    held.put(&written).expect("a window is put in its place");
+    let bytes = held.bytes().expect("a window is written");
     let (read, _) = session_file::parse_profile(&bytes, None).expect("the written file parses");
     assert_eq!(read.as_ref(), Some(&written), "and reads back as written");
-    let alone = session_file::write_profile(&written, &OtherWindows::default())
-        .expect("a window is written alone");
+    let mut alone = Windows::default();
+    alone.put(&written).expect("a window is put in no file");
+    let alone = alone.bytes().expect("a window is written alone");
     assert_eq!(
         serde_json::from_slice::<WindowsFile>(&alone).ok(),
         Some(WindowsFile {

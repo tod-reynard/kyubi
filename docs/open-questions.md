@@ -3168,12 +3168,24 @@ document in brackets at the end of an entry is the one that raised it.
   - Does a profile that no window shows keep its accounts running
     (syncing, notifying), stop them, or follow a per-profile setting?
     Running ones keep D11's timing concerns; stopped ones miss
-    notifications.
+    notifications. *The owner's proposal, 2026-12-21:* profiles become
+    the boundary between accounts that must not be linked. A profile's
+    accounts connect only once it is activated, launch activates the
+    most recently activated profile only, an activated profile keeps
+    running in the background until the user unloads it, and random
+    delays within a profile become an option. Drafted as D134 in
+    [plans/profile-switcher.md](plans/profile-switcher.md), accepted by
+    the owner on 2026-12-22 ([D134](architecture.md#decision-records));
+    Q412 to Q416 follow from it.
   - Is the colour a background on the switcher only, or also on the
     window's edge, so that two windows of two profiles are told apart?
-  [architecture.md, D37 and D79; configuration.md, profiles]
-  *Researched 2026-12-18:* prior art, options and a recommendation are
-  in [plans/profile-switcher.md](plans/profile-switcher.md).
+    [architecture.md, D37 and D79; configuration.md, profiles]
+    *Researched 2026-12-18:* prior art, options and a recommendation are
+    in [plans/profile-switcher.md](plans/profile-switcher.md).
+    *Proposed 2026-12-22:* a switch replaces what the window shows
+    ([D240](architecture.md#decision-records)); a second window on
+    another profile and the window's edge in the profile's colour come
+    later.
 
 - **Q348. What a split opens.** A split today puts a second view of the
   focused panel's room in the new group
@@ -3291,6 +3303,9 @@ document in brackets at the end of an entry is the one that raised it.
   renaming and deleting profiles belong in the switcher, with deletion
   refused while accounts belong to the profile?
   [plans/profile-switcher.md]
+  *Proposed 2026-12-22 ([D241](architecture.md#decision-records)):* a
+  free label, `profile.label`, from which the core derives the name;
+  creating and renaming belong in the switcher.
 
 - **Q357. A hidden profile's notifications.** When no window shows a
   profile and its accounts keep running, are their notifications posted
@@ -3299,6 +3314,12 @@ document in brackets at the end of an entry is the one that raised it.
   switch the current window to that profile or open the profile's own
   window? Does the switcher show the hidden profiles' unread counts?
   [plans/profile-switcher.md; Q347]
+  *Narrowed 2026-12-21 by the owner's proposal under Q347:* an inactive
+  profile has nothing running, so the question is about active profiles
+  that no window shows. `stop` becomes the unload action, leaving `run`
+  and `quiet`; the plan recommends notifications that name their
+  profile, a click switching the focused window to it, and no unread
+  count for an inactive profile.
 
 - **Q358. Values in the log viewer.** Should the log viewer show only
   D22's outline (event names, field names and types), or let the user
@@ -4617,6 +4638,43 @@ document in brackets at the end of an entry is the one that raised it.
   holding message text or the event's place. Recommended: leave it in
   memory, and look for the mentions of an unread room in the event cache
   instead, which already holds them. [ui-and-keyboard.md]
+
+- **Q412. Which profile does launch start?** (Raised 2026-12-21,
+  [plans/profile-switcher.md](plans/profile-switcher.md).) Under D134
+  launch activates one profile. Always the one last shown, or also a
+  setting naming a fixed profile or asking before anything connects?
+  *Proposed 2026-12-22 ([D241](architecture.md#decision-records)):*
+  `kyubi --profile`, then `application.start_profile`, `last` by
+  default.
+
+- **Q413. Are delays within a profile on by default?** (Raised
+  2026-12-21, plans/profile-switcher.md.)
+  *Answered by the owner, 2026-12-22:* off, and an opt-in for a profile
+  or for one account ([D134](architecture.md#decision-records)).
+
+- **Q414. How does quitting stop several active profiles?** (Raised
+  2026-12-21, plans/profile-switcher.md.) Stopping every active profile
+  in one instant lines them up at every quit.
+  *Proposed 2026-12-22 (D134):* the window closes at once and the
+  process stops the profiles one at a time, with random gaps within a
+  bounded total, before it exits. An OS shutdown or a killed process
+  stops all at once either way. Is a total of ten seconds right? *Noted
+  2026-12-22 ([verification.md](verification.md#92-profiles), PF-10):*
+  each profile's place is drawn by itself, so two profiles stop in the
+  same millisecond once in about 10,000 quits of ten seconds.
+
+- **Q415. Two active profiles that share an address.** (Raised
+  2026-12-21, plans/profile-switcher.md.) Accounts of two profiles that
+  reach their homeservers from the same address (both `direct`, or one
+  proxy) are linked by it whatever the timing.
+  *Proposed 2026-12-22 (D134):* kyubi says so when a profile is
+  activated beside an active one it shares a route with, and refuses
+  nothing.
+
+- **Q416. What is "most recently activated"?** (Raised 2026-12-21,
+  plans/profile-switcher.md.) *Proposed 2026-12-22 (D241):* the profile
+  last shown, since it is the one the user left the app in, not the one
+  last activated from inactive.
 
 - **Q640. Does a mention get through a timed mute or quiet hours?**
   (Raised 2026-12-22 with

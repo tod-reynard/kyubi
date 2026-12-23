@@ -43,6 +43,7 @@ use kyubi_matrix::account::device::{
 
 use super::add_account::AddSnap;
 use super::removal::RemovalSnap;
+use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace, move_in};
 use crate::accounts::Text;
@@ -422,7 +423,7 @@ impl Workspace {
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await.unwrap_or(Err(RenameError::NoSession));
-            let _updated = this.update_in(cx, |this, window, cx| {
+            let _updated = this.in_place(cx, |this, window, cx| {
                 this.manager.pending = this.manager.pending.saturating_sub(1);
                 this.renamed(panel, name, outcome, window, cx);
             });

@@ -514,7 +514,11 @@ impl Workspace {
         else {
             return;
         };
-        let Some(account) = self.accounts.iter().position(|a| a.acct == pending.by) else {
+        let Some(account) = self
+            .accounts
+            .iter()
+            .position(|a| !a.removed && a.acct == pending.by)
+        else {
             self.status = Some("Refused: the decrypting account is not in this window".into());
             cx.notify();
             return;
@@ -736,17 +740,20 @@ impl Workspace {
     /// The place on the rail (from 1) and name of the account `by`, as
     /// `reader` knows it.
     pub(super) fn decrypter(&self, reader: Reader, by: AcctId) -> (Option<usize>, String) {
-        self.accounts.iter().position(|a| a.acct == by).map_or_else(
-            || (None, "another account".to_owned()),
-            |i| {
-                (
-                    Some(i + 1),
-                    self.accounts
-                        .get(i)
-                        .map_or_else(String::new, |a| a.name(reader).to_owned()),
-                )
-            },
-        )
+        self.accounts
+            .iter()
+            .position(|a| !a.removed && a.acct == by)
+            .map_or_else(
+                || (None, "another account".to_owned()),
+                |i| {
+                    (
+                        Some(i + 1),
+                        self.accounts
+                            .get(i)
+                            .map_or_else(String::new, |a| a.name(reader).to_owned()),
+                    )
+                },
+            )
     }
 }
 

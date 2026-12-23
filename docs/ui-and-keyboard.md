@@ -171,16 +171,17 @@ serializing `formatted_body` with libraries; and async control flow
 
 ## The workspace model
 
-A **window** has one active profile and one **workspace**.
-**Decided (D17):** the workspace is made of **regions**: the **centre**,
-a free tiling layout tree, and three **docks** at the left, right and
-bottom edges. Each region holds its own **layout tree** of splits and
-tab groups, and the workspace also holds the **links** between its
-panels (glossary, [architecture.md](architecture.md#glossary)). A panel
-is one **view** instance bound to its **context**, for example the
-timeline of (account A, room R). Accounts are not switched: panels of
-different accounts sit side by side in one window, which is how R4 shows
-up in the UI ([accounts-and-crypto.md](accounts-and-crypto.md)).
+A **window** shows one active profile, through that profile's
+**workspace**. **Decided (D17):** the workspace is made of **regions**:
+the **centre**, a free tiling layout tree, and three **docks** at the
+left, right and bottom edges. Each region holds its own **layout tree**
+of splits and tab groups, and the workspace also holds the **links**
+between its panels (glossary,
+[architecture.md](architecture.md#glossary)). A panel is one **view**
+instance bound to its **context**, for example the timeline of (account
+A, room R). Accounts are not switched: panels of different accounts sit
+side by side in one window, which is how R4 shows up in the UI
+([accounts-and-crypto.md](accounts-and-crypto.md)).
 
 The default `classic` preset, after two rooms and a thread have been
 opened:
@@ -1259,15 +1260,10 @@ differs from the above:
   can never be read, so they are not written back, and the file is set
   aside (`not_as_written`) before the first save, so they survive in the
   copy. A profile with no entry starts from the `classic` preset, and
-  its first save adds its entry. Every window is of the default profile
-  until profiles can be chosen; the shell has a switch that saves the
-  window's entry and restores another profile's into the window (a
-  profile with none starts from `classic`), and nothing calls it until
-  [Q347](open-questions.md#for-the-user) says whether a switch replaces
-  the window's workspace or opens another window. A switch sets the file
-  aside before its save as a start does, when the other profile's entry
-  loads not as written or has a later entry left out, and carries none
-  of the first profile's unread panel fields into the other's entry.
+  its first save adds its entry. Each active profile has its own
+  workspace, which saves to its own entry, and a switch changes which
+  one the window shows ([D240](architecture.md#decision-records),
+  [Profiles in the window](#profiles-in-the-window)).
 - **What is open** (D118). A timeline saved with its member list shown
   shows it again when its placeholder is shown, after its account
   answered; one saved hidden stays hidden. Placeholders of one room that
@@ -1487,6 +1483,70 @@ and read 2026-11-29).
   Apache-2.0 and are a useful reference for the reconcile step (D21
   allows vendoring with its notice and a recorded origin; nothing is
   planned).
+
+### Profiles in the window
+
+**Proposed** ([D240, D241, D242](architecture.md#decision-records)), for
+the accepted D134; built 2026-12-22 (`kyubi-ui` `stage.rs`). A window
+shows one profile at a time. The title bar names it between the app's
+name and the palette's field, as a chip: the first two letters on a
+square coloured from the profile's name, then its label. A dot on the
+chip says that a profile in the background has an unread mention.
+Clicking the chip, or `profile::OpenSwitcher` by its key or from the
+palette, opens the **profile switcher** under it; the same again,
+`escape` or a press elsewhere closes it.
+
+The switcher lists every profile with its colour, its label, how many
+accounts it has and what it is doing: shown, running in the background
+(with its unread count, which only an active profile has), disconnecting
+or not connected. Typing filters. `enter` or a click switches: an active
+profile's workspace is shown as it was left, and one that is not active
+is activated first, which connects its accounts. The row says "Connects
+3 accounts" before that is chosen, because nothing else tells the user
+that choosing it reaches a server, and "Same internet address as Work"
+when the choice would show one address to the servers of two profiles
+([Q415](open-questions.md#for-the-user)).
+
+| Action | Key | What it does |
+|---|---|---|
+| `profile::OpenSwitcher` | `secondary-shift-s`, `space w p`; click the chip | opens the switcher |
+| `profile::Switch {name}` | `enter` or click in the switcher | shows the profile, activating it if needed |
+| `profile::Next` / `profile::Previous` | `secondary-shift-pagedown` / `secondary-shift-pageup`, `space w ]` / `space w [` | shows the next or previous active profile; never activates one |
+| `profile::Unload {name}` | `ctrl-d` in the switcher; the cross on the row, and "Disconnect" in the chip's right-click menu | disconnects the profile and closes its stores; asks first while something is still being sent |
+| `profile::Create` | the switcher's last row, "New profile" | asks for a name, then shows the new profile, empty |
+| `profile::Rename {name, label}` | `f2` in the switcher; the pencil on the row, and the chip's right-click menu | changes the label; nothing on disk moves |
+| `profile::MoveAccount {account, to, new}` | `m` in the account manager; "Move to another profile" in the right-click menu of an account on the rail | asks for the profile, or makes a new one, and moves the account there |
+
+All of them are in the palette, which also offers each profile by what
+it is called. The keys with a letter alone are in the `kyubi` and the
+vim-like preset, as everywhere.
+
+When the profile shown is disconnected, the window shows the active
+profile shown most recently before it. With none, or at a launch that
+asks, the list of profiles fills the window and nothing is connected.
+
+**Moving an account** ([D242](architecture.md#decision-records)). The
+switcher opens as "Move @alice:example.org to", without the profile the
+account is in, and says that its open rooms close and that whoever saw
+it beside the others can still link them. The window stays on the
+profile it left. When the other profile is connected the account
+connects there at once, and otherwise when that profile does, which the
+status line says.
+
+A notification from a profile in the background names no profile, and
+choosing it switches to that profile first. The log viewer shows the
+whole process's log in every profile, with each record's account by the
+start of its `acct-id` (D155): it is where a fault that spans profiles
+is found.
+
+**For assistive tools and automation.** The switcher is a `Dialog`,
+`kyubi.switcher`, with the field `kyubi.switcher.query` and a `ListBox`
+whose options are `kyubi.switcher.profile.<n>` and `kyubi.switcher.new`;
+a row's buttons are `kyubi.switcher.rename.<n>` and
+`kyubi.switcher.unload.<n>`, and the chip is `kyubi.bar.profile`. `<n>`
+is the profile's number in this process: no ID and no snapshot has its
+name in it
+([The semantic snapshot](testing-and-automation.md#the-semantic-snapshot)).
 
 ## Views
 
@@ -3665,7 +3725,8 @@ names the subject by its per-process key and `at` a place in the window.
 | An invitation or a request to join | open and its places; room info; accept and decline, or withdraw |
 | A subspace | fold or unfold; settings, reset settings; leave |
 | A space's tab | show its rooms, browse space; space settings, reset space settings; leave space |
-| An account of the rail | show its rooms, mute or take the mute off, verification and recovery, manage accounts |
+| An account of the rail | show its rooms, mute or take the mute off, verification and recovery, manage accounts, move to another profile |
+| The profile's chip in the window bar | switch profile, rename profile, new profile, disconnect |
 | A panel, by its tab, a room's header or its row under *On screen* | keep open (a preview); for a room, go to the first unread message, search messages, room info; close, close other tabs, close the group; move to a split right or below; zoom; move to the centre, the right or the bottom dock |
 | The same in a dock | close; move to the centre or the other dock; hide and auto-hide the dock |
 | A dock, by its button in the window bar or the free part of its tab bar; the navigator | show or hide, auto-hide or stop |
@@ -5358,11 +5419,12 @@ Since 2026-12-18 ([D106](architecture.md#decision-records)) the list is
 `hashed_colors`, named for what it is, where it was `user_colors`, and
 the same choice colours the fallback avatars of rooms and spaces, by a
 seed made the same way from the room ID, in the navigator, the space
-rail and a room's panel. The profile switcher
-([Q347](open-questions.md#for-the-user), not built) is to take its
-colour from it too. Nothing reads theme files yet; the loader, when it
-comes, reads a file that still says `[users].user_colors` with a
-diagnostic naming the new key (open in `TODO.md`, Design language).
+rail and a room's panel. The profile switcher takes its colour from it
+too, by a seed made from the profile's name
+([Profiles in the window](#profiles-in-the-window)). Nothing reads theme
+files yet; the loader, when it comes, reads a file that still says
+`[users].user_colors` with a diagnostic naming the new key (open in
+`TODO.md`, Design language).
 
 - **Stable input without leaking MXIDs to views.** Hash the sender's
   MXID (`@localpart:server`), not their mutable display name, so a

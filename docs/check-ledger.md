@@ -4711,6 +4711,42 @@ Backfilled on 2026-12-19 (issue 2).
 - **Model**: `claude-opus-5-6`, in Claude Code; the model that wrote the
   first test was not looked up.
 
+### 2026-12-22, the view tests of the profile switcher, slips and one bug
+
+- **Check**: `kyubi-ui`'s tests, in the cloud container.
+- **Change under test**: the profile switcher (D240, D241) and moving an
+  account (D242).
+- **What failed**: the keymap test that no default chord needs `AltGr`;
+  the palette tests that every entry offered does something; the login
+  test that a new account takes its profile's settings; the tests of a
+  disconnect without an account manager; and the mouse test of the chip.
+- **Cause**: `secondary-shift-[` and `]` need `AltGr` on many layouts;
+  the palette offered profile actions in a workspace without a stage; a
+  login replaced the manager's settings by defaults when nothing reads
+  settings; saving and stopping returned early without a manager; and
+  the chip opened what its own press had closed.
+- **Bug**: B190; the others were caught before anything used them.
+- **Follow-up**: the chords are `secondary-shift-pageup` and `pagedown`;
+  the rest is fixed in the change.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the lint job on the profiles component
+
+- **Check**: `check.yml`'s `lint` (`verusfmt --check`), and rustdoc with
+  warnings denied in the cloud container.
+- **Change under test**: component 92 and the profile switcher.
+- **What failed**: verusfmt 0.7.4 cannot parse a match arm of several
+  character ranges (`'a'..='z' | '0'..='9' | '_'`), and the rest of
+  `profiles.rs` was not in its format. Rustdoc found four links to items
+  that had been renamed.
+- **Cause**: verusfmt was not in the container, so the file was
+  formatted by hand and the lint job read late; the links were in module
+  comments that no compiler reads.
+- **Bug**: none.
+- **Follow-up**: the arm is a guard with `matches!`; verusfmt's release
+  for Linux runs in the container.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, clippy on `message_edit`'s stubs, slip
 
 - **Check**: `check` on the thread's branch, type check and clippy, on

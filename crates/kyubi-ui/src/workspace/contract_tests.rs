@@ -18,8 +18,6 @@
 use gpui::{Entity, VisualTestContext, Window};
 use serde_json::Value;
 
-use super::Workspace;
-
 /// Roles a reader does not announce by name: the containers GPUI writes for
 /// layout, the window, which its title names, an input's text runs, and a
 /// tooltip, whose words name or describe the element it is of.
@@ -260,14 +258,15 @@ fn judge(window: &Window) {
 }
 
 /// Connects a screen reader to the window and holds every frame of
-/// `workspace` to the contract from here to the end of the test.
-pub(super) fn hold(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+/// `view`, a workspace or the stage around it, to the contract from here
+/// to the end of the test.
+pub(super) fn hold<V: 'static>(view: &Entity<V>, cx: &mut VisualTestContext) {
     cx.simulate_accessibility_activation();
     cx.update(|window, cx| {
         // A frame is judged when the next change comes, and the last one
         // when the test's app quits.
         window
-            .observe(workspace, cx, |_, window, _| judge(window))
+            .observe(view, cx, |_, window, _| judge(window))
             .detach();
         let handle = window.window_handle();
         cx.on_app_quit(move |cx| {

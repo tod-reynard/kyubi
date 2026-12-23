@@ -23,7 +23,14 @@
 //! The core reads no clock and draws nothing: the shell draws each seed from
 //! the operating system's random source, a fresh one for every delay.
 use crate::layout::ProfileRef;
+use crate::timing::delay_in;
+#[cfg(verus_only)]
+use crate::timing::{
+    lemma_tm1_delay_is_within_its_bounds, lemma_tm9_delay_is_the_seed_modulo_the_span,
+    spec_delay_in,
+};
 use vstd::prelude::*;
+use vstd::slice::slice_subrange;
 
 verus! {
 
@@ -635,8 +642,67 @@ pub fn launch_profile(flag: Wanted, start: Start, last: Wanted, default: Profile
         )),
         flag is Unset && start is Last && last is Unset ==> r == Launch::Activate(default),
 {
-    let _ = (flag, start, last, default);
-    Launch::Ask
+    match flag {
+        Wanted::Known(p) => Launch::Activate(p),
+        Wanted::Unknown => Launch::Refuse,
+        Wanted::Unset => match start {
+            Start::Named(Wanted::Known(p)) => Launch::Activate(p),
+            Start::Ask | Start::Named(_) => Launch::Ask,
+            Start::Last => match last {
+                Wanted::Known(p) => Launch::Activate(p),
+                Wanted::Unknown => Launch::Ask,
+                Wanted::Unset => Launch::Activate(default),
+            },
+        },
+    }
+}
+
+/// The first place of `list` that holds `p`, and its length when none does.
+fn first_place(list: &[ProfileRef], p: ProfileRef) -> (at: usize)
+    ensures
+        at == spec_first_place(list@, p),
+        at <= list@.len(),
+        at < list@.len() <==> list@.contains(p),
+{
+    let mut i = 0;
+    while i < list.len() && !list[i].same(p)
+        invariant
+            i <= list@.len(),
+            forall|k: int| 0 <= k < i ==> list@[k] != p,
+        decreases list@.len() - i,
+    {
+        i += 1;
+    }
+    proof {
+        lemma_first_place(list@, p);
+    }
+    i
+}
+
+/// `list` without the first place that holds `p`.
+fn without(list: &[ProfileRef], p: ProfileRef) -> (r: Vec<ProfileRef>)
+    ensures
+        r@ == spec_without(list@, p),
+{
+    let at = first_place(list, p);
+    let mut rest: Vec<ProfileRef> = Vec::new();
+    let mut i = 0;
+    while i < list.len()
+        invariant
+            i <= list@.len(),
+            rest@ =~= (if i <= at {
+                list@.take(i as int)
+            } else {
+                list@.take(at as int) + list@.subrange(at + 1, i as int)
+            }),
+        decreases list@.len() - i,
+    {
+        if i != at {
+            rest.push(list[i]);
+        }
+        i += 1;
+    }
+    rest
 }
 
 impl Profiles {
@@ -668,8 +734,16 @@ impl Profiles {
             r is Active <==> self@.active.contains(p),
             r is Stopping <==> self@.stopping.contains(p),
     {
-        let _ = (self.active.len(), self.stopping.len(), p);
-        Phase::Inactive
+        proof {
+            use_type_invariant(self);
+        }
+        if first_place(&self.active, p) < self.active.len() {
+            Phase::Active
+        } else if first_place(&self.stopping, p) < self.stopping.len() {
+            Phase::Stopping
+        } else {
+            Phase::Inactive
+        }
     }
 
     /// PF-2. Decides which profile is shown: the active one shown most
@@ -680,8 +754,14 @@ impl Profiles {
             r matches Some(p) ==> spec_phase(self@, p) is Active,
             r is None <==> forall|p: ProfileRef| !(#[trigger] spec_phase(self@, p) is Active),
     {
-        let _ = self;
-        None
+        let count = self.active.len();
+        if count == 0 {
+            None
+        } else {
+            let p = self.active[count - 1];
+            assert(spec_phase(self@, p) is Active);
+            Some(p)
+        }
     }
 
     /// PF-3. Shows a profile. An active one is shown now; an inactive one
@@ -704,9 +784,28 @@ impl Profiles {
             forall|q: ProfileRef|
                 q != p ==> #[trigger] spec_phase(final(self)@, q) == spec_phase(old(self)@, q),
     {
-        let _ = self;
-        let _ = p;
-        ShowStep::Refused
+        proof {
+            use_type_invariant(&*self);
+            lemma_show(self@, p);
+        }
+        match self.phase(p) {
+            Phase::Stopping => ShowStep::Refused,
+            Phase::Inactive => {
+                let mut active = without(&self.active, p);
+                active.push(p);
+                self.active = active;
+                ShowStep::Started
+            },
+            Phase::Active => {
+                if self.active[self.active.len() - 1].same(p) {
+                    return ShowStep::Already;
+                }
+                let mut active = without(&self.active, p);
+                active.push(p);
+                self.active = active;
+                ShowStep::Switched
+            },
+        }
     }
 
     /// PF-4. Disconnects a profile. An active one is stopping from now on,
@@ -740,9 +839,24 @@ impl Profiles {
             forall|q: ProfileRef|
                 q != p ==> #[trigger] spec_phase(final(self)@, q) == spec_phase(old(self)@, q),
     {
-        let _ = self;
-        let _ = p;
-        UnloadStep::Refused
+        proof {
+            use_type_invariant(&*self);
+            lemma_unload(self@, p);
+        }
+        let count = self.active.len();
+        if first_place(&self.active, p) == count {
+            return UnloadStep::Refused;
+        }
+        let shown_changes = self.active[count - 1].same(p);
+        let mut stopping = without(&self.stopping, p);
+        stopping.push(p);
+        proof {
+            broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+            assert(stopping@.to_set() =~= self@.stopping.insert(p));
+        }
+        *self = Profiles { active: without(&self.active, p), stopping };
+        UnloadStep::Stop { next: self.shown(), shown_changes }
     }
 
     /// PF-5. Takes the report that a profile has stopped: every account of
@@ -760,9 +874,15 @@ impl Profiles {
             forall|q: ProfileRef|
                 q != p ==> #[trigger] spec_phase(final(self)@, q) == spec_phase(old(self)@, q),
     {
-        let _ = self;
-        let _ = p;
-        false
+        proof {
+            use_type_invariant(&*self);
+            lemma_without(self.stopping@, p);
+        }
+        let was = first_place(&self.stopping, p) < self.stopping.len();
+        if was {
+            self.stopping = without(&self.stopping, p);
+        }
+        was
     }
 
     /// PF-7. Lists the active profiles, the one shown most recently first.
@@ -781,8 +901,25 @@ impl Profiles {
                     #[trigger] r@[j],
                 ),
     {
-        let _ = self;
-        Vec::new()
+        proof {
+            use_type_invariant(self);
+        }
+        let count = self.active.len();
+        let mut list: Vec<ProfileRef> = Vec::new();
+        while list.len() < count
+            invariant
+                count == self.active@.len(),
+                list@.len() <= count,
+                forall|k: int|
+                    0 <= k < list@.len() ==> #[trigger] list@[k] == self.active@[count - 1 - k],
+            decreases count - list@.len(),
+        {
+            list.push(self.active[count - 1 - list.len()]);
+        }
+        proof {
+            lemma_reversed(self.active@);
+        }
+        list
     }
 
     /// PF-8. Decides which active profile stands next to the one shown in
@@ -803,7 +940,69 @@ impl Profiles {
                 0 <= i < order@.len() ==> !self@.active.contains(#[trigger] order@[i])
                     || spec_shown(self@) == Some(order@[i]),
     {
-        let _ = (self, order, forward);
+        let shown = self.shown()?;
+        // Where the walk forward starts, and how many profiles it meets.
+        let at = first_place(order, shown);
+        let (start, count) = if at < order.len() {
+            (at + 1, order.len() - 1)
+        } else {
+            (0, order.len())
+        };
+        let ghost round = spec_round(order@, shown);
+        let ghost walk = if forward {
+            round
+        } else {
+            round.reverse()
+        };
+        proof {
+            lemma_first_place(order@, shown);
+            lemma_round(order@, shown);
+            lemma_reversed(round);
+            lemma_first_other(self@, walk);
+        }
+        let mut met = 0;
+        while met < count
+            invariant
+                met <= count,
+                count == walk.len(),
+                count <= order@.len(),
+                start <= order@.len(),
+                spec_shown(self@) == Some(shown),
+                round == spec_round(order@, shown),
+                walk == (if forward {
+                    round
+                } else {
+                    round.reverse()
+                }),
+                start == (if order@.contains(shown) {
+                    spec_first_place(order@, shown) + 1
+                } else {
+                    0
+                }),
+                forall|k: int|
+                    0 <= k < met ==> !(spec_phase(self@, #[trigger] walk[k]) is Active) || walk[k]
+                        == shown,
+            decreases count - met,
+        {
+            let k = if forward {
+                met
+            } else {
+                count - 1 - met
+            };
+            let behind = order.len() - start;
+            let p = if k < behind {
+                order[start + k]
+            } else {
+                order[k - behind]
+            };
+            if matches!(self.phase(p), Phase::Active) && !p.same(shown) {
+                proof {
+                    lemma_first_other_at(self@, walk, met as int);
+                }
+                return Some(p);
+            }
+            met += 1;
+        }
         None
     }
 
@@ -820,8 +1019,13 @@ impl Profiles {
                 &&& start <==> self@.active.contains(to)
             },
     {
-        let _ = (self, from, to);
-        MoveStep::Refused
+        let old = self.phase(from);
+        let new = self.phase(to);
+        if from.same(to) || matches!(old, Phase::Stopping) || matches!(new, Phase::Stopping) {
+            MoveStep::Refused
+        } else {
+            MoveStep::Go { stop: matches!(old, Phase::Active), start: matches!(new, Phase::Active) }
+        }
     }
 }
 
@@ -841,8 +1045,35 @@ pub fn own_delay(spread: bool, seed: u64, max_secs: u32) -> (secs: u32)
         spread ==> secs as int == seed as int % (max_secs + 1),
         secs <= max_secs,
 {
-    let _ = (spread, seed, max_secs);
-    0
+    if spread {
+        delay_in(seed, 0, max_secs)
+    } else {
+        0
+    }
+}
+
+/// The least of the delays drawn, and `total` when none is drawn.
+fn least_delay(draws: &[ProfileDraw], total: u32) -> (least: u32)
+    ensures
+        least == spec_least_delay(draws@, total),
+{
+    let mut least = total;
+    let mut i = 0;
+    while i < draws.len()
+        invariant
+            i <= draws@.len(),
+            least == spec_least_delay(draws@.take(i as int), total),
+        decreases draws@.len() - i,
+    {
+        let delay = delay_in(draws[i].seed, 0, total);
+        if delay < least {
+            least = delay;
+        }
+        assert(draws@.take(i + 1).drop_last() =~= draws@.take(i as int));
+        i += 1;
+    }
+    assert(draws@.take(i as int) =~= draws@);
+    least
 }
 
 /// PF-10. Decides when each profile stops at a quit, from one seed for each,
@@ -869,8 +1100,62 @@ pub fn quit_schedule(draws: &[ProfileDraw]) -> (steps: Vec<ProfileStep>)
             #[trigger] steps@[j]).at == draws@[i].seed as int % 10_001 - draws@[j].seed as int
                 % 10_001,
 {
-    let _ = draws;
-    Vec::new()
+    let least = least_delay(draws, QUIT_TOTAL_MS);
+    proof {
+        lemma_least_delay(draws@, QUIT_TOTAL_MS);
+    }
+    let mut steps: Vec<ProfileStep> = Vec::new();
+    let mut i = 0;
+    while i < draws.len()
+        invariant
+            i <= draws@.len(),
+            least == spec_least_delay(draws@, QUIT_TOTAL_MS),
+            forall|k: int|
+                0 <= k < draws@.len() ==> least <= #[trigger] spec_delay_in(
+                    draws@[k].seed,
+                    0,
+                    QUIT_TOTAL_MS,
+                ),
+            steps@ =~= spec_quit(draws@, QUIT_TOTAL_MS).take(i as int),
+        decreases draws@.len() - i,
+    {
+        let draw = draws[i];
+        steps.push(
+            ProfileStep {
+                profile: draw.profile,
+                at: delay_in(draw.seed, 0, QUIT_TOTAL_MS) - least,
+            },
+        );
+        i += 1;
+    }
+    proof {
+        if draws@.len() > 0 {
+            let first = choose|k: int|
+                0 <= k < draws@.len() && #[trigger] spec_delay_in(draws@[k].seed, 0, QUIT_TOTAL_MS)
+                    == least;
+            assert(steps@[first].at == 0);
+        }
+        assert forall|i: int| 0 <= i < draws@.len() implies #[trigger] spec_delay_in(
+            draws@[i].seed,
+            0,
+            QUIT_TOTAL_MS,
+        ) == draws@[i].seed as int % 10_001 by {
+            lemma_tm9_delay_is_the_seed_modulo_the_span(draws@[i].seed, 0, QUIT_TOTAL_MS);
+        }
+    }
+    steps
+}
+
+/// Whether two exits show a server one address.
+fn same_exit(a: Exit, b: Exit) -> (r: bool)
+    ensures
+        r == spec_same_exit(a, b),
+{
+    match (a, b) {
+        (Exit::Direct, Exit::Direct) => true,
+        (Exit::Proxy(m), Exit::Proxy(n)) => m == n,
+        _ => false,
+    }
 }
 
 /// PF-11. Decides whether two profiles reach servers from one address, from
@@ -884,7 +1169,233 @@ pub fn share_an_exit(a: &[Exit], b: &[Exit]) -> (r: bool)
             ||| exists|n: u32| #[trigger] a@.contains(Exit::Proxy(n)) && b@.contains(Exit::Proxy(n))
         },
 {
-    let _ = (a, b);
+    let mut i = 0;
+    while i < a.len()
+        invariant
+            i <= a@.len(),
+            forall|x: int, y: int|
+                0 <= x < i && 0 <= y < b@.len() ==> !spec_same_exit(
+                    #[trigger] a@[x],
+                    #[trigger] b@[y],
+                ),
+        decreases a@.len() - i,
+    {
+        let mut j = 0;
+        while j < b.len()
+            invariant
+                i < a@.len(),
+                j <= b@.len(),
+                forall|y: int| 0 <= y < j ==> !spec_same_exit(a@[i as int], #[trigger] b@[y]),
+            decreases b@.len() - j,
+        {
+            if same_exit(a[i], b[j]) {
+                proof {
+                    lemma_share(a@, b@);
+                }
+                return true;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    proof {
+        lemma_share(a@, b@);
+    }
+    false
+}
+
+/// What a character of a label is in the name.
+fn kept(c: char) -> (r: Option<u8>)
+    ensures
+        r == spec_kept(c),
+{
+    match c {
+        'A'..='Z' => Some(c as u8 + 32),
+        _ if matches!(c, 'a'..='z' | '0'..='9' | '_') => Some(c as u8),
+        _ => None,
+    }
+}
+
+/// A label with each run of characters that are not kept as one `-`.
+fn dashed(label: &[char]) -> (text: Vec<u8>)
+    ensures
+        text@ == spec_dashed(label@),
+{
+    let mut text: Vec<u8> = Vec::new();
+    let mut i = 0;
+    while i < label.len()
+        invariant
+            i <= label@.len(),
+            text@ == spec_dashed(label@.take(i as int)),
+        decreases label@.len() - i,
+    {
+        assert(label@.take(i + 1).drop_last() =~= label@.take(i as int));
+        if let Some(b) = kept(label[i]) {
+            text.push(b);
+        } else if text.is_empty() || text[text.len() - 1] != b'-' {
+            text.push(b'-');
+        }
+        i += 1;
+    }
+    assert(label@.take(i as int) =~= label@);
+    text
+}
+
+/// Whether a byte is trimmed at either end of a stem.
+fn trimmed(b: u8) -> (r: bool)
+    ensures
+        r == spec_trimmed(b),
+{
+    b == b'-' || b == b'_'
+}
+
+/// The part of a new profile's name that comes from its label.
+fn stem_of(label: &[char]) -> (stem: Vec<u8>)
+    ensures
+        stem@ == spec_stem(label@),
+{
+    let text = dashed(label);
+    let mut start = 0;
+    while start < text.len() && trimmed(text[start])
+        invariant
+            start <= text@.len(),
+            forall|k: int| 0 <= k < start ==> spec_trimmed(#[trigger] text@[k]),
+        decreases text@.len() - start,
+    {
+        start += 1;
+    }
+    let cut = if text.len() - start > PROFILE_STEM_MAX {
+        start + PROFILE_STEM_MAX
+    } else {
+        text.len()
+    };
+    let mut end = cut;
+    while start < end && trimmed(text[end - 1])
+        invariant
+            start <= end <= cut <= text@.len(),
+            forall|k: int| end <= k < cut ==> spec_trimmed(#[trigger] text@[k]),
+        decreases end,
+    {
+        end -= 1;
+    }
+    proof {
+        lemma_stem_is(label@, start as int, cut as int, end as int);
+    }
+    if start == end {
+        return vec![b'p', b'r', b'o', b'f', b'i', b'l', b'e'];
+    }
+    let mut stem: Vec<u8> = Vec::new();
+    let mut i = start;
+    while i < end
+        invariant
+            start <= i <= end <= text@.len(),
+            stem@ =~= text@.subrange(start as int, i as int),
+        decreases end - i,
+    {
+        stem.push(text[i]);
+        i += 1;
+    }
+    stem
+}
+
+/// The `n`th name tried for a stem.
+fn candidate(stem: &[u8], n: u32) -> (name: Vec<u8>)
+    requires
+        1 <= n <= PROFILE_NAME_TRIES,
+    ensures
+        name@ == spec_candidate(stem@, n as int),
+{
+    let mut name: Vec<u8> = Vec::new();
+    name.extend_from_slice(stem);
+    if n > 1 {
+        name.push(b'-');
+        if n >= 100 {
+            name.push(b'0' + (n / 100 % 10) as u8);
+        }
+        if n >= 10 {
+            name.push(b'0' + (n / 10 % 10) as u8);
+        }
+        name.push(b'0' + (n % 10) as u8);
+        assert(name@ =~= spec_candidate(stem@, n as int));
+    }
+    name
+}
+
+/// Whether two texts are the same.
+fn same_text(a: &[u8], b: &[u8]) -> (r: bool)
+    ensures
+        r == (a@ =~= b@),
+{
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len()
+        invariant
+            i <= a@.len(),
+            a@.len() == b@.len(),
+            forall|k: int| 0 <= k < i ==> a@[k] == b@[k],
+        decreases a@.len() - i,
+    {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether a name is a device's on Windows.
+#[expect(clippy::byte_char_slices, reason = "Verus gives a byte string no value")]
+fn is_device(name: &[u8]) -> (r: bool)
+    ensures
+        r == spec_device(name@),
+{
+    if same_text(name, &[b'c', b'o', b'n']) || same_text(name, &[b'p', b'r', b'n']) {
+        return true;
+    }
+    if same_text(name, &[b'a', b'u', b'x']) || same_text(name, &[b'n', b'u', b'l']) {
+        return true;
+    }
+    if name.len() != 4 || name[3] < b'1' || name[3] > b'9' {
+        return false;
+    }
+    let port = slice_subrange(name, 0, 3);
+    same_text(port, &[b'c', b'o', b'm']) || same_text(port, &[b'l', b'p', b't'])
+}
+
+/// Whether a new profile never gets a name.
+#[expect(clippy::byte_char_slices, reason = "Verus gives a byte string no value")]
+fn reserved(name: &[u8]) -> (r: bool)
+    ensures
+        r == spec_reserved(name@),
+{
+    if same_text(name, &[b'l', b'a', b's', b't']) || same_text(name, &[b'a', b's', b'k']) {
+        return true;
+    }
+    if same_text(name, &[b'd', b'e', b'f', b'a', b'u', b'l', b't']) {
+        return true;
+    }
+    same_text(name, &[b'p', b'r', b'i', b'v', b'a', b't', b'e']) || is_device(name)
+}
+
+/// Whether a name is one of those taken.
+fn is_taken(name: &[u8], taken: &[Vec<u8>]) -> (r: bool)
+    ensures
+        r == spec_taken(name@, taken@),
+{
+    let mut i = 0;
+    while i < taken.len()
+        invariant
+            i <= taken@.len(),
+            forall|k: int| 0 <= k < i ==> !((#[trigger] taken@[k])@ =~= name@),
+        decreases taken@.len() - i,
+    {
+        if same_text(&taken[i], name) {
+            return true;
+        }
+        i += 1;
+    }
     false
 }
 
@@ -913,7 +1424,28 @@ pub fn profile_name(label: &[char], taken: &[Vec<u8>]) -> (r: Option<Vec<u8>>)
         r is None ==> forall|n: int|
             2 <= n <= 999 ==> spec_taken(#[trigger] spec_candidate(spec_stem(label@), n), taken@),
 {
-    let _ = (label, taken);
+    let stem = stem_of(label);
+    let mut n = 1;
+    while n <= PROFILE_NAME_TRIES
+        invariant
+            1 <= n <= PROFILE_NAME_TRIES + 1,
+            stem@ == spec_stem(label@),
+            spec_profile_name(label@, taken@) == spec_first_free(stem@, taken@, n as int),
+        decreases PROFILE_NAME_TRIES + 1 - n,
+    {
+        let name = candidate(&stem, n);
+        if !reserved(&name) && !is_taken(&name, taken) {
+            proof {
+                lemma_stem_shape(label@);
+                lemma_candidate_is_valid(stem@, n as int);
+            }
+            return Some(name);
+        }
+        n += 1;
+    }
+    proof {
+        lemma_none_free(stem@, taken@, 1);
+    }
     None
 }
 
@@ -931,8 +1463,577 @@ pub fn hide_while_switching(leaving_excluded: bool, entering_excluded: bool) -> 
         entering_excluded ==> r,
         !leaving_excluded && !entering_excluded ==> !r,
 {
-    let _ = (leaving_excluded, entering_excluded);
-    true
+    leaving_excluded || entering_excluded
+}
+
+/// Whether a byte is trimmed at either end of a stem.
+spec fn spec_trimmed(b: u8) -> bool {
+    b == b'-' || b == b'_'
+}
+
+/// The first place of a list that holds `p`, in literal terms.
+proof fn lemma_first_place(list: Seq<ProfileRef>, p: ProfileRef)
+    ensures
+        0 <= spec_first_place(list, p) <= list.len(),
+        forall|k: int| 0 <= k < spec_first_place(list, p) ==> #[trigger] list[k] != p,
+        spec_first_place(list, p) < list.len() ==> list[spec_first_place(list, p)] == p,
+        list.contains(p) <==> spec_first_place(list, p) < list.len(),
+    decreases list.len(),
+{
+    if list.len() > 0 && list.first() != p {
+        let rest = list.drop_first();
+        lemma_first_place(rest, p);
+        assert(forall|k: int| 0 < k < list.len() ==> #[trigger] list[k] == rest[k - 1]);
+    }
+}
+
+/// A list of profiles that each stand once, without one of them.
+proof fn lemma_without(list: Seq<ProfileRef>, p: ProfileRef)
+    requires
+        list.no_duplicates(),
+    ensures
+        spec_without(list, p).no_duplicates(),
+        spec_without(list, p).len() == list.len() - (if list.contains(p) {
+            1int
+        } else {
+            0
+        }),
+        forall|q: ProfileRef| #[trigger]
+            spec_without(list, p).contains(q) <==> list.contains(q) && q != p,
+{
+    lemma_first_place(list, p);
+    let at = spec_first_place(list, p);
+    let rest = spec_without(list, p);
+    assert forall|q: ProfileRef| list.contains(q) && q != p implies #[trigger] rest.contains(q) by {
+        let i = list.index_of(q);
+        if list.contains(p) {
+            assert(rest[if i < at {
+                i
+            } else {
+                i - 1
+            }] == q);
+        }
+    }
+}
+
+/// Whether a list holds `earlier` at some place before one that holds
+/// `later`.
+spec fn spec_stands_before(list: Seq<ProfileRef>, earlier: ProfileRef, later: ProfileRef) -> bool {
+    exists|i: int, j: int|
+        0 <= i < j < list.len() && #[trigger] list[i] == earlier && #[trigger] list[j] == later
+}
+
+/// Two profiles stand in one order with and without a third.
+proof fn lemma_the_rest_keeps_its_order(
+    list: Seq<ProfileRef>,
+    p: ProfileRef,
+    later: ProfileRef,
+    earlier: ProfileRef,
+)
+    requires
+        later != p,
+        earlier != p,
+    ensures
+        spec_stands_before(spec_without(list, p), earlier, later) == spec_stands_before(
+            list,
+            earlier,
+            later,
+        ),
+{
+    lemma_first_place(list, p);
+    if list.contains(p) {
+        let rest = spec_without(list, p);
+        let at = spec_first_place(list, p);
+        assert(forall|k: int| 0 <= k < at ==> #[trigger] rest[k] == list[k]);
+        assert(forall|k: int| at <= k < rest.len() ==> #[trigger] rest[k] == list[k + 1]);
+        if spec_stands_before(list, earlier, later) {
+            let (i, j) = choose|i: int, j: int|
+                0 <= i < j < list.len() && #[trigger] list[i] == earlier && #[trigger] list[j]
+                    == later;
+            let x = if i < at {
+                i
+            } else {
+                i - 1
+            };
+            let y = if j < at {
+                j
+            } else {
+                j - 1
+            };
+            assert(rest[x] == earlier && rest[y] == later);
+        }
+    }
+}
+
+/// A list without a profile that first stands at `at`.
+proof fn lemma_without_at(list: Seq<ProfileRef>, p: ProfileRef, at: int)
+    requires
+        0 <= at < list.len(),
+        list[at] == p,
+        forall|k: int| 0 <= k < at ==> #[trigger] list[k] != p,
+    ensures
+        spec_first_place(list, p) == at,
+        spec_without(list, p) == list.remove(at),
+{
+    lemma_first_place(list, p);
+}
+
+/// What a step that shows a profile does to the table.
+proof fn lemma_show(t: Table, p: ProfileRef)
+    requires
+        t.wf(),
+    ensures
+        spec_show(t, p).wf(),
+        forall|q: ProfileRef|
+            q != p ==> #[trigger] spec_phase(spec_show(t, p), q) == spec_phase(t, q),
+        !t.stopping.contains(p) ==> spec_phase(spec_show(t, p), p) is Active,
+        spec_shown(t) == Some(p) ==> spec_show(t, p) == t,
+{
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    lemma_without(t.active, p);
+    lemma_first_place(t.active, p);
+}
+
+/// What a step that disconnects a profile does to the table.
+proof fn lemma_unload(t: Table, p: ProfileRef)
+    requires
+        t.wf(),
+    ensures
+        spec_unload(t, p).wf(),
+        forall|q: ProfileRef|
+            q != p ==> #[trigger] spec_phase(spec_unload(t, p), q) == spec_phase(t, q),
+        t.active.contains(p) ==> spec_phase(spec_unload(t, p), p) is Stopping,
+        t.active.contains(p) && t.active.last() != p ==> spec_unload(t, p).active.last()
+            == t.active.last(),
+        t.active.contains(p) && t.active.last() == p && t.active.len() > 1 ==> spec_unload(
+            t,
+            p,
+        ).active.last() == t.active[t.active.len() - 2],
+{
+    lemma_without(t.active, p);
+    lemma_first_place(t.active, p);
+}
+
+/// A list of profiles that each stand once, from its end.
+proof fn lemma_reversed(list: Seq<ProfileRef>)
+    ensures
+        forall|p: ProfileRef|
+            #![trigger list.reverse().contains(p)]
+            #![trigger list.contains(p)]
+            list.reverse().contains(p) <==> list.contains(p),
+{
+    assert forall|p: ProfileRef| list.contains(p) implies #[trigger] list.reverse().contains(p) by {
+        assert(list.reverse()[list.len() - 1 - list.index_of(p)] == p);
+    }
+}
+
+/// Which profiles a walk round a list meets: those of the list, and all of
+/// them but the one shown.
+proof fn lemma_round(order: Seq<ProfileRef>, shown: ProfileRef)
+    ensures
+        forall|p: ProfileRef| #[trigger] spec_round(order, shown).contains(p) ==> order.contains(p),
+        forall|i: int|
+            0 <= i < order.len() && #[trigger] order[i] != shown ==> spec_round(
+                order,
+                shown,
+            ).contains(order[i]),
+{
+    let at = spec_first_place(order, shown);
+    let round = spec_round(order, shown);
+    lemma_first_place(order, shown);
+    assert forall|i: int|
+        0 <= i < order.len() && #[trigger] order[i] != shown implies round.contains(order[i]) by {
+        assert(round[if !order.contains(shown) {
+            i
+        } else if at < i {
+            i - at - 1
+        } else {
+            order.len() - at - 1 + i
+        }] == order[i]);
+    }
+}
+
+/// The first active profile of a list that is not shown, in literal terms.
+proof fn lemma_first_other(t: Table, list: Seq<ProfileRef>)
+    ensures
+        spec_first_other(t, list) matches Some(p) ==> {
+            &&& list.contains(p)
+            &&& spec_phase(t, p) is Active
+            &&& spec_shown(t) != Some(p)
+        },
+        spec_first_other(t, list) is None ==> forall|p: ProfileRef| #[trigger]
+            list.contains(p) ==> !(spec_phase(t, p) is Active) || spec_shown(t) == Some(p),
+    decreases list.len(),
+{
+    if list.len() > 0 {
+        let rest = list.drop_first();
+        lemma_first_other(t, rest);
+        assert(list =~= seq![list.first()] + rest);
+        assert(forall|p: ProfileRef| #[trigger]
+            list.contains(p) ==> p == list.first() || rest.contains(p));
+    }
+}
+
+/// The answer of the neighbour, from the place `at` where the profile shown
+/// first stands, the profiles a walk meets from there, and the place in
+/// `walk` of the first that is active and not shown. Each is its list's
+/// length where there is none.
+proof fn lemma_neighbour_is(
+    t: Table,
+    order: Seq<ProfileRef>,
+    at: int,
+    forward: bool,
+    walk: Seq<ProfileRef>,
+    met: int,
+)
+    requires
+        t.active.len() > 0,
+        0 <= at <= order.len(),
+        forall|k: int| 0 <= k < at ==> #[trigger] order[k] != t.active.last(),
+        at < order.len() ==> order[at] == t.active.last(),
+        walk =~= ({
+            let round = if at < order.len() {
+                order.skip(at + 1) + order.take(at)
+            } else {
+                order
+            };
+            if forward {
+                round
+            } else {
+                round.reverse()
+            }
+        }),
+        0 <= met <= walk.len(),
+        forall|k: int|
+            0 <= k < met ==> !t.active.contains(#[trigger] walk[k]) || walk[k] == t.active.last(),
+        met < walk.len() ==> t.active.contains(walk[met]) && walk[met] != t.active.last(),
+    ensures
+        spec_neighbour(t, order, forward) == (if met < walk.len() {
+            Some(walk[met])
+        } else {
+            None
+        }),
+{
+    lemma_first_place(order, t.active.last());
+    lemma_first_other_at(t, walk, met);
+}
+
+/// The first active profile of a list that is not shown, by its place.
+proof fn lemma_first_other_at(t: Table, list: Seq<ProfileRef>, at: int)
+    requires
+        0 <= at <= list.len(),
+        forall|k: int|
+            0 <= k < at ==> !(spec_phase(t, #[trigger] list[k]) is Active) || spec_shown(t) == Some(
+                list[k],
+            ),
+        at < list.len() ==> spec_phase(t, list[at]) is Active && spec_shown(t) != Some(list[at]),
+    ensures
+        spec_first_other(t, list) == (if at < list.len() {
+            Some(list[at])
+        } else {
+            None
+        }),
+    decreases at,
+{
+    if at > 0 {
+        let rest = list.drop_first();
+        assert(forall|k: int| 0 <= k < rest.len() ==> #[trigger] rest[k] == list[k + 1]);
+        lemma_first_other_at(t, rest, at - 1);
+    }
+}
+
+/// The least delay is no draw's more, and is some draw's.
+proof fn lemma_least_delay(draws: Seq<ProfileDraw>, total: u32)
+    ensures
+        spec_least_delay(draws, total) <= total,
+        forall|i: int|
+            0 <= i < draws.len() ==> spec_least_delay(draws, total) <= #[trigger] spec_delay_in(
+                draws[i].seed,
+                0,
+                total,
+            ),
+        draws.len() > 0 ==> exists|i: int|
+            0 <= i < draws.len() && #[trigger] spec_delay_in(draws[i].seed, 0, total)
+                == spec_least_delay(draws, total),
+    decreases draws.len(),
+{
+    if draws.len() > 0 {
+        let rest = draws.drop_last();
+        lemma_least_delay(rest, total);
+        lemma_tm1_delay_is_within_its_bounds(draws.last().seed, 0, total);
+        assert forall|i: int| 0 <= i < draws.len() implies spec_least_delay(draws, total)
+            <= #[trigger] spec_delay_in(draws[i].seed, 0, total) by {
+            if i < rest.len() {
+                assert(rest[i] == draws[i]);
+            } else {
+                assert(draws[i] == draws.last());
+            }
+        }
+        if rest.len() == 0 || spec_least_delay(draws, total) != spec_least_delay(rest, total) {
+            assert(spec_delay_in(draws[draws.len() - 1].seed, 0, total) == spec_least_delay(
+                draws,
+                total,
+            ));
+        }
+    }
+}
+
+/// Two profiles share an address in one of two ways.
+proof fn lemma_share(a: Seq<Exit>, b: Seq<Exit>)
+    ensures
+        spec_share(a, b) <==> {
+            ||| a.contains(Exit::Direct) && b.contains(Exit::Direct)
+            ||| exists|n: u32| #[trigger] a.contains(Exit::Proxy(n)) && b.contains(Exit::Proxy(n))
+        },
+{
+    if spec_share(a, b) {
+        let (i, j) = choose|i: int, j: int|
+            0 <= i < a.len() && 0 <= j < b.len() && spec_same_exit(
+                #[trigger] a[i],
+                #[trigger] b[j],
+            );
+        if let Exit::Proxy(n) = a[i] {
+            assert(a.contains(Exit::Proxy(n)));
+        }
+    }
+    if a.contains(Exit::Direct) && b.contains(Exit::Direct) {
+        assert(spec_same_exit(a[a.index_of(Exit::Direct)], b[b.index_of(Exit::Direct)]));
+    }
+    assert forall|n: u32| #[trigger]
+        a.contains(Exit::Proxy(n)) && b.contains(Exit::Proxy(n)) implies spec_share(a, b) by {
+        assert(spec_same_exit(a[a.index_of(Exit::Proxy(n))], b[b.index_of(Exit::Proxy(n))]));
+    }
+}
+
+/// A text trimmed at its start is the text from its first byte that stays.
+proof fn lemma_trim_start(text: Seq<u8>, at: int)
+    requires
+        0 <= at <= text.len(),
+        forall|k: int| 0 <= k < at ==> spec_trimmed(#[trigger] text[k]),
+        at < text.len() ==> !spec_trimmed(text[at]),
+    ensures
+        spec_trim_start(text) == text.skip(at),
+    decreases at,
+{
+    if at > 0 {
+        let rest = text.drop_first();
+        assert(forall|k: int| 0 <= k < rest.len() ==> #[trigger] rest[k] == text[k + 1]);
+        lemma_trim_start(rest, at - 1);
+    } else {
+        assert(text.skip(0) =~= text);
+    }
+}
+
+/// A text trimmed at its end is the text up to its last byte that stays.
+proof fn lemma_trim_end(text: Seq<u8>, end: int)
+    requires
+        0 <= end <= text.len(),
+        forall|k: int| end <= k < text.len() ==> spec_trimmed(#[trigger] text[k]),
+        end > 0 ==> !spec_trimmed(text[end - 1]),
+    ensures
+        spec_trim_end(text) == text.take(end),
+    decreases text.len() - end,
+{
+    if end < text.len() {
+        lemma_trim_end(text.drop_last(), end);
+    } else {
+        assert(text.take(end) =~= text);
+    }
+}
+
+/// Where a trim at the start of a text stops.
+proof fn lemma_trim_start_stops(text: Seq<u8>) -> (at: int)
+    ensures
+        0 <= at <= text.len(),
+        forall|k: int| 0 <= k < at ==> spec_trimmed(#[trigger] text[k]),
+        at < text.len() ==> !spec_trimmed(text[at]),
+    decreases text.len(),
+{
+    if text.len() > 0 && spec_trimmed(text[0]) {
+        let rest = text.drop_first();
+        let at = lemma_trim_start_stops(rest) + 1;
+        assert(forall|k: int| 0 < k < text.len() ==> #[trigger] text[k] == rest[k - 1]);
+        at
+    } else {
+        0
+    }
+}
+
+/// Where a trim at the end of a text stops.
+proof fn lemma_trim_end_stops(text: Seq<u8>) -> (end: int)
+    ensures
+        0 <= end <= text.len(),
+        forall|k: int| end <= k < text.len() ==> spec_trimmed(#[trigger] text[k]),
+        end > 0 ==> !spec_trimmed(text[end - 1]),
+    decreases text.len(),
+{
+    if text.len() > 0 && spec_trimmed(text.last()) {
+        let rest = text.drop_last();
+        assert(forall|k: int| 0 <= k < rest.len() ==> #[trigger] text[k] == rest[k]);
+        lemma_trim_end_stops(rest)
+    } else {
+        text.len() as int
+    }
+}
+
+/// The stem of a label, from the places at which its dashed text is cut and
+/// trimmed.
+proof fn lemma_stem_is(label: Seq<char>, start: int, cut: int, end: int)
+    requires
+        0 <= start <= end <= cut <= spec_dashed(label).len(),
+        forall|k: int| 0 <= k < start ==> spec_trimmed(#[trigger] spec_dashed(label)[k]),
+        start < spec_dashed(label).len() ==> !spec_trimmed(spec_dashed(label)[start]),
+        cut == (if spec_dashed(label).len() - start > PROFILE_STEM_MAX {
+            start + PROFILE_STEM_MAX
+        } else {
+            spec_dashed(label).len() as int
+        }),
+        forall|k: int| end <= k < cut ==> spec_trimmed(#[trigger] spec_dashed(label)[k]),
+        start < end ==> !spec_trimmed(spec_dashed(label)[end - 1]),
+    ensures
+        spec_stem(label) == (if start == end {
+            seq![b'p', b'r', b'o', b'f', b'i', b'l', b'e']
+        } else {
+            spec_dashed(label).subrange(start, end)
+        }),
+{
+    let text = spec_dashed(label);
+    lemma_trim_start(text, start);
+    let part = spec_cut(text.skip(start));
+    assert(part =~= text.subrange(start, cut));
+    lemma_trim_end(part, end - start);
+}
+
+/// A dashed label, one character longer.
+broadcast proof fn lemma_dashed_push(label: Seq<char>, c: char)
+    ensures
+        #[trigger] spec_dashed(label.push(c)) == ({
+            let before = spec_dashed(label);
+            match spec_kept(c) {
+                Some(b) => before.push(b),
+                None => if before.len() > 0 && before.last() == b'-' {
+                    before
+                } else {
+                    before.push(b'-')
+                },
+            }
+        }),
+{
+    assert(label.push(c).drop_last() =~= label);
+}
+
+/// A label of characters that are all kept has no `-` put into it.
+proof fn lemma_dashed_kept(label: Seq<char>)
+    requires
+        forall|k: int| 0 <= k < label.len() ==> spec_kept(#[trigger] label[k]) is Some,
+    ensures
+        spec_dashed(label) =~= Seq::new(label.len(), |k: int| spec_kept(label[k])->0),
+    decreases label.len(),
+{
+    if label.len() > 0 {
+        lemma_dashed_kept(label.drop_last());
+    }
+}
+
+/// Every byte of a dashed label may stand in a name.
+proof fn lemma_dashed_bytes(label: Seq<char>)
+    ensures
+        forall|k: int|
+            0 <= k < spec_dashed(label).len() ==> spec_letter_or_digit(
+                #[trigger] spec_dashed(label)[k],
+            ) || spec_trimmed(spec_dashed(label)[k]),
+    decreases label.len(),
+{
+    if label.len() > 0 {
+        let before = spec_dashed(label.drop_last());
+        lemma_dashed_bytes(label.drop_last());
+        assert(forall|k: int|
+            0 <= k < before.len() ==> #[trigger] spec_dashed(label)[k] == before[k]);
+    }
+}
+
+/// A stem is a valid name of 28 bytes at most.
+proof fn lemma_stem_shape(label: Seq<char>)
+    ensures
+        spec_valid_name(spec_stem(label)),
+        spec_stem(label).len() <= PROFILE_STEM_MAX,
+{
+    let text = spec_dashed(label);
+    lemma_dashed_bytes(label);
+    let start = lemma_trim_start_stops(text);
+    let cut = if text.len() - start > PROFILE_STEM_MAX {
+        start + PROFILE_STEM_MAX
+    } else {
+        text.len() as int
+    };
+    let part = text.subrange(start, cut);
+    let end = start + lemma_trim_end_stops(part);
+    assert(forall|k: int| start <= k < cut ==> #[trigger] text[k] == part[k - start]);
+    lemma_stem_is(label, start, cut, end);
+}
+
+/// Every name tried for a stem is valid.
+proof fn lemma_candidate_is_valid(stem: Seq<u8>, n: int)
+    requires
+        spec_valid_name(stem),
+        stem.len() <= PROFILE_STEM_MAX,
+        1 <= n <= PROFILE_NAME_TRIES,
+    ensures
+        spec_valid_name(spec_candidate(stem, n)),
+{
+}
+
+/// No reserved name holds a `-`.
+proof fn lemma_no_reserved_name_has_a_dash(name: Seq<u8>, k: int)
+    requires
+        0 <= k < name.len(),
+        name[k] == b'-',
+    ensures
+        !spec_reserved(name),
+{
+    assert(k < 3 <= name.len() ==> name.take(3)[k] == name[k]);
+}
+
+/// Where no name is free from the `from`th on, each with a number is taken.
+proof fn lemma_none_free(stem: Seq<u8>, taken: Seq<Vec<u8>>, from: int)
+    requires
+        spec_first_free(stem, taken, from) is None,
+    ensures
+        forall|n: int|
+            from <= n <= PROFILE_NAME_TRIES && 2 <= n ==> spec_taken(
+                #[trigger] spec_candidate(stem, n),
+                taken,
+            ),
+    decreases PROFILE_NAME_TRIES + 1 - from,
+{
+    if from <= PROFILE_NAME_TRIES {
+        lemma_none_free(stem, taken, from + 1);
+        if from >= 2 {
+            assert(spec_candidate(stem, from)[stem.len() as int] == b'-');
+            lemma_no_reserved_name_has_a_dash(spec_candidate(stem, from), stem.len() as int);
+        }
+    }
+}
+
+/// The first free name from the `from`th on, by its number.
+proof fn lemma_first_free_is(stem: Seq<u8>, taken: Seq<Vec<u8>>, from: int, n: int)
+    requires
+        from <= n <= PROFILE_NAME_TRIES,
+        forall|m: int|
+            from <= m < n ==> spec_reserved(#[trigger] spec_candidate(stem, m)) || spec_taken(
+                spec_candidate(stem, m),
+                taken,
+            ),
+        !spec_reserved(spec_candidate(stem, n)),
+        !spec_taken(spec_candidate(stem, n), taken),
+    ensures
+        spec_first_free(stem, taken, from) == Some(spec_candidate(stem, n)),
+    decreases n - from,
+{
+    if from < n {
+        lemma_first_free_is(stem, taken, from + 1, n);
+    }
 }
 
 /// PF-1. The cases of launch, for a profile `p` that is named, a last one
@@ -972,6 +2073,8 @@ pub proof fn lemma_pf2_each_profile_in_one_phase(t: Table, p: ProfileRef)
         spec_stopped(t, p).wf(),
         (Table { active: Seq::empty(), stopping: Set::empty() }).wf(),
 {
+    lemma_show(t, p);
+    lemma_unload(t, p);
 }
 
 /// PF-3 to PF-5. A run over three profiles, step by step: what is active,
@@ -1029,6 +2132,10 @@ pub proof fn lemma_pf3_a_run_in_values(a: ProfileRef, b: ProfileRef, c: ProfileR
             &&& spec_stopped(left, b) == left
         }),
 {
+    lemma_without_at(seq![a, b, c], a, 0);
+    lemma_without_at(seq![b, c, a], a, 2);
+    assert(seq![b, c].remove(0) =~= seq![c]);
+    lemma_without_at(seq![c], c, 0);
 }
 
 /// PF-6. A look at another profile leaves no trace: to show `p`, active in
@@ -1043,6 +2150,11 @@ pub proof fn lemma_pf6_unloading_returns_to_the_one_shown_before(t: Table, p: Pr
         spec_shown(spec_unload(spec_show(t, p), p)) == spec_shown(t),
         !(spec_phase(t, p) is Active) ==> spec_unload(spec_show(t, p), p).active == t.active,
 {
+    let before = spec_without(t.active, p);
+    lemma_first_place(t.active, p);
+    lemma_without(t.active, p);
+    lemma_without_at(before.push(p), p, before.len() as int);
+    assert(before.push(p).remove(before.len() as int) =~= before);
 }
 
 /// PF-6. No step changes in which order the other profiles were shown: of
@@ -1066,6 +2178,27 @@ pub proof fn lemma_pf6_the_others_keep_their_order(
             earlier,
         ),
 {
+    lemma_the_rest_keeps_its_order(t.active, p, later, earlier);
+    let rest = spec_without(t.active, p);
+    let (i, j) = if spec_stands_before(rest, earlier, later) {
+        choose|i: int, j: int|
+            0 <= i < j < rest.len() && #[trigger] rest[i] == earlier && #[trigger] rest[j] == later
+    } else {
+        (0, 0)
+    };
+    let shown = rest.push(p);
+    assert(forall|k: int| 0 <= k < rest.len() ==> #[trigger] shown[k] == rest[k]);
+    assert(spec_stands_before(rest, earlier, later) ==> shown[i] == earlier && shown[j] == later);
+    assert(spec_shown_after(spec_show(t, p), later, earlier) == spec_stands_before(
+        spec_show(t, p).active,
+        earlier,
+        later,
+    ));
+    assert(spec_shown_after(spec_unload(t, p), later, earlier) == spec_stands_before(
+        spec_unload(t, p).active,
+        earlier,
+        later,
+    ));
 }
 
 /// PF-8. The profiles next to the one shown, in a list of four: `a` and `c`
@@ -1131,6 +2264,33 @@ pub proof fn lemma_pf8_neighbours_in_values(
             &&& spec_neighbour(empty, list, true) is None
         }),
 {
+    let list = seq![a, b, c, d];
+    let none = Set::<ProfileRef>::empty();
+    let on_a = Table { active: seq![c, a], stopping: none.insert(d) };
+    let on_c = Table { active: seq![a, c], stopping: none.insert(d) };
+    let three_a = Table { active: seq![c, d, a], stopping: none };
+    let three_c = Table { active: seq![d, a, c], stopping: none };
+    let three_d = Table { active: seq![a, c, d], stopping: none };
+    let alone = Table { active: seq![a], stopping: none };
+    lemma_neighbour_is(on_a, list, 0, true, seq![b, c, d], 1);
+    lemma_neighbour_is(on_a, list, 0, false, seq![d, c, b], 1);
+    lemma_neighbour_is(on_c, list, 2, true, seq![d, a, b], 1);
+    lemma_neighbour_is(on_c, list, 2, false, seq![b, a, d], 1);
+    lemma_neighbour_is(three_a, list, 0, true, seq![b, c, d], 1);
+    lemma_neighbour_is(three_a, list, 0, false, seq![d, c, b], 0);
+    lemma_neighbour_is(three_c, list, 2, true, seq![d, a, b], 0);
+    lemma_neighbour_is(three_c, list, 2, false, seq![b, a, d], 1);
+    lemma_neighbour_is(three_d, list, 3, true, seq![a, b, c], 0);
+    lemma_neighbour_is(three_d, list, 3, false, seq![c, b, a], 0);
+    lemma_neighbour_is(three_a, seq![b, c, d], 3, true, seq![b, c, d], 1);
+    lemma_neighbour_is(three_a, seq![b, c, d], 3, false, seq![d, c, b], 0);
+    lemma_neighbour_is(three_a, seq![a, d, a, c], 0, true, seq![d, a, c], 0);
+    lemma_neighbour_is(three_a, seq![a, d, a, c], 0, false, seq![c, a, d], 0);
+    lemma_neighbour_is(three_a, seq![c, a, d, a], 1, true, seq![d, a, c], 0);
+    lemma_neighbour_is(three_a, seq![c, a, d, a], 1, false, seq![c, a, d], 0);
+    lemma_neighbour_is(alone, list, 0, true, seq![b, c, d], 3);
+    lemma_neighbour_is(alone, list, 0, false, seq![d, c, b], 3);
+    lemma_neighbour_is(on_a, seq![a, b, d], 0, true, seq![b, d], 2);
 }
 
 /// PF-9. Delays within a profile: none without the setting, and with it one
@@ -1144,6 +2304,11 @@ pub proof fn lemma_pf9_own_delays_in_values()
         spec_own_delay(true, 48, 30) == 17,
         spec_own_delay(true, 17, 0) == 0,
 {
+    lemma_tm9_delay_is_the_seed_modulo_the_span(17, 0, 30);
+    lemma_tm9_delay_is_the_seed_modulo_the_span(30, 0, 30);
+    lemma_tm9_delay_is_the_seed_modulo_the_span(31, 0, 30);
+    lemma_tm9_delay_is_the_seed_modulo_the_span(48, 0, 30);
+    lemma_tm9_delay_is_the_seed_modulo_the_span(17, 0, 0);
 }
 
 /// PF-10. The steps of a quit: three profiles whose seeds give 5, 3 and 7
@@ -1167,6 +2332,16 @@ pub proof fn lemma_pf10_quits_in_values(a: ProfileRef, b: ProfileRef, c: Profile
         ],
         spec_quit(seq![], 10) == Seq::<ProfileStep>::empty(),
 {
+    reveal_with_fuel(spec_least_delay, 4);
+    lemma_tm9_delay_is_the_seed_modulo_the_span(5, 0, 10);
+    lemma_tm9_delay_is_the_seed_modulo_the_span(3, 0, 10);
+    lemma_tm9_delay_is_the_seed_modulo_the_span(18, 0, 10);
+    lemma_tm9_delay_is_the_seed_modulo_the_span(9, 0, 10);
+    let x = ProfileDraw { profile: a, seed: 5 };
+    let y = ProfileDraw { profile: b, seed: 3 };
+    let z = ProfileDraw { profile: c, seed: 18 };
+    assert(5int % 11 == 5 && 3int % 11 == 3 && 18int % 11 == 7 && 9int % 11 == 9);
+    assert(spec_least_delay(seq![x, y, z], 10) == 3);
 }
 
 /// PF-11. Exits in values, and that it does not matter which profile comes
@@ -1181,6 +2356,9 @@ pub proof fn lemma_pf11_exits_in_values(a: Seq<Exit>, b: Seq<Exit>)
         !spec_share(seq![Exit::Isolated], seq![Exit::Isolated]),
         !spec_share(seq![Exit::Direct], seq![]),
 {
+    let two = seq![Exit::Proxy(2), Exit::Proxy(1)];
+    let one = seq![Exit::Proxy(1)];
+    assert(two[1] == Exit::Proxy(1) && one[0] == Exit::Proxy(1));
 }
 
 /// PF-12. Every pair of phases: `a` and `b` are active, `c` and `d` are not,
@@ -1280,6 +2458,32 @@ pub proof fn lemma_pf13_the_first_free_name_in_values(work: Vec<u8>, second: Vec
             )
         }),
 {
+    broadcast use lemma_dashed_push;
+
+    let label = seq!['W', 'o', 'r', 'k'];
+    assert(label =~= Seq::empty().push('W').push('o').push('r').push('k'));
+    lemma_stem_is(label, 0, 4, 4);
+    assert(spec_stem(label) =~= work@);
+    lemma_first_free_is(work@, seq![], 1, 1);
+    lemma_first_free_is(work@, seq![second], 1, 1);
+    assert(spec_candidate(work@, 2) =~= second@);
+    let third = seq![b'w', b'o', b'r', b'k', b'-', b'3'];
+    assert(spec_candidate(work@, 3) =~= third);
+    assert(third[5] != second@[5]);
+    assert(seq![work][0] == work);
+    lemma_first_free_is(work@, seq![work], 1, 2);
+    assert(seq![second, work][0] == second && seq![second, work][1] == work);
+    lemma_first_free_is(work@, seq![second, work], 1, 3);
+    let last = seq!['L', 'a', 's', 't'];
+    assert(last =~= Seq::empty().push('L').push('a').push('s').push('t'));
+    lemma_stem_is(last, 0, 4, 4);
+    assert(spec_candidate(spec_stem(last), 2) =~= seq![b'l', b'a', b's', b't', b'-', b'2']);
+    lemma_first_free_is(spec_stem(last), seq![], 1, 2);
+    let aux = seq!['A', 'U', 'X'];
+    assert(aux =~= Seq::empty().push('A').push('U').push('X'));
+    lemma_stem_is(aux, 0, 3, 3);
+    assert(spec_candidate(spec_stem(aux), 2) =~= seq![b'a', b'u', b'x', b'-', b'2']);
+    lemma_first_free_is(spec_stem(aux), seq![], 1, 2);
 }
 
 /// PF-14. Stems in values: `Work`, `My Team!`, ` __Op & C-D_2 `, `Büro
@@ -1318,6 +2522,28 @@ pub proof fn lemma_pf14_stems_in_values()
         ],
         spec_stem(Seq::new(27, |k: int| 'A') + seq![' ', 'b', 'c']) == Seq::new(27, |k: int| b'a'),
 {
+    broadcast use lemma_dashed_push;
+
+    let work = seq!['W', 'o', 'r', 'k'];
+    assert(work =~= Seq::empty().push('W').push('o').push('r').push('k'));
+    let team = seq!['M', 'y', ' ', 'T', 'e', 'a', 'm', '!'];
+    let my = Seq::empty().push('M').push('y').push(' ');
+    assert(team =~= my.push('T').push('e').push('a').push('m').push('!'));
+    lemma_stem_is(team, 0, 8, 7);
+    let op = seq![' ', '_', '_', 'O', 'p', ' ', '&', ' ', 'C', '-', 'D', '_', '2', ' '];
+    let and = Seq::empty().push(' ').push('_').push('_').push('O').push('p').push(' ').push('&');
+    assert(op =~= and.push(' ').push('C').push('-').push('D').push('_').push('2').push(' '));
+    lemma_stem_is(op, 3, 12, 11);
+    let buro = seq!['B', '\u{fc}', 'r', 'o', ' ', '7'];
+    assert(buro =~= Seq::empty().push('B').push('\u{fc}').push('r').push('o').push(' ').push('7'));
+    let dashes = seq!['-', '_', '\u{5bb6}', ' '];
+    assert(dashes =~= Seq::empty().push('-').push('_').push('\u{5bb6}').push(' '));
+    lemma_stem_is(dashes, 3, 3, 3);
+    let long = Seq::new(27, |k: int| 'A');
+    let more = long + seq![' ', 'b', 'c'];
+    lemma_dashed_kept(long);
+    assert(more =~= long.push(' ').push('b').push('c'));
+    lemma_stem_is(more, 0, 28, 27);
 }
 
 /// PF-14. A label of small ASCII letters and digits alone is its own stem,
@@ -1337,6 +2563,7 @@ pub proof fn lemma_pf14_letters_and_digits_stay(label: Seq<char>)
             0 <= k < spec_stem(label).len() ==> #[trigger] spec_stem(label)[k] as int
                 == label[k] as int,
 {
+    lemma_dashed_kept(label);
 }
 
 } // verus!

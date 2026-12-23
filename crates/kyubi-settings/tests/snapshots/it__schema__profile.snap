@@ -1516,6 +1516,22 @@ expression: s
         "safe": true
       }
     },
+    "privacy.timing.within_profile": {
+      "type": "boolean",
+      "title": "Delay each account in a profile",
+      "description": "Whether an account waits its own random time before it connects when\nits profile is connected, and before it stops when the profile is\ndisconnected. Off, the accounts of a profile start and stop together.",
+      "markdownDescription": "Whether an account waits its own random time before it connects when\nits profile is connected, and before it stops when the profile is\ndisconnected. Off, the accounts of a profile start and stop together.",
+      "default": false,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": true
+      }
+    },
     "privacy.typing.send": {
       "type": "boolean",
       "title": "Send typing notices",
@@ -1550,6 +1566,17 @@ expression: s
       "x-kyubi-safe-order": {
         "safe": false
       }
+    },
+    "profile.label": {
+      "type": "string",
+      "maxLength": 64,
+      "title": "Profile label",
+      "description": "What the profile is called in the window. Empty shows the name of\nits settings folder. The label is kept in plain text, as every\nsetting is.",
+      "markdownDescription": "What the profile is called in the window. Empty shows the name of\nits settings folder. The label is kept in plain text, as every\nsetting is.",
+      "default": "",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
     },
     "timeline.event_visibility": {
       "type": "object",
@@ -3662,6 +3689,22 @@ expression: s
             "safe": true
           }
         },
+        "timing.within_profile": {
+          "type": "boolean",
+          "title": "Delay each account in a profile",
+          "description": "Whether an account waits its own random time before it connects when\nits profile is connected, and before it stops when the profile is\ndisconnected. Off, the accounts of a profile start and stop together.",
+          "markdownDescription": "Whether an account waits its own random time before it connects when\nits profile is connected, and before it stops when the profile is\ndisconnected. Off, the accounts of a profile start and stop together.",
+          "default": false,
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
+        },
         "typing.send": {
           "type": "boolean",
           "title": "Send typing notices",
@@ -3983,6 +4026,28 @@ expression: s
           },
           "additionalProperties": false
         },
+        "timing": {
+          "type": "object",
+          "properties": {
+            "within_profile": {
+              "type": "boolean",
+              "title": "Delay each account in a profile",
+              "description": "Whether an account waits its own random time before it connects when\nits profile is connected, and before it stops when the profile is\ndisconnected. Off, the accounts of a profile start and stop together.",
+              "markdownDescription": "Whether an account waits its own random time before it connects when\nits profile is connected, and before it stops when the profile is\ndisconnected. Off, the accounts of a profile start and stop together.",
+              "default": false,
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
+              }
+            }
+          },
+          "additionalProperties": false
+        },
         "typing": {
           "type": "object",
           "properties": {
@@ -4029,6 +4094,23 @@ expression: s
             }
           },
           "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "profile": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "maxLength": 64,
+          "title": "Profile label",
+          "description": "What the profile is called in the window. Empty shows the name of\nits settings folder. The label is kept in plain text, as every\nsetting is.",
+          "markdownDescription": "What the profile is called in the window. Empty shows the name of\nits settings folder. The label is kept in plain text, as every\nsetting is.",
+          "default": "",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
         }
       },
       "additionalProperties": false

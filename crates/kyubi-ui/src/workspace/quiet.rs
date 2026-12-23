@@ -44,6 +44,7 @@ use kyubi_matrix::account::rows::{RoomKey, RowKey};
 use tokio::sync::oneshot::{self, error::RecvError};
 
 use self::dialog::{Choice, Dialog, Run};
+use super::staged::InPlace as _;
 use super::{PanelKind, SettingsOf, Workspace, labels, notifier};
 use crate::settings_editor::Select;
 use crate::snapshot::QuietSnap;
@@ -764,7 +765,7 @@ impl Workspace {
         };
         cx.spawn_in(window, async move |this, cx| {
             let facts = facts.await;
-            let _gone = this.update_in(cx, |this, window, cx| {
+            let _gone = this.in_place(cx, |this, window, cx| {
                 this.answer_message(&asked, facts, window, cx);
             });
         })
@@ -817,7 +818,7 @@ impl Workspace {
         };
         cx.spawn_in(window, async move |this, cx| {
             let facts = facts.await;
-            let _gone = this.update_in(cx, |this, window, cx| {
+            let _gone = this.in_place(cx, |this, window, cx| {
                 this.answer_room(&asked, room, facts, window, cx);
             });
         })

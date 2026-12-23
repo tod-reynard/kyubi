@@ -27,6 +27,7 @@ use kyubi_matrix::account::links::LinkedEvent;
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 use kyubi_matrix::account::unread::{ReadUpTo, UnreadCommand, place_reply, receipt_reply};
 
+use super::staged::InPlace as _;
 use super::{PanelKind, Workspace};
 
 /// Where the account stopped reading each open room.
@@ -63,6 +64,20 @@ fn after(rows: &[ListRow], read: RowKey) -> After {
     move_selection(rest, None, None, Move::Oldest)
         .and_then(|to| rest.get(to.place))
         .map_or(After::Nothing, |row| After::Row(RowKey(row.key)))
+}
+
+impl UnreadUi {
+    /// No room is being read, as when another workspace takes the window:
+    /// the one in view is asked about again when the workspace comes back.
+    pub(super) fn end_reading(&mut self) {
+        self.reading = None;
+    }
+
+    /// Forgets account `index`, which left the window.
+    pub(super) fn forget_account(&mut self, index: usize) {
+        self.reading = None;
+        self.marks.retain(|(account, _), _| *account != index);
+    }
 }
 
 impl Workspace {
@@ -157,7 +172,7 @@ impl Workspace {
         }
         cx.spawn_in(window, async move |this, cx| {
             let place = answer.await;
-            let _went = this.update_in(cx, |this, window, cx| {
+            let _went = this.in_place(cx, |this, window, cx| {
                 // The user went elsewhere while the answer was under way.
                 if this.layout.focused_panel() != panel
                     || this.panel_kind(panel) != PanelKind::Timeline(account, room)

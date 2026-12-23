@@ -1,25 +1,24 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Restoring the registry's accounts at application start
-//! (`kyubi_matrix::account::manager::Manager::restore_with`;
+//! Restoring a profile's accounts when it is activated
+//! (`kyubi_matrix::account::manager::Manager::activate`;
 //! accounts-and-crypto.md, Restoring at startup): each account in the
-//! state the core gives it (AS-9), the delays from one `startup_schedule`
-//! call (D11, TM-1 to TM-5), and an account added through the account
+//! state the core gives it (AS-9), its own start delay (D134, PF-9), one
+//! profile's accounts at a time (D134), and an account added through the account
 //! manager restored after a restart without its server
 //! ([Q71](../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
 //! Every test runs on temporary directories and an in-memory secret store,
 //! never the user's keyring.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kyubi_core::account_state::AccountState;
 use kyubi_core::add_account::Left;
 use kyubi_core::network::Environment;
-use kyubi_core::timing::{Draw, startup_schedule};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorHandle, Command, Events};
 use kyubi_matrix::account::manager::{
     AddError, AddFailed, AddFailure, ClientSettings, Manager, PasswordLogin, RestoreInputs,
@@ -39,7 +38,7 @@ use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
 use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
 use serde_json::json;
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 use zeroize::Zeroizing;
 
 /// A temporary directory for one test, removed on drop.
@@ -263,7 +262,7 @@ pub(crate) fn run(test: impl Future<Output = ()>) {
         .expect("a runtime");
     runtime.block_on(test);
     eprintln!("step: the runtime shuts down");
-    let begun = std::time::Instant::now();
+    let begun = Instant::now();
     runtime.shutdown_timeout(STEP);
     assert!(
         begun.elapsed() < STEP,
@@ -290,13 +289,14 @@ fn as9_entries_start_paused_locked_or_starting_and_only_starting_ones_wait() {
         let reads_before = store.reads_of(SecretName::StoreKey(paused))
             + store.reads_of(SecretName::Session(paused));
 
-        let manager = manager(&temp, &store, &[]).with_restore(RestoreInputs {
-            max_secs: 0,
-            accounts: HashMap::new(),
-        });
+        let manager = manager(&temp, &store, &[]);
         let mut listed: Vec<Restored> = step(
             "the restore lists",
-            manager.restore_with(seeds(vec![1, 11])),
+            manager.restore_with(
+                DEFAULT_PROFILE,
+                RestoreInputs::default(),
+                seeds(vec![1, 11]),
+            ),
         )
         .await
         .expect("the list");
@@ -345,11 +345,12 @@ fn as9_entries_start_paused_locked_or_starting_and_only_starting_ones_wait() {
         // for an empty registry (D110: no layout restored, none saved).
         let _closed = step(
             "the second restore answers",
-            manager.restore_with(seeds(vec![2])),
+            manager.restore_with(DEFAULT_PROFILE, RestoreInputs::default(), seeds(vec![2])),
         )
         .await
         .unwrap_err();
-        let again = manager.restore_listing_with(seeds(vec![3]));
+        let again =
+            manager.activate_with(DEFAULT_PROFILE, RestoreInputs::default(), seeds(vec![3]));
         let _closed = step("the third restore's rows", again.rows)
             .await
             .unwrap_err();
@@ -382,17 +383,16 @@ fn a_restore_tells_the_server_names_before_any_account_starts() {
         pause_entry(&store, &temp, paused);
         let told: Arc<Mutex<Vec<String>>> = Arc::default();
         let hook = Arc::clone(&told);
-        let manager = manager(&temp, &store, &[])
-            .with_known_servers(Arc::new(move |name: &str| {
+        let manager =
+            manager(&temp, &store, &[]).with_known_servers(Arc::new(move |name: &str| {
                 hook.lock().expect("told").push(name.to_owned());
-            }))
-            .with_restore(RestoreInputs {
-                max_secs: 0,
-                accounts: HashMap::new(),
-            });
-        let mut listed = step("the restore lists", manager.restore_with(seeds(vec![1, 2])))
-            .await
-            .expect("the list");
+            }));
+        let mut listed = step(
+            "the restore lists",
+            manager.restore_with(DEFAULT_PROFILE, RestoreInputs::default(), seeds(vec![1, 2])),
+        )
+        .await
+        .expect("the list");
         assert_eq!(
             *told.lock().expect("told"),
             ["hs.test", "hs.test", "paused.test"],
@@ -405,63 +405,43 @@ fn a_restore_tells_the_server_names_before_any_account_starts() {
     });
 }
 
-/// D11, TM-1 to TM-4: two accounts of one start get their waits from one
-/// `startup_schedule` call over one seed each, and each account's first
-/// step after the listing comes when its wait has passed, counted from the
-/// schedule's start, never before. Short bounds keep it to seconds of real
-/// time.
+/// D134, PF-9: an account whose settings ask for a delay within its profile
+/// waits its own seed's, and one whose settings do not starts at once,
+/// whatever the other's say. Each account's first step after the listing
+/// comes when its wait has passed, never before. Short bounds keep it to
+/// seconds of real time.
 #[test]
-fn two_accounts_of_one_start_wait_as_one_schedule_call_says() {
+fn an_account_waits_its_own_delay_only_where_its_settings_ask_for_one() {
     run(async {
-        let temp = Temp::new("schedule");
+        let temp = Temp::new("own-delay");
         let store = Arc::new(MemoryStore::default());
         let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
-        let a = account(&store, &book, NetworkPolicy::Tor, true);
-        let b = account(&store, &book, NetworkPolicy::Tor, true);
+        let spread = account(&store, &book, NetworkPolicy::Tor, true);
+        let plain = account(&store, &book, NetworkPolicy::Tor, true);
         drop(book);
-        let max_secs = 3;
-        let (seed_a, seed_b) = (3, 5);
-        let steps = startup_schedule(
-            &[
-                Draw {
-                    account: kyubi_core::key_pool::AcctId::new(a.as_u128()),
-                    seed: seed_a,
-                },
-                Draw {
-                    account: kyubi_core::key_pool::AcctId::new(b.as_u128()),
-                    seed: seed_b,
-                },
-            ],
-            max_secs,
-        );
-        let wait_of = |acct: AcctId| {
-            steps
-                .iter()
-                .find(|s| s.account.raw() == acct.as_u128())
-                .map(|s| s.wait)
-        };
-        // Each delay is its own seed modulo four (TM-1, TM-9).
-        assert_eq!((wait_of(a), wait_of(b)), (Some(3), Some(1)));
 
-        let manager = manager(&temp, &store, &[]).with_restore(RestoreInputs {
-            max_secs,
-            accounts: HashMap::new(),
-        });
+        let manager = manager(&temp, &store, &[]);
         // Before the call, so no step can come sooner than its wait after it:
-        // the schedule starts once the keys were read.
+        // the waits count from when the keys were read.
         let begun = tokio::time::Instant::now();
-        // The seeds are drawn in the registry's order, two an account: its start
-        // delay's, then its server-facts timer's.
+        // The seeds are drawn in the registry's order, two an account: its
+        // start delay's, then its server-facts timer's. 6 modulo four is 2.
         let listed = step(
             "the restore lists",
-            manager.restore_with(seeds(vec![seed_a, 7, seed_b, 9])),
+            manager.restore_with(
+                DEFAULT_PROFILE,
+                RestoreInputs {
+                    max_secs: 3,
+                    spread: HashSet::from([spread]),
+                    ..RestoreInputs::default()
+                },
+                seeds(vec![6, 7, 5, 9]),
+            ),
         )
         .await
         .expect("the list");
-        assert_eq!(listed.len(), 2);
-        for restored in &listed {
-            assert_eq!(restored.wait, wait_of(restored.acct), "the schedule's wait");
-        }
+        let waits: Vec<(AcctId, Option<u32>)> = listed.iter().map(|r| (r.acct, r.wait)).collect();
+        assert_eq!(waits, [(spread, Some(2)), (plain, Some(0))]);
         let mut timed = Vec::new();
         for mut restored in listed {
             timed.push(async move {
@@ -470,22 +450,236 @@ fn two_accounts_of_one_start_wait_as_one_schedule_call_says() {
                     Some(AccountState::Starting)
                 );
                 let state = next_state(&mut restored.events, Duration::from_secs(30)).await;
-                (restored.acct, state, begun.elapsed())
+                (restored.wait, state, begun.elapsed())
             });
         }
         let (first, second) = {
             let mut timed = timed.into_iter();
-            let first = timed.next().expect("a");
-            let second = timed.next().expect("b");
+            let first = timed.next().expect("the spread one");
+            let second = timed.next().expect("the plain one");
             tokio::join!(first, second)
         };
-        for (acct, state, elapsed) in [first, second] {
-            let wait = Duration::from_secs(u64::from(wait_of(acct).expect("scheduled")));
+        for (wait, state, elapsed) in [first, second] {
+            let wait = Duration::from_secs(u64::from(wait.expect("it starts")));
             assert_eq!(state, Some(AccountState::WaitingForTor));
             assert!(
                 elapsed >= wait && elapsed < wait + Duration::from_secs(2),
-                "{acct:?} stepped after {elapsed:?}, its wait is {wait:?}"
+                "a step after {elapsed:?}, the wait is {wait:?}"
             );
+        }
+    });
+}
+
+/// D134: activating a profile lists, reads the keys of and starts that
+/// profile's accounts and no other's. A profile is activated again only once
+/// its stop was reported, and its accounts then start anew.
+#[test]
+fn only_the_activated_profiles_accounts_are_read_and_started() {
+    run(async {
+        let temp = Temp::new("one-profile");
+        let store = Arc::new(MemoryStore::default());
+        let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
+        let mut made = Vec::new();
+        for profile in [DEFAULT_PROFILE, "other"] {
+            let acct = AcctId::new_random();
+            StoreKey::create(store.as_ref(), acct).expect("store key");
+            store
+                .set(
+                    SecretName::Session(acct),
+                    &session().to_bytes().expect("session bytes"),
+                )
+                .expect("session");
+            book.add(acct, "https://hs.test", NetworkPolicy::Tor, profile)
+                .expect("entry");
+            made.push(acct);
+        }
+        drop(book);
+        let (here, other) = (made[0], made[1]);
+        let reads = |acct| {
+            store.reads_of(SecretName::StoreKey(acct)) + store.reads_of(SecretName::Session(acct))
+        };
+        let manager = manager(&temp, &store, &[]);
+        let activate = |profile: &'static str| {
+            step(
+                "the profile is activated",
+                manager.restore_with(profile, RestoreInputs::default(), seeds(vec![1, 2])),
+            )
+        };
+
+        let before = reads(other);
+        let mut listed = activate(DEFAULT_PROFILE).await.expect("the list");
+        assert_eq!(listed.iter().map(|r| r.acct).collect::<Vec<_>>(), [here]);
+        assert_eq!(
+            reads(other),
+            before,
+            "the other profile's keys are not read"
+        );
+
+        let _closed = activate(DEFAULT_PROFILE).await.unwrap_err();
+        let running = listed.pop().expect("the account");
+        let stopped = manager.deactivate(
+            DEFAULT_PROFILE,
+            vec![Arc::new(running.handle)],
+            &RestoreInputs::default(),
+            seeds(vec![1]),
+        );
+        step("the profile's accounts stop", stopped)
+            .await
+            .expect("answered");
+
+        let second = activate("other").await.expect("the other list");
+        assert_eq!(second.iter().map(|r| r.acct).collect::<Vec<_>>(), [other]);
+        let mut again = activate(DEFAULT_PROFILE).await.expect("the list again");
+        let running = again.first_mut().expect("the account");
+        assert_eq!(running.acct, here);
+        while next_state(&mut running.events, STEP).await != Some(AccountState::WaitingForTor) {}
+    });
+}
+
+/// D242: an account that moves ends, is then its new profile's in the
+/// registry, and starts there at once when that profile is connected; when
+/// it is not, nothing starts it until that profile is activated. Its old
+/// profile no longer lists it.
+#[test]
+fn a_moved_account_starts_in_its_new_profile_alone() {
+    run(async {
+        let temp = Temp::new("move");
+        let store = Arc::new(MemoryStore::default());
+        let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
+        let mut made = Vec::new();
+        for profile in [DEFAULT_PROFILE, DEFAULT_PROFILE, "other"] {
+            let acct = AcctId::new_random();
+            StoreKey::create(store.as_ref(), acct).expect("store key");
+            store
+                .set(
+                    SecretName::Session(acct),
+                    &session().to_bytes().expect("session bytes"),
+                )
+                .expect("session");
+            book.add(acct, "https://hs.test", NetworkPolicy::Tor, profile)
+                .expect("entry");
+            made.push(acct);
+        }
+        drop(book);
+        let manager = manager(&temp, &store, &[]);
+        let activate = |profile: &'static str| {
+            step(
+                "the profile is activated",
+                manager.restore_with(profile, RestoreInputs::default(), seeds(vec![1; 4])),
+            )
+        };
+        let accts = |listed: &[Restored]| listed.iter().map(|r| r.acct).collect::<Vec<_>>();
+        let mut here = activate(DEFAULT_PROFILE).await.expect("the list");
+        assert_eq!(accts(&here), made[..2]);
+
+        // To a profile that is not connected.
+        let first = here.remove(0);
+        let moved = manager.move_account(Arc::new(first.handle), "other");
+        assert_eq!(step("it moves", moved).await, Ok(true));
+        let registry = AccountBook::open(store.as_ref(), &temp.data())
+            .and_then(|book| book.registry())
+            .expect("the registry as it is on disk");
+        let of: Vec<_> = registry
+            .accounts
+            .iter()
+            .map(|e| e.profile.as_str())
+            .collect();
+        assert_eq!(of, ["other", DEFAULT_PROFILE, "other"]);
+        let refused = manager.start_moved(
+            made[0],
+            "other",
+            RestoreInputs::default(),
+            seeds(vec![1; 2]),
+        );
+        let _closed = step("no answer", refused.rows).await.unwrap_err();
+
+        let there = activate("other").await.expect("the other list");
+        assert_eq!(accts(&there), [made[0], made[2]]);
+
+        // To one that is.
+        let second = here.remove(0);
+        let moved = manager.move_account(Arc::new(second.handle), "other");
+        assert_eq!(step("it moves", moved).await, Ok(true));
+        let started = manager.start_moved(
+            made[1],
+            "other",
+            RestoreInputs::default(),
+            seeds(vec![1; 2]),
+        );
+        let mut rows = step("it is listed", started.rows).await.expect("the rows");
+        assert_eq!(rows.len(), 1, "it alone, not the profile's others again");
+        let row = rows.first_mut().expect("the account");
+        assert_eq!((row.acct, row.profile.as_str()), (made[1], "other"));
+        while next_state(&mut row.events, STEP).await != Some(AccountState::WaitingForTor) {}
+    });
+}
+
+/// D134: disconnecting a profile stops its accounts together, except one its
+/// settings spread, which stops after its own delay; the profile has stopped
+/// once the last has.
+#[test]
+fn a_disconnected_profiles_accounts_stop_together_or_after_their_own_delay() {
+    use kyubi_matrix::account::actor::ActorGone;
+
+    /// Answers a stop at once, and says when it was asked.
+    struct Stopping(AcctId, mpsc::UnboundedSender<(AcctId, Instant)>);
+    impl AccountHandle for Stopping {
+        fn acct(&self) -> AcctId {
+            self.0
+        }
+        fn command(&self, command: Command) -> Result<(), ActorGone> {
+            if let Command::Stop { done } = command {
+                let _heard = self.1.send((self.0, Instant::now()));
+                let _answered = done.send(());
+            }
+            Ok(())
+        }
+        fn busy(&self) -> usize {
+            0
+        }
+    }
+
+    run(async {
+        let temp = Temp::new("disconnect");
+        let store = Arc::new(MemoryStore::default());
+        let manager = manager(&temp, &store, &[]);
+        let (told, mut stops) = mpsc::unbounded_channel();
+        let accts = [
+            AcctId::new_random(),
+            AcctId::new_random(),
+            AcctId::new_random(),
+        ];
+        let accounts = accts
+            .iter()
+            .map(|acct| Arc::new(Stopping(*acct, told.clone())) as Arc<dyn AccountHandle>)
+            .collect();
+        let begun = Instant::now();
+        let ended = manager.deactivate(
+            DEFAULT_PROFILE,
+            accounts,
+            &RestoreInputs {
+                max_secs: 3,
+                spread: HashSet::from([accts[1]]),
+                ..RestoreInputs::default()
+            },
+            // 6 modulo 4 (0 to 3 s) is 2 s.
+            seeds(vec![7, 6, 7]),
+        );
+        step("the last account stops", ended).await.expect("told");
+        assert!(begun.elapsed() >= Duration::from_secs(2));
+        stops.close();
+        let mut at = Vec::new();
+        while let Some(stop) = stops.recv().await {
+            at.push(stop);
+        }
+        assert_eq!(at.len(), 3);
+        for (acct, when) in at {
+            let after = when.duration_since(begun);
+            if acct == accts[1] {
+                assert!(after >= Duration::from_secs(2), "{after:?}");
+            } else {
+                assert!(after < Duration::from_secs(1), "{after:?}");
+            }
         }
     });
 }
@@ -541,14 +735,20 @@ fn require_tor_keeps_direct_accounts_from_starting_or_being_added() {
             .expect("entry");
         drop(book);
 
-        let manager =
-            manager(&temp, &store, std::slice::from_ref(&homeserver)).with_restore(RestoreInputs {
-                max_secs: 0,
-                accounts: HashMap::from([(acct, ClientSettings::default())]),
-            });
-        let mut listed = step("the restore lists", manager.restore_with(seeds(vec![1, 2])))
-            .await
-            .expect("the list");
+        let manager = manager(&temp, &store, std::slice::from_ref(&homeserver));
+        let mut listed = step(
+            "the restore lists",
+            manager.restore_with(
+                DEFAULT_PROFILE,
+                RestoreInputs {
+                    accounts: HashMap::from([(acct, ClientSettings::default())]),
+                    ..RestoreInputs::default()
+                },
+                seeds(vec![1, 2]),
+            ),
+        )
+        .await
+        .expect("the list");
         let restored = listed.first_mut().expect("the account");
         let told = step("the account is refused", async {
             let mut told = false;
@@ -616,6 +816,124 @@ async fn silent(host: &str) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
     (format!("http://{host}:{port}"), hits)
 }
 
+/// D134: only the accounts of a profile that was activated reach their
+/// homeservers. The account of the other one connects nowhere while the
+/// first goes about its start, and does once its own profile is activated.
+#[test]
+fn an_inactive_profiles_account_connects_nowhere() {
+    use std::sync::atomic::Ordering::SeqCst;
+
+    run(async {
+        let temp = Temp::new("nowhere");
+        let store = Arc::new(MemoryStore::default());
+        let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
+        let mut servers = Vec::new();
+        let mut accounts = HashMap::new();
+        for profile in [DEFAULT_PROFILE, "other"] {
+            let (url, hits) = silent("127.0.0.1").await;
+            let acct = AcctId::new_random();
+            StoreKey::create(store.as_ref(), acct).expect("store key");
+            store
+                .set(
+                    SecretName::Session(acct),
+                    &session().to_bytes().expect("session bytes"),
+                )
+                .expect("session");
+            book.add(acct, &url, NetworkPolicy::Direct, profile)
+                .expect("entry");
+            accounts.insert(acct, direct());
+            servers.push((url, hits));
+        }
+        drop(book);
+        let urls: Vec<String> = servers.iter().map(|(url, _)| url.clone()).collect();
+        let manager = manager(&temp, &store, &urls);
+        let activate = |profile: &'static str, reaches: usize| {
+            let inputs = RestoreInputs {
+                accounts: accounts.clone(),
+                ..RestoreInputs::default()
+            };
+            let listed = manager.restore_with(profile, inputs, seeds(vec![1, 2]));
+            let hits = Arc::clone(&servers[reaches].1);
+            async move {
+                let listed = step("the restore lists", listed).await.expect("the list");
+                step("the account reaches its server", async {
+                    while hits.load(SeqCst) == 0 {
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                })
+                .await;
+                listed
+            }
+        };
+        let _first = activate(DEFAULT_PROFILE, 0).await;
+        // Long enough for what an account's start does without a delay.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(servers[1].1.load(SeqCst), 0, "of the other profile");
+        let _second = activate("other", 1).await;
+    });
+}
+
+/// An account that still waits for its start delay never connects once its
+/// profile is disconnected, however long its own stop delay is, nor once
+/// kyubi quits.
+#[test]
+fn a_waiting_account_never_starts_after_a_disconnect_or_a_quit() {
+    use std::sync::atomic::Ordering::SeqCst;
+
+    run(async {
+        for quits in [false, true] {
+            let temp = Temp::new("waits");
+            let store = Arc::new(MemoryStore::default());
+            let (url, hits) = silent("127.0.0.1").await;
+            let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
+            let acct = AcctId::new_random();
+            StoreKey::create(store.as_ref(), acct).expect("store key");
+            store
+                .set(
+                    SecretName::Session(acct),
+                    &session().to_bytes().expect("session bytes"),
+                )
+                .expect("session");
+            book.add(acct, &url, NetworkPolicy::Direct, DEFAULT_PROFILE)
+                .expect("entry");
+            drop(book);
+            let manager = manager(&temp, &store, std::slice::from_ref(&url));
+            let inputs = RestoreInputs {
+                max_secs: 3,
+                spread: HashSet::from([acct]),
+                accounts: HashMap::from([(acct, direct())]),
+            };
+            // 1 s before it starts, and 3 s before it would stop.
+            let listed = step(
+                "the restore lists",
+                manager.restore_with(DEFAULT_PROFILE, inputs.clone(), seeds(vec![1, 2])),
+            )
+            .await
+            .expect("the list");
+            assert_eq!(listed[0].wait, Some(1));
+            let begun = Instant::now();
+            let mut kept = Vec::new();
+            for restored in listed {
+                kept.push(Arc::new(restored.handle) as Arc<dyn AccountHandle>);
+            }
+            if quits {
+                manager.close();
+            } else {
+                let ended = manager.deactivate(
+                    DEFAULT_PROFILE,
+                    std::mem::take(&mut kept),
+                    &inputs,
+                    seeds(vec![3]),
+                );
+                step("it stops", ended).await.expect("told");
+                assert!(begun.elapsed() < Duration::from_secs(1), "at once");
+            }
+            tokio::time::sleep(Duration::from_millis(1800)).await;
+            assert_eq!(hits.load(SeqCst), 0, "quits: {quits}");
+        }
+    });
+}
+
 /// D43 and D145: `network.direct.ipv4_only` reaches the client of the
 /// account it was resolved for and no other. A homeserver that is only on
 /// IPv6 stands for the route outside an IPv4-only VPN: the login into the
@@ -651,11 +969,7 @@ fn each_account_keeps_to_ipv4_by_its_own_setting() {
         }
         drop(book);
         let manager = manager(&temp, &store, &[bound_url.clone(), any_url.clone()])
-            .with_profile("ipv4", ipv4)
-            .with_restore(RestoreInputs {
-                max_secs: 0,
-                accounts,
-            });
+            .with_profile("ipv4", ipv4);
 
         for (profile, url) in [("ipv4", &bound_url), (DEFAULT_PROFILE, &any_url)] {
             let refused = step(
@@ -677,7 +991,14 @@ fn each_account_keeps_to_ipv4_by_its_own_setting() {
 
         let _listed = step(
             "the restore lists",
-            manager.restore_with(seeds(vec![1, 2, 3, 4])),
+            manager.restore_with(
+                DEFAULT_PROFILE,
+                RestoreInputs {
+                    accounts,
+                    ..RestoreInputs::default()
+                },
+                seeds(vec![1, 2, 3, 4]),
+            ),
         )
         .await
         .expect("the list");
@@ -714,14 +1035,13 @@ fn an_account_without_inputs_takes_its_own_profiles_settings() {
         book.add(acct, &url, NetworkPolicy::Direct, "unresolved")
             .expect("entry");
         drop(book);
-        let manager =
-            manager(&temp, &store, std::slice::from_ref(&url)).with_restore(RestoreInputs {
-                max_secs: 0,
-                accounts: HashMap::new(),
-            });
-        let mut listed = step("the restore lists", manager.restore_with(seeds(vec![1, 2])))
-            .await
-            .expect("the list");
+        let manager = manager(&temp, &store, std::slice::from_ref(&url));
+        let mut listed = step(
+            "the restore lists",
+            manager.restore_with("unresolved", RestoreInputs::default(), seeds(vec![1, 2])),
+        )
+        .await
+        .expect("the list");
         let events = &mut listed.first_mut().expect("the account").events;
         step("the account is refused", async {
             while !matches!(events.recv().await, Some(AccountEvent::TorRequired)) {}
@@ -1002,14 +1322,13 @@ fn an_added_account_restores_offline_with_its_stored_rooms() {
         // The server is gone: nothing answers at its address any more.
         drop(server);
 
-        let second =
-            manager(&temp, &store, std::slice::from_ref(&homeserver)).with_restore(RestoreInputs {
-                max_secs: 0,
-                accounts: HashMap::new(),
-            });
-        let mut listed = step("the restore lists", second.restore_with(seeds(vec![3, 4])))
-            .await
-            .expect("the list");
+        let second = manager(&temp, &store, std::slice::from_ref(&homeserver));
+        let mut listed = step(
+            "the restore lists",
+            second.restore_with(DEFAULT_PROFILE, RestoreInputs::default(), seeds(vec![3, 4])),
+        )
+        .await
+        .expect("the list");
         assert_eq!(listed.len(), 1);
         let restored = &mut listed[0];
         assert_eq!(restored.acct, acct);
@@ -1214,14 +1533,20 @@ fn a_restored_account_builds_its_client_with_its_own_threading() {
                 subscriptions: true,
             },
         };
-        let second =
-            manager(&temp, &store, std::slice::from_ref(&homeserver)).with_restore(RestoreInputs {
-                max_secs: 0,
-                accounts: HashMap::from([(acct, own)]),
-            });
-        let listed = step("the restore lists", second.restore_with(seeds(vec![3, 4])))
-            .await
-            .expect("the list");
+        let second = manager(&temp, &store, std::slice::from_ref(&homeserver));
+        let listed = step(
+            "the restore lists",
+            second.restore_with(
+                DEFAULT_PROFILE,
+                RestoreInputs {
+                    accounts: HashMap::from([(acct, own)]),
+                    ..RestoreInputs::default()
+                },
+                seeds(vec![3, 4]),
+            ),
+        )
+        .await
+        .expect("the list");
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].state, AccountState::Starting);
         step("the restored client asks for thread subscriptions", async {
@@ -1292,15 +1617,21 @@ fn a_restored_account_is_built_with_its_own_receive_from() {
         };
         // The pool knows the registry's accounts only when it is given to
         // the manager after they are recorded, as the app does.
-        let second = manager(&temp, &store, std::slice::from_ref(&homeserver))
-            .with_key_pool(KeyPool::new())
-            .with_restore(RestoreInputs {
-                max_secs: 0,
-                accounts: HashMap::from([(acct, own)]),
-            });
-        let listed = step("the restore lists", second.restore_with(seeds(vec![5, 6])))
-            .await
-            .expect("the list");
+        let second =
+            manager(&temp, &store, std::slice::from_ref(&homeserver)).with_key_pool(KeyPool::new());
+        let listed = step(
+            "the restore lists",
+            second.restore_with(
+                DEFAULT_PROFILE,
+                RestoreInputs {
+                    accounts: HashMap::from([(acct, own)]),
+                    ..RestoreInputs::default()
+                },
+                seeds(vec![5, 6]),
+            ),
+        )
+        .await
+        .expect("the list");
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].state, AccountState::Starting);
         assert_eq!(
@@ -1384,12 +1715,9 @@ fn the_accounts_are_listed_before_any_key_is_read() {
             Environment::Plain,
             Arc::new(book),
         )
-        .with_profile(DEFAULT_PROFILE, direct())
-        .with_restore(RestoreInputs {
-            max_secs: 0,
-            accounts: HashMap::new(),
-        });
-        let listing = manager.restore_listing_with(seeds(vec![1, 2]));
+        .with_profile(DEFAULT_PROFILE, direct());
+        let listing =
+            manager.activate_with(DEFAULT_PROFILE, RestoreInputs::default(), seeds(vec![1, 2]));
         let mut rows = step("the accounts are listed", listing.rows)
             .await
             .expect("the rows");

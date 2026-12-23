@@ -44,6 +44,8 @@ use crate::settings::SettingsGlobal;
 /// preset binds where it acts; the others are what the offered actions
 /// beside them do.
 const UNLISTED: &[(&str, &[&str])] = &[
+    ("profile::UnloadSelected", &["profile::Unload"]),
+    ("profile::RenameSelected", &["profile::Rename"]),
     ("navigator::NextAccount", &["navigator::BrowseAccount"]),
     ("navigator::PrevAccount", &["navigator::BrowseAccount"]),
     (
