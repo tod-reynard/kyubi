@@ -1146,6 +1146,15 @@ document in brackets at the end of an entry is the one that raised it.
   and a root kyubi set up itself is sound, since `set_owner_only`
   applies inheritance to what is already there.
 
+  *Answered 2026-12-23* by the plan the owner accepted
+  ([D633](architecture.md#decision-records)): yes, on both. A folder of
+  another user is refused; the user's own side is the user, root or
+  SYSTEM, and Administrators. On Windows the entries must pass on to new
+  files too. What others may reach is first closed to them, and kyubi
+  refuses only what stays writable for them. Files that carry entries of
+  their own are not looked at one by one: closing the folder gives the
+  files already in it the folder's entries.
+
 - **Q160. Which media loads without a click outside a joined room, and
   from other servers?**
   [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)
@@ -4863,6 +4872,16 @@ document in brackets at the end of an entry is the one that raised it.
   refuses, since some file systems always do and no account could start
   there. [verification.md, Encrypted databases; privacy-and-security.md,
   The SDK's databases]
+
+- **Q921. What should lock Kyubi by itself?** (Raised 2026-12-23,
+  [D636](architecture.md#decision-records).) A locked kyubi receives no
+  message and shows no notification until the passphrase is typed. Built
+  so: once a passphrase is set, the machine going to sleep locks it, and
+  neither the system's own lock nor a time without a key or click does
+  until the user turns it on. Or: (b) both are on as well, the time at
+  15 minutes, as in most password managers, for the price of silence
+  whenever nobody sits there. Or: (c) nothing locks by itself.
+  Recommended: as built.
 
 - **Q560. A long run of one person's messages.** Since
   [D264](architecture.md#decision-records) a message that follows one of

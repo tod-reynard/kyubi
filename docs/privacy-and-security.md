@@ -3577,25 +3577,34 @@ kyubi does not lock memory pages in the first release.
 
 ### Crash dumps
 
-**Proposed.**
+**Decided** ([D632](architecture.md#decision-records)),
+*built 2026-12-23* as `kyubi_platform::harden_process`, which `kyubi`
+and `kyubi-tor` call first thing in a release build. The event
+`process.hardened` says what the system granted.
 
-- **Linux.** Both `kyubi` and `kyubi-tor` call
-  `prctl(PR_SET_DUMPABLE, 0)` at startup. A non-dumpable process
-  produces no core dump, cannot be attached with `PTRACE_ATTACH`, and
-  has its `/proc/<pid>` files owned differently
+- **Linux.** Neither program leaves a core dump. `kyubi-tor` also calls
+  `prctl(PR_SET_DUMPABLE, 0)`: it cannot be attached to, and other
+  programs of the user cannot read its `/proc/<pid>` files
   ([PR_SET_DUMPABLE(2const)](https://man7.org/linux/man-pages/man2/PR_SET_DUMPABLE.2const.html)).
-- **Windows.** At startup, kyubi calls
-  `WerAddExcludedApplication(<exe>, FALSE)` for both executables. That
-  excludes them from Windows Error Reporting for the current user, a
-  list kept under HKCU
+  `kyubi` does not, since the desktop portal would refuse it file
+  dialogs; there Yama's `ptrace_scope` keeps others out where the system
+  sets it.
+- **Windows.** `WerSetFlags(WER_FAULT_REPORTING_FLAG_NOHEAP)` and
+  `WerAddExcludedApplication(<exe>, FALSE)` for the program that calls
+  it. The second excludes it from Windows Error Reporting for the
+  current user, in a list kept under HKCU that outlives kyubi
   ([WerAddExcludedApplication](https://learn.microsoft.com/en-us/windows/win32/api/werapi/nf-werapi-weraddexcludedapplication)).
   Whether it also suppresses `LocalDumps` that an administrator
-  configured is [Q38](open-questions.md#settled-by-a-test-or-prototype);
-  the call lives in `kyubi-platform`
-  ([D35](architecture.md#decision-records)).
-- **macOS.** The system crash reporter writes a backtrace report, not a
-  memory image (inferred). Such a report can contain panic messages, so
-  kyubi's panic messages are redacted (below).
+  configured is [Q38](open-questions.md#settled-by-a-test-or-prototype).
+  The process's access list keeps the user's other programs from reading
+  its memory; an administrator's can.
+- **macOS.** No core dump, and no debugger may attach. The system crash
+  reporter writes a backtrace report, not a memory image (inferred).
+  Such a report can contain panic messages, so kyubi's panic messages
+  are redacted (below).
+- What none of this stops: a program that runs as the user and waits for
+  the keys to be typed, replaces kyubi's files, or attached before kyubi
+  asked.
 - **kyubi's panic hook** writes a local crash report: the redacted panic
   message and a symbolized backtrace, with no memory contents. The
   report is never uploaded. The user can export it from the log view.

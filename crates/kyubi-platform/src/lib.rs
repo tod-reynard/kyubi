@@ -21,6 +21,7 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 
+mod harden;
 mod received;
 #[cfg(unix)]
 mod unix;
@@ -28,6 +29,7 @@ mod wake;
 #[cfg(windows)]
 mod windows;
 
+pub use harden::{Hardened, Program, harden_process};
 pub use received::{InternetMark, Writes, write_received};
 pub use wake::{WakeCause, WakeSink, WakeWatch, watch_wakes};
 
@@ -116,6 +118,17 @@ pub struct AclFacts {
 #[cfg(windows)]
 pub fn read_acl(path: &Path) -> io::Result<AclFacts> {
     windows::read_acl(path)
+}
+
+/// Reads the discretionary ACL of this process (Windows only), as
+/// [`harden_process`] leaves it.
+///
+/// # Errors
+///
+/// When the security information cannot be read.
+#[cfg(windows)]
+pub fn read_process_acl() -> io::Result<AclFacts> {
+    windows::read_process_acl()
 }
 
 /// The machine's host name, as the operating system reports it: on

@@ -67,7 +67,9 @@ fn dropped(field: &Field) -> bool {
 /// names (D33: each account's homeserver host and its user ID's server).
 #[derive(Clone)]
 pub(crate) struct Redactor {
-    key: [u8; 32],
+    /// Wiped with the last clone. Who has it and a tag can try names until
+    /// one gives the tag.
+    key: Arc<Zeroizing<[u8; 32]>>,
     known: Arc<RwLock<Vec<String>>>,
 }
 
@@ -75,11 +77,11 @@ impl Redactor {
     /// A redactor with a fresh random tag key, so tags correlate within one
     /// run and not across runs.
     pub(crate) fn new() -> anyhow::Result<Self> {
-        let mut key = [0u8; 32];
-        getrandom::fill(&mut key)
+        let mut key = Zeroizing::new([0u8; 32]);
+        getrandom::fill(key.as_mut_slice())
             .map_err(|e| anyhow::anyhow!("no randomness for the log key: {e}"))?;
         Ok(Self {
-            key,
+            key: Arc::new(key),
             known: Arc::default(),
         })
     }

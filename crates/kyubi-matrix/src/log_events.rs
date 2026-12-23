@@ -447,6 +447,11 @@ pub const LAYOUT_WINDOW_PLACED: &str = "layout.window_placed";
 /// was told to try its sync again soon (D107): `cause` is `resumed` or
 /// `network_changed`, `accounts` how many actors took the wake.
 pub const ACCOUNTS_WOKEN: &str = "accounts.woken";
+/// What the operating system granted a release build at its start (D632):
+/// that a crash leaves no copy of its memory, that the user's other programs
+/// cannot read it, and that no library is loaded from another machine.
+/// `kyubi` emits it.
+pub const PROCESS_HARDENED: &str = "process.hardened";
 /// The platform's wake reports were registered at startup: `resume` and
 /// `network` say whether this platform reports each. `kyubi` emits it.
 pub const ACCOUNTS_WAKE_WATCH: &str = "accounts.wake_watch";
@@ -1181,6 +1186,15 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNTS_WOKEN,
         level: "info",
         fields: &[("cause", "string"), ("accounts", "number")],
+    },
+    EventDecl {
+        name: PROCESS_HARDENED,
+        level: "info",
+        fields: &[
+            ("no_dumps", "boolean"),
+            ("closed_to_others", "boolean"),
+            ("no_foreign_libraries", "boolean"),
+        ],
     },
     EventDecl {
         name: ACCOUNTS_WAKE_WATCH,

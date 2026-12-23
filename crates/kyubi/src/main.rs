@@ -824,6 +824,10 @@ fn print_outline(file: &Path, show: &[String]) -> ExitCode {
 }
 
 fn main() -> ExitCode {
+    // Before anything is read (D632). A debugger has to reach a development
+    // build.
+    let hardened = (!cfg!(debug_assertions))
+        .then(|| kyubi_platform::harden_process(kyubi_platform::Program::App));
     connect_console();
     let args = match parse_args(std::env::args_os().skip(1)) {
         Ok(Run::App(args)) => args,
@@ -924,6 +928,14 @@ fn main() -> ExitCode {
         .is_err()
     {
         return refuse("a logging subscriber was already installed");
+    }
+    if let Some(got) = hardened {
+        tracing::info!(
+            name: kyubi_matrix::log_events::PROCESS_HARDENED,
+            no_dumps = got.no_dumps,
+            closed_to_others = got.closed_to_others,
+            no_foreign_libraries = got.no_foreign_libraries
+        );
     }
 
     let runtime = match tokio::runtime::Builder::new_multi_thread()

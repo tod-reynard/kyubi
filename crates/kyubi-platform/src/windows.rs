@@ -17,7 +17,8 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
-    GetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT, SetNamedSecurityInfoW,
+    GetNamedSecurityInfoW, GetSecurityInfo, SDDL_REVISION_1, SE_FILE_OBJECT, SE_KERNEL_OBJECT,
+    SetNamedSecurityInfoW, SetSecurityInfo,
 };
 use windows::Win32::Security::{
     ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, ACL_SIZE_INFORMATION, AclSizeInformation, CopySid,
@@ -30,6 +31,9 @@ use windows::Win32::Security::{
 use windows::Win32::System::Console::{
     ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE,
 };
+use windows::Win32::System::ErrorReporting::{
+    WER_FAULT_REPORTING_FLAG_NOHEAP, WerAddExcludedApplication, WerSetFlags,
+};
 use windows::Win32::System::SystemInformation::{
     ComputerNamePhysicalDnsHostname, GetComputerNameExW,
 };
@@ -37,8 +41,9 @@ use windows::Win32::System::Threading::{
     CREATE_NEW_PROCESS_GROUP, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DETACHED_PROCESS,
     DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess,
     GetExitCodeProcess, InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
-    OpenProcessToken, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION, STARTF_USESTDHANDLES,
-    STARTUPINFOEXW, UpdateProcThreadAttribute, WaitForSingleObject,
+    OpenProcessToken, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION,
+    ProcessImageLoadPolicy, STARTF_USESTDHANDLES, STARTUPINFOEXW, SetProcessMitigationPolicy,
+    UpdateProcThreadAttribute, WaitForSingleObject,
 };
 use windows::Win32::System::WindowsProgramming::GetUserNameW;
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
@@ -183,6 +188,17 @@ fn current_user_sid() -> io::Result<OwnedSid> {
     Ok(OwnedSid { buf: out })
 }
 
+/// The SID of the user this process runs as, as SDDL writes it.
+#[expect(unsafe_code, reason = "Win32 SID conversion (D35)")]
+fn current_user_text() -> io::Result<String> {
+    let user = current_user_sid()?;
+    let mut string = PWSTR::null();
+    // SAFETY: `user` is a valid SID in a live buffer; the string the call
+    // allocates is freed by take_local_wide.
+    unsafe { ConvertSidToStringSidW(user.psid(), &raw mut string) }.map_err(|e| win_err(&e))?;
+    Ok(take_local_wide(string))
+}
+
 /// Converts a `LocalAlloc`-allocated wide string to a Rust string and frees it.
 #[expect(unsafe_code, reason = "Win32 string conversion (D35)")]
 fn take_local_wide(string: PWSTR) -> String {
@@ -258,12 +274,7 @@ impl Drop for SecurityDescriptor {
 /// inside it (privacy-and-security.md, File permissions).
 #[expect(unsafe_code, reason = "Win32 ACL write (D35)")]
 pub(crate) fn set_owner_only(dir: &Path) -> io::Result<()> {
-    let user = current_user_sid()?;
-    let mut string = PWSTR::null();
-    // SAFETY: `user` is a valid SID in a live buffer; the string the call
-    // allocates is freed by take_local_wide.
-    unsafe { ConvertSidToStringSidW(user.psid(), &raw mut string) }.map_err(|e| win_err(&e))?;
-    let user = take_local_wide(string);
+    let user = current_user_text()?;
     let sd = SecurityDescriptor::from_sddl(&format!(
         "D:P(A;OICI;FA;;;{user})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
     ))?;
@@ -289,10 +300,9 @@ pub(crate) fn set_owner_only(dir: &Path) -> io::Result<()> {
 #[expect(unsafe_code, reason = "Win32 ACL read (D35)")]
 pub(crate) fn read_acl(path: &Path) -> io::Result<AclFacts> {
     let wide_path = wide(path.as_os_str());
-    let mut dacl: *mut ACL = std::ptr::null_mut();
     let mut raw = PSECURITY_DESCRIPTOR::default();
     // SAFETY: `wide_path` is NUL-terminated; the descriptor it allocates is
-    // freed by SecurityDescriptor's Drop, and `dacl` points into it.
+    // freed by SecurityDescriptor's Drop.
     let status = unsafe {
         GetNamedSecurityInfoW(
             PCWSTR(wide_path.as_ptr()),
@@ -300,14 +310,20 @@ pub(crate) fn read_acl(path: &Path) -> io::Result<AclFacts> {
             DACL_SECURITY_INFORMATION,
             None,
             None,
-            Some(&raw mut dacl),
+            None,
             None,
             &raw mut raw,
         )
     };
     status.ok().map_err(|e| win_err(&e))?;
-    let sd = SecurityDescriptor(raw);
+    facts_of(&SecurityDescriptor(raw))
+}
+
+/// The DACL of `sd` as plain facts.
+#[expect(unsafe_code, reason = "Win32 ACL read (D35)")]
+fn facts_of(sd: &SecurityDescriptor) -> io::Result<AclFacts> {
     let protected = sd.protected()?;
+    let dacl = sd.dacl()?;
     if dacl.is_null() {
         return Ok(AclFacts {
             protected,
@@ -327,15 +343,110 @@ pub(crate) fn read_acl(path: &Path) -> io::Result<AclFacts> {
         (Trustee::OwnerRights, &owner_rights),
     ];
 
-    // SAFETY: `dacl` is non-null and points to the DACL inside `sd`, which
-    // lives to the end of this function; the descriptor GetNamedSecurityInfoW
-    // allocated holds the ACL's `AclSize` bytes.
+    // SAFETY: `dacl` is non-null and points to the DACL inside `sd`, which the
+    // caller keeps for the whole call; the descriptor the OS allocated holds
+    // the ACL's `AclSize` bytes.
     let aces = unsafe { read_aces(dacl, &known) }?;
     Ok(AclFacts {
         protected,
         dacl_present: true,
         aces,
     })
+}
+
+// --- this process ------------------------------------------------------------
+
+/// What the user's other programs may still do with this process: wait for
+/// its end, see that it runs and end it (`SYNCHRONIZE`,
+/// `PROCESS_QUERY_LIMITED_INFORMATION` and `PROCESS_TERMINATE`, winnt.h). It
+/// is what Windows leaves of a protected process.
+const OTHERS_MAY: u32 = 0x0010_0000 | 0x1000 | 0x0001;
+
+/// `PROCESS_MITIGATION_IMAGE_LOAD_POLICY`'s `NoRemoteImages` and
+/// `NoLowMandatoryLabelImages` (winnt.h).
+const NO_REMOTE_OR_LOW_IMAGES: u32 = 0b11;
+
+/// Takes from the user's other programs the right to read this process's
+/// memory, to write it and to change this list again. The `OWNER RIGHTS` entry
+/// is what holds the last of these: without one, whoever owns a process may
+/// always rewrite its DACL.
+#[expect(unsafe_code, reason = "Win32 process ACL write (D632)")]
+pub(crate) fn refuse_others() -> io::Result<()> {
+    let user = current_user_text()?;
+    let sd = SecurityDescriptor::from_sddl(&format!(
+        "D:P(A;;{OTHERS_MAY:#x};;;{user})(A;;RC;;;OW)(A;;0x1fffff;;;SY)(A;;0x1fffff;;;BA)"
+    ))?;
+    let dacl = sd.dacl()?;
+    // SAFETY: GetCurrentProcess returns a pseudo-handle that needs no closing.
+    let process = unsafe { GetCurrentProcess() };
+    // SAFETY: the pseudo-handle has every right to this process; `dacl` points
+    // into `sd`, which lives to the end of this function.
+    let status = unsafe {
+        SetSecurityInfo(
+            process,
+            SE_KERNEL_OBJECT,
+            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+            None,
+            None,
+            Some(dacl.cast_const()),
+            None,
+        )
+    };
+    status.ok().map_err(|e| win_err(&e))
+}
+
+/// Reads this process's DACL into plain facts.
+#[expect(unsafe_code, reason = "Win32 process ACL read (D632)")]
+pub(crate) fn read_process_acl() -> io::Result<AclFacts> {
+    let mut raw = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: GetCurrentProcess returns a pseudo-handle that needs no closing.
+    let process = unsafe { GetCurrentProcess() };
+    // SAFETY: the pseudo-handle has every right to this process; the
+    // descriptor the call allocates is freed by SecurityDescriptor's Drop.
+    let status = unsafe {
+        GetSecurityInfo(
+            process,
+            SE_KERNEL_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            None,
+            None,
+            None,
+            None,
+            Some(&raw mut raw),
+        )
+    };
+    status.ok().map_err(|e| win_err(&e))?;
+    facts_of(&SecurityDescriptor(raw))
+}
+
+/// Keeps this process's memory out of Windows Error Reporting: no report is
+/// made for this program under this user, and one made all the same (an
+/// administrator's setting) leaves the heap out.
+#[expect(unsafe_code, reason = "Windows Error Reporting (D632)")]
+pub(crate) fn no_crash_reports() -> io::Result<()> {
+    // SAFETY: the call takes no pointer.
+    unsafe { WerSetFlags(WER_FAULT_REPORTING_FLAG_NOHEAP) }.map_err(|e| win_err(&e))?;
+    let program = std::env::current_exe()?;
+    let name = wide(program.file_name().ok_or(io::ErrorKind::NotFound)?);
+    // SAFETY: `name` is NUL-terminated and outlives the call.
+    unsafe { WerAddExcludedApplication(PCWSTR(name.as_ptr()), false) }.map_err(|e| win_err(&e))
+}
+
+/// Has Windows refuse to load a library from another machine, or one that a
+/// program of low integrity wrote.
+#[expect(unsafe_code, reason = "Win32 process mitigation (D632)")]
+pub(crate) fn no_foreign_libraries() -> io::Result<()> {
+    let flags = NO_REMOTE_OR_LOW_IMAGES;
+    // SAFETY: the policy's structure is one 32-bit set of flags, which `flags`
+    // is; the call reads it before it returns.
+    unsafe {
+        SetProcessMitigationPolicy(
+            ProcessImageLoadPolicy,
+            (&raw const flags).cast(),
+            size_of::<u32>(),
+        )
+    }
+    .map_err(|e| win_err(&e))
 }
 
 /// The length of a SID with no sub-authorities: its revision, its
