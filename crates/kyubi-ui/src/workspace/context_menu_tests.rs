@@ -672,6 +672,7 @@ fn docks_and_accounts_have_menus(cx: &mut TestAppContext) {
         "connection",
         "devices",
         "verify",
+        "settings",
         "mute",
         "manage",
         "remove",

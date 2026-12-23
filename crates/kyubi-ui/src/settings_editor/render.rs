@@ -3,7 +3,8 @@
 
 //! How the settings editor is drawn (D150;
 //! [design-language.md](../../../docs/design-language.md#settings-editor)):
-//! the search field and the scope tabs over one scrolling list of the
+//! the search field and the scope tabs, one for each account among them
+//! (D660), over one scrolling list of the
 //! settings under their sections' headings, with the sections at the left
 //! where the panel has room. Every control dispatches the named actions
 //! that the keyboard has (D25).
@@ -15,7 +16,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AnyElement, AnyView, App, ClickEvent, Entity, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement as _, ListOffset, MouseButton, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement, Styled as _, Toggled, Window, anchored,
+    SharedString, StatefulInteractiveElement, Styled as _, StyledText, Toggled, Window, anchored,
     container_query, deferred, div, list, point, px,
 };
 use gpui_base::input::{Input, InputState};
@@ -24,10 +25,10 @@ use serde_json::Value;
 
 use super::{
     Apply, Cancel, Edit, EditorState, EditorView, Message, Mode, Reset, Reveal, RowView, Section,
-    Select, SelectSection, Set, SetTarget, TargetArg,
+    Select, SelectSection, Set, SetTarget, Tab, TargetArg,
 };
 use crate::a11y::{self, Pressable as _};
-use crate::accounts::Text;
+use crate::accounts::{Reader, Text};
 use crate::actions::ActivatePanel;
 use crate::assets::{Icon, MONO, icon};
 use crate::live_region;
@@ -44,6 +45,10 @@ const SECTIONS: f32 = 176.;
 const LINE: f32 = 680.;
 /// How wide a drop-down list and a field are.
 const FIELD: f32 = 300.;
+/// How tall a line of scope tabs is.
+const TAB_LINE: f32 = 29.;
+/// How many lines of scope tabs are shown at once.
+const TAB_LINES: f32 = 4.;
 /// The tallest an open list of values grows before it scrolls.
 const CHOICES: f32 = 320.;
 
@@ -68,7 +73,23 @@ pub struct Drawing {
     message: Option<Message>,
     input: Entity<InputState>,
     reset_tip: Tip,
+    /// What each account of the profile is called.
+    names: Vec<(String, Text)>,
     t: Tokens,
+}
+
+/// One scope tab as it is drawn.
+pub struct TabView {
+    /// Which it is.
+    pub tab: Tab,
+    /// Its name in the snapshot, as [`Tab::name`] gives it.
+    pub name: String,
+    /// What it says: whom a change applies to.
+    pub label: Text,
+    /// Whether it is the one shown.
+    pub selected: bool,
+    /// An account's avatar and its name as text, drawn in place of `label`.
+    pub account: Option<(AnyElement, StyledText)>,
 }
 
 /// A press that brings the editor forward and dispatches `actions` in
@@ -129,6 +150,13 @@ pub struct Asked {
     pub searching: bool,
     /// The tooltip of a setting's reset, with its key (D170).
     pub reset_tip: Tip,
+    /// The scope tabs.
+    pub tabs: Vec<TabView>,
+    /// What stands in place of the settings, where the tab last shown is
+    /// gone.
+    pub gone: Option<&'static str>,
+    /// What each account of the profile is called, by its name in a row.
+    pub names: Vec<(String, Text)>,
 }
 
 /// Draws the editor of `state`'s panel.
@@ -136,8 +164,8 @@ pub fn render(
     view: EditorView,
     state: &EditorState,
     panel: u64,
-    name: &Text,
-    asked: Asked,
+    heading: &Text,
+    mut asked: Asked,
     t: &Tokens,
     cx: &App,
 ) -> AnyElement {
@@ -148,16 +176,17 @@ pub fn render(
         items.push(Item::Heading(s));
         items.extend((section.first..section.first + section.count).map(Item::Row));
     }
-    let header = header(&view, state, p, name, &asked, t, cx);
+    let header = header(&view, state, p, heading, &mut asked, t, cx);
     let empty = view.rows.is_empty().then(|| {
+        let text = asked.gone.unwrap_or("No setting matches the search");
         div()
             .id(SharedString::from(format!("settings-empty-{p}")))
             .role(Role::Status)
-            .aria_label("No setting matches the search")
+            .aria_label(text)
             .accessibility_id(format!("kyubi.panel.settings.{p}.empty"))
             .p(scaled(16.))
             .text_color(t.text_muted)
-            .child("No setting matches the search")
+            .child(text)
     });
     let drawing = Rc::new(Drawing {
         panel: p,
@@ -166,6 +195,7 @@ pub fn render(
         message: state.message.clone().filter(|m| m.error),
         input: state.input.clone(),
         reset_tip: asked.reset_tip,
+        names: asked.names,
         t: t.clone(),
         view,
         sections,
@@ -218,14 +248,14 @@ pub fn render(
         .into_any_element()
 }
 
-/// The heading, the search field, the scope tabs, the YAML notice and what
+/// The title, the search field, the scope tabs, the YAML notice and what
 /// the editor last said, unless a row says it.
 fn header(
     view: &EditorView,
     state: &EditorState,
     p: u64,
-    name: &Text,
-    asked: &Asked,
+    heading: &Text,
+    asked: &mut Asked,
     t: &Tokens,
     cx: &App,
 ) -> AnyElement {
@@ -235,7 +265,7 @@ fn header(
     } else {
         format!("{} of {all}", view.rows.len())
     };
-    let heading = div()
+    let title = div()
         .flex()
         .flex_row()
         .items_baseline()
@@ -245,12 +275,12 @@ fn header(
             div()
                 .id(SharedString::from(format!("settings-heading-{p}")))
                 .role(Role::Heading)
-                .aria_label(format!("Settings for {}", name.label))
+                .aria_label(heading.label.clone())
                 .min_w_0()
                 .truncate()
                 .text_size(scaled(15.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(crate::emoji::text(format!("Settings for {}", name.drawn))),
+                .child(crate::emoji::text(heading.drawn.clone())),
         )
         .child(
             div()
@@ -329,7 +359,7 @@ fn header(
         .pt(scaled(12.))
         .border_b_1()
         .border_color(t.divider)
-        .child(heading)
+        .child(title)
         .child(field)
         .children(notice)
         .child(
@@ -340,7 +370,7 @@ fn header(
                 .items_center()
                 .justify_between()
                 .gap_x(scaled(12.))
-                .child(scopes(view, p, t))
+                .child(scopes(std::mem::take(&mut asked.tabs), p, t))
                 .children(message),
         )
         .into_any_element()
@@ -348,10 +378,12 @@ fn header(
 
 /// Whom a change applies to: the scope tabs, or the name of the one scope an
 /// editor has. A room's or a space's has nothing to switch to.
-fn scopes(view: &EditorView, p: u64, t: &Tokens) -> AnyElement {
-    let [only] = view.targets.as_slice() else {
-        return tabs(view, p, t);
+fn scopes(all: Vec<TabView>, p: u64, t: &Tokens) -> AnyElement {
+    let only = match <[TabView; 1]>::try_from(all) {
+        Ok([only]) => only,
+        Err(all) => return tabs(all, p, t),
     };
+    let only = only.label;
     let whom = format!("Changes apply to: {}", only.label);
     div()
         .id(SharedString::from(format!("settings-target-{p}")))
@@ -364,7 +396,7 @@ fn scopes(view: &EditorView, p: u64, t: &Tokens) -> AnyElement {
         .pb(scaled(6.))
         .text_size(scaled(12.5))
         .text_color(t.text_muted)
-        .child(only.label.clone())
+        .child(only.drawn)
         .into_any_element()
 }
 
@@ -381,35 +413,55 @@ fn message(m: &Message, p: u64, t: &Tokens) -> AnyElement {
         .into_any_element()
 }
 
-/// The scope tabs.
-fn tabs(view: &EditorView, p: u64, t: &Tokens) -> AnyElement {
-    let count = view.targets.len();
-    let tabs = view.targets.iter().enumerate().map(|(at, target)| {
-        let word = target.name.split(':').next().unwrap_or_default().to_owned();
-        let scope = match word.as_str() {
-            "application" => Some(TargetArg::Application),
-            "profile" => Some(TargetArg::Profile),
-            "account" => Some(TargetArg::Account),
-            _ => None,
+/// The scope tabs. They go on in further lines where the panel is narrow or
+/// the accounts are many, and scroll past [`TAB_LINES`] of them.
+fn tabs(all: Vec<TabView>, p: u64, t: &Tokens) -> AnyElement {
+    let count = all.len();
+    let shown = all.iter().position(|tab| tab.selected);
+    let tabs = all.into_iter().enumerate().map(|(at, tab)| {
+        let (scope, account) = match tab.tab {
+            Tab::Application => (Some(TargetArg::Application), None),
+            Tab::Profile => (Some(TargetArg::Profile), None),
+            Tab::Account(account) => (Some(TargetArg::Account), Some(account + 1)),
+            Tab::Itself => (None, None),
+        };
+        let word = match account {
+            Some(n) => format!("account.{n}"),
+            None => tab.name.split(':').next().unwrap_or_default().to_owned(),
         };
         let id = format!("kyubi.panel.settings.{p}.target.{word}");
+        let words = match tab.account {
+            Some((avatar, name)) => div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(scaled(5.))
+                .min_w_0()
+                .child(avatar)
+                .child(div().min_w_0().truncate().child(name))
+                .into_any_element(),
+            None => crate::emoji::text(tab.label.drawn).into_any_element(),
+        };
         div()
             .id(SharedString::from(format!("settings-target-{p}-{word}")))
             .role(Role::Tab)
-            .aria_label(target.label.clone())
-            .aria_selected(target.selected)
+            .aria_label(tab.label.label)
+            .aria_selected(tab.selected)
             .aria_position_in_set(at + 1)
             .aria_size_of_set(count)
             .when_some(scope, |d, scope| {
-                d.selectable(id, Some(p), Box::new(SetTarget { scope }))
+                d.selectable(id, Some(p), Box::new(SetTarget { scope, account }))
             })
             .cursor_pointer()
+            .flex_none()
+            .max_w_full()
+            .h(scaled(TAB_LINE))
             .px(scaled(9.))
             .pt(scaled(3.))
             .pb(scaled(6.))
             .border_b_2()
             .map(|d| {
-                if target.selected {
+                if tab.selected {
                     d.border_color(t.link).text_color(t.text)
                 } else {
                     d.border_color(gpui::transparent_black())
@@ -417,16 +469,23 @@ fn tabs(view: &EditorView, p: u64, t: &Tokens) -> AnyElement {
                         .hover(|d| d.text_color(t.text))
                 }
             })
-            .child(target.label.clone())
+            .child(words)
     });
-    div()
+    let list = div()
         .id(SharedString::from(format!("settings-targets-{p}")))
         .role(Role::TabList)
         .aria_label("Whom a change applies to")
         .flex()
         .flex_row()
+        .flex_wrap()
         .text_size(scaled(12.5))
-        .children(tabs)
+        .children(tabs);
+    let frame = div()
+        .min_w_0()
+        .max_w_full()
+        .max_h(scaled(TAB_LINE * TAB_LINES));
+    scrolled(format!("settings-targets-{p}-scroll"), frame, list)
+        .follow(shown)
         .into_any_element()
 }
 
@@ -440,7 +499,7 @@ impl Drawing {
                 let Some(row) = self.view.rows.get(i) else {
                     return ("", 0);
                 };
-                row.notes().hash(&mut hasher);
+                row.notes(Reader::Eye, &self.names).hash(&mut hasher);
                 self.failure(row).map(|m| &m.text).hash(&mut hasher);
                 (row.reset_in.is_some(), self.open(i)).hash(&mut hasher);
                 (row.key, hasher.finish())
@@ -626,11 +685,14 @@ impl Drawing {
         };
         let selected = self.place == Some(i);
         let id = format!("kyubi.panel.settings.{p}.setting.{}", row.key);
-        let mut notes = row.notes();
-        if row.reset_in.is_some() {
-            let default = readable(&row.facts.shape, &row.default);
-            notes.push(format!("Default: {default}"));
-        }
+        let notes = |reader| {
+            let mut notes = row.notes(reader, &self.names);
+            if row.reset_in.is_some() {
+                let default = readable(&row.facts.shape, &row.default);
+                notes.push(format!("Default: {default}"));
+            }
+            notes
+        };
         let label = format!(
             "{}, {}, from {}",
             row.title,
@@ -639,7 +701,7 @@ impl Drawing {
         );
         let description = [
             std::slice::from_ref(&row.facts.description),
-            notes.as_slice(),
+            notes(Reader::Tree).as_slice(),
         ]
         .concat()
         .join(". ");
@@ -732,7 +794,11 @@ impl Drawing {
                                     .text_size(scaled(11.))
                                     .child(row.key),
                             )
-                            .children(notes.into_iter().map(|n| div().child(n))),
+                            .children(
+                                notes(Reader::Eye)
+                                    .into_iter()
+                                    .map(|n| div().child(crate::emoji::text(n))),
+                            ),
                     ),
             )
             .into_any_element()

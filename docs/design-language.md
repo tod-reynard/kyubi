@@ -191,6 +191,12 @@ does not draw it.
   border while it has the keyboard. The sections are listed at the left
   where the panel is at least 640 px wide; a narrower panel leaves them
   out.
+- The **panel** is called "Settings" and has the settings icon in its
+  tab and header, no account's avatar, badge or colour
+  ([D660](architecture.md#decision-records)). Among the scope tabs an
+  account's has its avatar and its user ID in the monospaced face; the
+  tab shown has a line under it in the link colour. Tabs that do not fit
+  go on in another line, and none is hidden behind a menu.
 - A setting is read top to bottom: title, description, widget, then one
   quiet line with its key in the monospaced face and its notes. A
   checkbox stands before the description, which is its label.

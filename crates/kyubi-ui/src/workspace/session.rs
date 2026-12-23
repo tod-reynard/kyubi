@@ -401,10 +401,6 @@ impl Naming<'_> {
             PanelKind::Settings(SettingsOf::Room(a, room)) => {
                 self.with_room(ROOM_SETTINGS_VIEW, a, room)
             }
-            PanelKind::Settings(SettingsOf::Account(a)) => PanelFile {
-                account: self.account(a),
-                ..view(ViewKind::Settings.name())
-            },
             PanelKind::Verification(a) => PanelFile {
                 account: self.account(a),
                 ..view(verification::VERIFICATION_VIEW)
@@ -498,6 +494,9 @@ impl Contexts for Naming<'_> {
 /// interning each context, as [`session_plan::classify`] says.
 struct Loading<'a> {
     ws: &'a mut Workspace,
+    /// Whether a panel with the window's settings was made, and then
+    /// whether it was an account's when it was saved.
+    settings: Option<bool>,
 }
 
 impl Contexts for Loading<'_> {
@@ -522,6 +521,16 @@ impl Contexts for Loading<'_> {
             written: panel.role.map(RoleFile::role),
             used_as,
         });
+        // Accounts' settings, saved before there was one editor for the
+        // window (D660), come back as that one.
+        let settings = plan == Plan::View(ViewKind::Settings);
+        let account = panel.account.is_some();
+        if settings && self.settings.is_some_and(|first| first || account) {
+            return Loaded::Unavailable(unavailable_facts(PanelRole::Other, false));
+        }
+        if settings {
+            self.settings = Some(account);
+        }
         let loaded = self.ws.load_plan(plan, panel);
         // A panel made as it is keeps the fields this build does not read
         // for its save; a placeholder keeps them in its entry.
@@ -649,10 +658,6 @@ impl Workspace {
             // `workspace::NewTab` makes one (D112).
             Plan::View(ViewKind::NewTab) => Loaded::Shown(self.new_tab_facts()),
             Plan::View(kind) => Loaded::Shown(kind.facts()),
-            Plan::Settings(a) => match self.settings_facts(SettingsOf::Account(a)) {
-                Some(facts) => Loaded::Shown(facts),
-                None => not_rebuilt(self, Some(a)),
-            },
             Plan::Verification(a) => match self.verification_facts(a) {
                 Some(facts) => Loaded::Shown(facts),
                 None => not_rebuilt(self, Some(a)),
@@ -765,7 +770,10 @@ impl Workspace {
     /// cannot show listed for the core to drop; the panels it keeps as
     /// written are interned.
     pub(super) fn load_desc(&mut self, file: &WindowFile) -> (LayoutDesc, Vec<PanelRef>) {
-        let mut loading = Loading { ws: self };
+        let mut loading = Loading {
+            ws: self,
+            settings: None,
+        };
         session_file::to_desc(file, &mut loading)
     }
 
