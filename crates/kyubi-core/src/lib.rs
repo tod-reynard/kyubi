@@ -67,7 +67,9 @@
 //! acting as the wrong account: what an account may do where it is read-only,
 //! and when a paste asks first ([`wrong_account`]). For the quick switcher and
 //! the new-tab panel: which places a query lists, and in which order
-//! ([`switcher`]).
+//! ([`switcher`]). For a message sent to several rooms: which rooms a flag or
+//! the picker names, through which account each goes, whether the user is asked
+//! first, and in which order they are sent ([`broadcast`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -108,6 +110,8 @@ pub mod announce;
 pub mod appearance;
 
 pub mod attachment;
+
+pub mod broadcast;
 
 pub mod capture;
 

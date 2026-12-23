@@ -1291,6 +1291,21 @@ What M6 built is under Done. What is left of the rules in
       [D84](docs/architecture.md#decision-records)): mutants 14 to 22
       have not been run. Done when each is killed or explained.
 
+- [ ] The independent test of sending to several rooms (BR-1 to BR-14,
+      component 49;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::broadcast`'s specification functions (D77), in
+      `kyubi-ui`, written from
+      [D132 and D230](docs/architecture.md#decision-records), Q402 to
+      Q410 and [the plan](docs/plans/multi-room-send.md). *Problem:* the
+      component decides which accounts post the same text, and nothing
+      but its own specification says that its rules are the design's.
+      *Intended outcome:* the test the row "Sending to several rooms"
+      describes: the picker's toggles, the plan, the run and the flags
+      against naive models. *Done when:* it passes on the proved bodies,
+      fails on the frozen spec's stubs, and that row says so.
+
 - [ ] The row readers' independent test (RD-2 to RD-6, component 78;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
       by neither Verus role and by somebody who has not read

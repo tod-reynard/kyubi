@@ -389,6 +389,17 @@ impl Run { pub fn start(plan: BroadcastPlan) -> (r: Run);
            pub fn step(&mut self, heard: Option<Heard>) -> (next: Next); }
 ```
 
+The specification frozen on 2026-12-22 is
+[verification.md §49](../verification.md#49-sending-to-several-rooms),
+which replaces the sketch and the list below: there is no `same_room`,
+since the window's room numbers compare across accounts, and a parent is
+`All` when its toggle unchecks (BR-4). Its audit of the same day changed
+the API again: `barred` reads the target and the event type's own level,
+`plan` takes the composer's account after a flag and asks when a target
+goes through another ([D230](../architecture.md#decision-records)),
+refuses an account outside the profile, and a question is confirmed only
+while its targets can still receive.
+
 Properties to state, for the specifier to sharpen:
 
 - BR-1. Relations. `Group` is exactly the timeline and thread panels of

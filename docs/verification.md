@@ -94,6 +94,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [46. The log viewer's query](#46-the-log-viewers-query)
   - [47. Palette expansion](#47-palette-expansion)
   - [48. Identifier escapes](#48-identifier-escapes)
+  - [49. Sending to several rooms](#49-sending-to-several-rooms)
   - [50. Emoji presentation](#50-emoji-presentation)
   - [55. Settings search](#55-settings-search)
   - [58. The log table's order](#58-the-log-tables-order)
@@ -185,6 +186,7 @@ attempt, successful or not, is recorded in
 | 46 | The log viewer's query | `kyubi-core::log_filter` | LV-1 to LV-16 | The log viewer's query parses from any text, each malformed term reported with its place and ignored; a record is kept when every key the query names has a term that holds, every bare word holds and no negated term holds, so an empty query keeps every record, `level:` keeps exactly the records at that level or above and a negated term never widens the result; the matcher reads only the record's shape, in which the `acct-id` is the one value; the quick keys' edits replace the query's `level:` or `acct:` terms and keep the rest in order ([D108](architecture.md#decision-records)); specified 2026-12-18, not proved yet |
 | 47 | Palette expansion | `kyubi-core::palette` | PX-1 to PX-8 | A theme's palette grows from its anchors, when the theme allows it and the user's switch is on, by colours of the sRGB grid of step 5 within the theme's bands around the anchors' lightness and chroma at their hue, with at least the anchors' least contrast on each surface, each the farthest from those before it and at least the theme's gap from every other, until no colour could join; the anchors come first and unchanged; OKLab in fixed point with integer roots ([D116](architecture.md#decision-records), [D117](architecture.md#decision-records)); specified and verified 2026-12-20 |
 | 48 | Identifier escapes | `kyubi-core::id_escape` | IE-1 to IE-7 | An identifier is drawn as pieces: each longest run of printable ASCII (`0x20` to `0x7E`) as it is, and each other character, a control, DEL or one above `0x7F`, as an escape of its own, `U+` and its code point in four to six uppercase hexadecimal digits, which reads back as that character; the pieces' originals joined are the identifier, a printable ASCII identifier is one plain piece, and two identifiers drawn as the same characters in the same styles are one, whatever the parts they are drawn in ([D123](architecture.md#decision-records), [D124](architecture.md#decision-records), [D130](architecture.md#decision-records), [Q397, Q398](open-questions.md#for-the-user)); specified 2026-12-20, verified 2026-12-21; restated for D130, frozen again and verified 2026-12-21 |
+| 49 | Sending to several rooms | `kyubi-core::broadcast` | BR-1 to BR-14 | One message goes to the targets the user chose and to no other: no room receives it through two accounts, and a target that cannot receive is never checked; a parent's checkbox says what its toggle does; more than one account, or a target whose `composer.confirm_send` asks, or a flag that leaves the composer's account, gives a question that names every account and no plan until it is confirmed over targets that can still receive; a target of an account outside the profile refuses the whole; one run of a profile at a time, one send under way for each account, none after a stop, and every target ends as sent, failed or not reached ([D132, D230](architecture.md#decision-records)); specified 2026-12-22, revised after its audit the same day, not proved yet |
 | 50 | Emoji presentation | `kyubi-core::emoji` | EP-1 to EP-8 | A text is drawn in runs of characters that hold it whole, each longest and none cut inside a grapheme cluster; a cluster is emoji exactly by Unicode's presentation rule as D133 states it (`Emoji=Yes` first, no `U+FE0E` second, and `Emoji_Presentation`, `U+FE0F` second, or a keycap, modifier, joiner or tag character in the cluster), and text otherwise, whatever the setting; in a reaction key, also a cluster led by an `Emoji=Yes` character above ASCII without `U+FE0E` ([Q411](open-questions.md#for-the-user), answered 2026-12-21); an emoji cluster takes the setting's face, `System` where bundled colour faces are not drawn, and under `System` a flag takes Twemoji where the platform's face has no flags ([D133](architecture.md#decision-records)); specified 2026-12-21, revised after the audit the same day, verified 2026-12-21; `Noto` and `Blobmoji` added to the settings and faces ([D212](architecture.md#decision-records)), specified, audited and verified 2026-12-22 |
 | 55 | Settings search | `kyubi-core::settings_search` | SE-1 to SE-8 | Under a query the settings editor lists, in its own order, exactly the settings every word of the query finds: a word that starts with `@` by a tag that begins with it, any other word by standing in the setting's text; a query without a word lists them all, and typing on never adds one; a setting the edited scope may not hold is set in the nearest broader scope that may, else the nearest narrower one ([D150](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 58 | The log table's order | `kyubi-core::log_order` | LO-1 to LO-8 | The log viewer's table shows every row once, by the column sorted by (the order recorded, the severity from `error`, or the drawn text byte by byte, no account before any), rows the column does not tell apart as they were recorded, and descending the exact reverse; the rule allows one order; a press on a column sorts by it ascending and a second press reverses it ([D155](architecture.md#decision-records)); specified and proved 2026-12-21 |
@@ -528,6 +530,7 @@ existing one:
 | What an account may do where it is read-only, or where that cannot be read; whether a paste asks first because its text was copied as another account | [102. Wrong-account guards](#102-wrong-account-guards) | [D350, D351](architecture.md#decision-records) |
 | When an account's send queue is switched on again after a failed send | [99. Kept sends](#99-kept-sends) | [D320](architecture.md#decision-records) |
 | Which samples of a re-encoded picture are cleared before it is written, whether a pixel of it is transparent, and what a kept original name becomes | [96. What a re-encoded picture is written with](#96-what-a-re-encoded-picture-is-written-with) | [D290](architecture.md#decision-records) |
+| Which targets a relation of the window names, why a target cannot receive, what a checkbox of the picker does, through which account a room goes, whether a broadcast asks first, the order and pace of its sends and its flags | [49. Sending to several rooms](#49-sending-to-several-rooms) | [D132, D230](architecture.md#decision-records), [plans/multi-room-send.md](plans/multi-room-send.md) |
 
 #### Decisions without a section yet
 
@@ -23891,6 +23894,340 @@ snapshot (D92, D123: only the drawn text carries an identifier).
 
 **Effort.** Measured, not estimated: the ledger entries give it.
 
+### 49. Sending to several rooms
+
+**Purpose.** `/broadcast` sends one message to several rooms, chosen in
+a picker or by a flag, and asks before more than one account posts
+([D132](architecture.md#decision-records);
+[plans/multi-room-send.md](plans/multi-room-send.md)). Which rooms a
+relation names, which can receive, what a checkbox does, whether to ask
+and in which order the sends go are choices over plain data, so under
+D15 the core makes them: `kyubi-core::broadcast`, specified and frozen
+on 2026-12-22 by the verus-specifier (ledger entry "Sending to several
+rooms"), audited, and revised and frozen again the same day; not proved
+yet. It is on the
+[high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule):
+it decides which accounts post the same text.
+
+*Sketch (as frozen; each function also has the clauses below):*
+
+```rust
+pub struct Target { pub account: AcctRef, pub room: u64, pub thread: Option<u64> }
+pub struct PanelAt { pub group: u64, pub active: bool, pub shown: bool, pub target: Option<Target> }
+pub struct Relations { pub group: bool, pub shown: bool, pub open: bool }
+pub fn relation_targets(panels: &[PanelAt], group: u64, wanted: Relations) -> Vec<Target>;
+
+pub struct TargetFacts { pub joined: bool, pub space: bool, pub upgraded: bool,
+                         pub encrypted: bool, pub may_send_message: bool,
+                         pub may_send_encrypted: bool, pub threads_active: bool, pub online: bool }
+pub enum Barred { NotJoined, Space, Upgraded, CannotSend, NoThreads, Offline }
+pub fn barred(target: Target, facts: TargetFacts) -> Option<Barred>;
+pub struct Listed { /* private: a target and barred's answer for it */ }
+impl Listed { pub fn new(target: Target, facts: TargetFacts) -> Listed;
+              pub fn target(&self) -> Target; pub fn barred(&self) -> Option<Barred>; }
+
+pub enum Checks { None, Some, All }
+pub struct Share { pub account: AcctRef, pub targets: usize }
+pub struct Selection { /* private */ }
+impl Selection {
+    pub fn empty() -> Selection;
+    pub fn targets(&self) -> &[Target];
+    pub fn holds(&self, target: Target) -> bool;
+    pub fn checks(&self, listed: &[Listed]) -> Checks;
+    pub fn toggle_one(&mut self, leaf: Listed);
+    pub fn toggle_all(&mut self, listed: &[Listed], composer: AcctRef, rail: &[AcctRef]) -> usize;
+    pub fn check_all(&mut self, listed: &[Listed], composer: AcctRef, rail: &[AcctRef]) -> usize;
+    pub fn keep_offered(&mut self, listed: &[Listed]);
+    pub fn shares(&self, rail: &[AcctRef]) -> Vec<Share>;
+}
+
+pub enum ConfirmAccounts { Ask, Allow }
+pub enum Refusal { Running, Empty, OutsideProfile, Changed }
+pub struct Plan { /* private: a capability token */ }
+pub struct Question { /* private: a plan nobody can run yet */ }
+pub enum Planned { Ready(Plan), Ask(Question), Refused(Refusal) }
+pub fn plan(selection: &Selection, rail: &[AcctRef], composer: Option<AcctRef>,
+            confirm: Option<ConfirmAccounts>, quiet: &[Target], running: bool) -> Planned;
+impl Question { pub fn shares(&self) -> Vec<Share>;
+                pub fn confirm(self, running: bool, listed: &[Listed]) -> Result<Plan, Refusal>; }
+impl Plan { pub fn targets(&self) -> &[Target]; pub fn shares(&self) -> Vec<Share>; }
+
+pub enum Heard { Sent(Target), Failed(Target), Stop }
+pub enum Next { Send(Target), Wait, Done }
+pub struct Tally { pub sent: usize, pub failed: usize, pub sending: usize, pub waiting: usize }
+pub struct Run { /* private */ }
+impl Run {
+    pub fn start(plan: Plan) -> (Run, Vec<Target>);
+    pub fn step(&mut self, heard: Heard) -> Next;
+    pub fn tally(&self) -> Tally;
+    pub fn failed(&self) -> Vec<Target>;
+    pub fn confirmed(&self) -> bool;
+}
+
+pub enum Flags { Pick { text: usize }, Relations { wanted: Relations, text: usize },
+                 Bad { from: usize, to: usize } }
+pub fn read_flags(args: &[u8]) -> Flags;
+```
+
+**What the shell supplies.** The caller is `kyubi-ui`, with the
+`broadcast` feature module and one actor command in `kyubi-matrix`,
+written in the same milestone. The core assumes, and does not prove:
+
+- **One number is one room, whichever account it is seen through**, and
+  two rooms never share one. There is no shared-room detection (RL-3
+  waits for the all-accounts view): the window numbers rooms by their
+  room ID, as the callers of `kyubi_core::space::joined_by` do. BR-5
+  rests on it. A room without a number is not listed; a stand-in such as
+  0 would make two rooms one.
+- **One account reference is one account for as long as a selection, a
+  plan or a run lives.** A reference that came to mean another account
+  while a run goes on would send through the wrong one, and the core
+  could not tell. The shell takes the handles of a plan's accounts when
+  it starts the run and looks none up afterwards.
+- `Listed::new` is given the facts of the target's own room, as the
+  target's own account's store has them now. The core reads whether the
+  target is a thread from the target itself, and which level counts from
+  `encrypted`.
+- `encrypted` is matrix-sdk's `Room::encryption_state`, which has a
+  third value, `Unknown`, when the sync has not said (matrix-sdk-base,
+  `src/room/encryption.rs`, read on 2026-12-22). Unknown is not
+  unencrypted: the shell then gives both levels as whether the account
+  may send both types, so that the answer holds either way.
+- `online` is one fact, the shell's: the account's sync runs and, for a
+  Tor account, its route is up.
+- `rail` is the profile's accounts in the rail's order. The `composer`
+  of a toggle is the account of the composer the message was written in;
+  that of `plan` is the same account when a flag picked the targets, and
+  none when the user sent from the picker.
+- `keep_offered` and `confirm` are given every leaf of the tree as it is
+  now, not only those the filter shows; after a flag, whose question has
+  no tree, `confirm` is given the relation's targets as they are now.
+  The shell calls `keep_offered` before it asks `plan`, which does not
+  ask again whether a target can receive.
+- `running` covers every window of the profile. A plan that is ready is
+  started before anything else can run.
+- **The outcome of every send the run asked for is reported once**, also
+  of one that could not be made. matrix-sdk's send queue, read at 0.20.1
+  on 2026-12-22 (`src/send_queue/mod.rs`), says `SentEvent`, `SendError`
+  or `CancelledLocalEvent` on a broadcast channel of 32 places that can
+  lag. It says nothing of an event queued behind a request that is
+  already wedged or in a queue that is already disabled, nor when its
+  store fails to mark an event sent. The actor's command turns each of
+  these into one answer, or the run waits for ever.
+- After `SendError` the event is still in the queue, and goes out when
+  the queue is enabled or the request unwedged. A retry that sent a new
+  message beside it would post twice: the shell removes the old request
+  before it sends to a target of `failed` again.
+
+**Properties.**
+
+- BR-1. Relations. The group's targets are those of every timeline and
+  thread panel of the given tab group, active or not; what is shown,
+  those of the active panel of every tab group on screen; what is open,
+  those of every panel. Several relations give what any of them does,
+  none gives nothing, and each target is given once, in the order of the
+  first panel that shows it. Second statements: the clause that a target
+  is given exactly when a panel meets one of the three conditions,
+  written out; `lemma_br1_relations_in_values`.
+- BR-2. Toggles. A leaf that is checked is unchecked alone. A parent, or
+  a list of matches, has everything checked that could be without moving
+  a room (BR-5), and when nothing could be, everything under it
+  unchecked; nothing outside it changes, and what is added stands after
+  what was there, in the list's order. `check_all` only checks. Second
+  statements: the clauses on the leaf and on every other target, the
+  clauses that tie `toggle_all` to the state before and after, and
+  `lemma_br2_a_leaf_in_values` and `lemma_br2_a_parent_in_values`.
+- BR-3. Eligibility. A target can receive exactly when the account has
+  joined the room, the room is no space and was not replaced, the
+  account may send there, threads are on for a thread, and the account
+  is connected; of several reasons the first in that order is given. No
+  target that cannot receive becomes checked, and `keep_offered` leaves
+  exactly the checked ones that still can. The account may send there
+  when it may send the event type the server will see:
+  `m.room.encrypted` in an encrypted room, `m.room.message` in another.
+  A list offers a target exactly when it names it and no entry of it
+  gives a reason against it. Second statements: `barred`'s seven
+  clauses, one an answer, each exactly when, with the event type as two
+  implications; the clause of `Listed::new` on a target that can
+  receive; the clauses on what becomes checked, over the list's own
+  entries (`spec_unbarred`), and `lemma_br3_two_answers_in_values`.
+- BR-4. A parent's checkbox. `None` exactly when nothing under it is
+  checked; `All` exactly when something is and nothing more could be:
+  every target that can receive is checked, or its room is through
+  another account; `Some` otherwise. A toggle unchecks exactly a parent
+  that is `All`, which is `None` afterwards; any other is `All`
+  afterwards, unless nothing under it could be checked. Second
+  statements: the two clauses of `checks` in the selection's own terms,
+  the three clauses of `toggle_all` on the states, and
+  `lemma_br2_a_parent_in_values`.
+- BR-5. One account a room. A selection never holds a room, its main
+  timeline and threads together, through two accounts, nor a target
+  twice. A leaf of a room held through another account moves the room:
+  whatever of it the first account had is unchecked. A list leaves such
+  a room where it is, and its answer counts those rooms. A room not held
+  that a list offers through several accounts goes through the
+  composer's, else the first of them in the rail's order, else the first
+  the list names, with every target the list has of it through that
+  account. An account through which the room cannot receive does not
+  count. Second statements: the type invariant and the clause on
+  `Selection::targets`; the clauses of `check_all`;
+  `lemma_br5_ties_in_values`, `lemma_br5_a_held_room_keeps_its_account`,
+  `lemma_br5_the_composers_account_then_the_rail` and
+  `lemma_br5_the_rooms_left`.
+- BR-6. Asking. The answer is a question exactly when
+  `broadcast.confirm_accounts` is not known to be `allow` and the
+  targets span more than one account or, after a flag, some target goes
+  through another account than the composer's
+  ([D230](architecture.md#decision-records)); or a target is not known
+  to go without a confirmation of its own, which `allow` does not
+  silence. The question names every account, each once, with the number
+  of its targets, in the rail's order. Second statements: the clauses on
+  `Ready` and `Ask` in the selection's own terms, of which the last says
+  that a question no target asks for itself has an account that is not
+  the composer's or, after the picker, not the first target's;
+  `lemma_br6_asking_in_values`, `lemma_br6_shares_in_values` for the
+  numbers, the clauses of `spec_shares` that every account is named and
+  none twice, and `lemma_br6_a_plan_names_its_accounts_in_order`.
+- BR-7. One run. While a run of the profile is going there is no plan,
+  neither from `plan` nor from a question confirmed after the run
+  started; an empty selection gives none either. Stated in values, as
+  "exactly when", by `plan` and `Question::confirm`; second statement:
+  the clauses of BR-6, which name the same conditions for the other two
+  answers.
+- BR-8. Coverage and order. A plan holds every selected target exactly
+  once and no other, the accounts in the rail's order, and within each
+  its targets as they were checked. A selection with a target whose
+  account is not in the rail, so with any target when the rail is empty,
+  is refused as `OutsideProfile`, never sent in part: a window sends
+  through its profile alone (D37). Of the refusals `Running` comes
+  first, then `Empty`, then this one. Second statements: `spec_covers`,
+  `lemma_br8_an_order_in_values` and `lemma_br8_the_rails_order`; for
+  the profile, the refusal's clause in the selection's own terms, and
+  the type invariants of `Plan` and `Question`, which `Plan::targets`
+  and the two `shares` repeat.
+- BR-9. One send an account. A run asks for the first target of every
+  account at once, and for an account's next one only when it hears how
+  the one before ended. A target's state only moves on, so none is asked
+  for twice, and an account with targets left always has a send under
+  way unless the run was stopped. An outcome of a target that is not
+  being sent changes nothing. Second statements: the type invariant and
+  the clauses of `start` and `step`, which do not name `spec_heard`, and
+  `lemma_br9_a_run_in_values`.
+- BR-10. Stop. A stopped run asks for no further target and stays
+  stopped; the sends under way still end and are counted. Second
+  statements: the clauses that a stopped run never answers `Send`, and
+  the values.
+- BR-11. Accounting. The run is done exactly when no send is under way.
+  Then every target is sent, failed or, only after a stop, not reached,
+  and the four counts always add up to the plan's length. `failed` gives
+  the failed ones, each once, in the plan's order. Second statements:
+  the clauses on `Done`, on the outcome kept, on the sum and on
+  `failed`'s members, and the values.
+- BR-12. Totality. No function has a precondition or panics. The
+  signatures carry it, and Verus and the [API scan](#api-safety-check)
+  check it.
+- BR-13. Flags. `--group`, `--shown` and `--open` are read at the start
+  of the arguments, in any order and number, up to the first other word;
+  a word `--` ends them and is no part of the text; any other word that
+  starts with two dashes there is bad, and its place is given. After a
+  flag or `--` the line end that ends the word is skipped whole, a CR LF
+  as one. Without a flag the picker opens. Second statements: the
+  clauses on the place of the text, among them that it never starts
+  between a CR and its LF, on a bad word and on arguments that start
+  with none, and `lemma_br13_flags_in_values`.
+- BR-14. Confirmed. A `Plan` has private fields and no `Clone`. `plan`
+  gives one only when nothing has to be asked, and a `Question`, which
+  gives its plan only when `confirm` consumes it. A question does not
+  outlive its facts: `confirm` refuses with `Changed`, after `Running`,
+  exactly when the list of now no longer offers one of its targets, and
+  otherwise gives all of them. A run says whether its plan was
+  confirmed, which is when its sends carry `confirmed_for`. Second
+  statements: the type invariant of `Plan`, repeated by `Plan::targets`:
+  confirmed, or nothing to ask under the settings it was made under
+  (rail, composer, `confirm_accounts` and quiet targets), which `plan`
+  says are the ones it was given; and the clause of `confirm` on
+  `Changed`, in the list's own terms.
+
+**Readings chosen**, where D132 and the plan are silent or were
+sharpened:
+
+- *A parent whose other targets are held elsewhere is `All`.* The plan
+  says `All` when every eligible target is checked, and a toggle that
+  adds no room held through another account could then neither check nor
+  uncheck such a parent. So `All` means that the toggle unchecks. With
+  nothing of its own checked it is `None`, and its toggle does nothing
+  but say how many rooms stay with their account.
+- *A parent with one child is not a leaf.* `toggle_all` of one target
+  leaves a room held elsewhere; `toggle_one` moves it.
+- *The row of a room that has thread leaves beneath it is a leaf*: it
+  toggles the room itself, with `toggle_one`. The threads are rows of
+  their own, and the room's row neither checks nor unchecks them, but
+  for those another account held (BR-5).
+- A leaf that is checked can be unchecked even if it can no longer
+  receive, and unchecking a parent takes such ones too.
+- When a leaf moves a room, the first account's threads of it clear as
+  well: BR-5 is of the room.
+- The number of rooms left counts a room once, however often the list
+  has it, also when the list has it through its own account too. It
+  counts rooms held before, not a room a tie gave to one of the list's
+  own accounts, and is 0 when the parent was unchecked.
+- An account the rail does not name comes last where the picker prefers
+  one for a room, and in the selection's `shares`, so that the summary
+  line shows it. None should be missing: `plan` refuses the selection.
+- A target listed twice with two answers cannot receive: a reason
+  against it anywhere counts. `toggle_one` sees its own leaf alone, and
+  takes that one's answer.
+- A question that is refused is gone, as one the user cancels is. The
+  shell keeps the selection, drops what `keep_offered` drops, and asks
+  `plan` again, so the user sees the smaller set before it is confirmed.
+- A question for one account, after a flag that leaves the composer's,
+  has one share. The dialog then names the account that sends in place
+  of the composer's; the warning that accounts can be linked is for
+  several.
+- A retry of a run's failed targets gives `plan` the `composer` its run
+  was planned with: the composer's account after a flag, none after the
+  picker.
+- What is `online` is the last reason, since it passes. A target that
+  could not be listed any more is dropped by `keep_offered`.
+- A `broadcast.confirm_accounts` that could not be read asks. A target
+  asks for itself unless the shell says it does not, so one it forgets
+  asks. `allow` silences both of the setting's questions, the one on
+  several accounts and the one on another than the composer's, and never
+  a target's own `composer.confirm_send`.
+- While a run is going an empty selection is refused as `Running`.
+- The shares count targets: a room and a thread of it are two.
+- Within an account the rooms go in the order they were checked, or
+  listed.
+- A run whose outcome never comes does not end; the core reads no clock.
+- After a flag or `--` the text is what follows the one byte that ends
+  the word, as SL-3 has it for the command's name, so a text that starts
+  with spaces keeps them. A CR LF there is one line end and both bytes
+  are skipped, which SL-3 does not do after the name: the text of a flag
+  would otherwise start with a stray LF. Between flags any number of
+  spaces, tabs and line ends may stand. Without a flag the text is the
+  arguments whole. A flag is spelled in lower case, and a text that
+  starts with a rule of dashes needs `--` before it. An empty or blank
+  text is the shell's to refuse, which knows whether there is an
+  attachment.
+
+**Cost.** `toggle_all`, `check_all`, `checks`, `keep_offered` and
+`confirm` compare each entry or target with the selection and the list,
+the list since any entry of a target can bar it: for an account of two
+thousand rooms, all checked, some four to eight million comparisons of
+numbers a parent. The shell asks when the selection or the tree changes,
+not at each frame.
+
+**Not proved.** Everything under *What the shell supplies*. That the
+picker shows each row's account and reason, and the dialog the accounts
+of `Question::shares` and the warning, before `confirm` is called; that
+the shell tells `plan` of the composer's account whenever no picker
+showed the accounts; that only a target `start` or `step` named is sent
+to, through its own account and under the send-as check
+([9. Sending-account checks](#9-sending-account-checks)); that nothing
+of a run is logged or stored.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 50. Emoji presentation
 
 **Purpose.** The bundled text face, Source Sans 3, has its own glyph for
@@ -27765,6 +28102,7 @@ island lands.
 | Wrong-account guards | `kyubi-matrix` for the acts, `kyubi-ui` for the paste | Not built: `kyubi-core::wrong_account` is specified, audited and proved (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D350 and D351 without reading the module's specification functions, and exhaustive, with each list built through a `match` with no wildcard: `act_check` over every act and every read of the setting; `check` over two accounts of one profile and one of another as copier and paster, the text on the clipboard or not, every read of the setting, and each set of accounts allowed before; and a note made for the next copy asking again. And in the actor's tests, that each command of the window counts as the act D350 names, that a private answer reaches the SDK as a private receipt, and that a typing notice that is on is ended when the room becomes read-only |
 | Kept sends | `kyubi-matrix` | Built in part, 2026-12-22, in `tests/send_queue.rs`, by neither Verus role ([D77](architecture.md#decision-records)), written from D320 and not from the specification functions: counts 0 to 39, with and without a seed, against D107's windows written out in milliseconds; `switches_on` over every pair of states and `switch_due` over every state; and random runs of reports with a timer that ends or stays, for what arms it and how the count moves. In `kyubi-e2e`'s `outage` module: messages sent while the network is cut go out once after it is back (B39), one refused with a server error while sync runs goes out without a step of the state, and what an earlier run left goes out once the room list is complete. Not built: the simulated queue, which would ask at the end of a random run of failures, reports, steps, timers and late switches whether what is kept still goes out, and that nothing went out in a state other than `Syncing` and `Error` |
 | What a re-encoded picture is written with | `kyubi-media` | Built for WR-1 to WR-7 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-22, `tests/written.rs`), written from D290 without reading `written`'s specification functions: `clear_hidden` over random pixels against a walk over the pixels; `kept_name` over random stems and extensions in random case, for JPEG and WebP, against the standard library's `Path::extension`; and pictures sent through the re-encode and decoded again, with no colour under a pixel of alpha 0. AT-20, AT-21, AT-23 and AT-32 go through the real decoder and encoder in `tests/pipeline.rs` since the same day, and a still image's re-encode is clean and gets a permit with no question |
+| Sending to several rooms | `kyubi-ui` | Not built: `kyubi-core::broadcast` is specified (2026-12-22) and not proved. The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D132, D230, Q402 to Q410 and the plan ([TODO.md](../TODO.md)): `barred` over all 256 combinations of facts, for a room and for a thread; lists that give a target two answers; random leaf and parent toggles over a small tree of three accounts whose rooms overlap, with threads and barred targets, against a naive picker over sets, after each of which no room is through two accounts and each parent's state says what its toggle then does; the composer's and the rail's ties; `plan` over both settings, a failed read, targets that ask, a run going, a composer's account given or not, and accounts outside the rail; `confirm` with lists that lost or barred a target; runs that hear outcomes in random order, twice, of strangers and after a stop, against one queue for each account; and `read_flags` over random words and every line end against a reader that splits the text with the standard library |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

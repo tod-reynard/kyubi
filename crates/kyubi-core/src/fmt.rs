@@ -6312,3 +6312,191 @@ impl fmt::Debug for crate::switcher::Place {
             .finish()
     }
 }
+
+// Sending to several rooms (BR-1 to BR-14). The numbers are interned and name
+// nothing, but a list of targets ties accounts together: a selection, a plan, a
+// question and a run print how many they hold, never which.
+impl fmt::Debug for crate::broadcast::Target {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Target")
+            .field("account", &self.account)
+            .field("room", &self.room)
+            .field("thread", &self.thread)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::broadcast::PanelAt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PanelAt")
+            .field("group", &self.group)
+            .field("active", &self.active)
+            .field("shown", &self.shown)
+            .field("target", &self.target)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Relations {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Relations")
+            .field("group", &self.group)
+            .field("shown", &self.shown)
+            .field("open", &self.open)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::broadcast::TargetFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TargetFacts")
+            .field("joined", &self.joined)
+            .field("space", &self.space)
+            .field("upgraded", &self.upgraded)
+            .field("encrypted", &self.encrypted)
+            .field("may_send_message", &self.may_send_message)
+            .field("may_send_encrypted", &self.may_send_encrypted)
+            .field("threads_active", &self.threads_active)
+            .field("online", &self.online)
+            .finish()
+    }
+}
+
+debug_variants!(crate::broadcast::Barred {
+    NotJoined,
+    Space,
+    Upgraded,
+    CannotSend,
+    NoThreads,
+    Offline
+});
+debug_variants!(crate::broadcast::Checks { None, Some, All });
+debug_variants!(crate::broadcast::ConfirmAccounts { Ask, Allow });
+debug_variants!(crate::broadcast::Refusal {
+    Running,
+    Empty,
+    OutsideProfile,
+    Changed
+});
+debug_variants!(crate::broadcast::Progress {
+    Waiting,
+    Sending,
+    Sent,
+    Failed
+});
+
+impl fmt::Debug for crate::broadcast::Listed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Listed")
+            .field("target", &self.target())
+            .field("barred", &self.barred())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Share {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Share")
+            .field("account", &self.account)
+            .field("targets", &self.targets)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Selection {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Selection")
+            .field("targets", &self.targets().len())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Plan {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Plan")
+            .field("targets", &self.targets().len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Question {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Question")
+            .field("accounts", &self.shares().len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Planned {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Ready(plan) => f.debug_tuple("Ready").field(plan).finish(),
+            Self::Ask(question) => f.debug_tuple("Ask").field(question).finish(),
+            Self::Refused(refusal) => f.debug_tuple("Refused").field(refusal).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Heard {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Sent(target) => f.debug_tuple("Sent").field(target).finish(),
+            Self::Failed(target) => f.debug_tuple("Failed").field(target).finish(),
+            Self::Stop => f.write_str("Stop"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Next {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Send(target) => f.debug_tuple("Send").field(target).finish(),
+            Self::Wait => f.write_str("Wait"),
+            Self::Done => f.write_str("Done"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Tally {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Tally")
+            .field("sent", &self.sent)
+            .field("failed", &self.failed)
+            .field("sending", &self.sending)
+            .field("waiting", &self.waiting)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Run {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Run")
+            .field("tally", &self.tally())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Flags {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Pick { text } => f.debug_struct("Pick").field("text", text).finish(),
+            Self::Relations { wanted, text } => f
+                .debug_struct("Relations")
+                .field("wanted", wanted)
+                .field("text", text)
+                .finish(),
+            Self::Bad { from, to } => f
+                .debug_struct("Bad")
+                .field("from", from)
+                .field("to", to)
+                .finish(),
+        }
+    }
+}
+
+debug_model!(
+    crate::broadcast::PlanModel => "PlanModel",
+    crate::broadcast::PlanIssue => "PlanIssue",
+    crate::broadcast::RunModel => "RunModel",
+    crate::broadcast::FlagsModel => "FlagsModel",
+);

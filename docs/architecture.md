@@ -6076,6 +6076,31 @@ first cell changed. Words may have been taken out: the other side did
 not touch that row. A row that both sides changed follows
 [D223](#decision-records), so it merges only if both added words.
 
+### D230. A flag that sends through another account than the composer's asks first (accepted)
+
+Decided on 2026-12-22, as an addition to D132, whose text stands. D132
+asks before a broadcast through more than one account, in the picker and
+after a flag alike. The audit of `kyubi-core::broadcast` found the case
+between: `--group`, `--shown` or `--open` can pick rooms that are all
+open through one account that is not the composer's, and D132 then sends
+without a word.
+
+- **What asks.** After a flag, while `broadcast.confirm_accounts` is not
+  known to be `allow`, a broadcast also asks first when any of its
+  targets goes through another account than the composer's. The dialog
+  is D132's: it names every account that sends.
+- **What does not.** From the picker nothing changes: it shows the
+  account of every row, so one account alone does not ask, whichever it
+  is. `allow` silences this question as it silences the one on several
+  accounts, and never a target's own `composer.confirm_send`.
+- **Placement.** `kyubi_core::broadcast::plan` is told the composer's
+  account after a flag, and told of none after the picker (BR-6).
+
+Reason: which account acts is never in doubt (D38). The composer names
+its account, the picker names each row's, and a flag skips the picker,
+so without a question the user would learn only afterwards that another
+account had posted.
+
 ### D267. A reaction says who sent it, beside its emoji drawn large (accepted; the choices listed as proposed are proposed)
 
 Decided on 2026-12-22 at the owner's request: pointing at a reaction
