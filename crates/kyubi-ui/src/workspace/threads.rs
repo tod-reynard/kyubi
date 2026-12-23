@@ -29,7 +29,7 @@ use gpui::{
 };
 use gpui_base::input::{InputAccessibility, TextareaState};
 use kyubi_core::layout::{
-    AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
+    AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Region,
 };
 use kyubi_core::navigator::Step;
 use kyubi_core::room_sidebar::SidebarList;
@@ -47,7 +47,7 @@ use kyubi_matrix::account::drafts::DraftPlace;
 use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
-    Person, RoomKey, RowContent, RowKey, RowPool, RowThread, SendState, TimelineRow,
+    Divider, Person, RoomKey, RowContent, RowKey, RowPool, RowThread, SendState, TimelineRow,
 };
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::threads::{
@@ -616,6 +616,22 @@ impl ThreadsUi {
 
     pub(super) fn info(&self, account: usize, room: RoomKey, thread: ThreadKey) -> Option<&Header> {
         self.data.get(&account)?.info.get(&(room, thread))
+    }
+
+    /// Who wrote the message a thread started with, and its text: from the
+    /// thread itself, or while it loads from the room's list of threads.
+    pub(super) fn root(
+        &self,
+        account: usize,
+        room: RoomKey,
+        thread: ThreadKey,
+    ) -> Option<(&Person, &str)> {
+        if let Some((Some((sender, text)), _)) = self.info(account, room, thread) {
+            return Some((sender, text));
+        }
+        let entries = &self.list(account, room)?.entries;
+        let entry = entries.iter().find(|e| e.thread == thread)?;
+        Some((&entry.root, &entry.root_body))
     }
 
     /// Thread list `panel`'s selected thread.
@@ -1915,6 +1931,8 @@ impl Workspace {
             return;
         };
         self.activate_sidebar(from.raw(), false);
+        let share = self.thread_share(from.raw());
+        let groups = self.layout.reading_order(Region::Centre).len();
         match (from_timeline, in_tab) {
             // `tab` (D60): a tab of the timeline's own group, in place of
             // its earlier thread tab when `threads.tab_replaces` is on
@@ -1926,7 +1944,17 @@ impl Workspace {
             // `split`: the timeline's thread place, which the core makes
             // with the first thread (LT-30). It never makes the navigator's
             // sidebar one (D94), so nothing is asked of it here.
-            (true, false) => self.edit(window, cx, |l| l.open(from, facts, OpenKind::Thread)),
+            (true, false) => {
+                self.edit(window, cx, |l| l.open(from, facts, OpenKind::Thread));
+                // A split made for it leaves the list beside the room's
+                // messages where it can (D613); one that was there keeps the
+                // widths it has.
+                if let Some(share) =
+                    share.filter(|_| self.layout.reading_order(Region::Centre).len() > groups)
+                {
+                    self.share_width(from, self.layout.focused_panel(), share, cx);
+                }
+            }
             (false, _) => self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target)),
         }
         if let Some(model) = self.accounts.get(account) {
@@ -2525,8 +2553,7 @@ impl Workspace {
         room: RoomKey,
         thread: ThreadKey,
     ) -> Option<String> {
-        let (root, _) = self.threads.info(account, room, thread)?;
-        let (_, text) = root.as_ref()?;
+        let (_, text) = self.threads.root(account, room, thread)?;
         text.lines()
             .find(|line| !line.trim().is_empty())
             .map(str::to_owned)
@@ -2577,8 +2604,8 @@ impl Workspace {
 
     /// Draws row `ix` of the thread's mirror in thread panel `panel`: a
     /// module's row by its renderer, a message or an undecryptable row with
-    /// its sender, the shared-key badge and its send state, and any other
-    /// row as an item without height.
+    /// its sender, the shared-key badge and its send state, the rule over a
+    /// day's first, and any other row as an item without height.
     pub(super) fn render_thread_row(
         &self,
         panel: PanelId,
@@ -2596,6 +2623,9 @@ impl Workspace {
         let Some(r) = rows.get(ix) else {
             return empty();
         };
+        if let RowContent::Virtual(day @ Divider::Day(_)) = r.content {
+            return self.render_divider_row(day);
+        }
         let Some(at) = places.get(ix).copied().flatten() else {
             return empty();
         };

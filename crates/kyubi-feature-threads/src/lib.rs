@@ -81,11 +81,10 @@ feature_flag! {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum OpenIn {
-    /// In the timeline's thread place: a tab group beside the timeline,
-    /// made by the first thread and reused by the next.
+    /// Beside the room's messages. The room's next thread takes its place.
     #[default]
     Split,
-    /// As a tab in the timeline's own tab group.
+    /// In a tab next to the room's own.
     Tab,
 }
 
@@ -121,14 +120,13 @@ impl Notify {
 #[setting(group = "threads", order = 2100, feature = "threads")]
 pub struct ThreadSettings {
     /// # Where threads open
-    /// Where a thread opens: `split` in a tab group beside its timeline,
-    /// reused by the timeline's next thread; `tab` as a tab in the
-    /// timeline's own tab group.
+    /// Where a thread opens: `split` beside its room, where the room's next
+    /// thread takes its place, or `tab` in a tab next to the room's.
     #[setting(max_scope = "profile", keywords = ["thread", "panel", "split", "tab"])]
     pub open_in: OpenIn,
     /// # Reuse the thread tab
-    /// With `open_in` set to `tab`: whether a thread takes the place of its
-    /// timeline's earlier thread tab, or opens as another tab.
+    /// With threads in tabs: whether a room's next thread takes the tab of
+    /// the last one, or gets a tab of its own.
     #[setting(max_scope = "profile", keywords = ["thread", "tab", "replace"])]
     pub tab_replaces: bool,
     /// # Use thread subscriptions
@@ -390,8 +388,8 @@ static BINDINGS: [KeyBindingSpec; 28] = [
     bind(PANEL, "j", "threads::SelectNext"),
     bind(PANEL, "k", "threads::SelectPrev"),
     bind(PANEL, "shift-t", "threads::FocusList"),
-    bind(LIST, "enter", "threads::Open"),
     bind(LIST, "o", "threads::Open"),
+    bind(LIST, "enter", "threads::Open"),
     bind(LIST, "shift-s", "threads::ToggleSubscription"),
     bind(LIST, "f", "threads::ToggleFilter"),
     bind(LIST, "m", "threads::LoadMore"),

@@ -7,7 +7,7 @@
 //!
 //! What a press or a key leaves of it, whether it is drawn, and whether a
 //! list's button is on are `kyubi_core::room_sidebar`'s answers (RB-1 to
-//! RB-6). This file keeps each panel's sidebar, measures whether it fits
+//! RB-7). This file keeps each panel's sidebar, measures whether it fits
 //! beside the messages and carries the answers out; `members.rs` and
 //! `threads_view.rs` draw the lists.
 
@@ -20,10 +20,10 @@ use gpui::{
     ParentElement as _, Pixels, Rems, Stateful, Styled as _, WeakEntity, Window, container_query,
     div,
 };
-use kyubi_core::layout::PanelId;
+use kyubi_core::layout::{Axis, NodeId, NodeView, PanelId, Region};
 use kyubi_core::room_sidebar::{
     RoomSidebar, SidebarList, SidebarPlace, button_on, focus_list, give_keys, placement,
-    press_button,
+    press_button, thread_width,
 };
 use kyubi_matrix::account::rows::RoomKey;
 
@@ -31,22 +31,33 @@ use super::timeline_view::THREADS;
 use super::{PanelKind, Workspace};
 use crate::theme::scaled;
 
-/// How wide the member list is.
-pub(super) const MEMBERS_WIDTH: Rems = scaled(204.);
-/// How wide the thread list is: its entries hold two lines of text.
-pub(super) const THREADS_WIDTH: Rems = scaled(264.);
+/// How wide the member list is, in [`scaled`]'s pixels.
+const MEMBERS: f32 = 204.;
+pub(super) const MEMBERS_WIDTH: Rems = scaled(MEMBERS);
+/// How wide the thread list is: its entries hold two lines of a message.
+const THREADS_LIST: f32 = 264.;
+pub(super) const THREADS_WIDTH: Rems = scaled(THREADS_LIST);
 /// The messages keep this width beside a list; where they cannot, it lies
 /// over them.
 const MESSAGES: f32 = 306.;
 /// The narrowest panel with room for each list beside the messages.
-const BESIDE_MEMBERS: Rems = scaled(MESSAGES + 204.);
-const BESIDE_THREADS: Rems = scaled(MESSAGES + 264.);
+const BESIDE_MEMBERS: Rems = scaled(MESSAGES + MEMBERS);
+const BESIDE_THREADS: Rems = scaled(MESSAGES + THREADS_LIST);
 
-/// Which lists fit beside the messages of a panel, as last drawn.
+/// The narrowest thread worth a list's place beside its room's messages
+/// (D613), in [`scaled`]'s pixels.
+const LEAST_THREAD: u32 = 320;
+/// What a room keeps beside its thread over the width it needs, so that
+/// rounding and the divider between the two do not take it back.
+const SPARE: f32 = 6.;
+
+/// Which lists fit beside the messages of a panel, as last drawn, and how
+/// wide the panel was, in [`scaled`]'s pixels.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Fits {
     members: bool,
     threads: bool,
+    width: u32,
 }
 
 impl Fits {
@@ -56,6 +67,7 @@ impl Fits {
         Self {
             members: width >= BESIDE_MEMBERS.to_pixels(rem),
             threads: width >= BESIDE_THREADS.to_pixels(rem),
+            width: whole(width / scaled(1.).to_pixels(rem)),
         }
     }
 
@@ -65,6 +77,16 @@ impl Fits {
             SidebarList::Threads => self.threads,
         }
     }
+}
+
+/// `length`, which is no negative one, in whole pixels.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "`as` brings what a u32 cannot hold to its nearest"
+)]
+const fn whole(length: f32) -> u32 {
+    length as u32
 }
 
 /// A timeline panel's sidebar.
@@ -143,7 +165,9 @@ impl Beside {
             let fits = Fits::of(size.width, window);
             let before = self.fits.borrow_mut().insert(self.panel, fits);
             // The header was drawn from what fitted before.
-            if self.held.is_some() && before != Some(fits) {
+            let same =
+                before.is_some_and(|b| (b.members, b.threads) == (fits.members, fits.threads));
+            if self.held.is_some() && !same {
                 let workspace = self.workspace.clone();
                 cx.defer(move |cx| {
                     let _gone = workspace.update(cx, |_, cx| cx.notify());
@@ -344,6 +368,75 @@ impl Workspace {
         }
         self.sync_focus(window, cx);
         self.sidebar_changed(cx);
+    }
+
+    /// The part of timeline panel `panel`'s width that a thread opening
+    /// beside it gets, in basis points, where half would take the list from
+    /// beside the messages (RB-7). Ask before the thread opens. A zoomed
+    /// panel has another width than the one that is split, since opening
+    /// the thread ends the zoom.
+    pub(super) fn thread_share(&self, panel: u64) -> Option<u32> {
+        if self.layout.zoomed().is_some() {
+            return None;
+        }
+        let held = self.held_sidebar(panel)?;
+        let room = self.sidebars.fits.borrow().get(&panel)?.width;
+        let list = match held.list {
+            SidebarList::Members => MEMBERS,
+            SidebarList::Threads => THREADS_LIST,
+        };
+        let width = thread_width(
+            Some(held),
+            room,
+            whole(MESSAGES + list + SPARE),
+            LEAST_THREAD,
+        )?;
+        u32::try_from(u64::from(width) * 10_000 / u64::from(room)).ok()
+    }
+
+    /// Gives the thread panel `thread`, which was just made to the right of
+    /// `room`, `share` basis points of the width the two have.
+    pub(super) fn share_width(
+        &mut self,
+        room: PanelId,
+        thread: PanelId,
+        share: u32,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some((split, at, weights)) = self.side_by_side(room, thread) else {
+            return;
+        };
+        let (left, right) = (u64::from(weights.0), u64::from(weights.1));
+        let wanted = (left + right) * u64::from(share) / 10_000;
+        let Ok(delta) = i64::try_from(right.saturating_sub(wanted)) else {
+            return;
+        };
+        if delta != 0 && self.layout.resize(split, at, delta).is_ok() {
+            self.resized(cx);
+        }
+    }
+
+    /// The split that has the groups of `left` and `right` next to each
+    /// other in this order, the place of the first in it, and their weights.
+    fn side_by_side(&self, left: PanelId, right: PanelId) -> Option<(NodeId, usize, (u32, u32))> {
+        let (left, right) = (self.layout.group_of(left)?, self.layout.group_of(right)?);
+        let mut nodes: Vec<NodeId> = self.layout.root(Region::Centre).into_iter().collect();
+        while let Some(id) = nodes.pop() {
+            let Some(NodeView::Split {
+                axis,
+                children,
+                weights,
+            }) = self.layout.node(id)
+            else {
+                continue;
+            };
+            let at = children.windows(2).position(|two| two == [left, right]);
+            if let Some(at) = at.filter(|_| axis == Axis::Horizontal) {
+                return Some((id, at, (*weights.get(at)?, *weights.get(at + 1)?)));
+            }
+            nodes.extend(children);
+        }
+        None
     }
 
     /// `members::LeaveSidebar`: the keys go back to the messages.

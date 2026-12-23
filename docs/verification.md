@@ -32431,8 +32431,11 @@ cannot be said. What the shell is to do:
   one that is there, with the width the room had before the split, the
   messages' and the held list's together with the line between the two
   panels, and the least width of a thread, all in whole logical pixels.
-  Its answer is the thread's share; with `None` the split stays at half
-  each.
+  That width of both must be no less than where `fits` begins: the
+  function takes `room >= both` for a sidebar that stood beside the
+  messages. A panel that is zoomed is not asked about, since the thread
+  splits what it is without the zoom. Its answer is the thread's share;
+  with `None` the split stays at half each.
 - **Every other way the messages or the composer get the panel's keys**
   is a `give_keys` with `false` too, and a press in the sidebar one with
   `true`.

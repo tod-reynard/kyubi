@@ -326,6 +326,106 @@ fn the_keys_open_a_thread_from_the_list(cx: &mut TestAppContext) {
     assert_eq!(listed(&workspace, cx, panel), Some(SidebarList::Threads));
 }
 
+/// The panel with the keys, which is the thread's just opened.
+fn focused(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> PanelId {
+    cx.update(|_, cx| workspace.read(cx).layout.focused_panel())
+}
+
+/// How wide the part of `panel` is that `name` and its number draw.
+fn width(cx: &mut VisualTestContext, name: &str, panel: PanelId) -> f32 {
+    let at = cx.debug_bounds(format!("{name}-{}", panel.raw()).leak());
+    at.expect("it is drawn").size.width.into()
+}
+
+/// A thread's new split leaves the list beside the room's messages where
+/// the thread gets a width to read it at, and halves the room where it does
+/// not (D613). A second thread takes the first one's place and moves
+/// nothing.
+#[gpui::test]
+fn a_threads_split_keeps_the_list_where_it_can(cx: &mut TestAppContext) {
+    let (workspace, panel, _heard, cx) = room(cx, 1000.);
+    let toggle = HostRequest::ToggleThreadSidebar;
+    assert_eq!(ask(&workspace, cx, panel, toggle), Ok(()));
+    threads_arrive(&workspace, cx);
+    for key in [1, 2] {
+        click(cx, format!("thread-entry-{}-{key}", panel.raw()));
+        let thread = focused(&workspace, cx);
+        assert_eq!(listed(&workspace, cx, panel), Some(SidebarList::Threads));
+        let wide = width(cx, "header", thread);
+        assert!((300. ..=430.).contains(&wide), "{wide}");
+    }
+    let (workspace, panel, _heard, cx) = room(cx, 860.);
+    assert_eq!(ask(&workspace, cx, panel, toggle), Ok(()));
+    threads_arrive(&workspace, cx);
+    click(cx, format!("thread-entry-{}-1", panel.raw()));
+    assert_eq!(listed(&workspace, cx, panel), None);
+    let thread = focused(&workspace, cx);
+    let (left, right) = (width(cx, "rows", panel), width(cx, "header", thread));
+    assert!((left - right).abs() < 4., "{left} and {right}");
+}
+
+/// A zoomed room is drawn at a width it has not got once its thread opens
+/// beside it, so that split is halved.
+#[gpui::test]
+fn a_thread_from_a_zoomed_room_halves_it(cx: &mut TestAppContext) {
+    let (workspace, panel, _heard, cx) = room(cx, 1000.);
+    cx.dispatch_action(crate::actions::SplitRight);
+    cx.run_until_parked();
+    cx.dispatch_action(crate::actions::ActivatePanel { panel: panel.raw() });
+    cx.run_until_parked();
+    cx.dispatch_action(crate::actions::ToggleZoom);
+    cx.run_until_parked();
+    let toggle = HostRequest::ToggleThreadSidebar;
+    assert_eq!(ask(&workspace, cx, panel, toggle), Ok(()));
+    threads_arrive(&workspace, cx);
+    assert_eq!(listed(&workspace, cx, panel), Some(SidebarList::Threads));
+    click(cx, format!("thread-entry-{}-1", panel.raw()));
+    let thread = focused(&workspace, cx);
+    let (left, right) = (width(cx, "rows", panel), width(cx, "header", thread));
+    assert!((left - right).abs() < 4., "{left} and {right}");
+}
+
+/// A thread has one head, in its panel's header or, where tabs take that
+/// one's place, under them; its tab and its label say which thread it is;
+/// and the status bar names the list that has the keys (D612).
+#[gpui::test]
+fn a_thread_has_one_head_and_a_name_of_its_own(cx: &mut TestAppContext) {
+    let (workspace, panel, _heard, cx) = room(cx, 1000.);
+    let toggle = HostRequest::ToggleThreadSidebar;
+    assert_eq!(ask(&workspace, cx, panel, toggle), Ok(()));
+    threads_arrive(&workspace, cx);
+    let named = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| workspace.read(cx).focused_view_title(panel))
+    };
+    assert_eq!(named(cx), "Timeline");
+    let focus = HostRequest::FocusThreadSidebar;
+    assert_eq!(ask(&workspace, cx, panel, focus), Ok(()));
+    assert_eq!(named(cx), "Threads");
+    click(cx, format!("thread-entry-{}-2", panel.raw()));
+    assert_eq!(named(cx), "Timeline");
+    let thread = focused(&workspace, cx);
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        assert_eq!(ws.tab_title(thread), "Thread · root 2");
+        assert!(ws.marked_title(thread).ends_with(": root 2"));
+        assert!(ws.is_headed(thread));
+    });
+    let head = |cx: &mut VisualTestContext, thread: PanelId| {
+        let at = cx.debug_bounds(format!("thread-header-{}", thread.raw()).leak());
+        at.expect("the thread has a head").origin.y
+    };
+    let in_header = head(cx, thread);
+    let other = HostRequest::OpenThreadElsewhere;
+    assert_eq!(ask(&workspace, cx, thread, focus), Ok(()));
+    let first = HostRequest::SelectPrevThread;
+    assert_eq!(ask(&workspace, cx, panel, first), Ok(()));
+    assert_eq!(ask(&workspace, cx, panel, other), Ok(()));
+    let tab = focused(&workspace, cx);
+    assert_ne!(tab, thread);
+    assert!(!cx.update(|_, cx| workspace.read(cx).is_headed(tab)));
+    assert!(head(cx, tab) > in_header);
+}
+
 /// Where the panel has no room for both, a list lies over the messages from
 /// the press that shows it to the one that hides it, or until a thread is
 /// opened from it; one shown while there was room comes back with it.

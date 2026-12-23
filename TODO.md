@@ -1343,15 +1343,17 @@ What M6 built is under Done. What is left of the rules in
       specifier's planned mutants. Done when it has run with each
       survivor fixed or explained.
 
-- [ ] The room's sidebar, component 128 (RB-1 to RB-6;
+- [ ] The room's sidebar, component 128 (RB-1 to RB-7;
       [verification.md §128](docs/verification.md#128-the-rooms-sidebar),
-      [D610, D611](docs/architecture.md#decision-records)): whether a
-      timeline panel's list of members or threads is drawn, and what its
-      buttons and keys leave of it. Specified by the verus-specifier and
-      frozen on 2026-12-23, audited by the verus-auditor
+      [D610, D611, D613](docs/architecture.md#decision-records)):
+      whether a timeline panel's list of members or threads is drawn,
+      what its buttons and keys leave of it, and how wide a thread's new
+      split is. Specified by the verus-specifier and frozen on
+      2026-12-23, audited by the verus-auditor
       ([D89](docs/architecture.md#decision-records)) and proved by the
       verus-prover the same day (ledger entry "The room's sidebar,
-      verified"; 7,806 verified, 0 errors in `kyubi-core`). *Left:* the
+      verified"); RB-7 came and was audited the same day (ledger entry
+      "The width of a thread's split, verified"). *Left:* the
       independent property test
       ([Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
       D77) and the independent mutation pass

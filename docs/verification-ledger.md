@@ -55829,3 +55829,61 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: `button_on` asks `placement` and `press_button` asks
   `button_on`, so each rule is written once in the code. The two lists
   are compared by a `match`, not with `==`.
+
+### 2026-12-23, The width of a thread's split, verified
+
+- **Component and properties**:
+  [128. The room's sidebar](verification.md#128-the-rooms-sidebar),
+  RB-7, new: `thread_width`, with
+  `lemma_rb7_the_split_keeps_the_sidebar` and
+  `lemma_rb7_widths_in_values`. RB-1 to RB-6 are unchanged. Not proved:
+  none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, the session that wrote D613,
+  wrote spec, body and lemmas at a reasoning-effort setting of 8,
+  without the verus-specifier or the verus-prover: one function of two
+  comparisons. The audit (D89): the verus-auditor, a subagent.
+
+- **Size**: one exec function of 7 lines, one spec function, two lemmas
+  with empty bodies.
+
+- **Effort**: no Verus run failed. The module alone: 19 verified, 0
+  errors. The gate over `kyubi-core` with `--no-cheating`: 7,839
+  verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: the literal clauses of `thread_width` and the
+  two lemmas; all proved.
+
+- **Mutants**: planned, not run (D84): `<` for `<=` at each of the three
+  comparisons; the thread given `both` instead of the rest; a width
+  without a sidebar.
+
+- **Second check**: none yet; the `TODO.md` item stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited after the proof and before the landing. One
+  finding, WRONG, in the shell that calls it: a zoomed panel was asked
+  about with the width it is drawn at, not the one the thread splits. It
+  is not asked now, with the view test
+  `a_thread_from_a_zoomed_room_halves_it`. One, WEAK: the function takes
+  `room >= both` for "the sidebar stood beside the messages", which is
+  the shell's to hold; section 128 says so now. Not read by the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the widths, which are the shell's, and that the
+  share in basis points gives that width.
+
+- **Notes**: none.

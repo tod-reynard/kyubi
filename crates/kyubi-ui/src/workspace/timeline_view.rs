@@ -504,7 +504,17 @@ impl Workspace {
         {
             return None;
         }
-        let said = awaited(model.state, "Loading messages\u{2026}")?;
+        self.say_awaited(p, model.state, "Loading messages\u{2026}")
+    }
+
+    /// `loading`, or what the account waits for, in the middle of panel `p`.
+    pub(super) fn say_awaited(
+        &self,
+        p: u64,
+        state: AccountState,
+        loading: &'static str,
+    ) -> Option<AnyElement> {
+        let said = awaited(state, loading)?;
         let shown = div()
             .absolute()
             .inset_0()
@@ -887,7 +897,7 @@ impl Workspace {
     }
 
     /// Whether `panel` is its group's only one, so that no tab is drawn.
-    fn alone(&self, panel: PanelId) -> bool {
+    pub(super) fn alone(&self, panel: PanelId) -> bool {
         let group = self.layout.group_of(panel);
         matches!(
             group.and_then(|g| self.layout.node(g)),
@@ -903,7 +913,15 @@ impl Workspace {
         }
         let action = module_action(SHOW_THREADS, cx)?;
         let on = self.sidebar_on(p, SidebarList::Threads);
-        let button = self.icon_button(
+        // The button's own action has no key from the messages, where the one
+        // that also takes the keys to the list does as much.
+        let tip = self.key_tip_for(Words::say("Threads"), Some(p), |cx| {
+            [SHOW_THREADS, "threads::FocusList"]
+                .into_iter()
+                .filter_map(|name| module_action(name, cx))
+                .collect()
+        });
+        let button = self.icon_button_with(
             room_sidebar::button_id(p, SidebarList::Threads),
             Icon::Thread,
             "Threads",
@@ -911,7 +929,7 @@ impl Workspace {
             Some(p),
             action,
         );
-        Some(keeps_keys(button).aria_toggled(on.into()))
+        Some(keeps_keys(button).tooltip(tip).aria_toggled(on.into()))
     }
 
     /// What an empty composer says: whether the message will be encrypted,
@@ -2289,7 +2307,7 @@ impl Workspace {
     /// no message, so the selection passes over it. Where another client
     /// left the account's read marker is not drawn: kyubi never moves the
     /// marker (D185, Q470).
-    fn render_divider_row(&self, divider: Divider) -> AnyElement {
+    pub(super) fn render_divider_row(&self, divider: Divider) -> AnyElement {
         let t = &self.tokens;
         let Some(text) = divider_text(divider) else {
             return div().into_any_element();
