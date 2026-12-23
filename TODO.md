@@ -1247,10 +1247,33 @@ What M6 built is under Done. What is left of the rules in
       `kyubi-matrix::account::broadcast` are synchronous and tested, but
       they decide over plain data outside the core (D15): whether a
       queue is refused or started, and what a failed send comes to.
-      *Intended outcome:* they are functions of `kyubi-core::broadcast`,
-      specified with "a room gets a message once" and "every send ends
-      in one outcome". *Done when:* they are proved and the shell only
-      converts the queue's reports.
+      *Intended outcome:* they are functions of
+      `kyubi-core::broadcast_queue` (a module of its own, since proofs
+      in `broadcast` are sensitive to additions), specified with "a room
+      gets a message once" and "every send ends in one outcome".
+      *State:* specified, audited, revised and frozen on 2026-12-23
+      ([component 91](docs/verification.md#91-a-broadcasts-message-in-the-send-queue),
+      BQ-1 to BQ-8). *Remains:* the proof, and the shell's change, with
+      what the section asks of it under *When the shell asks* and
+      *Not proved*. In particular the actor's `serve` tells the waits of
+      a broadcast that the account stops, and waits for their answers,
+      before it switches the account's queues off: today a send that
+      fails meanwhile is taken out and its queue started again, against
+      D232. And after missed reports the wait reads the reports still
+      held before it looks at the queue. *Done when:* they are proved,
+      the shell only converts the queue's reports, and a test stops an
+      account with a send in hand and finds the message in its queue and
+      the queue stopped.
+
+- [ ] The test of a broadcast's message in the send queue (BQ-1 to BQ-8,
+      component 91;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read the
+      specification functions of `kyubi-core::broadcast_queue` (D77), in
+      `kyubi-matrix`, written from
+      [D231](docs/architecture.md#decision-records). What it covers is
+      in the row. Done when it fails on the frozen spec's stub bodies
+      and passes on the proved ones.
 
 - [ ] The wrong-account guards' independent test (WA-1 to WA-7,
       component 102;

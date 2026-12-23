@@ -105,6 +105,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [97. Received files](#97-received-files)
   - [78. Row readers](#78-row-readers)
   - [86. Copied text](#86-copied-text)
+  - [91. A broadcast's message in the send queue](#91-a-broadcasts-message-in-the-send-queue)
   - [92. Profiles](#92-profiles)
   - [93. Message edits and deletions](#93-message-edits-and-deletions)
   - [95. Joining and leaving a room](#95-joining-and-leaving-a-room)
@@ -207,6 +208,7 @@ attempt, successful or not, is recorded in
 | 78 | Row readers | `kyubi-core::readers` | RD-2 to RD-7 | The readers of a row stand at exactly one drawn row, the nearest at or before it; at a row every reader but the sender is listed once, the newest first and those without a time last; up to three are avatars, and of more the first two are ([D185](architecture.md#decision-records)); specified and proved 2026-12-21 |
 | 97 | Received files | `kyubi-core::received` | RF-1 to RF-11 | For the media viewer, an image still being sent is read from the account's own store, with no request; any other is fetched whole unless its size is known to be above 64 MiB; a body above 64 MiB is refused, and an image asked about with the length of a refused body is not fetched again. The limit is a proposed value ([Q355](open-questions.md#for-the-user)). Opening a message shows its image, saves its other file, or opens its first link when it has no file. The viewer zooms over thirteen fixed steps, never out to smaller than fitted, and a click goes between the fit and one image pixel for each device pixel. Stepping from image to image is component 22's `move_selection` ([D301](architecture.md#decision-records)); specified and proved on 2026-12-22 |
 | 86 | Copied text | `kyubi-core::copied` | PC-1 to PC-9 | A copy of a stretch of a block's text is made of pieces that hold each of its offsets once and in order; a text piece holds no offset a mask hides, whatever the masks are, and a masked piece no other; where no two masks overlap there is one masked piece for each spoiler taken in, whole or in part; every piece ends at an end of the stretch or of a mask ([D207](architecture.md#decision-records)); specified and proved 2026-12-22 |
+| 91 | A broadcast's message in the send queue | `kyubi-core::broadcast_queue` | BQ-1 to BQ-8 | A room's queue that holds a message that failed for good takes no broadcast, and a stopped one is started only when the user asks again; a send ends once, as sent, cancelled, failed or still queued; it is said to have failed only after it was taken out of the queue, to be sent when the queue no longer had it, and otherwise that it may still go, so that another try does not leave the room the message twice; the queue is started again only after the message's own failure stopped it ([D231](architecture.md#decision-records)), and never for an account that stops, which keeps the message in its queue ([D232](architecture.md#decision-records)); specified, audited and revised 2026-12-23, not yet proved |
 | 92 | Profiles | `kyubi-core::profiles` | PF-1 to PF-16 | Launch activates the profile named or last shown and never another in its place ([D241](architecture.md#decision-records)); each profile is in one phase, and one that is stopping is not shown until it has stopped; disconnecting the one shown brings back the one shown before it ([D240](architecture.md#decision-records)); at a quit the active profiles stop at random places within a total, and an account waits before its own start or stop only where its setting asks for it ([D134](architecture.md#decision-records)); a new profile's name is valid and free; a window is open to capture during a switch only when both profiles allow it; specified, audited, amended and proved 2026-12-22 |
 | 93 | Message edits and deletions | `kyubi-core::message_edit` | ME-1 to ME-12 | An edit of a message that hides text never starts from a draft that would show it; the draft an edit puts aside comes back once, however many edits follow one another; an edit that changes nothing is not sent, and an emptied one asks to delete; a message is redacted only by the right that fits its sender, and one that never reached the homeserver is dropped from the send queue ([D250](architecture.md#decision-records)); what is said to hold back a room's sends is the first request refused for good, or with the queue off the one that failed last, and never one that did not fail ([D251](architecture.md#decision-records)); a message with a file is forwarded as the file and its name never as a text or a caption, one that only another account's key opens is not forwarded from here, and a forward never joins an edit or a message on its way and never replaces an open attachment review (D252); specified and proved 2026-12-22, ME-10 to ME-12 after the rest |
 | 95 | Joining and leaving a room | `kyubi-core::membership` | JL-1 to JL-7 | An account joins only by accepting an invitation it has, and leaves only by declining one, leaving a room it has joined or withdrawing its request to join; a joined room is never left before the user has confirmed it, and nothing else asks; a leave takes a permit that names the one room and the way; the SDK's own leave, which also leaves the earlier versions a room names, is used only for a room known to name none; a window offers exactly the asks that are not refused; the question before a leave warns of how the account could come back, of a room left empty and of one left with no manager ([D280](architecture.md#decision-records), [D281](architecture.md#decision-records)); specified 2026-12-22, revised after its audit and proved the same day |
@@ -550,6 +552,7 @@ existing one:
 | Which profile launch activates; which profile is shown after another is shown or disconnected; when an account starts or stops within its profile and when each profile stops at a quit; whether two profiles share an address; a new profile's name; whether the window is hidden from capture during a switch | [92. Profiles](#92-profiles) | [D134, D240, D241](architecture.md#decision-records) |
 | Whether an identity reset starts, which call it makes next, what a cancel, a failed step and a retry do to it, how it ends, whether one is running, which safer ways the dialog names, whether the server took the new keys and how it wants the user to authenticate, what else may touch the account's recovery meanwhile, which of the user's moves a stage takes, and when the reset's button is shown | [106. Identity reset](#106-identity-reset) | [accounts-and-crypto.md](accounts-and-crypto.md#resetting-the-identity), [D390](architecture.md#decision-records) |
 | Which targets a relation of the window names, why a target cannot receive, what a checkbox of the picker does, through which account a room goes, whether a broadcast asks first, the order and pace of its sends and its flags | [49. Sending to several rooms](#49-sending-to-several-rooms) | [D132, D230](architecture.md#decision-records), [plans/multi-room-send.md](plans/multi-room-send.md) |
+| Whether a room's send queue takes a message of a broadcast, whether it is started for it or again after it, and what a send that failed or was not heard of comes to | [91. A broadcast's message in the send queue](#91-a-broadcasts-message-in-the-send-queue) | [D231](architecture.md#decision-records) |
 | Whether a stopped add may be dropped at once, what an add that is not kept undoes, and what it may leave on the server; whether two user IDs are one user, and which account is a user already; which login through the browser is taken, and whether OAuth is asked about first; whether the page of a login through the browser is opened, asked about, shown or refused; what is warned of about a proxy's address | [98. Adding an account](#98-adding-an-account) | [accounts-and-crypto.md](accounts-and-crypto.md#adding-an-account), [privacy-and-security.md](privacy-and-security.md#dns), [D96, D310, D311](architecture.md#decision-records) |
 | Whether a timed mute or quiet hours hold, what they silence and leave out of the total, and why a message or a room does or does not notify | [101. Quiet and its reasons](#101-quiet-and-its-reasons) | [accounts-and-crypto.md](accounts-and-crypto.md#timed-mutes-quiet-hours-and-reasons), [D340, D341, D342](architecture.md#decision-records), [Q640](open-questions.md#for-the-user) |
 | Which message may be edited, which one `up` in an empty composer edits, which text an edit starts from, what becomes of the draft it puts aside and what sending it does; whether a message may be deleted, and whether by a redaction or from the send queue; which request holds back a room's sends; what of a message is forwarded, and what becomes of it in the chosen room's panel | [93. Message edits and deletions](#93-message-edits-and-deletions) | [ui-and-keyboard.md](ui-and-keyboard.md#the-composer), [D250](architecture.md#decision-records), [D251](architecture.md#decision-records), [D252](architecture.md#decision-records) |
@@ -26822,6 +26825,247 @@ wording and the drawing of the warnings.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 91. A broadcast's message in the send queue
+
+**Purpose.** Each message of a broadcast goes through matrix-sdk's send
+queue of its room, and the run waits until the message is sent or failed
+(BR-9). matrix-sdk 0.20.1 keeps a failed message in the queue and sends
+it when the queue next runs, so a failure reported while the message is
+still there may bring the room the message twice.
+[D231](architecture.md#decision-records) says that every send has one
+outcome, that a failed message is taken out of the queue first, and when
+the room's queue is refused or started. Those are choices over plain
+data (D15): `kyubi-core::broadcast_queue`. It takes over from four
+functions of `kyubi-matrix::account::broadcast`. What is sent where is
+component 49's, and when an account's queues are switched on again after
+an outage is component 99's.
+
+**Status.** Specified with stub bodies, audited (D89) and revised on
+2026-12-23; not proved. The shell does not call it yet.
+
+*Sketch (as frozen):*
+
+```rust
+pub struct Waiting { pub own: bool, pub failed: bool }
+pub enum Refusal { HeldUp, Stopped }
+pub enum Admission { Take, StartAndTake, Refused(Refusal) }
+pub fn admit(waiting: &[Waiting], enabled: bool, again: bool) -> Admission;
+
+pub enum Heard { Sent { own: bool }, Cancelled { own: bool }, Failed { own: bool, enabled: bool },
+                 Other, Lost, Elapsed, Stopping }
+pub enum Failure { NotSent, HeldUp, Stopped, Lost, NoAnswer }
+pub enum Step { Wait, Ended(End), TakeOut(Unsent) }
+pub fn hear(heard: Heard) -> Step;
+pub fn look(waiting: &[Waiting], enabled: bool, pending: bool) -> Step;
+
+pub struct Unsent { /* private; not Clone; does not say why */ }
+pub enum Taken { Out, Gone, Refused }
+pub enum End { Sent, Cancelled, Failed(Removed), StillQueued }
+pub struct Removed { /* private: why */ }
+pub struct Settled { pub end: End, pub restart: bool }
+impl Unsent { pub fn settle(self, taken: Taken, running: bool) -> Settled; }
+impl Removed { pub fn why(&self) -> Failure; }
+```
+
+**When the shell asks.** The caller is the account actor's part in a
+broadcast, `kyubi-matrix::account::broadcast`. It only waits, calls and
+converts (D18):
+
+1. Before it queues the message it subscribes to the room's queue and
+   asks `admit` with the messages the queue holds, whether it runs, and
+   whether the user asked again. `StartAndTake` starts the queue first.
+   `Refused` queues nothing.
+2. For each report it asks `hear`: `SentEvent` is `Sent`,
+   `CancelledLocalEvent` is `Cancelled`, `SendError` is `Failed` with
+   whether the queue runs as it is heard, and the other four are
+   `Other`. `own` is whether the report's transaction ID is the
+   message's. A closed channel, and a queue that could not be read, are
+   `Lost`; the end of the wait is `Elapsed`.
+3. After `RecvError::Lagged` it owes a look. It keeps the receiver it
+   has, which goes on at the oldest report still held, and first hears
+   the reports that wait there, as in 2: one of them may tell of this
+   very message. When none waits, it reads what the queue holds, then
+   whether the queue runs, then whether a report came meanwhile (the
+   receiver is not empty), and asks `look` with the three. Where a
+   report came, `look` answers `Wait`, and the look is still owed: the
+   shell hears the report and looks again. Any other look settles the
+   debt.
+4. Once the message is queued it owes a look as well (**proposed**),
+   since a message before it may have failed after 1 read the queue and
+   before it subscribed.
+5. `Step::TakeOut` has it call `SendHandle::abort`, and `Unsent::settle`
+   with the answer (`Ok(true)` is `Out`, `Ok(false)` `Gone`, an error
+   `Refused`) and with whether its account has not been told to stop,
+   read once `abort` has answered. With `restart` it calls
+   `set_enabled(true)` on the room's queue, with no `.await` after that
+   reading, and then reports the end.
+6. When its account is told to stop, the wait hears `Stopping` before
+   any report that is still held, and ends: the message stays in the
+   queue for the next start (D232). The actor tells the waits before it
+   switches the account's queues off, waits for them to have answered,
+   and only then switches the queues off. So no wait takes that switch
+   for a failure, and none starts a queue after it. An `abort` that has
+   begun is let finish, and its answer is told as it is.
+
+A held message's `failed` is whether its `LocalEcho` has a `send_error`;
+a reaction has none.
+
+**Properties.**
+
+- BQ-1. Admission. A queue that holds a message that failed for good
+  refuses (`HeldUp`), whether it runs or not and also when the user asks
+  again, since such a message holds up everything behind it. Any other
+  queue takes the message while it runs. A stopped one is started
+  exactly when the user asks for the send again, and refuses (`Stopped`)
+  otherwise. Second statements: the four clauses of `admit`, one an
+  answer, each exactly when; `lemma_bq1_admission_in_values`.
+- BQ-2. Reports. The send ends as sent or cancelled exactly when the
+  report says so of this message. The message is to be taken out exactly
+  when it failed, when another message failed, when the queue can no
+  longer be heard, and when its time is over, each with its own reason.
+  When its account stops, and only then, the send ends as one that may
+  still go, with nothing taken out and no queue started (D232). For
+  everything else the wait goes on. Second statements: the clauses of
+  `hear`, which name the reports one by one.
+- BQ-3. After missed reports. While reports wait to be read the wait
+  goes on, whatever the queue holds. With none waiting, a message the
+  queue no longer holds was sent. One it holds is to be taken out
+  because it failed for good, else because another one did, else because
+  the queue is stopped; otherwise the wait goes on. Second statements:
+  the clauses of `look`, one an answer, each exactly when;
+  `lemma_bq3_a_look_in_values`.
+- BQ-4. Taken out before it is reported. Neither `hear` nor `look` ends
+  a send as failed. Only `settle` does, which consumes the `Unsent` that
+  either made and takes the queue's answer: the message failed, for the
+  reason it was to be taken out for, exactly when it was taken out; it
+  was sent exactly when it was no longer there; and it may still go
+  exactly when the store refused. `End::Failed` holds a `Removed`, whose
+  field is private, so the shell cannot make one. Second statements: the
+  clauses of `settle` on its end and its reason; the clauses of `hear`
+  and `look` on what a step that ended says;
+  `lemma_bq6_sends_in_values`.
+- BQ-5. The queue started again. After the end the queue is started
+  again exactly when the message itself failed, the queue was found
+  stopped as that was heard, the message was taken out, and its account
+  is still running then. Second statements: the clauses of `hear`,
+  `look` and `settle` on it, among them that a restart means a running
+  account; the type invariant of `Unsent`; and
+  `lemma_bq5_started_again_only_after_its_own_failure`, which says it of
+  the functions together.
+- BQ-6. One end. Whatever a send met before, it has an end once its time
+  is over, the queue is lost or its account stops, and nothing it meets
+  later changes the end it has. One that had none when its account
+  stopped leaves the message in the queue. Stated as a relation over
+  runs, which is its second statement:
+  `lemma_bq6_every_send_has_one_end`; in values
+  `lemma_bq6_sends_in_values`.
+- BQ-7. Once. What the user is told is so. A message said to be sent is
+  with the homeserver. One said to have failed, or to be cancelled, is
+  out of the queue, and in the room at most to be redacted: its request
+  may have been on its way when it was taken out. So another try is the
+  only one that can stay in the room. Of `StillQueued` nothing is
+  claimed. Stated over a model of where the message is (queued, sent, on
+  its way, dropped), apart from the functions' own specifications, in
+  which the queue may send the message between what the send last met
+  and the queue's answer: `lemma_bq7_what_an_end_says_is_so`. That the
+  model holds those cases: `lemma_bq7_ways_of_a_message_in_values`.
+- BQ-8. Totality. No function has a precondition or panics, whatever a
+  queue holds. The signatures carry it.
+
+What the library does, as read in matrix-sdk 0.20.1's
+`send_queue/mod.rs` on 2026-12-23:
+
+- A send that fails with an error it calls recoverable stops the room's
+  queue. One that fails for good is marked in the store and blocks the
+  queue, which keeps running. If the store refuses the mark, the queue
+  is stopped instead. All of this comes before `SendError`, which names
+  the message, also for a file's upload.
+- `abort` removes a message that waits. For one whose request is on its
+  way it only notes that the message is to be redacted, and answers
+  `Ok(true)`. If that request fails, the message is dropped before the
+  queue sends anything more; if the server takes it, it is redacted. It
+  wakes the queue, so the next message may be tried, and stop the queue,
+  before `abort` returns.
+- A room's channel holds 32 reports. Queuing a message reports it on the
+  same channel. A receiver that fell behind is told so once, and then
+  gets the reports still held, the oldest first.
+- `SendQueue::set_enabled(false)` switches off the queue of every room,
+  and lets a request on its way finish. A queue it stopped looks as one
+  that a failure stopped.
+
+**Readings chosen**, where D231 is silent or was sharpened:
+
+- *A queue that "holds other unsent messages" is one that holds a
+  message that failed for good.* Messages that only wait do not refuse a
+  broadcast. D231 has "only the user's retry" start a refused queue;
+  that is so of a stopped one alone. Starting a held-up queue sends
+  nothing, so there the user first sends or drops the message that holds
+  it up.
+- *Another message's failure ends the wait at once*, also one that will
+  be tried again by D320's timer. The message is taken back, and the
+  user is told what held it up.
+- *Whether its own failure stopped the queue is read as the failure is
+  heard*, not after the message was taken out. Until then nothing else
+  is tried, so a queue found stopped was stopped by this message. The
+  functions this replaces read it afterwards, when the next message may
+  have failed and stopped the queue.
+- *A failure that `look` finds never starts the queue again.* The store
+  has it marked, and the SDK does not stop a queue for such a one. A
+  recoverable failure whose report was missed shows as a stopped queue,
+  and so does one looked at in the moment between the SDK's stopping the
+  queue and its report. That queue waits for D320's next switch.
+- *What was reported is heard before the queue is looked at.* The queue
+  alone does not say whose failure stopped it, or whether a message that
+  is gone was sent or cancelled; a report still held may.
+- *An account that stops ends the wait at once*, also where a report
+  still held would say that the message was sent or failed. The user is
+  told that it may still go out, and is not offered to send it again
+  (D232).
+- *A stop does not undo a taking out.* Where the message's own failure
+  was heard before the stop, the message is taken out and said to have
+  failed, and its queue is left stopped for the next start (D320).
+- *A message the queue no longer holds was sent*, after missed reports
+  and when it is to be taken out. D231 says so of a message the server
+  had. It is wrong for one that somebody else took out in that moment,
+  or whose cancelling was among the missed reports, as the user can do
+  in the room's timeline. The room then lacks a message the user
+  dropped, and never gets one twice.
+- *Its own failure is told before another's.* It is what the user can do
+  something about.
+- *A cancelled message is not taken out*, and the queue is left as it
+  is: whoever cancelled it did both.
+- *An `Unsent` does not say why*, so that a shell that wants to tell the
+  user has to settle it.
+
+**Not proved.**
+
+- That the shell converts as above, asks `settle` with the answer
+  `abort` gave for this very message, starts the queue only when told
+  to, and reports the end it was given. Its own error type can be made
+  without the core; the conversion from `End` is to be the only place
+  that makes the failures of this section.
+- That the shell hears of the stop before the account's queues are
+  switched off, and says truly whether the account is running (6 above).
+  A wait that is not told takes the switched-off queue for its own
+  failure's or another's work, and takes the message out.
+- That the shell looks again after a look that found reports waiting. If
+  it does not, the send still ends when its time is over.
+- One end of the functions themselves. BQ-6 is proved of a run as
+  `spec_end` reads it, its first end counting. A caller could ask again
+  after an end. The shell's `outcome(self)` consumes the send and
+  returns once, so it does not.
+- That the redaction of a message that was on its way arrives. D231
+  accepts that the room may have had it for a moment. matrix-sdk tries
+  the redaction again while it runs, but if the process ends before the
+  request has answered, the next start drops the message from the queue
+  and redacts nothing.
+- That a message the homeserver took is out of the queue: if the SDK's
+  store fails to note it, nothing is reported, the message is taken out
+  as unsent when its time is over, and another try is a second message.
+- That `abort` returns. The wait for it has no bound.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 92. Profiles
 
 **Purpose.** Accounts that must not be linked go in different profiles,
@@ -31653,6 +31897,7 @@ island lands.
 | Profiles | `kyubi-ui` | Built 2026-12-22 (`profiles_tests.rs`), by a subagent of the implementer that played neither Verus role (D77) and read no specification function: every launch of three profiles against the numbered list of configuration.md; random runs of the table's steps against a history of showings kept by the test, with the neighbours and the moves after each step; quits over many seeds; every pair of short lists of exits; names of labels against a model written by hand and what is taken; the four cases of capture |
 | Identity reset | `kyubi-matrix` | Not built: `kyubi-core::identity_reset` is specified and proved (2026-12-22). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The identity reset's property test"), for neither Verus role ([D77](architecture.md#decision-records)): every stage under every input, built through a `match` with no wildcard, against the table of [accounts-and-crypto.md](accounts-and-crypto.md#resetting-the-identity); every run of up to four inputs and random longer ones against a history the test keeps itself, for the order of the calls and of the deletion above all; the nine pairs of reads behind the safer ways; every end of a call with every pair of reads of the master key; the flows of a server; and the gate, the moves and the button over every stage and state. For IR-20 to IR-24, specified, frozen and proved 2026-12-22, not built either, and as much for neither role: every state, input and fact against [D393](architecture.md#decision-records)'s two sentences; random runs on the test's own clock, with a history that counts the requests since the device last read as verified or the account last came back online and measures the wait before each; and an actor test in which the server is out of reach for both requests and the device heals once it is back. The actor test in which a reset begins while a request is out is built (2026-12-23, `e2ee::a_reset_ends_the_request_for_the_own_keys`): it fails when the request is not dropped |
 | Sending to several rooms | `kyubi-ui` | Built 2026-12-23 by neither Verus role, by an author who had not read the module, its specification or the views that call it ([D77](architecture.md#decision-records)), from D132, D230, D231, Q402 to Q410 and the plan. `src/broadcast_rules_tests.rs`: `barred` over all 256 combinations of facts, for a room and for a thread; the relations over random panels; random leaf and parent toggles, relation keys and changed lists over a small tree of three accounts whose rooms overlap, with threads and barred targets, against a naive picker over sets, after each of which no room is through two accounts, nothing barred is checked and each parent's state says what its toggle then does; lists that give a target two answers, on what holds whichever counts; the composer's and the rail's ties; `plan` over both settings, a failed read, targets that ask, a run going, a composer's account given or not, and accounts outside the rail; `confirm` with lists that lost or barred a target; runs that hear outcomes in random order, twice, of strangers and after a stop, against one queue for each account; a flag from its panels to its plan; and `read_flags` over random words and every line end against a reader that splits the text with the standard library (4,000 cases each). All 19 deliberate slips in its models, tried one at a time, made it fail, and all 11 tests fail on the frozen spec's stubs. It leaves open what the design does not settle: whether a tie inside a parent counts as a room left, which account gets a room that only accounts outside the rail offer, and whether the blanks before the text belong to it |
+| A broadcast's message in the send queue | `kyubi-matrix` | Not built: `kyubi-core::broadcast_queue` is specified (2026-12-23) and not yet proved. The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The test of a broadcast's message in the send queue"), for neither Verus role ([D77](architecture.md#decision-records)), written from D231 and the prose of section 91 without reading the specification functions: `admit` and `look` over every queue of up to four messages, running and stopped, and `look` with and without reports waiting; `hear` over every report and the stop, the list built through a `match` with no wildcard; `settle` for every step that takes the message out and every answer, with the account running and stopping; and random runs against a simulated queue that fails, stops, loses reports, holds some back, takes a message out while its request is on its way and refuses to give messages back, for an account that may stop at any moment, with tries repeated where the end says the message failed, judged by "the room keeps the message at most once, and has it when the user was told so", "no queue is started after the stop" and "a send that ends by the stop leaves its message in the queue" |
 | Adding an account | `kyubi-matrix` | Not built: `kyubi-core::add_account` is specified and proved (2026-12-22). It is an open item of [TODO.md](../TODO.md) ("The property test of adding an account"). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D310, accounts-and-crypto.md and privacy-and-security.md without reading `add_account`'s specification functions: `may_drop`, `undo` and `left_behind` over every stage and flag, built through a `match` with no wildcard, and every status from 0 to 1,000 and none, against a table written by hand; `same_user` against the standard library's `eq_ignore_ascii_case` over random IDs with letters of both cases, the bytes beside them (`@`, `[`, the grave accent, `{`) and text outside ASCII; `held_as` against `Iterator::position` over lists with repeats and with user IDs that are not known; `login_page` over every policy, `require_tor`, another account's login through a browser or none, and the schemes `https`, `HTTPS`, `http`, `ftp`, `mailto`, `file`, `javascript` and none, against inventory row 5 and against `link_action`; `hop_warnings` over every policy, system, scheme and an address unchanged or not, against the sentences of privacy-and-security.md, *DNS*, with hosts split by the real URL library from `socks5h`, `http` and `https` URLs, their kind taken from the standard library's `Ipv4Addr` and `Ipv6Addr` and its `is_loopback`; `browser_method` over all eight inputs against a table written by hand from D311 |
 | The status bar | `kyubi-ui` | Not built ([TODO.md](../TODO.md)): owed by neither Verus role ([D77](architecture.md#decision-records)), written from D420 and ui-and-keyboard.md without reading `status_bar`'s specification functions: `message_time` for each kind, kept and not, at every length up to 400 and at the largest, against the two sentences of the design; `bar_drawn` over its four inputs; `state_tone` over every state, the list built through a `match` with no wildcard, against the design's two lists of words; `routes_said` over every list of up to four policies; `drawn_accounts` over every list of up to nine accounts of one state a tone, and random longer ones of all states, against a stable sort by tone cut to six and put back in the list's order |
 | Quiet and its reasons | `kyubi-ui` | Not built: `kyubi-core::quiet` is specified, audited and proved (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D340 to D342 without reading `quiet`'s specification functions: quiet hours at every minute of a week, for spans within a day, over midnight and of equal times, against a week of 10,080 minutes painted span by span; mutes around their ends and at the largest time; `next_end` against a sorted list; `decide_with_quiet` over every setting, mute and quiet hours on and off, against `decide_notification` and the first line of a table of reasons that holds; `room_outlook` against `decide_with_quiet` for a plain message, for every push rule state, setting and quiet, with settings and a local time that are not known; "do not disturb" as the window passes it, by its own name; `keep_outcome` over every run of three outcomes; `why_message` over every outcome and push rule; and `classify_rule` and `classify_room` over every input and, in `kyubi-matrix`, over rule sets that ruma and matrix-sdk evaluate themselves (the server's defaults, a muted room, mentions only, a muted sender, the master rule on), each list built through a `match` with no wildcard |
