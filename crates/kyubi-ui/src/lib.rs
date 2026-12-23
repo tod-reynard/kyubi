@@ -47,6 +47,7 @@ pub mod notify;
 pub mod os_contrast;
 pub mod paint;
 pub mod palette;
+pub mod paste_check;
 mod picture;
 #[cfg(test)]
 mod rich_text_tests;

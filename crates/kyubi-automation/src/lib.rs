@@ -1282,6 +1282,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             reply_to,
             confirm,
             send_as,
+            read_only,
+            paste,
             link,
             poll,
             attachment,
@@ -1353,6 +1355,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 account: format!("acct:{account}"),
                 text: shown(&s.text, clear),
             }),
+            read_only: *read_only,
+            paste: paste.as_deref().map(|text| shown(text, clear)),
             link: link.as_ref().map(|l| Box::new(link_ask(l, clear))),
             pinned: pinned.as_ref().map(|p| PinnedSnapshot {
                 entries: p
@@ -1562,6 +1566,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             count,
             mentions,
             send_as,
+            read_only,
+            paste,
             link,
         } => PanelModel::Thread {
             account: format!("acct:{account}"),
@@ -1607,6 +1613,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 account: format!("acct:{account}"),
                 text: shown(&s.text, clear),
             }),
+            read_only: *read_only,
+            paste: paste.as_deref().map(|text| shown(text, clear)),
         },
         ModelSnap::Members {
             account,
@@ -2413,7 +2421,7 @@ mod copy_tests {
             cx.set_global(ClipboardGlobal(installed));
             let kept = Rc::clone(&outcomes);
             cx.on_action(move |_: &CopyProbe, cx| {
-                let outcome = clipboard::copy("probe", cx);
+                let outcome = clipboard::copy("probe", None, cx);
                 kept.borrow_mut().push(outcome);
             });
             cx.bind_keys([
@@ -2484,7 +2492,7 @@ mod copy_tests {
                 assert_eq!(probe.outcomes.borrow_mut().split_off(0), [outcome]);
                 assert_eq!(probe.taken.0.borrow_mut().split_off(0).is_empty(), real);
                 cx.update(|cx| {
-                    assert_eq!(clipboard::copy("the user's", cx), Ok(Copied::Made));
+                    assert_eq!(clipboard::copy("the user's", None, cx), Ok(Copied::Made));
                 });
                 probe.taken.0.borrow_mut().clear();
             }
@@ -2522,7 +2530,7 @@ mod copy_tests {
             assert!(!waiting, "{prefix} waits for nothing");
             assert_eq!(focus, focused, "{prefix} left the focus where it was");
             cx.update(|cx| {
-                assert_eq!(clipboard::copy("the user's", cx), Ok(Copied::Made));
+                assert_eq!(clipboard::copy("the user's", None, cx), Ok(Copied::Made));
             });
             wait(cx);
             assert!(probe.outcomes.borrow().is_empty(), "{prefix} copied later");

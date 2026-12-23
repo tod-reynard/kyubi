@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use kyubi_core::thread_rules::Subscription;
 use kyubi_matrix::account::actor::AccountEvent;
+use kyubi_matrix::account::read_only::READ_ONLY;
 use kyubi_matrix::account::room_settings::{LookupFor, RoomSettingsLookups};
 use kyubi_matrix::account::rows::{self, Keys, RoomKey, RowContent, RowThread, TimelineRow};
 use kyubi_matrix::account::send_as::{SendAs, SendChecks, Target};
@@ -1087,7 +1088,11 @@ async fn thread_receipt(
             let answer = lookup
                 .keys
                 .iter()
-                .map(|k| (k == "privacy.receipts.public").then(|| json!(value)))
+                .map(|k| match k.as_str() {
+                    READ_ONLY => Some(json!(false)),
+                    "privacy.receipts.public" => Some(json!(value)),
+                    _ => None,
+                })
                 .collect();
             let _answered = lookup.reply.send(answer);
         }
@@ -1147,13 +1152,22 @@ async fn marking_a_thread_read_follows_a_thread_block() {
 }
 
 /// B98: a receipt for a thread is public or private as the room's own
-/// `privacy.receipts.public` says, and private when it cannot be read.
+/// `privacy.receipts.public` says, and private when it cannot be read. In a
+/// read-only room, or one that cannot be told, it is private whatever that
+/// setting says (WA-2, WA-3).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_threads_receipt_follows_the_rooms_setting() {
-    for (value, path) in [
-        (Some(json!(true)), "/receipt/m.read/"),
-        (Some(json!(false)), "/receipt/m.read.private/"),
-        (None, "/receipt/m.read.private/"),
+    let off = Some(json!(false));
+    for (value, read_only, path) in [
+        (Some(json!(true)), off.clone(), "/receipt/m.read/"),
+        (
+            Some(json!(true)),
+            Some(json!(true)),
+            "/receipt/m.read.private/",
+        ),
+        (Some(json!(true)), None, "/receipt/m.read.private/"),
+        (Some(json!(false)), off.clone(), "/receipt/m.read.private/"),
+        (None, off, "/receipt/m.read.private/"),
     ] {
         let mut account = account(
             ThreadingSupport::Enabled {
@@ -1202,9 +1216,13 @@ async fn a_threads_receipt_follows_the_rooms_setting() {
         tokio::spawn(async move {
             while let Some(request) = asked.recv().await {
                 if let Some(lookup) = request.into_lookup() {
-                    assert_eq!(lookup.keys, ["privacy.receipts.public"]);
                     assert!(lookup.room_id.is_some(), "asked for the room");
-                    let _gone = lookup.reply.send(vec![answer.clone()]);
+                    let answers = lookup.keys.iter().map(|key| match key.as_str() {
+                        READ_ONLY => read_only.clone(),
+                        "privacy.receipts.public" => answer.clone(),
+                        _ => None,
+                    });
+                    let _gone = lookup.reply.send(answers.collect());
                 }
             }
         });

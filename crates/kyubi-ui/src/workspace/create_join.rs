@@ -40,6 +40,7 @@ use kyubi_matrix::account::links::{LinkCommand, LinkOutcome, LinkTarget, link_re
 use kyubi_matrix::account::new_room::{
     CreateError, CreateOutcome, CreateRoom, NewRoomKind, create_reply,
 };
+use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::rows::RoomKey;
 
 use super::{Workspace, id_draw, move_in};
@@ -201,6 +202,12 @@ impl Problem {
                 CreateError::Unclear => {
                     "No answer came back, and the homeserver may have created it. Look for \
                      it in the room list before another try."
+                }
+                CreateError::HeldBack(HeldBack::ReadOnly) => {
+                    "This account is read-only (composer.read_only). Nothing was sent."
+                }
+                CreateError::HeldBack(HeldBack::Unread) => {
+                    "Whether this account is read-only could not be read. Nothing was sent."
                 }
             }
             .into(),

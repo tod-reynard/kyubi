@@ -64,6 +64,7 @@ use kyubi_feature_api::registry::{CoreDefaults, ModuleEntry, Modules};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, Command};
 use kyubi_matrix::account::facts::{RoomFactsData, ServerFactsData};
 use kyubi_matrix::account::filter::TimelineClaims;
+use kyubi_matrix::account::read_only::READ_ONLY;
 use kyubi_matrix::account::room_settings::{LookupFor, RoomSettingValues};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::send_as::MARKDOWN;
@@ -72,6 +73,7 @@ use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::KeymapPreset;
 use kyubi_settings::store::{Context as SettingsContext, Place};
 
+use crate::paste_check::PASTE_CHECK;
 use crate::settings::SettingsGlobal;
 
 pub mod diagnostics;
@@ -697,10 +699,29 @@ impl FeatureState {
     /// not resolved is off (GT-8): the actor reads the setting again at each
     /// send and sends nothing when it cannot, so no default stands in here.
     pub fn composer_markdown(&self, index: usize, room: RoomKey, target: LookupFor) -> bool {
-        let value = self
-            .settings_for(index, room, target)
-            .and_then(|values| values.get(MARKDOWN));
-        flag_value(flag_read(value))
+        flag_value(flag_read(self.room_value(index, room, target, MARKDOWN)))
+    }
+
+    /// Whether `composer.read_only` is on for a room or a thread of it, so
+    /// that its panels say so in place of the composer (D350). A value its
+    /// actor has not resolved shows the composer; the actor refuses what is
+    /// sent from it for as long as it cannot read the setting.
+    pub fn read_only(&self, index: usize, room: RoomKey, target: LookupFor) -> bool {
+        flag_value(flag_read(self.room_value(index, room, target, READ_ONLY)))
+    }
+
+    /// The value of the room-scope setting `key` as account `index`'s actor
+    /// last resolved it for `room`, or for a thread of it: one of
+    /// `room_setting_keys`.
+    pub fn room_value(
+        &self,
+        index: usize,
+        room: RoomKey,
+        target: LookupFor,
+        key: &str,
+    ) -> Option<&serde_json::Value> {
+        self.settings_for(index, room, target)
+            .and_then(|values| values.get(key))
     }
 
     /// The resolutions for a panel's context: the room's, once its facts
@@ -925,13 +946,13 @@ impl FeatureState {
 const UNSUPPORTED_EVENTS: &str = "timeline.unsupported_events";
 
 /// The room-scope settings a room watch asks its actor to resolve: every
-/// module's flag, `timeline.unsupported_events` and `composer.markdown`.
+/// module's flag, and the settings the workspace reads itself.
 fn room_setting_keys(modules: &Modules) -> Vec<String> {
     modules
         .modules()
         .iter()
         .map(|m| m.flag_key.clone())
-        .chain([UNSUPPORTED_EVENTS.to_owned(), MARKDOWN.to_owned()])
+        .chain([UNSUPPORTED_EVENTS, MARKDOWN, READ_ONLY, PASTE_CHECK].map(str::to_owned))
         .collect()
 }
 

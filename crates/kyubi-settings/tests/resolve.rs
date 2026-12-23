@@ -1231,6 +1231,45 @@ fn room_values_take_the_rooms_own_table() {
     );
 }
 
+/// `space_values` answers for a space as such (D350): its own `spaces`
+/// table decides, which `room_values` does not read for the space's room,
+/// and what it takes as a room, from its `rooms` table, is not read.
+#[test]
+fn space_values_take_the_spaces_own_table() {
+    let dir = config("space-values");
+    write(
+        &dir,
+        "accounts/acct-a/settings.yaml",
+        &format!(
+            "rooms:\n  \"{S}\":\n    composer.markdown: false\nspaces:\n  \"{S}\":\n    composer.read_only: true\n"
+        ),
+    );
+    let mut settings = load(&dir);
+    account(&mut settings, "acct-a", "default", NetworkPolicy::Direct);
+    let g = graph();
+    let keys = [
+        "composer.read_only".to_owned(),
+        "composer.markdown".to_owned(),
+    ];
+    let facts = || facts(false, JoinRule::Invite);
+    assert_eq!(
+        settings.space_values("acct-a", S, facts(), &g, &keys),
+        [None, None],
+        "the sealed settings were not given yet"
+    );
+    settings
+        .set_rooms("acct-a", RoomsText::Missing)
+        .expect("no sealed file");
+    assert_eq!(
+        settings.space_values("acct-a", S, facts(), &g, &keys),
+        [Some(json!(true)), Some(json!(true))]
+    );
+    assert_eq!(
+        settings.room_values("acct-a", S, facts(), &g, &keys),
+        [Some(json!(false)), Some(json!(false))]
+    );
+}
+
 /// A `[thread]` block decides for a lookup that is for a thread and for no
 /// other, in the account's file and in a room's own table
 /// (configuration.md, The initial set; audit finding S-2, bug B261).

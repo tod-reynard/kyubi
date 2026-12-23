@@ -1251,6 +1251,20 @@ What M6 built is under Done. What is left of the rules in
 
 ## Verified core
 
+- [ ] The wrong-account guards' independent test (WA-1 to WA-7,
+      component 102;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::wrong_account`'s specification functions (D77),
+      written from
+      [D350 and D351](docs/architecture.md#decision-records) and
+      exhaustive: every act under every read of `composer.read_only` in
+      `kyubi-matrix`, and every paste between three accounts of two
+      profiles under every read of `composer.paste_check` in `kyubi-ui`.
+      Done when it passes on the proved bodies, fails on the frozen
+      spec's stubs, and the row "Wrong-account guards" of that table
+      says so.
+
 - [ ] The status bar's independent test (BA-1 to BA-8, component 109;
       [verification.md](docs/verification.md#property-tests-in-the-shell),
       D77). `kyubi-core::status_bar` is proved (2026-12-22) and has no
@@ -1275,20 +1289,6 @@ What M6 built is under Done. What is left of the rules in
 - [ ] The mutation pass of component 96 (verification.md section 96,
       [D84](docs/architecture.md#decision-records)): mutants 14 to 22
       have not been run. Done when each is killed or explained.
-
-- [ ] The wrong-account guards' independent test (WA-1 to WA-7,
-      component 102;
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
-      by neither Verus role and by somebody who has not read
-      `kyubi-core::wrong_account`'s specification functions (D77),
-      written from
-      [D350 and D351](docs/architecture.md#decision-records) and
-      exhaustive: every act under every read of `composer.read_only` in
-      `kyubi-matrix`, and every paste between three accounts of two
-      profiles under every read of `composer.paste_check` in `kyubi-ui`.
-      Done when it passes on the proved bodies, fails on the frozen
-      spec's stubs, and the row "Wrong-account guards" of that table
-      says so.
 
 - [ ] The row readers' independent test (RD-2 to RD-6, component 78;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
@@ -4656,6 +4656,22 @@ What M6 built is under Done. What is left of the rules in
       (2026-12-21). For the verus-specifier, then the auditor and the
       prover. Done when the three are proved, the shell calls them, and
       the ledger has their entry.
+
+- [ ] A quick switch for read-only rooms.
+      [D350](docs/architecture.md#decision-records) is set in the
+      settings editor, for one room or space in the room's own
+      ([D146](docs/architecture.md#decision-records)), which the line in
+      place of the composer opens. Left: turning it on and off in one
+      step, and seeing it in the navigator. Done when a room's menu and
+      an action turn `composer.read_only` on and off for that room, and
+      the navigator marks a read-only room.
+
+- [ ] A draft that names its own account. Text typed as one account may
+      hold another own account's user ID, which links the two as a paste
+      does ([D351](docs/architecture.md#decision-records)). An idea, not
+      decided: whether a send should ask when the text holds the user ID
+      of an own account of another profile. Done when the owner has said
+      yes or no.
 
 - [ ] Markdown in a caption. An attachment's caption goes out as typed
       (`kyubi_matrix::account::attachments`), while a message is read as

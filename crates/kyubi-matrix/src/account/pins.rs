@@ -154,6 +154,10 @@ pub enum PinError {
     /// PN-2 rules out: nothing was sent.
     #[error("the pinned list could not be built")]
     Unnumbered,
+    /// The room, or the account, is read-only (D350), or whether it is could
+    /// not be read; nothing was sent.
+    #[error(transparent)]
+    HeldBack(#[from] super::read_only::HeldBack),
 }
 
 impl PinError {
@@ -166,6 +170,7 @@ impl PinError {
             Self::NeedsConfirmation => "needs_confirmation",
             Self::Request(_) => "request",
             Self::Unnumbered => "unnumbered",
+            Self::HeldBack(why) => why.name(),
         }
     }
 }

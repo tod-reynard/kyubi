@@ -15,7 +15,7 @@ use gpui::{
     Render, Role, SharedString, Styled, Subscription, Window, WindowAppearance, div, prelude::*,
     relative, rems,
 };
-use gpui_base::input::{InputAccessibility, Paste, TextareaState};
+use gpui_base::input::{self, InputAccessibility, Paste, TextareaState};
 use kyubi_core::appearance::{
     self, AppearanceMode, ContrastSetting, OsAppearance, ThemeMode, ZoomStep,
 };
@@ -134,6 +134,7 @@ pub use notifier::end_if_over as end_dnd_if_over;
 mod open_by_mouse_tests;
 #[cfg(test)]
 mod palette_tests;
+mod paste_check;
 mod pasted;
 mod people;
 mod pins;
@@ -142,6 +143,7 @@ mod poll_dialog;
 mod preset_tests;
 mod previews;
 pub use poll_dialog::PollDraftSnap;
+mod read_only;
 mod receipts;
 mod removal;
 pub use removal::RemovalSnap;
@@ -520,6 +522,8 @@ pub struct Workspace {
     removal: removal::RemovalUi,
     /// Automatic read receipts and typing notices (`receipts.rs`).
     receipts: receipts::ReceiptsUi,
+    /// The question before a paste as another account (`paste_check.rs`).
+    pastes: paste_check::PasteUi,
     /// Where the account stopped reading each open room (`unread.rs`).
     unread: unread::UnreadUi,
     /// The desktop notifications this window posted (`notifier.rs`).
@@ -667,6 +671,7 @@ impl Workspace {
             manager: account_manager::ManagerUi::default(),
             adding: add_account::AddForms::default(),
             removal: removal::RemovalUi::default(),
+            pastes: paste_check::PasteUi::default(),
             receipts: receipts::ReceiptsUi::default(),
             unread: unread::UnreadUi::default(),
             notifier: notifier::Notifier::default(),
@@ -1497,6 +1502,9 @@ impl Workspace {
     /// since the last frame does not have yet.
     fn focus_composer(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
+        if self.refuse_read_only(panel, cx) {
+            return;
+        }
         // The page of an invitation has no composer to write in, so the page
         // takes the keys.
         if let PanelKind::Timeline(account, room) = self.panel_kind(panel)
@@ -1769,6 +1777,7 @@ impl Workspace {
         self.keep_poll_dialogs(&live);
         self.text_dialogs.keep(&live);
         self.keep_review_dialogs(&live);
+        self.keep_paste(&panels);
         self.keep_manager(&live);
         self.keep_add_forms(&live);
         self.keep_create_join(&live);
@@ -1920,6 +1929,7 @@ impl Workspace {
         all.extend(self.poll_dialogs.panel_keys());
         all.extend(self.text_dialogs.panel_keys());
         all.extend(self.review_dialogs.panel_keys());
+        all.extend(self.pastes.panel_keys());
         all.extend(self.manager.panel_keys());
         all.extend(self.adding.panel_keys());
         all.extend(self.removal.panel_keys());
@@ -2478,6 +2488,8 @@ impl Workspace {
                             send: s.name(),
                             text: send_as::confirm_text(&model.label),
                         }),
+                    read_only: self.reads_only(panel),
+                    paste: self.paste_question(Reader::Tree, panel),
                     link: self.link_snap(panel.raw()),
                     poll: self.poll_draft_snap(panel.raw(), cx),
                     attachment: self.review_snap(panel.raw(), cx).map(Box::new),
@@ -2726,6 +2738,10 @@ impl Workspace {
                 }
                 PanelKind::View(ViewKind::Log) => self.log_key_context(panel.raw()),
                 PanelKind::View(kind) => kind.key_context(),
+                // The last thing asked answers first: another question or a
+                // dialog of the panel waits behind it.
+                PanelKind::Timeline(..) if self.paste_asking(panel) => "Timeline paste_asking",
+                PanelKind::Thread(..) if self.paste_asking(panel) => "ThreadPanel paste_asking",
                 PanelKind::Timeline(..)
                     if self
                         .timeline_ui
@@ -2820,6 +2836,16 @@ impl Workspace {
                         this.activate_panel(panel.raw(), w, cx);
                     }
                     cx.defer_in(w, move |this, w, cx| this.after_press(panel, w, cx));
+                }))
+                // Before the field that has the focus takes them.
+                .capture_action(cx.listener(move |this, _: &input::Copy, _, cx| {
+                    this.field_copies(panel, cx);
+                }))
+                .capture_action(cx.listener(move |this, _: &input::Cut, _, cx| {
+                    this.field_copies(panel, cx);
+                }))
+                .capture_action(cx.listener(move |this, _: &Paste, w, cx| {
+                    this.field_pastes(panel, w, cx);
                 }))
                 .on_action(cx.listener(move |this, a: &composer::Send, w, cx| {
                     this.enter_from(panel, a.secondary, w, cx);
@@ -3228,6 +3254,7 @@ impl Render for Workspace {
         self.reconcile_new_tabs(window, cx);
         self.reconcile_lists(cx);
         self.reconcile_threads(window, cx);
+        self.leave_read_only(window, cx);
         self.colour_composers(cx);
         self.reconcile_focused();
         self.reconcile_members(window, cx);
@@ -3263,12 +3290,12 @@ impl Render for Workspace {
             // this element and reaches gpui-base's `Root`, which copies the
             // window's text selection: text made selectable needs a check
             // of its own there.
-            .capture_action(cx.listener(|this, _: &gpui_base::input::Copy, _, cx| {
+            .capture_action(cx.listener(|this, _: &input::Copy, _, cx| {
                 if this.copy_withheld("Text", cx) {
                     cx.stop_propagation();
                 }
             }))
-            .capture_action(cx.listener(|this, _: &gpui_base::input::Cut, _, cx| {
+            .capture_action(cx.listener(|this, _: &input::Cut, _, cx| {
                 if this.copy_withheld("Text", cx) {
                     cx.stop_propagation();
                 }
@@ -3971,7 +3998,7 @@ impl Render for Workspace {
                     this.scroll_source(source::Scroll::Bottom, w, cx);
                 }),
             )
-            .on_action(cx.listener(|this, _: &gpui_base::input::Copy, w, cx| {
+            .on_action(cx.listener(|this, _: &input::Copy, w, cx| {
                 this.copy_selection(w, cx);
             }))
             .on_action(cx.listener(|this, _: &accounts::CopyText, w, cx| {
@@ -4048,6 +4075,12 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &accounts::send_as::Cancel, w, cx| {
                 this.send_confirm_cancel(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::paste::Confirm, w, cx| {
+                this.paste_confirm(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::paste::Cancel, w, cx| {
+                this.paste_cancel(w, cx);
             }))
             .on_action(cx.listener(|this, _: &hints::actions::Start, w, cx| {
                 this.on_hint_action(hints::HintStart::All, w, cx);

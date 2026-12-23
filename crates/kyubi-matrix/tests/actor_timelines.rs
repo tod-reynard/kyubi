@@ -10,6 +10,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use eyeball_im::{Vector, VectorDiff};
@@ -18,10 +19,13 @@ use kyubi_core::network::Environment;
 use kyubi_core::quiet::Mute;
 use kyubi_matrix::account::actor::{
     self, AccountEvent, AccountHandle as _, ActorHandle, Command, Events, Options, PageAnswer,
-    SessionWriter, page_reply, resets_list,
+    SendError, SessionWriter, page_reply, resets_list,
 };
 use kyubi_matrix::account::filter::TimelineClaims;
+use kyubi_matrix::account::links::{LinkCommand, LinkError};
 use kyubi_matrix::account::quiet::{Parts, Quiet};
+use kyubi_matrix::account::read_only::{HeldBack, READ_ONLY};
+use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, RowContent, TimelineRow};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::threads::ThreadCommand;
@@ -248,6 +252,11 @@ impl Account {
     /// messages, the last `synced` of them in the first sliding-sync
     /// answer, and waits until the room is listed.
     async fn start(name: &str, history: u64, synced: u64) -> Self {
+        Self::start_with(name, history, synced, Options::default()).await
+    }
+
+    /// [`Self::start`], with the actor's options.
+    async fn start_with(name: &str, history: u64, synced: u64, options: Options) -> Self {
         let server = MatrixMockServer::new().await;
         server
             .mock_versions()
@@ -273,10 +282,9 @@ impl Account {
             .mount()
             .await;
         let (client, dir, writer) = client_and_writer(&server, name).await;
-        let (handle, mut events) =
-            actor::start_with(writer.acct, client, writer, Options::default())
-                .await
-                .expect("the actor starts");
+        let (handle, mut events) = actor::start_with(writer.acct, client, writer, options)
+            .await
+            .expect("the actor starts");
         let room = tokio::time::timeout(STEP, async {
             loop {
                 if let AccountEvent::Rooms(diffs) = events.recv().await.expect("the actor runs") {
@@ -407,6 +415,23 @@ impl Account {
             .unwrap_or_default()
             .iter()
             .filter(|r| r.url.path().ends_with("/messages"))
+            .count()
+    }
+
+    /// How many events the account sent in rooms.
+    async fn sends(&self) -> usize {
+        self.asked("/send/").await
+    }
+
+    /// How many requests went to a path that holds `part`.
+    async fn asked(&self, part: &str) -> usize {
+        self.server
+            .server()
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .iter()
+            .filter(|r| r.url.path().contains(part))
             .count()
     }
 
@@ -846,6 +871,117 @@ async fn every_send_goes_out_as_markdown() {
         "$m2:hs.test"
     );
     assert_eq!(sent[2]["m.relates_to"]["rel_type"], "m.thread");
+    account.stop().await;
+}
+
+/// A started actor asks the gate of read-only rooms before it carries a
+/// command out (D350): while `composer.read_only` is on, a message and a
+/// reaction are answered with the reason and no request writes in the room.
+/// Turned off, the same commands reach the homeserver.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_read_only_account_s_actor_sends_nothing() {
+    let on = Arc::new(AtomicBool::new(true));
+    let (route, mut asked) = RoomSettingsLookups::channel();
+    let value = Arc::clone(&on);
+    tokio::spawn(async move {
+        while let Some(request) = asked.recv().await {
+            let Some(lookup) = request.into_lookup() else {
+                continue;
+            };
+            let read_only = value.load(Ordering::SeqCst);
+            let answer = lookup
+                .keys
+                .iter()
+                .map(|k| match k.as_str() {
+                    READ_ONLY => Some(json!(read_only)),
+                    "composer.confirm_send" => Some(json!("never")),
+                    "composer.markdown" => Some(json!(true)),
+                    _ => None,
+                })
+                .collect();
+            let _answered = lookup.reply.send(answer);
+        }
+    });
+    let options = Options {
+        room_settings: Some(route),
+        ..Options::default()
+    };
+    let mut account = Account::start_with("read-only", 3, 3, options).await;
+    account
+        .server
+        .mock_room_state_encryption()
+        .ignore_access_token()
+        .plain()
+        .mount()
+        .await;
+    account
+        .server
+        .mock_room_send()
+        .ignore_access_token()
+        .ok(event_id!("$sent:hs.test"))
+        .mount()
+        .await;
+    account.open(TimelineClaims::none()).await;
+    account.settle().await;
+    let row = account.rows.last().expect("a message").key;
+    let room = account.room;
+    let acct = account.handle.acct();
+    let send_as = SendAs::new(acct);
+
+    for read_only in [true, false] {
+        on.store(read_only, Ordering::SeqCst);
+        let (done, text) = oneshot::channel();
+        account.command(Command::SendText {
+            send_as,
+            room,
+            body: "hello".to_owned(),
+            done,
+        });
+        let text = account.answer(text).await;
+        let (done, reaction) = oneshot::channel();
+        account.command(Command::React {
+            send_as,
+            room,
+            row,
+            target: Target { acct, room },
+            key: "+".to_owned(),
+            confirmed: false,
+            done,
+        });
+        let reaction = account.answer(reaction).await;
+        // A confirmed link to a person makes a chat and invites them. The
+        // gate lets a link through, and its opener asks (D350).
+        let (done, link) = oneshot::channel();
+        account.command(Command::Links(LinkCommand::Open {
+            href: "https://matrix.to/#/@stranger:hs.test".into(),
+            confirmed: true,
+            done,
+        }));
+        let link = account.answer(link).await;
+        let held = matches!(link, Err(LinkError::HeldBack(HeldBack::ReadOnly)));
+        assert_eq!(held, read_only, "{link:?}");
+        assert_eq!(account.asked("/createRoom").await > 0, !read_only);
+        if read_only {
+            for refused in [text, reaction] {
+                assert!(
+                    matches!(refused, Err(SendError::HeldBack(HeldBack::ReadOnly))),
+                    "{refused:?}"
+                );
+            }
+            account.settle().await;
+            assert_eq!(account.sends().await, 0, "nothing reaches the room");
+        } else {
+            text.expect("the message is queued");
+            reaction.expect("the reaction is queued");
+        }
+    }
+    tokio::time::timeout(STEP, async {
+        while account.sends().await < 2 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("both reach the homeserver");
     account.stop().await;
 }
 

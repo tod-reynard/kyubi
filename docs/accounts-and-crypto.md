@@ -929,6 +929,29 @@ sends from the wrong account.
    names the account's user ID and the room's address, or in a direct
    room the other people's user IDs (D92, D104). A draft stands alone:
    the avatar and the colour still name the account.
+6. **Read-only.** With `composer.read_only` on for a room, a space, an
+   account or a profile, the account only reads there
+   ([D350](architecture.md#decision-records)). Its actor refuses every
+   command that others in the room would see, before the send-as check,
+   and also while the setting cannot be read; read receipts go out
+   private and typing notices not at all. Joining, leaving, reporting
+   and verifying stay possible. What is refused is the core's
+   `act_check`.
+7. **Paste check.** Kyubi remembers which account the last copy was made
+   as, and `composer.paste_check` (`other-account` | `other-profile` |
+   `never`) has a timeline or thread panel of another account ask before
+   that text is pasted there ([D351](architecture.md#decision-records)).
+   By default only accounts of different profiles ask. When to ask is
+   the core's `CopyNote`.
+
+*Built, 2026-12-22 (items 6 and 7, D350 and D351, both proposed).* The
+gate is `kyubi_matrix::account::read_only`, whose `match` names every
+command of the actor. In the window a line, "Read-only as" and the
+account, stands in place of the composer
+([ui-and-keyboard.md](ui-and-keyboard.md#the-composer)), and the actions
+that would write say why they do nothing. The note of a copy is
+`kyubi_ui::paste_check`: the account, its profile and a hash of the text
+under a key made at random for the run, in memory alone.
 
 ### Notifications and unread counts
 
@@ -2349,6 +2372,8 @@ in
 | `accounts.store_profile` | application | replace | `low-memory` |
 | `accounts.cross_verify` | application | replace | `[]` |
 | `composer.confirm_send` | room | replace | `never` |
+| `composer.read_only` | room (safety order `true` ⊑ `false`) | replace | `false` |
+| `composer.paste_check` | room (safety order `other-account` ⊑ `other-profile` ⊑ `never`) | replace | `other-profile` |
 | `notifications.show_account` | account | replace | `true` |
 | `notifications.from_own_accounts` | room | replace | `false` |
 | `notifications.muted` | account | replace | `false` ([D66][dr]) |

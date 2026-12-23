@@ -12,12 +12,14 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use kyubi_core::layout::AcctRef;
 use kyubi_core::send::{
     FocusFacts, PanelContext, ReceiptKind, ReceiptPermit, ReceiptWatch, TypingStop, receipt_permit,
 };
+use kyubi_matrix::account::read_only::READ_ONLY;
 use kyubi_matrix::account::receipts::{Done, ReceiptCommand, ReceiptError, Receipts};
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::{Keys, RoomKey};
@@ -74,12 +76,16 @@ fn message(id: &str, body: &str, thread: Option<&str>) -> Raw<AnySyncTimelineEve
     .expect("raw")
 }
 
-/// A settings route that answers each key from `values`, and nothing for
-/// any other key.
+/// A settings route that answers each key from `values`, that no room is
+/// read-only unless they say so, and nothing for any other key.
 fn lookups(values: &[(&str, Value)]) -> RoomSettingsLookups {
     let values: HashMap<String, Value> = values
         .iter()
         .map(|(k, v)| ((*k).to_owned(), v.clone()))
+        .chain(
+            (!values.iter().any(|(k, _)| *k == READ_ONLY))
+                .then(|| (READ_ONLY.to_owned(), json!(false))),
+        )
         .collect();
     let (route, mut asked) = RoomSettingsLookups::channel();
     tokio::spawn(async move {
@@ -414,6 +420,93 @@ async fn typing_follows_the_setting_and_stops_only_what_it_started() {
     assert_eq!(sent[1].get("typing"), Some(&json!(false)));
 }
 
+/// A read-only room's receipt is private and its typing notice withheld,
+/// whatever their own settings say; so are both while whether the room is
+/// read-only cannot be read (WA-2, WA-3).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_read_only_room_shows_others_neither_receipt_nor_typing() {
+    let r = room().await;
+    let ours = context(PANEL_ACCOUNT, r.room, None);
+    let timeline = r
+        .timeline(TimelineFocus::Live {
+            hide_threaded_events: false,
+        })
+        .await;
+    for read_only in [json!(true), Value::Null] {
+        let route = lookups(&[
+            ("privacy.receipts.public", json!(true)),
+            ("privacy.typing.send", json!(true)),
+            (READ_ONLY, read_only),
+        ]);
+        let mut receipts = Receipts::new(
+            r.client.clone(),
+            AcctId::from_u128(PANEL_ACCOUNT.into()),
+            Some(route),
+        );
+        let read = receipt_permit(focus(Some(ours)), ours, ReceiptKind::Read).expect("a permit");
+        assert!(matches!(
+            send(&mut receipts, read, Some(&timeline), None).await,
+            Ok(Done::Read { public: false, .. })
+        ));
+        let typing =
+            receipt_permit(focus(Some(ours)), ours, ReceiptKind::Typing).expect("a permit");
+        assert!(matches!(
+            send(&mut receipts, typing, Some(&timeline), None).await,
+            Ok(Done::TypingOff)
+        ));
+    }
+    assert_eq!(r.requests("/typing/").await.len(), 0);
+    assert_eq!(r.requests("/receipt/m.read/").await.len(), 0);
+}
+
+/// A room that becomes read-only while the user types there: the next
+/// typing notice is withheld and the one that is on is ended (WA-2).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_typing_notice_ends_when_the_room_becomes_read_only() {
+    let r = room().await;
+    let ours = context(PANEL_ACCOUNT, r.room, None);
+    let timeline = r
+        .timeline(TimelineFocus::Live {
+            hide_threaded_events: false,
+        })
+        .await;
+    let read_only = Arc::new(AtomicBool::new(false));
+    let (route, mut asked) = RoomSettingsLookups::channel();
+    let now = Arc::clone(&read_only);
+    tokio::spawn(async move {
+        while let Some(request) = asked.recv().await {
+            let Some(lookup) = request.into_lookup() else {
+                continue;
+            };
+            let read_only = now.load(Ordering::SeqCst);
+            let value = |k: &String| Some(json!(if k == READ_ONLY { read_only } else { true }));
+            let _answered = lookup.reply.send(lookup.keys.iter().map(value).collect());
+        }
+    });
+    let mut receipts = Receipts::new(
+        r.client.clone(),
+        AcctId::from_u128(PANEL_ACCOUNT.into()),
+        Some(route),
+    );
+    let permit = || receipt_permit(focus(Some(ours)), ours, ReceiptKind::Typing).expect("a permit");
+    assert!(matches!(
+        send(&mut receipts, permit(), Some(&timeline), None).await,
+        Ok(Done::Typing)
+    ));
+    read_only.store(true, Ordering::SeqCst);
+    assert!(matches!(
+        send(&mut receipts, permit(), Some(&timeline), None).await,
+        Ok(Done::TypingOff)
+    ));
+    let sent: Vec<Value> = r
+        .requests("/typing/")
+        .await
+        .into_iter()
+        .filter_map(|(_, body)| body.get("typing").cloned())
+        .collect();
+    assert_eq!(sent, [json!(true), json!(false)]);
+}
+
 /// Two accounts that share a room: for one focus state only the focused
 /// panel's account gets a permit (SA-3), so of the two accounts' receipts
 /// exactly one request goes out.
@@ -463,8 +556,11 @@ async fn a_thread_panels_settings_are_looked_up_for_a_thread() {
             let Some(lookup) = request.into_lookup() else {
                 continue;
             };
-            // On everywhere, and off in a `[thread]` block.
-            let answer = vec![Some(json!(!lookup.facts.thread)); lookup.keys.len()];
+            // On everywhere, and off in a `[thread]` block; no room is
+            // read-only.
+            let public = !lookup.facts.thread;
+            let value = |k: &String| Some(json!(k != READ_ONLY && public));
+            let answer = lookup.keys.iter().map(value).collect();
             let _answered = lookup.reply.send(answer);
         }
     });

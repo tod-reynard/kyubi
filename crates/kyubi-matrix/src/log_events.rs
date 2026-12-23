@@ -224,6 +224,10 @@ pub const NOTIFICATIONS_HISTORY_CLEARED: &str = "notifications.history_cleared";
 /// `thread` whether a read receipt was for a thread's timeline, `public`
 /// whether it was public, and `sent` whether a request went out.
 pub const ACCOUNT_RECEIPT_SENT: &str = "account.receipt_sent";
+/// A command was refused because its room or account is read-only
+/// (`composer.read_only`, D350); `act` names what it would have done and
+/// `reason` is `read_only` or `setting_unread`.
+pub const ACCOUNT_ACT_HELD_BACK: &str = "account.act_held_back";
 /// An automatic read receipt or typing notice failed; `kind` as for
 /// `account.receipt_sent`, or `not_own` for a permit that names another
 /// account; `reason` a written-out word.
@@ -727,6 +731,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: NOTIFICATIONS_HISTORY_CLEARED,
         level: "info",
         fields: &[("ok", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_ACT_HELD_BACK,
+        level: "info",
+        fields: &[("act", "string"), ("reason", "string")],
     },
     EventDecl {
         name: ACCOUNT_RECEIPT_SENT,

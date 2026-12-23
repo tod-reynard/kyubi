@@ -154,6 +154,8 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("pooled_row::Cancel", &[]),
     ("send_as::Confirm", &[]),
     ("send_as::Cancel", &[]),
+    ("paste::Confirm", &[]),
+    ("paste::Cancel", &[]),
     ("link::Confirm", &[]),
     ("link::Copy", &[]),
     ("link::Cancel", &[]),

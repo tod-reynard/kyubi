@@ -51,6 +51,11 @@ impl Picked {
     pub(super) fn takes_in(&self, p: u64, key: RowKey) -> bool {
         self.0.borrow().iter().any(|(q, k, _)| (*q, *k) == (p, key))
     }
+
+    /// The panel the selection is in: it stays in one list.
+    fn panel(&self) -> Option<u64> {
+        self.0.borrow().iter().next().map(|(p, ..)| *p)
+    }
 }
 
 /// What a stretch of a block's text is copied as.
@@ -213,17 +218,25 @@ impl Workspace {
         let on_messages = self.selection_shown(panel.raw())
             && matches!(self.panel_kind(panel), PanelKind::Timeline(..));
         match (text.is_empty(), on_messages) {
-            (false, _) => self.copied_selection(&text, cx),
+            (false, _) => {
+                let p = self.picked.panel().unwrap_or(panel.raw());
+                self.copied_selection(p, &text, cx);
+            }
             (true, true) => self.copy_text(window, cx),
             (true, false) => cx.propagate(),
         }
     }
 
-    /// Puts `text`, the selected text, on the clipboard and says so.
-    pub(super) fn copied_selection(&mut self, text: &str, cx: &mut Context<'_, Self>) {
+    /// Puts `text`, selected in panel `p`, on the clipboard as the panel's
+    /// account and says so.
+    pub(super) fn copied_selection(&mut self, p: u64, text: &str, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.panels().into_iter().find(|id| id.raw() == p);
+        let from = panel
+            .and_then(|id| self.panel_account(id))
+            .and_then(|account| self.origin(account));
         self.status = Some(StatusLine::copied(
             "Selected text",
-            clipboard::copy(text, cx),
+            clipboard::copy(text, from.as_ref(), cx),
         ));
         cx.notify();
     }

@@ -1654,6 +1654,31 @@ impl Settings {
         self.values_at(account, place, keys)
     }
 
+    /// The effective values of `keys` for one space of `account`, in `keys`
+    /// order, as [`Self::room_values`] gives a room's. The space's own
+    /// `spaces` table applies; its `rooms` table, which holds what it takes
+    /// as a room, does not. Both may be sealed, so nothing resolves before
+    /// the sealed settings are given.
+    #[must_use]
+    pub fn space_values(
+        &self,
+        account: &str,
+        space: &str,
+        facts: core::Facts,
+        graph: &core::SpaceGraph,
+        keys: &[String],
+    ) -> Vec<Option<Value>> {
+        if !self.rooms.contains_key(account) {
+            return vec![None; keys.len()];
+        }
+        let place = Place::Space {
+            id: space,
+            facts,
+            graph,
+        };
+        self.values_at(account, place, keys)
+    }
+
     /// The effective values of `keys` for `account` outside any room, in
     /// `keys` order, as [`Self::room_values`] gives a room's.
     #[must_use]

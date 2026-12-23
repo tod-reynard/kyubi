@@ -55,6 +55,7 @@ use std::time::Duration;
 
 use kyubi_core::egress::{HeldRoom, LinkOpens, link_opens};
 use kyubi_core::ids::{self as core_ids, MatrixUri, UriKind};
+use kyubi_core::wrong_account::Act;
 use matrix_sdk::Client;
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::ruma::api::client::alias::get_alias;
@@ -66,6 +67,7 @@ use matrix_sdk::{Room, RoomState};
 use matrix_sdk_ui::timeline::Timeline;
 use tokio::sync::oneshot;
 
+use super::read_only::ReadOnly;
 use super::rows::{Keys, RoomKey, RowKey};
 use crate::log_events;
 
@@ -183,6 +185,10 @@ pub enum LinkError {
     /// The homeserver did not create the direct chat.
     #[error("the chat could not be started")]
     ChatFailed,
+    /// The room, or the account, is read-only (D350), or whether it is could
+    /// not be read; nothing was sent.
+    #[error(transparent)]
+    HeldBack(#[from] super::read_only::HeldBack),
 }
 
 impl LinkError {
@@ -193,6 +199,7 @@ impl LinkError {
             Self::Identifier => "identifier",
             Self::JoinFailed => "join_failed",
             Self::ChatFailed => "chat_failed",
+            Self::HeldBack(why) => why.name(),
         }
     }
 }
@@ -243,6 +250,7 @@ pub(super) async fn command(
     client: &Client,
     keys: &Keys,
     links: &mut Links,
+    read_only: &ReadOnly,
     live: impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
     command: LinkCommand,
 ) {
@@ -268,7 +276,7 @@ pub(super) async fn command(
             return;
         }
     };
-    let answer = carry_out(client, keys, links, &live, &href, confirmed).await;
+    let answer = carry_out(client, keys, links, read_only, &live, &href, confirmed).await;
     match &answer {
         Ok(LinkTarget::Room { .. }) => {
             tracing::info!(name: log_events::ACCOUNT_LINK_OPENED, "link opened");
@@ -306,6 +314,7 @@ async fn carry_out(
     client: &Client,
     keys: &Keys,
     links: &mut Links,
+    read_only: &ReadOnly,
     live: &impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
     href: &str,
     confirmed: bool,
@@ -325,6 +334,7 @@ async fn carry_out(
         LinkOpens::AskJoin => Ok(LinkTarget::AskJoin),
         LinkOpens::AskChat => Ok(LinkTarget::AskChat),
         LinkOpens::Join => {
+            read_only.check_account(Act::Join).await?;
             let joined = join(client, &uri).await;
             tracing::info!(name: log_events::ACCOUNT_LINK_JOINED, ok = joined.is_ok());
             let room = keys.room(joined?.room_id());
@@ -334,6 +344,8 @@ async fn carry_out(
             Ok(LinkTarget::Room { room, event })
         }
         LinkOpens::Chat => {
+            // A chat about to be made has no room to read the setting for.
+            read_only.check_account(Act::NewRoom).await?;
             let started = start_chat(client, &uri).await;
             tracing::info!(name: log_events::ACCOUNT_LINK_CHAT_STARTED, ok = started.is_ok());
             Ok(LinkTarget::Room {
