@@ -53600,8 +53600,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   of `own_keys.rs` and `storage.rs`, which the next commit applies,
   changing nothing else in the code, and clippy stopped at `kyubi`'s
   `main.rs`, which calls `choose_secret_store` without the new argument.
-  The second freeze was run on CI as well; its result is with the commit
-  that follows it, or with the proof.
+  The second freeze, `b67677f4`, was run on CI as well: `check-verus`
+  51192305805, well formed, 5,871 verified and 10 errors, the seven
+  bodies (the five above, `state_key_action` and `session_place`) and
+  the three lemmas over runs, of which IR-22's is now
+  `lemma_ir22_two_requests_until_verified_or_online`.
 
 - **Exec bugs a failed proof exposed**: none. No body is written.
 
@@ -53752,6 +53755,109 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   file's numbers and no new passphrase are accepted, and no account asks
   again.
 
+### 2026-12-22, The passphrase fallback, and asking for the own keys again, verified
+
+- **Component and properties**:
+  [20. Storage decisions](verification.md#20-storage-decisions), ST-4,
+  ST-8, ST-9 and ST-18 as amended and ST-19 to ST-22
+  ([D392](architecture.md#decision-records)), and
+  [106. Identity reset](verification.md#106-identity-reset), IR-20 to
+  IR-24 ([D393](architecture.md#decision-records)), against the spec
+  frozen in `b67677f4`. Proved: the whole contracts of
+  `choose_secret_store`, `passphrase_start`, `kdf_params_acceptable`,
+  `check_new_passphrase`, `state_key_action`, `session_place` and
+  `own_keys_step`, whose bodies failed before, and the three lemmas over
+  runs that failed with empty bodies, those of IR-21, IR-22 and IR-24.
+  The other lemmas verified before with their empty bodies and are
+  unchanged. Not proved: none. The entry of the specification is
+  ["The passphrase fallback, and asking for the own keys again, not verified"](#2026-12-22-the-passphrase-fallback-and-asking-for-the-own-keys-again-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness); the
+    reasoning-effort setting was not shown to the task. No switch of
+    model; no subagent was started; no escalation to the specifier.
+
+- **Size**: counted without blank and comment lines. `own_keys.rs` 487
+  lines and `storage.rs` 940. Added against `b67677f4`: 120 lines in
+  `own_keys.rs`, of which 87 are proof (the bodies of the three lemmas,
+  one private specification function and five private lemmas), and 27 in
+  `storage.rs`, all of them bodies.
+
+- **Effort**: one session, interrupted once by a restart of its server
+  while it waited for the last run. Runs on CI:
+  - `ec3db2cb`, the bodies and the first proofs: the gate `check-verus`
+    51194116844, 5,884 verified and 1 error, and the two modules alone
+    (`on-ci` 51194162847), 85 verified and the same error. All seven
+    bodies and the lemmas of IR-22 and IR-24 verified at this first run.
+    The private `lemma_a_wait_began`, on which IR-21 rests, spent the
+    rlimit in a matching loop, the one the proof of IR-9 met: an
+    unfolded run names the input before it, which triggers the
+    quantifiers over the inputs, which name the run before that. Hiding
+    `spec_own_run` there stopped it. The lint stage of `check`
+    51194116638 failed on verusfmt's layout of both files, since
+    verusfmt was not installed where the proof was written.
+  - `20dfb361`: the gate `check-verus` 51195209447, 5,886 verified, 0
+    errors, and the lint stage of `check` 51195209496 passed.
+  - The trim: each of six hints left out in turn (`on-ci` 51196459747),
+    two of them not needed. The run also showed IR-21's lemma at 6.5
+    million rlimit units, from the same loop; with the runs hidden there
+    too it takes 26 thousand (`on-ci` 51198133557, both changes
+    together, `own_keys` 24 verified, 0 errors).
+  - `f8d2c23d`, after the trim: the gate `check-verus` 51199105779,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+    5,886 verified, 0 errors, with the erasure stage built and the lint
+    stage of `check` 51199105722 passed.
+
+  The clippy stage of `check` failed at each push, on `kyubi`'s
+  `main.rs` alone, which calls `choose_secret_store` without the new
+  argument until the shell session's change; clippy passed on
+  `kyubi-core` where the proof was written. `scripts/verus-api-check.py`
+  found nothing in 520 files.
+
+- **Exec bugs a failed proof exposed**: none. The bodies that failed in
+  the frozen spec were its stubs and the rules from before D392.
+
+- **Second statements**: as in the entry above.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it; (22) and (41) of it are the bodies as they
+  stood in the frozen spec, which Verus rejected there.
+
+- **Second check**: none. The two rows of verification.md's
+  *Property tests in the shell* say what is owed.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. `RangeInclusive::contains` has a
+  specification in `vstd` and served for ST-21, so the comparisons and
+  the clippy exception that older modules use are not needed for `u32`.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: `b67677f4` holds the answers to the audit of the
+  first freeze (D89), as the entry above records. The prover changed no
+  specification function, `requires`, `ensures` or public signature, and
+  found no gap in the spec. Both components are on the high-stakes list;
+  the owner has not read the top-level clauses.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the window that asks for a passphrase, the file
+  and its key (EX-4), the actor's timer and request, and what sections
+  20 and 106 list under *Not proved*.
+
+- **Notes**: IR-21 rests on `lemma_a_wait_began`, an induction that
+  finds the input that began the wait of a waiting state; IR-22 on
+  `lemma_asks_are_counted`, that the count is at least the requests of
+  the stretch and at most two; IR-24 on `lemma_out_until_ended`.
+
 ### 2026-12-23, Verification actions (messages whose key came late), not verified
 
 - **Component and properties**: an addition to
@@ -53851,8 +53957,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   other flow with that user. *Answer:* accepted, and the text replaced
   by this one, which decides over the whole list and for running flows
   too, where D394's reading of 16 events does the same harm. The
-  auditor's model was not told to the specifier. This text is not
-  audited yet. Checked by the specifier against D394, Q247, B451 and
+  auditor's model was not told to the specifier. This text was audited
+  too, before its proof: no statement found wrong. The audit asked that
+  a message pushed out of a reading, one a reading brought without
+  effect, and one set aside be looked at again, which D395 and the actor
+  do. Checked by the specifier against D394, Q247, B451 and
   matrix-sdk-crypto 0.20.1's source (`is_timestamp_valid`,
   `receive_any_event`, `insert_request`, `garbage_collect`). A throwaway
   model outside the tree, not committed, held the least index against a
@@ -53876,3 +53985,94 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   what section 25 lists under *Not proved* for KV-18 to KV-22.
 
 - **Notes**: none.
+
+### 2026-12-23, Verification actions (messages whose key came late), verified
+
+- **Component and properties**: KV-18 to KV-22 of
+  [25. Verification actions](verification.md#25-verification-actions),
+  in `kyubi_core::key_verification::late`, against the spec frozen in
+  `af414a1f`. Proved: all five, that is the whole contract of
+  `read_from` and the eleven lemmas. Not proved: none. KV-1 to KV-17 are
+  not touched. The entry of the specification is
+  ["Verification actions (messages whose key came late), not verified"](#2026-12-23-verification-actions-messages-whose-key-came-late-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `late.rs` has 408 lines without blank and comment lines. The
+  body of `read_from` has 30 exec lines and 15 of invariants and
+  measure; the lemmas have 4 lines of proof, all in one of them. The
+  other ten verify with empty bodies.
+
+- **Effort**: one session, all runs on CI. The proof went through at the
+  first run; no run of Verus on the proof failed.
+  - `6bb63bf3`, the first attempt: the gate `check-verus` 51264081092,
+    6,935 verified, 0 errors. The lint stage of `check` 51264081347
+    failed on verusfmt's layout, since verusfmt was not installed where
+    the proof was written. That holds of the frozen text too, whose
+    `lemma_kv21_the_answer_in_values` verusfmt lays out otherwise.
+  - The trim, `on-ci` 51264130908 on the same commit, each hint left out
+    in turn: of four, only the step that says at which places a reading
+    may begin is needed (without it 15 verified and 1 error of 16). An
+    assertion in the loop, a step about the places before the last
+    harmful message, and the fourteen lemma calls written for the lists
+    in values are gone.
+  - `04ac2acd`, trimmed: the module alone (`on-ci` 51266564676), 16
+    verified, 0 errors, 0.13 s of solver time and 1.0 million rlimit
+    units.
+  - `47a1c22e`, in verusfmt's layout: the gate `check-verus`
+    51267073105,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+    6,935 verified, 0 errors, with the erasure stage; clippy and
+    `just lint` passed in `check` 51267073101, whose inventory test
+    failed on a row about `AccountSync::send_replies`, which the proof
+    does not touch. `scripts/verus-api-check.py`: 0 findings in 619
+    files.
+
+- **Exec bugs a failed proof exposed**: none; no run of a body failed.
+  The draft body the shell session had written since `6de00b2b` was
+  replaced before Verus finished a run on it.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it. Since the lemma in values verifies with an
+  empty body, one check that it says something was made in `on-ci`
+  51266564676: with a wrong answer for its last list, Verus refuses the
+  module.
+
+- **Second check**: none yet, as in the entry above; the `TODO.md` item
+  stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. Nested patterns with alternatives
+  verify, so the body compares no enum with `==`.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature; the specification differs
+  from `af414a1f` in comments, line breaks and trailing commas only,
+  compared token by token. It found no statement false or unprovable.
+  The audit of `af414a1f` (D89) came before the proof and is told of in
+  the entry above. Not read by the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the asking and the reading, which are the
+  actor's, and what section 25 lists under *Not proved* for KV-18 to
+  KV-22.
+
+- **Notes**: the loop walks back from the last message and stops at the
+  first harmful one. Its invariant says that no message from `i` on is
+  harmful, and that `from` is the first wanted one of them.

@@ -127,6 +127,9 @@ pub enum StoreError {
     /// The file-backed store failed.
     #[error("the fixture credential store could not be {0}")]
     File(&'static str, #[source] std::io::Error),
+    /// The key file could not be written.
+    #[error("the keys could not be stored")]
+    KeyFile(#[source] super::key_file::KeyFileError),
     /// A name or a stored value is malformed.
     #[error("a keyring name or value is malformed")]
     BadName,
@@ -135,8 +138,9 @@ pub enum StoreError {
     Random,
 }
 
-/// Where kyubi keeps its secrets: the OS keyring, or, in development builds
-/// under a harness root, the file-backed fixture store
+/// Where kyubi keeps its secrets: the OS keyring, the key file a passphrase
+/// opens ([`PassphraseStore`](super::key_file::PassphraseStore)), or, in
+/// development builds under a harness root, the file-backed fixture store
 /// ([testing-and-automation.md](../../../docs/testing-and-automation.md#gating-dev-builds-only)).
 /// Which one is used is not this crate's choice; the caller passes it in.
 pub trait SecretStore: Send + Sync {

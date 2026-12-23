@@ -226,7 +226,7 @@ and
 | Store | `SqliteStoreConfig::with_low_memory_config(..).key(Some(..))` with the random 32-byte key; never `passphrase` | [D14][dr]; `accounts.store_profile` (`low-memory` default, or `default`), cost unmeasured ([Q33][qt]) |
 | `http_client` | the `kyubi-net` client for the account's network policy and egress stage | boundary 3, [D16][dr], [D20][dr], [D23][dr] |
 | `handle_refresh_tokens` | on | |
-| `with_encryption_settings` | `auto_enable_cross_signing: true`, `auto_enable_backups: true`, `backup_download_strategy: OneShot` (the earlier design's `AfterDecryptionFailure` is replaced); `encryption.backup_download = once-and-per-message` adds kyubi's own per-row `download_room_key` (proposed) | `encryption.backup_download` (`once` default, account); [D46][dr]; [Backups and their download](../accounts-and-crypto.md#backups-and-their-download), [Q122][qt] |
+| `with_encryption_settings` | `auto_enable_cross_signing: true`, `auto_enable_backups: true`, `backup_download_strategy: OneShot` (the earlier design's `AfterDecryptionFailure` is replaced); `encryption.backup_download = once-and-per-message` adds kyubi's own per-row `download_room_key` (D391) | `encryption.backup_download` (`once` default, account); [D46][dr]; [Backups and their download](../accounts-and-crypto.md#backups-and-their-download), [Q122][qt] |
 | `with_room_key_recipient_strategy` | from `encryption.send_to`: `verified-devices`, **`cross-signed-devices`**, `all-devices` map to `OnlyTrustedDevices`, `IdentityBasedStrategy`, `AllDevices` | `tighten-only`; [Excluding insecure devices (MSC4153)](../accounts-and-crypto.md#excluding-insecure-devices-msc4153) |
 | `with_decryption_settings` | from `encryption.receive_from`: `cross-signed`, `cross-signed-or-legacy`, **`any-device`** (default since D135) map to `CrossSigned`, `CrossSignedOrLegacy`, `Untrusted` | `tighten-only`; same section |
 | `with_enable_share_history_on_invite` | `true` | [D12][dr] (proposed), kept by [D46][dr] |
@@ -540,7 +540,12 @@ route by which keys reach another account.
   `set_room_subscriptions` replaces it. Built 2026-12-03:
   `subscribe_rooms` is the set's one writer, with the flows' rooms and
   the room of every open live timeline; the pins module needs the latter
-  for `m.room.pinned_events`.
+  for `m.room.pinned_events`. In 0.20.1 only a sliding sync with the
+  encryption extension sends the SDK's queued encryption requests, and
+  only a message that decrypts while its sync response is handled
+  reaches a verification: `AccountSync::send_replies` and `read_again`
+  close both gaps with one short sync ([D394][dr]). A new kind of flow
+  over room messages needs them too.
 - **Shields** ([Shields](../accounts-and-crypto.md#shields), proposed).
   `get_shield(strict)` takes `strict` from `encryption.strict_shields`
   (account, `false`, `tighten-only`); the actor stores the shield state

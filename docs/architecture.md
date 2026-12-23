@@ -7884,9 +7884,10 @@ exists, and kyubi stopped with an error there. Now it asks for one.
   XChaCha20-Poly1305 under a key Argon2id derives from the passphrase:
   64 MiB, 3 passes, 4 lanes, the second choice of
   [RFC 9106, section 4](https://www.rfc-editor.org/rfc/rfc9106#section-4).
-  The header with these numbers is authenticated. Sessions stay in
-  `session.enc` under the account's store key, so a refreshed token
-  never touches `keys.enc`.
+  The header with these numbers is authenticated. The keys are sealed as
+  plain bytes, not as the plan's JSON, and the file is readable by its
+  owner only. Sessions stay in `session.enc` under the account's store
+  key, so a refreshed token never touches `keys.enc`.
 - **Read numbers are bounded.** The core refuses numbers below 16 MiB or
   above 1 GiB, more than 16 passes or lanes, or none, before any memory
   is taken, so a planted file cannot exhaust it.
@@ -7899,6 +7900,12 @@ exists, and kyubi stopped with an error there. Now it asks for one.
   nothing: a new passphrase could not open those accounts. This is the
   safe answer to [Q336 (g)](open-questions.md#for-the-user), which the
   owner may still change.
+- **Two kyubis on the same data lose none of each other's keys.** No
+  single-instance lock exists yet (`TODO.md`), and a keyring has an
+  entry for each key where `keys.enc` is one file. So a write holds the
+  lock of `<data>/keys.lock` and starts from what the file holds then,
+  and a new file is made only after the question above was asked once
+  more under that lock.
 - **A new passphrase has at least 8 characters** and is typed twice. Any
   character counts. A lost one cannot be recovered; the window says so.
 - **Not in this record:** choosing the passphrase where a keyring works
@@ -7913,24 +7920,134 @@ system shuts down, and kyubi would then use it
 
 ### D393. A recovered device that reads as unverified asks for its own keys again (accepted)
 
-An older `/keys/query` answer that the SDK handles last puts the
+A recovery can leave the device that made it unverified in two ways (bug
+B336): an older `/keys/query` answer that the SDK handles last puts the
 device's unsigned copy back, and nothing asks again until the user's
-keys change (bug B336). An account whose own device reads as unverified
-while the account holds its private self-signing key therefore asks the
-homeserver for its own user's keys once more after 5 seconds, and once
-more after another 30 if that changed nothing; then it leaves it until
-the device has read as verified in between, or the account has come back
-online: it reaches its homeserver again after it had not, the first time
-in a run and the first time after a reset included. The core decides
-whether and when; the shell waits and asks.
+keys change; or the device's signature never got to the server, because
+its upload failed or came before the device's own keys were there. An
+account whose own device reads as unverified while the account holds its
+private self-signing key therefore asks the homeserver for its own
+user's keys once more after 5 seconds, and signs the device if the
+answer has it unsigned too; it does so once more after another 30 if
+that changed nothing; then it leaves it until the device has read as
+verified in between, or the account has come back online: it reaches its
+homeserver again after it had not, the first time in a run and the first
+time after a reset included. The core decides whether and when; the
+shell waits and asks.
 
-Reason: such a device could have signed itself, and did when it was
-recovered, so the unverified reading is almost always stale. Two
-requests for each start, each reading as verified and each return of the
-connection bound what a truly unsigned device costs. The connection
-counts because a request made while the server is out of reach is spent
-without an answer: an account that started offline would otherwise use
-up both and stay unverified until the next start.
+It asks whatever its store says, since the SDK reads anew whether the
+device is verified only after an answer, and it asks again right after
+it has signed, since a signature that was uploaded is in neither.
+
+Reason: only entering the recovery key, a reset or a verification gives
+a device that key, and each of them means to sign it. Signing again adds
+no trust the key's holder does not have. Two requests for each start,
+each reading as verified and each return of the connection bound what a
+truly unsigned device costs. The connection counts because a request
+made while the server is out of reach is spent without an answer: an
+account that started offline would otherwise use up both and stay
+unverified until the next start.
+
+### D394. While a verification runs in a room, short syncs send its replies and read late messages again (accepted)
+
+Matrix-sdk runs two syncs for an account, the room list's and the
+encryption's, and an in-room verification falls between them in two
+ways. Its replies, made while the room list's sync handles the other
+side's message, wait until the encryption's sync next asks, up to 30
+seconds (bug B450). And a message that comes before the key that opens
+it never reaches the verification, which then stands still for good (bug
+B451, [Q247](open-questions.md#waiting-on-upstream)). The SDK makes
+neither the sending nor the reading public.
+
+- **The replies.** After each step of a flow in a room, kyubi makes one
+  sliding sync request of its own, with the encryption extension and a
+  poll time of zero, and the SDK sends what waits around it. All of them
+  are one connection, `main-sync`, since the SDK asks for the devices of
+  every user it tracks again when a connection begins (bug B452).
+- **The messages.** When a room key opens a verification message that is
+  already there, kyubi asks for the room's events from that message on
+  once more, on the connection `notifications` and without the
+  encryption extension. [D395](#decision-records) says when, and how far
+  back.
+- **What the server sees.** One more short request to the account's own
+  homeserver for each step, and one or two for a late key. The names are
+  those of matrix-sdk's guide and of matrix-sdk-ui's notification
+  client, so none is kyubi's own ([D23](#decision-records)). The shape
+  is: no stock client asks for the encryption extension without its
+  to-device messages, or for a room without its state, so a server that
+  looks for it can tell that this client does more than the SDK's own
+  syncs, while a verification runs. D23 promises no more than plain
+  names.
+- **What it costs.** The SDK's documentation wants the encryption
+  extension on one sync at a time. The part that must not be doubled is
+  the to-device messages, which these requests do not take. What is left
+  is that two syncs may upload the same one-time keys at once; if
+  another device claims one between the two, one message to this device
+  may not open. The window is one round trip in a flow whose count of
+  keys also changed. And a reading that finds a message newer than the
+  account has shortens the room's open timeline to the events it asked
+  for until it loads the older ones again.
+- **A stop ends it.** Stopping sync ends the request that runs and lets
+  no other start, so a reset's rest from sync
+  ([D390](#decision-records)) is one from these too. What the SDK does
+  with an answer it already has goes on, as after its own syncs.
+- **When it goes away.** Once matrix-sdk sends the replies of its room
+  list's sync itself and hands a message decrypted late to its
+  verification
+  ([matrix-rust-sdk#7490](https://github.com/matrix-org/matrix-rust-sdk/issues/7490)).
+
+Reason: comparing emoji took from half a minute to a minute longer than
+it had to in about two of three attempts, and one in twenty never got
+past the other side's "ready". Restarting the account's sync would also
+send the replies, but it interrupts every room for about a second at
+each step.
+
+### D395. The core says from which message on a room is read again for a late key (accepted)
+
+A user whose verification request is their first message in the room, or
+the first after a change of members, sends it with a new room key. When
+the key comes second, the account was never shown the request
+([Q247](open-questions.md#waiting-on-upstream)). The reading of
+[D394](#decision-records) can bring it back, but the SDK handles every
+event a reading brings, and it has forgotten the requests that ended: an
+old one is new to it, asks the user again, and cancels a flow that runs
+with the same user.
+
+- **What is read.** At each room key that comes, the account looks at
+  the room's last 20 events, as far as it holds them, and gives them to
+  `kyubi_core::key_verification::read_from` (KV-18 to KV-22): which of
+  them were there before the key that opens them, which are requests or
+  steps, and how it stands to their flows. The room is read from the
+  first message worth it that has no harmful request after it, and not
+  at all if there is none. So a reading starts at the late message, not
+  a fixed number back.
+- **What is late.** A message that shows within 1.5 seconds of its key,
+  or that is still not decrypted though its key is here. Every later
+  message of the same sender is opened by the same key and came in time.
+- **For whom.** For flows that run and for new requests alike, in every
+  room. A request that names somebody else is not read.
+- **How often.** Up to nine looks within ten minutes after a key, the
+  first at once and the second after a second; two when no message
+  waits. A step is read once with its key; a request until the SDK takes
+  it, since it drops one from a device whose keys it does not hold yet.
+- **What is remembered.** The requests the account has seen since kyubi
+  started, in memory. A flow it has not seen counts as ended when the
+  room's messages show its end, or a step by another of the user's
+  devices.
+- **What it costs.** The SDK marks the room's members as not known
+  before a reading, as it does before every room subscription, so the
+  account's next message there asks for them again and goes out under a
+  new room key. The server can tell that the first event it is asked for
+  belongs to a verification.
+- **What stays lost.** A request that decrypted in time and came from a
+  device the SDK did not know yet, unless its key comes again; and one
+  that another event followed in the same sync, of which a room that is
+  not open brings only the last.
+
+Reason: a request nobody sees is worse than a slow one, since the asking
+side waits for ten minutes and neither side is told why. The rule is in
+the core because a reading one message too long cancels what it should
+help.
 
 ### D400. High contrast is a setting of its own beside light and dark (accepted)
 

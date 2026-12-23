@@ -43,6 +43,5 @@ mod trusted;
 
 } // verus!
 
-use argon2 as _;
 use eyeball as _;
 use ruma as _;
