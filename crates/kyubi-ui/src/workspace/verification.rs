@@ -606,7 +606,7 @@ impl Workspace {
     pub(super) fn panel_account(&self, panel: PanelId) -> Option<usize> {
         match self.panel_kind(panel) {
             PanelKind::Timeline(account, _)
-            | PanelKind::Settings(SettingsOf::Account(account) | SettingsOf::Room(account, _))
+            | PanelKind::Settings(SettingsOf::Room(account, _))
             | PanelKind::Thread(account, ..)
             | PanelKind::ThreadList(account, _)
             | PanelKind::Event(account, ..)
@@ -636,28 +636,13 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let from = self.layout.focused_panel();
-        let account = match open.account {
-            Some(n) => n.checked_sub(1).filter(|i| *i < self.accounts.len()),
-            None => self
-                .panel_account(from)
-                .or_else(|| self.manager_selection(from.raw()))
-                .or_else(|| match self.live_accounts().as_slice() {
-                    [only] => Some(*only),
-                    _ => None,
-                }),
-        };
-        let Some(account) = account else {
-            self.status = Some("Refused: select an account first, or open a panel of one".into());
-            cx.notify();
-            return;
-        };
-        if self.accounts.get(account).is_none_or(|m| m.removed) {
-            self.status = Some("Refused: that account was removed".into());
-            cx.notify();
-            return;
+        match self.account_meant(open.account) {
+            Ok(account) => self.open_verification_of(account, window, cx),
+            Err(why) => {
+                self.status = Some(why.into());
+                cx.notify();
+            }
         }
-        self.open_verification_of(account, window, cx);
     }
 
     /// Drops everything the panel holds for a removed account: its flows, a
@@ -667,6 +652,23 @@ impl Workspace {
     pub(super) fn forget_verification_account(&mut self, account: usize) {
         self.verification.accounts.remove(&account);
         self.invites.forget_account(account);
+    }
+
+    /// Account `account` has another actor than before: the verifications of
+    /// the last one ended with it, and so did what it was asked. A recovery
+    /// key that is shown stays, since nothing could show it again.
+    pub(super) fn verification_again(&mut self, account: usize) {
+        if let Some(state) = self.verification.accounts.get_mut(&account) {
+            *state = AccountCrypto {
+                device: state.device,
+                recovery: state.recovery,
+                backup: state.backup,
+                key: state.key.take(),
+                key_seen: state.key_seen,
+                entry: state.entry.take(),
+                ..AccountCrypto::default()
+            };
+        }
     }
 
     /// Opens account `account`'s verification panel from the focused

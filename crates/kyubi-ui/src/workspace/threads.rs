@@ -767,7 +767,7 @@ pub(super) fn room_badge_text(badge: RoomBadge) -> String {
 }
 
 /// How many mentions, in words.
-fn mentions_text(count: u64) -> String {
+pub(super) fn mentions_text(count: u64) -> String {
     match count {
         1 => "1 mention".to_owned(),
         _ => format!("{count} mentions"),
@@ -1893,7 +1893,7 @@ impl Workspace {
         {
             return Err(HostError::NotHere);
         }
-        let at = self.panel_at(panel);
+        let asked = self.asked_at(panel);
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Some(thread)) = answer.await else {
                 let _updated = this.update(cx, |this, cx| {
@@ -1903,7 +1903,7 @@ impl Workspace {
                 return;
             };
             let _updated = this.in_place(cx, |this, window, cx| {
-                if !this.still_shows(at, cx) {
+                if !this.still_asking(asked) {
                     return;
                 }
                 if confirmed {
@@ -2005,6 +2005,26 @@ impl Workspace {
     fn keep_thread_list(&mut self, account: usize, room: RoomKey) {
         if self.threads.list(account, room).is_none() {
             self.ask_thread_list(account, room);
+        }
+    }
+
+    /// Asks account `index`'s actor, which is another than before, for the
+    /// threads and the thread lists shown of it.
+    pub(super) fn threads_again(&mut self, index: usize) {
+        let Some(data) = self.threads.data.get(&index) else {
+            return;
+        };
+        let threads: Vec<(RoomKey, ThreadKey)> = data.timelines.keys().copied().collect();
+        let lists: Vec<RoomKey> = data.lists.keys().copied().collect();
+        if let Some(model) = self.accounts.get(index) {
+            for (room, thread) in threads {
+                let _sent = model
+                    .handle
+                    .command(Command::Threads(ThreadCommand::Open { room, thread }));
+            }
+        }
+        for room in lists {
+            self.ask_thread_list(index, room);
         }
     }
 
@@ -2849,7 +2869,7 @@ impl Workspace {
                     unsent: self.held_snap(panel.raw()),
                     completion: self.completion_snap(panel.raw()).map(Box::new),
                     command: self.command_snap(panel, cx).map(Box::new),
-                    rooms: self.rooms_snap(panel.raw()).map(Box::new),
+                    rooms: self.rooms_snap(panel.raw(), cx).map(Box::new),
                     emoji_picker: self.emoji_picker_snap(panel.raw(), cx).map(Box::new),
                     link: self.link_snap(panel.raw()),
                     send_as: self

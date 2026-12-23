@@ -8,6 +8,8 @@ PanelSnap {
     label: "general - Account 1",
     plain_label: false,
     preview: false,
+    unread: false,
+    mentions: 0,
     model: Some(
         Timeline {
             account: 1,
@@ -36,6 +38,7 @@ PanelSnap {
                             details: [],
                             image: None,
                             file: None,
+                            metadata: None,
                         },
                     ),
                     readers: 0,
@@ -61,6 +64,7 @@ PanelSnap {
                             details: [],
                             image: None,
                             file: None,
+                            metadata: None,
                         },
                     ),
                     readers: 0,

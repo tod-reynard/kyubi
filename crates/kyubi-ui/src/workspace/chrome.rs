@@ -17,6 +17,8 @@ use gpui::{
 use gpui_component::TitleBar;
 use kyubi_core::identity::{FocusBorder, Frame, focus_frame};
 use kyubi_core::layout::{Axis, DockPress, Layout, NodeId, PanelId, Region};
+use kyubi_core::thread_rules::RoomBadge;
+use kyubi_matrix::account::rows::RoomKey;
 
 use super::context_menu::actions::Subject;
 use super::context_menu::{HasMenu as _, side_of};
@@ -540,8 +542,6 @@ impl Workspace {
             PanelKind::Source(a, r, _) => format!("Source · {}", room(a, r)),
             PanelKind::SpaceBrowser(context) => self.browser_name(context),
             PanelKind::Settings(SettingsOf::Room(a, r)) => format!("Settings · {}", room(a, r)),
-            // An account's: its avatar stands before the words.
-            PanelKind::Settings(SettingsOf::Account(_)) => "Settings".to_owned(),
             PanelKind::Verification(_) => "Verification".to_owned(),
             PanelKind::Search(_, None) => "Search every room".to_owned(),
             PanelKind::View(_) | PanelKind::Settings(SettingsOf::Window) | PanelKind::Kept(_) => {
@@ -555,7 +555,8 @@ impl Workspace {
     /// group's tabs are of more than one account (D496); `back` is the colour
     /// under them.
     /// The tab of a view of an account leads with the account's, and that of
-    /// any other panel that is no room's has none.
+    /// any other panel that is no room's has none, but the settings' has
+    /// their icon.
     fn tab_avatars(&self, panel: PanelId, mixed: bool, back: gpui::Hsla) -> Option<gpui::Div> {
         let p = panel.raw();
         // Larger under a badge, which covers a corner of it.
@@ -566,9 +567,17 @@ impl Workspace {
                 .browsers
                 .get(&context)
                 .and_then(|b| b.room.map(|r| (b.account, r, b.name.clone()))),
-            PanelKind::Settings(SettingsOf::Account(account))
-            | PanelKind::Verification(account)
-            | PanelKind::Search(account, None) => {
+            // The window's settings are of no account (D660).
+            PanelKind::Settings(SettingsOf::Window) => {
+                let settings = icon(Icon::Settings, 14.).text_color(self.tokens.text_muted);
+                return Some(
+                    div()
+                        .flex_none()
+                        .child(settings)
+                        .debug_selector(|| format!("tab-{p}-settings")),
+                );
+            }
+            PanelKind::Verification(account) | PanelKind::Search(account, None) => {
                 let avatar = self.account_avatar(account, 16., Element::TabAccountAvatar);
                 let avatar = avatar.debug_selector(|| format!("tab-{p}-account"));
                 return Some(div().flex_none().child(avatar));
@@ -596,6 +605,27 @@ impl Workspace {
             self.with_account(shown, account, Element::TabAccountAvatar, back, named)
         } else {
             div().flex_none().child(shown)
+        })
+    }
+
+    /// The number or the dot of `marks` on a tab (D505), as on a room's row
+    /// in the room list (D501), named after `of` for the tests. The dot takes
+    /// the colour of `room`, whose tab it is, where the row's does.
+    fn tab_mark_of(
+        &self,
+        of: &str,
+        marks: RoomBadge,
+        room: Option<(usize, RoomKey)>,
+    ) -> Option<gpui::Div> {
+        if marks.count > 0 {
+            let name = format!("{of}-count");
+            return Some(self.count_pill(marks.count, true).debug_selector(|| name));
+        }
+        marks.unread.then(|| {
+            let seed = room.and_then(|(account, room)| self.room_seed(account, room));
+            let name = format!("{of}-unread");
+            self.own_dot(Element::RoomListUnread, seed)
+                .debug_selector(|| name)
         })
     }
 
@@ -754,7 +784,8 @@ impl Workspace {
             let p = panel.raw();
             let shown = i == active;
             let preview = self.layout.is_preview(*panel);
-            let title = self.marked_title(*panel);
+            let marks = self.panel_marks(*panel);
+            let title = Self::with_marks(self.marked_title(*panel), marks);
             let tab = div()
                 .id(SharedString::from(format!("tab-{p}")))
                 .role(Role::Tab)
@@ -861,6 +892,7 @@ impl Workspace {
                             self.panel_account_id(*panel).as_slice(),
                         )),
                 )
+                .children(self.tab_mark_of(&format!("tab-{p}"), marks, room))
                 // A dock's tabs carry no X: the dock is hidden, and a panel of
                 // it is closed by name, from its menu (D160).
                 .children(dock.is_none().then(|| {
@@ -981,6 +1013,8 @@ impl Workspace {
         let t = &self.tokens;
         let p = panel.raw();
         let count = panels.len();
+        // What is unread in any of its tabs, most of which it doesn't name.
+        let marks = self.group_marks(panels);
         // Above or below its siblings it is a row, and else a column.
         let flat = within == Some(Axis::Vertical);
         let tab = div()
@@ -1024,12 +1058,16 @@ impl Workspace {
                     self.panel_account_id(panel).as_slice(),
                 )))
             })
-            .child(div().flex_none().child(count.to_string()));
+            .child(div().flex_none().child(count.to_string()))
+            .children(self.tab_mark_of(&format!("strip-{p}"), marks, None));
         let tabs = if count == 1 { "tab" } else { "tabs" };
         let strip = div()
             .id(SharedString::from(format!("tabs-{}", node_name(id))))
             .role(Role::TabList)
-            .aria_label(format!("{count} {tabs}, collapsed"))
+            .aria_label(Self::with_marks(
+                format!("{count} {tabs}, collapsed"),
+                marks,
+            ))
             .aria_expanded(false)
             .size_full()
             .bg(t.background)

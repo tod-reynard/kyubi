@@ -310,11 +310,11 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let at = self.panel_at(from);
+        let asked = self.asked_at(from);
         cx.spawn_in(window, async move |this, cx| {
             let found = answer.await.ok().flatten();
             let _updated = this.in_place(cx, |this, window, cx| {
-                if !this.still_shows(at, cx) {
+                if !this.still_asking(asked) {
                     return;
                 }
                 if let Some(row) = found {
@@ -357,6 +357,19 @@ impl Workspace {
             },
         );
         self.pins.lists.insert((account, room), rows);
+    }
+
+    /// Asks account `account`'s actor, which is another than before, for the
+    /// lists shown of it.
+    pub(super) fn pins_again(&self, account: usize) {
+        let Some(model) = self.accounts.get(account) else {
+            return;
+        };
+        for shown in self.pins.panels.values().filter(|p| p.account == account) {
+            let _sent = model
+                .handle
+                .command(Command::Pins(PinCommand::OpenList { room: shown.room }));
+        }
     }
 
     /// Forgets the lists of panels that are gone, and closes in the actor

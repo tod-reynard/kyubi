@@ -148,9 +148,9 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         label: format!("Account {}", order + 1),
         profile: "default".to_owned(),
         marker: Marker::default(),
-        muted: false,
         navigator: kyubi_settings::groups::Navigator::default(),
         space_orders: std::collections::HashMap::new(),
+        levels: std::collections::HashMap::new(),
         homeserver: "https://hs.invalid".to_owned(),
         state: kyubi_matrix::account::actor::AccountState::Syncing,
         rooms: eyeball_im::Vector::new(),
@@ -371,7 +371,7 @@ fn a_browser_row_marks_the_accounts_that_joined_it(cx: &mut TestAppContext) {
         ws.refresh_joined(cx);
     });
     cx.run_until_parked();
-    let marks = cx.update(|_, cx| match workspace.read(cx).browser_model(900) {
+    let marks = cx.update(|_, cx| match workspace.read(cx).browser_model(900, cx) {
         Some(ModelSnap::SpaceBrowser { entries, .. }) => entries
             .iter()
             .map(|e| (e.name.clone(), e.joined_by.clone()))
@@ -1228,6 +1228,7 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
         thread: None,
         sender_name: "a sender".to_owned(),
         sender_named: true,
+        room_name: String::new(),
         body: "a message".to_owned(),
         html: None,
         settings: NotifySettings {
@@ -1238,7 +1239,6 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
             from_own_accounts: false,
             encrypted_text: false,
             show_room: false,
-            muted: false,
             do_not_disturb: false,
         },
         own: vec![900],
@@ -1928,6 +1928,9 @@ mod previews;
 /// Saving a message's file, and the media viewer (D300, D301).
 mod media;
 
+/// What the files of messages give away (D580 to D582).
+mod file_facts;
+
 /// Files pasted, dropped and reviewed (`view_tests/attaching.rs`).
 mod attaching;
 
@@ -1957,6 +1960,10 @@ mod room_sidebar;
 /// The event panel's "in thread" link, reopening, pool marks and paging
 /// (`view_tests/focused.rs`).
 mod focused;
+
+/// Answers that open something and come once the user is elsewhere
+/// (`view_tests/late_answers.rs`).
+mod late_answers;
 
 /// The Features view (`view_tests/features.rs`).
 mod features;
@@ -2009,6 +2016,9 @@ pub(super) mod row_notes;
 
 /// Forwarding a message to another room (D252) (`view_tests/forward.rs`).
 mod forward;
+
+/// Forwarding a message to several rooms (D235).
+mod forward_several;
 
 /// Editing and deleting messages from a timeline and a thread panel (D250)
 /// (`view_tests/message_edit.rs`).
