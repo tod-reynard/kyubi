@@ -1994,9 +1994,13 @@ found is answered under I or V, which would have come before it.
 - **Would have caught it first**: the workspace walk, judged by "the
   focused element is in the frame drawn". It exists since this entry's
   commit.
-- **Regression test**: none yet.
-- **Fixed by**: open; `TODO.md`, "Keys left with an element not drawn
-  after a zoom and a corner press".
+- **Regression test**:
+  `walk_tests::the_keys_stay_with_what_is_drawn_after_a_zoom` replays
+  the steps. It has never failed: the bug was gone when it was written.
+- **Fixed by**: not traced. On 2026-12-23 the steps pass, also on
+  `master` at 2a55ef8c9, and so does the walk at 200 cases from seeds 1
+  and 3. Which dock the first step named is not recorded, so all three
+  are tried.
 
 ### B74. 2026-12-20, an entry of the window's profile that does not parse drops every other profile's entry
 
@@ -4928,9 +4932,12 @@ found is answered under I or V, which would have come before it.
 - **Since**: not traced.
 - **Would have caught it first**: the workspace walk (W), which found it
   once it ran with more seeds than its fixed one.
-- **Regression test**: none yet; the seeds above.
-- **Fixed by**: open; `TODO.md`, "A button under the pointer's first
-  move is drawn without its hover style".
+- **Regression test**:
+  `walk_tests::a_space_rail_tile_shows_the_pointer_as_it_comes`, written
+  for
+  [B347](#b347-2026-12-22-the-space-rail-does-not-show-what-the-pointer-is-over).
+- **Fixed by**: B347's commit: the same missing ID on the tiles of the
+  space rail. Seeds 1 and 3 pass at 200 cases since (2026-12-23).
 
 ### B315. 2026-12-22, the palette names the keys of a panel that is gone
 

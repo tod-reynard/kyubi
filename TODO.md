@@ -5626,21 +5626,6 @@ What M6 built is under Done. What is left of the rules in
         two faults of the walk's own (the check-ledger entry "the
         workspace walk at 200 cases").
 
-- [ ] Keys left with an element not drawn after a zoom and a corner
-      press (B73 in [bug-ledger.md](docs/bug-ledger.md), 2026-12-19).
-      The workspace walk at 200 cases from seed 1 (`on-ci` run
-      50537484100) ended with focus on an element no frame draws after,
-      with the `kyubi` preset on Linux: `workspace::FocusDock`, the keys
-      `space l f`, `space o a`, `tab_group::ToggleZoom`, a press at the
-      window's top-left corner, and `ctrl-c`. Its shrunk input, which
-      replays on the same tree: preset `kyubi`, dispatcher seed 0,
-      `Action(973)`, `Binding(24631)`, `Binding(6455)`, `Action(50406)`,
-      `Press(0, 0)`, `Binding(12244)`. Intended outcome: the element
-      found and the cause fixed, with a regression test in
-      `walk_tests.rs` in the form of the others there. Done when the
-      test fails without the fix and the walk passes at 200 cases from
-      seed 1.
-
 - [ ] A hover style stays drawn after the pointer leaves (B69 in
       [bug-ledger.md](docs/bug-ledger.md), 2026-12-19). `gpui-pre`
       0.3.14 paints an element's hover style by where the pointer is
@@ -5654,15 +5639,6 @@ What M6 built is under Done. What is left of the rules in
       project's AI policy), or fixed in a patch under a D-record; then
       the workspace walk's `pointer_rests` workaround removed. Done when
       the walk passes without the workaround.
-
-- [ ] A button under the pointer's first move is drawn without its hover
-      style (B314 in [bug-ledger.md](docs/bug-ledger.md), 2026-12-22).
-      The first move of a window, onto the left edge of the space rail's
-      create-or-join button, draws nothing, where a full redraw draws
-      the button hovered. `SEED=1 WALK_CASES=200` of the workspace walk
-      finds it in one step, and so does `SEED=3`. Intended outcome: the
-      cause found, in kyubi or in GPUI's hover listener. Done when both
-      seeds pass.
 
 - [ ] Random faults and peer orders in end-to-end runs (families N and P
       of
@@ -9994,6 +9970,12 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       account and sees the connection close.
 
 ## Done
+
+- [x] Two walk findings that are gone, checked 2026-12-23: the keys left
+      with an element not drawn after a zoom and a corner press (B73),
+      whose steps are a test now, and a button of the space rail not
+      drawn hovered (B314), which B347's commit fixed. The walk passes
+      at 200 cases from seeds 1 and 3.
 
 - [x] One draft per context, shared by every composer of that context
       ([ui-and-keyboard.md, The composer](docs/ui-and-keyboard.md#the-composer),
