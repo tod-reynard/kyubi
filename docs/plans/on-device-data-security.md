@@ -1,7 +1,10 @@
 # Plan: on-device data security
 
-Status: **proposed** (researched 2026-12-10). No code depends on this
-plan yet. Tracked in
+Status: **accepted** as a whole by the owner on 2026-12-23 (researched
+2026-12-10), and built piece by piece. Section 5, the encryption of the
+databases, is built as [D630](../architecture.md#decision-records) says,
+which decides where the two differ: no setting turns it off, and the
+databases are copied with `VACUUM INTO`. Tracked in
 [TODO.md](../../TODO.md#planned-features-and-exploratory-plans).
 
 ## Summary

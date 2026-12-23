@@ -55,6 +55,7 @@ kyubi-net = { path = "crates/kyubi-net" }
 kyubi-platform = { path = "crates/kyubi-platform" }
 kyubi-settings = { path = "crates/kyubi-settings" }
 kyubi-settings-macros = { path = "crates/kyubi-settings-macros" }
+kyubi-sqlite = { path = "crates/kyubi-sqlite" }
 kyubi-ui = { path = "crates/kyubi-ui" }
 
 # Verus (D1). The same exact pin as tor/Cargo.toml.
@@ -148,6 +149,15 @@ zeroize = "1.9.2"
 # The log redactor's tags: a keyed hash under a key drawn at startup (D33).
 blake3 = { version = "1.8.7", default-features = false, features = ["std"] }
 
+# Page encryption of the SDK's SQLite files (D630): the vendored
+# libsqlite3-sys compiles sqlite3mc-src's amalgamation, and kyubi-sqlite
+# gives each connection its key. rusqlite is the version matrix-sdk-sqlite
+# resolves.
+cc = "1.11.3"
+libsqlite3-sys = "0.39.1"
+rusqlite = "0.41.1"
+sqlite3mc-src = "=208.0.0"
+
 # Errors, logging, directories.
 anyhow = "1.0.105"
 proptest = "1.12.0"
@@ -207,6 +217,10 @@ wayland-client = "0.31.15"
 wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
 wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
 x11rb = "0.13.2"
+
+# SQLite with page encryption in place of plain SQLite (D630).
+[patch.crates-io]
+libsqlite3-sys = { path = "crates/libsqlite3-sys" }
 
 [workspace.lints.rust]
 rust_2018_idioms = { level = "warn", priority = -1 }  # elided_lifetimes_in_paths and friends
@@ -307,6 +321,8 @@ resvg = { opt-level = 3 }
 # Stretching a passphrase takes many seconds without it.
 argon2 = { opt-level = 3 }
 blake2 = { opt-level = 3 }
+# SQLite, which encrypts every page (D630).
+libsqlite3-sys = { opt-level = 3 }
 # The view tests spend most of their time in these three (D222).
 gpui = { opt-level = 1 }
 gpui-base = { opt-level = 1 }

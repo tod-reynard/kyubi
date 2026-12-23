@@ -5337,6 +5337,11 @@ struct AccountStart {
 const TOR_REQUIRED: &str =
     "Not started: network.require_tor is on, and accounts that do not use Tor may not connect";
 
+/// What it says when an account was not started because one of its databases
+/// is gone beside a copy of it, or may not be on the disk yet (Q920).
+const DATABASE_SHUT: &str = "Not started: a database of the account is missing or was not safely \
+     written. Its files were left as they are";
+
 async fn drain_events(
     this: &WeakEntity<Workspace>,
     cx: &mut gpui::AsyncApp,
@@ -5456,6 +5461,10 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::TorRequired => {
                 this.status = Some(TOR_REQUIRED.into());
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::DatabaseShut => {
+                this.status = Some(StatusLine::failed(DATABASE_SHUT));
                 None
             }
             // A failed invite waits for the user's choice in its

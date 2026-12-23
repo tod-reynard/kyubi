@@ -99,6 +99,7 @@ convert inputs and carry out the answer.
   - [Store encryption and the keyring](#store-encryption-and-the-keyring)
   - [Passphrase fallback](#passphrase-fallback)
   - [kyubi's own caches](#kyubis-own-caches)
+  - [The SDK's databases](#the-sdks-databases)
   - [What value-level encryption leaves visible](#what-value-level-encryption-leaves-visible)
   - [File permissions](#file-permissions)
   - [Secrets in memory](#secrets-in-memory)
@@ -3454,13 +3455,47 @@ is proposed:*
   neither the homeserver, the label nor the `acct-` prefix appears in
   `accounts.enc`.
 
+### The SDK's databases
+
+Since 2026-12-23 every page of an account's four databases, of their
+logs and of their journals is encrypted
+([D630](architecture.md#decision-records)), beside matrix-sdk's own
+encryption of the values in them. Their schema, row counts, timestamps
+and value sizes, which that one leaves readable, are no longer visible.
+
+- **The key** is derived from the account's store key. It is handed to
+  SQLite for each connection as it opens, by `kyubi-sqlite`, and is in
+  no file.
+- **No database opens without it.** Under `<data>/accounts` and
+  `<cache>/accounts`, a connection for which no key was given is
+  refused, and so writes nothing.
+- **A database of an earlier kyubi is moved** when its account first
+  starts: into an encrypted copy, which replaces it only once it was
+  read back, compared and flushed to the disk
+  ([verification.md, Encrypted databases](verification.md#130-encrypted-databases)).
+  The first start takes longer by about 3 s for 270 MB (measured
+  2026-12-23, a debug build on Linux with SQLite optimised). On Linux
+  and macOS the original's space is overwritten afterwards, but not that
+  of its log, a few megabytes at most; on Windows both are only given
+  back. An SSD or a file system that writes elsewhere may keep old
+  blocks in both cases, which only the encryption of the whole disk
+  covers.
+- **A database that cannot be moved** is used as it is until the next
+  start, which tries again. The log's `account.database_moved` says so
+  and why.
+- **An account whose database is gone** beside a copy of it does not
+  start, and leaves the files alone
+  ([Q920](open-questions.md#for-the-user)).
+- **The cost:** a small write transaction takes 0.12 ms instead of 0.08
+  ms and a read by key 8 µs instead of 5 µs (the same machine).
+
 ### What value-level encryption leaves visible
 
-Neither matrix-sdk-sqlite nor kyubi's caches use page-level encryption
-such as SQLCipher. A thief with the disk can still see:
+A thief with the disk can still see:
 
-- the SQLite schema, table names, row counts and value sizes, and which
-  hashed keys repeat within a table;
+- of a database that could not be moved yet, the SQLite schema, table
+  names, row counts and value sizes, and which hashed keys repeat within
+  a table;
 - file sizes and modification times, including WAL activity, so roughly
   when each account was last used;
 - the number of accounts, from the `acct-…` directories;

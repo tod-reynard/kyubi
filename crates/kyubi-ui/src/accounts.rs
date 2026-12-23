@@ -790,6 +790,7 @@ impl AccountModel {
             | AccountEvent::ImagePacks { .. }
             // And why an account was not started to the status line.
             | AccountEvent::TorRequired
+            | AccountEvent::DatabaseShut
             // And a notification's facts to the window's notifier, and what
             // was read, deleted or active to its inbox (`workspace/inbox.rs`).
             | AccountEvent::Notification(_)

@@ -57461,3 +57461,96 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: until the proof lands no database is moved, no copy
   replaces an original and every new connection is refused.
+
+### 2026-12-23, Encrypted databases, verified
+
+- **Component and properties**:
+  [130. Encrypted databases](verification.md#130-encrypted-databases),
+  DB-1 to DB-7, in `kyubi-core::database`, against the spec frozen for
+  the third time in `dae3dc00`. Proved: all seven, that is the whole
+  contracts of `first_step`, `end_of_move`, `open_after_move` and
+  `connection_step`, whose bodies were stubs, and
+  `lemma_db6_the_name_never_loses_the_database`, which failed with its
+  empty body. The other seven lemmas verified before with their empty
+  bodies and are unchanged. Not proved: none. The entry of the
+  specification is
+  ["Encrypted databases, not verified"](#2026-12-23-encrypted-databases-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `database.rs` has 835 lines without blank and comment lines,
+  47 more than the frozen spec: 46 lines of bodies in place of the
+  stubs' 8, and 9 of proof, the induction of DB-6.
+
+- **Effort**: one session, all runs in the container, none on CI. The
+  proof went through at the first run; no run failed.
+  - The module
+    (`cargo verus focus -p kyubi-core -- --verify-module database`), 23
+    verified, 0 errors, 124 s, of which 0.9 s in the solver, with 3.0
+    million rlimit units.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+    7,656 verified, 0 errors, in 7 min 22 s. The tree held the shell
+    session's uncommitted work too, none of it in `kyubi-core`.
+  - `cargo clippy -p kyubi-core --all-targets` and a plain
+    `cargo build -p kyubi-core` passed. `scripts/verus-api-check.py`: 0
+    findings in 686 files.
+  - Not run: `just`, and verusfmt, which are not installed there, so the
+    layout is by hand and may change once.
+
+  Nothing was left to trim: the one hint is the lemma's call of itself
+  for the run without its last step, without which it fails, as the
+  entry above records.
+
+- **Exec bugs a failed proof exposed**: none; no run of a body failed.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet, as in the entry above; the `TODO.md` item
+  "The tests of encrypted databases" stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. Match arms with a guard verify, so
+  the body of `connection_step` compares no enum with `==`.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the third freeze, `dae3dc00`, was not audited again
+  before the proof. Its changes are the answers to the second audit's
+  findings, listed in the entry above, and no auditor has read them
+  against D630. That touches DB-1, DB-4, DB-5 and above all DB-6, whose
+  model gained the rename that can be undone; so that DB-6 is proved
+  says that the code meets this statement, not that an auditor found the
+  statement right. The prover changed no specification function,
+  `requires`, `ensures` or public signature, and found no statement
+  false or unprovable. One doubt, which section 130 names under
+  *Not proved* without an answer: `open_after_move` hears whether the
+  directory was flushed, and `first_step` does not. A start that sees an
+  encrypted copy under the name and whose flush fails has no answer in
+  the core but `OpenWithKey`, with which what the account writes can
+  still be lost, so what happens then is the shell's choice. The
+  component is on the high-stakes list; the owner has not read the
+  clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what `kyubi-sqlite` does, that is reading the
+  files, copying, comparing, flushing, renaming and the key, and what
+  section 130 lists under *Not proved*.
+
+- **Notes**: DB-6 is an induction over the run with its own `ensures` as
+  the invariant, so the proof needed no helper.
