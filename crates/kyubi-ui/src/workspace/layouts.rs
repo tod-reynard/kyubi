@@ -313,6 +313,7 @@ impl Workspace {
         self.threads.forget_panels();
         self.members.forget_panels();
         self.manage.forget_panels();
+        self.acting.keep(&none);
         self.end_searches(|_| false);
         self.receipts.forget_panels();
         self.keep_pinned(&none);
