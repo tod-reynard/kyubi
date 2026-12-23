@@ -118,6 +118,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["members::SelectNext", "members::SelectPrev"],
     ),
     (
+        "notifications::Select",
+        "absolute select",
+        &["notifications::SelectNext", "notifications::SelectPrev"],
+    ),
+    (
         "search::Select",
         "absolute select",
         &["search::SelectNext", "search::SelectPrev"],

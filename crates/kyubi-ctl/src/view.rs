@@ -956,6 +956,41 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             .flag("encrypted", *encrypted)
             .attr("shield", shield.clone())
             .attr_opt("shield_code", shield_code.clone()),
+        PanelModel::Inbox {
+            filter,
+            show_read,
+            waiting,
+            rows,
+            selected,
+            asking,
+        } => {
+            let mut list = Node::new("listbox", "inbox rows");
+            for (at, row) in rows.iter().enumerate() {
+                list = list.child(
+                    Node::new("option", row.name.clone())
+                        .flag("selected", *selected == Some(at))
+                        .attr("kind", row.kind.clone())
+                        .attr("account", row.account.clone())
+                        .attr("room", row.room.clone())
+                        .attr_opt("message", row.message.map(|n| n.to_string()))
+                        .attr_opt("text", row.text.clone())
+                        .attr_opt("unread", (row.unread > 0).then(|| row.unread.to_string()))
+                        .flag("mention", row.mention)
+                        .flag("thread", row.thread)
+                        .flag("read", row.read),
+                );
+            }
+            let mut panel = panel
+                .attr("filter", filter.clone())
+                .flag("show_read", *show_read)
+                .attr("waiting", waiting.to_string())
+                .child(list);
+            if let Some(rooms) = asking {
+                panel = panel
+                    .child(Node::new("dialog", "mark all read").attr("rooms", rooms.to_string()));
+            }
+            panel
+        }
         PanelModel::Log {
             query,
             malformed,

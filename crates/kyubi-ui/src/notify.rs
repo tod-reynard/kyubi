@@ -64,6 +64,107 @@ pub mod actions {
         #[serde(default)]
         pub id: Option<u64>,
     }
+
+    /// What the inbox lists.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+    #[serde(rename_all = "snake_case")]
+    pub enum FilterArg {
+        /// Everything.
+        All,
+        /// Mentions.
+        Mentions,
+        /// Direct messages.
+        Direct,
+        /// Replies in threads.
+        Threads,
+        /// Invitations.
+        Invites,
+    }
+
+    /// List only one kind of thing in the inbox, or everything.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = notifications)]
+    pub struct SetFilter {
+        /// What it lists.
+        pub filter: FilterArg,
+    }
+
+    /// Select a row of the inbox: a room's, or a message's under it.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = notifications)]
+    pub struct Select {
+        /// A room's row, by its interned (account, room) key, as in its
+        /// `.room.<k>` ID.
+        #[serde(default)]
+        pub room: Option<u64>,
+        /// A message's row, by its number, as in its `.message.<n>` ID.
+        #[serde(default)]
+        pub message: Option<u64>,
+    }
+
+    /// Which side of the target a split opens on.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+    #[serde(rename_all = "snake_case")]
+    pub enum SplitArg {
+        /// To its right.
+        Right,
+        /// Below it.
+        Down,
+    }
+
+    /// Open the inbox's selected row in a split.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = notifications)]
+    pub struct SplitSelected {
+        /// Where the split opens.
+        pub direction: SplitArg,
+    }
+
+    /// Mark a room of the inbox read without opening it (D431).
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = notifications)]
+    pub struct MarkRead {
+        /// The room, by its interned (account, room) key; the selected
+        /// row's when absent.
+        #[serde(default)]
+        pub room: Option<u64>,
+    }
+
+    gpui::actions!(
+        notifications,
+        [
+            /// Open the inbox in the bottom dock, or focus it where it is.
+            OpenInbox,
+            /// Open the next unread room of any account, mentions first.
+            OpenNextUnread,
+            /// Select the inbox's next row.
+            SelectNext,
+            /// Select the inbox's previous row.
+            SelectPrev,
+            /// Select the inbox's first row.
+            SelectFirst,
+            /// Select the inbox's last row.
+            SelectLast,
+            /// Open the selected row's room, at the message for a message.
+            OpenSelected,
+            /// Open the selected row's room, ready to write in its composer.
+            WriteSelected,
+            /// Show the selected row's room as a preview and stay in the inbox.
+            PreviewSelected,
+            /// Mark every unread room the inbox shows as read, after a question.
+            MarkAllRead,
+            /// Mark the rooms read that the question names.
+            ConfirmMarkAll,
+            /// Close the question and mark nothing read.
+            CancelMarkAll,
+            /// List the next kind of thing in the inbox.
+            NextFilter,
+            /// List the previous kind of thing in the inbox.
+            PrevFilter,
+            /// Show or hide the messages already read.
+            ToggleRead,
+        ]
+    );
 }
 
 /// The identity GPUI gives the process (on Windows the `AppUserModelID`,

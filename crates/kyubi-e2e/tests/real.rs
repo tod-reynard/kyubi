@@ -364,6 +364,9 @@ impl Kyubi {
                 | AccountEvent::ServerFacts(_)
                 | AccountEvent::RoomFacts { .. }
                 | AccountEvent::Notification(_)
+                | AccountEvent::ReadUpTo { .. }
+                | AccountEvent::Deleted(_)
+                | AccountEvent::Activity(_)
                 | AccountEvent::Members(_)
                 | AccountEvent::Search(_)
                 | AccountEvent::RoomInfo(_)

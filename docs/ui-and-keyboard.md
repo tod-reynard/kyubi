@@ -1524,7 +1524,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Account manager | `AccountManager` | none | account registry, login and logout, network policy, device names | `kyubi-ui` | |
 | Features | `Features` | none; one section per account | each account's account-level gate resolutions and its module services' last statuses, as `kyubi-ui`'s `FeatureState` keeps them ([features-and-mscs.md](features-and-mscs.md#the-gate)) | `kyubi-ui` (built 2026-12-13) | |
 | Tor status | `TorStatus` | none; one entry per account whose network policy is `tor` or `tor-external` | `kyubi-net` bootstrap status stream | `kyubi-ui` | |
-| Notifications, titled "Inbox" | `Notifications` | none; the accounts of the window's profile | each account's room list for the counts, and the events its push rules flagged while kyubi ran ([The inbox](#the-inbox), D430) | `kyubi-ui` | yes; opens the room at the event |
+| Notifications, titled "Inbox" | `Notifications` | none; the accounts of the window's profile | each account's room list for the counts, and the events its push rules flagged while kyubi ran ([The inbox](#the-inbox), D430) | `kyubi-ui` (built 2026-12-22) | yes; opens the room at the event |
 | Start (the start panel) | `Start` | none | the window's jump list for recent contexts, the keymap for the main keys; the centre's empty state ([Panel chrome and empty states](#panel-chrome-and-empty-states)) | `kyubi-ui` | |
 | New tab (the new-tab panel) | `NewTab`, its filter under `Palette mode=new_tab` | none | every account's room list in the window's profile, and the views that open in a tab; what is chosen opens in its place (`open_in_place`, [D112](architecture.md#decision-records)) | `kyubi-ui` | no: it opens nothing elsewhere |
 
@@ -1701,18 +1701,28 @@ it as a tab of the bottom dock.
 - **A message** under it is one line: the sender's name, "In a thread"
   where it is in one, its text and its time. One that mentions the user
   has the mention's colour at its edge. A message with a spoiler shows
-  no text, as in a notification.
+  no text, as in a notification, and one whose key had not come says
+  that it is encrypted.
 - **An invitation** is a line of its own that opens its page (D280).
 - **Order.** Invitations, then rooms with an unread mention, then the
   other unread rooms, then those listed only for read messages; the
   latest first in each.
 - **A click** opens the room, at the message when a message was clicked,
-  as a click in the navigator does. A right click opens a menu with
-  open, open in a split and mark read.
+  and leaves it ready to type in, as a click in the navigator does. A
+  right click opens a menu with open, open in a split and mark read.
 - **When a row leaves**, because its room was read here or elsewhere,
   the selection goes to the row that takes its place, so `shift-r` again
   and again goes through the list.
 - **Nothing unread** says "You're all caught up".
+
+*Built (2026-12-22)* in `workspace/inbox.rs` and
+`workspace/inbox_view.rs`; what each account reports is in
+[accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts).
+A message is selected in its room's timeline once the timeline's rows
+are there; a reply that stands in its thread alone opens the thread, and
+one older than what the timeline holds an event panel (D68), but neither
+from a preview. What is left is in [TODO.md](../TODO.md) ("The inbox:
+what is left").
 
 ## The keyboard model
 
@@ -2472,6 +2482,7 @@ The inbox ([The inbox](#the-inbox), D430), beside the keys of
 | `j` / `k`, `down` / `up` | select the next or previous row (`notifications::SelectNext`, `SelectPrev`) |
 | `g g` / `shift-g`, `home` / `end` | select the first or last row (`notifications::SelectFirst`, `SelectLast`) |
 | `enter` | open the row's room, at the message for a message's row (`notifications::OpenSelected`) |
+| `i` | the same, and go to the room's composer, as a click does (`notifications::WriteSelected`, D205) |
 | `p` | show the row's room as a preview and stay here (`notifications::PreviewSelected`) |
 | `v` / `s` | open it in a split to the right or below (`notifications::SplitSelected {direction}`) |
 | `shift-r` | mark the row's room read, through its own account (`notifications::MarkRead`, D431) |
@@ -4934,6 +4945,7 @@ documents is the message in it, the text an action leaves.
 | Keys | up to three keys that lead on from where the keyboard is, and the word for each | does what the key does | the key |
 | A message to several rooms, while it is sent or when rooms were not reached | how far it is, or the rooms ([Sending to several rooms](#sending-to-several-rooms)) | its buttons: stop, try again, dismiss | `broadcast::Stop`, `RetryFailed`, `DismissFailed` |
 | Do not disturb | that it is on | ends it | `notifications::DoNotDisturb` |
+| Inbox | how many rooms and invitations wait in [the inbox](#the-inbox), in the mention colour where one mentions the user | opens the inbox | `notifications::OpenInbox` |
 | Accounts | each account's avatar; its route once one account's is not direct; its state while it does not sync | opens the account's menu | `workspace::OpenAccountManager` |
 
 - **How long a message stays.** 60 ms for each character, at least 6 s

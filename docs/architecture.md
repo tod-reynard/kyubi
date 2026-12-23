@@ -7615,7 +7615,9 @@ missed was gone.
   messages that notified, newest first and at most five. A room two
   accounts are in is two groups, as in the navigator (RL-3), but one
   message is listed once, under the account that received it first, or
-  the first that it mentions. A room the user has muted is not listed.
+  the first that it mentions. A room the user has muted is not listed,
+  for good or for a while (D340); after a mute that ends, what the room
+  got in the meantime is listed.
 - **Invitations are listed first**, each a line that opens the
   invitation's own page (D280). The inbox does not answer them.
 - **What is listed** is what kyubi would notify of if desktop
@@ -7650,19 +7652,29 @@ set kyubi apart (D23).
 
 ### D431. A room is marked read from a list, without opening it (accepted; the choices listed as proposed are proposed)
 
-- **An explicit act.** `notifications::MarkRead` sends one read receipt
+- **An explicit act.** `notifications::MarkRead` sends a read receipt
   for the room's newest event the account holds, through the group's own
   account. It is public or private as `privacy.receipts.public` resolves
   for the room (SA-9), as an automatic receipt is.
 - **For the whole room, threads too** (**proposed**), since the user
-  says they are done with the room: the receipt is unthreaded, and each
-  thread with something unread gets one of its own, because matrix-sdk
-  0.20.1 counts a thread as read by its own receipts alone.
+  says they are done with the room: the receipt is unthreaded, which
+  covers its threads by the specification. It names the newest event
+  outside threads, because matrix-sdk 0.20.1 looks for it among those
+  alone and would keep the room's count for one that names a reply. Each
+  thread with a later reply, and each that has a message in the inbox,
+  gets a receipt of its own, since that SDK counts a thread as read by
+  its own receipts alone. An older thread the inbox holds nothing of
+  gets none, and such a client may go on counting it.
+- **Up to the moment it is asked for.** What the receipts name is chosen
+  when the user confirms. A message that arrives after that stays
+  unread, however long an account waits for its turn, and nothing leaves
+  the inbox that no receipt covers.
 - **Marking all** (**proposed**) asks first, because a receipt cannot be
   taken back, and names how many rooms and accounts it covers. It covers
   the unread rooms the filter shows, and no invitation. The accounts
-  follow one another with the core's fan-out gaps (D11), and the rooms
-  of one account go one at a time.
+  follow one another, each once the one before is done and the core's
+  fan-out gap is over (D11), and the rooms of one account go one at a
+  time.
 
 Reason: a list of unread rooms that can only be emptied by opening each
 one is a chore, and is what users of other clients ask to be spared

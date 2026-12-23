@@ -227,6 +227,7 @@ impl Account {
             facts_timer: None,
             own_users: None,
             restart_bounds: None,
+            threading: kyubi_matrix::account::Threading::Off,
             tor: None,
             halt: None,
         };
@@ -278,6 +279,9 @@ impl Account {
             | AccountEvent::ServerFacts(_)
             | AccountEvent::RoomFacts { .. }
             | AccountEvent::Notification(_)
+            | AccountEvent::ReadUpTo { .. }
+            | AccountEvent::Deleted(_)
+            | AccountEvent::Activity(_)
             | AccountEvent::RoomSettings { .. }
             | AccountEvent::Hierarchy { .. }
             | AccountEvent::SpaceChildren(_)

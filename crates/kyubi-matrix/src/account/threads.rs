@@ -29,6 +29,7 @@ use std::sync::Arc;
 use eyeball_im::VectorDiff;
 use futures_util::{FutureExt as _, StreamExt as _};
 use kyubi_core::key_pool::{RowAction, needs_confirmation};
+use kyubi_core::notify::SharedEvent;
 use kyubi_core::send::SendPermit;
 use kyubi_core::thread_rules::{Subscription, ThreadFacts, UnreadCounts};
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
@@ -425,6 +426,17 @@ pub enum ThreadCommand {
         /// event in the open timeline.
         done: oneshot::Sender<Option<ThreadKey>>,
     },
+    /// Find the thread of a root the profile's interner numbered, as a
+    /// message of the inbox names it (D430).
+    Find {
+        /// The room.
+        room: RoomKey,
+        /// The root.
+        root: SharedEvent,
+        /// Answered with the thread, or `None` where the account does not
+        /// know the root as an event of that room.
+        done: oneshot::Sender<Option<ThreadKey>>,
+    },
 }
 
 /// The per-process interner of threads.
@@ -611,6 +623,8 @@ pub struct Threads {
     /// The account's `acct-id` and its room-scope settings route (D54);
     /// `None` reads nothing, so a receipt is private.
     settings: Option<(String, RoomSettingsLookups)>,
+    /// The profile's interner, by which the UI names a thread's root.
+    numbers: Option<super::notify::ProfileIds>,
 }
 
 impl Threads {
@@ -636,6 +650,7 @@ impl Threads {
             polls: None,
             seat: None,
             settings: None,
+            numbers: None,
         }
     }
 
@@ -659,6 +674,13 @@ impl Threads {
     /// named and found through (`super::saved`).
     pub(crate) fn ids(&self) -> &ThreadKeys {
         &self.ids
+    }
+
+    /// Finds threads by the roots `numbers` numbered.
+    #[must_use]
+    pub fn with_numbers(mut self, numbers: Option<super::notify::ProfileIds>) -> Self {
+        self.numbers = numbers;
+        self
     }
 
     /// Gives the thread timelines' poll rows their relations from `polls`,
@@ -760,7 +782,16 @@ impl Threads {
                 let thread = self.resolve(room, row, main(room)).await;
                 let _answered = done.send(thread);
             }
+            ThreadCommand::Find { room, root, done } => {
+                let _answered = done.send(self.find(room, root));
+            }
         }
+    }
+
+    /// The thread of the root `root` names.
+    fn find(&self, room: RoomKey, root: SharedEvent) -> Option<ThreadKey> {
+        let (id, root) = self.numbers.as_ref()?.event_id(root)?;
+        (self.keys.room_id(room)? == id).then(|| self.ids.key(&id, &root))
     }
 
     /// The thread a row of a room's open timeline belongs to: the thread

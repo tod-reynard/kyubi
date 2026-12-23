@@ -104,11 +104,11 @@ const OVERDRAW: f32 = 400.;
 /// unit would be one millisecond here; the shell sets the floor at one
 /// second. Both bounds are the shell's until the owner answers Q378 (§36,
 /// reading 42).
-const FAN_OUT_MIN_GAP_MS: u32 = 1_000;
+pub(super) const FAN_OUT_MIN_GAP_MS: u32 = 1_000;
 
 /// The longest gap before an account's turn in a fan-out of requests for
 /// older rows, in milliseconds: five seconds (Q378).
-const FAN_OUT_MAX_GAP_MS: u32 = 5_000;
+pub(super) const FAN_OUT_MAX_GAP_MS: u32 = 5_000;
 
 /// What a list drew in its latest layout.
 #[derive(Default)]

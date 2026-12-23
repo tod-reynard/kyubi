@@ -25,6 +25,7 @@ use std::sync::{Arc, Mutex};
 use kyubi_core::key_pool::{OwnDecryption, PoolResult, RowStanding, row_standing};
 pub use kyubi_core::room_list::Membership;
 use kyubi_core::room_list::room_facts;
+use matrix_sdk::notification_settings::RoomNotificationMode;
 use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{
@@ -107,6 +108,16 @@ pub struct RoomEntry {
     /// (D175). Message content: it is in no log or `Debug` output, and a
     /// snapshot redacts it.
     pub latest: Option<Latest>,
+}
+
+/// What the inbox knows of a room beside its entry (D430).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RoomActivity {
+    /// The time of its latest message, in milliseconds since the Unix
+    /// epoch; 0 where it has none.
+    pub at: u64,
+    /// Whether the account's push rules mute the room itself.
+    pub silenced: bool,
 }
 
 /// One space tab of the navigator: a top-level joined space.
@@ -1177,6 +1188,17 @@ pub fn entry(keys: &Keys, item: &RoomListItem) -> RoomEntry {
         direct_with: direct_with(item),
         latest: latest(item),
     }
+}
+
+/// A room-list item's [`RoomActivity`], with the room's key.
+pub fn activity(keys: &Keys, item: &RoomListItem) -> (RoomKey, RoomActivity) {
+    let activity = RoomActivity {
+        at: item
+            .latest_event_timestamp()
+            .map_or(0, |at| super::notify::not_after_now(at.get().into())),
+        silenced: item.cached_user_defined_notification_mode() == Some(RoomNotificationMode::Mute),
+    };
+    (keys.room(item.room_id()), activity)
 }
 
 /// The user IDs a direct room is with, sorted. A third-party identifier

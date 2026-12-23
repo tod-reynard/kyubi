@@ -31,11 +31,14 @@ pub enum ViewKind {
     /// context key of its own (`Workspace::new_tab_facts`), so that an
     /// open never finds one by its key; this kind's key names none of them.
     NewTab,
+    /// The inbox (D430): the unread rooms of every account of the window,
+    /// each with the messages that notified, and the invitations.
+    Notifications,
 }
 
 impl ViewKind {
     /// Every kind, in key order.
-    pub const ALL: [ViewKind; 7] = [
+    pub const ALL: [ViewKind; 8] = [
         ViewKind::Start,
         ViewKind::Navigator,
         ViewKind::AccountManager,
@@ -43,12 +46,14 @@ impl ViewKind {
         ViewKind::Log,
         ViewKind::Features,
         ViewKind::NewTab,
+        ViewKind::Notifications,
     ];
 
     /// The views a new-tab panel offers after the rooms, in the order it
     /// lists them (D112).
-    pub const OFFERED: [ViewKind; 5] = [
+    pub const OFFERED: [ViewKind; 6] = [
         ViewKind::Navigator,
+        ViewKind::Notifications,
         ViewKind::Settings,
         ViewKind::AccountManager,
         ViewKind::Log,
@@ -65,6 +70,7 @@ impl ViewKind {
             ViewKind::Log => 5,
             ViewKind::Features => 6,
             ViewKind::NewTab => 7,
+            ViewKind::Notifications => 8,
         };
         ContextKey::new(raw)
     }
@@ -86,7 +92,9 @@ impl ViewKind {
     pub fn facts(self) -> PanelFacts {
         let (role, accounts) = match self {
             ViewKind::Start => (PanelRole::Start, PanelAccounts::NoAccount),
-            ViewKind::Navigator => (PanelRole::Navigation, PanelAccounts::All),
+            ViewKind::Navigator | ViewKind::Notifications => {
+                (PanelRole::Navigation, PanelAccounts::All)
+            }
             ViewKind::AccountManager | ViewKind::Features => (PanelRole::Other, PanelAccounts::All),
             ViewKind::Settings | ViewKind::Log | ViewKind::NewTab => {
                 (PanelRole::Other, PanelAccounts::NoAccount)
@@ -110,6 +118,7 @@ impl ViewKind {
             ViewKind::Log => "log",
             ViewKind::Features => "features",
             ViewKind::NewTab => "new_tab",
+            ViewKind::Notifications => "notifications",
         }
     }
 
@@ -123,6 +132,7 @@ impl ViewKind {
             ViewKind::Log => "Log",
             ViewKind::Features => "Features",
             ViewKind::NewTab => "New tab",
+            ViewKind::Notifications => "Inbox",
         }
     }
 
@@ -136,6 +146,7 @@ impl ViewKind {
             ViewKind::Log => "LogViewer",
             ViewKind::Features => "Features",
             ViewKind::NewTab => "NewTab",
+            ViewKind::Notifications => "Navigation Notifications",
         }
     }
 
@@ -148,8 +159,12 @@ impl ViewKind {
             ViewKind::Start => &["No room open"],
             // The navigator and the account manager draw themselves with no
             // account too, each with its way to add one; a new-tab panel
-            // draws its list, which says when nothing matches.
-            ViewKind::Navigator | ViewKind::AccountManager | ViewKind::NewTab => &[],
+            // draws its list, which says when nothing matches, and so does
+            // the inbox.
+            ViewKind::Navigator
+            | ViewKind::AccountManager
+            | ViewKind::NewTab
+            | ViewKind::Notifications => &[],
             ViewKind::Features => &["No accounts"],
             ViewKind::Settings => &["No settings store in this window"],
             ViewKind::Log => &["No log records"],

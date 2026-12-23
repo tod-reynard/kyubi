@@ -46652,6 +46652,399 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the masks. A list that is not rising takes a number of steps that
   grows with the square of its length, which no list of the shell's is.
 
+### 2026-12-22, The inbox, not verified
+
+- **Component and properties**:
+  [110. The inbox](verification.md#110-the-inbox), a new component, IB-1
+  to IB-13, in a new module, `kyubi-core::inbox` (`listed`,
+  `note_added`, `note_done`, `room_done`, `note_read`, `inbox_groups`,
+  `to_mark`, `next_unread`, `next_filter`, `reselect`), from
+  [D430 and D431](architecture.md#decision-records). Attempted: all
+  thirteen, specified and frozen with stub bodies. Not audited, not
+  proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D430 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model; no subagent was started. Prover: not yet.
+
+- **Size**: `inbox.rs`, 1211 lines: three structs, two enums, two
+  constants, 31 closed specification functions (four of them for the
+  examples), 15 lemmas with empty bodies and ten exec functions, stubs.
+  `Debug` impls in `fmt.rs`.
+
+- **Effort**: one session. Two runs of drafts of the module alone, by
+  `on-ci.yml` on a scratch branch: 51148079192 (15 verified, 22 errors)
+  and 51149800858, on the frozen text but for two line breaks (15
+  verified, 23 errors). Every error is a postcondition of a stub or of
+  an empty lemma, none of names, types or triggers; each of the ten
+  stubs fails. Two lemmas verify with the empty body
+  (`lemma_ib10_none_is_next`, `lemma_ib8_ties_stand_as_given`). Between
+  the two, three clauses of `reselect` were given a name for "none of
+  these rows is left" (`spec_gone`), and `lemma_ib4_what_is_counted` was
+  added.
+
+- **Exec bugs a failed proof exposed**: none. The bodies are not
+  written.
+
+- **Second statements**: IB-1: the literal clause of `listed`. IB-2: the
+  literal clauses of `note_added` and `lemma_ib2_an_event_is_held_once`.
+  IB-3: the literal clauses of `note_done` and `room_done`. IB-4: the
+  clauses of `note_read`, `lemma_ib4_the_newest_are_the_unread_ones`,
+  `lemma_ib4_in_values` and `lemma_ib4_what_is_counted`. IB-5 to IB-8:
+  the literal clauses of `inbox_groups`,
+  `lemma_ib5_only_older_ones_are_left_out`, `lemma_ib8_the_latest_time`,
+  `lemma_ib8_ties_stand_as_given`, and `lemma_ib5_in_values`,
+  `lemma_ib7_in_values` and `lemma_ib8_in_values`. IB-9: the literal
+  clauses of `to_mark` and `lemma_ib9_in_values`. IB-10:
+  `lemma_ib10_next_is_the_first_group`, `lemma_ib10_none_is_next` and a
+  literal clause. IB-11: the ten literal clauses. IB-12: the literal
+  clauses of `reselect` and `lemma_ib12_in_values`. IB-13: the
+  signatures and `lemma_ib13_the_answer_is_the_only_one`.
+
+- **Mutants**: planned for the independent mutation pass (D84); Verus
+  ran none. Those marked (P) were run outside Verus, in Python, on
+  random small inputs, against the clauses and examples, and the
+  statements named are among those that refused them; the others are
+  argued. Misreadings, applied to the body and to its specification
+  function together:
+  - (1) IB-1, do-not-disturb hides an event from the inbox: `listed`'s
+    literal clause;
+  - (2) IB-1, the thread rules do not count, or neither does the
+    account's mute: the same clause;
+  - (3) IB-2, the second account takes the event over: `note_added`'s
+    clause on a held event;
+  - (4) IB-2, `new` goes last, or the newest are cut: its other clause;
+  - (5) IB-3, `room_done` reads the room's number and not the account:
+    its literal clause;
+  - (6) (P) IB-4, thread replies are counted among the newer messages,
+    or done ones are not: `lemma_ib4_what_is_counted`;
+  - (7) (P) IB-4, a thread reply is held to the room's count:
+    `note_read`'s clause on thread replies, IB-6's on `unread`;
+  - (8) (P) IB-4, one message too many is unread: `note_read`'s clause
+    on a count of 0 and the example;
+  - (9) (P) IB-4, a message whose room is not listed is unread:
+    `note_read`'s clause on it;
+  - (10) (P) IB-5, the last five, or the first five of the room before
+    the filter: `lemma_ib5_only_older_ones_are_left_out`;
+  - (11) (P) IB-6, the marks come from the counts alone: IB-6's clauses;
+  - (12) (P) IB-6, a read mention counts as one: IB-6's clause that a
+    mention is unread;
+  - (13) (P) IB-7, `Mentions` lists only rooms with a message held: the
+    clause that none is left out;
+  - (14) (P) IB-7, a muted room is listed for a mention: the clause on
+    muted rooms;
+  - (15) (P) IB-7, each place of one (account, room) has a group, or the
+    last place counts: the clause that none stands twice, and the
+    example;
+  - (16) (P) IB-8, only the room's own time counts:
+    `lemma_ib8_in_values`;
+  - (17) (P) IB-8, invitations last, mentions among the unread, the
+    earliest first: the clause on two groups and the example;
+  - (18) (P) IB-8, ties the other way: `lemma_ib8_ties_stand_as_given`;
+  - (19) IB-9, invitations and read rooms too: `to_mark`'s clauses;
+  - (20) (P) IB-10, the focused room is not passed over, only its number
+    is compared, only its account is looked at, or the latest is taken
+    before the mentions: `lemma_ib10_next_is_the_first_group`;
+  - (21) (P) IB-12, the row before is tried first, the first and not the
+    last of those before is taken, or the place's number is kept:
+    `reselect`'s clauses.
+
+  Slips, the body alone:
+  - (22) `enabled` passed on as it is in `listed`;
+  - (23) 499 or 501 messages kept in `note_added`;
+  - (24) a group's messages in the opposite order, or six of them;
+  - (25) the unread count taken from another account's room of the same
+    number;
+  - (26) `Invites` steps to `Mentions` in `next_filter`;
+  - (27) `reselect` answers a place of `before`.
+
+- **Second check**: the row "The inbox" of
+  *Property tests in the shell*: not built, and owed by neither Verus
+  role. Its `TODO.md` item is asked for in the specifier's report, since
+  `TODO.md` was not the specifier's to edit.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D430, D431,
+  ui-and-keyboard.md and the brief of the session that wrote them. The
+  shell was not there to read. A transcription of the specification of
+  IB-4 to IB-8 and IB-10 in Python, not kept, was compared with a
+  reference written from the brief in another style (each room's count
+  handed out to its messages from the newest), over 40,000 random inputs
+  of up to five rooms and thirteen messages under every filter: the
+  answers are the same, and every literal clause and the two relations
+  of IB-4 and IB-5 hold of them; the examples hold. `reselect`'s was
+  compared with a scan over every pair of lists of up to three rows out
+  of four, where `after` holds no row twice its literal clauses allow
+  one answer. Writing the mutants found two misreadings no statement
+  refused, thread replies counted and done messages not counted;
+  `lemma_ib4_what_is_counted` was added for them. Two doubts about the
+  rule of IB-4 are in section 110. The verus-auditor (D89) has not read
+  it.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what the shell does with the answers (section 110, *Not proved*).
+
+- **Notes**: until the proof lands the stubs list nothing. `listed`'s
+  body is meant to be a call of `decide_notification` with nothing
+  shown. For its literal clause `kyubi-core::notify` has no public lemma
+  that an event nothing silences is shown as new while nothing is
+  (`lemma_nt1_shown_only_when_allowed` states the other direction), so
+  the prover adds one there. Section 110's *Cost* asks for no more than
+  rooms times messages steps.
+
+- **Amended the same day, before any audit or proof**, by the session
+  that wrote D430 (`claude-opus-5-6`), not by the verus-specifier, on
+  its doubts: `InboxRoom::notifying` is what a message is compared with
+  in IB-4 instead of `unread`; `InboxRoom::silenced`, the room's own
+  mute; `Note::thread` names the thread's root; `Receipt` and
+  `receipt_seen` (IB-3); `note_removed` and `account_removed` (IB-14);
+  `lemma_ib3_in_values` and
+  `lemma_ib4_an_ordinary_message_brings_nothing_back`. This text is the
+  frozen one.
+
+- **Spec review**: `claude-fable-5-2`, as the verus-auditor
+  ([D89](architecture.md#decision-records)), on the amended text. No
+  clause had to change. Taken over as text: that a receipt is handed
+  over again after an arrival, that `unread` and `mentions` hold the
+  threads' counts, that `notifying` can exceed `unread`, and that a
+  receipt is compared by time.
+
+### 2026-12-22, The inbox, verified
+
+- **Component and properties**:
+  [110. The inbox](verification.md#110-the-inbox), IB-1 to IB-14, in
+  `kyubi-core::inbox`, against the spec frozen in `303ec856`. Proved:
+  all fourteen, the whole contract of the thirteen public functions and
+  the 17 public lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification and audit: as in the entry "The inbox, not verified".
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D430 (Claude Code harness, cloud container), at a
+    reasoning-effort setting of 8. No switch of model, no escalation to
+    the specifier.
+
+- **Size**: `inbox.rs` grows from 1,362 to 1,820 lines, and three
+  submodules hold 1,630 more: `scan.rs` (each message's room and count,
+  the first places, one room's group), `cases.rs` (proofs only) and
+  `sorting.rs` (the merge sort). The diff of `inbox.rs` removes only the
+  stubs' lines and two `use` lines. Counted by a script (not committed)
+  over the formatted files, as non-blank, non-comment lines: 645 exec
+  (140 before), 573 specification (365 before) and 1,682 proof
+  functions, contracts, invariants and proof blocks (501 before). Ratio
+  of the rest to exec about 3.5 to 1. `notify.rs` gains one public
+  lemma, `lemma_nt1_what_a_first_event_shows`: with nothing shown
+  before, an event is shown exactly when nothing silences it.
+
+- **Effort**: one session of about an hour and a half. The pinned
+  release was unpacked under `/tmp` and run in the container, about a
+  minute for the module and four and a half for the crate. Runs on the
+  way:
+  - the first whole text: `lemma_ib8_the_latest_time` calls itself and
+    had no `decreases` clause (added; the frozen lemma had none);
+  - the second: 167 verified, 2 errors, both hints: two equal sequences
+    not named in `copy_of`; and in `inbox_groups` the resource limit,
+    the length of `notes` as a `usize`, and IB-7's clause that no room
+    is left out. The body was split into `made_groups` and `in_order`;
+  - the third: 111 verified, 0 errors, and the crate's gate, 5,687
+    verified, 0 errors.
+
+  Trimming then took longer than the proof. Of 210 hints a script could
+  take out 113 in a copy of the module outside the crate; in the crate
+  two invariants of `group_of` and one example then failed, and
+  `made_groups` went from 3.8 to 15 million rlimit units. The hints of
+  `scan.rs`, `cases.rs` and the examples were put back, those of
+  `inbox.rs` and `sorting.rs` stayed out, and the loop of `made_groups`
+  got two lemmas (`lemma_made_with`, `lemma_made_without`).
+
+  The gate on the final text,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  5,689 verified, 0 errors. The component takes about 23 million rlimit
+  units, the heaviest function 5.8 million (`lemma_ib8_in_values`) of
+  its 30. In a copy of the module outside the crate, `assert(false)` at
+  the start of every function, lemma and loop body, 98 places, was
+  refused at each.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: as in the entry above, not built. A naive reference
+  written by the prover, so not that check and not kept, agreed with
+  `inbox_groups` and `next_unread` on 200,000 random inputs of up to six
+  rooms and thirteen messages, under every filter.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. `Vec::insert`, `Vec::truncate`,
+  and an assignment to a place of a `Vec` verified as written. `!has` is
+  read as Verus's operator `!has`, so a variable cannot be named `has`
+  and negated.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry above. The prover changed no
+  specification function, `requires` or `ensures`, found no statement
+  false, and noticed no slip or misreading that the spec lets through.
+  The owner has not read the top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the component; the shell's part is in
+  section 110's *Not proved*.
+
+- **Notes**: `AcctRef`'s number is closed outside `layout`, and no lemma
+  says that two accounts with one number are one. So `first_places`
+  sorts the rooms by the number and compares the accounts themselves
+  among equal keys; an equal room is met at the first step back.
+  `room_done` is `receipt_seen` of the whole room at the latest time
+  there is. One merge sort serves the rooms and the groups, over keys of
+  two numbers and a place; the later time first is `u64::MAX` less the
+  time. Section 110's *Cost* says what the functions take.
+
+### 2026-12-22, The inbox, a mention takes the message over, verified
+
+- **Component and properties**:
+  [110. The inbox](verification.md#110-the-inbox), IB-2 alone, in
+  `kyubi-core::inbox` (`note_added`). A change to a rule that was
+  specified, audited and proved the same day (the two entries "The
+  inbox" above). Proved: the changed IB-2, with its body and lemmas.
+  IB-1 and IB-3 to IB-14 are as they were.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D430 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model. The rule was given by that session, which then
+  changed one point of it on the specifier's doubt (below) and wrote the
+  proof (`claude-opus-5-6`, the same harness and setting).
+
+- **What was wrong**: a held event never changed, whichever account it
+  came from next. Where an account the message does not mention heard of
+  it first, the mention of the other was dropped: the message stood
+  without the mention's mark under the first account, was not listed
+  under `Mentions`, and went away when that account read the room. A run
+  of the live app showed it. The proof held throughout: the rule was
+  wrong, and a listed reading ("A second account's arrival changes
+  nothing") said so in words.
+
+- **The change**: a held event without a mention gives way to an arrival
+  that is one, done or not, which goes first. The specifier wrote it
+  with the mention in the held one's place, and found that IB-4 can then
+  count an older message as newer than the mention and hide it; so it
+  goes first, as the specifier advised. `spec_held` is replaced by
+  `spec_held_from`, the first place that holds the event, and
+  `spec_added` is written with it. In `note_added`'s contract the clause
+  "a held event changes nothing" is replaced by two: what alone can
+  change, and that no mention is lost. In
+  `lemma_ib2_an_event_is_held_once` the clause that a second arrival
+  changes nothing now has its exception, and says what the list is then.
+  `lemma_ib2_in_values` is new.
+
+- **Size**: `inbox.rs` grows from 1,820 to 1,984 lines. `note_added`
+  gains ten exec lines. One specification function is replaced, one
+  changed, one lemma changed and two added, one of them the search's
+  (`lemma_held_from`).
+
+- **Effort**: one session. The proof took one run as first written, and
+  three more after the audit added the same account's case: `==` on
+  `AcctRef` says nothing to Verus where `same` does, and the lemma
+  needed the case spelled out.
+
+- **Exec bugs a failed proof exposed**: none. The bug was in the rule,
+  and the live app showed it.
+
+- **Second statements**: IB-2: the literal clauses of `note_added`,
+  which name the first place by a quantifier where the specification
+  function looks for it step by step; `lemma_ib2_an_event_is_held_once`;
+  and `lemma_ib2_in_values`.
+
+- **Mutants**: planned, not run. They replace number (3) of the entry
+  "The inbox, not verified", whose misreading is now in part the rule.
+  Misreadings, applied to the body and to `spec_added` together:
+  - (1) a held event never changes, the old rule: the clause that no
+    mention is lost, and the first line of `lemma_ib2_in_values`;
+  - (2) every later mention takes the message over, also from an account
+    it mentions: the clause on a held event, and the second line of the
+    values;
+  - (3) every later arrival takes it over, a mention or not: the same
+    clause, and the lines of the values without a mention;
+  - (4) one that is done stays, so that another account's reading reads
+    the mention: the same clause, and the first line of the values;
+  - (5) the mention stands in the held one's place: the same clause, and
+    the first line of the values;
+  - (6) for another account only `mention` is set, or `done` stays, and
+    the account, the room or the thread is the held one's: the same
+    clause, which gives `new` whole, and the first line of the values;
+  - (7) the last place that holds the event decides, or all of them
+    change: the same clause, and the last two lines of the values.
+
+  Slips, the body alone:
+  - (8) `held.mention && !new.mention` for the test that returns the
+    list as it is;
+  - (9) the held one is not taken out, so that the event is held twice;
+  - (10) the same account's mention goes first too, or comes unread
+    where the held one was done: the clause on the same account, and the
+    third line of the values.
+
+- **Second check**: the row "The inbox" of *Property tests in the shell*
+  is still not built, and does not name `note_added`: as it is written
+  it would not have found this. It should take arrivals of one event
+  from several accounts in every order.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D430, whose sentence
+  on two accounts changed with the rule, and against `note_arrived` in
+  `kyubi-ui`, the one caller: it gives `done` as false, and hands the
+  account's own receipts over again after each arrival, so a mention its
+  account had read already does not come back. One doubt about the rule,
+  the place it gave the mention in its own account's order, changed the
+  rule. The verus-auditor (`claude-fable-5-2`, D89) read the proved rule
+  the same day, with one finding that changed it: an account that hears
+  of one event twice, plain and then as a mention, lost its place in its
+  own order, so that an older mention could count as read. Such a
+  mention now stays in the held one's place. Its second, a message that
+  mentions two accounts, is a reading and stands in *Left as it is*; its
+  third was two sentences in the code that said more than the clauses,
+  now reworded. The auditor has not read the case of the same account.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of IB-2.
+
+- **Notes**: a rule can be specified, stated twice, audited and proved,
+  and be wrong for the user: every statement of it agreed with the
+  reading that had been written down.
+
 ### 2026-12-22, Sending to several rooms, not verified
 
 - **Component and properties**:
@@ -48709,176 +49102,6 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   induction over the name; so is the clause on one more bidirectional
   control, over the second name.
 
-### 2026-12-22, The inbox, not verified
-
-- **Component and properties**:
-  [110. The inbox](verification.md#110-the-inbox), a new component, IB-1
-  to IB-13, in a new module, `kyubi-core::inbox` (`listed`,
-  `note_added`, `note_done`, `room_done`, `note_read`, `inbox_groups`,
-  `to_mark`, `next_unread`, `next_filter`, `reselect`), from
-  [D430 and D431](architecture.md#decision-records). Attempted: all
-  thirteen, specified and frozen with stub bodies. Not audited, not
-  proved.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the specification, `claude-opus-5-6`, as the
-  verus-specifier, a subagent of the session that wrote D430 (Claude
-  Code harness, cloud container), at a reasoning-effort setting of 8. No
-  switch of model; no subagent was started. Prover: not yet.
-
-- **Size**: `inbox.rs`, 1211 lines: three structs, two enums, two
-  constants, 31 closed specification functions (four of them for the
-  examples), 15 lemmas with empty bodies and ten exec functions, stubs.
-  `Debug` impls in `fmt.rs`.
-
-- **Effort**: one session. Two runs of drafts of the module alone, by
-  `on-ci.yml` on a scratch branch: 51148079192 (15 verified, 22 errors)
-  and 51149800858, on the frozen text but for two line breaks (15
-  verified, 23 errors). Every error is a postcondition of a stub or of
-  an empty lemma, none of names, types or triggers; each of the ten
-  stubs fails. Two lemmas verify with the empty body
-  (`lemma_ib10_none_is_next`, `lemma_ib8_ties_stand_as_given`). Between
-  the two, three clauses of `reselect` were given a name for "none of
-  these rows is left" (`spec_gone`), and `lemma_ib4_what_is_counted` was
-  added.
-
-- **Exec bugs a failed proof exposed**: none. The bodies are not
-  written.
-
-- **Second statements**: IB-1: the literal clause of `listed`. IB-2: the
-  literal clauses of `note_added` and `lemma_ib2_an_event_is_held_once`.
-  IB-3: the literal clauses of `note_done` and `room_done`. IB-4: the
-  clauses of `note_read`, `lemma_ib4_the_newest_are_the_unread_ones`,
-  `lemma_ib4_in_values` and `lemma_ib4_what_is_counted`. IB-5 to IB-8:
-  the literal clauses of `inbox_groups`,
-  `lemma_ib5_only_older_ones_are_left_out`, `lemma_ib8_the_latest_time`,
-  `lemma_ib8_ties_stand_as_given`, and `lemma_ib5_in_values`,
-  `lemma_ib7_in_values` and `lemma_ib8_in_values`. IB-9: the literal
-  clauses of `to_mark` and `lemma_ib9_in_values`. IB-10:
-  `lemma_ib10_next_is_the_first_group`, `lemma_ib10_none_is_next` and a
-  literal clause. IB-11: the ten literal clauses. IB-12: the literal
-  clauses of `reselect` and `lemma_ib12_in_values`. IB-13: the
-  signatures and `lemma_ib13_the_answer_is_the_only_one`.
-
-- **Mutants**: planned for the independent mutation pass (D84); Verus
-  ran none. Those marked (P) were run outside Verus, in Python, on
-  random small inputs, against the clauses and examples, and the
-  statements named are among those that refused them; the others are
-  argued. Misreadings, applied to the body and to its specification
-  function together:
-  - (1) IB-1, do-not-disturb hides an event from the inbox: `listed`'s
-    literal clause;
-  - (2) IB-1, the thread rules do not count, or neither does the
-    account's mute: the same clause;
-  - (3) IB-2, the second account takes the event over: `note_added`'s
-    clause on a held event;
-  - (4) IB-2, `new` goes last, or the newest are cut: its other clause;
-  - (5) IB-3, `room_done` reads the room's number and not the account:
-    its literal clause;
-  - (6) (P) IB-4, thread replies are counted among the newer messages,
-    or done ones are not: `lemma_ib4_what_is_counted`;
-  - (7) (P) IB-4, a thread reply is held to the room's count:
-    `note_read`'s clause on thread replies, IB-6's on `unread`;
-  - (8) (P) IB-4, one message too many is unread: `note_read`'s clause
-    on a count of 0 and the example;
-  - (9) (P) IB-4, a message whose room is not listed is unread:
-    `note_read`'s clause on it;
-  - (10) (P) IB-5, the last five, or the first five of the room before
-    the filter: `lemma_ib5_only_older_ones_are_left_out`;
-  - (11) (P) IB-6, the marks come from the counts alone: IB-6's clauses;
-  - (12) (P) IB-6, a read mention counts as one: IB-6's clause that a
-    mention is unread;
-  - (13) (P) IB-7, `Mentions` lists only rooms with a message held: the
-    clause that none is left out;
-  - (14) (P) IB-7, a muted room is listed for a mention: the clause on
-    muted rooms;
-  - (15) (P) IB-7, each place of one (account, room) has a group, or the
-    last place counts: the clause that none stands twice, and the
-    example;
-  - (16) (P) IB-8, only the room's own time counts:
-    `lemma_ib8_in_values`;
-  - (17) (P) IB-8, invitations last, mentions among the unread, the
-    earliest first: the clause on two groups and the example;
-  - (18) (P) IB-8, ties the other way: `lemma_ib8_ties_stand_as_given`;
-  - (19) IB-9, invitations and read rooms too: `to_mark`'s clauses;
-  - (20) (P) IB-10, the focused room is not passed over, only its number
-    is compared, only its account is looked at, or the latest is taken
-    before the mentions: `lemma_ib10_next_is_the_first_group`;
-  - (21) (P) IB-12, the row before is tried first, the first and not the
-    last of those before is taken, or the place's number is kept:
-    `reselect`'s clauses.
-
-  Slips, the body alone:
-  - (22) `enabled` passed on as it is in `listed`;
-  - (23) 499 or 501 messages kept in `note_added`;
-  - (24) a group's messages in the opposite order, or six of them;
-  - (25) the unread count taken from another account's room of the same
-    number;
-  - (26) `Invites` steps to `Mentions` in `next_filter`;
-  - (27) `reselect` answers a place of `before`.
-
-- **Second check**: the row "The inbox" of
-  *Property tests in the shell*: not built, and owed by neither Verus
-  role. Its `TODO.md` item is asked for in the specifier's report, since
-  `TODO.md` was not the specifier's to edit.
-
-- **Human help**: none.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none, and none is needed.
-
-- **Spec review**: checked by the specifier against D430, D431,
-  ui-and-keyboard.md and the brief of the session that wrote them. The
-  shell was not there to read. A transcription of the specification of
-  IB-4 to IB-8 and IB-10 in Python, not kept, was compared with a
-  reference written from the brief in another style (each room's count
-  handed out to its messages from the newest), over 40,000 random inputs
-  of up to five rooms and thirteen messages under every filter: the
-  answers are the same, and every literal clause and the two relations
-  of IB-4 and IB-5 hold of them; the examples hold. `reselect`'s was
-  compared with a scan over every pair of lists of up to three rows out
-  of four, where `after` holds no row twice its literal clauses allow
-  one answer. Writing the mutants found two misreadings no statement
-  refused, thread replies counted and done messages not counted;
-  `lemma_ib4_what_is_counted` was added for them. Two doubts about the
-  rule of IB-4 are in section 110. The verus-auditor (D89) has not read
-  it.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: the bodies and the lemmas, the verus-prover's;
-  what the shell does with the answers (section 110, *Not proved*).
-
-- **Notes**: until the proof lands the stubs list nothing. `listed`'s
-  body is meant to be a call of `decide_notification` with nothing
-  shown. For its literal clause `kyubi-core::notify` has no public lemma
-  that an event nothing silences is shown as new while nothing is
-  (`lemma_nt1_shown_only_when_allowed` states the other direction), so
-  the prover adds one there. Section 110's *Cost* asks for no more than
-  rooms times messages steps.
-
-- **Amended the same day, before any audit or proof**, by the session
-  that wrote D430 (`claude-opus-5-6`), not by the verus-specifier, on
-  its doubts: `InboxRoom::notifying` is what a message is compared with
-  in IB-4 instead of `unread`; `InboxRoom::silenced`, the room's own
-  mute; `Note::thread` names the thread's root; `Receipt` and
-  `receipt_seen` (IB-3); `note_removed` and `account_removed` (IB-14);
-  `lemma_ib3_in_values` and
-  `lemma_ib4_an_ordinary_message_brings_nothing_back`. This text is the
-  frozen one.
-
-- **Spec review**: `claude-fable-5-2`, as the verus-auditor
-  ([D89](architecture.md#decision-records)), on the amended text. No
-  clause had to change. Taken over as text: that a receipt is handed
-  over again after an arrival, that `unread` and `mentions` hold the
-  threads' counts, that `notifying` can exceed `unread`, and that a
-  receipt is compared by time.
-
 ### 2026-12-22, Notification decision (what a sync cut short left out), not verified
 
 - **Component and properties**:
@@ -49352,6 +49575,150 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   answering `Full` always, which the contracts allow, put on top of
   those, fails 19 of the 20. The mutants listed above are still to be
   run.
+
+### 2026-12-23, Notification decision (what a sync cut short left out), verified
+
+- **Component and properties**:
+  [10. Notification decision](verification.md#10-notification-decision),
+  NT-27 to NT-29, from [D432](architecture.md#decision-records) (bug
+  B376), in `kyubi-core::notify::report`:
+  `NotifySession::asks_for_missed` (NT-27), `missed_events` (NT-28) and
+  `NotifySession::asks_again` (NT-29), with their twelve lemmas.
+  Attempted and proved: all three. Not proved: none. The specification
+  is the second freeze, commit `133a27dd`, of the entry "Notification
+  decision (what a sync cut short left out, amended after its audit)",
+  where the three were NT-26 to NT-28: D321's NT-26 landed first; no
+  specification function, `requires`, `ensures` or lemma statement
+  changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, and its
+  audit, `claude-fable-5-2`, as the entry of the freeze says. The proof,
+  `claude-opus-5-6`, as the verus-prover, a subagent of the session that
+  writes the caller (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. No switch of model, no escalation to
+  the specifier.
+
+- **Size**: by hand over the added lines of `report.rs`, blank and
+  comment lines left out: 31 exec lines and 98 proof lines (invariants,
+  hints, lemma bodies and three private lemmas), ratio 3.2.
+
+- **Effort**: one session of under half an hour. Verus ran in the
+  container. The first focused run of `notify::report` gave 64 verified,
+  1 error: two postconditions of `asks_again` at the exit inside its
+  loop, whose invariant did not restate what the checks before the loop
+  had settled (a missing invariant). The second run verified the module.
+  Three more runs dropped hints to see which are needed; an assertion in
+  `missed_events`, one in
+  `lemma_nt29_only_the_oldest_event_ends_the_search` and one invariant
+  of `asks_again` were not, and are gone. Final: `notify::report` 65
+  verified, 0 errors, with the dearest of the new proofs,
+  `lemma_nt28_in_values`, at about 360,000 rlimit units; all of
+  `kyubi-core` under `--no-cheating`, 6,129 verified, 0 errors, 274 s
+  with the build; `verus-api-check.py`, 0 findings.
+
+- **Exec bugs a failed proof exposed**: none. The one failed run needed
+  an invariant.
+
+- **Second statements**: as the entry of the freeze lists them, all
+  proved.
+
+- **Mutants**: planned, not run by the prover
+  ([D84](architecture.md#decision-records)). The plan stands in the
+  entry of the freeze.
+
+- **Second check**: unchanged: the row "Notification decision" of
+  *Property tests in the shell* is not built for NT-27 to NT-29, and is
+  a [TODO.md](../TODO.md) item, "The test of what a cut sync left out".
+  Until then these three are verified against a specification that no
+  test of another author checks.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. verusfmt lays out a `matches!`
+  behind `&&` badly, so `asks_for_missed` binds it first.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover found no gap in the specification. The
+  text as amended has still not been read by the auditor.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell passes and does with the answers
+  (section 10, *Not proved*).
+
+- **Notes**: `missed_events` is one walk from the last place to the
+  first, whose invariant is that the places taken so far, followed by
+  what the specification gives for the events not yet walked, is the
+  whole answer. The private lemmas say what the first `n` events give
+  place by place (`lemma_missed_before`), that only `known` is read
+  (`lemma_missed_reads_known`), and what a batch behind another gives
+  (`lemma_missed_behind`); the last two carry the relations on dates and
+  on batches.
+
+### 2026-12-23, Notification decision (what a sync cut short left out, a room's first part), verified
+
+- **What**: component 10, `kyubi-core::notify::report`, a third freeze
+  of NT-27 with its proof, in one step. `GapFacts` has one field more,
+  `room_known`: whether the session had heard of any event of the room
+  before the part. Without one nothing is asked. Changed:
+  `spec_asks_for_missed`, the contract of `asks_for_missed`,
+  `lemma_nt27_a_session_asks`, `lemma_nt27_each_fact_alone` and
+  `lemma_nt27_in_values`. NT-28 and NT-29 stand as they were.
+
+- **Why**: the review of the caller, by the shell-reviewer. A room just
+  joined has a first part that is cut short, so the session would have
+  asked for its history and notified of messages from before the user
+  was there.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the change of the specification and its proof,
+  `claude-opus-5-6`, by the session that writes the caller and not by
+  the two roles, since it is one conjunct. The audit,
+  `claude-fable-5-2`, as the verus-auditor.
+
+- **Size**: one exec line, no proof line.
+
+- **Effort**: `notify::report` verified at the first run, 65 verified, 0
+  errors, and 66 once `NotifySession` was made `Copy`.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: the literal clause of `asks_for_missed` and the
+  three lemmas, each with the new fact.
+
+- **Mutants**: not run ([D84](architecture.md#decision-records)). The
+  one to add: `asks_for_missed` without `room_known`.
+
+- **Second check**: unchanged, a [TODO.md](../TODO.md) item.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the auditor read NT-27 to NT-29 whole. No contract
+  demands a wrong answer. One accepted one: with the join itself heard
+  of, the next burst would have named the room's history as missed,
+  since a known event hides nothing behind it (NT-28). The answer is in
+  what counts as known: all that lies before the first event of the room
+  that a sync of the session brought. The shell marks it, and
+  *Not proved* says so. The auditor has not read that answer.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell passes and does with the answers
+  (section 10, *Not proved*).
 
 ### 2026-12-22, Appearance resolution (the system's contrast), not verified
 

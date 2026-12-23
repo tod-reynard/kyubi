@@ -223,9 +223,10 @@ From
   (sending to several rooms), `AA-` (adding an account), `BA-` (the
   status bar), `MS-` (message search), `QT-` (quiet and its reasons),
   `JL-` (joining and leaving a room), `QS-` (the quick switcher's
-  order), `RF-` (received files), `WR-` (what a re-encoded picture is
-  written with, in `attachment`), `WA-` (wrong-account guards). The
-  ranges are in the [summary table](../verification.md#summary).
+  order), `IB-` (the inbox, in `inbox`), `RF-` (received files), `WR-`
+  (what a re-encoded picture is written with, in `attachment`), `WA-`
+  (wrong-account guards). The ranges are in the
+  [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a

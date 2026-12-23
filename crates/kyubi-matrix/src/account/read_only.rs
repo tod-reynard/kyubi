@@ -170,9 +170,13 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::ConfirmSas { .. }
         | Command::CancelVerification { .. } => Asks::Account(Act::Verify),
         // `super::links` and `super::receipts` ask, the latter also for a
-        // thread that is marked read.
-        Command::Links(LinkCommand::Open { .. } | LinkCommand::Permalink { .. })
+        // thread and for rooms that are marked read. Where a message is,
+        // is read from the account's own store.
+        Command::Links(
+            LinkCommand::Open { .. } | LinkCommand::Permalink { .. } | LinkCommand::Locate { .. },
+        )
         | Command::Receipts(_)
+        | Command::MarkRead(_)
         // The account's own data, keys and session: nothing in a room.
         // Others can look up a device's name and keys, and D350 leaves
         // both to the user.
@@ -217,7 +221,8 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::ReadInvitation { .. }
         | Command::Polls(PollCommand::Room { .. })
         | Command::Threads(
-            ThreadCommand::MarkRead { .. }
+            ThreadCommand::Find { .. }
+            | ThreadCommand::MarkRead { .. }
             | ThreadCommand::SetSubscription { .. }
             | ThreadCommand::HideThreaded { .. }
             | ThreadCommand::RoomActive { .. }

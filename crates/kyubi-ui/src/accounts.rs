@@ -689,8 +689,12 @@ impl AccountModel {
             | AccountEvent::Preview { .. }
             // And why an account was not started to the status line.
             | AccountEvent::TorRequired
-            // And a notification's facts to the window's notifier.
+            // And a notification's facts to the window's notifier, and what
+            // was read, deleted or active to its inbox (`workspace/inbox.rs`).
             | AccountEvent::Notification(_)
+            | AccountEvent::ReadUpTo { .. }
+            | AccountEvent::Deleted(_)
+            | AccountEvent::Activity(_)
             // And the account's timed mutes too (`workspace/quiet.rs`).
             | AccountEvent::Mutes(_)
             | AccountEvent::ServiceStatus { .. } => {}

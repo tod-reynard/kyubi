@@ -1052,6 +1052,44 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       every text of a head within the head's box down to the least width
       a panel may have.
 
+- [ ] The end-to-end test of a burst (bug B376,
+      [D432](docs/architecture.md#decision-records)): send three
+      messages at once, the middle one a mention, to a room that is not
+      open, and find the mention notified of and in the inbox. The mock
+      homeserver's tests cover it; a real server's `limited` was tried
+      by hand alone. Done when the test runs in the end-to-end tier.
+
+- [ ] The inbox: what is left
+  ([D430, D431](docs/architecture.md#decision-records), built
+  2026-12-22). Each of these is missing, not broken; done when each is
+  built or refused with its reason in the design documents.
+  - The counts of a room's threads. matrix-sdk 0.20.1 lists a room's
+    threads only after a request, so a room unread only in a thread is
+    not listed after a restart.
+  - A message edited after it arrived keeps its first text in the inbox,
+    and one whose key comes later goes on saying that it is encrypted,
+    unless another account of the window could read it.
+  - A mention from before the start counts in its room's line, but the
+    message itself is not listed
+    ([Q730](docs/open-questions.md#for-the-user)).
+  - A reply in a thread opens the thread, but not at the reply.
+  - A desktop notification opens the room, not the message in it, though
+    the inbox can now do that.
+  - People who ask to join a room the user moderates are not listed.
+  - "Did this notify?" (D342) does not answer for a message selected in
+    the inbox.
+  - `kyubi_core::inbox::room_done` has no caller since a room marked
+    read is taken out by what its receipts covered. Take it and IB-3's
+    clause for it out, or give it a use.
+  - The inbox lists every account of the window. Before anything
+    switches a window's profile (`switch_profile`), it must drop the
+    accounts of the other profile and their events' numbers.
+  - The test of `kyubi_core::inbox` that does not come from its
+    specification, by neither Verus role
+    ([D77](docs/architecture.md#decision-records)); what it covers is in
+    [verification.md](docs/verification.md#property-tests-in-the-shell),
+    the row "The inbox".
+
 ## Accessibility
 
 What M6 built is under Done. What is left of the rules in
@@ -1252,6 +1290,16 @@ What M6 built is under Done. What is left of the rules in
 
 ## Verified core
 
+- [ ] The test of what a cut sync left out (NT-27 to NT-29, component
+      10;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
+      the row "Notification decision"), by neither Verus role and by
+      somebody who has not read the specification functions of
+      `kyubi-core::notify` (D77), in `kyubi-matrix`, written from
+      [D432](docs/architecture.md#decision-records). What it covers is
+      in the row. Done when it fails on the frozen spec's stub bodies
+      and passes on the proved ones.
+
 - [ ] When a room's send queue takes a message of a broadcast
       ([D231](docs/architecture.md#decision-records)). *Problem:*
       `admitted`, `settled`, `standing` and `ended` in
@@ -1276,16 +1324,6 @@ What M6 built is under Done. What is left of the rules in
       Done when it passes on the proved bodies, fails on the frozen
       spec's stubs, and the row "Wrong-account guards" of that table
       says so.
-
-- [ ] The test of what a cut sync left out (NT-27 to NT-29, component
-      10;
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
-      the row "Notification decision"), by neither Verus role and by
-      somebody who has not read the specification functions of
-      `kyubi-core::notify` (D77), in `kyubi-matrix`, written from
-      [D432](docs/architecture.md#decision-records). What it covers is
-      in the row. Done when it fails on the frozen spec's stub bodies
-      and passes on the proved ones.
 
 - [ ] The status bar's independent test (BA-1 to BA-8, component 109;
       [verification.md](docs/verification.md#property-tests-in-the-shell),
@@ -6702,10 +6740,11 @@ What M6 built is under Done. What is left of the rules in
       used up spins for ever ([check-ledger.md](docs/check-ledger.md),
       2026-12-22 and 2026-12-23). Three tests did and are mended; the 40
       or so other files of `kyubi-matrix` tests that start one are not
-      looked at. Intended: one helper that owns the server and drops it
-      with a budget of its own, used by all of them, or a fix in
-      `wiremock`. Done when no test drops a mock server by itself and a
-      loop of the suite shows no hang.
+      looked at. The helper is `tests/mock_server.rs` (2026-12-23),
+      which `notify`, `mark_read` and `downloads` use: a server dropped
+      on a thread of its own. Remaining: the other files. Done when no
+      test drops a mock server by itself and a loop of the suite shows
+      no hang.
 
 ## Feature modules
 
@@ -10499,6 +10538,20 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       first.
 
 ## Done
+
+- [x] Hear of every message of a burst. *Problem:* in a room that no
+      panel shows, only the newest of several messages that arrive
+      between two sync answers reached kyubi (bug B376,
+      [bug ledger](docs/bug-ledger.md)), so a mention before it raised
+      no notification and was not in the inbox. *Done 2026-12-23*
+      ([D432](docs/architecture.md#decision-records)): where the server
+      says that a room's part was cut short, the account asks for the
+      room's older messages, one room at a time. Whether to ask, when to
+      stop and what was missed is `kyubi_core::notify` (NT-27 to NT-29,
+      verified); the asking is `kyubi_matrix::account::missed`.
+      *Checked:* Verus; the mock homeserver tests in
+      `crates/kyubi-matrix/tests/notify.rs`; bursts sent to the running
+      app on a local tuwunel.
 
 - [x] The form for a new account asks how it connects, and logs in
       through the browser

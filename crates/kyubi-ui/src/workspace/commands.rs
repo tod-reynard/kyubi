@@ -214,6 +214,20 @@ impl Workspace {
             self.notifier.opens(None).is_some(),
             &["notifications::Open"],
         );
+        let line = self.inbox_line();
+        needs(
+            line.is_some(),
+            &[
+                "notifications::WriteSelected",
+                "notifications::PreviewSelected",
+                "notifications::SplitSelected",
+            ],
+        );
+        needs(
+            line.is_some_and(|line| self.inbox_marks(line)),
+            &["notifications::MarkRead"],
+        );
+        needs(self.inbox.can_mark(), &["notifications::MarkAllRead"]);
         needs(
             self.manager_selection(panel.raw()).is_some(),
             &[

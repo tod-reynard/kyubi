@@ -21,12 +21,25 @@
 //! them: an event is one number for the whole profile, and a room is one only
 //! together with its account.
 use crate::layout::AcctRef;
-use crate::notify::{EventFacts, NotifySettings};
+use crate::notify::{self, EventFacts, NotifyAnswer, NotifySettings, Shown};
 #[cfg(verus_only)]
-use crate::notify::{EventModel, spec_notify};
+use crate::notify::{EventModel, lemma_nt1_what_a_first_event_shows, spec_notify};
+#[cfg(verus_only)]
+use cases::{
+    lemma_inbox_at, lemma_inbox_in_words, lemma_listed_is_unread, lemma_newer_grows,
+    lemma_notes_upto, lemma_reselected_in_words, lemma_same_at, lemma_sorted_is_the_inbox,
+    lemma_to_mark, lemma_unread_at, spec_counted,
+};
+use scan::{in_order, is_unread, made_groups, place_of};
 use vstd::prelude::*;
 
 verus! {
+
+mod cases;
+
+mod scan;
+
+mod sorting;
 
 /// IB-1. Whether the inbox lists an event: the notification decision (NT-1 to
 /// NT-9) would show it as a new notification, were `notifications.enabled` on
@@ -605,8 +618,12 @@ pub fn listed(ev: &EventFacts<'_>, settings: NotifySettings, own: &[u64]) -> (li
             reply.mode is Subscribed && reply.subscription is Subscribed)
         },
 {
-    let _ = (ev, settings, own);
-    false
+    let shown: Vec<Shown> = Vec::new();
+    let on = NotifySettings { enabled: true, do_not_disturb: false, ..settings };
+    proof {
+        lemma_nt1_what_a_first_event_shows(ev@, on, own@);
+    }
+    matches!(notify::decide_notification(ev, on, own, shown.as_slice()), NotifyAnswer::Show(_))
 }
 
 /// The list once a message arrived.
@@ -659,8 +676,39 @@ pub fn note_added(notes: Vec<Note>, new: Note) -> (list: Vec<Note>)
         new.mention ==> exists|i: int|
             0 <= i < list@.len() && (#[trigger] list@[i]).event == new.event && list@[i].mention,
 {
-    let _ = new;
-    notes
+    let mut at: usize = 0;
+    while at < notes.len()
+        invariant
+            at <= notes@.len(),
+            forall|i: int| 0 <= i < at ==> (#[trigger] notes@[i]).event != new.event,
+            spec_held_from(notes@, new.event, 0) == spec_held_from(notes@, new.event, at as int),
+        decreases notes@.len() - at,
+    {
+        let held = notes[at];
+        if held.event == new.event {
+            if held.mention || !new.mention {
+                return notes;
+            }
+            let mut list = notes;
+            if held.account.same(new.account) {
+                list[at] = Note { done: held.done, ..new };
+                assert(list@[at as int].event == new.event && list@[at as int].mention);
+                return list;
+            }
+            list.remove(at);
+            list.insert(0, new);
+            assert(list@ =~= seq![new] + notes@.remove(at as int));
+            assert(list@[0].event == new.event && list@[0].mention);
+            return list;
+        }
+        at += 1;
+    }
+    let mut list = notes;
+    list.insert(0, new);
+    if list.len() > MAX_NOTES {
+        list.truncate(MAX_NOTES);
+    }
+    list
 }
 
 /// The list once the user is done with one message.
@@ -676,8 +724,28 @@ pub fn note_done(notes: Vec<Note>, event: u64) -> (list: Vec<Note>)
                 &&& Note { done: notes@[i].done, ..list@[i] } == notes@[i]
             },
 {
-    let _ = event;
-    notes
+    let ghost given = notes@;
+    let mut list = notes;
+    let mut at: usize = 0;
+    while at < list.len()
+        invariant
+            at <= list@.len(),
+            list@.len() == given.len(),
+            forall|i: int|
+                0 <= i < at ==> #[trigger] list@[i] == spec_marked(
+                    given[i],
+                    given[i].event == event,
+                ),
+            forall|i: int| at <= i < list@.len() ==> #[trigger] list@[i] == given[i],
+        decreases list@.len() - at,
+    {
+        let note = list[at];
+        if note.event == event {
+            list[at] = Note { done: true, ..note };
+        }
+        at += 1;
+    }
+    list
 }
 
 /// The list once the user is done with a room of an account.
@@ -697,8 +765,29 @@ pub fn room_done(notes: Vec<Note>, account: AcctRef, room: u64) -> (list: Vec<No
                 &&& Note { done: notes@[i].done, ..list@[i] } == notes@[i]
             },
 {
-    let _ = (account, room);
-    notes
+    let list = receipt_seen(notes, account, room, Receipt::Whole, u64::MAX);
+    proof {
+        assert(list@ =~= notes@.map_values(
+            |note: Note| spec_marked(note, note.account == account && note.room == room),
+        ));
+    }
+    list
+}
+
+/// Whether a receipt for a message of the time `at` in a room of an account
+/// covers a message.
+fn covered(note: Note, account: AcctRef, room: u64, receipt: Receipt, at: u64) -> (covers: bool)
+    ensures
+        covers == spec_covered(note, account, room, receipt, at),
+{
+    note.room == room && note.at <= at && note.account.same(account) && match receipt {
+        Receipt::Whole => true,
+        Receipt::Main => note.thread.is_none(),
+        Receipt::Thread(root) => match note.thread {
+            Some(of) => of == root,
+            None => false,
+        },
+    }
 }
 
 /// The list once a read receipt of the account's own came, from here or from
@@ -736,8 +825,28 @@ pub fn receipt_seen(
                 }
             },
 {
-    let _ = (account, room, receipt, at);
-    notes
+    let ghost given = notes@;
+    let mut list = notes;
+    let mut place: usize = 0;
+    while place < list.len()
+        invariant
+            place <= list@.len(),
+            list@.len() == given.len(),
+            forall|i: int|
+                0 <= i < place ==> #[trigger] list@[i] == spec_marked(
+                    given[i],
+                    spec_covered(given[i], account, room, receipt, at),
+                ),
+            forall|i: int| place <= i < list@.len() ==> #[trigger] list@[i] == given[i],
+        decreases list@.len() - place,
+    {
+        let note = list[place];
+        if covered(note, account, room, receipt, at) {
+            list[place] = Note { done: true, ..note };
+        }
+        place += 1;
+    }
+    list
 }
 
 /// The list once a message was deleted.
@@ -756,8 +865,35 @@ pub fn note_removed(notes: Vec<Note>, event: u64) -> (list: Vec<Note>)
         (forall|i: int| 0 <= i < notes@.len() ==> (#[trigger] notes@[i]).event != event) ==> list@
             == notes@,
 {
-    let _ = event;
-    notes
+    let ghost keeps = |note: Note| note.event != event;
+    let mut list = notes;
+    let mut kept: usize = 0;
+    let mut at: usize = 0;
+    while at < list.len()
+        invariant
+            kept <= at <= list@.len(),
+            list@.len() == notes@.len(),
+            keeps == (|note: Note| note.event != event),
+            list@.take(kept as int) == notes@.take(at as int).filter(keeps),
+            forall|i: int| at <= i < list@.len() ==> #[trigger] list@[i] == notes@[i],
+        decreases list@.len() - at,
+    {
+        let note = list[at];
+        proof {
+            lemma_filter_step(notes@, keeps, at as int);
+        }
+        if note.event != event {
+            list[kept] = note;
+            kept += 1;
+        }
+        at += 1;
+    }
+    list.truncate(kept);
+    proof {
+        assert(notes@.take(at as int) =~= notes@);
+        lemma_kept(notes@, keeps);
+    }
+    list
 }
 
 /// The list once an account left the profile.
@@ -776,8 +912,35 @@ pub fn account_removed(notes: Vec<Note>, account: AcctRef) -> (list: Vec<Note>)
         (forall|i: int| 0 <= i < notes@.len() ==> (#[trigger] notes@[i]).account != account)
             ==> list@ == notes@,
 {
-    let _ = account;
-    notes
+    let ghost keeps = |note: Note| note.account != account;
+    let mut list = notes;
+    let mut kept: usize = 0;
+    let mut at: usize = 0;
+    while at < list.len()
+        invariant
+            kept <= at <= list@.len(),
+            list@.len() == notes@.len(),
+            keeps == (|note: Note| note.account != account),
+            list@.take(kept as int) == notes@.take(at as int).filter(keeps),
+            forall|i: int| at <= i < list@.len() ==> #[trigger] list@[i] == notes@[i],
+        decreases list@.len() - at,
+    {
+        let note = list[at];
+        proof {
+            lemma_filter_step(notes@, keeps, at as int);
+        }
+        if !note.account.same(account) {
+            list[kept] = note;
+            kept += 1;
+        }
+        at += 1;
+    }
+    list.truncate(kept);
+    proof {
+        assert(notes@.take(at as int) =~= notes@);
+        lemma_kept(notes@, keeps);
+    }
+    list
 }
 
 /// Whether the message at place `at` counts as read.
@@ -806,8 +969,15 @@ pub fn note_read(rooms: &[InboxRoom], notes: &[Note], at: usize) -> (read: bool)
                 &&& at < rooms@[r].notifying ==> !read
             },
 {
-    let _ = (rooms, notes, at);
-    true
+    if at >= notes.len() {
+        return true;
+    }
+    let home = place_of(rooms, notes[at].account, notes[at].room);
+    proof {
+        let note = notes@[at as int];
+        lemma_newer_grows(notes@, note.account, note.room, at as nat, at as nat);
+    }
+    !is_unread(rooms, notes, at, home)
 }
 
 /// Decides the inbox's groups, the first to draw first, from the rooms of the
@@ -908,8 +1078,20 @@ pub fn inbox_groups(
                 &&& groups@[k].unread ==> first.invited || groups@[j].unread
             },
 {
-    let _ = (rooms, notes, filter, show_read);
-    Vec::new()
+    let (made, keys) = made_groups(rooms, notes, filter, show_read);
+    let groups = in_order(made.as_slice(), keys.as_slice());
+    proof {
+        lemma_sorted_is_the_inbox(rooms@, notes@, filter, show_read, made@, keys@, groups@);
+        lemma_inbox_in_words(rooms@, notes@, filter, show_read, groups@);
+        assert forall|r: int|
+            #![trigger rooms@[r]]
+            0 <= r < rooms@.len() && spec_place_of(rooms@, rooms@[r].account, rooms@[r].room, r)
+                && !rooms@[r].muted && !rooms@[r].silenced && spec_counted(
+                filter,
+                rooms@[r],
+            ) implies spec_grouped(rooms@, notes@, filter, show_read, r) by {}
+    }
+    groups
 }
 
 /// The rooms "Mark all read" covers, as places in `rooms`, for the groups the
@@ -934,8 +1116,24 @@ pub fn to_mark(rooms: &[InboxRoom], groups: &[Group]) -> (places: Vec<usize>)
                 groups@[j].room,
             ),
 {
-    let _ = (rooms, groups);
-    Vec::new()
+    let mut places: Vec<usize> = Vec::new();
+    let mut at: usize = 0;
+    while at < groups.len()
+        invariant
+            at <= groups@.len(),
+            places@ == spec_to_mark(rooms@, groups@, at as nat),
+        decreases groups@.len() - at,
+    {
+        let room = groups[at].room;
+        if groups[at].unread && room < rooms.len() && !rooms[room].invited {
+            places.push(room);
+        }
+        at += 1;
+    }
+    proof {
+        lemma_to_mark(rooms@, groups@, groups@.len());
+    }
+    places
 }
 
 /// The room to open next, as a place in `rooms`: the first unread one of any
@@ -956,7 +1154,33 @@ pub fn next_unread(rooms: &[InboxRoom], notes: &[Note], focused: Option<(AcctRef
                 != rooms@[r as int].room
         },
 {
-    let _ = (rooms, notes, focused);
+    let groups = inbox_groups(rooms, notes, Filter::All, false);
+    let mut at: usize = 0;
+    while at < groups.len()
+        invariant
+            at <= groups@.len(),
+            spec_inbox(rooms@, notes@, Filter::All, false, groups@),
+            forall|k: int| 0 <= k < groups@.len() ==> (#[trigger] groups@[k]).room < rooms@.len(),
+            forall|k: int|
+                0 <= k < at ==> !spec_awaits(
+                    rooms@,
+                    notes@,
+                    focused,
+                    (#[trigger] groups@[k]).room as int,
+                ),
+        decreases groups@.len() - at,
+    {
+        let r = groups[at].room;
+        let room = rooms[r];
+        let here = match focused {
+            Some((account, of)) => of == room.room && account.same(room.account),
+            None => false,
+        };
+        if groups[at].unread && !here {
+            return Some(r);
+        }
+        at += 1;
+    }
     None
 }
 
@@ -984,8 +1208,58 @@ pub fn next_filter(filter: Filter, back: bool) -> (next: Filter)
         back && filter is Direct ==> next is Mentions,
         back && filter is Mentions ==> next is All,
 {
-    let _ = back;
-    filter
+    if back {
+        match filter {
+            Filter::All => Filter::Invites,
+            Filter::Mentions => Filter::All,
+            Filter::Direct => Filter::Mentions,
+            Filter::Threads => Filter::Direct,
+            Filter::Invites => Filter::Threads,
+        }
+    } else {
+        match filter {
+            Filter::All => Filter::Mentions,
+            Filter::Mentions => Filter::Direct,
+            Filter::Direct => Filter::Threads,
+            Filter::Threads => Filter::Invites,
+            Filter::Invites => Filter::All,
+        }
+    }
+}
+
+/// The first place of a row.
+fn place_of_row(rows: &[Row], row: Row) -> (place: Option<usize>)
+    ensures
+        place is Some <==> rows@.contains(row),
+        place matches Some(p) ==> p < rows@.len() && rows@[p as int] == row && forall|q: int|
+            0 <= q < p ==> #[trigger] rows@[q] != row,
+{
+    let mut at: usize = 0;
+    while at < rows.len()
+        invariant
+            at <= rows@.len(),
+            forall|q: int| 0 <= q < at ==> #[trigger] rows@[q] != row,
+        decreases rows@.len() - at,
+    {
+        if same_row(rows[at], row) {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// Whether two rows are one.
+fn same_row(a: Row, b: Row) -> (same: bool)
+    ensures
+        same == (a == b),
+{
+    match (a, b) {
+        (Row::Room { account, room }, Row::Room { account: other, room: of }) => room == of
+            && account.same(other),
+        (Row::Note { event }, Row::Note { event: other }) => event == other,
+        _ => false,
+    }
 }
 
 /// Where the selection stands once the rows `before`, with the selection at
@@ -1022,8 +1296,93 @@ pub fn reselect(before: &[Row], at: usize, after: &[Row]) -> (to: Option<usize>)
             0usize,
         ),
 {
-    let _ = (before, at, after);
-    None
+    if at < before.len() {
+        let mut from: usize = at;
+        while from < before.len()
+            invariant
+                at <= from <= before@.len(),
+                spec_kept_from(before@, after@, at as int) == spec_kept_from(
+                    before@,
+                    after@,
+                    from as int,
+                ),
+            decreases before@.len() - from,
+        {
+            if let Some(place) = place_of_row(after, before[from]) {
+                proof {
+                    lemma_reselected_in_words(before@, at as int, after@, Some(place));
+                }
+                return Some(place);
+            }
+            from += 1;
+        }
+        let mut upto: usize = at;
+        while upto > 0
+            invariant
+                upto <= at < before@.len(),
+                spec_kept_before(before@, after@, at as int) == spec_kept_before(
+                    before@,
+                    after@,
+                    upto as int,
+                ),
+                spec_kept_from(before@, after@, at as int) is None,
+            decreases upto,
+        {
+            upto -= 1;
+            if let Some(place) = place_of_row(after, before[upto]) {
+                proof {
+                    lemma_reselected_in_words(before@, at as int, after@, Some(place));
+                }
+                return Some(place);
+            }
+        }
+    }
+    let to = if after.is_empty() {
+        None
+    } else {
+        Some(0)
+    };
+    proof {
+        lemma_reselected_in_words(before@, at as int, after@, to);
+    }
+    to
+}
+
+/// One message more, kept or not.
+proof fn lemma_filter_step(notes: Seq<Note>, keeps: spec_fn(Note) -> bool, at: int)
+    requires
+        0 <= at < notes.len(),
+    ensures
+        notes.take(at + 1).filter(keeps) == if keeps(notes[at]) {
+            notes.take(at).filter(keeps).push(notes[at])
+        } else {
+            notes.take(at).filter(keeps)
+        },
+{
+    reveal(Seq::filter);
+    assert(notes.take(at + 1).drop_last() =~= notes.take(at));
+}
+
+/// What is left of a list (IB-14).
+proof fn lemma_kept(notes: Seq<Note>, keeps: spec_fn(Note) -> bool)
+    ensures
+        notes.filter(keeps).len() <= notes.len(),
+        forall|i: int|
+            0 <= i < notes.filter(keeps).len() ==> keeps(#[trigger] notes.filter(keeps)[i]),
+        forall|i: int|
+            0 <= i < notes.len() && keeps(#[trigger] notes[i]) ==> notes.filter(keeps).contains(
+                notes[i],
+            ),
+        (forall|i: int| 0 <= i < notes.len() ==> keeps(#[trigger] notes[i])) ==> notes.filter(keeps)
+            == notes,
+    decreases notes.len(),
+{
+    if notes.len() > 0 && (forall|i: int| 0 <= i < notes.len() ==> keeps(#[trigger] notes[i])) {
+        let n = notes.len() - 1;
+        lemma_filter_step(notes, keeps, n);
+        assert(notes.take(n + 1) =~= notes);
+        lemma_kept(notes.take(n), keeps);
+    }
 }
 
 /// IB-2, over time: from a list that holds no event twice and no more than
@@ -1052,6 +1411,51 @@ pub proof fn lemma_ib2_an_event_is_held_once(notes: Seq<Note>, new: Note, again:
         again.mention && !new.mention && (again.account != new.account || again.done == new.done)
             ==> spec_added(spec_added(notes, new), again) == spec_added(notes, again),
 {
+    lemma_held_from(notes, new.event, 0);
+    let added = spec_added(notes, new);
+    lemma_held_from(added, new.event, 0);
+    match spec_held_from(notes, new.event, 0) {
+        Some(at) => {
+            if new.mention && !notes[at].mention && notes[at].account != new.account {
+                assert(added[0] == new);
+                assert(forall|k: int| 1 <= k <= at ==> #[trigger] added[k] == notes[k - 1]);
+                assert(forall|k: int| at < k < added.len() ==> #[trigger] added[k] == notes[k]);
+            } else if new.mention && !notes[at].mention {
+                assert(added[at].event == new.event && added[at].mention);
+                assert(forall|k: int| 0 <= k < at ==> #[trigger] added[k] == notes[k]);
+            }
+        },
+        None => {
+            assert(added[0] == new);
+            assert(forall|k: int| 1 <= k < added.len() ==> #[trigger] added[k] == notes[k - 1]);
+            if again.mention && !new.mention && (again.account != new.account || again.done
+                == new.done) {
+                assert(spec_held_from(added, new.event, 0) == Some(0int));
+                assert(Note { done: new.done, ..again }.done == new.done);
+                assert(spec_added(added, again) =~= spec_added(notes, again));
+            }
+        },
+    }
+}
+
+/// What the first place that holds an event says of the places before it.
+proof fn lemma_held_from(notes: Seq<Note>, event: u64, from: int)
+    requires
+        0 <= from <= notes.len(),
+    ensures
+        match spec_held_from(notes, event, from) {
+            Some(at) => {
+                &&& from <= at < notes.len()
+                &&& notes[at].event == event
+                &&& forall|i: int| from <= i < at ==> (#[trigger] notes[i]).event != event
+            },
+            None => forall|i: int| from <= i < notes.len() ==> (#[trigger] notes[i]).event != event,
+        },
+    decreases notes.len() - from,
+{
+    if from < notes.len() && notes[from].event != event {
+        lemma_held_from(notes, event, from + 1);
+    }
 }
 
 /// IB-4, as a relation: of two messages of one room that are neither thread
@@ -1073,6 +1477,9 @@ pub proof fn lemma_ib4_the_newest_are_the_unread_ones(
             ==> spec_unread(rooms, notes, i),
         notes[i].thread is Some && spec_unread(rooms, notes, j) ==> spec_unread(rooms, notes, i),
 {
+    if spec_unread(rooms, notes, j) {
+        lemma_newer_grows(notes, notes[i].account, notes[i].room, i as nat, j as nat);
+    }
 }
 
 /// IB-5. No wanted message is passed over: one that a group does not list has
@@ -1094,6 +1501,7 @@ pub proof fn lemma_ib5_only_older_ones_are_left_out(
         forall|k: int|
             0 <= k < 5 ==> (#[trigger] spec_notes(rooms, notes, filter, show_read, r)[k]) < i,
 {
+    lemma_notes_upto(rooms, notes, filter, show_read, r, notes.len());
 }
 
 /// IB-8. The time a group stands by is the latest there is: no earlier than
@@ -1107,7 +1515,18 @@ pub proof fn lemma_ib8_the_latest_time(notes: Seq<Note>, list: Seq<usize>, at: u
         spec_latest(notes, list, at) == at || exists|k: int|
             0 <= k < list.len() && spec_latest(notes, list, at)
                 == notes[#[trigger] list[k] as int].at,
+    decreases list.len(),
 {
+    if list.len() > 0 {
+        let front = list.drop_last();
+        lemma_ib8_the_latest_time(notes, front, at);
+        assert forall|k: int| 0 <= k < list.len() implies spec_latest(notes, list, at)
+            >= notes[#[trigger] list[k] as int].at by {
+            if k < front.len() {
+                assert(front[k] == list[k]);
+            }
+        }
+    }
 }
 
 /// IB-10. The next unread room is read off the inbox itself: it is the room
@@ -1136,6 +1555,14 @@ pub proof fn lemma_ib10_next_is_the_first_group(
         next == Some(groups[k].room),
         groups[k].unread,
 {
+    let r = groups[k].room as int;
+    lemma_listed_is_unread(rooms, notes, r);
+    assert(spec_awaits(rooms, notes, focused, r));
+    if let Some(p) = next {
+        if p != r {
+            let m = lemma_inbox_at(rooms, notes, Filter::All, false, groups, p as int);
+        }
+    }
 }
 
 /// IB-10. And where every group is an invitation or the focused room, there
@@ -1181,6 +1608,20 @@ pub proof fn lemma_ib13_the_answer_is_the_only_one(
                 &&& one[k].notes@ == other[k].notes@
             },
 {
+    if one.len() > other.len() {
+        lemma_same_at(rooms, notes, filter, show_read, one, other, other.len() as int);
+    }
+    if other.len() > one.len() {
+        lemma_same_at(rooms, notes, filter, show_read, other, one, one.len() as int);
+    }
+    assert forall|k: int| 0 <= k < one.len() implies {
+        &&& (#[trigger] one[k]).room == other[k].room
+        &&& one[k].unread == other[k].unread
+        &&& one[k].mention == other[k].mention
+        &&& one[k].notes@ == other[k].notes@
+    } by {
+        lemma_same_at(rooms, notes, filter, show_read, one, other, k);
+    }
 }
 
 /// A room without marks, all of whose messages notify, for the examples below.
@@ -1233,6 +1674,59 @@ pub closed spec fn spec_example_notes(ana: AcctRef, ben: AcctRef) -> Seq<Note> {
     ]
 }
 
+/// Which place counts for each room of the example, and which messages of it
+/// are unread.
+proof fn lemma_example(ana: AcctRef, ben: AcctRef)
+    requires
+        ana != ben,
+    ensures
+        ({
+            let rooms = spec_example_rooms(ana, ben);
+            let notes = spec_example_notes(ana, ben);
+            &&& spec_place_of(rooms, ana, 1, 0)
+            &&& spec_place_of(rooms, ana, 2, 1)
+            &&& spec_place_of(rooms, ben, 1, 2)
+            &&& spec_place_of(rooms, ben, 3, 3)
+            &&& spec_place_of(rooms, ana, 5, 5)
+            &&& !spec_place_of(rooms, ana, 1, 6)
+            &&& spec_unread(rooms, notes, 0)
+            &&& spec_unread(rooms, notes, 1)
+            &&& spec_unread(rooms, notes, 2)
+            &&& spec_unread(rooms, notes, 3)
+            &&& !spec_unread(rooms, notes, 4)
+            &&& !spec_unread(rooms, notes, 5)
+        }),
+{
+    let rooms = spec_example_rooms(ana, ben);
+    let notes = spec_example_notes(ana, ben);
+    reveal_with_fuel(spec_newer, 7);
+    lemma_unread_at(rooms, notes, 0, 2);
+    lemma_unread_at(rooms, notes, 2, 1);
+    lemma_unread_at(rooms, notes, 3, 0);
+}
+
+/// Which messages of the example are of which room, and which rooms are
+/// unread or have an unread mention.
+proof fn lemma_example_marks(ana: AcctRef, ben: AcctRef)
+    requires
+        ana != ben,
+    ensures
+        ({
+            let rooms = spec_example_rooms(ana, ben);
+            let notes = spec_example_notes(ana, ben);
+            &&& spec_room_unread(rooms, notes, 0) && !spec_room_mention(rooms, notes, 0)
+            &&& spec_room_unread(rooms, notes, 1) && spec_room_mention(rooms, notes, 1)
+            &&& spec_room_unread(rooms, notes, 2) && !spec_room_mention(rooms, notes, 2)
+            &&& !spec_room_unread(rooms, notes, 3) && !spec_room_mention(rooms, notes, 3)
+            &&& !spec_room_unread(rooms, notes, 5) && !spec_room_mention(rooms, notes, 5)
+        }),
+{
+    let rooms = spec_example_rooms(ana, ben);
+    let notes = spec_example_notes(ana, ben);
+    lemma_example(ana, ben);
+    assert(spec_of_room(rooms, notes, 2, 0));
+}
+
 /// IB-2 in values, one event two accounts received, held between two others
 /// under the one that it does not mention, who has read it. A mention of the
 /// other account goes first in its stead, unread; then a mention of the first
@@ -1264,6 +1758,20 @@ pub proof fn lemma_ib2_in_values(ana: AcctRef, ben: AcctRef)
             &&& spec_added(seq![his, plain], hers) == seq![his, plain]
         }),
 {
+    reveal_with_fuel(spec_held_from, 4);
+    let newer = spec_said(3, ben, 4, 9);
+    let read = Note { done: true, ..spec_said(2, ben, 4, 8) };
+    let older = spec_said(1, ben, 4, 7);
+    let hers = Note { mention: true, ..spec_said(2, ana, 6, 8) };
+    let his = Note { mention: true, ..spec_said(2, ben, 4, 8) };
+    let plain = spec_said(2, ana, 6, 8);
+    assert(spec_added(seq![newer, read, older], his) =~= seq![
+        newer,
+        Note { done: true, ..his },
+        older,
+    ]);
+    assert(spec_added(seq![newer, read, older], hers) =~= seq![hers, newer, older]);
+    assert(spec_added(seq![read, plain], hers) =~= seq![hers, plain]);
 }
 
 /// IB-4 in values: the thread reply is unread in a room without a count, the
@@ -1284,6 +1792,7 @@ pub proof fn lemma_ib4_in_values(ana: AcctRef, ben: AcctRef)
             &&& !spec_unread(rooms, notes, 5)
         }),
 {
+    lemma_example(ana, ben);
 }
 
 /// IB-4 in values, what is counted: in a room with one unread message, a newer
@@ -1302,6 +1811,12 @@ pub proof fn lemma_ib4_what_is_counted(ana: AcctRef)
             &&& !spec_unread(rooms, seq![done, older, oldest], 1)
         }),
 {
+    let rooms = seq![spec_plain(ana, 1, 1, 10)];
+    let reply = Note { thread: Some(1), ..spec_said(3, ana, 1, 9) };
+    let older = spec_said(2, ana, 1, 8);
+    let oldest = spec_said(1, ana, 1, 7);
+    reveal_with_fuel(spec_newer, 4);
+    lemma_unread_at(rooms, seq![reply, older, oldest], 1, 0);
 }
 
 /// IB-3 in values, one message outside threads and one in the thread of 9,
@@ -1360,6 +1875,8 @@ pub proof fn lemma_ib5_in_values(ana: AcctRef, ben: AcctRef)
             &&& spec_notes(rooms, notes, Filter::Threads, true, 0) == Seq::<usize>::empty()
         }),
 {
+    lemma_example(ana, ben);
+    reveal_with_fuel(spec_notes_upto, 7);
 }
 
 /// IB-7 in values: which of the example's seven places have a group. Under
@@ -1383,6 +1900,10 @@ pub proof fn lemma_ib7_in_values(ana: AcctRef, ben: AcctRef, r: int)
             &&& spec_grouped(rooms, notes, Filter::Invites, true, r) <==> r == 3
         }),
 {
+    lemma_example(ana, ben);
+    lemma_example_marks(ana, ben);
+    lemma_ib5_in_values(ana, ben);
+    reveal_with_fuel(spec_notes_upto, 7);
 }
 
 /// IB-8 in values: the invitation, the oldest of the unread ones, stands
@@ -1404,6 +1925,11 @@ pub proof fn lemma_ib8_in_values(ana: AcctRef, ben: AcctRef)
             &&& !spec_before(rooms, notes, Filter::All, true, 0, 2)
         }),
 {
+    lemma_example(ana, ben);
+    lemma_example_marks(ana, ben);
+    lemma_ib5_in_values(ana, ben);
+    reveal_with_fuel(spec_notes_upto, 7);
+    reveal_with_fuel(spec_latest, 4);
 }
 
 /// IB-8, ties: of two unread rooms of one time the one given first stands
@@ -1431,6 +1957,7 @@ pub proof fn lemma_ib9_in_values(ana: AcctRef, ben: AcctRef, none: Vec<usize>)
             spec_to_mark(rooms, groups, 5) == seq![2usize, 0]
         }),
 {
+    reveal_with_fuel(spec_to_mark, 6);
 }
 
 /// IB-12 in values, over the rows 1 to 4: the row itself where it moved; the
@@ -1450,6 +1977,8 @@ pub proof fn lemma_ib12_in_values()
             &&& spec_reselected(before, 0, Seq::empty(), None)
         }),
 {
+    reveal_with_fuel(spec_kept_from, 5);
+    reveal_with_fuel(spec_kept_before, 5);
 }
 
 } // verus!

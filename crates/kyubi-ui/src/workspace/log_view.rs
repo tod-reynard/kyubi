@@ -555,13 +555,24 @@ impl Workspace {
     /// one in the bottom dock (Q359, D108). A bottom dock that still has its
     /// least size, which shows no row, gets [`DOCK_LINES`] (D155).
     pub(super) fn open_log(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.open_in_bottom_dock(ViewKind::Log, window, cx);
+    }
+
+    /// Focuses the panel of `view` where it is, or opens one in the bottom
+    /// dock, which gets [`DOCK_LINES`] where it still has its least size.
+    pub(super) fn open_in_bottom_dock(
+        &mut self,
+        view: ViewKind,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let from = self.layout.focused_panel();
-        let facts = ViewKind::Log.facts();
+        let facts = view.facts();
         let open = self
             .layout
             .panels()
             .into_iter()
-            .any(|p| self.panel_kind(p) == PanelKind::View(ViewKind::Log));
+            .any(|p| self.panel_kind(p) == PanelKind::View(view));
         self.edit(window, cx, |l| {
             let panel = l.open(from, facts, OpenKind::Target)?;
             if !open {

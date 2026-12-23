@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 48;
+pub const PROTOCOL_VERSION: u32 = 49;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -991,6 +991,23 @@ pub enum PanelModel {
         /// The selected entry's position in `entries`; none when it is empty.
         selected: Option<usize>,
     },
+    /// The inbox (D430): the unread rooms of every account of
+    /// the window, each with the messages that notified, and the
+    /// invitations.
+    Inbox {
+        /// `all`, `mentions`, `direct`, `threads` or `invites`.
+        filter: String,
+        /// Whether the messages already read are listed.
+        show_read: bool,
+        /// How many rooms and invitations wait, whatever the filter.
+        waiting: usize,
+        /// The rows, in order.
+        rows: Vec<InboxRowSnapshot>,
+        /// The selected row's position in `rows`.
+        selected: Option<usize>,
+        /// How many rooms the open question would mark read.
+        asking: Option<usize>,
+    },
     /// A source panel (`timeline::ViewSource`): which row of which room
     /// it shows and how the row was encrypted, never the row's JSON
     /// (protocol 22).
@@ -1110,6 +1127,33 @@ pub struct NewTabEntrySnapshot {
     pub room: Option<String>,
     /// A room's name, or a length marker; a view's title.
     pub name: String,
+}
+
+/// One row of the inbox.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct InboxRowSnapshot {
+    /// `room`, `invitation` or `message`.
+    pub kind: String,
+    /// `acct:<n>`.
+    pub account: String,
+    /// `room:<k>`.
+    pub room: String,
+    /// The message's number, for a message: what `notifications::Select`
+    /// takes.
+    pub message: Option<u64>,
+    /// The room's name, or the sender's for a message, or a length marker.
+    pub name: String,
+    /// The message's text, or the room's latest message where its line
+    /// shows it, or a length marker.
+    pub text: Option<String>,
+    /// A room's unread messages.
+    pub unread: u64,
+    /// Whether it mentions the account, or a room's unread messages do.
+    pub mention: bool,
+    /// Whether the message is a reply in a thread.
+    pub thread: bool,
+    /// Whether it counts as read.
+    pub read: bool,
 }
 
 /// A module service's last status (protocol 19).

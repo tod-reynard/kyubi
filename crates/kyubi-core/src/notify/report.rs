@@ -630,8 +630,9 @@ impl NotifySession {
                 && !facts.newest_known && facts.room_known && !facts.failed_since && (
             facts.muted is None || facts.muted == Some(false)),
     {
-        let _ = (self, facts);
-        false
+        let muted = matches!(facts.muted, Some(true));
+        facts.cut && self.synced && !facts.newest_known && facts.room_known && !facts.failed_since
+            && !muted && not_too_old(self.started, facts.newest_sent)
     }
 
     /// Decides whether to ask for the events before a batch. `batch` holds
@@ -658,7 +659,32 @@ impl NotifySession {
                 0 <= i < batch@.len() && (self.started() matches Some(start) && (
                 #[trigger] batch@[i]).sent matches Some(at) && start - at <= 300_000)),
     {
-        let _ = (self, batch, requests, start_reached);
+        if start_reached || requests >= GAP_REQUESTS {
+            return false;
+        }
+        let count = batch.len();
+        if count == 0 {
+            return true;
+        }
+        if batch[count - 1].known {
+            return false;
+        }
+        let mut i = 0;
+        while i < count
+            invariant
+                i <= count == batch@.len(),
+                !batch@[count - 1].known,
+                !start_reached,
+                requests < GAP_REQUESTS,
+                forall|j: int|
+                    0 <= j < i ==> !spec_not_too_old(self.started, (#[trigger] batch@[j]).sent),
+            decreases count - i,
+        {
+            if not_too_old(self.started, batch[i].sent) {
+                return true;
+            }
+            i += 1;
+        }
         false
     }
 }
@@ -688,8 +714,28 @@ pub fn missed_events(fetched: &[FetchedEvent]) -> (missed: Vec<usize>)
         forall|i: int, j: int|
             0 <= i < j < missed@.len() ==> #[trigger] missed@[i] > #[trigger] missed@[j],
 {
-    let _ = fetched;
-    Vec::new()
+    let mut missed: Vec<usize> = Vec::new();
+    let mut place = fetched.len();
+    while place > 0
+        invariant
+            place <= fetched@.len(),
+            missed@.map_values(|place: usize| place as int) + spec_missed_before(
+                fetched@,
+                place as nat,
+            ) == spec_missed(fetched@),
+        decreases place,
+    {
+        place -= 1;
+        if !fetched[place].known {
+            missed.push(place);
+        }
+    }
+    proof {
+        let places = missed@.map_values(|place: usize| place as int);
+        lemma_missed_before(fetched@, fetched@.len());
+        assert(forall|i: int| 0 <= i < missed@.len() ==> #[trigger] missed@[i] == places[i]);
+    }
+    missed
 }
 
 /// What is known of a room's encryption, by the names of the variants of
@@ -1438,6 +1484,7 @@ pub proof fn lemma_nt27_a_session_asks(
             Passed::Flagged(FlaggedAs::Sync),
         ) && spec_not_too_old(started, facts.newest_sent),
 {
+    lemma_synced_after_a_state(run, n);
 }
 
 /// NT-27. What each fact alone does, whatever the others are: a mute that is
@@ -1456,6 +1503,75 @@ pub proof fn lemma_nt27_each_fact_alone(synced: bool, started: Option<u64>, fact
 {
 }
 
+/// What the first `n` events give (NT-28): the places of those not known, each
+/// of them, strictly falling.
+proof fn lemma_missed_before(fetched: Seq<FetchedEvent>, n: nat)
+    requires
+        n <= fetched.len(),
+    ensures
+        forall|i: int|
+            0 <= i < spec_missed_before(fetched, n).len() ==> 0 <= #[trigger] spec_missed_before(
+                fetched,
+                n,
+            )[i] < n && !fetched[spec_missed_before(fetched, n)[i]].known,
+        forall|p: int|
+            0 <= p < n && !(#[trigger] fetched[p]).known ==> exists|i: int|
+                0 <= i < spec_missed_before(fetched, n).len() && #[trigger] spec_missed_before(
+                    fetched,
+                    n,
+                )[i] == p,
+        forall|i: int, j: int|
+            0 <= i < j < spec_missed_before(fetched, n).len() ==> #[trigger] spec_missed_before(
+                fetched,
+                n,
+            )[i] > #[trigger] spec_missed_before(fetched, n)[j],
+    decreases n,
+{
+    if n > 0 {
+        let newer = spec_missed_before(fetched, (n - 1) as nat);
+        let places = spec_missed_before(fetched, n);
+        lemma_missed_before(fetched, (n - 1) as nat);
+        if !fetched[n - 1].known {
+            assert(places[0] == n - 1);
+            assert(forall|i: int| 0 <= i < newer.len() ==> #[trigger] newer[i] == places[i + 1]);
+        }
+    }
+}
+
+/// What the first `n` events give (NT-28) reads whether each is known, and
+/// nothing else of them.
+proof fn lemma_missed_reads_known(a: Seq<FetchedEvent>, b: Seq<FetchedEvent>, n: nat)
+    requires
+        n <= a.len(),
+        n <= b.len(),
+        forall|i: int| 0 <= i < n ==> (#[trigger] a[i]).known == b[i].known,
+    ensures
+        spec_missed_before(a, n) == spec_missed_before(b, n),
+    decreases n,
+{
+    if n > 0 {
+        lemma_missed_reads_known(a, b, (n - 1) as nat);
+    }
+}
+
+/// What a batch and the first `n` events of the one behind it give (NT-28).
+proof fn lemma_missed_behind(newer: Seq<FetchedEvent>, older: Seq<FetchedEvent>, n: nat)
+    requires
+        n <= older.len(),
+    ensures
+        spec_missed_before(newer + older, newer.len() + n) == spec_missed_before(
+            older,
+            n,
+        ).map_values(|p: int| newer.len() + p) + spec_missed(newer),
+    decreases n,
+{
+    if n == 0 {
+        lemma_missed_reads_known(newer + older, newer, newer.len());
+    } else {
+        lemma_missed_behind(newer, older, (n - 1) as nat);
+    }
+}
+
 /// NT-28. What was missed, place by place: the place `p` is in the answer
 /// exactly when the event there is not known, whatever the others are, and
 /// the places fall from one to the next, so that none is there twice and an
@@ -1467,6 +1583,7 @@ pub proof fn lemma_nt28_exactly_what_is_not_known(fetched: Seq<FetchedEvent>, p:
             0 <= i < j < spec_missed(fetched).len() ==> #[trigger] spec_missed(fetched)[i]
                 > #[trigger] spec_missed(fetched)[j],
 {
+    lemma_missed_before(fetched, fetched.len());
 }
 
 /// NT-28. A known event hides no other: whether the event at `i` is known
@@ -1484,6 +1601,11 @@ pub proof fn lemma_nt28_a_known_event_hides_no_other(
         spec_missed(fetched.update(i, FetchedEvent { known, ..fetched[i] })).contains(p)
             <==> spec_missed(fetched).contains(p),
 {
+    lemma_nt28_exactly_what_is_not_known(fetched, p);
+    lemma_nt28_exactly_what_is_not_known(
+        fetched.update(i, FetchedEvent { known, ..fetched[i] }),
+        p,
+    );
 }
 
 /// NT-28. Where a gap is cut into batches changes nothing: what was missed in
@@ -1494,6 +1616,7 @@ pub proof fn lemma_nt28_batches_put_together(newer: Seq<FetchedEvent>, older: Se
         spec_missed(newer + older) == spec_missed(older).map_values(|p: int| newer.len() + p)
             + spec_missed(newer),
 {
+    lemma_missed_behind(newer, older, older.len());
 }
 
 /// NT-28. A date changes nothing: of two runs of events that differ only in
@@ -1505,6 +1628,7 @@ pub proof fn lemma_nt28_a_date_changes_nothing(fetched: Seq<FetchedEvent>, other
     ensures
         spec_missed(fetched) == spec_missed(other),
 {
+    lemma_missed_reads_known(fetched, other, fetched.len());
 }
 
 /// NT-29. One event's date does not end the search: in a batch whose event
@@ -1536,6 +1660,8 @@ pub proof fn lemma_nt29_an_old_date_does_not_end_the_search(
         spec_asks_again(started, batch, requests, start_reached) <==> !start_reached && requests < 3
             && !batch[batch.len() - 1].known,
 {
+    let dated = batch.update(i, FetchedEvent { sent, ..batch[i] });
+    assert(dated[j] == batch[j]);
 }
 
 /// NT-29. A known event ends the search only as the last of its batch, the
@@ -1565,6 +1691,8 @@ pub proof fn lemma_nt29_only_the_oldest_event_ends_the_search(
             start_reached,
         ),
 {
+    let marked = batch.update(i, FetchedEvent { known, ..batch[i] });
+    assert(forall|k: int| 0 <= k < batch.len() ==> (#[trigger] batch[k]).sent == marked[k].sent);
 }
 
 /// NT-29. A gap takes three requests at most. `batches` holds what the
@@ -1592,6 +1720,9 @@ pub proof fn lemma_nt29_three_requests_at_most(
             0 <= j < batches.len() - 1 ==> !starts[j] && ((#[trigger] batches[j]).len() > 0
                 ==> !batches[j][batches[j].len() - 1].known),
 {
+    if batches.len() > 3 {
+        assert(spec_asks_again(started, batches[2], 3, starts[2]));
+    }
 }
 
 /// NT-27 in values, for a session that started at 1,000,000. An event sent at
@@ -1643,6 +1774,7 @@ pub proof fn lemma_nt28_in_values()
             &&& spec_missed(Seq::empty()) == Seq::<int>::empty()
         }),
 {
+    reveal_with_fuel(spec_missed_before, 8);
 }
 
 /// NT-29 in values, for a session that started at 1,000,000. An empty batch

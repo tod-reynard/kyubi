@@ -6,7 +6,7 @@
 //! the badge total.
 //!
 //! Component 10 of [verification.md](../../../docs/verification.md),
-//! properties NT-1 to NT-26. The shell gathers plain facts of the event, the
+//! properties NT-1 to NT-29. The shell gathers plain facts of the event, the
 //! settings resolved for its (account, room) and the records of the
 //! notifications already shown, asks [`decide_notification`], and posts
 //! what it returns (D15):
@@ -1441,6 +1441,26 @@ pub proof fn lemma_nt1_shown_only_when_allowed(
         spec_silence(ev, s, own) matches Some(reason) ==> spec_notify(ev, s, own, already)
             == AnswerModel::Silent(reason),
 {
+}
+
+/// NT-1, NT-3, NT-9, the other way round: what a first event shows. With
+/// nothing shown before, an event is shown as a new notification exactly
+/// when nothing silences it: the push rules say notify, notifications are
+/// enabled for the context, the account is neither muted nor in
+/// do-not-disturb, the sender is no local account's user or those notify,
+/// and a thread reply is a mention or in a thread that is followed.
+pub proof fn lemma_nt1_what_a_first_event_shows(ev: EventModel, s: NotifySettings, own: Seq<u64>)
+    ensures
+        spec_notify(ev, s, own, Seq::empty()) is Show <==> {
+            &&& ev.push_notify && s.enabled && !s.muted && !s.do_not_disturb
+            &&& s.from_own_accounts || !own.contains(ev.sender)
+            &&& ev.thread matches Some(reply) ==> ev.push_highlight || reply.mode is All || (
+            reply.mode is Subscribed && reply.subscription is Subscribed)
+        },
+{
+    if let Some(reply) = ev.thread {
+        lemma_th8_notify_rule(reply.mode, reply.subscription, ev.push_notify, ev.push_highlight);
+    }
 }
 
 /// NT-1, NT-4. An event the push rules let through, which is no thread

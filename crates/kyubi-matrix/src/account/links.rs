@@ -55,6 +55,7 @@ use std::time::Duration;
 
 use kyubi_core::egress::{HeldRoom, LinkOpens, link_opens};
 use kyubi_core::ids::{self as core_ids, MatrixUri, UriKind};
+use kyubi_core::notify::SharedEvent;
 use kyubi_core::wrong_account::Act;
 use matrix_sdk::Client;
 use matrix_sdk::config::RequestConfig;
@@ -67,6 +68,7 @@ use matrix_sdk::{Room, RoomState};
 use matrix_sdk_ui::timeline::Timeline;
 use tokio::sync::oneshot;
 
+use super::notify::ProfileIds;
 use super::read_only::ReadOnly;
 use super::rows::{Keys, RoomKey, RowKey};
 use crate::log_events;
@@ -83,6 +85,17 @@ pub enum LinkCommand {
         confirmed: bool,
         /// Answered with what the link opens, or why it opens nothing.
         done: oneshot::Sender<LinkOutcome>,
+    },
+    /// Find an event the profile's interner has named, as the inbox names
+    /// a message (D430), for the UI to go to it in its room.
+    Locate {
+        /// The room, as this account's key.
+        room: RoomKey,
+        /// The event.
+        event: SharedEvent,
+        /// Answered with where it is, or nothing where the account does not
+        /// know the event as one of that room.
+        done: oneshot::Sender<Option<LinkedEvent>>,
     },
     /// Write the `matrix.to` permalink of a row of the room's live
     /// timeline, for the UI to copy (`timeline::CopyPermalink`).
@@ -249,6 +262,7 @@ impl Links {
 pub(super) async fn command(
     client: &Client,
     keys: &Keys,
+    ids: Option<&ProfileIds>,
     links: &mut Links,
     read_only: &ReadOnly,
     live: impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
@@ -260,6 +274,17 @@ pub(super) async fn command(
             confirmed,
             done,
         } => (href, confirmed, done),
+        LinkCommand::Locate { room, event, done } => {
+            let named = ids
+                .and_then(|ids| ids.event_id(event))
+                .filter(|(id, _)| keys.room_id(room).as_ref() == Some(id));
+            let answer = match named {
+                Some((_, event)) => Some(locate(keys, links, &live, room, event).await),
+                None => None,
+            };
+            let _gone = done.send(answer);
+            return;
+        }
         LinkCommand::Permalink { room, row, done } => {
             let answer = permalink(client, keys, live(room), room, row).await;
             match &answer {

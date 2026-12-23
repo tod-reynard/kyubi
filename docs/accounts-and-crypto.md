@@ -1026,9 +1026,16 @@ resolves anything, so an event that arrives after the end is not
 silenced while the timer waits for its next tick. Each window's status
 line says when a timed one has ended. GPUI has no taskbar badge, and
 mute has no setting yet ([Q148](open-questions.md#for-the-user)).
-*Built (2026-12-05):* nothing that an account's first sync of a session
-delivers is reported, so the backlog of that sync does not notify (NT-10
-of [verification.md](verification.md#10-notification-decision)). Later
+*Built (2026-12-23, [D432][dr]):* where several messages of a room
+arrive at once, the sync brings the newest alone and says that it was
+cut short. The account then asks for the others
+(`GET /rooms/{roomId}/messages`, by the event cache) and reports them as
+if the sync had brought them, before the newest (NT-27 to NT-29). It
+asks about one room at a time, and only in rooms the session heard of
+before and that are not known to be muted. *Built (2026-12-05):* nothing
+that an account's first sync of a session delivers is reported, so the
+backlog of that sync does not notify (NT-10 of
+[verification.md](verification.md#10-notification-decision)). Later
 responses can still bring old events of rooms the session had not seen.
 *Built (2026-12-06, [D65][dr]):* an event whose `origin_server_ts` is
 older than the session's start is not reported either (NT-16), which
@@ -1044,7 +1051,17 @@ that cannot be read reports nothing, as NT-12 does for the others. The
 window reads it with the account's marker, so the badge total leaves the
 account out (NT-5); there a value that cannot be read counts as not
 muted and the status line says so. Its push rules on the homeserver are
-not touched.
+not touched. *Built (2026-12-22, [D430, D431][dr]):* the inbox
+([ui-and-keyboard.md](ui-and-keyboard.md#the-inbox)) keeps the same
+facts in the window, whether or not they notified. Each actor also
+reports, from its own sync and store and with no request, how far the
+account has read each room (its own receipts, sent from any device),
+each deletion of a message, and each room's latest activity and whether
+its push rules silence it. `Command::MarkRead` is the one thing the
+inbox sends: a receipt for each room named, and one for each of its
+threads with a message in the inbox or a reply newer than the rest of
+the room. A time ahead of this machine's clock counts as now, or one
+message dated years ahead would make all later ones count as read.
 
 #### Timed mutes, quiet hours and reasons
 

@@ -1199,15 +1199,49 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("down", settings_editor::LeaveSearch, SET_SEARCH),
         all("escape", settings_editor::ClearSearch, SET_SEARCH),
     ]);
-    // The latest desktop notification's room (D62), as activating it does.
-    rows.extend([
-        vim("space o n", crate::notify::actions::Open::default(), WS),
-        vim(
-            "space n d",
-            crate::notify::actions::DoNotDisturb::default(),
-            WS,
-        ),
-    ]);
+    // The inbox (D430) and "do not disturb".
+    {
+        use crate::notify::actions as inbox;
+        const IN: &str = "Notifications && !Input";
+        const ASKING: &str = "MarkingAllRead && !Input";
+        rows.extend([
+            vim("space o n", inbox::OpenInbox, WS),
+            vim("space n n", inbox::OpenNextUnread, WS),
+            vim("space n d", inbox::DoNotDisturb::default(), WS),
+            bare("j", inbox::SelectNext, IN),
+            all("down", inbox::SelectNext, IN),
+            bare("k", inbox::SelectPrev, IN),
+            all("up", inbox::SelectPrev, IN),
+            bare("g g", inbox::SelectFirst, IN),
+            all("home", inbox::SelectFirst, IN),
+            bare("shift-g", inbox::SelectLast, IN),
+            all("end", inbox::SelectLast, IN),
+            all("enter", inbox::OpenSelected, IN),
+            bare("i", inbox::WriteSelected, IN),
+            bare("p", inbox::PreviewSelected, IN),
+            bare(
+                "v",
+                inbox::SplitSelected {
+                    direction: inbox::SplitArg::Right,
+                },
+                IN,
+            ),
+            bare(
+                "s",
+                inbox::SplitSelected {
+                    direction: inbox::SplitArg::Down,
+                },
+                IN,
+            ),
+            bare("shift-r", inbox::MarkRead::default(), IN),
+            bare("shift-a", inbox::MarkAllRead, IN),
+            bare("]", inbox::NextFilter, IN),
+            bare("[", inbox::PrevFilter, IN),
+            bare("r", inbox::ToggleRead, IN),
+            all("enter", inbox::ConfirmMarkAll, ASKING),
+            all("escape", inbox::CancelMarkAll, ASKING),
+        ]);
+    }
     // Timed mutes, and why something notified (D340, D342), with the
     // dialog of both.
     {
@@ -1507,11 +1541,7 @@ fn app_rows() -> Vec<Row> {
         ),
         kyubi("secondary-,", actions::OpenSettings, WS),
         kyubi("secondary-shift-a", actions::OpenAccountManager, WS),
-        kyubi(
-            "secondary-shift-m",
-            crate::notify::actions::Open::default(),
-            WS,
-        ),
+        kyubi("secondary-shift-m", crate::notify::actions::OpenInbox, WS),
         kyubi("secondary-shift-o", actions::OpenLayout { name: None }, WS),
         kyubi("secondary-shift-h", navigator::ShowOutside, WS),
         kyubi("secondary-shift-d", navigator::ShowDirect, WS),
