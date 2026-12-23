@@ -1556,11 +1556,14 @@ pub struct InvitationSnapshot {
     pub sending: Option<String>,
 }
 
-/// The question before a room is left.
+/// The question before a room is left or, since protocol 63, its invitation
+/// declined with a reason.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct LeavingSnapshot {
     /// `room:<k>`: the room.
     pub room: String,
+    /// `leave` or `decline` (protocol 63).
+    pub ask: String,
     /// `reading` while what it says is read, `asked`, or `leaving` once the
     /// request is out.
     pub state: String,
@@ -1568,6 +1571,8 @@ pub struct LeavingSnapshot {
     /// and one of `freely`, `from_another_room`, `by_asking` and
     /// `by_invitation` for how the account can come back.
     pub warnings: Vec<String>,
+    /// How many characters the reason has (protocol 63).
+    pub reason_chars: usize,
 }
 
 /// The navigator's dialog that creates or joins, without what was typed.
@@ -1806,6 +1811,8 @@ pub struct SpaceLeaveSnapshot {
     /// The space and the rooms under it the account has joined, deepest
     /// first, the space last.
     pub rooms: Vec<LeaveRoomSnapshot>,
+    /// How many characters the reason has (protocol 63).
+    pub reason_chars: usize,
 }
 
 /// One room of a leave question.
@@ -2125,6 +2132,8 @@ pub struct InviteDialogSnapshot {
     pub user_chars: usize,
     /// Whether its invite is out, waiting for the account's answer.
     pub sending: bool,
+    /// How many characters the reason has (protocol 63).
+    pub reason_chars: usize,
 }
 
 /// An invite that failed and waits for the user's choice: retry with the
@@ -2291,6 +2300,9 @@ pub struct RoomsSnapshot {
     pub dry_run: bool,
     /// How each room fares: `listed`, `warned`, `sent`, `done` or `failed`.
     pub rooms: Vec<String>,
+    /// How many characters the reason has; none where none can be given
+    /// (protocol 63).
+    pub reason_chars: Option<usize>,
 }
 
 /// The composer's open completion menu (protocol 51).

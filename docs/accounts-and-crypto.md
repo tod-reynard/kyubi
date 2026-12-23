@@ -1995,9 +1995,14 @@ the share is `invite_user_by_id`; one without it, which only
 under the invite's key, also when the room or the user is no longer
 known, so a failed send is always reported as
 `AccountEvent::InviteFailed` and kept. An invite gets its key when the
-user asks for it. A retry or an invite without history for a key that
-names no failed invite is answered with `CryptoError::UnknownInvite` and
-sends nothing.
+user asks for it. A reason ([D463][dr], since 2026-12-23) is kept with
+that key for the retries. `invite_user_by_id` takes none, so after a
+send with the share the actor sends `room::invite_without_history` with
+the reason, which replaces the invitation; where that fails, the person
+is invited and the answer is `CryptoError::ReasonNotSent`, which offers
+no retry. A retry or an invite without history for a key that names no
+failed invite is answered with `CryptoError::UnknownInvite` and sends
+nothing.
 
 *Built, 2026-12-13 (M6): the invite dialog and the failed-invite notice*
 (`kyubi_ui::workspace`'s `invites.rs`). `space i u` (`invite::Open`) in

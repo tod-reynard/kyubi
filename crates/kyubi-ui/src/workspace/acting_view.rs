@@ -217,18 +217,14 @@ impl Workspace {
                 .children(self.render_space_rooms(p, &base, question))
                 .children(
                     (!question.dry
-                        && matches!(question.act, Act::Remove | Act::Ban | Act::Unban)
+                        && !matches!(question.act, Act::SetLevel(_))
                         && match question.stage {
                             Stage::Checking | Stage::Asked => true,
                             Stage::Acting => false,
                             Stage::Finished => question.retries(),
                         })
                     .then(|| {
-                        self.add_field(
-                            "Reason (optional; everyone in the room can read it)",
-                            "ActingField",
-                            &question.reason,
-                        )
+                        self.add_field(super::reason_field::LABEL, "ActingField", &question.reason)
                     }),
                 )
                 .child(self.render_acting_buttons(p, &base, question))

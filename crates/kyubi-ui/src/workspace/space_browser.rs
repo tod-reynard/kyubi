@@ -43,9 +43,10 @@
 
 use eyeball_im::Vector;
 use gpui::{
-    AnyElement, App, Context, Div, IntoElement, KeyContext, ParentElement, Role, SharedString,
-    Stateful, Styled, Toggled, Window, div, prelude::*,
+    AnyElement, App, Context, Div, Entity, IntoElement, KeyContext, ParentElement, Role,
+    SharedString, Stateful, Styled, Toggled, Window, div, prelude::*,
 };
+use gpui_base::input::InputState;
 use kyubi_core::layout::{AcctRef, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole};
 use kyubi_core::navigator::Step;
 use kyubi_core::room_list::Membership as CoreMembership;
@@ -63,11 +64,14 @@ use kyubi_matrix::account::spaces::{
     ChildPreview, HierarchyError, HierarchyUpdate, LeaveRoom, Membership, Paging, SpaceChild,
     SpaceRef, SpaceTarget, join_reply, space_reply,
 };
+use kyubi_matrix::reason::Reason;
 
 use super::key_tip::key_cap;
 use super::questions::Answer;
+use super::reason_field::{chars, reason_field, typed};
 use super::space_edit::{EditKind, EditUi};
 use super::space_rows::{BrowserRow, dotted, members_text, standing};
+use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::timeline_view::click_all;
 use super::{PanelKind, Workspace, move_in};
@@ -308,6 +312,9 @@ pub(super) struct LeaveUi {
     cursor: usize,
     /// Whether the actor has not listed them yet.
     loading: bool,
+    /// The field for a reason and the panel it is drawn in: a field can
+    /// stand in one panel only, and a space may be browsed in two.
+    reason: Option<(PanelId, Entity<InputState>)>,
 }
 
 impl LeaveUi {
@@ -320,6 +327,7 @@ impl LeaveUi {
             chosen,
             cursor: 0,
             loading: false,
+            reason: None,
         }
     }
 
@@ -743,12 +751,19 @@ impl Workspace {
                 }
                 Ok(())
             }
-            (HostRequest::LeaveSpace, Some(context)) => self.browser_leave(context, cx),
+            (HostRequest::LeaveSpace, Some(context)) => self.browser_leave(context, window, cx),
             (HostRequest::ToggleLeaveRoom, Some(context)) => self.browser_toggle_leave(context, cx),
             (HostRequest::ConfirmLeaveSpace, Some(context)) => {
-                self.browser_confirm_leave(context, cx)
+                // What stands on screen, and nothing typed in a panel that
+                // is hidden or gone.
+                let reason = self
+                    .leaving_space_reason(self.layout.focused_panel())
+                    .and_then(|field| typed(field, cx));
+                self.keys_from_reason(window, cx);
+                self.browser_confirm_leave(context, reason, cx)
             }
             (HostRequest::CancelLeaveSpace, Some(context)) => {
+                self.keys_from_reason(window, cx);
                 self.browser_cancel_leave(context);
                 Ok(())
             }
@@ -1660,14 +1675,19 @@ impl Workspace {
             .filter(|(_, ui)| ui.leave.is_none())
             .map(|(context, _)| *context);
         if let Some(context) = context {
-            let _asked = self.browser_leave(context, cx);
+            let _asked = self.browser_leave(context, window, cx);
         }
     }
 
     /// `spaces::Leave`: asks the browser's own account which rooms under
     /// its space it has joined, and opens the leave question with them,
     /// only the space chosen.
-    fn browser_leave(&mut self, context: u64, cx: &mut Context<'_, Self>) -> Result<(), HostError> {
+    fn browser_leave(
+        &mut self,
+        context: u64,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), HostError> {
         let Some(account) = self.browsers.get(&context).map(|ui| ui.account) else {
             return Err(HostError::NotHere);
         };
@@ -1686,17 +1706,29 @@ impl Workspace {
             self.refuse("Refused: the account has stopped", cx);
             return Err(HostError::NotHere);
         }
+        let panel = [self.layout.focused_panel()]
+            .into_iter()
+            .chain(self.layout.panels())
+            .find(|panel| self.browser_of(*panel) == Some(context));
+        let reason = panel.map(|panel| {
+            let question = format!("kyubi.panel.space_browser.{}.leave", panel.raw());
+            (panel, reason_field(&question, "", window, cx))
+        });
         if let Some(ui) = self.browsers.get_mut(&context) {
             ui.confirm = None;
             ui.preview = None;
             ui.leave = Some(LeaveUi {
+                reason,
                 loading: true,
                 ..LeaveUi::default()
             });
         }
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await;
-            let _updated = this.update(cx, |this, cx| {
+            let _updated = this.in_place(cx, |this, window, cx| {
+                if !matches!(outcome, Ok(Ok(_))) {
+                    this.keys_from_reason(window, cx);
+                }
                 let Some(ui) = this.browsers.get_mut(&context) else {
                     return;
                 };
@@ -1704,7 +1736,13 @@ impl Workspace {
                     return;
                 }
                 match outcome {
-                    Ok(Ok(rooms)) => ui.leave = Some(LeaveUi::listing(rooms)),
+                    Ok(Ok(rooms)) => {
+                        let reason = ui.leave.take().and_then(|leave| leave.reason);
+                        ui.leave = Some(LeaveUi {
+                            reason,
+                            ..LeaveUi::listing(rooms)
+                        });
+                    }
                     Ok(Err(HierarchyError::NotJoined)) => {
                         ui.leave = None;
                         this.status = Some("Refused: the account has not joined this space".into());
@@ -1752,6 +1790,7 @@ impl Workspace {
     fn browser_confirm_leave(
         &mut self,
         context: u64,
+        reason: Option<Reason>,
         cx: &mut Context<'_, Self>,
     ) -> Result<(), HostError> {
         let Some((account, rooms)) =
@@ -1778,6 +1817,7 @@ impl Workspace {
             .command(Command::LeaveSpace {
                 browser: context,
                 rooms,
+                reason,
                 done,
             })
             .is_err()
@@ -1808,6 +1848,17 @@ impl Workspace {
         })
         .detach();
         Ok(())
+    }
+
+    /// The field for a reason of the leave question panel `panel` draws.
+    pub(super) fn leaving_space_reason(&self, panel: PanelId) -> Option<&Entity<InputState>> {
+        let leave = self
+            .browsers
+            .get(&self.browser_of(panel)?)?
+            .leave
+            .as_ref()?;
+        let (drawn_in, field) = leave.reason.as_ref()?;
+        (*drawn_in == panel).then_some(field)
     }
 
     /// `spaces::CancelLeave`: drops the leave question here and on the
@@ -1976,7 +2027,7 @@ impl Workspace {
     }
 
     /// The browser's view model for the snapshot.
-    pub(super) fn browser_model(&self, context: u64) -> Option<ModelSnap> {
+    pub(super) fn browser_model(&self, context: u64, cx: &App) -> Option<ModelSnap> {
         let marks: Vec<Vec<usize>> = match self.browsers.get(&context) {
             Some(ui) => {
                 let handles: Vec<_> = ui.shown().iter().map(|s| s.child.handle.clone()).collect();
@@ -2003,6 +2054,7 @@ impl Workspace {
         let preview = ui.preview.as_ref().map(preview_snap);
         let leave = ui.leave.as_ref().map(|l| SpaceLeaveSnap {
             loading: l.loading,
+            reason_chars: l.reason.as_ref().map_or(0, |(_, field)| chars(field, cx)),
             rooms: l
                 .rooms
                 .iter()
@@ -2312,6 +2364,10 @@ impl Workspace {
             ))
             .child(self.question_note(note))
             .child(div().flex().flex_col().children(items))
+            .children(
+                self.leaving_space_reason(panel)
+                    .map(|field| self.render_reason(field)),
+            )
             .child(self.answers(p, &id, answers.into_iter().flatten().collect(), &[]))
         });
         let editing = self

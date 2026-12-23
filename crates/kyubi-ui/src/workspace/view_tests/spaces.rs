@@ -48,6 +48,8 @@ struct Heard {
     /// How the next edits are answered, last first; taken otherwise.
     answers: Vec<SpaceEditError>,
     edits: Vec<(Sent, SpaceRef, u32)>,
+    /// The rooms the next question before a leave lists.
+    leaves: Vec<LeaveRoom>,
 }
 
 /// What a space edit's permit allows.
@@ -109,6 +111,20 @@ impl AccountHandle for Editing {
                 heard
                     .said
                     .push(format!("page {browser} as {}", permit.account().raw()));
+            }
+            Command::PrepareLeave { done, .. } => {
+                let _answered = done.send(Ok(std::mem::take(&mut heard.leaves)));
+            }
+            Command::LeaveSpace {
+                browser,
+                rooms,
+                reason,
+                ..
+            } => {
+                let why = reason.map_or_default(|why| why.text().to_owned());
+                heard
+                    .said
+                    .push(format!("leave {browser}, {} rooms: {why}", rooms.len()));
             }
             Command::CloseHierarchy { browser } => heard.said.push(format!("close {browser}")),
             Command::EditSpaceChild {
@@ -273,21 +289,25 @@ fn rows(
     workspace: &Entity<Workspace>,
     cx: &mut VisualTestContext,
 ) -> Vec<(String, usize, bool, bool)> {
-    cx.update(|_, cx| match workspace.read(cx).browser_model(BROWSER) {
-        Some(ModelSnap::SpaceBrowser { entries, .. }) => entries
-            .iter()
-            .map(|e| (e.name.clone(), e.depth, e.expanded, e.selected))
-            .collect(),
-        _ => Vec::new(),
-    })
+    cx.update(
+        |_, cx| match workspace.read(cx).browser_model(BROWSER, cx) {
+            Some(ModelSnap::SpaceBrowser { entries, .. }) => entries
+                .iter()
+                .map(|e| (e.name.clone(), e.depth, e.expanded, e.selected))
+                .collect(),
+            _ => Vec::new(),
+        },
+    )
 }
 
 /// The browser's waiting edit, as the snapshot gives it.
 fn edit(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<SpaceEditSnap> {
-    cx.update(|_, cx| match workspace.read(cx).browser_model(BROWSER) {
-        Some(ModelSnap::SpaceBrowser { edit, .. }) => edit,
-        _ => None,
-    })
+    cx.update(
+        |_, cx| match workspace.read(cx).browser_model(BROWSER, cx) {
+            Some(ModelSnap::SpaceBrowser { edit, .. }) => edit,
+            _ => None,
+        },
+    )
 }
 
 /// The edit's kind, the offered account, the accounts offered and whether
@@ -440,16 +460,18 @@ fn a_subspace_shown_in_place_draws_its_rows_one_level_deeper(cx: &mut TestAppCon
     });
     draw(cx);
     let leave = |cx: &mut VisualTestContext| {
-        cx.update(|_, cx| match workspace.read(cx).browser_model(BROWSER) {
-            Some(ModelSnap::SpaceBrowser {
-                leave: Some(leave), ..
-            }) => leave
-                .rooms
-                .iter()
-                .map(|r| (r.name.clone(), r.selected, r.chosen))
-                .collect(),
-            _ => Vec::new(),
-        })
+        cx.update(
+            |_, cx| match workspace.read(cx).browser_model(BROWSER, cx) {
+                Some(ModelSnap::SpaceBrowser {
+                    leave: Some(leave), ..
+                }) => leave
+                    .rooms
+                    .iter()
+                    .map(|r| (r.name.clone(), r.selected, r.chosen))
+                    .collect(),
+                _ => Vec::new(),
+            },
+        )
     };
     cx.dispatch_action(actions::SelectLeaveRoom { room: planning_key });
     cx.run_until_parked();
@@ -501,6 +523,69 @@ fn a_subspace_shown_in_place_draws_its_rows_one_level_deeper(cx: &mut TestAppCon
         said(&heard).contains(&format!("close {opened}")),
         "the subspace's list closed on the actor"
     );
+}
+
+/// The question before a space is left takes a reason, which goes with the
+/// one request for the space and all of its chosen rooms. The keys come back
+/// from the field, and with them the answers.
+#[gpui::test]
+fn a_space_is_left_with_a_reason(cx: &mut TestAppContext) {
+    let keys = Keys::default();
+    let team = keys.room("!team:example.org".try_into().expect("a room ID"));
+    let lobby = keys.room("!lobby:example.org".try_into().expect("a room ID"));
+    let (handle, heard) = editing(EditorLocal::default(), Vec::new());
+    let (workspace, cx) = workspace_of(cx, vec![handle]);
+    let team_ref = SpaceRef::of(&keys, team).expect("an interned room");
+    let rows = eyeball_im::Vector::new();
+    let panel = open_browser(&workspace, cx, (team, team_ref), rows);
+    let request = |cx: &mut VisualTestContext, request| {
+        ask(&workspace, cx, panel, request, None).expect("the browser takes it");
+    };
+    let reason_chars = |cx: &mut VisualTestContext| {
+        cx.update(
+            |_, cx| match workspace.read(cx).browser_model(BROWSER, cx) {
+                Some(ModelSnap::SpaceBrowser { leave, .. }) => leave.map(|l| l.reason_chars),
+                _ => None,
+            },
+        )
+    };
+    let listed = || {
+        vec![
+            leave_room(team, "team", true),
+            leave_room(lobby, "lobby", false),
+        ]
+    };
+    heard.lock().expect("one test").leaves = listed();
+    request(cx, HostRequest::LeaveSpace);
+    cx.simulate_keystrokes("r");
+    cx.simulate_input("we moved");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(reason_chars(cx), Some(8), "enter sends nothing");
+    let has_the_keys = |cx: &mut VisualTestContext| {
+        workspace.update_in(cx, |ws, window, _| {
+            ws.focus_handles[&panel].is_focused(window)
+        })
+    };
+    assert!(has_the_keys(cx), "the question, not the field");
+    request(cx, HostRequest::SelectNextSpaceChild);
+    request(cx, HostRequest::ToggleLeaveRoom);
+    // Also when a button is pressed while the field has the keys.
+    cx.simulate_keystrokes("tab");
+    assert!(!has_the_keys(cx));
+    request(cx, HostRequest::ConfirmLeaveSpace);
+    assert!(has_the_keys(cx));
+    assert_eq!(reason_chars(cx), None);
+    let sent = format!("leave {BROWSER}, 1 rooms: we moved");
+    assert_eq!(said(&heard).last(), Some(&sent));
+
+    // The next question starts empty.
+    heard.lock().expect("one test").leaves = listed();
+    request(cx, HostRequest::LeaveSpace);
+    assert_eq!(reason_chars(cx), Some(0));
+    request(cx, HostRequest::ConfirmLeaveSpace);
+    let sent = format!("leave {BROWSER}, 0 rooms: ");
+    assert_eq!(said(&heard).last(), Some(&sent));
 }
 
 /// Each question of the browser stands beside the header's buttons, which
@@ -812,7 +897,7 @@ fn a_removed_account_is_named_joined_on_no_row(cx: &mut TestAppContext) {
     let mut page = eyeball_im::Vector::new();
     page.push_back(child(&keys, general, "general", false, Membership::Joined));
     let _panel = open_browser(&workspace, cx, (team, handle_of(team)), page);
-    let marks = |ws: &Workspace| match ws.browser_model(BROWSER) {
+    let marks = |ws: &Workspace, cx: &gpui::App| match ws.browser_model(BROWSER, cx) {
         Some(ModelSnap::SpaceBrowser { entries, .. }) => {
             entries.first().map_or(0, |e| e.joined_by.len())
         }
@@ -820,16 +905,16 @@ fn a_removed_account_is_named_joined_on_no_row(cx: &mut TestAppContext) {
     };
     workspace.update(cx, Workspace::refresh_joined);
     cx.run_until_parked();
-    assert_eq!(cx.update(|_, cx| marks(workspace.read(cx))), 2);
+    assert_eq!(cx.update(|_, cx| marks(workspace.read(cx), cx)), 2);
     workspace.update(cx, |ws, cx| {
         // Asked, and removed before the answer is taken.
         ws.refresh_joined(cx);
         ws.accounts[1].removed = true;
         ws.account_removed(1, cx);
-        assert_eq!(marks(ws), 1, "the removed account is gone at once");
+        assert_eq!(marks(ws, cx), 1, "the removed account is gone at once");
     });
     cx.run_until_parked();
-    assert_eq!(cx.update(|_, cx| marks(workspace.read(cx))), 1);
+    assert_eq!(cx.update(|_, cx| marks(workspace.read(cx), cx)), 1);
 }
 
 /// Two accounts that may add `office` to `team` and set its home space, and

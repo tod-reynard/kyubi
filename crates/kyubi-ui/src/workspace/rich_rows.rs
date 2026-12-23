@@ -2884,6 +2884,7 @@ impl Workspace {
         let command = LinkCommand::Open {
             href: href.clone(),
             confirmed,
+            reason: None,
             done,
         };
         if model.handle.command(Command::Links(command)).is_err() {

@@ -24,6 +24,7 @@ use kyubi_matrix::account::spaces::{
     Hierarchies, HierarchyError, HierarchyUpdate, JoinRule, Membership, Paging, SpaceChild,
     SpaceRef, SpaceTarget,
 };
+use kyubi_matrix::reason::Reason;
 use matrix_sdk::Client;
 use matrix_sdk::ruma::{RoomId, RoomVersionId, room_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
@@ -911,7 +912,7 @@ async fn leaving_with_no_room_chosen_leaves_the_space_alone() {
     let space = keys.room(<&RoomId>::try_from(SPACE).expect("room ID"));
     let room = keys.room(<&RoomId>::try_from(ROOM).expect("room ID"));
     assert_eq!(
-        hierarchies.leave(&client, &keys, 1, &[]).await,
+        hierarchies.leave(&client, &keys, 1, &[], None).await,
         Err(HierarchyError::NoLeave),
         "nothing is left without a question"
     );
@@ -921,7 +922,7 @@ async fn leaving_with_no_room_chosen_leaves_the_space_alone() {
         .expect("the question");
     hierarchies.cancel_leave(1);
     assert_eq!(
-        hierarchies.leave(&client, &keys, 1, &[room]).await,
+        hierarchies.leave(&client, &keys, 1, &[room], None).await,
         Err(HierarchyError::NoLeave),
         "a cancelled question leaves nothing"
     );
@@ -935,7 +936,7 @@ async fn leaving_with_no_room_chosen_leaves_the_space_alone() {
     assert_eq!(listed, [(room, false), (space, true)]);
     assert_eq!(rooms[0].name, "Room");
     hierarchies
-        .leave(&client, &keys, 1, &[])
+        .leave(&client, &keys, 1, &[], None)
         .await
         .expect("left");
     let left = leaves(&server).await;
@@ -974,13 +975,22 @@ async fn leaving_leaves_the_chosen_rooms_before_the_space() {
         .await
         .expect("the question");
     hierarchies
-        .leave(&client, &keys, 1, &[room])
+        .leave(&client, &keys, 1, &[room], Reason::given("moved").as_ref())
         .await
         .expect("left");
     let left = leaves(&server).await;
     assert_eq!(left.len(), 2, "the room and the space: {left:?}");
     assert!(left[0].contains("b.example"), "the room first: {left:?}");
     assert!(left[1].contains("a.example"), "the space last: {left:?}");
+    let requests = server.server().received_requests().await;
+    let reasons: Vec<Value> = requests
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|r| r.url.path().ends_with("/leave"))
+        .map(|r| serde_json::from_slice(&r.body).unwrap_or_default())
+        .collect();
+    let why = json!({ "reason": "moved" });
+    assert_eq!(reasons, [why.clone(), why], "each says why");
 }
 
 /// A room under the space whose creator named another room the account is
@@ -1008,7 +1018,7 @@ async fn leaving_a_space_follows_no_predecessor() {
         .expect("the question");
     assert_eq!(listed.len(), 2, "the space and its room");
     hierarchies
-        .leave(&client, &keys, 1, &[room])
+        .leave(&client, &keys, 1, &[room], None)
         .await
         .expect("left");
     let left = leaves(&server).await;

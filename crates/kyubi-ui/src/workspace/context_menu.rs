@@ -1045,6 +1045,11 @@ impl Workspace {
                 "Decline invitation",
                 membership::DeclineInvitation,
             );
+            items.on_chosen(
+                "decline_why",
+                "Decline with a reason…",
+                membership::DeclineWithReason,
+            );
         }
         if offered.withdraw {
             items.on_chosen(

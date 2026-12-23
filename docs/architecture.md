@@ -9709,6 +9709,63 @@ Reason: a second menu for the same field would fight the first for its
 keys, and a flag that cannot be found by pressing `tab` is one the user
 has to look up.
 
+### D463. A reason goes with every request that has a place for one (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 that commands like `/leave` take a reason
+too, and invitations. Until then `/kick`, `/ban` and `/unban` did, and
+the deletion of somebody else's message.
+
+- **Which.** In
+  [Matrix 1.18](https://spec.matrix.org/v1.18/client-server-api/#room-membership)
+  (read 2026-12-23) `/join`, `/leave`, `/invite`, `/kick`, `/ban`,
+  `/unban`, `/knock` and `/redact` have an optional `reason`. So a
+  reason can be given wherever Kyubi leaves a room or a space, declines
+  an invitation, joins rooms with `/join`, invites, removes, bans or
+  unbans somebody, or deletes a message. A power level, a topic and a
+  name have no place for one. **Proposed:** taking back a request to
+  join offers none, and the dialogs that join a room offer none either:
+  `/join --reason` is for the few rooms where it matters. Accepting an
+  invitation can carry none, since matrix-sdk 0.20.1 takes the inviter's
+  key bundle in the same private step as its own join, which has no
+  place for a reason; `/join --reason` with such a room is refused.
+- **Behind a flag, the same everywhere.** Every such command has `-r`,
+  `--reason`, and a longer reason stands in quotation marks. Plain text
+  at the end is a reason only behind people (`/kick`, `/ban`, `/unban`
+  and `/invite`), where it stands behind whole user IDs, as in other
+  clients. `/leave` and `/join` refuse such text and name the flag:
+  behind rooms it is as often a mistyped room, which would be told to
+  everybody in the others (**proposed**). For the same reason `/invite`
+  refuses a text at the end that starts with `@`, `#` or `!`, or with a
+  mention.
+- **In the questions.** The question before a room or a space is left,
+  the one of `/leave` and `/join`, the one before a deletion and the
+  invite dialog have a field for it, which starts with what the command
+  was given. The keys start on the answers as before, and `r` or `tab`
+  goes to the field; there `enter`, `tab` and `escape` go back, so that
+  `enter` never leaves a room. In the question before a deletion `enter`
+  and `escape` answer from the field too, as they do on its buttons and
+  did before for somebody else's message. "Decline" goes on declining at
+  once, and "Decline with a reason…" asks first, with the keys in the
+  field (**proposed**).
+- **Said where it is typed.** Everyone in the room can read a reason, in
+  an encrypted room too, and so can the homeservers. The field and the
+  flag say so. It is the user's text: it is in no log and no error, and
+  a snapshot has its length.
+- **Kyubi's own requests.** matrix-sdk 0.20.1, 0.21.0 and its `main`
+  (read 2026-12-23) take no reason for a leave, a join or an invitation.
+  With a reason, a leave is the one `/leave` request that D281 already
+  sends for some rooms, under the same permit, and a join is one `/join`
+  request. An invitation that shares the room's history goes out through
+  the SDK first, since only the SDK shares, and then once more with the
+  reason, which replaces it. Where that second request fails, the person
+  is invited and the user is told that the reason did not go.
+
+Reason: whoever stays in a room wonders why somebody left, and a flag
+that works on one command and not on the next has to be looked up each
+time. Two invitations are the price of keeping the earlier messages
+readable for the person invited; both say the same, and a client shows
+the newer.
+
 ### D470. One checked path for moderation, in the core, one act or many (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-22 for an interface for the administrators

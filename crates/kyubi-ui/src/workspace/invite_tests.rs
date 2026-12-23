@@ -43,10 +43,16 @@ impl AccountHandle for Inviting {
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
         let said = match command {
-            Command::Invite { room, user, done } => {
+            Command::Invite {
+                room,
+                user,
+                reason,
+                done,
+            } => {
                 let named = user.0.as_str() == USER;
+                let why = reason.map_or_default(|why| format!(": {}", why.text()));
                 let _answered = done.send(Err(CryptoError::InviteFailed(InviteKey(5))));
-                format!("invite room {} named {named}", room.0)
+                format!("invite room {} named {named}{why}", room.0)
             }
             Command::RetryInvite { invite, done } => {
                 let _answered = done.send(Ok(()));
@@ -177,4 +183,42 @@ fn a_failed_invite_waits_for_the_users_choice(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(timeline(&workspace, cx), (None, vec![]));
+}
+
+/// The dialog's second field takes a reason: `tab` goes there and back,
+/// `enter` sends from either, and the snapshot has its length alone.
+#[gpui::test]
+fn an_invitation_takes_a_reason(cx: &mut TestAppContext) {
+    let sent = Heard::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(Inviting {
+        acct: AcctId::new_random(),
+        heard: Arc::clone(&sent),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.dispatch_action(invite::Open);
+    cx.run_until_parked();
+    cx.simulate_input("@invitee");
+    cx.simulate_keystrokes("tab");
+    cx.simulate_input(" to plan ");
+    cx.simulate_keystrokes("shift-tab");
+    cx.simulate_input(":example.org");
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    let typed = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let panel = ws.layout.focused_panel();
+        let field = ws.invite_reason(panel.raw()).expect("the field");
+        assert_eq!(field.read(cx).value().as_ref(), " to plan ");
+        match ws.panel_model(panel, cx) {
+            Some(ModelSnap::Timeline { invite, .. }) => invite.map(|i| (i.chars, i.reason_chars)),
+            _ => None,
+        }
+    });
+    assert_eq!(typed, Some((USER.len(), 9)));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(heard(&sent), ["invite room 1 named true: to plan"]);
 }

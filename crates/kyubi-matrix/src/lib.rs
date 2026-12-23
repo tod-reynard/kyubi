@@ -29,6 +29,7 @@ pub mod html;
 pub mod key_pool;
 pub mod log_events;
 pub mod markdown;
+pub mod reason;
 pub mod room;
 pub mod storage;
 pub mod typed_links;

@@ -1179,6 +1179,7 @@ fn rooms_snapshot(question: &RoomsSnap) -> RoomsSnapshot {
         stage: question.stage.to_owned(),
         dry_run: question.dry_run,
         rooms: question.rooms.iter().map(|r| (*r).to_owned()).collect(),
+        reason_chars: question.reason_chars,
     }
 }
 
@@ -1377,8 +1378,10 @@ fn convert_broadcast(snap: &kyubi_ui::workspace::BroadcastSnap) -> BroadcastSnap
 fn leaving_snapshot(question: &kyubi_ui::workspace::LeavingSnap) -> LeavingSnapshot {
     LeavingSnapshot {
         room: format!("room:{}", question.room),
+        ask: question.ask.to_owned(),
         state: question.state.to_owned(),
         warnings: question.warnings.iter().map(|w| (*w).to_owned()).collect(),
+        reason_chars: question.reason_chars,
     }
 }
 
@@ -1624,6 +1627,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             }),
             invite: invite.as_ref().map(|i| InviteDialogSnapshot {
                 user_chars: i.chars,
+                reason_chars: i.reason_chars,
                 sending: i.sending,
             }),
             failed_invites: failed_invites
@@ -1756,6 +1760,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .as_ref()
                 .map(|l| kyubi_automation_proto::SpaceLeaveSnapshot {
                     loading: l.loading,
+                    reason_chars: l.reason_chars,
                     rooms: l
                         .rooms
                         .iter()

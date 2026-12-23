@@ -52,6 +52,7 @@ use super::read_only::{HeldBack, ReadOnly};
 use super::room_admin::{self, EditAnswer, RoomChange, RoomEvent};
 use super::rows::{Keys, RoomKey, UserKey};
 use crate::log_events;
+use crate::reason::Reason;
 use crate::room::invite_without_history;
 
 /// One person in one room, and what the user agreed to about them.
@@ -84,9 +85,9 @@ pub struct Batch {
     pub act: Act,
     /// The people, each in a room. Nobody else is acted on.
     pub pairs: Vec<Pair>,
-    /// The reason sent with a removal, a ban or its lifting, which everyone
-    /// in the room can read.
-    pub reason: Option<String>,
+    /// The reason sent with an invitation, a removal, a ban or its lifting,
+    /// which everyone in the room can read (D463).
+    pub reason: Option<Reason>,
     /// Whether the list came from a pattern or from "everywhere".
     pub pattern: bool,
     /// Whether a command came with `--yes`.
@@ -148,6 +149,10 @@ pub enum Failure {
     /// SDK does not say which.
     #[error("the invitation with the room's history did not go through")]
     HistoryUnshared,
+    /// The invitation went out, but the request that gives its reason after
+    /// it failed (D463).
+    #[error("the invitation was sent, but without its reason")]
+    ReasonNotSent,
     /// The user stopped before this one was sent.
     #[error("stopped before this one")]
     Stopped,
@@ -169,6 +174,7 @@ impl Failure {
             Self::Refused => "refused",
             Self::Unclear => "unclear",
             Self::HistoryUnshared => "history_unshared",
+            Self::ReasonNotSent => "reason_not_sent",
             Self::Stopped => "stopped",
             Self::HeldBack(why) => why.name(),
         }
@@ -824,7 +830,7 @@ fn membership(state: &MembershipState) -> Option<Membership> {
 /// Whether an invitation to `room` shares its history first (MSC4268, D46):
 /// what the SDK does unless nobody invited could read it, or nothing in the
 /// room needs a key. Not knowing is taken for sharing.
-async fn shares_history(room: &Room) -> bool {
+pub(super) async fn shares_history(room: &Room) -> bool {
     use matrix_sdk::ruma::events::room::history_visibility::HistoryVisibility;
     if matches!(
         room.history_visibility_or_default(),
@@ -951,7 +957,7 @@ impl Run<'_> {
                 Ok((ActStep::Do(_), _)) if self.dry => return Answer::Ready,
                 Ok((ActStep::Do(permit), room)) => (permit, room),
             };
-            match self.send(permit, &room, &mut tries).await {
+            match self.send(permit, pair, &room, &mut tries).await {
                 Ok(Sent::Got(())) => return Answer::Done,
                 Ok(Sent::Paused) => {}
                 Err(failure) => return Answer::Failed(failure),
@@ -960,10 +966,12 @@ impl Run<'_> {
     }
 
     /// Sends the one request `permit` allows, for the person it names
-    /// (inventory row 52). `room` is the client's room of the pair judged.
+    /// (inventory row 52); an invitation that shares history and has a reason
+    /// takes two (D463). `room` is the client's room of the pair judged.
     async fn send(
-        &self,
+        &mut self,
         permit: ActPermit,
+        pair: Pair,
         room: &Room,
         tries: &mut Tries,
     ) -> Result<Sent<()>, Failure> {
@@ -975,28 +983,30 @@ impl Run<'_> {
             .keys
             .room_id(RoomKey(permit.room()))
             .ok_or(Failure::UnknownRoom)?;
-        let reason = self
-            .batch
-            .reason
-            .as_deref()
-            .map(str::trim)
-            .filter(|reason| !reason.is_empty())
-            .map(ToOwned::to_owned);
+        let given = self.batch.reason.as_ref();
+        let reason = Reason::field(given);
         let client = self.client;
         match permit.act() {
             // The SDK's own, which first shares the history the room allows
             // (MSC4268, D46). It cannot be told to try once, so it is cut off
-            // after a stop.
+            // after a stop. It takes no reason, so the invitation goes out
+            // once more with it: the server puts the newer in the place of
+            // the first.
             Act::Invite if !self.batch.unshared && shares_history(room).await => {
                 let sent = tries
                     .stop
                     .within(SHARE_WAITS, room.invite_user_by_id(&user))
                     .await?;
-                sent.map(Sent::Got)
-                    .map_err(|_unsent| Failure::HistoryUnshared)
+                sent.map_err(|_unsent| Failure::HistoryUnshared)?;
+                if given.is_some() {
+                    self.say_why(pair, room, &user, tries)
+                        .await
+                        .map_err(|_without| Failure::ReasonNotSent)?;
+                }
+                Ok(Sent::Got(()))
             }
             Act::Invite => {
-                let request = invite_without_history(client, room, &user, Some(once()));
+                let request = invite_without_history(client, room, &user, given, Some(once()));
                 tries
                     .send(async move { request.await.map_err(Into::into) })
                     .await
@@ -1027,6 +1037,32 @@ impl Run<'_> {
             }
             // Written for a whole room at once, by `levels`.
             Act::SetLevel(_) => Err(Failure::Refused),
+        }
+    }
+
+    /// Sends the invitation of `pair`, which is out, once more with the
+    /// batch's reason. After a pause it goes only where the invitation still
+    /// stands: whoever declined it meanwhile is not invited again.
+    async fn say_why(
+        &mut self,
+        pair: Pair,
+        room: &Room,
+        user: &UserId,
+        tries: &mut Tries,
+    ) -> Result<(), Failure> {
+        loop {
+            let why = self.batch.reason.as_ref();
+            let request = invite_without_history(self.client, room, user, why, Some(once()));
+            let sent = tries
+                .send(async move { request.await.map_err(Into::into) })
+                .await?;
+            if let Sent::Got(()) = sent {
+                return Ok(());
+            }
+            self.held_back(pair.room).await?;
+            if self.membership(pair, room).await? != Some(Membership::Invited) {
+                return Err(Failure::Refused);
+            }
         }
     }
 

@@ -5924,6 +5924,23 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test asks for the new rule, in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-23, the view test of declining with a reason, caught a mistake before landing
+
+- **Check**: `an_invitation_is_declined_with_a_reason`, a new view test
+  of `kyubi-ui`.
+- **Change under test**: a reason for leaving, joining, inviting and
+  declining (D463).
+- **What failed**: `escape` did not close the question.
+- **Cause**: the invitation's page draws none of a timeline's questions,
+  so the new one was open, had the keys and was not on screen.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: the page draws the question in place of its buttons,
+  also once the invitation is gone. Three more new tests failed on what
+  they expected: a question that closes by itself, an answer the fake
+  account did not have, and a refusal that named a user ID, which the
+  accessibility contract forbids in a label.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-23, `inventory` and rustdoc of the settings lock, slip
 
 - **Check**: `kyubi-e2e`'s

@@ -2429,9 +2429,11 @@ invited account's marker in bold, and the buttons "Accept" and
 "Decline", or "Withdraw request". The key context is `Invitation` in
 place of `Timeline`. A click on the room, which goes to a joined room's
 composer (D205), goes to the page. When the account has joined, the same
-panel shows the timeline. Declining asks nothing more. An invitation
-that is taken back, or answered from another device, leaves a page that
-says so.
+panel shows the timeline. Declining asks nothing more, and "Decline with
+a reason…" opens a question with a field for it
+([D463](architecture.md#decision-records), since 2026-12-23). An
+invitation that is taken back, or answered from another device, leaves a
+page that says so.
 
 **Leaving asks first**, in the panel it was asked from. The question
 names the room and the account, and says how the account could come back
@@ -2442,15 +2444,26 @@ key context is `LeavingRoom`. The room's panels close once it is left,
 in that account alone. Leaving a space opens the leave question of its
 [browser](#spacebrowser).
 
+**A reason** can be given in each of these questions (D463, since
+2026-12-23), in a field that says that everyone in the room can read it
+(`….reason`, key context `ReasonField`). `r` or `tab` (`reason::Focus`)
+puts the keys in it. There every letter is text, and `enter`, `tab` or
+`escape` (`reason::Leave`) goes back to the answers; `secondary-enter`
+answers from the field where the question has that key. The reason typed
+when a space is left goes to each room left with it.
+
 | Keys | Where | Action | Not in text |
 |---|---|---|---|
 | `a`, `secondary-enter` | the invitation's page | accept (`room::AcceptInvitation`) | yes |
 | `d`, `secondary-backspace` | the invitation's page | decline (`room::DeclineInvitation`) | yes |
+| `shift-d`, `secondary-shift-backspace` | the invitation's page | decline with a reason (`room::DeclineWithReason`) | yes |
+| `space i shift-d` | the page, the navigator | the same | yes |
 | `space i a` / `space i d` / `space i c` | the page, the navigator | accept / decline / withdraw a request to join (`room::WithdrawRequest`) | yes |
 | `space i l` | a timeline, the navigator | ask to leave the room (`room::Leave`) | yes |
 | `space i s` | the navigator | ask to leave the space it shows (`room::LeaveSpace`) | yes |
 | `y`, `secondary-enter` | the question | leave (`leave_room::Confirm`) | yes |
 | `n`, `escape` | the question | stay (`leave_room::Cancel`) | yes |
+| `r`, `tab` | the question | type a reason (`reason::Focus`) | yes |
 
 `enter` alone neither joins nor leaves, so a key pressed a moment too
 long on the navigator does not answer an invitation. When another entry
@@ -2494,7 +2507,7 @@ the browser's key context (2026-12-13); none does yet. The earlier names
 | `p` | show a summary of the selected child through the panel's account (`spaces::Preview`): the room summary endpoint for a room the account has not joined, its own store for one it has | yes |
 | `escape` | while the summary shows: close it (`spaces::ClosePreview`); moving the selection closes it too | yes |
 | `shift-l` | ask to leave the space through the panel's account (`spaces::Leave`): the question lists the space and the rooms and subspaces under it the account has joined, the space last and alone chosen, each marked where the account is its last owner | yes |
-| `j` / `k`, `x`, `y` / `enter`, `n` / `escape` | while the leave question waits: move through its rooms, choose the selected room to leave with the space or not (`spaces::ToggleLeaveRoom`; the space itself stays chosen), leave (`spaces::ConfirmLeave`), or not (`spaces::CancelLeave`); other browser actions refuse until it is answered | yes |
+| `j` / `k`, `x`, `y` / `enter`, `n` / `escape` | while the leave question waits: move through its rooms, choose the selected room to leave with the space or not (`spaces::ToggleLeaveRoom`; the space itself stays chosen), type a reason with `r` or `tab` (`reason::Focus`), leave (`spaces::ConfirmLeave`), or not (`spaces::CancelLeave`); other browser actions refuse until it is answered | yes |
 | `c` | add a room to the space (`spaces::AddChild`, built 2026-12-05, D63): the browser offers the first local account the core lets change the space's rooms (RL-7) in an `AlertDialog` (`kyubi.panel.space_browser.<p>.edit`), and `enter` opens a room picker over that account's joined rooms, filtered like the palette and answered with the palette's keys (`kyubi.room_picker`, `kyubi.room_picker.item.<k>`) | yes |
 | `shift-d` | remove the selected child from the space (`spaces::RemoveChild`), through an account offered the same way | yes |
 | `x` | while the room to add is chosen and the account may set its home space: tick or clear "Also make this space the room's home space" (`spaces::ToggleHomeSpace`, built 2026-12-22, D81; also a click on the box), which starts clear | yes |
@@ -2804,7 +2817,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `g r` | select the root of the thread this reply is in, where replies show inline; a root not loaded opens in an event panel (D68) (`timeline::SelectThreadRoot`) | yes |
 | `space p p` / `space p u` | pin the event / unpin it, or the pinned list's selected entry (`pins::Pin` / `pins::Unpin`; pins module, only where the user may send `m.room.pinned_events`) | yes |
 | `space r r` / `space r e` / `space r u` | report the room / this event / its sender to the account's own homeserver, through the report dialog (`reporting::ReportRoom` / `ReportEvent` / `ReportUser`; reporting module) | yes |
-| `space i u` | invite a user to the room through the panel's account, sharing the room's history (`invite::Open`; in the dialog `enter` invites, `escape` cancels) | yes |
+| `space i u` | invite a user to the room through the panel's account, sharing the room's history (`invite::Open`; in the dialog `tab` goes to the field for a reason and back, `enter` invites, `escape` cancels) | yes |
 | `space i r` / `space i w` | for the room's failed invite: retry, sharing the history again / invite without history (`invite::RetryWithHistory` / `SendWithoutHistory`; [accounts-and-crypto.md](accounts-and-crypto.md#when-the-history-share-fails-q70)) | yes |
 | `space v 1` … `space v 9` / `space v e` | toggle the nth answer of the selected poll / end it (`polls::Vote` with `number`, `polls::End`; polls module, also in a thread panel) | yes |
 | `.`, `shift-f10`, `menu` | the action menu for this event | yes for `.` |
@@ -2837,7 +2850,9 @@ row says it as well: "sending the edit", "edit not sent: ...",
 else's message has a field for an optional reason
 (`kyubi.panel.<view>.<p>.delete.reason`, key context
 `DeleteReason > Input`), which has the keys; `enter` and `escape` answer
-the question from it.
+the question from it. The question about an own message has the field
+too since 2026-12-23 (D463), and there `r` or `tab` goes to it and `tab`
+comes back.
 
 *Built (2026-12-13):* `shift-y` (`timeline::CopyPermalink`, in
 `Timeline && !Input`) copies the selected row's `matrix.to` permalink,
@@ -5553,17 +5568,19 @@ handling, and stable accessibility IDs.
   it loses (`kyubi.panel.<view>.<p>.rooms`, context `RoomsQuestion`).
   `y` or `secondary-enter` agrees (`rooms::Confirm`), and `n` or
   `escape` closes it or stops the rest (`rooms::Cancel`); `enter` alone
-  does nothing, since it was just pressed to run the command. The rooms
-  are asked for one after the other, and one that fails stays listed
-  with the reason. Snapshots carry it as the panel's `rooms`. The
-  commands about people open the moderation question
-  ([D470](architecture.md#decision-records)); with `--dry-run` that has
-  nothing to agree to, and its title says so. A dry run leaves its
-  command in the composer, to be run without the flag (2026-12-23). No
-  question that comes after an answer of the homeserver takes the keys
-  from whoever writes on meanwhile: the command is refused, or, where it
-  is under way, the status line says that it has a question, and
-  `escape` in the composer goes there.
+  does nothing, since it was just pressed to run the command. For
+  `/join` and `/leave` it has the field for a
+  [reason](#invitations-and-leaving), which starts with what `--reason`
+  gave; `r` or `tab` goes there. The rooms are asked for one after the
+  other, and one that fails stays listed with the reason. Snapshots
+  carry it as the panel's `rooms`. The commands about people open the
+  moderation question ([D470](architecture.md#decision-records)); with
+  `--dry-run` that has nothing to agree to, and its title says so. A dry
+  run leaves its command in the composer, to be run without the flag
+  (2026-12-23). No question that comes after an answer of the homeserver
+  takes the keys from whoever writes on meanwhile: the command is
+  refused, or, where it is under way, the status line says that it has a
+  question, and `escape` in the composer goes there.
 - **Drafts** ([D412](architecture.md#decision-records), built
   2026-12-22) survive their panel and restarts, sealed in the account's
   own store. There is one draft per context: every composer of one

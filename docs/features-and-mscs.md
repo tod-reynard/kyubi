@@ -669,8 +669,7 @@ Rules. Status: **proposed**.
 ### Composer slash commands
 
 The composer has commands of its own, and a feature module adds more
-([D460, D461 and D462](architecture.md#decision-records); built
-2026-12-23):
+([D460 to D463](architecture.md#decision-records); built 2026-12-23):
 
 | Command | What it does | Flags |
 |---|---|---|
@@ -678,12 +677,12 @@ The composer has commands of its own, and a feature module adds more
 | `/plain`, `/markdown` | send it as typed or as Markdown, whatever `composer.markdown` says | |
 | `/spoiler` | hide the message until it is clicked | `-r`, `--reason` |
 | `/shrug`, `/tableflip`, `/unflip`, `/lenny` | put the face behind the message, or send it alone | |
-| `/join` | join rooms by address, and open the room where there is one | `--via` (a server that knows the room, for a room ID), `-n`, `--dry-run`, `-y`, `--yes` |
-| `/leave`, `/part` | leave this room, or the rooms named | `-n`, `--dry-run` |
+| `/join` | join rooms by address, and open the room where there is one | `-r`, `--reason`, `--via` (a server that knows the room, for a room ID), `-n`, `--dry-run`, `-y`, `--yes` |
+| `/leave`, `/part` | leave this room, or the rooms named | `-r`, `--reason`, `-n`, `--dry-run` |
 | `/msg`, `/dm`, `/query` | open the direct chat with a person, with the message in its composer | |
 | `/poll` (the polls module) | start a poll | `-u`, `--undisclosed`, `-s`, `--select` |
 | `/broadcast` (the broadcast module) | send one message to several rooms ([Sending to several rooms](#sending-to-several-rooms)) | `-g`, `--group`, `-s`, `--shown`, `-o`, `--open` |
-| `/invite` | invite people | `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
+| `/invite` | invite people | `-r`, `--reason` (or the reason at the end), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
 | `/kick`, `/remove` | remove people from the room | `-r`, `--reason` (or the reason at the end), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
 | `/ban`, `/unban` | ban people, or lift their ban | as `/kick` |
 | `/op` | give people a role | `-l`, `--level` (`moderator`, if none is given, `admin` or a number), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
@@ -696,6 +695,11 @@ message to somebody. Where there is no direct chat, the question a link
 to a person asks comes first (LA-9). `/leave` always asks, and has no
 `--yes`, since a room may let nobody back in. `/join` asks where it
 names several rooms.
+
+A `--reason` is told to everyone in the rooms it goes to, and one of
+several words stands in quotation marks: `/leave -r "moving on"`. Behind
+`/leave` and `/join` it needs the flag, since plain text there is as
+often a mistyped room (D463).
 
 The commands about people take any number of them, each a mention or a
 whole user ID, and all but `/invite` and `/op` take patterns such as

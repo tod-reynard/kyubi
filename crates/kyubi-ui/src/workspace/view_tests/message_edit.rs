@@ -1338,8 +1338,8 @@ fn a_failed_message_s_menu_has_both_ways_out(cx: &mut TestAppContext) {
 }
 
 /// A deletion of somebody else's message has a field for a reason, which has
-/// the keys and says who can read it; the account's own has none. The
-/// snapshot gives the reason's length, never the reason.
+/// the keys and says who can read it; the account's own has one too, behind
+/// `r`, so that `enter` still deletes at once (D463). The snapshot gives the reason's length, never the reason.
 #[gpui::test]
 fn a_moderator_may_give_a_reason(cx: &mut TestAppContext) {
     let (handle, changes) = Changing::start(false, false);
@@ -1350,9 +1350,17 @@ fn a_moderator_may_give_a_reason(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("shift-d");
     cx.run_until_parked();
     let asked = state(&workspace, cx, panel).1.expect("a question");
-    assert_eq!(asked.reason_chars, None);
-    cx.simulate_keystrokes("escape");
+    assert_eq!(asked.reason_chars, Some(0));
+    cx.simulate_keystrokes("r");
+    cx.simulate_input("typo");
+    cx.simulate_keystrokes("enter");
     cx.run_until_parked();
+    let why = |why: &str| Change::Delete {
+        confirmed: false,
+        unsent: false,
+        reason: Some(why.to_owned()),
+    };
+    assert_eq!(sent(&changes), [(None, 1, why("typo"), true)]);
 
     // `escape` in the field keeps the message and gives the keys back.
     select(&workspace, cx, 2);
@@ -1362,7 +1370,7 @@ fn a_moderator_may_give_a_reason(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
     assert_eq!(state(&workspace, cx, panel).1, None);
-    assert_eq!(sent(&changes), []);
+    assert_eq!(sent(&changes).len(), 1);
 
     cx.simulate_keystrokes("shift-d");
     cx.run_until_parked();
@@ -1374,12 +1382,7 @@ fn a_moderator_may_give_a_reason(cx: &mut TestAppContext) {
     assert!(asked.text.contains("not encrypted"), "{}", asked.text);
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
-    let why = Change::Delete {
-        confirmed: false,
-        unsent: false,
-        reason: Some("off topic".to_owned()),
-    };
-    assert_eq!(sent(&changes), [(None, 2, why, true)]);
+    assert_eq!(sent(&changes)[1..], [(None, 2, why("off topic"), true)]);
 
     // The keys are the messages' again.
     select(&workspace, cx, 1);

@@ -516,6 +516,7 @@ impl Workspace {
             href,
             // The dialog's button is the question (LA-9).
             confirmed: true,
+            reason: None,
             done,
         });
         if !self.send_from_dialog(account, command) {

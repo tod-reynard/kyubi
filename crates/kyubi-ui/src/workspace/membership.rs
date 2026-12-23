@@ -21,11 +21,16 @@
 //! left from its browser, whose question lists the rooms under it, so
 //! leaving one opens that.
 //!
+//! `room::DeclineWithReason` opens the same question about an invitation,
+//! with the keys in its field for a reason (D463). Without a reason an
+//! invitation is declined at once.
+//!
 //! No room name, user or reason is logged or named in a status line.
 
 use std::collections::{HashMap, HashSet};
 
-use gpui::{Context, InteractiveElement, Window};
+use gpui::{App, Context, Entity, InteractiveElement, Window};
+use gpui_base::input::InputState;
 use kyubi_core::membership::{LeaveNotice, Offers, offers};
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::membership::{
@@ -34,8 +39,10 @@ use kyubi_matrix::account::membership::{
 };
 use kyubi_matrix::account::rows::{Membership, RoomKey};
 use kyubi_matrix::account::spaces::space_reply;
+use kyubi_matrix::reason::Reason;
 
 use super::create_join::Arriving;
+use super::reason_field::{chars, reason_field, typed};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
@@ -51,6 +58,9 @@ pub mod actions {
             AcceptInvitation,
             /// Decline the invitation to the room shown or selected.
             DeclineInvitation,
+            /// Decline the invitation to the room shown or selected, after
+            /// saying why in a question.
+            DeclineWithReason,
             /// Withdraw the request to join the room shown or selected.
             WithdrawRequest,
             /// Leave the room shown or selected, after a question. A space
@@ -67,9 +77,10 @@ pub mod actions {
         gpui::actions!(
             leave_room,
             [
-                /// Leave the room the question names.
+                /// Leave the room the question names, or decline its
+                /// invitation.
                 Confirm,
-                /// Close the question and stay.
+                /// Close the question and change nothing.
                 Cancel,
             ]
         );
@@ -90,6 +101,11 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &mut Context<'_, Wo
         }),
     )
     .on_action(
+        cx.listener(|this, _: &actions::DeclineWithReason, window, cx| {
+            this.ask_why_decline(window, cx);
+        }),
+    )
+    .on_action(
         cx.listener(|this, _: &actions::WithdrawRequest, window, cx| {
             this.ask_membership(MembershipAsk::Withdraw, window, cx);
         }),
@@ -103,7 +119,8 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &mut Context<'_, Wo
     .on_action(cx.listener(|this, _: &question::Confirm, window, cx| {
         this.confirm_leave(window, cx);
     }))
-    .on_action(cx.listener(|this, _: &question::Cancel, _, cx| {
+    .on_action(cx.listener(|this, _: &question::Cancel, window, cx| {
+        this.keys_from_reason(window, cx);
         this.cancel_leave_room(cx);
     }))
 }
@@ -118,21 +135,34 @@ pub(super) enum Question {
     Reading,
     /// It waits for the user.
     Asked {
-        /// What it warns of.
-        notice: LeaveNotice,
-        /// Whether the room's members could be read.
-        members_known: bool,
+        /// What it warns of, and whether the room's members could be read;
+        /// none for an invitation, whose loss needs no words.
+        notice: Option<(LeaveNotice, bool)>,
     },
     /// The user agreed, and the request is out.
     Leaving,
 }
 
-/// The question before a room is left.
+/// The question before a room is left or its invitation declined.
 pub(super) struct Leaving {
     /// The panel it is drawn in, by its `PanelId`.
     pub(super) panel: u64,
     pub(super) at: AccountRoom,
+    /// `Leave` or `Decline`.
+    pub(super) ask: MembershipAsk,
     pub(super) state: Question,
+    /// The field for a reason.
+    pub(super) reason: Entity<InputState>,
+}
+
+impl Leaving {
+    /// The field for a reason, unless the request is out.
+    pub(super) const fn field(&self) -> Option<&Entity<InputState>> {
+        match self.state {
+            Question::Reading | Question::Asked { .. } => Some(&self.reason),
+            Question::Leaving => None,
+        }
+    }
 }
 
 /// What the window keeps of invitations and of rooms being left.
@@ -216,10 +246,14 @@ pub struct InvitationSnap {
 pub struct LeavingSnap {
     /// The room's interned key.
     pub room: u64,
+    /// `leave` or `decline`.
+    pub ask: &'static str,
     /// `reading`, `asked` or `leaving`.
     pub state: &'static str,
     /// Each thing it warns of, by name (`membership_view::warnings`).
     pub warnings: Vec<&'static str>,
+    /// How many characters the reason has.
+    pub reason_chars: usize,
 }
 
 /// What a sent ask's outcome says in the window bar.
@@ -455,20 +489,61 @@ impl Workspace {
             return;
         }
         let at = (account, room);
-        if !self.send_membership(at, ask, false, window, cx) {
+        if !self.send_membership(at, ask, (false, None), window, cx) {
             return;
         }
         if ask == MembershipAsk::Leave {
-            self.membership.leaving = Some(Leaving {
-                panel: self.layout.focused_panel().raw(),
-                at,
-                state: Question::Reading,
-            });
-            // The question takes the keys from the composer, the filter or
-            // the member list.
-            self.activate_sidebar(self.layout.focused_panel().raw(), false);
-            self.sync_focus(window, cx);
+            self.ask_before(at, ask, Question::Reading, window, cx);
         }
+    }
+
+    /// Opens the question about `ask` in the focused panel.
+    fn ask_before(
+        &mut self,
+        at: AccountRoom,
+        ask: MembershipAsk,
+        state: Question,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let panel = self.layout.focused_panel().raw();
+        let base = format!("kyubi.panel.{}.{panel}.leaving", self.focused_view());
+        self.membership.leaving = Some(Leaving {
+            panel,
+            at,
+            ask,
+            state,
+            reason: reason_field(&base, "", window, cx),
+        });
+        // The question takes the keys from the composer, the filter or the
+        // member list.
+        self.activate_sidebar(panel, false);
+        self.sync_focus(window, cx);
+    }
+
+    /// `room::DeclineWithReason`: asks why before the invitation is
+    /// declined, by the room's name.
+    fn ask_why_decline(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        cx.notify();
+        let invited = self
+            .membership_target()
+            .filter(|(account, room, space)| !space && self.offers_for(*account, *room).decline);
+        let Some((account, room, _)) = invited else {
+            self.status = Some(StatusLine::refused(
+                "Refused: the account is not invited to this room",
+            ));
+            return;
+        };
+        if self.membership.pending.contains_key(&(account, room)) {
+            self.status = Some(StatusLine::refused(
+                "Refused: the homeserver has not answered yet",
+            ));
+            return;
+        }
+        let asked = Question::Asked { notice: None };
+        self.ask_before((account, room), MembershipAsk::Decline, asked, window, cx);
+        self.focus_reason(window, cx);
+        self.data_revision += 1;
     }
 
     /// `room::LeaveSpace`: opens the leave question of the space whose tab
@@ -485,23 +560,25 @@ impl Workspace {
     }
 
     /// `leave_room::Confirm`: leaves the room the focused panel's question
-    /// names.
+    /// names, or declines its invitation, with the reason typed.
     pub(super) fn confirm_leave(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel().raw();
-        let Some(at) = self
+        let Some((at, ask, why)) = self
             .membership
             .question(panel)
             .filter(|q| matches!(q.state, Question::Asked { .. }))
-            .map(|q| q.at)
+            .map(|q| (q.at, q.ask, typed(&q.reason, cx)))
         else {
             self.status = Some(StatusLine::refused("Refused: no question is waiting"));
             cx.notify();
             return;
         };
-        if self.send_membership(at, MembershipAsk::Leave, true, window, cx)
+        if self.send_membership(at, ask, (true, why), window, cx)
             && let Some(question) = self.membership.leaving.as_mut()
         {
             question.state = Question::Leaving;
+            // The keys go back to the question, whose field is gone.
+            self.sync_focus(window, cx);
         }
     }
 
@@ -516,12 +593,13 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Sends one ask to the room's own account. Whether it went out.
+    /// Sends one ask to the room's own account, with whether the user agreed
+    /// to a question and the reason they gave there. Whether it went out.
     fn send_membership(
         &mut self,
         at: AccountRoom,
         ask: MembershipAsk,
-        confirmed: bool,
+        (confirmed, reason): (bool, Option<Reason>),
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> bool {
@@ -538,6 +616,7 @@ impl Workspace {
             room,
             ask,
             confirmed,
+            reason,
             done,
         });
         if self
@@ -588,13 +667,14 @@ impl Workspace {
             // A question the user closed meanwhile stays closed.
             if let Some(question) = asked {
                 question.state = Question::Asked {
-                    notice,
-                    members_known,
+                    notice: Some((notice, members_known)),
                 };
             }
             return;
         }
         if asked.is_some() {
+            // It may close while its field has the keys.
+            self.keys_from_reason(window, cx);
             self.membership.leaving = None;
         }
         let change = match outcome {
@@ -692,17 +772,15 @@ impl Workspace {
     }
 
     /// The leave question of panel `panel`, for its snapshot.
-    pub(super) fn leaving_snap(&self, panel: u64) -> Option<LeavingSnap> {
+    pub(super) fn leaving_snap(&self, panel: u64, cx: &App) -> Option<LeavingSnap> {
         let question = self.membership.question(panel)?;
         let (state, warnings) = match question.state {
             Question::Reading => ("reading", Vec::new()),
-            Question::Asked {
-                notice,
-                members_known,
-            } => (
+            Question::Asked { notice } => (
                 "asked",
-                super::membership_view::warnings(notice, members_known)
+                notice
                     .into_iter()
+                    .flat_map(|(notice, known)| super::membership_view::warnings(notice, known))
                     .map(|(name, _)| name)
                     .collect(),
             ),
@@ -710,8 +788,10 @@ impl Workspace {
         };
         Some(LeavingSnap {
             room: question.at.1.0,
+            ask: question.ask.name(),
             state,
             warnings,
+            reason_chars: chars(&question.reason, cx),
         })
     }
 }
