@@ -10387,11 +10387,31 @@ do there. The core decides (`folder_step`, ST-23).
   before. Some keyrings forget at the end of a session
   ([Q690](open-questions.md#for-the-user)), which no reading back shows.
   So the old file stays for a week, and longer while the keyring does
-  not hold every key the file has and one that opens the list of
-  accounts (ST-30). If a start finds it, and accounts, but no state key
-  in the keyring, it is put back and the passphrase asked for. It is no
-  more than the disk held all the time. The move is refused where the
-  keyring holds another state key.
+  not hold the key that opens the list of accounts and one for each
+  account on it (ST-30). What the old file itself holds cannot be asked
+  without its passphrase. If a start finds it, and accounts, and a
+  keyring that opens and does not hold their state key, it is put back
+  and the passphrase asked for.
+  **A keyring that does not open changes nothing**: accounts that were
+  added since the move have their keys in the keyring alone, so going
+  back to the file for one bad start would shut them out. The window
+  says what is wrong, and that renaming the file by hand is the way back
+  if the keyring is gone for good. The file is no more than the disk
+  held all the time. The move is refused where the keyring holds another
+  state key.
+- **After a second move to a passphrase** the first one's file may open
+  with a passphrase that was given up. It goes at the first start in
+  which the new `keys.enc` has opened and holds every key on the disk,
+  however old it is, and every start asks.
+- **A question without an answer is no answer.** A keyring that fails,
+  or a file that cannot be read, never counts as "the key is not there":
+  copies in the keyring are owed on until it has said of each key that
+  it is gone or another's, and a start that cannot tell whose the shared
+  state key is stops. Before a copy is deleted the disk is told to keep
+  the name of the file that stands for it, so that a power cut does not
+  take both.
+- **A command that only reads changes none of this.** `kyubi logs` may
+  run beside the app: it takes no key over and moves no file.
 - **Each installation has a state key of its own in the keyring.** Until
   now one under `--data-root` shared the entry `app/state-key` with the
   one in the system's place, so that deleting it for one shut the other

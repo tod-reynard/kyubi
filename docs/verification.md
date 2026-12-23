@@ -15951,8 +15951,17 @@ A second audit the same day found that ST-30, as frozen then, deleted an
 old file beside a `keys.enc` that nobody had opened, and took any state
 key in the keyring for the right one, though it might open nothing here
 or an account's own key might be missing. ST-30 now takes `all_keys`,
-deletes nothing before the week is over, and is asked again once a
-`keys.enc` has opened.
+and is asked again once a `keys.enc` has opened.
+
+The audit of that change and the shell-reviewer (D90), the same day,
+found the function right against its text and the text wrong in two
+places. One start in which the keyring did not open put the old file
+back for good, and shut out every account added since the move: now
+`None` changes nothing. And after a second move to a passphrase the
+first one's file stayed for a week, or for good, where this section said
+that it goes at once: now the week counts only while the keyring is the
+place of the keys. Ledger entry
+["The old key file (ST-30), changed again and verified"](verification-ledger.md#2026-12-23-the-old-key-file-st-30-changed-again-and-verified).
 
 *Sketch of the folders and the moves (as specified):*
 
@@ -16002,8 +16011,10 @@ pub fn passphrase_wait_secs(failures: u32) -> (r: u32);
   `kyubi-platform` reads no rights from an entry that is neither an
   allow nor a deny entry (its mask is 0), so the shell says `true` for
   each.
-- `Held` compares what the keyring holds with the key in use. Something
-  that cannot be read is `Different`, never `Absent`.
+- `Held` compares what the keyring holds with the key in use. A value of
+  another length is `Different`. Something that cannot be read is no
+  answer at all: the shell stops there, reports it, and asks again at
+  the next start.
 - `keys_file` of ST-25 is whether the `keys.enc` on the disk opens at
   this moment and holds the same key, read anew for each key and not
   remembered from the start.
@@ -16011,13 +16022,17 @@ pub fn passphrase_wait_secs(failures: u32) -> (r: u32);
   is chosen, also where no keyring opens; the store is then chosen from
   what the root holds once the answer was carried out. `state_key` is
   whether this installation's own entry in the keyring opens the
-  registry, or is there at all where there is no registry; `None` where
-  no keyring opens or it cannot be read, and always while there is a
-  `keys.enc`. It is asked once more when a passphrase has opened the
-  `keys.enc`, about what that holds on the disk. `all_keys` is whether
-  the same place holds a key for each account of the registry. `days`
-  are the whole days since the file was renamed; a time that lies ahead
-  or cannot be read is 0.
+  registry, or is there at all where there is no registry; `Some(false)`
+  where the keyring opens and has none, or one that the registry's seal
+  refuses; and `None` where no keyring opens, it or the registry cannot
+  be read, and always while there is a `keys.enc`. It is asked once more
+  at every start in which a passphrase has opened the `keys.enc`, about
+  what that holds on the disk. `all_keys` is whether the same place
+  holds a key for each account of the registry; a registry of another
+  version opens and says nothing of them, so it is `false` then. `days`
+  are the whole days since the file was renamed; 0 for a time that lies
+  ahead or cannot be read. A command that only reads, such as
+  `kyubi logs`, does not ask.
 - `failures` counts the wrong tries since the start.
 
 *Sketch of the mode check (as specified):*
@@ -16316,19 +16331,23 @@ recovery brings back the identity and no room key.
 - ST-30. The old key file (added 2026-12-23 after the audit, D634).
   `old_keys_file_step` answers `PutBack` exactly where the root holds a
   `keys.enc.old`, no `keys.enc` and a registry, and the keyring is known
-  not to hold the state key or could not be read; `Delete` exactly where
-  it holds the old file, the place the keys are in is known to hold the
-  state key and one for each account, and seven days are over; and
-  `Nothing` otherwise. So with an old file and a registry no start sets
-  the registry aside (ST-8), and none is refused for want of a
-  `keys.enc` (ST-20) once the answer was carried out. Second statements:
-  the three literal clauses;
-  `lemma_st30_an_old_file_keeps_the_accounts`, which says that sentence
-  over every build, root, setting and keyring, composed with ST-3, ST-4,
-  ST-8, ST-19, ST-20 and ST-24, and that the file goes only where the
-  keys are in another place too; and `lemma_st30_starts_in_values`:
-  D634's starts, the sixth and the seventh day, and that a file deleted
-  on one day is on every later one.
+  not to hold the state key; `Delete` exactly where it holds the old
+  file, the place the keys are in is known to hold the state key and one
+  for each account, and that place is a `keys.enc` or seven days are
+  over; and `Nothing` otherwise, so also wherever nothing is known. So
+  with an old file and a registry, and a keyring that says what it holds
+  or a `keys.enc`, no start sets the registry aside (ST-8), and none is
+  refused for want of a `keys.enc` (ST-20) once the answer was carried
+  out; and where the keyring says nothing, the start is refused and the
+  next one finds everything as it was. Second statements: the three
+  literal clauses; `lemma_st30_an_old_file_keeps_the_accounts`, which
+  says that sentence over every build, root, setting and keyring,
+  composed with ST-3, ST-4, ST-8, ST-19, ST-20 and ST-24, and that the
+  file goes only where the keys are in another place too;
+  `lemma_st30_beside_an_opened_file`, the same for the second question,
+  after which the next start still asks for the `keys.enc`'s passphrase;
+  and `lemma_st30_starts_in_values`: D634's starts, the sixth and the
+  seventh day, and that a file deleted on one day is on every later one.
 
 Where the design did not speak, ST-1 to ST-10 hold these readings. They
 were made with the code on 2026-11-30 and first listed here on
@@ -16433,19 +16452,24 @@ Where D633 and D634 did not speak, these readings were made on
   Account keys are kept there under random `acct-id`s.
 - **The count of wrong tries starts anew with each start.** D634 says
   that the wait slows a person, not a copy of the file.
-- **A keyring that cannot be read counts as one without the key**
-  (ST-30), so that a start in which it does not open for once has the
-  file put back and asks for the passphrase. The way to the keyring is
-  open again afterwards (ST-29).
+- **A keyring that does not open, or cannot be read, changes nothing**
+  (ST-30, changed the same day). It counted as one without the key
+  before, so that a single bad start asked for the passphrase from then
+  on.
 - **Without a registry an old file is left alone**, and deleted a week
   after the move where the keyring holds a state key. That the keyring
   holds one is all that is asked then: only the passphrase would tell
   whether it is the one in the old file.
 - **Seven days are seven whole days**, and they are counted only where
   the keyring holds the key. One that forgets later is not covered.
-- **Beside a `keys.enc` the old file goes at once**, whatever its age:
-  the keys moved to a passphrase again, and the old file would still
-  open with the old one.
+- **Beside a `keys.enc` the old file goes at once**, whatever its age,
+  but only when that one has opened and holds the state key and every
+  account's: the keys moved to a passphrase again, and the old file
+  would still open with the old one.
+- **`all_keys` stands for "every key the old file has"**, which nobody
+  can ask of a closed file. An account whose key is nowhere, as after a
+  removal that was cut short, keeps the old file until its removal is
+  finished.
 
 **When the shell asks** (ST-13 to ST-17). `begin` is asked when the user
 confirms the dialog, with `last_device` and `recovery_set_up` read then,
@@ -16547,10 +16571,10 @@ which D634 says nothing. That the steps of a move come in D634's order,
 and that the keys are read back before the `keys.enc` is renamed. That
 the clock is right by which an old file's days are counted. That an old
 file holds every key: an account added since the move has its key in the
-keyring alone, so where the file is put back and the keyring forgot,
-that account is locked (AS-9), and where the keyring only did not open,
-its key is not in the `keys.enc`; D634 does not speak of it. That the
-wait is kept.
+keyring alone, so where the keyring forgot and the file is put back,
+that account is locked (AS-9). That the clock is not set ahead: a week
+that ends early costs a file whose keys the keyring holds at that
+moment. That the wait is kept.
 
 **Proposed: an empty harness allowlist** (2026-12-13, for the owner to
 read; nothing here is decided, specified or proved, and ST-3 stands as
@@ -34644,7 +34668,7 @@ island lands.
 | Message text, typed Matrix names | `kyubi-ui` | Not built: `matrix_names` and `name_target` of `kyubi-core::message_text` are specified, frozen and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("Matrix names typed as text, component 112"), for neither Verus role ([D77](architecture.md#decision-records)), written from D269 without reading the specification functions. Names: random texts put together from sigils, colons, server names with and without dots, digits, ports, `matrix:` URIs of every type in mixed case, web addresses, brackets, the characters that D269 names and those beside them, and Japanese text, against a reference written with a regular expression over the text's parts between the addresses that `addresses` finds; and D269's examples, each with the text of its link. Targets: each name found is given to ruma's own parsers (`UserId`, `RoomAliasId`, `MatrixUri`, `MatrixToUri`), and the target of a user ID or an alias, read by ruma, names the text of the link; a name with no target is one that ruma refuses, or one of kyubi's own restrictions |
 | Names of saved layouts | `kyubi-ui` | Built 2026-12-23 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `workspace/saved_layout_name_tests.rs`, from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It asks through the shell's own `typed`, `folded` and `reserved`: a table of names by hand, names one in case alone (ΟΔΟΣ and οδος, STRASSE and straße, with the capital ẞ), every character against the fold of its upper and its lower case, each preset and `previous` reserved, a full profile, a damaged list, and random runs of saves, renames and deletions against a model that keeps plain text. It found B430 in the shell's fold and nothing in the core. Its mutation pass by someone who wrote neither ([D84](architecture.md#decision-records)) is open |
 | Encrypted databases | `kyubi-sqlite` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of encrypted databases"), by neither Verus role and by somebody who has not read `database`'s specification functions ([D77](architecture.md#decision-records)), from D630 and the prose of DB-1 to DB-7: the four functions over every input (10, 2,560, 10 and 48), the lists built through a `match` with no wildcard arm, against tables written from D630; and, with real SQLite files, a move stopped after each of its steps, after each of which the next start reads every row of the original, with a copy left over, whole, half written or of another database, beside it, and one whose directory could not be flushed after the rename, which is not opened |
-| Folders and moves of the keys (ST-23 to ST-30) | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D633 and D634 and the prose of ST-23 to ST-30 without reading `storage`'s specification functions, each list built through a `match` with no wildcard: `mode_others` over all 512 permission modes; `acl_others` over every list of up to two entries; `folder_step` over its 36 inputs, and a start's two looks on real folders of several modes; `key_storage_at_start` with `choose_secret_store` and `passphrase_start` over every start; `key_move_admitted` and `forget_in_keyring` over every input; `old_keys_file_step` over every input with 0, 6, 7, 8 days and the greatest number, and with the functions of a start on a model of a root and of a keyring that keeps, forgets or does not open, day after day from a move on, where no registry is ever set aside and no key is lost that the old file held; and `passphrase_wait_secs` from 0 to 20 and at the greatest number, against a written list |
+| Folders and moves of the keys (ST-23 to ST-30) | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D633 and D634 and the prose of ST-23 to ST-30 without reading `storage`'s specification functions, each list built through a `match` with no wildcard: `mode_others` over all 512 permission modes; `acl_others` over every list of up to two entries; `folder_step` over its 36 inputs, and a start's two looks on real folders of several modes; `key_storage_at_start` with `choose_secret_store` and `passphrase_start` over every start; `key_move_admitted` and `forget_in_keyring` over every input; `old_keys_file_step` over every input with 0, 6, 7, 8 days and the greatest number, and with the functions of a start on a model of a root and of a keyring that keeps, forgets or does not open on some days, day after day from a move on, with accounts added in between and a second move to a passphrase, where no registry is ever set aside, no key is lost that the old file held, an account added since is open whenever the keyring is, and no file stays that opens with a passphrase given up once the new one has opened; and `passphrase_wait_secs` from 0 to 20 and at the greatest number, against a written list |
 | The lock | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D636 and the prose of LK-1 to LK-6 without reading `lock`'s specification functions: every store and cause under every setting, with times on either side of 0, 1 and 15 minutes and of the greatest number, against D636's sentences; and a run of inputs at random times against a clock kept by the test, where the lock must come at the first moment that nobody was there for long enough |
 | Log files | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D635, the format and the prose of LE-1 to LE-10 without reading `log_file`'s specification functions: files of random frames read back whole; each cut at every byte; each with one byte of a head changed, two frames swapped, one left out or doubled, and something behind the last; the writer's step over its sixteen inputs and random runs of the setting and the key that end at some moment, after which no file is begun; the kind of a file for a header cut at every byte and with each of its first eight bytes changed to every other value, for lines of JSON and for random bytes, against the standard library's `starts_with`; and the two limits on either side |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |

@@ -9909,7 +9909,18 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
         such a machine; and whether a screen reader reaches a kyubi
         whose access list keeps other programs out, on Windows.
 
+      - A button for the way back to an old key file, where the keyring
+        is gone for good; the window only says which file to rename
+        (D634).
+
       Done when each is built or ruled out.
+
+- [ ] On macOS, quitting ends the accounts in order. *Found 2026-12-23*
+      in GPUI's source and not looked at on a Mac: its quit ends the
+      process before `run` returns, so `Manager::end` in `kyubi`'s
+      `main.rs`, which waits for writes that have begun, never runs
+      there. An on-quit hook has 200 ms. Done when the accounts end
+      there as elsewhere, seen on macOS.
 
 - [ ] Images in the timeline, at least as previews (the owner,
       2026-12-18). *Previews built 2026-12-22*

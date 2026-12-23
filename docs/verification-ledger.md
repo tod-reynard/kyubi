@@ -58372,6 +58372,83 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   doubling, so its contract with the recursive specification is what
   ties the two.
 
+### 2026-12-23, The old key file (ST-30), changed again and verified
+
+- **Component and properties**:
+  [20. Storage decisions](verification.md#20-storage-decisions), ST-30
+  in `kyubi-core::storage`: `old_keys_file_step`, its specification
+  function, its three literal clauses,
+  `lemma_st30_an_old_file_keeps_the_accounts`,
+  `lemma_st30_starts_in_values`, and new
+  `lemma_st30_beside_an_opened_file`. Everything else of the component
+  stands as it was.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Effort**: two changes of the specification on one day, both written
+  by the session that wrote the shell (Claude Opus 5.6), with body and
+  proof.
+  - The first answered a second audit of the spec frozen in `dc63b072`:
+    `all_keys` was added, nothing was deleted before the week was over,
+    and the question was asked again once a `keys.enc` had opened. 146
+    verified, 0 errors on the module, at the first run.
+  - The second answered the audit of that change and the shell-reviewer:
+    `None` changes nothing, and beside an opened `keys.enc` the old file
+    goes on any day. First run on the module: 146 verified, 1 error,
+    `lemma_st30_an_old_file_keeps_the_accounts`, whose clause on the
+    keyring's key failed although it holds: the solver did not see that
+    an `Option<bool>` that is `Some` is `Some(true)` or `Some(false)`.
+    With that one assertion: 147 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none. Both faults were in the
+  specification, which the body met.
+
+- **Second statements**: the three literal clauses over the arguments;
+  the lemma over every start, composed with ST-3, ST-4, ST-8, ST-19,
+  ST-20 and ST-24, which now says both what holds where the keyring
+  answers and what holds where it does not; the new lemma for the second
+  question, which the first left out; and D634's starts in values.
+
+- **Mutants**: planned, not run by an independent pass (D84). Of the
+  plan in the entry of the specification (70) and (73) are the rule now,
+  (74) stands for the keyring alone. New: (90) `None` puts the file
+  back; (91) `Delete` with `all_keys` false; (92) `Delete` beside a
+  `keys.enc` that nobody has opened, which is `None`; (93) the week
+  counts beside an opened `keys.enc` too; (94) no week at all.
+
+- **Second check**: the shell's own tests by the implementer, in
+  `key_move/tests.rs`, on a real disk against a keyring in memory that
+  fails, forgets or does not answer. The independent one is the row
+  "Folders and moves of the keys (ST-23 to ST-30)" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell),
+  still open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor (D89; Claude Fable 5.2) read the
+  first change against D634 and found the function right against its
+  properties, and the prose beside it wrong: it said that the old file
+  goes at once beside a `keys.enc`, which neither the function nor the
+  shell did. It named two more: a registry that opens but is of another
+  version, or cannot be read, was told to the function as "the key is
+  not there"; and `all_keys` is not what D634 said, "every key the file
+  has". The shell tells the cases apart now, and D634 and the readings
+  say what `all_keys` is. AUDIT2
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the section lists under *Not proved*.
+
+- **Notes**: the first change had no entry of its own, which the audit
+  found too.
+
 ### 2026-12-23, The lock, verified
 
 - **Component and properties**:

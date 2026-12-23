@@ -5944,3 +5944,33 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: it is on the list and in rust.md.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `a_folder_that_is_not_there_is_no_reason_to_stop`, bug
+
+- **Check**: `kyubi`'s `folders` tests, on Windows on CI.
+- **Change under test**: the check of the data folders (D633).
+- **What failed**: a missing folder was an error and not a missing one.
+- **Cause**: the errors of Windows calls had lost their kind.
+- **Bug**: B886.
+- **Follow-up**: `win_err` unwraps the system's number.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `tor/Cargo.lock` out of date, slip
+
+- **Check**: clippy of the `tor/` workspace in `check.yml`.
+- **Change under test**: new dependencies of `kyubi-platform`.
+- **What failed**: `--locked`, since only the root's lockfile had them.
+- **Cause**: the `tor/` workspace uses that crate too and was not run.
+- **Bug**: none.
+- **Follow-up**: the lockfile was updated.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `lemma_st30_an_old_file_keeps_the_accounts`, wrong check
+
+- **Check**: Verus on `kyubi-core::storage`, in a cloud container.
+- **Change under test**: ST-30 with a keyring that gives no answer.
+- **What failed**: a clause that holds.
+- **Cause**: the solver does not split an `Option<bool>` by itself.
+- **Bug**: none.
+- **Follow-up**: one assertion in the proof.
+- **Model**: Claude Opus 5.6 in Claude Code.
