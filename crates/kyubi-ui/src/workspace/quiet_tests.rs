@@ -26,7 +26,7 @@ use kyubi_matrix::account::quiet::{MessageNotifies, Mutes, QuietCommand, RoomNot
 use kyubi_matrix::account::rows::{RoomKey, RowKey, SpaceTab};
 use kyubi_matrix::account::threads::{ThreadEvent, ThreadKey};
 use kyubi_matrix::storage::AcctId;
-use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::groups::{Keymap, KeymapPreset};
 use kyubi_settings::rooms::{RoomReport, RoomSetting};
 use kyubi_settings::store::{AccountInfo, Inspection, LayerReport, Origin, Role};
 use serde_json::json;
@@ -177,7 +177,7 @@ fn window_of(
         });
         cx.set_global(SettingsGlobal(store));
     });
-    let (workspace, cx) = workspace_in(cx, handles, KeymapPreset::VimLike);
+    let (workspace, cx) = workspace_in(cx, handles, Keymap::vim(KeymapPreset::Standard));
     workspace.update(cx, |ws, cx| {
         for model in &mut ws.accounts {
             let mut entry = model.rooms[0].clone();

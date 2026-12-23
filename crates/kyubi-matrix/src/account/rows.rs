@@ -19,9 +19,11 @@
 //! source shows it ([features-and-mscs.md, Renderer registry](../../../../docs/features-and-mscs.md#renderer-registry)).
 //! It is never in a row's `Debug` output, a label, a snapshot or a log.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 
+use eyeball_im::VectorDiff;
+use futures_util::{StreamExt as _, stream};
 use kyubi_core::key_pool::{OwnDecryption, PoolResult, RowStanding, row_standing};
 pub use kyubi_core::replied::{QuoteShown, Quoted};
 use kyubi_core::rich_text::HtmlToken;
@@ -868,6 +870,11 @@ impl Person {
         }
     }
 
+    /// Their user ID: text to draw only (D92).
+    pub fn user_id(&self) -> &str {
+        self.id.as_deref().unwrap_or(&self.name)
+    }
+
     /// Their display name, for a label: `None` where `name` is their user
     /// ID, which no label carries (D92, D25).
     pub fn display_name(&self) -> Option<&str> {
@@ -1417,9 +1424,40 @@ pub(super) fn others_avatar(direct_targets: usize, heroes: &[RoomHero]) -> Optio
     }
 }
 
-/// Converts a room-list item. A direct room with one other person and no
-/// avatar of its own has theirs, as its name is theirs.
-pub fn entry(keys: &Keys, item: &RoomListItem) -> RoomEntry {
+/// How many rooms' latest messages are named at once: each reads the store
+/// a few times.
+const NAMED_AT_ONCE: usize = 16;
+
+/// Converts changes of a room list, in order. The names of those who sent
+/// the rooms' latest messages are read from the account's store first
+/// (D452), and nothing is asked of the homeserver.
+pub(super) async fn entries(
+    keys: &Keys,
+    diffs: Vec<VectorDiff<RoomListItem>>,
+) -> Vec<VectorDiff<RoomEntry>> {
+    let mut items = Vec::new();
+    for diff in &diffs {
+        diff.clone().map(|item| items.push(item));
+    }
+    let mut named: VecDeque<Option<Latest>> = stream::iter(items)
+        .map(|item| {
+            let keys = keys.clone();
+            async move { latest(&keys, &item).await }
+        })
+        .buffered(NAMED_AT_ONCE)
+        .collect()
+        .await;
+    // The same changes are gone through in the same order as above.
+    diffs
+        .into_iter()
+        .map(|diff| diff.map(|item| entry(keys, &item, named.pop_front().flatten())))
+        .collect()
+}
+
+/// Converts a room-list item, with its `latest` message. A direct room with
+/// one other person and no avatar of its own has theirs, as its name is
+/// theirs.
+fn entry(keys: &Keys, item: &RoomListItem, latest: Option<Latest>) -> RoomEntry {
     let avatar = item
         .avatar_url()
         .or_else(|| others_avatar(item.direct_targets_length(), item.clone_info().heroes()));
@@ -1445,7 +1483,7 @@ pub fn entry(keys: &Keys, item: &RoomListItem) -> RoomEntry {
             .canonical_alias()
             .map_or_else(|| item.room_id().to_string(), |alias| alias.to_string()),
         direct_with: direct_with(item),
-        latest: latest(item),
+        latest,
     }
 }
 

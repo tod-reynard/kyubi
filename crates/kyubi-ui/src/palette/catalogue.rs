@@ -155,6 +155,26 @@ const fn each(
     }
 }
 
+/// What Vim's command line calls some of the actions (D563), for those who
+/// type it after `:`.
+pub(crate) const VIM_NAMES: &[(&str, &[&str])] = &[
+    (
+        "tab_group::Close",
+        &["q", "quit", "clo", "close", "tabc", "tabclose"],
+    ),
+    ("app::Quit", &["qa", "qall", "quita", "quitall"]),
+    ("tab_group::SplitRight", &["vs", "vsp", "vsplit", "vnew"]),
+    ("tab_group::SplitDown", &["sp", "split", "new"]),
+    ("tab_group::CloseOthers", &["on", "only"]),
+    ("tab_group::CloseOtherTabs", &["tabo", "tabonly"]),
+    ("workspace::NewTab", &["tabnew", "tabe", "tabedit"]),
+    (
+        "switcher::Open",
+        &["e", "edit", "b", "buffer", "ls", "buffers"],
+    ),
+    ("workspace::OpenSettings", &["se", "set"]),
+];
+
 /// The actions the palette offers, once each.
 pub(crate) const ROWS: &[Row] = &[
     // What a newcomer looks for.
@@ -399,6 +419,16 @@ pub(crate) const ROWS: &[Row] = &[
         "composer::PickEmoji",
         "Insert an emoji",
         "smiley symbol",
+    ),
+    // The contexts its keys are bound in, one after the other.
+    each(
+        ROOM,
+        "(((Composer || MessageText) && modal == vim) > Input) \
+         || (((Composer || MessageText) && vim_mode == normal) > Input) \
+         || (((Composer || MessageText) && modal == vim && vim_mode != insert) > Input) \
+         || ((Composer && modal == vim && vim_mode != insert) > Input)",
+        "vim::Press",
+        leave_mode,
     ),
     found_by(
         ROOM,
@@ -1577,6 +1607,16 @@ fn dock_words(side: Side) -> &'static str {
         Side::Right => "the right dock",
         Side::Bottom => "the bottom dock",
     }
+}
+
+/// Of all the keys that `vim::Press` can press, the one that is of use by
+/// itself: the others are quicker pressed than searched for.
+fn leave_mode(_: &Offer) -> Vec<Filled> {
+    let keys = "escape".to_owned();
+    vec![filled(
+        crate::workspace::vim_actions::Press { keys },
+        "Leave Vim's Insert mode, or the message field",
+    )]
 }
 
 fn toggle_docks(offer: &Offer) -> Vec<Filled> {

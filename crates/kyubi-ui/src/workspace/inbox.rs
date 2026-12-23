@@ -52,6 +52,7 @@ use kyubi_matrix::account::threads::ThreadCommand;
 use kyubi_matrix::key_pool::{FAN_OUT_MAX_GAP_MS, FAN_OUT_MIN_GAP_MS};
 use tokio::sync::{mpsc, oneshot};
 
+use super::nav_style::LatestLine;
 use super::navigator::OpenRoom;
 use super::page_turns::AskedBy;
 use super::people::{UNNAMED_PERSON, plain_name};
@@ -1321,7 +1322,7 @@ impl Workspace {
 
     /// What a room's line shows of its latest message: only where none of
     /// its messages is listed.
-    pub(super) fn inbox_latest(&self, line: Line) -> Option<String> {
+    pub(super) fn inbox_latest(&self, line: Line) -> Option<LatestLine> {
         let Line::Room {
             at,
             invited: false,
@@ -1332,7 +1333,7 @@ impl Workspace {
             return None;
         };
         let latest = self.inbox_entry(at)?.latest.as_ref()?;
-        Some(super::nav_style::latest_line(latest)).filter(|text| !text.is_empty())
+        Some(LatestLine::of(latest))
     }
 
     /// The inbox's view model.
@@ -1346,7 +1347,7 @@ impl Workspace {
                 room: room.0,
                 message: None,
                 name: entry.map_or_else(String::new, |entry| entry.name.clone()),
-                text: self.inbox_latest(*line),
+                text: self.inbox_latest(*line).map(|line| line.said()),
                 unread: entry.map_or(0, |entry| entry.messages),
                 mention: false,
                 thread: false,

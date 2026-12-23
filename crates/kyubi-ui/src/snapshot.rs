@@ -278,6 +278,8 @@ pub enum ModelSnap {
         unsent: Option<UnsentSnap>,
         /// The composer's completion menu, while it is open.
         completion: Option<Box<CompletionSnap>>,
+        /// The mode of the composer, with Vim's keys (`keymap.modal`).
+        vim: Option<VimSnap>,
         /// The slash command the composer holds, while it holds one.
         command: Option<Box<crate::workspace::CommandSnap>>,
         /// The question before rooms are joined or left by a command.
@@ -417,6 +419,8 @@ pub enum ModelSnap {
         unsent: Option<UnsentSnap>,
         /// The composer's completion menu, while it is open.
         completion: Option<Box<CompletionSnap>>,
+        /// The mode of the composer, with Vim's keys (`keymap.modal`).
+        vim: Option<VimSnap>,
         /// The slash command the composer holds, while it holds one.
         command: Option<Box<crate::workspace::CommandSnap>>,
         /// The question before rooms are joined or left by a command.
@@ -1118,7 +1122,7 @@ pub struct EntrySnap {
     /// a request to join.
     pub membership: &'static str,
     /// The line under the name, where the rows show the latest message
-    /// (D175).
+    /// (D175) and who sent it (D452).
     pub latest: Option<String>,
 }
 
@@ -1282,6 +1286,21 @@ pub struct EmojiPickerSnap {
     /// Whether the selected one is a pack's picture, whose name and whose
     /// pack's name are somebody's text.
     pub picture: bool,
+}
+
+/// The mode of a composer (`vim.rs`). It holds nothing of the draft.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VimSnap {
+    /// `insert`, `normal`, `visual`, `visual_line` or `replace`.
+    pub mode: &'static str,
+    /// The keys pressed of a command that is not complete.
+    pub pending: String,
+}
+
+impl From<(&'static str, String)> for VimSnap {
+    fn from((mode, pending): (&'static str, String)) -> Self {
+        Self { mode, pending }
+    }
 }
 
 /// The composer's open completion menu (`completion.rs`).

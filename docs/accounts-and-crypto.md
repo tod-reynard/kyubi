@@ -998,7 +998,10 @@ sends from the wrong account.
    `never`) has a timeline or thread panel of another account ask before
    that text is pasted there ([D351](architecture.md#decision-records)).
    By default only accounts of different profiles ask. When to ask is
-   the core's `CopyNote`.
+   the core's `CopyNote`. Vim's registers belong to one account, so text
+   gets from one account to another through the clipboard alone, and a
+   put from it asks as a paste does
+   ([D562](architecture.md#decision-records)).
 
 *Built, 2026-12-22 (items 6 and 7, D350 and D351, both proposed).* The
 gate is `kyubi_matrix::account::read_only`, whose `match` names every

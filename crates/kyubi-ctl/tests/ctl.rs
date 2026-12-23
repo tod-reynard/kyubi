@@ -99,7 +99,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     muted: true,
                     level: Some("quiet".to_owned()),
                     membership: None,
-                    latest: Some(text("You: hello")),
+                    latest: Some(text("Hana: hello")),
                 },
                 EntrySnapshot {
                     reference: "room:2".to_owned(),
@@ -192,6 +192,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
             deletion: None,
             unsent: None,
             completion: None,
+            vim: None,
             command: None,
             rooms: None,
             emoji_picker: None,

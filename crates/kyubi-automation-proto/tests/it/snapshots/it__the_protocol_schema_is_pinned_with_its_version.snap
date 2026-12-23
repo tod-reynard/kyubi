@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 69,
+  "protocol_version": 70,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -965,6 +965,18 @@ expression: schema
                 ],
                 "default": null
               },
+              "vim": {
+                "description": "The mode of the composer, with Vim's keys (protocol 64).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/VimSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "command": {
                 "description": "The slash command the composer holds, while it holds one\n(protocol 60).",
                 "anyOf": [
@@ -1490,6 +1502,18 @@ expression: schema
                 "anyOf": [
                   {
                     "$ref": "#/$defs/CompletionSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "vim": {
+                "description": "The mode of the composer, with Vim's keys (protocol 64).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/VimSnapshot"
                   },
                   {
                     "type": "null"
@@ -3037,7 +3061,7 @@ expression: schema
             ]
           },
           "latest": {
-            "description": "The line under the name while the rows are `preview`, or a length\nmarker: the room's latest message, and `You: ` before the account's\nown (protocol 36).",
+            "description": "The line under the name while the rows are `preview`, or a length\nmarker: the room's latest message (protocol 36), and before it its\nsender, where the line names them (D452).",
             "type": [
               "string",
               "null"
@@ -3476,6 +3500,24 @@ expression: schema
           "kind",
           "entries",
           "selected"
+        ]
+      },
+      "VimSnapshot": {
+        "description": "The mode of a composer with Vim's keys (protocol 64).",
+        "type": "object",
+        "properties": {
+          "mode": {
+            "description": "`insert`, `normal`, `visual`, `visual_line` or `replace`.",
+            "type": "string"
+          },
+          "pending": {
+            "description": "The keys pressed of a command that is not complete.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "pending"
         ]
       },
       "CommandSnapshot": {
@@ -3922,10 +3964,29 @@ expression: schema
             "type": "boolean"
           },
           "reason_chars": {
-            "description": "How many characters their reason has.",
+            "description": "How many characters of their reason are shown.",
             "type": "integer",
             "format": "uint",
             "minimum": 0
+          },
+          "verified": {
+            "description": "Whether the account has verified them: `yes`, `no`, `changed` or\n`unknown`; none until the invitation was read.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "encrypted": {
+            "description": "Whether the invitation says that the room is encrypted.",
+            "type": "boolean"
+          },
+          "rooms": {
+            "description": "The rooms the account shares with them.",
+            "$ref": "#/$defs/InCommonSnapshot"
+          },
+          "spaces": {
+            "description": "The spaces the account shares with them.",
+            "$ref": "#/$defs/InCommonSnapshot"
           },
           "sending": {
             "description": "`accept`, `decline` or `withdraw` while that request is out.",
@@ -3939,7 +4000,33 @@ expression: schema
           "as",
           "space",
           "inviter",
-          "reason_chars"
+          "reason_chars",
+          "encrypted",
+          "rooms",
+          "spaces"
+        ]
+      },
+      "InCommonSnapshot": {
+        "description": "The rooms, or the spaces, the account shares with the sender of an\ninvitation, as far as the device knows.",
+        "type": "object",
+        "properties": {
+          "all": {
+            "description": "How many there are.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "listed": {
+            "description": "`room:<k>`: those the page lists, in its order.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "all",
+          "listed"
         ]
       },
       "SettingsTargetSnapshot": {
