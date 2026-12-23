@@ -7021,6 +7021,35 @@ run.
 Reason: D300 decides over the name it offers, so what a dialog changes
 in it afterwards goes round every rule there.
 
+### D303. The media viewer answers the message of its image, with the timeline's keys (accepted; the choices listed as proposed are proposed)
+
+The owner asked for quick ways to reply and react from the viewer
+(2026-12-23). This changes D301's keys and nothing else of it.
+
+- **On the message shown.** Reply, react and the emoji picker act on the
+  message of the image in view, which need not be the one selected under
+  the viewer. They are the timeline's actions (`timeline::Reply`,
+  `timeline::React`, `timeline::PickReaction`), so a pooled message, a
+  room that is only read and `composer.confirm_send` are handled as
+  there.
+- **Reply** closes the viewer, selects the message and goes to the
+  composer. In a thread panel it goes to the thread's.
+- **A reaction** leaves the viewer open. Where it has to be confirmed,
+  the viewer closes, since the question stands in the panel under it.
+- **Under the image** stand *Reply*, the message's reactions, a button
+  for each quick reaction it does not have (thumbs up, a heart, thumbs
+  down), and *React*, which opens the emoji picker over the viewer.
+- **The timeline's keys.** In the `kyubi` preset `enter` replies, `r`
+  opens the picker, and `l`, `h` and `d` are the quick reactions (D101).
+  There the arrows alone step through the images, and `z` goes between
+  the fitted and the actual size, as `enter` did (**proposed**). The
+  vim-like preset keeps `h`, `l` and `enter` as they were; `r` replies
+  and `shift-r` picks, as `+` is for the zoom (**proposed**). `f5` alone
+  fetches a failed image again.
+- **Not there:** a profile picture has no message, an event panel has no
+  composer, and a thread panel's messages take no reactions anywhere
+  yet, so each lacks what it cannot do.
+
 ### D310. An account is added over the network policy its user chose, and an add that fails leaves nothing behind (accepted; the choices listed as proposed are proposed)
 
 The form for a new account added `direct` accounts by password alone.
