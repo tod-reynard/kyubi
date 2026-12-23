@@ -55346,3 +55346,88 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: until the bodies are written no sidebar is drawn and a
   press changes nothing.
+
+### 2026-12-23, The room's sidebar, verified
+
+- **Component and properties**:
+  [128. The room's sidebar](verification.md#128-the-rooms-sidebar), RB-1
+  to RB-6, against the spec frozen in `56a2c080` (the entry above).
+  Proved: the whole contracts of `placement`, `button_on`,
+  `press_button`, `focus_list` and `give_keys`, stubs before, and the
+  seven lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specifier: `claude-opus-5-6`, as in the entry above. The audit
+    (D89): Claude Fable 5.2 (`claude-fable-5-2`).
+  - Prover: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D610 and D611 (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8; the agent definition
+    names Opus 5.5 at `high`. No switch of model; no subagent was
+    started; no escalation to the specifier.
+
+- **Size**: `room_sidebar.rs` has 312 lines, 215 of them neither blank
+  nor comment: 69 exec and 146 proof (35 spec, 111 proof), ratio 2.1,
+  counted by a script with the rules of the first entry of 2026-11-29.
+  One private function is new, `same_list`. No assertion, `proof` block
+  or lemma was added, and the seven lemmas keep their empty bodies.
+
+- **Effort**: one session. Verus ran in the cloud container, as the
+  launching session asked, and not on CI. The first draft of the five
+  bodies verified; no Verus run failed. The module alone: 16 verified, 0
+  errors. The gate on the final text,
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  7,806 verified, 0 errors, 4 min 54 s. `scripts/verus-api-check.py`:
+  687 files, 0 findings. Clippy's `manual_map` refused the `match` of
+  `give_keys` once; it carries an `expect` with the reason, as other
+  modules do, and clippy with all targets, rustdoc and the plain build
+  of `kyubi-core` then passed, the first two with warnings denied.
+  verusfmt changes nothing.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet, as in the entry above; the `TODO.md` item
+  stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited by Claude Fable 5.2 (`claude-fable-5-2`), as
+  the verus-auditor (D89), before the proof: no WRONG, no WEAK, two
+  DOUBTs, both about the shell and not the contracts, so the spec was
+  not changed.
+  - `keys` stays while another panel has the focus, so a list over a
+    narrow panel's messages stays there while the user is in another
+    panel. Kept: the member list did so before, and D611 speaks of the
+    panel's own keys. The shell takes the keys back when a thread is
+    opened from the list.
+  - Section 128 does not say that `shift-t` inside the list must run the
+    press (`threads::ToggleList`) and not `FocusList`. The shell binds
+    it so.
+
+  The prover changed no specification function, `ensures`, lemma or
+  public signature: a diff against `56a2c080` takes away the stubs'
+  bodies alone. It found no statement false and noticed no slip or
+  misreading that the spec lets through. Not read by the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 128 lists under *Not proved*: what
+  the shell does with the answers, and with which `keys` a restored
+  panel holds its list.
+
+- **Notes**: `button_on` asks `placement` and `press_button` asks
+  `button_on`, so each rule is written once in the code. The two lists
+  are compared by a `match`, not with `==`.

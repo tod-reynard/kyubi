@@ -97,6 +97,17 @@ pub enum SidebarPlace {
     Hidden,
 }
 
+/// Whether two lists are the same one.
+fn same_list(a: SidebarList, b: SidebarList) -> (same: bool)
+    ensures
+        same == (a == b),
+{
+    matches!(
+        (a, b),
+        (SidebarList::Members, SidebarList::Members) | (SidebarList::Threads, SidebarList::Threads)
+    )
+}
+
 /// RB-1. How the sidebar a panel holds is drawn. `fits` says whether the
 /// panel is wide enough for the messages beside a sidebar.
 pub fn placement(held: Option<RoomSidebar>, fits: bool) -> (place: SidebarPlace)
@@ -107,9 +118,11 @@ pub fn placement(held: Option<RoomSidebar>, fits: bool) -> (place: SidebarPlace)
         place is Over <==> held is Some && held->0.keys && !fits,
         place is Hidden <==> held is None || (!fits && !held->0.keys),
 {
-    // The stub of the frozen spec: no sidebar is ever drawn.
-    let _ = (held, fits);
-    SidebarPlace::Hidden
+    match held {
+        Some(_) if fits => SidebarPlace::Beside,
+        Some(sidebar) if sidebar.keys => SidebarPlace::Over,
+        _ => SidebarPlace::Hidden,
+    }
 }
 
 /// RB-2. Whether the button of the list `asked` is drawn as on: exactly while
@@ -123,9 +136,13 @@ pub fn button_on(held: Option<RoomSidebar>, asked: SidebarList, fits: bool) -> (
             RoomSidebar { list: asked, keys: false },
         ) && fits),
 {
-    // The stub of the frozen spec: no button is ever on.
-    let _ = (held, asked, fits);
-    false
+    match held {
+        Some(sidebar) => {
+            let hidden = matches!(placement(held, fits), SidebarPlace::Hidden);
+            same_list(sidebar.list, asked) && !hidden
+        },
+        None => false,
+    }
 }
 
 /// RB-3. What the panel holds after a press on the button of the list
@@ -141,9 +158,11 @@ pub fn press_button(held: Option<RoomSidebar>, asked: SidebarList, fits: bool) -
         left is Some && fits ==> !left->0.keys,
         left is Some && !fits ==> left->0.keys,
 {
-    // The stub of the frozen spec: a press changes nothing.
-    let _ = (asked, fits);
-    held
+    if button_on(held, asked, fits) {
+        None
+    } else {
+        Some(RoomSidebar { list: asked, keys: !fits })
+    }
 }
 
 /// RB-4. What the panel holds after the action that sends the keys to the
@@ -154,12 +173,15 @@ pub fn focus_list(asked: SidebarList) -> (shown: RoomSidebar)
         shown.list == asked,
         shown.keys,
 {
-    // The stub of the frozen spec: the list without the keys.
-    RoomSidebar { list: asked, keys: false }
+    RoomSidebar { list: asked, keys: true }
 }
 
 /// RB-5. What the panel holds once its keys go to the sidebar (`keys`), or to
 /// the messages: the same list, or none if it held none.
+#[expect(
+    clippy::manual_map,
+    reason = "Verus follows a `match` directly; `Option::map` needs the closure's contract"
+)]
 pub fn give_keys(held: Option<RoomSidebar>, keys: bool) -> (left: Option<RoomSidebar>)
     ensures
         left == spec_give_keys(held, keys),
@@ -168,9 +190,10 @@ pub fn give_keys(held: Option<RoomSidebar>, keys: bool) -> (left: Option<RoomSid
         left is Some ==> left->0.list == held->0.list,
         left is Some ==> left->0.keys == keys,
 {
-    // The stub of the frozen spec: the keys stay where they are.
-    let _ = keys;
-    held
+    match held {
+        Some(sidebar) => Some(RoomSidebar { list: sidebar.list, keys }),
+        None => None,
+    }
 }
 
 /// RB-1. More room never takes a sidebar away; one with the keys is drawn at

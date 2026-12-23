@@ -99,7 +99,10 @@
 //! moves in the menu and in the emoji grid, and when a draft is shown, stored
 //! and mirrored ([`completion`]). For slash commands: what the text behind a
 //! command's name says by its table of flags, what the word at the caret is,
-//! and whom a word or a pattern names ([`command`]).
+//! and whom a word or a pattern names ([`command`]). For the sidebar of a
+//! timeline panel: whether its room's members or threads are drawn, beside the
+//! messages or over them, and what the lists' buttons and keys leave of it
+//! ([`room_sidebar`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
