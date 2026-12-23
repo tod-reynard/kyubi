@@ -22,6 +22,7 @@
 use std::rc::Rc;
 
 use gpui::{App, Global, Window};
+use kyubi_core::broadcast::Relations;
 use kyubi_matrix::account::rows::RowKey;
 use kyubi_matrix::account::threads::ThreadKey;
 
@@ -213,6 +214,26 @@ pub struct PanelPlace {
     pub thread: Option<ThreadKey>,
 }
 
+/// One message for several rooms, as `broadcast::Open` asks the host to
+/// begin it (D132). `Debug` prints no text.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Broadcast {
+    /// The message; the panel's draft where there is none.
+    pub text: Option<String>,
+    /// The open panels it goes to without the picker; the picker opens where
+    /// there are none.
+    pub to: Option<Relations>,
+}
+
+impl std::fmt::Debug for Broadcast {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Broadcast")
+            .field("text", &self.text.is_some())
+            .field("picks", &self.to.is_none())
+            .finish()
+    }
+}
+
 /// The views `kyubi-ui` hosts for modules.
 pub trait ViewHost {
     /// Carries out `request` for the panel `cx` names.
@@ -245,6 +266,24 @@ pub trait ViewHost {
         app: &mut App,
     ) -> Result<(), HostError> {
         let _unused = (held, cx, window, app);
+        Err(HostError::NotHere)
+    }
+
+    /// Begins a broadcast from the panel the second argument names: opens
+    /// the picker of its rooms, or sends it to the open panels it names,
+    /// asking first where the user is to be asked (D132).
+    ///
+    /// # Errors
+    ///
+    /// [`HostError::NotHere`] when the panel has no composer, which is what
+    /// a host without the picker answers.
+    fn broadcast(
+        &self,
+        _broadcast: Broadcast,
+        _cx: &ActionCx,
+        _window: &mut Window,
+        _app: &mut App,
+    ) -> Result<(), HostError> {
         Err(HostError::NotHere)
     }
 
@@ -347,4 +386,18 @@ pub fn hold_send(
         .map(|g| Rc::clone(&g.0))
         .ok_or(HostError::NoHost)?;
     host.hold_send(held, cx, window, app)
+}
+
+/// Passes `broadcast` to the installed view host.
+///
+/// # Errors
+///
+/// [`HostError::NoHost`] without one, else the host's answer.
+pub fn broadcast(
+    broadcast: Broadcast,
+    cx: &ActionCx,
+    window: &mut Window,
+    app: &mut App,
+) -> Result<(), HostError> {
+    installed(app)?.broadcast(broadcast, cx, window, app)
 }

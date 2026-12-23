@@ -114,3 +114,6 @@ layout.window_placed info state:string,moved:boolean
 accounts.woken info cause:string,accounts:number
 accounts.wake_watch info resume:boolean,network:boolean
 accounts.wake_watch_failed warn os_error:number
+broadcast.planned info rooms:number,accounts:number
+broadcast.step info outcome:string
+broadcast.done info sent:number,failed:number,not_reached:number

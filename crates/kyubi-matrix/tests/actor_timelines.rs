@@ -21,10 +21,12 @@ use kyubi_matrix::account::actor::{
     self, AccountEvent, AccountHandle as _, ActorHandle, Command, Events, Options, PageAnswer,
     SendError, SessionWriter, page_reply, resets_list,
 };
+use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastError, BroadcastSend};
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::links::{LinkCommand, LinkError};
 use kyubi_matrix::account::quiet::{Parts, Quiet};
 use kyubi_matrix::account::read_only::{HeldBack, READ_ONLY};
+use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, RowContent, TimelineRow};
 use kyubi_matrix::account::send_as::{SendAs, Target};
@@ -874,6 +876,98 @@ async fn every_send_goes_out_as_markdown() {
     account.stop().await;
 }
 
+/// A broadcast's message to a thread goes out as a reply in that thread,
+/// and the same text to the room as an ordinary message (D132), while a
+/// thread whose panel is closed is refused and gets nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
+    let mut account = Account::start("broadcast", 3, 3).await;
+    account
+        .server
+        .mock_room_state_encryption()
+        .ignore_access_token()
+        .plain()
+        .mount()
+        .await;
+    account
+        .server
+        .mock_room_send()
+        .ignore_access_token()
+        .ok(event_id!("$sent:hs.test"))
+        .mount()
+        .await;
+    account
+        .server
+        .mock_room_relations()
+        .ignore_access_token()
+        .ok(RoomRelationsResponseTemplate::default())
+        .mount()
+        .await;
+    account.open(TimelineClaims::none()).await;
+    account.settle().await;
+    let row = account
+        .rows
+        .iter()
+        .find(|row| number(row) == Some(2))
+        .expect("the thread's root")
+        .key;
+    let room = account.room;
+    let send_as = SendAs::new(account.handle.acct());
+    let (done, resolved) = oneshot::channel();
+    account.command(Command::Threads(ThreadCommand::Resolve { room, row, done }));
+    let root = account.answer(resolved).await.expect("a thread's root");
+    let send = |thread, done| {
+        Command::Broadcast(BroadcastCommand::Send(BroadcastSend {
+            send_as,
+            room,
+            thread,
+            body: "**hello**".to_owned(),
+            again: false,
+            done,
+        }))
+    };
+
+    // Neither the room nor its threads ask before a send here.
+    let places = vec![(room, LookupFor::Room), (room, LookupFor::Thread)];
+    let (done, quiet) = oneshot::channel();
+    let asked = BroadcastCommand::Quiet {
+        places: places.clone(),
+        done,
+    };
+    account.command(Command::Broadcast(asked));
+    assert_eq!(account.answer(quiet).await, places);
+
+    let (done, closed) = oneshot::channel();
+    account.command(send(Some(root), done));
+    assert!(
+        account.answer(closed).await.is_err(),
+        "no panel shows the thread"
+    );
+
+    account.command(Command::Threads(ThreadCommand::Open { room, thread: root }));
+    for thread in [Some(root), None] {
+        let (done, sent) = oneshot::channel();
+        account.command(send(thread, done));
+        account.answer(sent).await.expect("the server has it");
+    }
+    let sent: Vec<Value> = account
+        .server
+        .server()
+        .received_requests()
+        .await
+        .expect("recorded")
+        .iter()
+        .filter(|r| r.url.path().contains("/send/m.room.message/"))
+        .filter_map(|r| serde_json::from_slice(&r.body).ok())
+        .collect();
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert!(sent.iter().all(|c| c["body"] == "**hello**"), "{sent:?}");
+    assert_eq!(sent[0]["m.relates_to"]["rel_type"], "m.thread");
+    assert_eq!(sent[0]["m.relates_to"]["event_id"], "$m2:hs.test");
+    assert_eq!(sent[1].get("m.relates_to"), None);
+    account.stop().await;
+}
+
 /// A started actor asks the gate of read-only rooms before it carries a
 /// command out (D350): while `composer.read_only` is on, a message and a
 /// reaction are answered with the reason and no request writes in the room.
@@ -949,6 +1043,13 @@ async fn a_read_only_account_s_actor_sends_nothing() {
             done,
         });
         let reaction = account.answer(reaction).await;
+        // The rooms to send one message to say which of them only read, and a
+        // message sent there all the same is refused.
+        let (done, rooms) = oneshot::channel();
+        account.command(Command::Broadcast(BroadcastCommand::Rooms { done }));
+        let rooms = account.answer(rooms).await;
+        let listed = rooms.iter().find(|r| r.room == room).expect("the room");
+        assert_eq!(listed.read_only, read_only);
         // A confirmed link to a person makes a chat and invites them. The
         // gate lets a link through, and its opener asks (D350).
         let (done, link) = oneshot::channel();
@@ -962,6 +1063,25 @@ async fn a_read_only_account_s_actor_sends_nothing() {
         assert_eq!(held, read_only, "{link:?}");
         assert_eq!(account.asked("/createRoom").await > 0, !read_only);
         if read_only {
+            let (done, one) = oneshot::channel();
+            account.command(Command::Broadcast(BroadcastCommand::Send(BroadcastSend {
+                send_as,
+                room,
+                thread: None,
+                body: "hello".to_owned(),
+                again: false,
+                done,
+            })));
+            let one = account.answer(one).await;
+            assert!(
+                matches!(
+                    one,
+                    Err(BroadcastError::Refused(SendError::HeldBack(
+                        HeldBack::ReadOnly
+                    )))
+                ),
+                "{one:?}"
+            );
             for refused in [text, reaction] {
                 assert!(
                     matches!(refused, Err(SendError::HeldBack(HeldBack::ReadOnly))),

@@ -2,8 +2,11 @@
 
 Status: **accepted** as [D132](../architecture.md#decision-records) on
 2026-12-21, with the owner's answers to
-[Q402 to Q410](../open-questions.md#for-the-user); nothing is built. The
-draft record and questions below are kept as they were written;
+[Q402 to Q410](../open-questions.md#for-the-user). Built on 2026-12-22
+except for attachments ([TODO.md](../../TODO.md)); where the build
+differs, [D230 and D231](../architecture.md#decision-records) and
+[ui-and-keyboard.md](../ui-and-keyboard.md#sending-to-several-rooms) say
+how. The draft record and questions below are kept as they were written;
 architecture.md and open-questions.md hold the recorded forms. D132 and
 Q402 to Q410 were free on every branch of `origin` and of the owner's
 clone that day (the highest taken were D130 and Q400).

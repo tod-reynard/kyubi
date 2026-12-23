@@ -374,6 +374,17 @@ pub const ACCOUNTS_WAKE_WATCH: &str = "accounts.wake_watch";
 /// error code, or -1. `kyubi` emits it.
 pub const ACCOUNTS_WAKE_WATCH_FAILED: &str = "accounts.wake_watch_failed";
 
+/// A message starts to go to several rooms (D132): `rooms` counts the rooms
+/// and threads, `accounts` the accounts it goes through. `kyubi-ui` emits
+/// the three events of a broadcast, outside every account's span: a line
+/// that named two accounts would link them.
+pub const BROADCAST_PLANNED: &str = "broadcast.planned";
+/// One of them ended: `outcome` is `sent` or `failed`. `kyubi-ui` emits it.
+pub const BROADCAST_STEP: &str = "broadcast.step";
+/// All of them ended, or the user stopped them: how many were `sent`,
+/// `failed` and `not_reached`. `kyubi-ui` emits it.
+pub const BROADCAST_DONE: &str = "broadcast.done";
+
 /// Every event `kyubi-matrix` emits.
 pub const EVENTS: &[EventDecl] = &[
     EventDecl {
@@ -972,5 +983,24 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNTS_WAKE_WATCH_FAILED,
         level: "warn",
         fields: &[("os_error", "number")],
+    },
+    EventDecl {
+        name: BROADCAST_PLANNED,
+        level: "info",
+        fields: &[("rooms", "number"), ("accounts", "number")],
+    },
+    EventDecl {
+        name: BROADCAST_STEP,
+        level: "info",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: BROADCAST_DONE,
+        level: "info",
+        fields: &[
+            ("sent", "number"),
+            ("failed", "number"),
+            ("not_reached", "number"),
+        ],
     },
 ];

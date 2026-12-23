@@ -781,7 +781,7 @@ impl Workspace {
 
     /// The accounts whose navigator a save keeps: those here, at home in
     /// the window's profile (D118).
-    fn nav_accounts(&self) -> Vec<usize> {
+    pub(super) fn nav_accounts(&self) -> Vec<usize> {
         let profile = self.session.profile.as_deref();
         self.accounts
             .iter()

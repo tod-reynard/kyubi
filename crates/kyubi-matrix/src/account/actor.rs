@@ -58,6 +58,9 @@ use tracing::Instrument as _;
 use super::ReceiveFrom;
 use super::attachments::{self, Attachment, AttachmentSend, Items, NotSent, PrepareError, Review};
 use super::avatars::{AvatarImage, AvatarKey, AvatarWant, Avatars, Profile};
+use super::broadcast::{
+    self as broadcasts, BroadcastCommand, BroadcastError, BroadcastSend, Queued, Ready, SEND_WAIT,
+};
 use super::crypto::{
     self, BackupStatus, CryptoError, CryptoOutcome, DeviceStatus, Flow, FlowKey, FlowOutcome,
     IdentityOutcome, Incoming, InviteKey, Invitee, OtherUser, RecoveryOutcome, RecoveryStatus,
@@ -98,7 +101,9 @@ use super::spaces::{
     self, ChildPreview, Hierarchies, HierarchyError, HierarchyUpdate, JoinedRoom, LeaveRoom,
     SpaceRef, SpaceTarget,
 };
-use super::threads::{self, Roots, ThreadCommand, ThreadError, ThreadEvent, Threads, next_generic};
+use super::threads::{
+    self, Roots, ThreadCommand, ThreadError, ThreadEvent, ThreadKey, Threads, next_generic,
+};
 use super::tor_service::AccountTor;
 use super::typing::Typists;
 use super::unread::{self, UnreadCommand};
@@ -191,6 +196,9 @@ pub enum Command {
         /// Answered when queued.
         done: oneshot::Sender<Result<(), SendError>>,
     },
+    /// A step of sending one message to several rooms, for this account
+    /// alone (`super::broadcast`, D132).
+    Broadcast(BroadcastCommand),
     /// Run `kyubi-media`'s processing step on a file the user attached in
     /// a room's panel, on a task of its own, and keep the item for a
     /// [`Command::SendAttachment`] (`super::attachments`). Nothing leaves
@@ -2174,6 +2182,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 };
                 let _answered = done.send(sent_logged(result));
             }
+            Command::Broadcast(command) => actor.broadcast(command).await,
             Command::PrepareAttachment {
                 room,
                 attachment,
@@ -3792,6 +3801,110 @@ impl Actor {
             .await
             .map(|_handle| ())
             .map_err(|e| SendError::Queue(Box::new(e)))
+    }
+
+    /// Carries out one command of a broadcast. Reading every room and
+    /// waiting for an outcome run on tasks of their own, which a `Stop`
+    /// ends, so the commands after them are not held up.
+    async fn broadcast(&mut self, command: BroadcastCommand) {
+        let busy = self.busy.raise();
+        self.tasks.retain(|task| !task.is_finished());
+        match command {
+            BroadcastCommand::Rooms { done } => {
+                let client = self.client.clone();
+                let keys = self.keys.clone();
+                let read_only = self.read_only.clone();
+                self.tasks.push(tokio::spawn(
+                    async move {
+                        let mut rooms = broadcasts::rooms(&client, &keys).await;
+                        read_only.note(&mut rooms).await;
+                        let _answered = done.send(rooms);
+                        drop(busy);
+                    }
+                    .in_current_span(),
+                ));
+            }
+            BroadcastCommand::Quiet { places, done } => {
+                let mut quiet = Vec::new();
+                for (room, target) in places {
+                    let send_as = SendAs::new(self.send_checks.acct());
+                    let checked = self
+                        .send_checks
+                        .check(&self.client, &self.keys, send_as, room, target, None)
+                        .await;
+                    if checked.is_ok() {
+                        quiet.push((room, target));
+                    }
+                }
+                let _answered = done.send(quiet);
+            }
+            BroadcastCommand::Send(send) => {
+                let BroadcastSend {
+                    send_as,
+                    room,
+                    thread,
+                    body,
+                    again,
+                    done,
+                } = send;
+                match self
+                    .queue_broadcast(send_as, room, thread, &body, again)
+                    .await
+                {
+                    Ok(queued) => self.tasks.push(tokio::spawn(
+                        async move {
+                            let _answered = done.send(queued.outcome(SEND_WAIT).await);
+                            drop(busy);
+                        }
+                        .in_current_span(),
+                    )),
+                    Err(e) => {
+                        let _answered = done.send(Err(e));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Queues one message of a broadcast under the send-as check, as the
+    /// room's own composer, or the thread's, would send it. A reply to a
+    /// thread whose root was read with another account's keys asks first in
+    /// the thread's composer (D46); here it is refused.
+    async fn queue_broadcast(
+        &mut self,
+        send_as: SendAs,
+        room: RoomKey,
+        thread: Option<ThreadKey>,
+        body: &str,
+        again: bool,
+    ) -> Result<Queued, BroadcastError> {
+        let relation = thread.map(|_| Target {
+            acct: send_as.acct,
+            room,
+        });
+        let target = LookupFor::of(thread.as_ref());
+        let permit = self
+            .send_checks
+            .check(&self.client, &self.keys, send_as, room, target, relation)
+            .await?;
+        let room = self.permitted_room(&permit)?;
+        let sdk_room = self
+            .known_room(room)
+            .ok_or(SendError::Refused(SendRefusal::NotJoined))?;
+        let message = self.outgoing(room, target, body).await?;
+        let Some(thread) = thread else {
+            return broadcasts::queue(permit, &sdk_room, message, again).await;
+        };
+        let ready = Ready::of(&sdk_room, again).await?;
+        let main = self
+            .timelines
+            .get(&room)
+            .map(|open| (Arc::clone(&open.timeline), open.generation));
+        let handle = self
+            .threads
+            .queue_reply(permit, thread, message, false, main)
+            .await?;
+        Ok(ready.queued(handle))
     }
 
     /// Reads the room's attachment settings for `room`, then runs the

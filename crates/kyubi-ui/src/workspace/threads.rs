@@ -41,7 +41,7 @@ use kyubi_core::thread_rules::{
 use kyubi_core::timeline_list::{ListCall, ListRow, list_call, selection_place};
 use kyubi_feature_api::actions::ActionCx;
 use kyubi_feature_api::host::{
-    HeldSend, HostError, HostRequest, PanelPlace, ViewHost, ViewHostGlobal,
+    Broadcast, HeldSend, HostError, HostRequest, PanelPlace, ViewHost, ViewHostGlobal,
 };
 use kyubi_matrix::account::actor::{Command, SendError};
 use kyubi_matrix::account::room_settings::LookupFor;
@@ -638,6 +638,20 @@ impl ViewHost for Host {
             .ok_or(HostError::NoHost)?;
         let panel = cx.panel;
         workspace.update(app, |ws, wcx| ws.host_request(request, panel, window, wcx))
+    }
+
+    fn broadcast(
+        &self,
+        broadcast: Broadcast,
+        cx: &ActionCx,
+        window: &mut Window,
+        app: &mut App,
+    ) -> Result<(), HostError> {
+        let workspace = workspace_of(window, app)?;
+        let panel = cx.panel;
+        workspace.update(app, |ws, wcx| {
+            ws.open_broadcast(panel, broadcast, window, wcx)
+        })
     }
 
     fn hold_send(
@@ -1784,8 +1798,8 @@ impl Workspace {
         }
         let body = match self.compose(account, room, &body, window, cx) {
             super::slash::Composed::Send(text) => text,
-            super::slash::Composed::Command(ran) => {
-                if ran {
+            super::slash::Composed::Command(clear) => {
+                if clear {
                     composer.update(cx, |state, cx| state.set_value("", window, cx));
                 }
                 return true;
@@ -2116,6 +2130,20 @@ impl Workspace {
             || "Thread".to_owned(),
             |a| format!("Thread in {} - {}", a.room_name(room), a.name(reader)),
         )
+    }
+
+    /// The first line of the message a thread started with, once known.
+    pub(super) fn thread_start(
+        &self,
+        account: usize,
+        room: RoomKey,
+        thread: ThreadKey,
+    ) -> Option<String> {
+        let (root, _) = self.threads.info(account, room, thread)?;
+        let (_, text) = root.as_ref()?;
+        text.lines()
+            .find(|line| !line.trim().is_empty())
+            .map(str::to_owned)
     }
 
     /// A thread list's title.

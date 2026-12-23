@@ -27,6 +27,10 @@ pub struct SlashCommand {
     pub usage: &'static str,
     /// One line for the completion list.
     pub summary: &'static str,
+    /// Whether the composer keeps the draft once the action is dispatched,
+    /// as `/broadcast` needs, which takes the draft out itself when its
+    /// message goes out and leaves it when the user cancels.
+    pub keeps_draft: bool,
     /// Turns the text after the name into the action to dispatch.
     pub parse: fn(&str) -> Result<Box<dyn gpui::Action>, ArgError>,
 }

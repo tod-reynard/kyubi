@@ -1919,6 +1919,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `space l shift-c` | `link::ClearIncoming`: clear the target links that name the focused group | yes |
 | `space w s` / `w o` / `w r` | save the workspace as a named layout / open a preset or named layout (`workspace::OpenLayout`, built 2026-12-12: the layouts listed in the palette) / reset to `classic` (`workspace::ResetLayout`, built 2026-12-12); saving has no action yet (TODO.md) | yes |
 | `space w n` / `w shift-n` | `workspace::FocusWindow`: focus the next / previous kyubi window | yes |
+| `space b s` / `space b r` | `broadcast::Stop` / `broadcast::RetryFailed`: stop sending to several rooms / send again to those that did not get the message ([Sending to several rooms](#sending-to-several-rooms)) | yes |
 | `ctrl-o` / `ctrl-i` | `workspace::JumpBack` / `workspace::JumpForward`: the previous / next room, thread or space panel in the jump list, reopened if it was closed; back leads to the one last looked at while no tab group has it in front (D205) | yes |
 | `secondary-shift-t` | `workspace::ReopenClosed`: reopen the most recently closed panel | |
 | `secondary-1` … `secondary-9` | `workspace::FocusGroup(n)`: the nth centre group in reading order | |
@@ -2728,6 +2729,7 @@ answered by a test on 2026-12-14;
 | `up` | `(Composer && empty) > Input` | edit the last message this account sent |
 | `tab` / `shift-tab` | `Composer > Input` | next / previous completion; with no menu open, complete the word before the caret |
 | `secondary-b` / `secondary-i` / `` secondary-` `` | `Composer > Input` | bold / italic / inline code (Markdown markers around the selection) |
+| `secondary-shift-enter` | `Composer` | send the draft to several rooms (`broadcast::Open`; broadcast module): opens the [picker](#sending-to-several-rooms) |
 | `secondary-u` | `Composer` | attach a file through the platform's file dialog (`composer::Attach`), then review it before it is sent |
 | `secondary-shift-a` | `Composer` | send as (`composer::SwitchAccount`): replace this panel, in place, with the same room seen through the next local account that has joined it, or focus that account's panel if one is open ([accounts-and-crypto.md](accounts-and-crypto.md#choosing-send-as)); the layout edit is `replace_context` |
 | `ctrl-w` | `Input` | delete the word before the caret (`input::DeleteToPreviousWordStart`), as in vim's insert mode; in every text input, not only the composer |
@@ -3568,6 +3570,7 @@ names the subject by its per-process key and `at` a place in the window.
 | A dock, by its button in the window bar or the free part of its tab bar; the navigator | show or hide, auto-hide or stop |
 | The status bar | hide or show the keys, the accounts; keep messages; hide the bar |
 | A member | open direct chat, verify |
+| The composer of a room or a thread | attach a file (in a room), send to several rooms |
 
 - **An entry is a named action** with its key beside it, which a key or
   the palette also reaches. The menu decides nothing: what the action
@@ -4725,6 +4728,68 @@ handling, and stable accessibility IDs.
   composer has changed the draft, and a write into a composing input
   drops its composition.
 
+### Sending to several rooms
+
+**Decided** ([D132, D230, D231](architecture.md#decision-records)),
+built on 2026-12-22 (`kyubi-ui` `workspace/broadcast.rs`,
+`broadcast_tree.rs` and `broadcast_view.rs`).
+
+One message can go to several rooms at once. `secondary-shift-enter` in
+a composer, *Send to several rooms…* in the composer's right-click menu
+or the palette, and `/broadcast <text>` open a picker over the window.
+The composer keeps its draft until the sending starts. A reply or an
+edit is dropped, since it names a message of one room, and the picker
+says so.
+
+**The picker** has a filter field, a tree and a summary. The tree starts
+with *This window*: this tab group, what is shown, and everything open.
+Below it is one node for each account of the window's profile, with its
+spaces, its rooms outside spaces and its direct messages. A thread that
+a panel shows stands under its room. Every row has a checkbox. A
+parent's stands for everything under it that can receive. A room that
+cannot is dimmed and says why, also one that is read-only for the
+account ([D350](architecture.md#decision-records)); its actor refuses a
+message there whatever the picker says. A room listed twice is one
+checkbox, and ticking it under a second account moves it there.
+
+A press on a row ticks it, and a press on its triangle folds it. The
+summary names each account that would send, with its number of rooms.
+
+| Keys, in the filter field | Action |
+|---|---|
+| `up` / `down` | previous / next row (`broadcast::SelectPrev`, `SelectNext`) |
+| `tab` / `shift-tab` | tick or untick the row and go down / up (`broadcast::Toggle`, `ToggleBack`) |
+| `left` / `right`, with an empty filter | fold / unfold the row (`broadcast::Fold`, `Unfold`) |
+| `alt-g` / `alt-d` / `alt-o` | tick this tab group / what is shown / everything open (`broadcast::CheckRelation`) |
+| `alt-a` | tick every match of the filter, or untick them (`broadcast::ToggleMatches`) |
+| `alt-c` | untick everything (`broadcast::Clear`) |
+| `secondary-enter` | send, or ask first (`broadcast::Send`) |
+| `escape` | close without sending (`broadcast::Cancel`) |
+
+Plain `enter` does nothing, so the key that sends one message never
+sends many.
+
+**The question** comes when more than one account would send, when a
+flag picks a room of another account than the composer's, or when a
+room's `composer.confirm_send` asks. It shows the text, names every
+account with its number of rooms and their names, and says what gives
+the accounts away as one person's. `ctrl-enter` sends
+(`broadcast::Confirm`) and `escape` goes back (`broadcast::Decline`), to
+the picker with its ticks or to the composer.
+
+**While it sends**, the [status bar](#the-status-bar) counts
+("Broadcast: 5 of 9 sent") beside a *Stop* button (`space b s`), also
+when the bar is hidden. When rooms were not reached, it names them, and
+says why where the user can do something about it, with *Try again*
+(`space b r`) and *Dismiss* (`broadcast::DismissFailed`). Trying again
+follows the same rules, and sends only to those rooms. The picker draws
+only the pictures that are here already; it asks no homeserver for one.
+
+**For automation**, the window's snapshot has `broadcast`: the picker's
+rows by place, kind, depth, checkbox and reason, the number of rooms of
+each account by position, and the run's counts. It holds no name and no
+text. The rows' `accessibility_id`s are `kyubi.broadcast.row.<n>`.
+
 ## The status bar
 
 **Decided** ([D420](architecture.md#decision-records)); the timings, the
@@ -4742,6 +4807,7 @@ documents is the message in it, the text an action leaves.
 | Place | the room and the account that acts in it | shows the room in the room list | `navigator::RevealFocused` |
 | Message, in the place's and the keys' stead | what the last action said, with an icon when it was refused or failed | dismisses it | `status_bar::Dismiss`, in the palette |
 | Keys | up to three keys that lead on from where the keyboard is, and the word for each | does what the key does | the key |
+| A message to several rooms, while it is sent or when rooms were not reached | how far it is, or the rooms ([Sending to several rooms](#sending-to-several-rooms)) | its buttons: stop, try again, dismiss | `broadcast::Stop`, `RetryFailed`, `DismissFailed` |
 | Do not disturb | that it is on | ends it | `notifications::DoNotDisturb` |
 | Accounts | each account's avatar; its route once one account's is not direct; its state while it does not sync | opens the account's menu | `workspace::OpenAccountManager` |
 

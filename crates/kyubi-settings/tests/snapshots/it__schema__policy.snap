@@ -524,6 +524,65 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "broadcast.confirm_accounts": {
+      "description": "Ask before one message goes out through more than one of your\naccounts, or through another account than the one you are writing\nwith. Anyone who sees the same text from two accounts at once can\ntell that they belong to one person.",
+      "type": "string",
+      "enum": [
+        "ask",
+        "allow"
+      ],
+      "enumDescriptions": [
+        "Ask, naming each account.",
+        "Send without asking."
+      ],
+      "markdownEnumDescriptions": [
+        "Ask, naming each account.",
+        "Send without asking."
+      ],
+      "title": "Ask before sending through several accounts",
+      "markdownDescription": "Ask before one message goes out through more than one of your\naccounts, or through another account than the one you are writing\nwith. Anyone who sees the same text from two accounts at once can\ntell that they belong to one person.",
+      "default": "ask",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "ask",
+          "allow"
+        ]
+      }
+    },
+    "broadcast.preselect": {
+      "description": "Which rooms are ticked when you choose the rooms to send to.",
+      "type": "string",
+      "enum": [
+        "room",
+        "group",
+        "shown",
+        "open"
+      ],
+      "enumDescriptions": [
+        "The room or thread you are writing in.",
+        "Every room and thread open in the same tab group.",
+        "The room or thread each tab group shows.",
+        "Every room and thread open in the window."
+      ],
+      "markdownEnumDescriptions": [
+        "The room or thread you are writing in.",
+        "Every room and thread open in the same tab group.",
+        "The room or thread each tab group shows.",
+        "Every room and thread open in the window."
+      ],
+      "title": "Rooms ticked at first",
+      "markdownDescription": "Which rooms are ticked when you choose the rooms to send to.",
+      "default": "room",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "composer.confirm_send": {
       "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
       "type": "string",
@@ -2566,6 +2625,71 @@ expression: s
             }
           },
           "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "broadcast": {
+      "type": "object",
+      "properties": {
+        "confirm_accounts": {
+          "description": "Ask before one message goes out through more than one of your\naccounts, or through another account than the one you are writing\nwith. Anyone who sees the same text from two accounts at once can\ntell that they belong to one person.",
+          "type": "string",
+          "enum": [
+            "ask",
+            "allow"
+          ],
+          "enumDescriptions": [
+            "Ask, naming each account.",
+            "Send without asking."
+          ],
+          "markdownEnumDescriptions": [
+            "Ask, naming each account.",
+            "Send without asking."
+          ],
+          "title": "Ask before sending through several accounts",
+          "markdownDescription": "Ask before one message goes out through more than one of your\naccounts, or through another account than the one you are writing\nwith. Anyone who sees the same text from two accounts at once can\ntell that they belong to one person.",
+          "default": "ask",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "ask",
+              "allow"
+            ]
+          }
+        },
+        "preselect": {
+          "description": "Which rooms are ticked when you choose the rooms to send to.",
+          "type": "string",
+          "enum": [
+            "room",
+            "group",
+            "shown",
+            "open"
+          ],
+          "enumDescriptions": [
+            "The room or thread you are writing in.",
+            "Every room and thread open in the same tab group.",
+            "The room or thread each tab group shows.",
+            "Every room and thread open in the window."
+          ],
+          "markdownEnumDescriptions": [
+            "The room or thread you are writing in.",
+            "Every room and thread open in the same tab group.",
+            "The room or thread each tab group shows.",
+            "Every room and thread open in the window."
+          ],
+          "title": "Rooms ticked at first",
+          "markdownDescription": "Which rooms are ticked when you choose the rooms to send to.",
+          "default": "room",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
         }
       },
       "additionalProperties": false

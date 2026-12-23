@@ -116,6 +116,16 @@ pub fn selection(
     })
 }
 
+impl LiveRegion {
+    /// What the chosen entry of [`selection`] is, said after its place:
+    /// a list whose entries are ticked says whether this one is.
+    #[must_use]
+    pub fn stating(mut self, state: &str) -> Self {
+        self.text = format!("{}; {state}", self.text).into();
+        self
+    }
+}
+
 impl Element for LiveRegion {
     type RequestLayoutState = AnyElement;
     type PrepaintState = ();
@@ -260,5 +270,8 @@ mod tests {
             ))
         );
         assert!(selection("kyubi.palette.selection", None, 0, 0).is_none());
+        let ticked = selection("kyubi.broadcast.selection", Some("Garden"), 0, 2)
+            .map(|region| written(&region.stating("ticked")).0);
+        assert_eq!(ticked, Some(Some("Garden, 1 of 2; ticked".to_owned())));
     }
 }

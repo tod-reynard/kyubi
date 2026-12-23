@@ -241,6 +241,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
         hints: Vec::new(),
         announcement: None,
         notifications: NotificationsSnapshot::default(),
+        broadcast: None,
         viewer: None,
     }
 }

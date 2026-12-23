@@ -104,6 +104,11 @@ pub mod actions {
             /// The member's interned key, as in their `.member.<k>` ID.
             member: u64,
         },
+        /// The composer of a timeline or a thread panel.
+        Composer {
+            /// The panel's number.
+            panel: u64,
+        },
         /// A dock.
         Dock {
             /// Which.
@@ -167,6 +172,7 @@ const UNPIN: &str = "pins::Unpin";
 const REPORT_EVENT: &str = "reporting::ReportEvent";
 const REPORT_USER: &str = "reporting::ReportUser";
 const BROWSE_SPACE: &str = "spaces::OpenBrowser";
+const BROADCAST: &str = "broadcast::Open";
 
 /// One entry of a menu.
 struct Item {
@@ -449,6 +455,12 @@ impl Workspace {
                     self.select_member(*member, cx);
                 }
             }
+            Subject::Composer { panel } => {
+                self.activate_panel(*panel, window, cx);
+                if self.status.is_none() {
+                    self.focus_composer_of(*panel, window, cx);
+                }
+            }
             // Their actions name them.
             Subject::Account { .. } | Subject::Dock { .. } | Subject::StatusBar => {}
         }
@@ -517,6 +529,24 @@ impl Workspace {
                 items.on_chosen("chat", "Open direct chat", members::OpenChat);
                 items.on_chosen("verify", "Verify", verification::RequestVerification);
                 "Member"
+            }
+            Subject::Composer { panel } => {
+                // A thread's composer takes no file yet.
+                let timeline = self
+                    .panel_numbered(*panel)
+                    .is_some_and(|p| matches!(self.panel_kind(p), PanelKind::Timeline(..)));
+                if timeline {
+                    let attach = accounts::composer::Attach::default();
+                    items.on_chosen("attach", "Attach a file", attach);
+                }
+                items.module(
+                    "broadcast",
+                    "Send to several rooms\u{2026}",
+                    BROADCAST,
+                    window,
+                    cx,
+                );
+                "Composer"
             }
             Subject::Dock { side } => {
                 self.dock_items(&mut items, *side);
@@ -881,6 +911,10 @@ impl Workspace {
             Subject::Member { panel, member } => {
                 of(*panel);
                 ("kyubi.panel.", format!(".member.{member}"))
+            }
+            Subject::Composer { panel } => {
+                of(*panel);
+                ("kyubi.panel.", format!(".{panel}.composer"))
             }
             Subject::Dock { side } => {
                 let name = region_name(Self::dock(*side));

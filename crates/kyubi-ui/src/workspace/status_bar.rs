@@ -310,7 +310,7 @@ impl Workspace {
     }
 
     /// Takes the message put as `serial` out of the bar, if it is there.
-    fn drop_message(&mut self, serial: Serial, cx: &mut Context<'_, Self>) {
+    pub(super) fn drop_message(&mut self, serial: Serial, cx: &mut Context<'_, Self>) {
         for held in [&mut self.status, &mut self.notice] {
             if held.as_ref().is_some_and(|m| m.serial().is(serial)) {
                 *held = None;
@@ -389,10 +389,15 @@ impl Workspace {
     }
 
     /// The bar, or nothing while it is hidden and has nothing to say
-    /// (BA-3).
+    /// (BA-3). How far a message to several rooms is counts as something to
+    /// say: the button that stops it is there.
     pub(super) fn render_status_bar(&self, cx: &App) -> Option<AnyElement> {
         let message = self.message();
-        if !bar_drawn(self.status_bar.shown, message.is_some()) {
+        let broadcast = self.render_broadcast_status();
+        if !bar_drawn(
+            self.status_bar.shown,
+            message.is_some() || broadcast.is_some(),
+        ) {
             return None;
         }
         let t = &self.tokens;
@@ -421,7 +426,8 @@ impl Workspace {
                         .child(self.status_place(focused))
                         .children(self.status_keys()),
                 ),
-            });
+            })
+            .children(broadcast);
         let right = div()
             .flex_none()
             .h_full()

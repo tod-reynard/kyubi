@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 47,
+  "protocol_version": 48,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -4196,6 +4196,190 @@ expression: schema
           "count"
         ]
       },
+      "BroadcastSnapshot": {
+        "description": "The window's messages to several rooms. No room is named, and neither is\nthe message's text.",
+        "type": "object",
+        "properties": {
+          "flow": {
+            "description": "The one being prepared: its picker, or its question.",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/BroadcastFlowSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run": {
+            "description": "The one being sent.",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/BroadcastRunSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unsent": {
+            "description": "How many rooms the last one did not reach.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "unsent"
+        ]
+      },
+      "BroadcastFlowSnapshot": {
+        "description": "A message to several rooms before it is sent.",
+        "type": "object",
+        "properties": {
+          "stage": {
+            "description": "`reading`, `picking`, `checking`, `asking` or `confirming`.",
+            "type": "string"
+          },
+          "picker": {
+            "description": "Whether the picker is drawn.",
+            "type": "boolean"
+          },
+          "rows": {
+            "description": "The picker's rows, top to bottom; `kyubi.broadcast.row.<place>` names\neach.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/BroadcastRowSnapshot"
+            }
+          },
+          "selected": {
+            "description": "The selected row's place.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "accounts": {
+            "description": "Each account the ticked rooms go through, with how many of them.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/BroadcastShareSnapshot"
+            }
+          },
+          "left_out": {
+            "description": "How many rooms a flag or a retry named that cannot receive.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "left_first": {
+            "description": "How many rooms the last tick left with the account they had.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "stage",
+          "picker",
+          "rows",
+          "selected",
+          "accounts",
+          "left_out",
+          "left_first"
+        ]
+      },
+      "BroadcastRowSnapshot": {
+        "description": "A row of the picker.",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "`window`, `relation`, `group`, `account`, `space`, `room` or\n`thread`.",
+            "type": "string"
+          },
+          "depth": {
+            "description": "How deep it stands, from 0.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "checked": {
+            "description": "`none`, `some` or `all`.",
+            "type": "string"
+          },
+          "barred": {
+            "description": "`not_joined`, `space`, `upgraded`, `cannot_send`, `no_threads` or\n`offline`; none for a row that can be ticked.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "folded": {
+            "description": "Whether it is folded.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "depth",
+          "checked"
+        ]
+      },
+      "BroadcastShareSnapshot": {
+        "description": "One account of a message to several rooms.",
+        "type": "object",
+        "properties": {
+          "account": {
+            "description": "`acct:<n>`.",
+            "type": "string"
+          },
+          "rooms": {
+            "description": "How many rooms and threads it sends to.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "account",
+          "rooms"
+        ]
+      },
+      "BroadcastRunSnapshot": {
+        "description": "How far a message to several rooms is.",
+        "type": "object",
+        "properties": {
+          "sent": {
+            "description": "Rooms and threads that have it.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "failed": {
+            "description": "Those whose send failed.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "sending": {
+            "description": "Those being sent to.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "waiting": {
+            "description": "Those not begun.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "sent",
+          "failed",
+          "sending",
+          "waiting"
+        ]
+      },
       "Snapshot": {
         "description": "The semantic snapshot of a window: what the core's layout says, plus\neach panel's view kind and label.",
         "type": "object",
@@ -4299,6 +4483,17 @@ expression: schema
               }
             ],
             "default": null
+          },
+          "broadcast": {
+            "description": "The message being sent to several rooms (D132) or being prepared,\nand how many rooms the last one did not reach.",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/BroadcastSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [

@@ -15,6 +15,7 @@ use kyubi_core::layout::AcctRef;
 use kyubi_core::room_list::space_edit_permit;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::attachments::AttachmentSend;
+use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastSend};
 use kyubi_matrix::account::crypto::{InviteKey, Invitee, OtherUser};
 use kyubi_matrix::account::links::LinkCommand;
 use kyubi_matrix::account::members::MembersCommand;
@@ -262,6 +263,32 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
             })),
         ),
         (
+            "message to several rooms",
+            put!(r, gate, |done| Command::Broadcast(BroadcastCommand::Send(
+                BroadcastSend {
+                    send_as,
+                    room,
+                    thread: None,
+                    body: body(),
+                    again: false,
+                    done
+                }
+            ))),
+        ),
+        (
+            "message to several threads",
+            put!(r, gate, |done| Command::Broadcast(BroadcastCommand::Send(
+                BroadcastSend {
+                    send_as,
+                    room,
+                    thread: Some(thread),
+                    body: body(),
+                    again: false,
+                    done
+                }
+            ))),
+        ),
+        (
             "reaction",
             put!(r, gate, |done| Command::React {
                 send_as,
@@ -390,7 +417,7 @@ async fn a_thread_block_refuses_in_threads_alone() {
     let gate = ReadOnly::new(r.client.clone(), r.keys.clone(), r.acct, Some(route));
     let refused: Answer = Err(HeldBack::ReadOnly.to_string());
     for (name, got) in writes_in(&r, &gate, r.open).await {
-        let want = if name == "thread reply" {
+        let want = if name.contains("thread") {
             &refused
         } else {
             &Ok(())

@@ -34,6 +34,7 @@ use kyubi_core::thread_rules::{Subscription, ThreadFacts, UnreadCounts};
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation;
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, RoomId, UserId};
+use matrix_sdk::send_queue::SendHandle;
 use matrix_sdk::{Client, Room};
 use matrix_sdk_base::store::ThreadSubscriptionStatus;
 use matrix_sdk_ui::timeline::thread_list_service::{
@@ -926,6 +927,21 @@ impl Threads {
         confirmed: bool,
         main: Option<(Arc<Timeline>, u64)>,
     ) -> ThreadOutcome {
+        self.queue_reply(permit, thread, message, confirmed, main)
+            .await
+            .map(|_handle| ())
+    }
+
+    /// As [`Self::send`], with the handle of the queued reply, for a caller
+    /// that waits for its outcome (`super::broadcast`).
+    pub(crate) async fn queue_reply(
+        &self,
+        permit: SendPermit,
+        thread: ThreadKey,
+        message: RoomMessageEventContentWithoutRelation,
+        confirmed: bool,
+        main: Option<(Arc<Timeline>, u64)>,
+    ) -> Result<SendHandle, ThreadError> {
         let room = RoomKey(permit.room());
         let open = self
             .timelines
@@ -938,10 +954,10 @@ impl Threads {
         if needs_confirmation(RowAction::Reply, provenance) && !confirmed {
             return Err(ThreadError::NeedsConfirmation);
         }
-        open.timeline
+        let handle = open
+            .timeline
             .send(message.with_relation(None).into())
             .await
-            .map(|_handle| ())
             .map_err(|e| ThreadError::Queue(Box::new(e)))?;
         // The user replied in the thread: they took part in it (TH-2).
         if let Some((room_id, root)) = self.ids.root(thread) {
@@ -957,7 +973,7 @@ impl Threads {
                 )
                 .await;
         }
-        Ok(())
+        Ok(handle)
     }
 
     /// Whose keys decrypted the thread's root: the core's `row_provenance`

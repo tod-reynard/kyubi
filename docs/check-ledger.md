@@ -3777,6 +3777,81 @@ Backfilled on 2026-12-19 (issue 2).
   readable space table reaches the room.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, clippy on a frozen spec's stubs, slip
+
+- **Check**: clippy, CI job 157812595306 of `check` run 51105758030.
+- **Change under test**: `9a90194`, the first draft of
+  `kyubi-core::broadcast`'s specification (D132).
+- **What failed**: eleven `unused_self` and one `unnecessary_wraps`, all
+  on stubs that answer one fixed value.
+- **Cause**: a stub that ignores its receiver, or that only ever answers
+  `Some`, is refused by the pedantic lints. Reading a field of `self` in
+  the stub's `let _ = (..)` satisfies the first.
+- **Bug**: none.
+- **Follow-up**: `660fae4`, on which clippy passed.
+- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.
+
+### 2026-12-22, verusfmt on an inline comment in an `ensures`, slip
+
+- **Check**: verusfmt in `just lint`, CI job 157831271373 of `check` run
+  51111074200.
+- **Change under test**: `737e82d1`, one clause more in the frozen spec
+  of `kyubi-core::broadcast`.
+- **What failed**: the layout. verusfmt 0.7.4 breaks a call in a `&&&`
+  list over several lines when a comment follows it.
+- **Cause**: verusfmt is not installed where the change was written, and
+  CI had shown the same in the two drafts before.
+- **Bug**: none.
+- **Follow-up**: the comment stands above the list, in the commit that
+  adds this entry.
+- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.
+
+### 2026-12-22, verusfmt on quantifiers after an implication, slip
+
+- **Check**: verusfmt in `just lint`, CI job 157869284800 of `check` run
+  51121855458.
+- **Change under test**: `2c3a75d3`, the draft of the revised spec of
+  `kyubi-core::broadcast` (component 49).
+- **What failed**: the layout of four clauses. verusfmt 0.7.4 keeps
+  `==> forall|` and `==> exists|` on the line they fit on and then
+  breaks the bound variable onto its own, and joins a quantifier's body
+  that fits in 100 columns.
+- **Cause**: verusfmt is not installed where the change was written, so
+  the draft went to CI for its layout.
+- **Bug**: none.
+- **Follow-up**: the layout CI printed, in the commit that adds this
+  entry.
+- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.
+
+### 2026-12-22, `broadcast::a_send_without_an_answer_ends`, flake
+
+- **Check**: that test of `kyubi-matrix`, a mock-server test, run in the
+  cloud container; it failed in three of six runs.
+- **Change under test**: `a18417d3`, the actor's sends of a broadcast.
+- **What failed**: the send answered `Ok(())` where the test wants "no
+  answer".
+- **Cause**: the test gives a send no time at all, and the mock server
+  could still take the message before the send was taken back.
+- **Bug**: none. A message the server has is rightly reported as sent.
+- **Follow-up**: the mock server now answers after a minute, in the
+  commit that adds this entry; eight runs passed.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy and two action tests on the broadcast's picker, slip
+
+- **Check**: `cargo clippy --workspace --all-targets` and `kyubi-ui`'s
+  `drift_tests` and `palette_tests`, run in the cloud container.
+- **Change under test**: the picker, the question and the run in
+  `kyubi-ui`, before their commit.
+- **What failed**: eleven lints, such as an `expect` in a function that
+  returns a `Result`, and `broadcast::Press` reached by no key and not
+  in the palette.
+- **Cause**: `Press` is what a click on a row does, and was not named
+  among the actions that have another way by keyboard.
+- **Bug**: none.
+- **Follow-up**: both, in the commit that adds this entry.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, clippy on `add_account`'s two hosts, slip
 
 - **Check**: `clippy::byte_char_slices`, in the clippy job of
@@ -4217,6 +4292,33 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: it clears the line first.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, a proof of the broadcast's arguments, broken by a getter
+
+- **Check**: `check-verus` on the feature's branch.
+- **Change under test**: `Question::targets`, which gives the dialog the
+  rooms to name.
+- **What failed**: `broadcast`'s `lemma_a_message`, about how arguments
+  without a flag are read: its postcondition was not proved.
+- **Cause**: the proof left two steps to the solver, which found them or
+  not depending on what else was in the module.
+- **Bug**: none; the lemma is true.
+- **Follow-up**: the proof states the word's first two bytes and calls
+  the lemma on the four words.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, a broadcast to a thread through the actor, slip
+
+- **Check**: `kyubi-matrix`'s
+  `a_broadcast_replies_in_a_thread_and_writes_in_its_room`, on its first
+  run in the cloud container.
+- **Change under test**: the test alone.
+- **What failed**: it expected the plain body without its Markdown
+  marks.
+- **Cause**: a wrong expectation; `body` keeps what was typed (D180).
+- **Bug**: none.
+- **Follow-up**: the expectation is corrected.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, two `tor` login tests on Windows
 
 - **Check**: `ci`'s `test (windows-2025)` on a shared landing run; Linux
@@ -4583,49 +4685,3 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the tests of every crate that depends on `kyubi-ui` run
   before the landing is asked for again.
 - **Model**: `claude-opus-5-6`, in Claude Code.
-
-### 2026-12-22, clippy on a frozen spec's stubs, slip
-
-- **Check**: clippy, CI job 157812595306 of `check` run 51105758030.
-- **Change under test**: `9a90194`, the first draft of
-  `kyubi-core::broadcast`'s specification (D132).
-- **What failed**: eleven `unused_self` and one `unnecessary_wraps`, all
-  on stubs that answer one fixed value.
-- **Cause**: a stub that ignores its receiver, or that only ever answers
-  `Some`, is refused by the pedantic lints. Reading a field of `self` in
-  the stub's `let _ = (..)` satisfies the first.
-- **Bug**: none.
-- **Follow-up**: `660fae4`, on which clippy passed.
-- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.
-
-### 2026-12-22, verusfmt on an inline comment in an `ensures`, slip
-
-- **Check**: verusfmt in `just lint`, CI job 157831271373 of `check` run
-  51111074200.
-- **Change under test**: `737e82d1`, one clause more in the frozen spec
-  of `kyubi-core::broadcast`.
-- **What failed**: the layout. verusfmt 0.7.4 breaks a call in a `&&&`
-  list over several lines when a comment follows it.
-- **Cause**: verusfmt is not installed where the change was written, and
-  CI had shown the same in the two drafts before.
-- **Bug**: none.
-- **Follow-up**: the comment stands above the list, in the commit that
-  adds this entry.
-- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.
-
-### 2026-12-22, verusfmt on quantifiers after an implication, slip
-
-- **Check**: verusfmt in `just lint`, CI job 157869284800 of `check` run
-  51121855458.
-- **Change under test**: `2c3a75d3`, the draft of the revised spec of
-  `kyubi-core::broadcast` (component 49).
-- **What failed**: the layout of four clauses. verusfmt 0.7.4 keeps
-  `==> forall|` and `==> exists|` on the line they fit on and then
-  breaks the bound variable onto its own, and joins a quantifier's body
-  that fits in 100 columns.
-- **Cause**: verusfmt is not installed where the change was written, so
-  the draft went to CI for its layout.
-- **Bug**: none.
-- **Follow-up**: the layout CI printed, in the commit that adds this
-  entry.
-- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.

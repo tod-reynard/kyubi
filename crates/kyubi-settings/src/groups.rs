@@ -655,6 +655,54 @@ pub struct Spellcheck {
     pub languages: BTreeSet<String>,
 }
 
+/// Whether sending one message to several rooms asks first when it goes
+/// through more than one account. Variants are listed from the safest to the
+/// least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum BroadcastAccounts {
+    /// Ask, naming each account.
+    #[default]
+    Ask,
+    /// Send without asking.
+    Allow,
+}
+
+/// Which rooms are ticked when the list of rooms to send to opens.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum BroadcastPreselect {
+    /// The room or thread you are writing in.
+    #[default]
+    Room,
+    /// Every room and thread open in the same tab group.
+    Group,
+    /// The room or thread each tab group shows.
+    Shown,
+    /// Every room and thread open in the window.
+    Open,
+}
+
+/// # Sending to several rooms
+/// Sending one message to several rooms at once.
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "broadcast", order = 520)]
+pub struct Broadcast {
+    /// # Ask before sending through several accounts
+    /// Ask before one message goes out through more than one of your
+    /// accounts, or through another account than the one you are writing
+    /// with. Anyone who sees the same text from two accounts at once can
+    /// tell that they belong to one person.
+    #[setting(max_scope = "profile", safe = "variants", tags = ["privacy"], keywords = ["confirm", "several", "accounts", "broadcast"])]
+    pub confirm_accounts: BroadcastAccounts,
+    /// # Rooms ticked at first
+    /// Which rooms are ticked when you choose the rooms to send to.
+    #[setting(max_scope = "profile", keywords = ["several", "rooms", "select", "broadcast"])]
+    pub preselect: BroadcastPreselect,
+}
+
 /// How an event type is shown in the timeline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]

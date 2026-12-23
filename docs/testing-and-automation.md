@@ -1940,12 +1940,17 @@ stack alone, for live automation sessions.
   neither tree, before `verification::CancelRecoveryKey` closes it
   unsubmitted
   ([ui-and-keyboard.md, Accessibility](ui-and-keyboard.md#accessibility)).
-  It ends with a screenshot in `target/e2e/artifacts/`. Without the
-  runtime the tier is `SKIPPED reason=no-homeserver-runtime`, and on
-  Linux without a display `SKIPPED reason=no-display`. The real tier
-  excludes the GUI tier's tests (`not test(/^gui::/)`, the `gui` module
-  of the crate's one test binary), so it never runs the GUI test and
-  still runs the ignored T1a tests of every other module.
+  Since 2026-12-22 it also sends one message to rooms of both accounts
+  through the picker and its question
+  ([D132](architecture.md#decision-records)), and `peer-a` must read it
+  in each room from the right account; the threads module's test sends
+  one to a thread and its room at once with `/broadcast --group`. It
+  ends with a screenshot in `target/e2e/artifacts/`. Without the runtime
+  the tier is `SKIPPED reason=no-homeserver-runtime`, and on Linux
+  without a display `SKIPPED reason=no-display`. The real tier excludes
+  the GUI tier's tests (`not test(/^gui::/)`, the `gui` module of the
+  crate's one test binary), so it never runs the GUI test and still runs
+  the ignored T1a tests of every other module.
 
 On 2026-11-30 the run on Windows passed: `RAN tier=mock tests=3` and
 `RAN tier=real tests=3`.

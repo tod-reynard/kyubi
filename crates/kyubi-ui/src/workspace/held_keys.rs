@@ -24,10 +24,10 @@ use gpui::{Action, App, InputPreference, Keystroke, Subscription, Window};
 
 use super::{
     account_removal_actions as removal, attachment_review_actions as review,
-    context_menu_actions as menu, device_rename_actions as rename, invite_actions as invite,
-    link_actions as link, media_actions as media, media_viewer_actions as viewer,
-    members_actions as members, poll_dialog_actions as poll, quiet_actions as quiet,
-    report_dialog_actions as report, verification_actions as verification,
+    broadcast_actions as broadcast, context_menu_actions as menu, device_rename_actions as rename,
+    invite_actions as invite, link_actions as link, media_actions as media,
+    media_viewer_actions as viewer, members_actions as members, poll_dialog_actions as poll,
+    quiet_actions as quiet, report_dialog_actions as report, verification_actions as verification,
 };
 use crate::accounts::{self, composer, paste, pooled_row, send_as};
 use crate::actions::{palette, switcher};
@@ -39,6 +39,9 @@ const SPACES: [&str; 3] = [
     "spaces::ConfirmLeave",
     "spaces::ConfirmEdit",
 ];
+
+/// The broadcast module's action, which opens what the same key sends from.
+const BROADCAST: &str = "broadcast::Open";
 
 /// The key that is down.
 #[derive(Default)]
@@ -111,6 +114,7 @@ impl HeldKeys {
 fn once_a_press(action: &dyn Action) -> bool {
     let name = action.name();
     SPACES.contains(&name)
+        || name == BROADCAST
         || [
             accounts::React::name_for_type(),
             accounts::ToggleNthReaction::name_for_type(),
@@ -137,6 +141,8 @@ fn once_a_press(action: &dyn Action) -> bool {
             media::Open::name_for_type(),
             viewer::Save::name_for_type(),
             review::Send::name_for_type(),
+            broadcast::Send::name_for_type(),
+            broadcast::Confirm::name_for_type(),
             members::StartDm::name_for_type(),
             verification::Confirm::name_for_type(),
             removal::Confirm::name_for_type(),

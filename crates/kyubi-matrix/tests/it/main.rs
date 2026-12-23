@@ -21,6 +21,8 @@ mod adding;
 mod attachments;
 #[path = "../avatars.rs"]
 mod avatars;
+#[path = "../broadcast.rs"]
+mod broadcast;
 #[path = "../cross_verify.rs"]
 mod cross_verify;
 #[path = "../custom_reactions.rs"]

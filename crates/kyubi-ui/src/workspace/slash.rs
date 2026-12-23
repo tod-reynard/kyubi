@@ -27,16 +27,17 @@ use crate::features::ModulesGlobal;
 pub(super) enum Composed {
     /// Send this text as the message.
     Send(String),
-    /// It was a command, which nothing sends: `true` when its action was
-    /// dispatched, `false` when it was refused.
+    /// It was a command, which nothing sends: `true` when its draft goes,
+    /// `false` when it was refused, or when the command keeps the draft
+    /// (`SlashCommand::keeps_draft`).
     Command(bool),
 }
 
 /// What a command's name and arguments come to.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum CommandOutcome {
-    /// The action to dispatch.
-    Run,
+    /// The action was dispatched; `true` when the draft goes with it.
+    Run(bool),
     /// The command's module is not active for the panel's (account, room).
     Unavailable,
     /// No name was typed.
@@ -86,9 +87,9 @@ impl Workspace {
             Err(command) => command,
         };
         let outcome = self.run_command(account, room, name, args, window, cx);
-        let ran = outcome == CommandOutcome::Run;
+        let clears = outcome == CommandOutcome::Run(true);
         self.status = match outcome {
-            CommandOutcome::Run => None,
+            CommandOutcome::Run(_) => None,
             CommandOutcome::Unavailable => Some(StatusLine::refused(format!(
                 "/{name} is not available in this room"
             ))),
@@ -97,7 +98,7 @@ impl Workspace {
             CommandOutcome::Arguments(why) => Some(format!("Refused: /{name}: {why}").into()),
         };
         cx.notify();
-        Composed::Command(ran)
+        Composed::Command(clears)
     }
 
     /// Looks `name` up and dispatches its action with `args`.
@@ -138,7 +139,7 @@ impl Workspace {
         match (command.parse)(args) {
             Ok(action) => {
                 window.dispatch_action(action, cx);
-                CommandOutcome::Run
+                CommandOutcome::Run(!command.keeps_draft)
             }
             Err(e) => CommandOutcome::Arguments(e.0),
         }

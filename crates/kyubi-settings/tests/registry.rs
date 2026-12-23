@@ -40,6 +40,8 @@ fn inventory_collects_every_first_setting() {
         "timeline.show_membership_events",
         "timeline.event_visibility",
         "timeline.unsupported_events",
+        "broadcast.confirm_accounts",
+        "broadcast.preselect",
         "privacy.device_name",
         "privacy.media.autoload",
         "privacy.media.autoload_other_servers",
@@ -130,6 +132,8 @@ fn defaults_are_the_documented_ones() {
         ("timeline.show_membership_events", json!(true)),
         ("timeline.event_visibility", json!({})),
         ("timeline.unsupported_events", json!("show")),
+        ("broadcast.confirm_accounts", json!("ask")),
+        ("broadcast.preselect", json!("room")),
         ("privacy.device_name", json!("")),
         ("privacy.media.autoload", json!("joined")),
         ("privacy.media.autoload_other_servers", json!(true)),
@@ -293,6 +297,8 @@ fn documented_scopes_and_merge_kinds() {
         Scope::Room
     );
     assert_eq!(meta("composer.confirm_send").max_scope, Scope::Room);
+    assert_eq!(meta("broadcast.confirm_accounts").max_scope, Scope::Profile);
+    assert_eq!(meta("broadcast.preselect").max_scope, Scope::Profile);
     // configuration.md's notification rows: room scope but for the label.
     assert_eq!(meta("notifications.content").max_scope, Scope::Room);
     assert_eq!(meta("notifications.images").max_scope, Scope::Room);

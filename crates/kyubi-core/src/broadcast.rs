@@ -30,7 +30,9 @@
 //! A run is a list of rooms that ties accounts together. It lives in memory
 //! alone, and no target is written to a log.
 use crate::layout::AcctRef;
+use crate::settings::bytes_eq;
 use vstd::prelude::*;
+use vstd::slice::slice_subrange;
 
 verus! {
 
@@ -968,6 +970,1047 @@ impl View for Flags {
     }
 }
 
+/// Whether two targets are the same.
+fn same_target(a: Target, b: Target) -> (same: bool)
+    ensures
+        same == (a == b),
+{
+    let thread = match (a.thread, b.thread) {
+        (Some(one), Some(other)) => one == other,
+        (None, None) => true,
+        _ => false,
+    };
+    a.account.same(b.account) && a.room == b.room && thread
+}
+
+/// Whether a target is among some.
+fn among(targets: &[Target], target: Target) -> (found: bool)
+    ensures
+        found == targets@.contains(target),
+{
+    let mut at: usize = 0;
+    while at < targets.len()
+        invariant
+            at <= targets@.len(),
+            forall|k: int| 0 <= k < at ==> #[trigger] targets@[k] != target,
+        decreases targets.len() - at,
+    {
+        if same_target(targets[at], target) {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// A copy of some targets, for an edit that puts a new list in place whole.
+fn copy_of(targets: &[Target]) -> (copy: Vec<Target>)
+    ensures
+        copy@ == targets@,
+{
+    let mut copy: Vec<Target> = Vec::new();
+    let mut at: usize = 0;
+    while at < targets.len()
+        invariant
+            at <= targets@.len(),
+            copy@ =~= targets@.take(at as int),
+        decreases targets.len() - at,
+    {
+        copy.push(targets[at]);
+        at += 1;
+    }
+    copy
+}
+
+/// BR-3. Whether a list offers a target.
+fn offered(listed: &[Listed], target: Target) -> (offers: bool)
+    ensures
+        offers == spec_offers(listed@, target),
+{
+    let mut named = false;
+    let mut at: usize = 0;
+    while at < listed.len()
+        invariant
+            at <= listed@.len(),
+            named ==> exists|i: int| 0 <= i < at && (#[trigger] listed@[i])@.target == target,
+            !named ==> forall|i: int| 0 <= i < at ==> (#[trigger] listed@[i])@.target != target,
+            forall|i: int|
+                0 <= i < at && (#[trigger] listed@[i])@.target == target
+                    ==> listed@[i]@.barred is None,
+        decreases listed.len() - at,
+    {
+        let entry = listed[at];
+        if same_target(entry.target, target) {
+            if entry.barred.is_some() {
+                return false;
+            }
+            named = true;
+        }
+        at += 1;
+    }
+    named
+}
+
+/// BR-5. Whether a list offers a room, or a thread of it, through an account.
+fn offers_room(listed: &[Listed], room: u64, account: AcctRef) -> (offers: bool)
+    ensures
+        offers == spec_offers_room(listed@, room, account),
+{
+    let mut at: usize = 0;
+    while at < listed.len()
+        invariant
+            at <= listed@.len(),
+            forall|i: int|
+                0 <= i < at && (#[trigger] listed@[i])@.target.room == room
+                    && listed@[i]@.target.account == account ==> !spec_offers(
+                    listed@,
+                    listed@[i]@.target,
+                ),
+        decreases listed.len() - at,
+    {
+        let entry = listed[at];
+        if entry.target.room == room && entry.target.account.same(account) && offered(
+            listed,
+            entry.target,
+        ) {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// BR-5. The account that holds a room, or a thread of it, if one does.
+fn holder(held: &[Target], room: u64) -> (account: Option<AcctRef>)
+    requires
+        spec_one_account_a_room(held@),
+    ensures
+        account is Some <==> spec_holds_room(held@, room),
+        account matches Some(own) ==> forall|other: AcctRef| #[trigger]
+            spec_holds_through(held@, room, other) <==> other == own,
+        account matches Some(own) ==> forall|k: int|
+            0 <= k < held@.len() && (#[trigger] held@[k]).room == room ==> held@[k].account == own,
+{
+    let mut at: usize = 0;
+    while at < held.len()
+        invariant
+            at <= held@.len(),
+            spec_one_account_a_room(held@),
+            forall|k: int| 0 <= k < at ==> (#[trigger] held@[k]).room != room,
+        decreases held.len() - at,
+    {
+        if held[at].room == room {
+            return Some(held[at].account);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// BR-4. Whether a target could be checked without moving a room.
+fn is_free(held: &[Target], listed: &[Listed], target: Target) -> (free: bool)
+    requires
+        spec_one_account_a_room(held@),
+    ensures
+        free == spec_free(held@, listed@, target),
+{
+    if among(held, target) || !offered(listed, target) {
+        return false;
+    }
+    match holder(held, target.room) {
+        Some(account) => account.same(target.account),
+        None => true,
+    }
+}
+
+/// BR-4. Whether some target of a list could be checked without moving a room.
+fn any_free(held: &[Target], listed: &[Listed]) -> (free: bool)
+    requires
+        spec_one_account_a_room(held@),
+    ensures
+        free == spec_any_free(held@, listed@),
+{
+    let mut at: usize = 0;
+    while at < listed.len()
+        invariant
+            at <= listed@.len(),
+            spec_one_account_a_room(held@),
+            forall|i: int|
+                0 <= i < at ==> !spec_free(held@, listed@, (#[trigger] listed@[i])@.target),
+        decreases listed.len() - at,
+    {
+        let entry = listed[at];
+        if is_free(held, listed, entry.target) {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// BR-4. Whether some target a list names is held.
+fn any_held(held: &[Target], listed: &[Listed]) -> (found: bool)
+    ensures
+        found == spec_any_held(held@, listed@),
+{
+    let mut at: usize = 0;
+    while at < listed.len()
+        invariant
+            at <= listed@.len(),
+            forall|i: int| 0 <= i < at ==> !held@.contains((#[trigger] listed@[i])@.target),
+        decreases listed.len() - at,
+    {
+        let entry = listed[at];
+        if among(held, entry.target) {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// BR-5. The account a room that is not held yet goes through.
+fn goes_through(listed: &[Listed], composer: AcctRef, rail: &[AcctRef], room: u64) -> (account:
+    Option<AcctRef>)
+    ensures
+        account == spec_goes_through(listed@, composer, rail@, room),
+{
+    if offers_room(listed, room, composer) {
+        return Some(composer);
+    }
+    let mut at: usize = 0;
+    while at < rail.len()
+        invariant
+            at <= rail@.len(),
+            forall|q: int|
+                0 <= q <= at ==> !spec_offers_room(
+                    listed@,
+                    room,
+                    #[trigger] spec_preferred(listed@, composer, rail@, q),
+                ),
+        decreases rail.len() - at,
+    {
+        if offers_room(listed, room, rail[at]) {
+            proof {
+                lemma_goes_through(listed@, composer, rail@, room, at + 1);
+            }
+            return Some(rail[at]);
+        }
+        at += 1;
+    }
+    let mut seen: usize = 0;
+    while seen < listed.len()
+        invariant
+            seen <= listed@.len(),
+            forall|q: int|
+                0 <= q <= rail@.len() + seen ==> !spec_offers_room(
+                    listed@,
+                    room,
+                    #[trigger] spec_preferred(listed@, composer, rail@, q),
+                ),
+        decreases listed.len() - seen,
+    {
+        let account = listed[seen].target.account;
+        if offers_room(listed, room, account) {
+            proof {
+                lemma_goes_through(listed@, composer, rail@, room, rail@.len() + seen + 1);
+            }
+            return Some(account);
+        }
+        seen += 1;
+    }
+    proof {
+        lemma_goes_through(
+            listed@,
+            composer,
+            rail@,
+            room,
+            (rail@.len() + listed@.len() + 1) as int,
+        );
+    }
+    None
+}
+
+/// BR-2 and BR-5. Whether checking a list adds a target.
+fn adds(
+    held: &[Target],
+    listed: &[Listed],
+    composer: AcctRef,
+    rail: &[AcctRef],
+    target: Target,
+) -> (added: bool)
+    requires
+        spec_one_account_a_room(held@),
+    ensures
+        added == spec_adds(held@, listed@, composer, rail@, target),
+{
+    if among(held, target) || !offered(listed, target) {
+        return false;
+    }
+    let account = match holder(held, target.room) {
+        Some(account) => Some(account),
+        None => goes_through(listed, composer, rail, target.room),
+    };
+    match account {
+        Some(account) => account.same(target.account),
+        None => false,
+    }
+}
+
+/// BR-2. The targets that checking a list adds.
+fn added(held: &[Target], listed: &[Listed], composer: AcctRef, rail: &[AcctRef]) -> (added: Vec<
+    Target,
+>)
+    requires
+        spec_one_account_a_room(held@),
+    ensures
+        added@ == spec_added(held@, listed@, composer, rail@),
+{
+    let mut added: Vec<Target> = Vec::new();
+    let mut at: usize = 0;
+    while at < listed.len()
+        invariant
+            at <= listed@.len(),
+            spec_one_account_a_room(held@),
+            added@ == spec_added_first(held@, listed@, composer, rail@, at as int),
+        decreases listed.len() - at,
+    {
+        let target = listed[at].target;
+        if !among(added.as_slice(), target) && adds(held, listed, composer, rail, target) {
+            added.push(target);
+        }
+        at += 1;
+    }
+    added
+}
+
+/// Whether a room is among some.
+fn room_among(rooms: &[u64], room: u64) -> (found: bool)
+    ensures
+        found == rooms@.contains(room),
+{
+    let mut at: usize = 0;
+    while at < rooms.len()
+        invariant
+            at <= rooms@.len(),
+            forall|k: int| 0 <= k < at ==> #[trigger] rooms@[k] != room,
+        decreases rooms.len() - at,
+    {
+        if rooms[at] == room {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// BR-5. How many rooms checking a list leaves with the account that holds
+/// them.
+fn left_behind(held: &[Target], listed: &[Listed]) -> (left: usize)
+    requires
+        spec_one_account_a_room(held@),
+    ensures
+        left as nat == spec_left(held@, listed@).len(),
+{
+    let mut rooms: Vec<u64> = Vec::new();
+    let mut at: usize = 0;
+    while at < listed.len()
+        invariant
+            at <= listed@.len(),
+            spec_one_account_a_room(held@),
+            rooms@ == spec_left_first(held@, listed@, at as int),
+        decreases listed.len() - at,
+    {
+        let target = listed[at].target;
+        let elsewhere = match holder(held, target.room) {
+            Some(account) => !account.same(target.account),
+            None => false,
+        };
+        if elsewhere && !room_among(rooms.as_slice(), target.room) && offered(listed, target) {
+            rooms.push(target.room);
+        }
+        at += 1;
+    }
+    rooms.len()
+}
+
+/// Which targets an edit of a selection keeps.
+#[derive(Clone, Copy)]
+enum Stays<'a> {
+    /// Every one but this.
+    But(Target),
+    /// Every one but those of this one's room through another account.
+    With(Target),
+    /// Those a list does not name.
+    Outside(&'a [Listed]),
+    /// Those a list offers.
+    Offered(&'a [Listed]),
+}
+
+impl Stays<'_> {
+    /// Whether the edit keeps a target.
+    spec fn spec_keeps(self, target: Target) -> bool {
+        match self {
+            Stays::But(gone) => target != gone,
+            Stays::With(leaf) => target.room != leaf.room || target.account == leaf.account,
+            Stays::Outside(listed) => !spec_lists(listed@, target),
+            Stays::Offered(listed) => spec_offers(listed@, target),
+        }
+    }
+
+    /// Whether the edit keeps a target.
+    fn keeps(self, target: Target) -> (kept: bool)
+        ensures
+            kept == self.spec_keeps(target),
+    {
+        match self {
+            Stays::But(gone) => !same_target(target, gone),
+            Stays::With(leaf) => target.room != leaf.room || target.account.same(leaf.account),
+            Stays::Outside(listed) => !lists(listed, target),
+            Stays::Offered(listed) => offered(listed, target),
+        }
+    }
+}
+
+/// Whether a list names a target at all.
+fn lists(listed: &[Listed], target: Target) -> (named: bool)
+    ensures
+        named == spec_lists(listed@, target),
+{
+    let mut at: usize = 0;
+    while at < listed.len()
+        invariant
+            at <= listed@.len(),
+            forall|i: int| 0 <= i < at ==> (#[trigger] listed@[i])@.target != target,
+        decreases listed.len() - at,
+    {
+        let entry = listed[at];
+        if same_target(entry.target, target) {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// The targets an edit keeps, in their order.
+fn staying(held: &[Target], stays: Stays<'_>) -> (kept: Vec<Target>)
+    ensures
+        forall|keep: spec_fn(Target) -> bool|
+            (forall|target: Target| #[trigger] keep(target) == stays.spec_keeps(target)) ==> kept@
+                == #[trigger] held@.filter(keep),
+{
+    let ghost keep = |target: Target| stays.spec_keeps(target);
+    let mut kept: Vec<Target> = Vec::new();
+    let mut at: usize = 0;
+    while at < held.len()
+        invariant
+            at <= held@.len(),
+            forall|target: Target| #[trigger] keep(target) == stays.spec_keeps(target),
+            kept@ == held@.take(at as int).filter(keep),
+        decreases held.len() - at,
+    {
+        proof {
+            assert(held@.take(at + 1) =~= held@.take(at as int).push(held@[at as int]));
+            held@.take(at as int).lemma_filter_push(held@[at as int], keep);
+        }
+        if stays.keeps(held[at]) {
+            kept.push(held[at]);
+        }
+        at += 1;
+    }
+    proof {
+        assert(held@.take(at as int) =~= held@);
+        assert forall|other: spec_fn(Target) -> bool|
+            (forall|target: Target| #[trigger]
+                other(target) == stays.spec_keeps(target)) implies kept@ == #[trigger] held@.filter(
+            other,
+        ) by {
+            lemma_filter_same(held@, keep, other);
+        }
+    }
+    kept
+}
+
+/// Whether an account is among some.
+fn account_among(accounts: &[AcctRef], account: AcctRef) -> (found: bool)
+    ensures
+        found == accounts@.contains(account),
+{
+    let mut at: usize = 0;
+    while at < accounts.len()
+        invariant
+            at <= accounts@.len(),
+            forall|k: int| 0 <= k < at ==> #[trigger] accounts@[k] != account,
+        decreases accounts.len() - at,
+    {
+        if accounts[at].same(account) {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// BR-6. Whether an account has its share already.
+fn has_share(shares: &[Share], account: AcctRef) -> (found: bool)
+    ensures
+        found <==> exists|i: int|
+            0 <= i < shares@.len() && (#[trigger] shares@[i]).account == account,
+{
+    let mut at: usize = 0;
+    while at < shares.len()
+        invariant
+            at <= shares@.len(),
+            forall|k: int| 0 <= k < at ==> (#[trigger] shares@[k]).account != account,
+        decreases shares.len() - at,
+    {
+        if shares[at].account.same(account) {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// BR-6. How many of some targets go through an account.
+fn count_of(targets: &[Target], account: AcctRef) -> (count: usize)
+    ensures
+        count as nat == spec_of(targets@, account).len(),
+{
+    let ghost own = |target: Target| target.account == account;
+    let mut count: usize = 0;
+    let mut at: usize = 0;
+    while at < targets.len()
+        invariant
+            at <= targets@.len(),
+            count <= at,
+            own == (|target: Target| target.account == account),
+            count as nat == targets@.take(at as int).filter(own).len(),
+        decreases targets.len() - at,
+    {
+        proof {
+            assert(targets@.take(at + 1) =~= targets@.take(at as int).push(targets@[at as int]));
+            targets@.take(at as int).lemma_filter_push(targets@[at as int], own);
+        }
+        if targets[at].account.same(account) {
+            count += 1;
+        }
+        at += 1;
+    }
+    proof {
+        assert(targets@.take(at as int) =~= targets@);
+    }
+    count
+}
+
+/// BR-6. Whether `shares` are those of the accounts among `names`.
+spec fn spec_shared(shares: Seq<Share>, targets: Seq<Target>, names: Seq<AcctRef>) -> bool {
+    &&& shares.len() == spec_accounts_among(names, targets).len()
+    &&& forall|i: int|
+        0 <= i < shares.len() ==> (#[trigger] shares[i]).account == spec_accounts_among(
+            names,
+            targets,
+        )[i] && shares[i].targets as nat == spec_of(targets, shares[i].account).len()
+}
+
+/// BR-6. Gives the next account its share, unless it has one or no target.
+fn give_share(
+    shares: &mut Vec<Share>,
+    targets: &[Target],
+    account: AcctRef,
+    Ghost(names): Ghost<Seq<AcctRef>>,
+)
+    requires
+        spec_shared(old(shares)@, targets@, names),
+    ensures
+        spec_shared(final(shares)@, targets@, names.push(account)),
+{
+    proof {
+        let all = names.push(account);
+        assert(all.drop_last() =~= names);
+        let before = spec_accounts_among(names, targets@);
+        assert(before.contains(account) <==> exists|i: int|
+            0 <= i < shares@.len() && (#[trigger] shares@[i]).account == account) by {
+            if before.contains(account) {
+                let i = choose|i: int| 0 <= i < before.len() && before[i] == account;
+                assert(shares@[i].account == account);
+            }
+        }
+    }
+    let given = has_share(shares.as_slice(), account);
+    let count = count_of(targets, account);
+    if !given && count > 0 {
+        shares.push(Share { account, targets: count });
+    }
+}
+
+/// BR-6. The accounts of some targets in the rail's order, and how many each
+/// has.
+fn share_out(targets: &[Target], rail: &[AcctRef]) -> (shares: Vec<Share>)
+    ensures
+        spec_shares(shares@, targets@, rail@),
+{
+    let ghost own = targets@.map_values(|target: Target| target.account);
+    let mut shares: Vec<Share> = Vec::new();
+    let mut at: usize = 0;
+    while at < rail.len()
+        invariant
+            at <= rail@.len(),
+            spec_shared(shares@, targets@, (rail@ + own).take(at as int)),
+        decreases rail.len() - at,
+    {
+        let ghost names = (rail@ + own).take(at as int);
+        assert((rail@ + own).take(at + 1) =~= names.push(rail@[at as int]));
+        give_share(&mut shares, targets, rail[at], Ghost(names));
+        at += 1;
+    }
+    let mut seen: usize = 0;
+    while seen < targets.len()
+        invariant
+            seen <= targets@.len(),
+            own == targets@.map_values(|target: Target| target.account),
+            spec_shared(shares@, targets@, (rail@ + own).take(rail@.len() + seen)),
+        decreases targets.len() - seen,
+    {
+        let ghost names = (rail@ + own).take(rail@.len() + seen);
+        assert((rail@ + own).take(rail@.len() + seen + 1) =~= names.push(
+            targets@[seen as int].account,
+        ));
+        give_share(&mut shares, targets, targets[seen].account, Ghost(names));
+        seen += 1;
+    }
+    proof {
+        assert((rail@ + own).take(rail@.len() + seen) =~= rail@ + own);
+        lemma_shares(shares@, targets@, rail@);
+    }
+    shares
+}
+
+/// BR-8. The order of a plan.
+fn ordered(targets: &[Target], rail: &[AcctRef]) -> (order: Vec<Target>)
+    ensures
+        order@ == spec_plan_order(targets@, rail@),
+{
+    let shares = share_out(targets, rail);
+    let ghost accounts = spec_accounts(targets@, rail@);
+    let mut order: Vec<Target> = Vec::new();
+    let mut at: usize = 0;
+    while at < shares.len()
+        invariant
+            at <= shares@.len(),
+            accounts.len() == shares@.len(),
+            accounts == shares@.map_values(|share: Share| share.account),
+            order@ == spec_grouped(targets@, accounts.take(at as int)),
+        decreases shares.len() - at,
+    {
+        assert(accounts.take(at + 1).drop_last() =~= accounts.take(at as int));
+        put_after(&mut order, targets, shares[at].account);
+        at += 1;
+    }
+    assert(accounts.take(at as int) =~= accounts);
+    order
+}
+
+/// BR-8. Puts the targets of an account after some others.
+fn put_after(order: &mut Vec<Target>, targets: &[Target], account: AcctRef)
+    ensures
+        final(order)@ == old(order)@ + spec_of(targets@, account),
+{
+    let ghost own = |target: Target| target.account == account;
+    let ghost before = order@;
+    let mut at: usize = 0;
+    while at < targets.len()
+        invariant
+            at <= targets@.len(),
+            own == (|target: Target| target.account == account),
+            order@ == before + targets@.take(at as int).filter(own),
+        decreases targets.len() - at,
+    {
+        proof {
+            assert(targets@.take(at + 1) =~= targets@.take(at as int).push(targets@[at as int]));
+            targets@.take(at as int).lemma_filter_push(targets@[at as int], own);
+        }
+        if targets[at].account.same(account) {
+            order.push(targets[at]);
+        }
+        at += 1;
+    }
+    assert(targets@.take(at as int) =~= targets@);
+}
+
+/// BR-8. Whether every target's account is one of the profile's.
+fn of_profile(targets: &[Target], rail: &[AcctRef]) -> (inside: bool)
+    ensures
+        inside == spec_of_profile(targets@, rail@),
+{
+    let mut at: usize = 0;
+    while at < targets.len()
+        invariant
+            at <= targets@.len(),
+            forall|i: int| 0 <= i < at ==> rail@.contains((#[trigger] targets@[i]).account),
+        decreases targets.len() - at,
+    {
+        if !account_among(rail, targets[at].account) {
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+/// BR-6. Whether a target goes through another account than the first one's
+/// or, where there is one to compare with, the composer's.
+fn strays(target: Target, first: Target, composer: Option<AcctRef>) -> (stray: bool)
+    ensures
+        stray <==> target.account != first.account || (composer is Some && composer != Some(
+            target.account,
+        )),
+{
+    let elsewhere = match composer {
+        Some(own) => !own.same(target.account),
+        None => false,
+    };
+    elsewhere || !target.account.same(first.account)
+}
+
+/// BR-6. Whether the user is asked before a plan runs.
+fn asks(
+    targets: &[Target],
+    composer: Option<AcctRef>,
+    confirm: Option<ConfirmAccounts>,
+    quiet: &[Target],
+) -> (asked: bool)
+    ensures
+        asked == spec_asks(targets@, composer, confirm, quiet@),
+{
+    let allowed = matches!(confirm, Some(ConfirmAccounts::Allow));
+    let mut at: usize = 0;
+    while at < targets.len()
+        invariant
+            at <= targets@.len(),
+            allowed == (confirm == Some(ConfirmAccounts::Allow)),
+            forall|i: int| 0 <= i < at ==> quiet@.contains(#[trigger] targets@[i]),
+            !allowed ==> forall|i: int|
+                0 <= i < at ==> (#[trigger] targets@[i]).account == targets@[0].account && (
+                composer is Some ==> composer == Some(targets@[i].account)),
+        decreases targets.len() - at,
+    {
+        let target = targets[at];
+        if !among(quiet, target) || (!allowed && strays(target, targets[0], composer)) {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// BR-3. Whether a list offers every one of some targets.
+fn all_offered(targets: &[Target], listed: &[Listed]) -> (offers: bool)
+    ensures
+        offers <==> forall|k: int|
+            0 <= k < targets@.len() ==> spec_offers(listed@, #[trigger] targets@[k]),
+{
+    let mut at: usize = 0;
+    while at < targets.len()
+        invariant
+            at <= targets@.len(),
+            forall|k: int| 0 <= k < at ==> spec_offers(listed@, #[trigger] targets@[k]),
+        decreases targets.len() - at,
+    {
+        if !offered(listed, targets[at]) {
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+/// BR-9. Whether no target before a place is of the same account.
+fn first_of_account(targets: &[Target], place: usize) -> (first: bool)
+    requires
+        place < targets@.len(),
+    ensures
+        first == spec_first_of_account(targets@, place as int),
+{
+    let account = targets[place].account;
+    let mut at: usize = 0;
+    while at < place
+        invariant
+            at <= place < targets@.len(),
+            account == targets@[place as int].account,
+            forall|j: int| 0 <= j < at ==> (#[trigger] targets@[j]).account != account,
+        decreases place - at,
+    {
+        if targets[at].account.same(account) {
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+/// BR-9. Where a run is sending to a target now, if it is.
+fn sending_at(targets: &[Target], states: &[Progress], target: Target) -> (place: Option<usize>)
+    requires
+        targets@.len() == states@.len(),
+    ensures
+        place matches Some(at) ==> at < targets@.len() && targets@[at as int] == target
+            && states@[at as int] is Sending,
+        place is None ==> forall|i: int|
+            0 <= i < targets@.len() && (#[trigger] targets@[i]) == target ==> !(
+            states@[i] is Sending),
+{
+    let mut at: usize = 0;
+    while at < targets.len()
+        invariant
+            at <= targets@.len(),
+            targets@.len() == states@.len(),
+            forall|i: int|
+                0 <= i < at && (#[trigger] targets@[i]) == target ==> !(states@[i] is Sending),
+        decreases targets.len() - at,
+    {
+        if matches!(states[at], Progress::Sending) && same_target(targets[at], target) {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// BR-9. The place of an account's next target, if one waits.
+fn next_of(targets: &[Target], states: &[Progress], account: AcctRef) -> (place: Option<usize>)
+    requires
+        targets@.len() == states@.len(),
+    ensures
+        place matches Some(at) ==> {
+            &&& at < targets@.len()
+            &&& targets@[at as int].account == account
+            &&& states@[at as int] is Waiting
+            &&& forall|j: int|
+                0 <= j < at && (#[trigger] targets@[j]).account == account ==> !(
+                states@[j] is Waiting)
+        },
+        place is None ==> forall|j: int|
+            0 <= j < targets@.len() && (#[trigger] targets@[j]).account == account ==> !(
+            states@[j] is Waiting),
+{
+    let mut at: usize = 0;
+    while at < targets.len()
+        invariant
+            at <= targets@.len(),
+            targets@.len() == states@.len(),
+            forall|j: int|
+                0 <= j < at && (#[trigger] targets@[j]).account == account ==> !(
+                states@[j] is Waiting),
+        decreases targets.len() - at,
+    {
+        if matches!(states[at], Progress::Waiting) && targets[at].account.same(account) {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// BR-9 to BR-11. The states after the send at a place ended, and the one at
+/// `next` began.
+fn moved_on(states: &[Progress], ended_at: usize, ended: Progress, next: Option<usize>) -> (after:
+    Vec<Progress>)
+    ensures
+        after@.len() == states@.len(),
+        forall|i: int|
+            0 <= i < states@.len() ==> #[trigger] after@[i] == spec_moved(
+                states@,
+                ended_at as int,
+                ended,
+                next,
+                i,
+            ),
+{
+    let mut after: Vec<Progress> = Vec::new();
+    let mut at: usize = 0;
+    while at < states.len()
+        invariant
+            at <= states@.len(),
+            after@.len() == at,
+            forall|i: int|
+                0 <= i < at ==> #[trigger] after@[i] == spec_moved(
+                    states@,
+                    ended_at as int,
+                    ended,
+                    next,
+                    i,
+                ),
+        decreases states.len() - at,
+    {
+        let begins = match next {
+            Some(place) => place == at,
+            None => false,
+        };
+        let state = if at == ended_at {
+            ended
+        } else if begins {
+            Progress::Sending
+        } else {
+            states[at]
+        };
+        after.push(state);
+        at += 1;
+    }
+    after
+}
+
+/// BR-9 to BR-11. The state at place `i` after the send at `ended_at` ended,
+/// and the one at `next` began.
+spec fn spec_moved(
+    states: Seq<Progress>,
+    ended_at: int,
+    ended: Progress,
+    next: Option<usize>,
+    i: int,
+) -> Progress {
+    if i == ended_at {
+        ended
+    } else if next is Some && next->0 as int == i {
+        Progress::Sending
+    } else {
+        states[i]
+    }
+}
+
+/// BR-13. Whether a byte ends a word.
+fn breaks(byte: u8) -> (ends: bool)
+    ensures
+        ends == spec_breaks(byte),
+{
+    byte == 0x20 || byte == 0x09 || byte == 0x0a || byte == 0x0d
+}
+
+/// BR-13. Where the next word starts, or the text's length.
+fn word_start(args: &[u8], from: usize) -> (start: usize)
+    requires
+        from <= args@.len(),
+    ensures
+        start as int == spec_word_start(args@, from as int),
+        from <= start <= args@.len(),
+        start == args@.len() || !spec_breaks(args@[start as int]),
+        start > from ==> spec_breaks(args@[start - 1]),
+{
+    let mut at: usize = from;
+    while at < args.len() && breaks(args[at])
+        invariant
+            from <= at <= args@.len(),
+            spec_word_start(args@, at as int) == spec_word_start(args@, from as int),
+            at > from ==> spec_breaks(args@[at - 1]),
+        decreases args.len() - at,
+    {
+        at += 1;
+    }
+    at
+}
+
+/// BR-13. Where the word that holds a place ends, or the text's length.
+fn word_end(args: &[u8], from: usize) -> (end: usize)
+    requires
+        from <= args@.len(),
+    ensures
+        end as int == spec_word_end(args@, from as int),
+        from <= end <= args@.len(),
+        end == args@.len() || spec_breaks(args@[end as int]),
+        forall|i: int| from <= i < end ==> !spec_breaks(#[trigger] args@[i]),
+{
+    let mut at: usize = from;
+    while at < args.len() && !breaks(args[at])
+        invariant
+            from <= at <= args@.len(),
+            spec_word_end(args@, at as int) == spec_word_end(args@, from as int),
+            forall|i: int| from <= i < at ==> !spec_breaks(#[trigger] args@[i]),
+        decreases args.len() - at,
+    {
+        at += 1;
+    }
+    at
+}
+
+/// BR-13. What follows a word that ends at `end`.
+fn past_word(args: &[u8], end: usize) -> (past: usize)
+    requires
+        end <= args@.len(),
+    ensures
+        past as int == spec_past(args@, end as int),
+        end <= past <= args@.len(),
+        end < args@.len() ==> end < past,
+{
+    if end == args.len() {
+        end
+    } else if args.len() - end > 1 && args[end] == 0x0d && args[end + 1] == 0x0a {
+        end + 2
+    } else {
+        end + 1
+    }
+}
+
+/// BR-13. What a word at the start of the arguments is.
+enum Word {
+    /// The flag `--group`.
+    Group,
+    /// The flag `--shown`.
+    Shown,
+    /// The flag `--open`.
+    Open,
+    /// The word `--`.
+    End,
+    /// Another that starts with two dashes.
+    Bad,
+    /// Any other, or none.
+    Text,
+}
+
+/// BR-13. What a word at the start of the arguments is.
+#[expect(
+    clippy::byte_char_slices,
+    reason = "Verus gives a byte-string literal no value in a specification, and an array of byte literals has one"
+)]
+fn read_word(word: &[u8]) -> (what: Word)
+    ensures
+        what is Group <==> word@ == spec_group_word(),
+        what is Shown <==> word@ == spec_shown_word(),
+        what is Open <==> word@ == spec_open_word(),
+        what is End <==> word@ == spec_end_word(),
+        what is Text <==> !spec_end_word().is_prefix_of(word@),
+        what is Bad ==> word@.len() > 2,
+{
+    proof {
+        lemma_words(word@);
+    }
+    if bytes_eq(word, [b'-', b'-', b'g', b'r', b'o', b'u', b'p'].as_slice()) {
+        Word::Group
+    } else if bytes_eq(word, [b'-', b'-', b's', b'h', b'o', b'w', b'n'].as_slice()) {
+        Word::Shown
+    } else if bytes_eq(word, [b'-', b'-', b'o', b'p', b'e', b'n'].as_slice()) {
+        Word::Open
+    } else if bytes_eq(word, [b'-', b'-'].as_slice()) {
+        Word::End
+    } else if word.len() > 1 && word[0] == b'-' && word[1] == b'-' {
+        Word::Bad
+    } else {
+        Word::Text
+    }
+}
+
+/// BR-13. The answer once the flags are read and the text starts at `text`.
+fn flags_done(wanted: Relations, text: usize) -> (flags: Flags)
+    ensures
+        flags@ == spec_flags_done(wanted, text as int),
+{
+    if wanted.group || wanted.shown || wanted.open {
+        Flags::Relations { wanted, text }
+    } else {
+        Flags::Pick { text }
+    }
+}
+
 /// Says which targets the relations asked for name, over the window's panels.
 /// `group` is the tab group of the composer's panel.
 ///
@@ -992,9 +2035,29 @@ pub fn relation_targets(panels: &[PanelAt], group: u64, wanted: Relations) -> (t
                 },
         !wanted.group && !wanted.shown && !wanted.open ==> targets@.len() == 0,
 {
-    // A stub (D71): the verus-prover writes the body.
-    let _ = (panels, group, wanted);
-    Vec::new()
+    let mut targets: Vec<Target> = Vec::new();
+    let mut at: usize = 0;
+    while at < panels.len()
+        invariant
+            at <= panels@.len(),
+            targets@ == spec_relation_targets(panels@.take(at as int), group, wanted),
+        decreases panels.len() - at,
+    {
+        assert(panels@.take(at + 1).drop_last() =~= panels@.take(at as int));
+        let panel = panels[at];
+        let named = (wanted.group && panel.group == group) || (wanted.shown && panel.active
+            && panel.shown) || wanted.open;
+        match panel.target {
+            Some(target) if named && !among(targets.as_slice(), target) => targets.push(target),
+            _ => {},
+        }
+        at += 1;
+    }
+    proof {
+        assert(panels@.take(at as int) =~= panels@);
+        lemma_relation_targets(panels@, group, wanted);
+    }
+    targets
 }
 
 /// Says why a target cannot receive, or none when it can. `facts` are those of
@@ -1008,10 +2071,6 @@ pub fn relation_targets(panels: &[PanelAt], group: u64, wanted: Relations) -> (t
 ///   send the other one is not asked. Of several reasons the first in
 ///   [`Barred`]'s order is given.
 /// - BR-12: the function has no precondition and never panics.
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "the stub refuses everything; the verus-prover's body takes this away"
-)]
 pub fn barred(target: Target, facts: TargetFacts) -> (reason: Option<Barred>)
     ensures
         reason == spec_barred(target, facts),
@@ -1030,9 +2089,26 @@ pub fn barred(target: Target, facts: TargetFacts) -> (reason: Option<Barred>)
             &&& reason == Some(Barred::Offline) <==> room && sends && threads && !facts.online
         }),
 {
-    // A stub (D71): the verus-prover writes the body.
-    let _ = (target, facts);
-    Some(Barred::NotJoined)
+    let may_send = if facts.encrypted {
+        facts.may_send_encrypted
+    } else {
+        facts.may_send_message
+    };
+    if !facts.joined {
+        Some(Barred::NotJoined)
+    } else if facts.space {
+        Some(Barred::Space)
+    } else if facts.upgraded {
+        Some(Barred::Upgraded)
+    } else if !may_send {
+        Some(Barred::CannotSend)
+    } else if target.thread.is_some() && !facts.threads_active {
+        Some(Barred::NoThreads)
+    } else if !facts.online {
+        Some(Barred::Offline)
+    } else {
+        None
+    }
 }
 
 impl Listed {
@@ -1052,9 +2128,7 @@ impl Listed {
                 &&& facts.threads_active || target.thread is None
             },
     {
-        // A stub (D71): the verus-prover writes the body.
-        let _ = facts;
-        Listed { target, barred: Some(Barred::NotJoined) }
+        Listed { target, barred: barred(target, facts) }
     }
 
     /// The target.
@@ -1109,9 +2183,7 @@ impl Selection {
         ensures
             held <==> self@.contains(target),
     {
-        // A stub (D71): the verus-prover writes the body.
-        let _ = (self.targets.len(), target);
-        false
+        among(self.targets.as_slice(), target)
     }
 
     /// The state of the checkbox of a parent with the targets `listed` under
@@ -1146,9 +2218,17 @@ impl Selection {
                     }
             },
     {
-        // A stub (D71): the verus-prover writes the body.
-        let _ = (self.targets.len(), listed);
-        Checks::None
+        proof {
+            use_type_invariant(self);
+        }
+        let held = self.targets.as_slice();
+        if !any_held(held, listed) {
+            Checks::None
+        } else if any_free(held, listed) {
+            Checks::Some
+        } else {
+            Checks::All
+        }
     }
 
     /// Toggles one leaf.
@@ -1174,8 +2254,18 @@ impl Selection {
                         && target.account != leaf@.target.account)
                 }),
     {
-        // A stub (D71): the verus-prover writes the body.
-        let _ = (self.targets.len(), leaf);
+        proof {
+            use_type_invariant(&*self);
+            lemma_toggled_one(self@, leaf);
+        }
+        let target = leaf.target;
+        if among(self.targets.as_slice(), target) {
+            self.targets = staying(self.targets.as_slice(), Stays::But(target));
+        } else if leaf.barred.is_none() {
+            let mut targets = staying(self.targets.as_slice(), Stays::With(target));
+            targets.push(target);
+            self.targets = targets;
+        }
     }
 
     /// Toggles a parent with the targets `listed` under it, at any depth, or a
@@ -1218,9 +2308,20 @@ impl Selection {
                 ) && exists|i: int|
                     0 <= i < listed@.len() && (#[trigger] listed@[i])@.target == target,
     {
-        // A stub (D71): the verus-prover writes the body.
-        let _ = (self.targets.len(), listed, composer, rail);
-        0
+        proof {
+            use_type_invariant(&*self);
+            lemma_toggled_all(self@, listed@, composer, rail@);
+        }
+        if any_free(self.targets.as_slice(), listed) {
+            return self.check_all(listed, composer, rail);
+        }
+        let left = if any_held(self.targets.as_slice(), listed) {
+            0
+        } else {
+            left_behind(self.targets.as_slice(), listed)
+        };
+        self.targets = staying(self.targets.as_slice(), Stays::Outside(listed));
+        left
     }
 
     /// Checks everything in a list that can receive: the targets of a relation,
@@ -1275,9 +2376,17 @@ impl Selection {
                 ) && old(self)@[k].room == listed@[i]@.target.room ==> old(self)@[k].account
                     == listed@[i]@.target.account,
     {
-        // A stub (D71): the verus-prover writes the body.
-        let _ = (self.targets.len(), listed, composer, rail);
-        0
+        proof {
+            use_type_invariant(&*self);
+            lemma_check_all(self@, listed@, composer, rail@);
+            lemma_left_none(self@, listed@);
+        }
+        let left = left_behind(self.targets.as_slice(), listed);
+        let mut more = added(self.targets.as_slice(), listed, composer, rail);
+        let mut targets = copy_of(self.targets.as_slice());
+        targets.append(&mut more);
+        self.targets = targets;
+        left
     }
 
     /// Drops what can no longer receive. `listed` is every leaf of the picker's
@@ -1298,8 +2407,11 @@ impl Selection {
                 ) && exists|i: int|
                     0 <= i < listed@.len() && (#[trigger] listed@[i])@.target == target,
     {
-        // A stub (D71): the verus-prover writes the body.
-        let _ = (self.targets.len(), listed);
+        proof {
+            use_type_invariant(&*self);
+            lemma_filtered(self@, |target: Target| spec_offers(listed@, target));
+        }
+        self.targets = staying(self.targets.as_slice(), Stays::Offered(listed));
     }
 
     /// The accounts the selection spans and how many targets each has, for the
@@ -1312,9 +2424,7 @@ impl Selection {
         ensures
             spec_shares(shares@, self@, rail@),
     {
-        // A stub (D71): the verus-prover writes the body.
-        let _ = (self.targets.len(), rail);
-        Vec::new()
+        share_out(self.targets.as_slice(), rail)
     }
 }
 
@@ -1440,9 +2550,27 @@ pub fn plan(
             &&& question.issued_under() == spec_issue(rail@, composer, confirm, quiet@)
         },
 {
-    // A stub (D71): the verus-prover writes the body.
-    let _ = (selection, rail, composer, confirm, quiet, running);
-    Planned::Refused(Refusal::Empty)
+    let targets = selection.targets.as_slice();
+    if running {
+        return Planned::Refused(Refusal::Running);
+    }
+    if targets.is_empty() {
+        return Planned::Refused(Refusal::Empty);
+    }
+    if !of_profile(targets, rail) {
+        return Planned::Refused(Refusal::OutsideProfile);
+    }
+    proof {
+        use_type_invariant(selection);
+        lemma_plan(selection@, rail@, composer, confirm, quiet@);
+    }
+    let order = ordered(targets, rail);
+    let ghost issue = spec_issue(rail@, composer, confirm, quiet@);
+    if asks(targets, composer, confirm, quiet) {
+        Planned::Ask(Question { targets: order, _issued: Ghost(issue) })
+    } else {
+        Planned::Ready(Plan { targets: order, confirmed: false, _issued: Ghost(issue) })
+    }
 }
 
 /// BR-14. The settings [`plan`] was given.
@@ -1522,9 +2650,15 @@ impl Plan {
                     (#[trigger] shares@[i]).account,
                 ),
     {
-        // A stub (D71): the verus-prover writes the body.
-        let _ = self.targets.len();
-        Vec::new()
+        proof {
+            use_type_invariant(self);
+        }
+        let rail: Vec<AcctRef> = Vec::new();
+        let shares = share_out(self.targets.as_slice(), rail.as_slice());
+        proof {
+            lemma_shares_of_profile(shares@, self@.targets, self.issued_under().rail);
+        }
+        shares
     }
 }
 
@@ -1544,6 +2678,23 @@ impl Question {
         &&& spec_of_profile(self@, self.issued_under().rail)
     }
 
+    /// The targets, account by account in the rail's order, for the dialog to
+    /// name them. Knowing them sends nothing: only [`Question::confirm`] gives
+    /// a plan.
+    pub fn targets(&self) -> (targets: &[Target])
+        ensures
+            targets@ == self@,
+            targets@.len() > 0,
+            targets@.no_duplicates(),
+            spec_one_account_a_room(targets@),
+            spec_of_profile(targets@, self.issued_under().rail),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        self.targets.as_slice()
+    }
+
     /// The accounts the confirmation names, all of them, in the rail's order,
     /// and how many targets each has (BR-6).
     pub fn shares(&self) -> (shares: Vec<Share>)
@@ -1554,9 +2705,15 @@ impl Question {
                     (#[trigger] shares@[i]).account,
                 ),
     {
-        // A stub (D71): the verus-prover writes the body.
-        let _ = self.targets.len();
-        Vec::new()
+        proof {
+            use_type_invariant(self);
+        }
+        let rail: Vec<AcctRef> = Vec::new();
+        let shares = share_out(self.targets.as_slice(), rail.as_slice());
+        proof {
+            lemma_shares_of_profile(shares@, self@, self.issued_under().rail);
+        }
+        shares
     }
 
     /// The plan, once the user has confirmed the dialog that names every
@@ -1601,9 +2758,17 @@ impl Question {
                 &&& plan.issued_under() == self.issued_under()
             },
     {
-        // A stub (D71): the verus-prover writes the body.
-        let _ = (self.targets.len(), running, listed);
-        Err(Refusal::Running)
+        proof {
+            use_type_invariant(&self);
+        }
+        if running {
+            return Err(Refusal::Running);
+        }
+        if !all_offered(self.targets.as_slice(), listed) {
+            return Err(Refusal::Changed);
+        }
+        let ghost issue = self.issued_under();
+        Ok(Plan { targets: self.targets, confirmed: true, _issued: Ghost(issue) })
     }
 }
 
@@ -1678,14 +2843,35 @@ impl Run {
                     0 <= i < started.1@.len() && (#[trigger] started.1@[i]).account == (
                     #[trigger] plan@.targets[k]).account,
     {
-        // A stub (D71): the verus-prover writes the body.
-        let run = Run {
-            targets: plan.targets,
-            states: Vec::new(),
-            stopped: true,
-            confirmed: plan.confirmed,
-        };
-        (run, Vec::new())
+        proof {
+            use_type_invariant(&plan);
+        }
+        let ghost run = spec_started(plan@.targets, plan@.confirmed);
+        let targets = plan.targets;
+        let mut states: Vec<Progress> = Vec::new();
+        let mut now: Vec<Target> = Vec::new();
+        let mut at: usize = 0;
+        while at < targets.len()
+            invariant
+                at <= targets@.len(),
+                run == spec_started(targets@, plan.confirmed),
+                states@ =~= run.states.take(at as int),
+                now@ == spec_in_state(run, Progress::Sending, at as int),
+            decreases targets.len() - at,
+        {
+            if first_of_account(targets.as_slice(), at) {
+                states.push(Progress::Sending);
+                now.push(targets[at]);
+            } else {
+                states.push(Progress::Waiting);
+            }
+            at += 1;
+        }
+        proof {
+            assert(states@ =~= run.states);
+            lemma_started(targets@, plan.confirmed);
+        }
+        (Run { targets, states, stopped: false, confirmed: plan.confirmed }, now)
     }
 
     /// Takes what the run heard and says what follows. The shell reports the
@@ -1755,9 +2941,69 @@ impl Run {
                 },
             final(self)@.confirmed == old(self)@.confirmed,
     {
-        // A stub (D71): the verus-prover writes the body.
-        let _ = (self.targets.len(), heard);
-        Next::Wait
+        hide(spec_run_holds);
+        proof {
+            use_type_invariant(&*self);
+            lemma_run_facts(self@);
+        }
+        let ghost before = self@;
+        let (target, ended) = match heard {
+            Heard::Sent(target) => (target, Progress::Sent),
+            Heard::Failed(target) => (target, Progress::Failed),
+            Heard::Stop => {
+                proof {
+                    let after = RunModel { stopped: true, ..before };
+                    lemma_stopped(before);
+                    lemma_run_facts(after);
+                }
+                self.stopped = true;
+                return self.rest();
+            },
+        };
+        let Some(at) = sending_at(self.targets.as_slice(), self.states.as_slice(), target) else {
+            assert(spec_heard(before, heard).states =~= before.states);
+            return self.rest();
+        };
+        let next = if self.stopped {
+            None
+        } else {
+            next_of(self.targets.as_slice(), self.states.as_slice(), target.account)
+        };
+        let states = moved_on(self.states.as_slice(), at, ended, next);
+        proof {
+            let after = RunModel { states: states@, ..before };
+            lemma_step_states(before, after, target, ended, at as int, next);
+            lemma_step(before, after, target, ended, at as int, next);
+            lemma_run_facts(after);
+        }
+        self.states = states;
+        match next {
+            Some(place) => Next::Send(self.targets[place]),
+            None => self.rest(),
+        }
+    }
+
+    /// BR-11. What follows when nothing is to be sent: the end, or a wait for
+    /// the sends under way.
+    fn rest(&self) -> (next: Next)
+        ensures
+            next is Done || next is Wait,
+            next is Done <==> forall|i: int|
+                0 <= i < self@.states.len() ==> !((#[trigger] self@.states[i]) is Sending),
+    {
+        let mut at: usize = 0;
+        while at < self.states.len()
+            invariant
+                at <= self@.states.len(),
+                forall|i: int| 0 <= i < at ==> !((#[trigger] self@.states[i]) is Sending),
+            decreases self.states.len() - at,
+        {
+            if matches!(self.states[at], Progress::Sending) {
+                return Next::Wait;
+            }
+            at += 1;
+        }
+        Next::Done
     }
 
     /// How many targets are sent, failed, being sent and waiting, for the
@@ -1791,9 +3037,31 @@ impl Run {
             ).len(),
             tally.sent + tally.failed + tally.sending + tally.waiting == self@.targets.len(),
     {
-        // A stub (D71): the verus-prover writes the body.
-        let _ = (self.targets.len(), self.states.len(), self.stopped);
-        Tally { sent: 0, failed: 0, sending: 0, waiting: 0 }
+        proof {
+            use_type_invariant(self);
+        }
+        let mut tally = Tally { sent: 0, failed: 0, sending: 0, waiting: 0 };
+        let mut at: usize = 0;
+        while at < self.states.len()
+            invariant
+                at <= self@.states.len(),
+                self@.states.len() == self@.targets.len(),
+                tally.sent as nat == spec_in_state(self@, Progress::Sent, at as int).len(),
+                tally.failed as nat == spec_in_state(self@, Progress::Failed, at as int).len(),
+                tally.sending as nat == spec_in_state(self@, Progress::Sending, at as int).len(),
+                tally.waiting as nat == spec_in_state(self@, Progress::Waiting, at as int).len(),
+                tally.sent + tally.failed + tally.sending + tally.waiting == at,
+            decreases self.states.len() - at,
+        {
+            match self.states[at] {
+                Progress::Sent => tally.sent += 1,
+                Progress::Failed => tally.failed += 1,
+                Progress::Sending => tally.sending += 1,
+                Progress::Waiting => tally.waiting += 1,
+            }
+            at += 1;
+        }
+        tally
     }
 
     /// The targets whose send failed, in the plan's order: what a retry starts
@@ -1811,9 +3079,27 @@ impl Run {
                     0 <= i < self@.targets.len() && (#[trigger] self@.targets[i]) == target
                         && self@.states[i] is Failed,
     {
-        // A stub (D71): the verus-prover writes the body.
-        let _ = self.targets.len();
-        Vec::new()
+        proof {
+            use_type_invariant(self);
+        }
+        let mut failed: Vec<Target> = Vec::new();
+        let mut at: usize = 0;
+        while at < self.targets.len()
+            invariant
+                at <= self@.targets.len(),
+                self@.states.len() == self@.targets.len(),
+                failed@ == spec_in_state(self@, Progress::Failed, at as int),
+            decreases self.targets.len() - at,
+        {
+            if matches!(self.states[at], Progress::Failed) {
+                failed.push(self.targets[at]);
+            }
+            at += 1;
+        }
+        proof {
+            lemma_in_state(self@, Progress::Failed, at as int);
+        }
+        failed
     }
 
     /// Whether the user confirmed the plan in the dialog that names every
@@ -1877,9 +3163,1503 @@ pub fn read_flags(args: &[u8]) -> (flags: Flags)
             text: 0,
         }),
 {
-    // A stub (D71): the verus-prover writes the body.
-    let _ = args;
-    Flags::Bad { from: 0, to: 0 }
+    let ghost none = Relations { group: false, shown: false, open: false };
+    proof {
+        if spec_is_a_message(args@) {
+            lemma_a_message(args@);
+        }
+    }
+    let mut wanted = Relations { group: false, shown: false, open: false };
+    let mut from: usize = 0;
+    loop
+        invariant
+            from <= args@.len(),
+            none == (Relations { group: false, shown: false, open: false }),
+            spec_flags_from(args@, 0, none) == spec_flags_from(args@, from as int, wanted),
+            spec_is_a_message(args@) ==> spec_flags_from(args@, 0, none) == FlagsModel::Pick(0),
+            spec_starts_a_text(args@, from as int),
+            from > 0 <==> wanted.group || wanted.shown || wanted.open,
+        decreases args.len() - from,
+    {
+        let start = word_start(args, from);
+        let end = word_end(args, start);
+        let past = past_word(args, end);
+        match read_word(slice_subrange(args, start, end)) {
+            Word::Group => wanted.group = true,
+            Word::Shown => wanted.shown = true,
+            Word::Open => wanted.open = true,
+            Word::End => return flags_done(wanted, past),
+            Word::Bad => return Flags::Bad { from: start, to: end },
+            Word::Text => return flags_done(wanted, from),
+        }
+        from = past;
+    }
+}
+
+/// BR-13. Whether a text can start at a place: at the start, after a byte that
+/// ends a word or at the end, and never between a CR and its LF.
+spec fn spec_starts_a_text(args: Seq<u8>, text: int) -> bool {
+    &&& text == 0 || text == args.len() || spec_breaks(args[text - 1])
+    &&& !(0 < text < args.len() && args[text - 1] == 0x0du8 && args[text] == 0x0au8)
+}
+
+/// BR-13. The four words differ, and each starts with two dashes.
+proof fn lemma_words(word: Seq<u8>)
+    ensures
+        word == spec_group_word() ==> word.len() == 7 && word[2] == b'g',
+        word == spec_shown_word() ==> word.len() == 7 && word[2] == b's',
+        word == spec_open_word() ==> word.len() == 6,
+        word == spec_end_word() <==> word.len() == 2 && word[0] == b'-' && word[1] == b'-',
+        spec_end_word().is_prefix_of(word) <==> word.len() >= 2 && word[0] == b'-' && word[1]
+            == b'-',
+        word == spec_group_word() || word == spec_shown_word() || word == spec_open_word() || word
+            == spec_end_word() ==> spec_end_word().is_prefix_of(word),
+{
+    let end = spec_end_word();
+    if word.len() == 2 && word[0] == b'-' && word[1] == b'-' {
+        assert(word =~= end);
+    }
+}
+
+/// BR-13. Whether the arguments do not start with two dashes.
+spec fn spec_is_a_message(args: Seq<u8>) -> bool {
+    ||| args.len() == 0
+    ||| !spec_breaks(args[0]) && args[0] != b'-'
+    ||| args.len() > 1 && args[0] == b'-' && args[1] != b'-'
+}
+
+/// BR-13. Arguments that do not start with two dashes are a message.
+proof fn lemma_a_message(args: Seq<u8>)
+    requires
+        spec_is_a_message(args),
+    ensures
+        spec_flags_from(args, 0, Relations { group: false, shown: false, open: false })
+            == FlagsModel::Pick(0),
+{
+    let start = spec_word_start(args, 0);
+    let end = spec_word_end(args, start);
+    let word = args.subrange(start, end);
+    assert(start == 0);
+    lemma_word_end(args, 0);
+    if args.len() > 0 {
+        assert(end == spec_word_end(args, 1));
+        lemma_word_end(args, 1);
+        assert(word[0] == args[0]);
+        if word.len() > 1 {
+            assert(word[1] == args[1]);
+        }
+    }
+    lemma_words(word);
+    assert(!spec_end_word().is_prefix_of(word));
+    let none = Relations { group: false, shown: false, open: false };
+    assert(spec_flags_from(args, 0, none) == spec_flags_done(none, 0));
+}
+
+/// BR-13. A word ends no earlier than it starts, and within the text.
+proof fn lemma_word_end(args: Seq<u8>, from: int)
+    requires
+        0 <= from <= args.len(),
+    ensures
+        from <= spec_word_end(args, from) <= args.len(),
+    decreases args.len() - from,
+{
+    if from < args.len() && !spec_breaks(args[from]) {
+        lemma_word_end(args, from + 1);
+    }
+}
+
+/// A list without a repeat has none after an item it lacks.
+proof fn lemma_push_once<A>(list: Seq<A>, item: A)
+    requires
+        list.no_duplicates(),
+        !list.contains(item),
+    ensures
+        list.push(item).no_duplicates(),
+{
+}
+
+/// Two lists of the same items, each without a repeat, are as long.
+proof fn lemma_same_length<A>(one: Seq<A>, other: Seq<A>)
+    requires
+        one.no_duplicates(),
+        other.no_duplicates(),
+        forall|item: A|
+            #![trigger one.contains(item)]
+            #![trigger other.contains(item)]
+            one.contains(item) <==> other.contains(item),
+    ensures
+        one.len() == other.len(),
+{
+    one.unique_seq_to_set();
+    other.unique_seq_to_set();
+    assert(one.to_set() =~= other.to_set());
+}
+
+/// Two tests that agree keep the same targets.
+proof fn lemma_filter_same(
+    targets: Seq<Target>,
+    one: spec_fn(Target) -> bool,
+    other: spec_fn(Target) -> bool,
+)
+    requires
+        forall|target: Target| #[trigger] one(target) == other(target),
+    ensures
+        targets.filter(one) == targets.filter(other),
+    decreases targets.len(),
+{
+    reveal(Seq::filter);
+    if targets.len() > 0 {
+        lemma_filter_same(targets.drop_last(), one, other);
+    }
+}
+
+/// A test that every target passes keeps them all.
+proof fn lemma_filter_all(targets: Seq<Target>, keep: spec_fn(Target) -> bool)
+    requires
+        forall|i: int| 0 <= i < targets.len() ==> keep(#[trigger] targets[i]),
+    ensures
+        targets.filter(keep) == targets,
+    decreases targets.len(),
+{
+    reveal(Seq::filter);
+    if targets.len() > 0 {
+        let front = targets.drop_last();
+        lemma_filter_all(front, keep);
+    }
+}
+
+/// What a test keeps: the targets that pass it, each as often as it was there,
+/// and so no room through two accounts where there was none.
+proof fn lemma_filtered(targets: Seq<Target>, keep: spec_fn(Target) -> bool)
+    ensures
+        forall|target: Target| #[trigger]
+            targets.filter(keep).contains(target) <==> targets.contains(target) && keep(target),
+        targets.no_duplicates() ==> targets.filter(keep).no_duplicates(),
+        spec_one_account_a_room(targets) ==> spec_one_account_a_room(targets.filter(keep)),
+    decreases targets.len(),
+{
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    reveal(Seq::filter);
+    if targets.len() > 0 {
+        let front = targets.drop_last();
+        let last = targets.last();
+        lemma_filtered(front, keep);
+        if targets.no_duplicates() {
+            if keep(last) {
+                lemma_push_once(front.filter(keep), last);
+            }
+        }
+    }
+    if spec_one_account_a_room(targets) {
+        lemma_one_account_within(targets.filter(keep), targets);
+    }
+}
+
+/// BR-5. Targets that are all among others hold no room through two accounts
+/// where those do not.
+proof fn lemma_one_account_within(part: Seq<Target>, whole: Seq<Target>)
+    requires
+        spec_one_account_a_room(whole),
+        forall|target: Target| #[trigger] part.contains(target) ==> whole.contains(target),
+    ensures
+        spec_one_account_a_room(part),
+{
+    assert forall|i: int, j: int|
+        #![trigger part[i], part[j]]
+        0 <= i < part.len() && 0 <= j < part.len() && part[i].room
+            == part[j].room implies part[i].account == part[j].account by {
+        assert(part.contains(part[i]) && part.contains(part[j]));
+    }
+}
+
+/// BR-1. What the relations name, panel by panel.
+proof fn lemma_relation_targets(panels: Seq<PanelAt>, group: u64, wanted: Relations)
+    ensures
+        spec_relation_targets(panels, group, wanted).no_duplicates(),
+        forall|target: Target| #[trigger]
+            spec_relation_targets(panels, group, wanted).contains(target) <==> exists|i: int|
+                0 <= i < panels.len() && (#[trigger] panels[i]).target == Some(target)
+                    && spec_named(panels[i], group, wanted),
+        !wanted.group && !wanted.shown && !wanted.open ==> spec_relation_targets(
+            panels,
+            group,
+            wanted,
+        ).len() == 0,
+    decreases panels.len(),
+{
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    let named = spec_relation_targets(panels, group, wanted);
+    if panels.len() > 0 {
+        let front = panels.drop_last();
+        lemma_relation_targets(front, group, wanted);
+        let before = spec_relation_targets(front, group, wanted);
+        assert forall|target: Target| #[trigger]
+            named.contains(target) <==> exists|i: int|
+                0 <= i < panels.len() && (#[trigger] panels[i]).target == Some(target)
+                    && spec_named(panels[i], group, wanted) by {
+            if before.contains(target) {
+                let i = choose|i: int|
+                    0 <= i < front.len() && (#[trigger] front[i]).target == Some(target)
+                        && spec_named(front[i], group, wanted);
+            }
+            if exists|i: int|
+                0 <= i < panels.len() && (#[trigger] panels[i]).target == Some(target)
+                    && spec_named(panels[i], group, wanted) {
+                let i = choose|i: int|
+                    0 <= i < panels.len() && (#[trigger] panels[i]).target == Some(target)
+                        && spec_named(panels[i], group, wanted);
+                if i < front.len() {
+                    assert(front[i] == panels[i]);
+                }
+            }
+        }
+    }
+}
+
+/// BR-4. The state of a checkbox, in the selection's own terms.
+proof fn lemma_checks(held: Seq<Target>, listed: Seq<Listed>)
+    ensures
+        spec_checks(held, listed) is None <==> forall|i: int|
+            0 <= i < listed.len() ==> !held.contains((#[trigger] listed[i])@.target),
+        spec_checks(held, listed) is All <==> {
+            &&& exists|i: int|
+                0 <= i < listed.len() && held.contains((#[trigger] listed[i])@.target)
+            &&& forall|i: int|
+                0 <= i < listed.len() && spec_unbarred(listed, (#[trigger] listed[i])@.target) ==> {
+                    ||| held.contains(listed[i]@.target)
+                    ||| exists|k: int|
+                        0 <= k < held.len() && (#[trigger] held[k]).room == listed[i]@.target.room
+                            && held[k].account != listed[i]@.target.account
+                }
+        },
+{
+}
+
+/// BR-3. A list offers a target exactly when it names it and gives no reason
+/// against it.
+proof fn lemma_offers(listed: Seq<Listed>, target: Target)
+    ensures
+        spec_offers(listed, target) <==> spec_unbarred(listed, target) && exists|i: int|
+            0 <= i < listed.len() && (#[trigger] listed[i])@.target == target,
+{
+}
+
+/// BR-2 and BR-5. A leaf's toggle, target by target.
+proof fn lemma_toggled_one(held: Seq<Target>, leaf: Listed)
+    requires
+        held.no_duplicates(),
+        spec_one_account_a_room(held),
+    ensures
+        spec_toggled_one(held, leaf).no_duplicates(),
+        spec_one_account_a_room(spec_toggled_one(held, leaf)),
+        spec_toggled_one(held, leaf).contains(leaf@.target) <==> !held.contains(leaf@.target)
+            && leaf@.barred is None,
+        forall|target: Target|
+            target != leaf@.target ==> (#[trigger] spec_toggled_one(held, leaf).contains(target)
+                <==> {
+                &&& held.contains(target)
+                &&& !(spec_toggled_one(held, leaf).contains(leaf@.target) && target.room
+                    == leaf@.target.room && target.account != leaf@.target.account)
+            }),
+{
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    let own = leaf@.target;
+    let but = |target: Target| target != leaf@.target;
+    let with = |target: Target|
+        target.room != leaf@.target.room || target.account == leaf@.target.account;
+    lemma_filtered(held, but);
+    lemma_filtered(held, with);
+    if held.contains(own) {
+    } else if leaf@.barred is None {
+        let kept = held.filter(with);
+        lemma_push_once(kept, own);
+    }
+}
+
+/// BR-5. The account at a place in the order of preference: the composer's,
+/// then the rail's, then the list's own.
+spec fn spec_preferred(
+    listed: Seq<Listed>,
+    composer: AcctRef,
+    rail: Seq<AcctRef>,
+    place: int,
+) -> AcctRef {
+    if place <= 0 {
+        composer
+    } else if place <= rail.len() {
+        rail[place - 1]
+    } else {
+        listed[place - 1 - rail.len()]@.target.account
+    }
+}
+
+/// BR-5. The first account that offers a room is the one that does with none
+/// before it.
+proof fn lemma_first_offering(accounts: Seq<AcctRef>, listed: Seq<Listed>, room: u64, place: int)
+    requires
+        0 <= place <= accounts.len(),
+        forall|q: int| 0 <= q < place ==> !spec_offers_room(listed, room, #[trigger] accounts[q]),
+        place < accounts.len() ==> spec_offers_room(listed, room, accounts[place]),
+    ensures
+        spec_first_offering(accounts, listed, room) == if place < accounts.len() {
+            Some(accounts[place])
+        } else {
+            None
+        },
+    decreases accounts.len(),
+{
+    if place > 0 {
+        let rest = accounts.drop_first();
+        lemma_first_offering(rest, listed, room, place - 1);
+    }
+}
+
+/// BR-5. A room goes through the first account of the order of preference that
+/// offers it.
+proof fn lemma_goes_through(
+    listed: Seq<Listed>,
+    composer: AcctRef,
+    rail: Seq<AcctRef>,
+    room: u64,
+    place: int,
+)
+    requires
+        0 <= place <= rail.len() + listed.len() + 1,
+        forall|q: int|
+            0 <= q < place ==> !spec_offers_room(
+                listed,
+                room,
+                #[trigger] spec_preferred(listed, composer, rail, q),
+            ),
+        place <= rail.len() + listed.len() ==> spec_offers_room(
+            listed,
+            room,
+            spec_preferred(listed, composer, rail, place),
+        ),
+    ensures
+        spec_goes_through(listed, composer, rail, room) == if place <= rail.len() + listed.len() {
+            Some(spec_preferred(listed, composer, rail, place))
+        } else {
+            None
+        },
+{
+    let accounts = seq![composer] + rail + listed.map_values(|entry: Listed| entry@.target.account);
+    assert forall|q: int| 0 <= q < accounts.len() implies #[trigger] accounts[q] == spec_preferred(
+        listed,
+        composer,
+        rail,
+        q,
+    ) by {}
+    lemma_first_offering(accounts, listed, room, place);
+}
+
+/// BR-5. Where in the order of preference the account stands that a room goes
+/// through, or the order's length for none.
+proof fn lemma_goes_somewhere(
+    listed: Seq<Listed>,
+    composer: AcctRef,
+    rail: Seq<AcctRef>,
+    room: u64,
+    from: int,
+) -> (place: int)
+    requires
+        0 <= from <= rail.len() + listed.len() + 1,
+        forall|q: int|
+            0 <= q < from ==> !spec_offers_room(
+                listed,
+                room,
+                #[trigger] spec_preferred(listed, composer, rail, q),
+            ),
+    ensures
+        from <= place <= rail.len() + listed.len() + 1,
+        forall|q: int|
+            0 <= q < place ==> !spec_offers_room(
+                listed,
+                room,
+                #[trigger] spec_preferred(listed, composer, rail, q),
+            ),
+        place <= rail.len() + listed.len() ==> spec_offers_room(
+            listed,
+            room,
+            spec_preferred(listed, composer, rail, place),
+        ) && spec_goes_through(listed, composer, rail, room) == Some(
+            spec_preferred(listed, composer, rail, place),
+        ),
+        place == rail.len() + listed.len() + 1 ==> spec_goes_through(
+            listed,
+            composer,
+            rail,
+            room,
+        ) is None,
+    decreases rail.len() + listed.len() + 1 - from,
+{
+    if from == rail.len() + listed.len() + 1 || spec_offers_room(
+        listed,
+        room,
+        spec_preferred(listed, composer, rail, from),
+    ) {
+        lemma_goes_through(listed, composer, rail, room, from);
+        from
+    } else {
+        lemma_goes_somewhere(listed, composer, rail, room, from + 1)
+    }
+}
+
+/// BR-5. A room that a list offers goes through an account that offers it.
+proof fn lemma_offered_room_goes(
+    listed: Seq<Listed>,
+    composer: AcctRef,
+    rail: Seq<AcctRef>,
+    i: int,
+) -> (through: int)
+    requires
+        0 <= i < listed.len(),
+        spec_offers(listed, listed[i]@.target),
+    ensures
+        0 <= through < listed.len(),
+        listed[through]@.target.room == listed[i]@.target.room,
+        spec_offers(listed, listed[through]@.target),
+        spec_goes_through(listed, composer, rail, listed[i]@.target.room) == Some(
+            listed[through]@.target.account,
+        ),
+{
+    let room = listed[i]@.target.room;
+    let place = lemma_goes_somewhere(listed, composer, rail, room, 0);
+    let own = rail.len() + i + 1;
+    assert(spec_preferred(listed, composer, rail, own) == listed[i]@.target.account);
+    let account = spec_preferred(listed, composer, rail, place);
+    choose|m: int|
+        0 <= m < listed.len() && (#[trigger] listed[m])@.target.room == room
+            && listed[m]@.target.account == account && spec_offers(listed, listed[m]@.target)
+}
+
+/// BR-2. What checking a list adds because of its first `n` entries.
+proof fn lemma_added_first(
+    held: Seq<Target>,
+    listed: Seq<Listed>,
+    composer: AcctRef,
+    rail: Seq<AcctRef>,
+    n: int,
+)
+    requires
+        0 <= n <= listed.len(),
+    ensures
+        spec_added_first(held, listed, composer, rail, n).no_duplicates(),
+        forall|target: Target| #[trigger]
+            spec_added_first(held, listed, composer, rail, n).contains(target) <==> spec_adds(
+                held,
+                listed,
+                composer,
+                rail,
+                target,
+            ) && exists|i: int| 0 <= i < n && (#[trigger] listed[i])@.target == target,
+    decreases n,
+{
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    if n > 0 {
+        lemma_added_first(held, listed, composer, rail, n - 1);
+    }
+}
+
+/// BR-2. What checking a list adds: each target it adds, once.
+proof fn lemma_added(held: Seq<Target>, listed: Seq<Listed>, composer: AcctRef, rail: Seq<AcctRef>)
+    ensures
+        spec_added(held, listed, composer, rail).no_duplicates(),
+        forall|target: Target| #[trigger]
+            spec_added(held, listed, composer, rail).contains(target) <==> spec_adds(
+                held,
+                listed,
+                composer,
+                rail,
+                target,
+            ),
+{
+    lemma_added_first(held, listed, composer, rail, listed.len() as int);
+}
+
+/// BR-5. Two targets of one room, each held or added by a check, go through one
+/// account.
+proof fn lemma_adds_one_account(
+    held: Seq<Target>,
+    listed: Seq<Listed>,
+    composer: AcctRef,
+    rail: Seq<AcctRef>,
+    one: Target,
+    other: Target,
+)
+    requires
+        spec_one_account_a_room(held),
+        held.contains(one) || spec_adds(held, listed, composer, rail, one),
+        spec_adds(held, listed, composer, rail, other),
+        one.room == other.room,
+    ensures
+        one.account == other.account,
+{
+}
+
+/// BR-2, BR-3 and BR-5. A selection after a list was checked.
+proof fn lemma_check_all(
+    held: Seq<Target>,
+    listed: Seq<Listed>,
+    composer: AcctRef,
+    rail: Seq<AcctRef>,
+)
+    requires
+        held.no_duplicates(),
+        spec_one_account_a_room(held),
+    ensures
+        ({
+            let after = held + spec_added(held, listed, composer, rail);
+            &&& after.no_duplicates()
+            &&& spec_one_account_a_room(after)
+            &&& forall|target: Target| #[trigger]
+                after.contains(target) <==> held.contains(target) || spec_adds(
+                    held,
+                    listed,
+                    composer,
+                    rail,
+                    target,
+                )
+            &&& forall|i: int|
+                0 <= i < listed.len() && spec_unbarred(listed, (#[trigger] listed[i])@.target)
+                    ==> exists|k: int|
+                    0 <= k < after.len() && (#[trigger] after[k]).room == listed[i]@.target.room
+            &&& forall|i: int, k: int|
+                #![trigger listed[i], after[k]]
+                0 <= i < listed.len() && 0 <= k < after.len() && spec_unbarred(
+                    listed,
+                    listed[i]@.target,
+                ) && after[k].room == listed[i]@.target.room && after[k].account
+                    == listed[i]@.target.account ==> after.contains(listed[i]@.target)
+            &&& forall|target: Target| #[trigger]
+                after.contains(target) && !held.contains(target) ==> spec_unbarred(listed, target)
+                    && exists|i: int|
+                    0 <= i < listed.len() && (#[trigger] listed[i])@.target == target
+        }),
+{
+    broadcast use vstd::seq_lib::lemma_seq_concat_contains_all_elements;
+
+    let more = spec_added(held, listed, composer, rail);
+    let after = held + more;
+    lemma_added(held, listed, composer, rail);
+    assert forall|i: int, j: int| 0 <= i < held.len() && 0 <= j < more.len() implies held[i]
+        != more[j] by {
+        assert(more.contains(more[j]));
+    }
+    assert forall|i: int, j: int|
+        #![trigger after[i], after[j]]
+        0 <= i < after.len() && 0 <= j < after.len() && after[i].room
+            == after[j].room implies after[i].account == after[j].account by {
+        assert(after.contains(after[i]) && after.contains(after[j]));
+        if spec_adds(held, listed, composer, rail, after[j]) {
+        } else if spec_adds(held, listed, composer, rail, after[i]) {
+        }
+    }
+    assert forall|i: int|
+        0 <= i < listed.len() && spec_unbarred(
+            listed,
+            (#[trigger] listed[i])@.target,
+        ) implies exists|k: int|
+        0 <= k < after.len() && (#[trigger] after[k]).room == listed[i]@.target.room by {
+        let target = listed[i]@.target;
+        if spec_holds_room(held, target.room) {
+            let k = choose|k: int| 0 <= k < held.len() && (#[trigger] held[k]).room == target.room;
+            assert(after[k] == held[k]);
+        } else {
+            let m = lemma_offered_room_goes(listed, composer, rail, i);
+            let own = listed[m]@.target;
+            assert(after.contains(own));
+        }
+    }
+    assert forall|i: int, k: int|
+        #![trigger listed[i], after[k]]
+        0 <= i < listed.len() && 0 <= k < after.len() && spec_unbarred(listed, listed[i]@.target)
+            && after[k].room == listed[i]@.target.room && after[k].account
+            == listed[i]@.target.account implies after.contains(listed[i]@.target) by {
+        assert(after.contains(after[k]));
+    }
+}
+
+/// BR-4. When something can be checked, a check leaves something checked.
+proof fn lemma_free_is_added(
+    held: Seq<Target>,
+    listed: Seq<Listed>,
+    composer: AcctRef,
+    rail: Seq<AcctRef>,
+)
+    requires
+        held.no_duplicates(),
+        spec_one_account_a_room(held),
+        spec_any_free(held, listed),
+    ensures
+        spec_checks(held + spec_added(held, listed, composer, rail), listed) is All,
+{
+    let after = held + spec_added(held, listed, composer, rail);
+    lemma_check_all(held, listed, composer, rail);
+    let i = choose|i: int|
+        0 <= i < listed.len() && spec_free(held, listed, (#[trigger] listed[i])@.target);
+    let target = listed[i]@.target;
+    if spec_holds_room(held, target.room) {
+    } else {
+        let m = lemma_offered_room_goes(listed, composer, rail, i);
+    }
+}
+
+/// BR-2 to BR-4. A parent's toggle, target by target and as its checkbox shows
+/// it.
+proof fn lemma_toggled_all(
+    held: Seq<Target>,
+    listed: Seq<Listed>,
+    composer: AcctRef,
+    rail: Seq<AcctRef>,
+)
+    requires
+        held.no_duplicates(),
+        spec_one_account_a_room(held),
+    ensures
+        ({
+            let after = spec_toggled_all(held, listed, composer, rail);
+            &&& after.no_duplicates()
+            &&& spec_one_account_a_room(after)
+            &&& spec_checks(held, listed) is All ==> spec_checks(after, listed) is None
+            &&& spec_checks(held, listed) is Some ==> spec_checks(after, listed) is All
+            &&& spec_checks(held, listed) is None ==> spec_checks(after, listed) is All || (after
+                == held && !spec_any_free(held, listed))
+            &&& forall|target: Target|
+                (forall|i: int| 0 <= i < listed.len() ==> (#[trigger] listed[i])@.target != target)
+                    ==> (#[trigger] after.contains(target) <==> held.contains(target))
+            &&& forall|target: Target| #[trigger]
+                after.contains(target) && !held.contains(target) ==> spec_unbarred(listed, target)
+                    && exists|i: int|
+                    0 <= i < listed.len() && (#[trigger] listed[i])@.target == target
+        }),
+{
+    if spec_any_free(held, listed) {
+        lemma_check_all(held, listed, composer, rail);
+        lemma_free_is_added(held, listed, composer, rail);
+    } else {
+        let outside = |target: Target| !spec_lists(listed, target);
+        lemma_filtered(held, outside);
+        if !spec_any_held(held, listed) {
+            lemma_filter_all(held, outside);
+        }
+    }
+}
+
+/// BR-5. The rooms left because of a list's first `n` entries.
+proof fn lemma_left_first(held: Seq<Target>, listed: Seq<Listed>, n: int)
+    requires
+        0 <= n <= listed.len(),
+    ensures
+        spec_left_first(held, listed, n).no_duplicates(),
+        forall|room: u64| #[trigger]
+            spec_left_first(held, listed, n).contains(room) <==> exists|i: int|
+                0 <= i < n && spec_left_by(held, listed, #[trigger] listed[i], room),
+    decreases n,
+{
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    if n > 0 {
+        lemma_left_first(held, listed, n - 1);
+    }
+}
+
+/// BR-5. Whether an entry of a list leaves a room with the account that holds
+/// it.
+spec fn spec_left_by(held: Seq<Target>, listed: Seq<Listed>, entry: Listed, room: u64) -> bool {
+    &&& entry@.target.room == room
+    &&& spec_offers(listed, entry@.target)
+    &&& spec_holds_room(held, room)
+    &&& !spec_holds_through(held, room, entry@.target.account)
+}
+
+/// BR-5. No room is left exactly when none is offered through another account
+/// than the one that holds it.
+proof fn lemma_left_none(held: Seq<Target>, listed: Seq<Listed>)
+    requires
+        spec_one_account_a_room(held),
+    ensures
+        spec_left(held, listed).len() == 0 <==> forall|i: int, k: int|
+            #![trigger listed[i], held[k]]
+            0 <= i < listed.len() && 0 <= k < held.len() && spec_unbarred(listed, listed[i]@.target)
+                && held[k].room == listed[i]@.target.room ==> held[k].account
+                == listed[i]@.target.account,
+{
+    let left = spec_left(held, listed);
+    lemma_br5_the_rooms_left(held, listed);
+    if left.len() > 0 {
+        assert(left.contains(left[0]));
+    }
+    if exists|i: int, k: int|
+        #![trigger listed[i], held[k]]
+        0 <= i < listed.len() && 0 <= k < held.len() && spec_unbarred(listed, listed[i]@.target)
+            && held[k].room == listed[i]@.target.room && held[k].account
+            != listed[i]@.target.account {
+        let (i, k) = choose|i: int, k: int|
+            #![trigger listed[i], held[k]]
+            0 <= i < listed.len() && 0 <= k < held.len() && spec_unbarred(listed, listed[i]@.target)
+                && held[k].room == listed[i]@.target.room && held[k].account
+                != listed[i]@.target.account;
+        assert(left.contains(listed[i]@.target.room));
+    }
+}
+
+/// BR-8. The targets of one account.
+proof fn lemma_of(targets: Seq<Target>, account: AcctRef)
+    ensures
+        forall|target: Target| #[trigger]
+            spec_of(targets, account).contains(target) <==> targets.contains(target)
+                && target.account == account,
+        targets.no_duplicates() ==> spec_of(targets, account).no_duplicates(),
+        spec_of(targets, account).len() > 0 <==> exists|k: int|
+            0 <= k < targets.len() && (#[trigger] targets[k]).account == account,
+{
+    let own = spec_of(targets, account);
+    lemma_filtered(targets, |target: Target| target.account == account);
+    if own.len() > 0 {
+        assert(own.contains(own[0]));
+        let k = choose|k: int| 0 <= k < targets.len() && targets[k] == own[0];
+    }
+    if exists|k: int| 0 <= k < targets.len() && (#[trigger] targets[k]).account == account {
+        let k = choose|k: int| 0 <= k < targets.len() && (#[trigger] targets[k]).account == account;
+        assert(own.contains(targets[k]));
+    }
+}
+
+/// BR-8. The accounts among some names: those with a target, each once.
+proof fn lemma_accounts_among(names: Seq<AcctRef>, targets: Seq<Target>)
+    ensures
+        spec_accounts_among(names, targets).no_duplicates(),
+        forall|account: AcctRef| #[trigger]
+            spec_accounts_among(names, targets).contains(account) <==> names.contains(account)
+                && spec_of(targets, account).len() > 0,
+    decreases names.len(),
+{
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    if names.len() > 0 {
+        let front = names.drop_last();
+        lemma_accounts_among(front, targets);
+        assert(names =~= front.push(names.last()));
+    }
+}
+
+/// BR-8. The accounts of some targets: each target's, once, and no other.
+proof fn lemma_accounts(targets: Seq<Target>, rail: Seq<AcctRef>)
+    ensures
+        spec_accounts(targets, rail).no_duplicates(),
+        forall|account: AcctRef| #[trigger]
+            spec_accounts(targets, rail).contains(account) <==> exists|k: int|
+                0 <= k < targets.len() && (#[trigger] targets[k]).account == account,
+{
+    let own = targets.map_values(|target: Target| target.account);
+    let names = rail + own;
+    lemma_accounts_among(names, targets);
+    assert forall|account: AcctRef| #[trigger]
+        spec_accounts(targets, rail).contains(account) <==> exists|k: int|
+            0 <= k < targets.len() && (#[trigger] targets[k]).account == account by {
+        lemma_of(targets, account);
+        if exists|k: int| 0 <= k < targets.len() && (#[trigger] targets[k]).account == account {
+            let k = choose|k: int|
+                0 <= k < targets.len() && (#[trigger] targets[k]).account == account;
+            assert(names[rail.len() + k] == account);
+        }
+    }
+}
+
+/// BR-6. The shares of the accounts in order are the shares of the targets.
+proof fn lemma_shares(shares: Seq<Share>, targets: Seq<Target>, rail: Seq<AcctRef>)
+    requires
+        spec_shared(shares, targets, rail + targets.map_values(|target: Target| target.account)),
+    ensures
+        spec_shares(shares, targets, rail),
+{
+    let accounts = spec_accounts(targets, rail);
+    lemma_accounts(targets, rail);
+    assert(shares.map_values(|share: Share| share.account) =~= accounts);
+    assert forall|k: int| 0 <= k < targets.len() implies exists|i: int|
+        0 <= i < shares.len() && (#[trigger] shares[i]).account == (
+        #[trigger] targets[k]).account by {
+        assert(accounts.contains(targets[k].account));
+        let i = choose|i: int| 0 <= i < accounts.len() && accounts[i] == targets[k].account;
+    }
+    assert forall|i: int| 0 <= i < shares.len() implies (#[trigger] shares[i]).targets > 0 by {
+        assert(accounts.contains(accounts[i]));
+        lemma_of(targets, shares[i].account);
+    }
+}
+
+/// BR-6 and BR-8. Shares name accounts of the profile where the targets go
+/// through no other.
+proof fn lemma_shares_of_profile(shares: Seq<Share>, targets: Seq<Target>, rail: Seq<AcctRef>)
+    requires
+        spec_shares(shares, targets, Seq::empty()),
+        spec_of_profile(targets, rail),
+    ensures
+        forall|i: int| 0 <= i < shares.len() ==> rail.contains((#[trigger] shares[i]).account),
+{
+    assert forall|i: int| 0 <= i < shares.len() implies rail.contains(
+        (#[trigger] shares[i]).account,
+    ) by {
+        lemma_of(targets, shares[i].account);
+    }
+}
+
+/// BR-8. The targets of each account in turn: every one of an account named,
+/// once.
+proof fn lemma_grouped(targets: Seq<Target>, accounts: Seq<AcctRef>)
+    requires
+        accounts.no_duplicates(),
+    ensures
+        targets.no_duplicates() ==> spec_grouped(targets, accounts).no_duplicates(),
+        forall|target: Target| #[trigger]
+            spec_grouped(targets, accounts).contains(target) <==> targets.contains(target)
+                && accounts.contains(target.account),
+    decreases accounts.len(),
+{
+    broadcast use vstd::seq_lib::lemma_seq_concat_contains_all_elements;
+
+    if accounts.len() > 0 {
+        let front = accounts.drop_last();
+        let last = accounts.last();
+        assert(accounts =~= front.push(last));
+        lemma_grouped(targets, front);
+        lemma_of(targets, last);
+        let before = spec_grouped(targets, front);
+        let own = spec_of(targets, last);
+        assert forall|i: int, j: int| 0 <= i < before.len() && 0 <= j < own.len() implies before[i]
+            != own[j] by {
+            assert(before.contains(before[i]) && own.contains(own[j]));
+        }
+    }
+}
+
+/// BR-8. A plan's order holds the targets selected, each once.
+proof fn lemma_plan_order(selected: Seq<Target>, rail: Seq<AcctRef>)
+    requires
+        selected.no_duplicates(),
+    ensures
+        spec_covers(spec_plan_order(selected, rail), selected),
+{
+    let order = spec_plan_order(selected, rail);
+    let accounts = spec_accounts(selected, rail);
+    lemma_accounts(selected, rail);
+    lemma_grouped(selected, accounts);
+    lemma_same_length(order, selected);
+}
+
+/// BR-6. Targets that span several accounts still do among more.
+proof fn lemma_several_within(part: Seq<Target>, whole: Seq<Target>)
+    requires
+        spec_several_accounts(part),
+        forall|target: Target| #[trigger] part.contains(target) ==> whole.contains(target),
+    ensures
+        spec_several_accounts(whole),
+{
+    let (i, j) = choose|i: int, j: int|
+        #![trigger part[i], part[j]]
+        0 <= i < j < part.len() && part[i].account != part[j].account;
+    assert(part.contains(part[i]) && part.contains(part[j]));
+}
+
+/// BR-6. What is asked about some targets is asked about more.
+proof fn lemma_asks_within(
+    part: Seq<Target>,
+    whole: Seq<Target>,
+    composer: Option<AcctRef>,
+    confirm: Option<ConfirmAccounts>,
+    quiet: Seq<Target>,
+)
+    requires
+        spec_asks(part, composer, confirm, quiet),
+        forall|target: Target| #[trigger] part.contains(target) ==> whole.contains(target),
+    ensures
+        spec_asks(whole, composer, confirm, quiet),
+{
+    if spec_several_accounts(part) {
+        lemma_several_within(part, whole);
+    }
+    if spec_leaves_composer(part, composer) {
+        let i = choose|i: int|
+            0 <= i < part.len() && Some((#[trigger] part[i]).account) != composer;
+        assert(part.contains(part[i]));
+    }
+    if exists|i: int| 0 <= i < part.len() && !quiet.contains(#[trigger] part[i]) {
+        let i = choose|i: int| 0 <= i < part.len() && !quiet.contains(#[trigger] part[i]);
+        assert(part.contains(part[i]));
+    }
+}
+
+/// BR-6, BR-8 and BR-14. A plan's order meets what a plan and a question hold.
+proof fn lemma_plan(
+    selected: Seq<Target>,
+    rail: Seq<AcctRef>,
+    composer: Option<AcctRef>,
+    confirm: Option<ConfirmAccounts>,
+    quiet: Seq<Target>,
+)
+    requires
+        selected.no_duplicates(),
+        spec_one_account_a_room(selected),
+        spec_of_profile(selected, rail),
+    ensures
+        spec_covers(spec_plan_order(selected, rail), selected),
+        spec_one_account_a_room(spec_plan_order(selected, rail)),
+        spec_of_profile(spec_plan_order(selected, rail), rail),
+        spec_asks(spec_plan_order(selected, rail), composer, confirm, quiet) == spec_asks(
+            selected,
+            composer,
+            confirm,
+            quiet,
+        ),
+{
+    let order = spec_plan_order(selected, rail);
+    lemma_plan_order(selected, rail);
+    lemma_one_account_within(order, selected);
+    assert forall|i: int| 0 <= i < order.len() implies rail.contains(
+        (#[trigger] order[i]).account,
+    ) by {
+        assert(order.contains(order[i]));
+    }
+    if spec_asks(selected, composer, confirm, quiet) {
+        lemma_asks_within(selected, order, composer, confirm, quiet);
+    }
+    if spec_asks(order, composer, confirm, quiet) {
+        lemma_asks_within(order, selected, composer, confirm, quiet);
+    }
+}
+
+/// BR-6. What it means that a plan is asked about, and that it is not, in the
+/// selection's own terms.
+proof fn lemma_asks(
+    selected: Seq<Target>,
+    composer: Option<AcctRef>,
+    confirm: Option<ConfirmAccounts>,
+    quiet: Seq<Target>,
+)
+    ensures
+        !spec_asks(selected, composer, confirm, quiet) ==> forall|i: int|
+            0 <= i < selected.len() ==> quiet.contains(#[trigger] selected[i]),
+        !spec_asks(selected, composer, confirm, quiet) && confirm != Some(ConfirmAccounts::Allow)
+            ==> forall|i: int, j: int|
+            #![trigger selected[i], selected[j]]
+            0 <= i < selected.len() && 0 <= j < selected.len() ==> selected[i].account
+                == selected[j].account,
+        !spec_asks(selected, composer, confirm, quiet) && confirm != Some(ConfirmAccounts::Allow)
+            && composer is Some ==> forall|i: int|
+            0 <= i < selected.len() ==> composer == Some((#[trigger] selected[i]).account),
+        spec_asks(selected, composer, confirm, quiet) && confirm == Some(ConfirmAccounts::Allow)
+            ==> exists|i: int| 0 <= i < selected.len() && !quiet.contains(#[trigger] selected[i]),
+        spec_asks(selected, composer, confirm, quiet) && (forall|i: int|
+            0 <= i < selected.len() ==> quiet.contains(#[trigger] selected[i])) ==> exists|i: int|
+            0 <= i < selected.len() && (#[trigger] selected[i]).account != match composer {
+                Some(own) => own,
+                None => selected[0].account,
+            },
+{
+}
+
+/// BR-9. Every target's account has a first target.
+proof fn lemma_has_first(targets: Seq<Target>, i: int) -> (first: int)
+    requires
+        0 <= i < targets.len(),
+    ensures
+        0 <= first <= i,
+        targets[first].account == targets[i].account,
+        spec_first_of_account(targets, first),
+    decreases i,
+{
+    if spec_first_of_account(targets, i) {
+        i
+    } else {
+        let j = choose|j: int| 0 <= j < i && (#[trigger] targets[j]).account == targets[i].account;
+        lemma_has_first(targets, j)
+    }
+}
+
+/// BR-11. The targets in a state among a run's first `n`.
+proof fn lemma_in_state(run: RunModel, state: Progress, n: int)
+    requires
+        0 <= n <= run.targets.len(),
+        run.targets.no_duplicates(),
+    ensures
+        spec_in_state(run, state, n).no_duplicates(),
+        forall|target: Target| #[trigger]
+            spec_in_state(run, state, n).contains(target) <==> exists|i: int|
+                0 <= i < n && (#[trigger] run.targets[i]) == target && run.states[i] == state,
+    decreases n,
+{
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    if n > 0 {
+        lemma_in_state(run, state, n - 1);
+        let before = spec_in_state(run, state, n - 1);
+        let own = run.targets[n - 1];
+        lemma_push_once(before, own);
+    }
+}
+
+/// BR-9. A run as it starts, and the targets it asks for first.
+proof fn lemma_started(targets: Seq<Target>, confirmed: bool)
+    requires
+        targets.len() > 0,
+        targets.no_duplicates(),
+    ensures
+        ({
+            let run = spec_started(targets, confirmed);
+            let now = spec_in_state(run, Progress::Sending, targets.len() as int);
+            &&& spec_run_holds(run)
+            &&& now.len() > 0
+            &&& forall|i: int, j: int|
+                #![trigger now[i], now[j]]
+                0 <= i < j < now.len() ==> now[i].account != now[j].account
+            &&& forall|k: int|
+                0 <= k < targets.len() ==> exists|i: int|
+                    0 <= i < now.len() && (#[trigger] now[i]).account == (
+                    #[trigger] targets[k]).account
+        }),
+{
+    let run = spec_started(targets, confirmed);
+    let now = spec_in_state(run, Progress::Sending, targets.len() as int);
+    lemma_in_state(run, Progress::Sending, targets.len() as int);
+    assert forall|i: int| 0 <= i < run.targets.len() && run.states[i] is Waiting implies exists|
+        j: int,
+    |
+        0 <= j < run.targets.len() && (#[trigger] run.targets[j]).account == (
+        #[trigger] run.targets[i]).account && run.states[j] is Sending by {
+        let j = lemma_has_first(targets, i);
+    }
+    assert forall|k: int| 0 <= k < targets.len() implies exists|i: int|
+        0 <= i < now.len() && (#[trigger] now[i]).account == (#[trigger] targets[k]).account by {
+        let j = lemma_has_first(targets, k);
+        assert(now.contains(targets[j]));
+        let i = choose|i: int| 0 <= i < now.len() && now[i] == targets[j];
+    }
+    assert forall|i: int, j: int|
+        #![trigger now[i], now[j]]
+        0 <= i < j < now.len() implies now[i].account != now[j].account by {
+        assert(now.contains(now[i]) && now.contains(now[j]));
+    }
+}
+
+/// BR-9 to BR-11. Whether `after` is a run after the send to `target`, at place
+/// `at`, ended as `ended`, and the send to the account's next target, if it has
+/// one, began.
+spec fn spec_stepped(
+    run: RunModel,
+    after: RunModel,
+    target: Target,
+    ended: Progress,
+    at: int,
+    next: Option<usize>,
+) -> bool {
+    &&& 0 <= at < run.targets.len()
+    &&& run.targets[at] == target
+    &&& run.states[at] is Sending
+    &&& ended is Sent || ended is Failed
+    &&& next is Some ==> !run.stopped && next->0 < run.targets.len() && spec_next_of(
+        run,
+        target.account,
+        next->0 as int,
+    )
+    &&& next is None && !run.stopped ==> forall|i: int|
+        0 <= i < run.targets.len() && (#[trigger] run.targets[i]).account == target.account ==> !(
+        run.states[i] is Waiting)
+    &&& after.targets == run.targets
+    &&& after.stopped == run.stopped
+    &&& after.states.len() == run.states.len()
+    &&& forall|i: int|
+        0 <= i < run.states.len() ==> #[trigger] after.states[i] == spec_moved(
+            run.states,
+            at,
+            ended,
+            next,
+            i,
+        )
+}
+
+/// BR-9 to BR-11. A step takes a run's states to what the specification says.
+proof fn lemma_step_states(
+    run: RunModel,
+    after: RunModel,
+    target: Target,
+    ended: Progress,
+    at: int,
+    next: Option<usize>,
+)
+    requires
+        run.states.len() == run.targets.len(),
+        run.targets.no_duplicates(),
+        spec_stepped(run, after, target, ended, at, next),
+    ensures
+        after.states =~= Seq::new(
+            run.targets.len(),
+            |i: int| spec_state_after(run, target, ended, i),
+        ),
+{
+}
+
+/// BR-9. In a run that holds, what stands before a target of the same account
+/// that was asked for has ended.
+proof fn lemma_ended_before(run: RunModel, i: int, j: int)
+    requires
+        spec_run_holds(run),
+        0 <= i < j < run.targets.len(),
+        run.targets[i].account == run.targets[j].account,
+        !(run.states[j] is Waiting),
+    ensures
+        run.states[i] is Sent || run.states[i] is Failed,
+{
+}
+
+/// BR-9. After a step an account's targets are still taken in order.
+proof fn lemma_step_order(
+    run: RunModel,
+    after: RunModel,
+    target: Target,
+    ended: Progress,
+    at: int,
+    next: Option<usize>,
+    i: int,
+    j: int,
+)
+    requires
+        spec_run_holds(run),
+        spec_stepped(run, after, target, ended, at, next),
+        0 <= i < j < run.targets.len(),
+        run.targets[i].account == run.targets[j].account,
+        !(after.states[j] is Waiting),
+    ensures
+        after.states[i] is Sent || after.states[i] is Failed,
+{
+    hide(spec_run_holds);
+    lemma_run_facts(run);
+    if next is Some && next->0 as int == j {
+        if at < i {
+        } else if i < at {
+        }
+    } else {
+        lemma_ended_before(run, i, j);
+    }
+}
+
+/// BR-9. After a step an account with a target that waits still has a send
+/// under way.
+proof fn lemma_step_idles(
+    run: RunModel,
+    after: RunModel,
+    target: Target,
+    ended: Progress,
+    at: int,
+    next: Option<usize>,
+    i: int,
+) -> (j: int)
+    requires
+        run.states.len() == run.targets.len(),
+        spec_no_account_idles(run),
+        spec_stepped(run, after, target, ended, at, next),
+        !run.stopped,
+        0 <= i < run.targets.len(),
+        after.states[i] is Waiting,
+    ensures
+        0 <= j < run.targets.len(),
+        run.targets[j].account == run.targets[i].account,
+        after.states[j] is Sending,
+{
+    if run.targets[i].account == target.account {
+        next->0 as int
+    } else {
+        let j = choose|j: int|
+            0 <= j < run.targets.len() && (#[trigger] run.targets[j]).account
+                == run.targets[i].account && run.states[j] is Sending;
+        j
+    }
+}
+
+/// BR-9 to BR-11. A step leaves a run that holds, and moves each target on.
+proof fn lemma_step(
+    run: RunModel,
+    after: RunModel,
+    target: Target,
+    ended: Progress,
+    at: int,
+    next: Option<usize>,
+)
+    requires
+        spec_run_holds(run),
+        spec_stepped(run, after, target, ended, at, next),
+    ensures
+        spec_run_holds(after),
+        forall|i: int|
+            0 <= i < run.states.len() ==> spec_moved_on(#[trigger] run.states[i], after.states[i]),
+{
+}
+
+/// BR-10. A run that is stopped still holds.
+proof fn lemma_stopped(run: RunModel)
+    requires
+        spec_run_holds(run),
+    ensures
+        spec_run_holds(RunModel { stopped: true, ..run }),
+{
+}
+
+/// BR-9 and BR-11. What a run that holds says of the sends under way, and of
+/// one that has ended.
+proof fn lemma_run_facts(run: RunModel)
+    requires
+        spec_run_holds(run),
+    ensures
+        run.states.len() == run.targets.len(),
+        run.targets.no_duplicates(),
+        spec_one_send_an_account(run),
+        spec_no_account_idles(run),
+        !run.stopped && (forall|i: int|
+            0 <= i < run.states.len() ==> !((#[trigger] run.states[i]) is Sending)) ==> forall|
+            i: int,
+        |
+            0 <= i < run.states.len() ==> !((#[trigger] run.states[i]) is Waiting),
+{
+    if !run.stopped && exists|i: int|
+        0 <= i < run.states.len() && (#[trigger] run.states[i]) is Waiting {
+        let i = choose|i: int| 0 <= i < run.states.len() && (#[trigger] run.states[i]) is Waiting;
+        let own = run.targets[i].account;
+    }
+}
+
+/// BR-8. The accounts among the first names stand first among all.
+proof fn lemma_among_prefix(names: Seq<AcctRef>, targets: Seq<Target>, n: int)
+    requires
+        0 <= n <= names.len(),
+    ensures
+        spec_accounts_among(names.take(n), targets).len() <= spec_accounts_among(
+            names,
+            targets,
+        ).len(),
+        forall|i: int|
+            0 <= i < spec_accounts_among(names.take(n), targets).len()
+                ==> #[trigger] spec_accounts_among(names, targets)[i] == spec_accounts_among(
+                names.take(n),
+                targets,
+            )[i],
+    decreases names.len(),
+{
+    if n == names.len() {
+        assert(names.take(n) =~= names);
+    } else {
+        lemma_among_prefix(names.drop_last(), targets, n);
+        assert(names.drop_last().take(n) =~= names.take(n));
+    }
+}
+
+/// BR-8. The targets grouped by account stand in the accounts' order.
+proof fn lemma_grouped_places(
+    targets: Seq<Target>,
+    accounts: Seq<AcctRef>,
+    i: int,
+    j: int,
+    m: int,
+    n: int,
+)
+    requires
+        accounts.no_duplicates(),
+        0 <= i <= j < spec_grouped(targets, accounts).len(),
+        0 <= m < accounts.len(),
+        0 <= n < accounts.len(),
+        spec_grouped(targets, accounts)[i].account == accounts[m],
+        spec_grouped(targets, accounts)[j].account == accounts[n],
+    ensures
+        m <= n,
+    decreases accounts.len(),
+{
+    let front = accounts.drop_last();
+    let before = spec_grouped(targets, front);
+    if j < before.len() {
+        lemma_grouped(targets, front);
+        assert(before.contains(before[i]) && before.contains(before[j]));
+        lemma_grouped_places(targets, front, i, j, m, n);
+    }
+}
+
+/// BR-6. More names of one account add that account, once.
+proof fn lemma_among_run(
+    names: Seq<AcctRef>,
+    more: Seq<AcctRef>,
+    account: AcctRef,
+    targets: Seq<Target>,
+)
+    requires
+        more.len() > 0,
+        forall|i: int| 0 <= i < more.len() ==> #[trigger] more[i] == account,
+        spec_of(targets, account).len() > 0,
+        !spec_accounts_among(names, targets).contains(account),
+    ensures
+        spec_accounts_among(names + more, targets) == spec_accounts_among(names, targets).push(
+            account,
+        ),
+    decreases more.len(),
+{
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    let front = more.drop_last();
+    assert((names + more).drop_last() =~= names + front);
+    if front.len() > 0 {
+        lemma_among_run(names, front, account, targets);
+    }
+}
+
+/// BR-6. The accounts of the targets grouped by the first `n` accounts are
+/// those, in their order.
+proof fn lemma_grouped_accounts(
+    selected: Seq<Target>,
+    accounts: Seq<AcctRef>,
+    order: Seq<Target>,
+    n: int,
+)
+    requires
+        0 <= n <= accounts.len(),
+        accounts.no_duplicates(),
+        order == spec_grouped(selected, accounts),
+        forall|i: int|
+            0 <= i < accounts.len() ==> spec_of(selected, #[trigger] accounts[i]).len() > 0
+                && spec_of(order, accounts[i]).len() > 0,
+    ensures
+        spec_accounts_among(
+            spec_grouped(selected, accounts.take(n)).map_values(|target: Target| target.account),
+            order,
+        ) == accounts.take(n),
+    decreases n,
+{
+    let own = |target: Target| target.account;
+    if n > 0 {
+        lemma_grouped_accounts(selected, accounts, order, n - 1);
+        let account = accounts[n - 1];
+        let before = spec_grouped(selected, accounts.take(n - 1));
+        let next = spec_of(selected, account);
+        assert(accounts.take(n).drop_last() =~= accounts.take(n - 1));
+        assert((before + next).map_values(own) =~= before.map_values(own) + next.map_values(own));
+        lemma_among_run(before.map_values(own), next.map_values(own), account, order);
+    }
+}
+
+/// BR-6. An account has a target in a plan's order where it has one among the
+/// targets grouped.
+proof fn lemma_grouped_has(selected: Seq<Target>, accounts: Seq<AcctRef>, i: int)
+    requires
+        0 <= i < accounts.len(),
+        spec_of(selected, accounts[i]).len() > 0,
+    ensures
+        spec_of(spec_grouped(selected, accounts), accounts[i]).len() > 0,
+    decreases accounts.len(),
+{
+    let front = accounts.drop_last();
+    let last = accounts.last();
+    let before = spec_grouped(selected, front);
+    let own = spec_of(selected, last);
+    let all = spec_grouped(selected, accounts);
+    lemma_of(all, accounts[i]);
+    if i < front.len() {
+        lemma_grouped_has(selected, front, i);
+        lemma_of(before, accounts[i]);
+    } else {
+        assert(all[before.len() as int] == own[0]);
+    }
+}
+
+/// BR-8. Where the account of a grouped target stands among the accounts.
+proof fn lemma_grouped_from(targets: Seq<Target>, accounts: Seq<AcctRef>, i: int) -> (place: int)
+    requires
+        0 <= i < spec_grouped(targets, accounts).len(),
+    ensures
+        0 <= place < accounts.len(),
+        accounts[place] == spec_grouped(targets, accounts)[i].account,
+    decreases accounts.len(),
+{
+    let front = accounts.drop_last();
+    let before = spec_grouped(targets, front);
+    if i < before.len() {
+        let place = lemma_grouped_from(targets, front, i);
+        place
+    } else {
+        accounts.len() - 1
+    }
+}
+
+/// The list of BR-2's values for a parent.
+spec fn spec_a_parent(a: AcctRef, b: AcctRef) -> Seq<Listed> {
+    seq![
+        open_to(main_of(a, 1)),
+        open_to(main_of(b, 1)),
+        open_to(main_of(b, 3)),
+        shut_to(main_of(b, 4)),
+        open_to(main_of(b, 3)),
+    ]
+}
+
+/// What the list of BR-2's values offers.
+proof fn lemma_a_parent_offers(a: AcctRef, b: AcctRef)
+    requires
+        a != b,
+    ensures
+        ({
+            let listed = spec_a_parent(a, b);
+            &&& listed.len() == 5
+            &&& listed[0]@.target == main_of(a, 1)
+            &&& listed[1]@.target == main_of(b, 1)
+            &&& listed[2]@.target == main_of(b, 3)
+            &&& listed[3]@.target == main_of(b, 4)
+            &&& listed[4]@.target == main_of(b, 3)
+            &&& spec_offers(listed, main_of(a, 1))
+            &&& spec_offers(listed, main_of(b, 1))
+            &&& spec_offers(listed, main_of(b, 3))
+            &&& !spec_offers(listed, main_of(b, 4))
+        }),
+{
+}
+
+/// BR-2's values for a parent that is partly checked: its toggle.
+proof fn lemma_a_parent_partly(a: AcctRef, b: AcctRef)
+    requires
+        a != b,
+    ensures
+        ({
+            let held = seq![main_of(a, 1)];
+            let listed = spec_a_parent(a, b);
+            &&& spec_checks(held, listed) is Some
+            &&& spec_toggled_all(held, listed, b, seq![a, b]) == seq![main_of(a, 1), main_of(b, 3)]
+            &&& spec_left(held, listed).len() == 1
+        }),
+{
+    hide(spec_a_parent);
+    hide(spec_offers);
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    lemma_a_parent_offers(a, b);
+    reveal_with_fuel(spec_added_first, 6);
+    reveal_with_fuel(spec_left_first, 6);
+}
+
+/// BR-2's values for a parent under which nothing more could be checked: its
+/// toggle.
+proof fn lemma_a_parent_whole(a: AcctRef, b: AcctRef)
+    requires
+        a != b,
+    ensures
+        ({
+            let more = seq![main_of(a, 1), main_of(b, 3)];
+            let listed = spec_a_parent(a, b);
+            &&& spec_checks(more, listed) is All
+            &&& spec_toggled_all(more, listed, b, seq![a, b]) == Seq::<Target>::empty()
+        }),
+{
+    hide(spec_a_parent);
+    hide(spec_offers);
+    lemma_a_parent_offers(a, b);
+    reveal_with_fuel(Seq::filter, 3);
 }
 
 /// The main timeline of a room, for the lemmas in values.
@@ -1936,6 +4716,23 @@ pub proof fn lemma_br1_relations_in_values(a: AcctRef, b: AcctRef)
             &&& spec_relation_targets(panels, 3, both) == seq![main_of(a, 1), main_of(b, 3)]
         }),
 {
+    reveal_with_fuel(spec_relation_targets, 7);
+    let panels = seq![
+        PanelAt { group: 1, active: false, shown: true, target: None },
+        PanelAt { group: 1, active: false, shown: true, target: Some(thread_of(a, 1, 7)) },
+        PanelAt { group: 1, active: true, shown: true, target: Some(main_of(a, 1)) },
+        PanelAt { group: 2, active: true, shown: true, target: Some(main_of(a, 1)) },
+        PanelAt { group: 2, active: false, shown: true, target: Some(main_of(b, 2)) },
+        PanelAt { group: 3, active: true, shown: false, target: Some(main_of(b, 3)) },
+    ];
+    let group = Relations { group: true, shown: false, open: false };
+    let shown = Relations { group: false, shown: true, open: false };
+    let open = Relations { group: false, shown: false, open: true };
+    let both = Relations { group: true, shown: true, open: false };
+    assert(spec_relation_targets(panels, 1, group) =~= seq![thread_of(a, 1, 7), main_of(a, 1)]);
+    assert(spec_relation_targets(panels, 2, group) =~= seq![main_of(a, 1), main_of(b, 2)]);
+    assert(spec_relation_targets(panels, 3, group) =~= seq![main_of(b, 3)]);
+    assert(spec_relation_targets(panels, 2, shown) =~= seq![main_of(a, 1)]);
 }
 
 /// BR-3, in values, for a list that gives a target two answers, in either order:
@@ -1968,6 +4765,36 @@ pub proof fn lemma_br3_two_answers_in_values(a: AcctRef, b: AcctRef)
             &&& spec_checks(seq![main_of(a, 1)], seq![can, cannot]) is All
         }),
 {
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+    broadcast use vstd::seq_lib::lemma_seq_empty_contains_nothing;
+
+    reveal_with_fuel(spec_added_first, 4);
+    reveal_with_fuel(spec_left_first, 3);
+    reveal(Seq::filter);
+    let none = Seq::<Target>::empty();
+    let can = open_to(main_of(a, 1));
+    let cannot = shut_to(main_of(a, 1));
+    let other = open_to(main_of(b, 1));
+    let rail = seq![a, b];
+    let one = seq![can, cannot, other];
+    let two = seq![cannot, can, other];
+    let pair = seq![can, cannot];
+    let back = seq![cannot, can];
+    assert(one[1]@ == cannot@ && one[2]@ == other@ && one[0]@ == can@);
+    assert(two[0]@ == cannot@ && two[2]@ == other@ && two[1]@ == can@);
+    assert(pair[1]@ == cannot@ && pair[0]@ == can@);
+    assert(back[0]@ == cannot@ && back[1]@ == can@);
+    assert(!spec_offers(two, main_of(a, 1)));
+    assert(!spec_offers(pair, main_of(a, 1)));
+    assert(spec_offers(one, main_of(b, 1)));
+    assert(spec_offers(two, main_of(b, 1)));
+    let same = seq![can, can];
+    assert(spec_offers(same, main_of(a, 1)));
+    assert(!spec_offers_room(one, 1, a));
+    assert(!spec_offers_room(two, 1, a));
+    lemma_goes_through(one, a, rail, 1, 2);
+    lemma_goes_through(two, a, rail, 1, 2);
+    let held = seq![main_of(a, 1)];
 }
 
 /// BR-2 and BR-5, in values, for a leaf. Checked are room 1, a thread of it and
@@ -2003,6 +4830,7 @@ pub proof fn lemma_br2_a_leaf_in_values(a: AcctRef, b: AcctRef)
             ]
         }),
 {
+    reveal_with_fuel(Seq::filter, 4);
 }
 
 /// BR-2, BR-4 and BR-5, in values, for a parent. Checked is room 1 through `a`.
@@ -2052,6 +4880,25 @@ pub proof fn lemma_br2_a_parent_in_values(a: AcctRef, b: AcctRef)
             seq![open_to(main_of(a, 1)), shut_to(main_of(a, 2))],
         ) is All,
 {
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    lemma_a_parent_partly(a, b);
+    let held = seq![main_of(a, 1)];
+    let other = seq![open_to(main_of(b, 1))];
+    assert(held[0] == main_of(a, 1));
+    assert(other[0]@ == open_to(main_of(b, 1))@);
+    assert(spec_offers(other, main_of(b, 1)));
+    assert(!spec_any_free(held, other));
+    assert(!spec_lists(other, main_of(a, 1)));
+    reveal_with_fuel(Seq::filter, 2);
+    reveal_with_fuel(spec_left_first, 2);
+    assert(spec_toggled_all(held, other, b, seq![a, b]) =~= held);
+    assert(spec_toggled_one(held, open_to(main_of(b, 1))) =~= seq![main_of(b, 1)]);
+    let two = seq![open_to(main_of(a, 1)), shut_to(main_of(a, 2))];
+    assert(two[0]@ == open_to(main_of(a, 1))@ && two[1]@ == shut_to(main_of(a, 2))@);
+    assert(held.contains(two[0]@.target));
+    assert(!spec_offers(two, main_of(a, 2)));
+    assert(!spec_any_free(held, two));
 }
 
 /// BR-5, in values, for a list that offers rooms through several accounts, on an
@@ -2092,6 +4939,48 @@ pub proof fn lemma_br5_ties_in_values(a: AcctRef, b: AcctRef, c: AcctRef)
             ) == seq![main_of(b, 1)]
         }),
 {
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+    broadcast use vstd::seq_lib::lemma_seq_empty_contains_nothing;
+
+    reveal_with_fuel(spec_added_first, 6);
+    let none = Seq::<Target>::empty();
+    let listed = seq![
+        open_to(main_of(b, 1)),
+        open_to(main_of(a, 1)),
+        open_to(main_of(c, 2)),
+        open_to(main_of(b, 2)),
+        open_to(thread_of(a, 1, 7)),
+    ];
+    assert(listed[0]@ == open_to(main_of(b, 1))@);
+    assert(listed[1]@ == open_to(main_of(a, 1))@);
+    assert(listed[2]@ == open_to(main_of(c, 2))@);
+    assert(listed[3]@ == open_to(main_of(b, 2))@);
+    assert(listed[4]@ == open_to(thread_of(a, 1, 7))@);
+    assert forall|i: int| 0 <= i < 5 implies spec_offers(
+        listed,
+        (#[trigger] listed[i])@.target,
+    ) by {}
+    assert(spec_offers_room(listed, 1, a)) by {
+        assert(spec_offers(listed, listed[1]@.target));
+    }
+    assert(spec_offers_room(listed, 1, b)) by {}
+    assert(!spec_offers_room(listed, 1, c));
+    assert(!spec_offers_room(listed, 2, a));
+    assert(spec_offers_room(listed, 2, c)) by {
+        assert(spec_offers(listed, listed[2]@.target));
+    }
+    let bca = seq![b, c, a];
+    let bac = seq![b, a, c];
+    let only = seq![c];
+    assert(bca[0] == b && bac[0] == b && only[0] == c);
+    lemma_goes_through(listed, a, bca, 2, 1);
+    lemma_goes_through(listed, c, bac, 1, 1);
+    assert(spec_preferred(listed, c, only, 1) == c);
+    assert(spec_preferred(listed, c, only, 2) == b);
+    lemma_goes_through(listed, c, only, 1, 2);
+    let two = seq![shut_to(main_of(a, 1)), open_to(main_of(b, 1))];
+    let ab = seq![a, b];
+    lemma_goes_through(two, a, ab, 1, 2);
 }
 
 /// BR-5. A room that is held goes through the account that holds it, whoever's
@@ -2116,6 +5005,7 @@ pub proof fn lemma_br5_a_held_room_keeps_its_account(
         spec_added(held, listed, composer, rail).contains(listed[i]@.target) <==> held[k].account
             == listed[i]@.target.account,
 {
+    lemma_added(held, listed, composer, rail);
 }
 
 /// BR-5. A room that is not held goes through the composer's account when the
@@ -2152,6 +5042,25 @@ pub proof fn lemma_br5_the_composers_account_then_the_rail(
                 &&& forall|q: int| 0 <= q < r ==> (#[trigger] rail[q]) != listed[j]@.target.account
             }) ==> !spec_added(held, listed, composer, rail).contains(listed[j]@.target),
 {
+    let room = listed[i]@.target.room;
+    let own = listed[i]@.target.account;
+    let other = listed[j]@.target.account;
+    lemma_added(held, listed, composer, rail);
+    if other != composer && exists|r: int|
+        {
+            &&& 0 <= r < rail.len()
+            &&& (#[trigger] rail[r]) == own
+            &&& forall|q: int| 0 <= q < r ==> (#[trigger] rail[q]) != other
+        } {
+        let r = choose|r: int|
+            {
+                &&& 0 <= r < rail.len()
+                &&& (#[trigger] rail[r]) == own
+                &&& forall|q: int| 0 <= q < r ==> (#[trigger] rail[q]) != other
+            };
+        let place = lemma_goes_somewhere(listed, composer, rail, room, 0);
+        assert(spec_preferred(listed, composer, rail, r + 1) == own);
+    }
 }
 
 /// BR-5. The rooms left with their account are exactly those the list offers
@@ -2171,6 +5080,7 @@ pub proof fn lemma_br5_the_rooms_left(held: Seq<Target>, listed: Seq<Listed>)
                     &&& listed[i]@.target.account != held[k].account
                 },
 {
+    lemma_left_first(held, listed, listed.len() as int);
 }
 
 /// BR-6, in values. After the picker, one account whose targets all go quietly
@@ -2228,6 +5138,17 @@ pub proof fn lemma_br6_shares_in_values(shares: Seq<Share>, a: AcctRef, b: AcctR
     ensures
         shares == seq![Share { account: a, targets: 1 }, Share { account: b, targets: 3 }],
 {
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    let targets = seq![main_of(b, 1), thread_of(b, 1, 7), main_of(a, 3), main_of(b, 2)];
+    let rail = seq![c, a, b];
+    let names = rail + targets.map_values(|target: Target| target.account);
+    reveal_with_fuel(Seq::filter, 5);
+    assert(spec_of(targets, b).len() == 3);
+    reveal_with_fuel(spec_accounts_among, 8);
+    assert(spec_accounts(targets, rail) =~= seq![a, b]);
+    let accounts = shares.map_values(|share: Share| share.account);
+    assert(accounts[0] == shares[0].account && accounts[1] == shares[1].account);
 }
 
 /// BR-6. A question names a plan's accounts in the rail's order though it is
@@ -2239,6 +5160,19 @@ pub proof fn lemma_br6_a_plan_names_its_accounts_in_order(selected: Seq<Target>,
             rail,
         ),
 {
+    let accounts = spec_accounts(selected, rail);
+    let order = spec_plan_order(selected, rail);
+    lemma_accounts(selected, rail);
+    assert forall|i: int| 0 <= i < accounts.len() implies spec_of(
+        selected,
+        #[trigger] accounts[i],
+    ).len() > 0 && spec_of(order, accounts[i]).len() > 0 by {
+        assert(accounts.contains(accounts[i]));
+        lemma_of(selected, accounts[i]);
+        lemma_grouped_has(selected, accounts, i);
+    }
+    lemma_grouped_accounts(selected, accounts, order, accounts.len() as int);
+    assert(accounts.take(accounts.len() as int) =~= accounts);
 }
 
 /// BR-8, in values. Checked in turn were room 1 through `b`, room 2 through
@@ -2265,6 +5199,36 @@ pub proof fn lemma_br8_an_order_in_values(a: AcctRef, b: AcctRef, c: AcctRef)
             &&& !spec_of_profile(checked, Seq::empty())
         }),
 {
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+    broadcast use vstd::seq_lib::lemma_seq_empty_contains_nothing;
+
+    let checked = seq![main_of(b, 1), main_of(a, 2), main_of(b, 3), thread_of(a, 2, 7)];
+    let a_first = seq![main_of(a, 2), thread_of(a, 2, 7), main_of(b, 1), main_of(b, 3)];
+    let b_first = seq![main_of(b, 1), main_of(b, 3), main_of(a, 2), thread_of(a, 2, 7)];
+    reveal_with_fuel(Seq::filter, 5);
+    let of_a = spec_of(checked, a);
+    let of_b = spec_of(checked, b);
+    assert(of_a =~= seq![main_of(a, 2), thread_of(a, 2, 7)]);
+    assert(of_b =~= seq![main_of(b, 1), main_of(b, 3)]);
+    assert(spec_of(checked, c).len() == 0);
+    let own = checked.map_values(|target: Target| target.account);
+    assert(own =~= seq![b, a, b, a]);
+    reveal_with_fuel(spec_accounts_among, 9);
+    reveal_with_fuel(spec_grouped, 3);
+    let ab = seq![a, b];
+    let ba = seq![b, a];
+    assert(seq![c, a, b] + own =~= seq![c, a, b, b, a, b, a]);
+    assert(spec_accounts(checked, seq![c, a, b]) =~= ab);
+    assert(seq![b, a] + own =~= seq![b, a, b, a, b, a]);
+    assert(spec_accounts(checked, seq![b, a]) =~= ba);
+    assert(seq![c, a, b, a] + own =~= seq![c, a, b, a, b, a, b, a]);
+    assert(spec_accounts(checked, seq![c, a, b, a]) =~= ab);
+    assert(spec_accounts(checked, seq![a]) =~= ab);
+    assert(ab.drop_last() =~= seq![a] && ab.last() == b);
+    assert(ba.drop_last() =~= seq![b] && ba.last() == a);
+    assert(spec_plan_order(checked, seq![b, a]) =~= b_first);
+    let cab = seq![c, a, b];
+    assert(checked[0].account == b);
 }
 
 /// BR-8. In a plan every target of an account the rail names first comes before
@@ -2286,6 +5250,27 @@ pub proof fn lemma_br8_the_rails_order(
     ensures
         i < j,
 {
+    let accounts = spec_accounts(selected, rail);
+    let own = selected.map_values(|target: Target| target.account);
+    let names = rail + own;
+    let first = names.take(r + 1);
+    let early = spec_accounts_among(first, selected);
+    lemma_accounts(selected, rail);
+    lemma_among_prefix(names, selected, r + 1);
+    lemma_accounts_among(first, selected);
+    let m = lemma_grouped_from(selected, accounts, i);
+    let n = lemma_grouped_from(selected, accounts, j);
+    assert(accounts.contains(accounts[m]));
+    lemma_of(selected, rail[r]);
+    assert(early.contains(rail[r]));
+    let p = choose|p: int| 0 <= p < early.len() && early[p] == rail[r];
+    assert(accounts[p] == early[p]);
+    if n < early.len() {
+        assert(early.contains(early[n]));
+    }
+    if j <= i {
+        lemma_grouped_places(selected, accounts, j, i, n, m);
+    }
 }
 
 /// BR-9 to BR-11, in values: a run over rooms 1 and 2 of one account and room 3
@@ -2321,6 +5306,27 @@ pub proof fn lemma_br9_a_run_in_values(a: AcctRef, b: AcctRef)
             &&& spec_in_state(end, Progress::Waiting, 3).len() == 0
         }),
 {
+    let targets = seq![main_of(a, 1), main_of(a, 2), main_of(b, 3)];
+    let start = spec_started(targets, true);
+    let one = spec_heard(start, Heard::Sent(main_of(a, 1)));
+    let two = spec_heard(one, Heard::Failed(main_of(b, 3)));
+    let stopped = spec_heard(start, Heard::Stop);
+    assert(targets[0] == main_of(a, 1) && targets[1] == main_of(a, 2) && targets[2] == main_of(
+        b,
+        3,
+    ));
+    assert(!spec_first_of_account(targets, 1)) by {
+        assert(targets[0].account == targets[1].account);
+    }
+    assert(spec_first_of_account(targets, 0));
+    assert(start.targets == targets);
+    assert(spec_sending(start, main_of(a, 1)));
+    assert(one.states =~= seq![Progress::Sent, Progress::Sending, Progress::Sending]);
+    assert(one.states[0] is Sent && one.states[1] is Sending && one.states[2] is Sending);
+    assert(spec_heard(start, Heard::Sent(main_of(a, 2))).states =~= start.states);
+    assert(!spec_sending(start, main_of(b, 1)));
+    assert(stopped.targets[0] == main_of(a, 1));
+    reveal_with_fuel(spec_in_state, 4);
 }
 
 /// BR-13, in values, with the words as they are typed. In turn: `hi`;
@@ -2376,6 +5382,306 @@ pub proof fn lemma_br13_flags_in_values()
             )
         }),
 {
+    let hi = seq![b'h', b'i'];
+    let space = seq![b' '];
+    let line = seq![0x0au8];
+    let cr = seq![0x0du8];
+    let group_word = seq![b'-', b'-', b'g', b'r', b'o', b'u', b'p'];
+    let shown_word = seq![b'-', b'-', b's', b'h', b'o', b'w', b'n'];
+    let open_word = seq![b'-', b'-', b'o', b'p', b'e', b'n'];
+    let dashes = seq![b'-', b'-'];
+    assert(spec_flags_from(
+        seq![b'h', b'i'],
+        0,
+        Relations { group: false, shown: false, open: false },
+    ) == FlagsModel::Pick(0)) by (compute_only);
+    assert(spec_flags_from(
+        seq![b'-', b'-', b'g', b'r', b'o', b'u', b'p', 0x20u8, b'h', b'i'],
+        0,
+        Relations { group: false, shown: false, open: false },
+    ) == FlagsModel::Relations(Relations { group: true, shown: false, open: false }, 8))
+        by (compute_only);
+    assert(group_word + space + hi =~= seq![
+        b'-',
+        b'-',
+        b'g',
+        b'r',
+        b'o',
+        b'u',
+        b'p',
+        0x20u8,
+        b'h',
+        b'i',
+    ]);
+    assert(spec_flags_from(
+        seq![
+            b'-',
+            b'-',
+            b'o',
+            b'p',
+            b'e',
+            b'n',
+            0x20u8,
+            0x20u8,
+            b'-',
+            b'-',
+            b's',
+            b'h',
+            b'o',
+            b'w',
+            b'n',
+            0x0au8,
+            b'h',
+            b'i',
+        ],
+        0,
+        Relations { group: false, shown: false, open: false },
+    ) == FlagsModel::Relations(Relations { group: false, shown: true, open: true }, 16))
+        by (compute_only);
+    assert(open_word + space + space + shown_word + line + hi =~= seq![
+        b'-',
+        b'-',
+        b'o',
+        b'p',
+        b'e',
+        b'n',
+        0x20u8,
+        0x20u8,
+        b'-',
+        b'-',
+        b's',
+        b'h',
+        b'o',
+        b'w',
+        b'n',
+        0x0au8,
+        b'h',
+        b'i',
+    ]);
+    assert(spec_flags_from(
+        seq![
+            b'-',
+            b'-',
+            b's',
+            b'h',
+            b'o',
+            b'w',
+            b'n',
+            0x20u8,
+            b'-',
+            b'-',
+            b's',
+            b'h',
+            b'o',
+            b'w',
+            b'n',
+        ],
+        0,
+        Relations { group: false, shown: false, open: false },
+    ) == FlagsModel::Relations(Relations { group: false, shown: true, open: false }, 15))
+        by (compute_only);
+    assert(shown_word + space + shown_word =~= seq![
+        b'-',
+        b'-',
+        b's',
+        b'h',
+        b'o',
+        b'w',
+        b'n',
+        0x20u8,
+        b'-',
+        b'-',
+        b's',
+        b'h',
+        b'o',
+        b'w',
+        b'n',
+    ]);
+    assert(spec_flags_from(
+        seq![b'-', b'-', 0x20u8, b'-', b'-', b'o', b'p', b'e', b'n'],
+        0,
+        Relations { group: false, shown: false, open: false },
+    ) == FlagsModel::Pick(3)) by (compute_only);
+    assert(dashes + space + open_word =~= seq![
+        b'-',
+        b'-',
+        0x20u8,
+        b'-',
+        b'-',
+        b'o',
+        b'p',
+        b'e',
+        b'n',
+    ]);
+    assert(spec_flags_from(
+        seq![b'h', b'i', 0x20u8, b'-', b'-', b'o', b'p', b'e', b'n'],
+        0,
+        Relations { group: false, shown: false, open: false },
+    ) == FlagsModel::Pick(0)) by (compute_only);
+    assert(hi + space + open_word =~= seq![b'h', b'i', 0x20u8, b'-', b'-', b'o', b'p', b'e', b'n']);
+    assert(spec_flags_from(
+        seq![b'-', b'-', b'g', b'r', b'o', b'u', b'p', 0x20u8, 0x20u8, 0x20u8, b'h', b'i'],
+        0,
+        Relations { group: false, shown: false, open: false },
+    ) == FlagsModel::Relations(Relations { group: true, shown: false, open: false }, 8))
+        by (compute_only);
+    assert(group_word + space + space + space + hi =~= seq![
+        b'-',
+        b'-',
+        b'g',
+        b'r',
+        b'o',
+        b'u',
+        b'p',
+        0x20u8,
+        0x20u8,
+        0x20u8,
+        b'h',
+        b'i',
+    ]);
+    assert(spec_flags_from(
+        seq![b'-', b'-', b'o', b'p', b'e', b'n', b'h', b'i'],
+        0,
+        Relations { group: false, shown: false, open: false },
+    ) == FlagsModel::Bad(0, 8)) by (compute_only);
+    assert(open_word + hi =~= seq![b'-', b'-', b'o', b'p', b'e', b'n', b'h', b'i']);
+    assert(spec_flags_from(
+        seq![
+            b'-',
+            b'-',
+            b'g',
+            b'r',
+            b'o',
+            b'u',
+            b'p',
+            0x20u8,
+            b'-',
+            b'-',
+            b'h',
+            b'i',
+            0x20u8,
+            b'h',
+            b'i',
+        ],
+        0,
+        Relations { group: false, shown: false, open: false },
+    ) == FlagsModel::Bad(8, 12)) by (compute_only);
+    assert(group_word + space + dashes + hi + space + hi =~= seq![
+        b'-',
+        b'-',
+        b'g',
+        b'r',
+        b'o',
+        b'u',
+        b'p',
+        0x20u8,
+        b'-',
+        b'-',
+        b'h',
+        b'i',
+        0x20u8,
+        b'h',
+        b'i',
+    ]);
+    assert(spec_flags_from(
+        seq![b'-', b'-', b'-'],
+        0,
+        Relations { group: false, shown: false, open: false },
+    ) == FlagsModel::Bad(0, 3)) by (compute_only);
+    assert(spec_flags_from(
+        seq![b'-', b'-', b'g', b'r', b'o', b'u', b'p', 0x0du8, 0x0au8, b'h', b'i'],
+        0,
+        Relations { group: false, shown: false, open: false },
+    ) == FlagsModel::Relations(Relations { group: true, shown: false, open: false }, 9))
+        by (compute_only);
+    assert(group_word + cr + line + hi =~= seq![
+        b'-',
+        b'-',
+        b'g',
+        b'r',
+        b'o',
+        b'u',
+        b'p',
+        0x0du8,
+        0x0au8,
+        b'h',
+        b'i',
+    ]);
+    assert(spec_flags_from(
+        seq![b'-', b'-', 0x0du8, 0x0au8, b'-', b'-', b'o', b'p', b'e', b'n'],
+        0,
+        Relations { group: false, shown: false, open: false },
+    ) == FlagsModel::Pick(4)) by (compute_only);
+    assert(dashes + cr + line + open_word =~= seq![
+        b'-',
+        b'-',
+        0x0du8,
+        0x0au8,
+        b'-',
+        b'-',
+        b'o',
+        b'p',
+        b'e',
+        b'n',
+    ]);
+    assert(spec_flags_from(
+        seq![b'-', b'-', b'g', b'r', b'o', b'u', b'p', 0x0du8, 0x0au8, 0x0du8, 0x0au8, b'h', b'i'],
+        0,
+        Relations { group: false, shown: false, open: false },
+    ) == FlagsModel::Relations(Relations { group: true, shown: false, open: false }, 9))
+        by (compute_only);
+    assert(group_word + cr + line + cr + line + hi =~= seq![
+        b'-',
+        b'-',
+        b'g',
+        b'r',
+        b'o',
+        b'u',
+        b'p',
+        0x0du8,
+        0x0au8,
+        0x0du8,
+        0x0au8,
+        b'h',
+        b'i',
+    ]);
+    assert(spec_flags_from(
+        seq![b'-', b'-', b'g', b'r', b'o', b'u', b'p', 0x0du8, b'h', b'i'],
+        0,
+        Relations { group: false, shown: false, open: false },
+    ) == FlagsModel::Relations(Relations { group: true, shown: false, open: false }, 8))
+        by (compute_only);
+    assert(group_word + cr + hi =~= seq![
+        b'-',
+        b'-',
+        b'g',
+        b'r',
+        b'o',
+        b'u',
+        b'p',
+        0x0du8,
+        b'h',
+        b'i',
+    ]);
+    assert(spec_flags_from(
+        seq![b'-', b'-', b'g', b'r', b'o', b'u', b'p', 0x0au8, 0x0du8, b'h', b'i'],
+        0,
+        Relations { group: false, shown: false, open: false },
+    ) == FlagsModel::Relations(Relations { group: true, shown: false, open: false }, 8))
+        by (compute_only);
+    assert(group_word + line + cr + hi =~= seq![
+        b'-',
+        b'-',
+        b'g',
+        b'r',
+        b'o',
+        b'u',
+        b'p',
+        0x0au8,
+        0x0du8,
+        b'h',
+        b'i',
+    ]);
 }
 
 } // verus!

@@ -195,6 +195,11 @@ impl Workspace {
         };
 
         needs(self.browses_an_account(), &["navigator::OpenCreateJoin"]);
+        needs(self.broadcast_run().is_some(), &["broadcast::Stop"]);
+        needs(
+            self.broadcast_unsent(),
+            &["broadcast::RetryFailed", "broadcast::DismissFailed"],
+        );
         needs(self.tor_gave_up(cx), &["tor::Restart"]);
         needs(self.has_message(), &["status_bar::Dismiss"]);
         needs(
