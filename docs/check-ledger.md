@@ -6146,3 +6146,22 @@ Backfilled on 2026-12-19 (issue 2).
   exact moments, and asks that the draws of the OS differ as whole
   64-bit numbers, in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `a_list_at_a_new_width_keeps_its_scroll_bar`, wrong check
+
+- **Check**: `kyubi-ui`'s unit tests, whose walks judge every frame by
+  the paint order (`paint.rs`), in a cloud container.
+- **Change under test**: the settings' tabs for each account (D660) and
+  their list of sections (D661), which move the settings by a few
+  pixels.
+- **What failed**: "3 border(s) painted over a fill that overhangs their
+  element", for a field of the settings whose bottom border the end of
+  the list cut in half.
+- **Cause**: GPUI draws the field's fill and its border in strips, each
+  clipped on its own. The check took the strip of the border that was
+  left for the whole element, so the element's own fill reached out of
+  it.
+- **Bug**: none.
+- **Follow-up**: the check passes over a fill with the bounds of the
+  border's own element; `paint.rs` has a test of this shape.
+- **Model**: Claude Opus 5.6 in Claude Code.

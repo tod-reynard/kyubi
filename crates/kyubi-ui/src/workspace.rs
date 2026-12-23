@@ -241,6 +241,8 @@ mod session_plan;
 mod session_tests;
 mod settings;
 #[cfg(test)]
+mod settings_tabs_tests;
+#[cfg(test)]
 mod sidebar_tests;
 mod slash;
 mod source;
@@ -326,6 +328,7 @@ pub use room_info::actions as room_info_actions;
 pub use room_settings::actions as room_settings_actions;
 use row_actions::{Act, TimelineUi};
 pub use search::actions as search_actions;
+pub use settings::actions as account_settings_actions;
 pub use source::actions as source_actions;
 use space_browser::BrowserUi;
 pub use space_browser::actions as space_browser_actions;
@@ -423,20 +426,19 @@ enum PanelKind {
 /// What a settings editor is for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum SettingsOf {
-    /// The window, with its profile.
+    /// The window: its profile, all profiles and each account of the
+    /// profile, whichever tab is shown (D660).
     Window,
-    /// An account, by its index in `Workspace::accounts`.
-    Account(usize),
     /// A room or a space of an account.
     Room(usize, RoomKey),
 }
 
 impl SettingsOf {
-    /// The account it belongs to, if it is not the window's.
+    /// The account a room's is seen through; the window's is of none.
     fn account(self) -> Option<usize> {
         match self {
             Self::Window => None,
-            Self::Account(account) | Self::Room(account, _) => Some(account),
+            Self::Room(account, _) => Some(account),
         }
     }
 }
@@ -2004,15 +2006,14 @@ impl Workspace {
             PanelKind::Verification(account) => self.verification_title(reader, account),
             PanelKind::Source(account, room, _) => self.source_title(reader, account, room),
             PanelKind::Kept(context) => self.kept_lines(context)[0].to_owned(),
-            // An account's editor names its account (D11).
+            // A room's names the room and its account (D11).
             PanelKind::Settings(of) => {
                 let title = ViewKind::Settings.title();
                 match (of, of.account().and_then(|a| self.accounts.get(a))) {
                     (SettingsOf::Room(_, room), Some(a)) => {
                         format!("{title} - {} - {}", a.room_name(room), a.name(reader))
                     }
-                    (_, Some(a)) => format!("{title} - {}", a.name(reader)),
-                    (_, None) => title.to_owned(),
+                    _ => title.to_owned(),
                 }
             }
         }
@@ -4117,6 +4118,11 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &actions::OpenSettings, w, cx| {
                 this.open_settings(w, cx);
             }))
+            .on_action(
+                cx.listener(|this, a: &settings::actions::OpenSettings, w, cx| {
+                    this.open_account_settings(a.account, w, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &settings_editor::SelectNext, w, cx| {
                 this.editor_action(EditorAction::Step(Step::Next), w, cx);
             }))
@@ -4179,14 +4185,13 @@ impl Render for Workspace {
                 this.editor_action(action, w, cx);
             }))
             .on_action(cx.listener(|this, _: &settings_editor::NextTarget, w, cx| {
-                this.editor_action(EditorAction::Target(Step::Next), w, cx);
+                this.step_scope(Step::Next, w, cx);
             }))
             .on_action(cx.listener(|this, _: &settings_editor::PrevTarget, w, cx| {
-                this.editor_action(EditorAction::Target(Step::Prev), w, cx);
+                this.step_scope(Step::Prev, w, cx);
             }))
             .on_action(cx.listener(|this, a: &settings_editor::SetTarget, w, cx| {
-                let action = EditorAction::SetTarget(a.scope);
-                this.editor_action(action, w, cx);
+                this.set_scope(a, w, cx);
             }))
             .on_action(cx.listener(|this, _: &settings_editor::Edit, w, cx| {
                 this.editor_action(EditorAction::Edit, w, cx);

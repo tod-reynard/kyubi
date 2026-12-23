@@ -1138,6 +1138,11 @@ impl Workspace {
             },
         );
         items.named("verify", "Verification and recovery", verify);
+        items.named(
+            "settings",
+            "Settings",
+            super::settings::actions::OpenSettings { account: of },
+        );
         if self.account_mute_holds(account - 1) {
             let unmute = quiet_actions::Unmute { account: of };
             items.named("unmute", "Take the mute off", unmute);
