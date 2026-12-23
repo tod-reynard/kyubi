@@ -2118,7 +2118,8 @@ impl Workspace {
         if let Some(account) = self.panel_account(panel) {
             self.log.account_focus = Some(account);
         }
-        let handle = match self.review_wants_keys(panel.raw(), cx) {
+        let review = self.review_wants_keys(panel.raw(), cx);
+        let handle = match review.filter(|_| !self.paste_asking(panel)) {
             Some(caption) => caption,
             None => self.focus_target(panel, cx),
         };
@@ -2149,7 +2150,9 @@ impl Workspace {
     /// Where `panel`'s keys go when it takes focus: its active sidebar, a
     /// new-tab panel's filter (D112), a settings editor's open value field,
     /// the field of the navigator's dialog (D177), the one for a deletion's
-    /// reason (D251), or else the panel's own handle.
+    /// reason (D251), or else the panel's own handle. The question about a
+    /// paste made in one of the panel's fields takes the keys from the field:
+    /// `enter` answers it, and not what the field is for (B476).
     fn focus_target(&mut self, panel: PanelId, cx: &mut Context<'_, Self>) -> FocusHandle {
         if self.panel_kind(panel) == PanelKind::View(ViewKind::Navigator)
             && let Some(field) = self.create_focus(cx)
@@ -2157,15 +2160,18 @@ impl Workspace {
             return field;
         }
         let sidebar = self.active_sidebar(panel.raw()).cloned();
-        let field = self
-            .new_tabs
-            .filter_handle(panel.raw(), cx)
-            .or_else(|| {
-                self.editors
-                    .get(&panel.raw())
-                    .and_then(|editor| editor.field_handle(cx))
-            })
-            .or_else(|| self.edits.reason_focus(panel.raw(), cx));
+        let field = if self.paste_asking(panel) {
+            None
+        } else {
+            self.new_tabs
+                .filter_handle(panel.raw(), cx)
+                .or_else(|| {
+                    self.editors
+                        .get(&panel.raw())
+                        .and_then(|editor| editor.field_handle(cx))
+                })
+                .or_else(|| self.edits.reason_focus(panel.raw(), cx))
+        };
         match (sidebar, field) {
             (Some(sidebar), _) => sidebar,
             (None, Some(field)) => field,
@@ -3025,6 +3031,10 @@ impl Workspace {
             let kind = self.panel_kind(panel);
             let view = self.panel_view_name(panel);
             let key_context = match kind {
+                // The last thing asked answers first: every other question
+                // and dialog of the panel waits behind it.
+                PanelKind::Timeline(..) if self.paste_asking(panel) => "Timeline paste_asking",
+                PanelKind::Thread(..) if self.paste_asking(panel) => "ThreadPanel paste_asking",
                 // Before a room is left, its question alone takes keys.
                 _ if self.membership.question(panel.raw()).is_some() => "LeavingRoom",
                 _ if self.room_commands.asks(panel.raw()) => "RoomsQuestion",
@@ -3057,10 +3067,6 @@ impl Workspace {
                 PanelKind::Thread(..) if self.edits.is_asking(panel.raw()) => {
                     "ThreadPanel deleting"
                 }
-                // The last thing asked answers first: another question or a
-                // dialog of the panel waits behind it.
-                PanelKind::Timeline(..) if self.paste_asking(panel) => "Timeline paste_asking",
-                PanelKind::Thread(..) if self.paste_asking(panel) => "ThreadPanel paste_asking",
                 PanelKind::Timeline(..)
                     if self
                         .timeline_ui
@@ -3170,11 +3176,11 @@ impl Workspace {
                     cx.defer_in(w, move |this, w, cx| this.after_press(panel, w, cx));
                 }))
                 // Before the field that has the focus takes them.
-                .capture_action(cx.listener(move |this, _: &input::Copy, _, cx| {
-                    this.field_copies(panel, cx);
+                .capture_action(cx.listener(move |this, _: &input::Copy, w, cx| {
+                    this.field_copies(panel, false, w, cx);
                 }))
-                .capture_action(cx.listener(move |this, _: &input::Cut, _, cx| {
-                    this.field_copies(panel, cx);
+                .capture_action(cx.listener(move |this, _: &input::Cut, w, cx| {
+                    this.field_copies(panel, true, w, cx);
                 }))
                 .capture_action(cx.listener(move |this, _: &Paste, w, cx| {
                     this.field_pastes(panel, w, cx);

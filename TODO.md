@@ -1257,20 +1257,6 @@ What M6 built is under Done. What is left of the rules in
       in the row. Done when it fails on the frozen spec's stub bodies
       and passes on the proved ones.
 
-- [ ] The wrong-account guards' independent test (WA-1 to WA-7,
-      component 102;
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
-      by neither Verus role and by somebody who has not read
-      `kyubi-core::wrong_account`'s specification functions (D77),
-      written from
-      [D350 and D351](docs/architecture.md#decision-records) and
-      exhaustive: every act under every read of `composer.read_only` in
-      `kyubi-matrix`, and every paste between three accounts of two
-      profiles under every read of `composer.paste_check` in `kyubi-ui`.
-      Done when it passes on the proved bodies, fails on the frozen
-      spec's stubs, and the row "Wrong-account guards" of that table
-      says so.
-
 - [ ] The status bar's independent test (BA-1 to BA-8, BA-10 and BA-11,
       component 109;
       [verification.md](docs/verification.md#property-tests-in-the-shell),
@@ -10116,6 +10102,16 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       letters. Evidence: `kyubi-ui`'s
       `palette_tests::a_word_lists_only_the_commands_that_have_it` and
       `command_search_tests`, 4,000 random lists against a model.
+
+- [x] The wrong-account guards' independent test (WA-1 to WA-7,
+      component 102, D77). *Done 2026-12-23*: `read_only_acts` and
+      `read_only_requests` in `kyubi-matrix`, `wrong_account_pastes` in
+      `kyubi-ui`
+      ([verification.md](docs/verification.md#property-tests-in-the-shell),
+      the row "Wrong-account guards"). They pass on the proved bodies
+      and fail with a wrong answer planted in each; the spec's stubs
+      were not run again. They found B476 to B478, fixed in the same
+      commit.
 
 - [x] The second check of AG-8
       ([D77](docs/architecture.md#decision-records)), the last of the

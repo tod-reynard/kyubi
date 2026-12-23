@@ -62,7 +62,7 @@ found is answered under I or V, which would have come before it.
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
 | W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 136: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B391, B401, B402, B406, B408, B420, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B491, B493, B513, B650, B652, B654 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
-| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 49: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B403, B404, B409, B430, B512 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
+| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 52: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B403, B404, B409, B430, B476, B477, B478, B512 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 15: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 4: B1, B91, B251, B457 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 12: B7, B51, B130, B141, B240, B262, B300, B356, B380, B459, B490, B510 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
@@ -7662,6 +7662,72 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: the same test.
 - **Fixed by**: this entry's commit: what is wrong with a command is
   shown under the permit for a snapshot's text, else as a length marker.
+
+### B476. 2026-12-23, `enter` on the question about a paste deletes a message
+
+- **Found by**: the independent test of the wrong-account guards (D77),
+  `wrong_account_pastes::a_deletions_reason_asks`, at its first run.
+- **Where**: `kyubi-ui`, `Workspace::focus_target` and the panel's key
+  context; unverified shell.
+- **What goes wrong**: a moderator who deletes somebody's message and
+  pastes into the field for the reason text copied as another account is
+  asked about the paste, but the keys stayed in the field, and the
+  panel's context named the deletion before the paste. `enter` sent the
+  deletion, without the reason, and `escape` closed it and left the
+  question about the paste standing.
+- **Since**: the paste check (D351, 2026-12-22).
+- **Would have caught it first**: an independent test
+  ([I](#checks-the-entries-call-for)) over every field a panel has,
+  which did.
+- **Regression test**: the same test.
+- **Fixed by**: this entry's commit: while the panel asks about a paste,
+  no field of it takes the keys, and the question comes first. The first
+  try missed three cases beside it, which the `shell-reviewer` found
+  before it landed: the question before a ban still came first, so `y`
+  banned; a member list with the keys kept them; and a yes after the
+  field had gone allowed the copy and pasted it nowhere. Each has a
+  test.
+
+### B477. 2026-12-23, copying what the clipboard already holds is not counted as a copy
+
+- **Found by**: the same test, in three cases of its own.
+- **Where**: `kyubi-ui`, `Workspace::field_copies`; unverified shell.
+- **What goes wrong**: a copy from a text field was noticed by the
+  clipboard's text having changed. The same words copied again, by
+  another account or after another program had copied them, were not
+  noted: the paste asked for the wrong account's sake, or did not ask.
+- **Since**: the paste check (D351, 2026-12-22); a comment in its tests
+  knew of it, and D351 did not.
+- **Would have caught it first**: an independent test
+  ([I](#checks-the-entries-call-for)) that judges by D351's words,
+  "until the next copy", which did.
+- **Regression test**: `the_same_text_copied_again_asks_again` and the
+  two after it.
+- **Fixed by**: this entry's commit: where the clipboard's text did not
+  change, it is noted as copied if it is what the field had selected. A
+  first try noted it whenever a field took the action. That was worse
+  than the bug: a field also takes a cut with nothing selected and
+  writes nothing, so another account's copy would have become this
+  account's and been pasted unasked. The `shell-reviewer` found it
+  before it landed; `a_copy_of_nothing_is_nobodys` and
+  `a_text_only_read_is_copied_and_not_cut` guard it. The filters of the
+  member list and the emoji picker are not looked at: the same words
+  copied again there stay whose they were.
+
+### B478. 2026-12-23, a room's address or ID copied from its information belongs to no account
+
+- **Found by**: the same test.
+- **Where**: `kyubi-ui`, `Workspace::copy_room_name`; unverified shell.
+- **What goes wrong**: the copy was noted as nobody's, so an address
+  that only one account knows was pasted as an account of another
+  profile without a question (D351).
+- **Since**: the room information's copies, which came beside the paste
+  check on 2026-12-22.
+- **Would have caught it first**: an independent test
+  ([I](#checks-the-entries-call-for)) over every action that copies,
+  which did for this one.
+- **Regression test**: `a_copied_room_address_is_its_accounts`.
+- **Fixed by**: this entry's commit.
 
 ### B480. 2026-12-23, a word that nothing completes keeps the window busy
 

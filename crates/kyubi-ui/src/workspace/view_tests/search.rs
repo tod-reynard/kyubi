@@ -369,7 +369,7 @@ fn a_search_says_how_far_it_reached(cx: &mut TestAppContext) {
     assert!(!model.contains("example.org"), "{model}");
 }
 
-fn details() -> RoomDetails {
+pub(super) fn details() -> RoomDetails {
     RoomDetails {
         name: "general".to_owned(),
         topic: Some("Tea and trains".to_owned()),
