@@ -6,16 +6,20 @@
 //! does and hold each send until the test ends it: the picker by keyboard
 //! alone and by mouse alone, the question that names both accounts, one
 //! send at a time within an account, a failed send sent again, a stopped
-//! run, the flags that need no picker, and a room that stops receiving
-//! while the picker is open.
+//! run, the flags that need no picker, a room that stops receiving while
+//! the picker is open, and a file sent from its review dialog.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use gpui::{Entity, Focusable as _, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_core::broadcast::Relations;
+use kyubi_core::gate::{GateReason, Resolution, ServerTier};
 use kyubi_core::layout::{OpenKind, PanelId};
+use kyubi_feature_api::ModuleId;
 use kyubi_feature_api::host::Broadcast;
-use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
+use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, SendError};
+use kyubi_matrix::account::attachments::NotSent;
 use kyubi_matrix::account::broadcast::{
     BroadcastCommand, BroadcastError, BroadcastOutcome, BroadcastRoom, BroadcastSend,
 };
@@ -27,6 +31,7 @@ use super::super::Workspace;
 use super::super::broadcast::{BroadcastRunSnap, BroadcastSnap, actions};
 use super::super::layouts::ROOMS_DROPPED;
 use super::super::open_by_mouse_tests::{BACK, FORWARD, side_button};
+use super::attaching::picture;
 use super::{draft, workspace_of};
 
 /// One fake account: its rooms, and the sends it holds.
@@ -37,6 +42,10 @@ struct Account {
     sends: Mutex<Vec<BroadcastSend>>,
     /// The rooms that ask before a send.
     asks: Mutex<Vec<RoomKey>>,
+    /// Whether something is found in the files it is given.
+    finds: AtomicBool,
+    /// The items it was told to forget.
+    forgotten: Mutex<Vec<u64>>,
 }
 
 impl Account {
@@ -68,6 +77,8 @@ impl Account {
             rooms: Mutex::new(rooms),
             sends: Mutex::new(Vec::new()),
             asks: Mutex::new(Vec::new()),
+            finds: AtomicBool::new(false),
+            forgotten: Mutex::new(Vec::new()),
         })
     }
 
@@ -123,6 +134,10 @@ impl Account {
 }
 
 impl Account {
+    fn forget(&self, item: u64) {
+        self.forgotten.lock().expect("the items").push(item);
+    }
+
     /// Answers `command`, but keeps a send for the test to answer.
     fn take(&self, command: BroadcastCommand) {
         match command {
@@ -141,6 +156,9 @@ impl Account {
     }
 }
 
+/// The number of every file it is given.
+const ITEM: u64 = 7;
+
 /// The route to a fake account.
 struct Handle(Arc<Account>);
 
@@ -150,8 +168,18 @@ impl AccountHandle for Handle {
     }
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
-        if let Command::Broadcast(command) = command {
-            self.0.take(command);
+        match command {
+            Command::Broadcast(command) => self.0.take(command),
+            Command::PrepareAttachment {
+                attachment, done, ..
+            } => {
+                let found = self.0.finds.load(Ordering::SeqCst);
+                let _answered = done.send(Ok(picture(ITEM, &attachment.name, found)));
+            }
+            Command::DiscardAttachment { item } => {
+                self.0.forget(item);
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -260,6 +288,48 @@ impl<'a> Home<'a> {
             .center();
         self.cx.simulate_click(at, Modifiers::none());
         self.cx.run_until_parked();
+    }
+
+    /// Turns the broadcast module on or off in the first panel's room.
+    fn module(&mut self, active: bool) {
+        let room = self.one.room("kitchen");
+        let resolution = Resolution {
+            active,
+            tier: ServerTier::Unstable,
+            reason: if active {
+                GateReason::Active(ServerTier::Unstable)
+            } else {
+                GateReason::Flag
+            },
+        };
+        self.workspace.update(self.cx, |ws, cx| {
+            let module = (ModuleId::new("broadcast"), resolution);
+            ws.features.set_room_resolutions(0, room, vec![module]);
+            cx.notify();
+        });
+        self.cx.run_until_parked();
+    }
+
+    /// Gives the first panel a file and writes `caption` under it.
+    fn attach(&mut self, caption: &str) {
+        let panel = self.panel.raw();
+        self.workspace.update_in(self.cx, |ws, window, cx| {
+            ws.activate_panel(panel, window, cx);
+            ws.open_review(panel, vec![1], "IMG_1.jpg".to_owned(), window, cx);
+        });
+        self.cx.run_until_parked();
+        self.cx.simulate_input(caption);
+        self.cx.run_until_parked();
+    }
+
+    /// Whether the first panel still shows its file, and whether the keys
+    /// are in its caption.
+    fn dialog(&mut self) -> (bool, bool) {
+        let panel = self.panel.raw();
+        self.workspace.update_in(self.cx, |ws, window, cx| {
+            let open = ws.review_snap(panel, cx).is_some();
+            (open, ws.in_caption(panel, window, cx))
+        })
     }
 
     fn draft(&mut self) -> String {
@@ -656,10 +726,20 @@ fn what_a_flag_leaves_out_is_said_at_the_end(cx: &mut TestAppContext) {
 }
 
 /// A message that may still go out by itself is not offered to be sent
-/// again, or the room could get it twice.
+/// again, or the room could get it twice. One whose account stopped before it
+/// answered may be in the queue too.
 #[gpui::test]
 fn a_message_that_may_still_go_is_not_sent_again(cx: &mut TestAppContext) {
     let mut home = Home::new(cx);
+    home.begin("Hello", Some(OPEN));
+    drop(home.one.sends.lock().expect("the sends").remove(0));
+    home.cx.run_until_parked();
+    assert_eq!(
+        home.unsent().as_deref(),
+        Some("Not sent to kitchen (it may still go out)")
+    );
+    home.cx.dispatch_action(actions::DismissFailed);
+    home.cx.run_until_parked();
     home.begin("Hello", Some(OPEN));
     home.one.end_with(home.cx, Err(BroadcastError::StillQueued));
     assert_eq!(
@@ -738,4 +818,103 @@ fn another_layout_ends_a_broadcast_not_started(cx: &mut TestAppContext) {
         .read_with(home.cx, |ws, _| ws.layout.focused_panel());
     assert_eq!(home.draft(), "Dinner is ready");
     assert!(home.one.out().is_empty() && home.two.out().is_empty());
+}
+
+/// A file under review goes to rooms of both accounts with its caption: the
+/// key opens the list from the caption, closing it leaves the file where it
+/// was, and once the user has said yes each account gets the file as it was
+/// reviewed. The composer's draft is another message and stays.
+#[gpui::test]
+fn a_reviewed_file_goes_to_rooms_of_two_accounts(cx: &mut TestAppContext) {
+    let mut home = Home::new(cx);
+    home.module(true);
+    home.begin("Dinner is ready", None);
+    home.keys("escape");
+    home.attach("the menu");
+    assert_eq!(home.dialog(), (true, true));
+
+    home.keys("ctrl-shift-enter");
+    let flow = home.snap().and_then(|s| s.flow).expect("the picker");
+    assert_eq!((flow.stage, flow.file), ("picking", true));
+    let said = format!("{flow:?}");
+    for name in ["menu", "IMG", "image"] {
+        assert!(!said.contains(name), "{name} is in the snapshot");
+    }
+    home.keys("escape");
+    assert_eq!(home.dialog(), (true, true), "nothing was lost");
+    assert_eq!(home.snap(), None);
+
+    home.keys("ctrl-shift-enter");
+    home.cx.simulate_input("attic");
+    home.keys("tab ctrl-enter");
+    assert_eq!(home.stage(), Some("asking"));
+    assert_eq!(home.accounts(), [(1, 1), (2, 1)]);
+    assert_eq!(home.dialog(), (true, false), "nothing went yet");
+    home.keys("ctrl-enter");
+    assert_eq!(home.dialog(), (false, false));
+    assert_eq!(*home.one.forgotten.lock().expect("the items"), [ITEM]);
+    for account in [&home.one, &home.two] {
+        let sends = account.sends.lock().expect("the sends");
+        let [send] = sends.as_slice() else {
+            panic!("one send each");
+        };
+        assert_eq!(send.body, "the menu");
+        let file = send.file.as_ref().expect("the file");
+        assert!(!file.keep_name && file.confirmed.is_empty());
+    }
+    home.one.end(home.cx, true);
+    home.two.end(home.cx, true);
+    assert_eq!(home.status().as_deref(), Some("Sent to 2 rooms"));
+    assert_eq!(home.draft(), "Dinner is ready");
+    // The keys are the panel's again, not the closed dialog's.
+    let in_panel = home.workspace.update_in(home.cx, |ws, window, cx| {
+        let panel = ws.layout.focused_panel();
+        ws.handle_for(panel, cx).contains_focused(window, cx)
+    });
+    assert!(in_panel);
+}
+
+/// What was found in a file is confirmed in its dialog first, and goes with
+/// the file. A room whose settings refuse such a file is said so and is not
+/// tried again; one the server did not take it for is, with the same file.
+#[gpui::test]
+fn a_file_that_a_room_refuses_is_said_so(cx: &mut TestAppContext) {
+    let mut home = Home::new(cx);
+    home.one.finds.store(true, Ordering::SeqCst);
+    home.attach("");
+    home.keys("ctrl-shift-enter");
+    let off = "Refused: sending to several rooms is off here";
+    assert_eq!(home.status().as_deref(), Some(off));
+    home.module(true);
+    home.keys("ctrl-shift-enter");
+    let first = "Refused: confirm what was found in the file first";
+    assert_eq!(home.status().as_deref(), Some(first));
+    assert_eq!(home.snap(), None);
+
+    home.keys("alt-c ctrl-shift-enter");
+    home.cx.simulate_input("garden");
+    home.keys("tab ctrl-enter");
+    let confirmed = |home: &Home<'_>| {
+        let sends = home.one.sends.lock().expect("the sends");
+        let file = sends.first().and_then(|s| s.file.as_ref());
+        file.map(|f| f.confirmed.clone())
+    };
+    assert_eq!(confirmed(&home), Some(vec![4]));
+    let refused = SendError::NotSent(NotSent::Refused);
+    let (body, ..) = home
+        .one
+        .end_with(home.cx, Err(BroadcastError::Refused(refused)));
+    assert_eq!(body, "", "no caption");
+    home.one.end(home.cx, false);
+    let unsent = home.workspace.read_with(home.cx, |ws, _| {
+        ws.broadcasts.unsent.as_ref().map(|u| u.text(2))
+    });
+    assert_eq!(
+        unsent.as_deref(),
+        Some("Not sent to kitchen (its settings refuse what was found in the file), garden")
+    );
+    home.cx.dispatch_action(actions::RetryFailed);
+    home.cx.run_until_parked();
+    assert_eq!(home.one.out(), ["garden"]);
+    assert_eq!(confirmed(&home), Some(vec![4]));
 }

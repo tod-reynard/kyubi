@@ -9,8 +9,8 @@
 //! homeserver. Every identifier is synthetic.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use eyeball_im::{Vector, VectorDiff};
@@ -21,6 +21,7 @@ use kyubi_matrix::account::actor::{
     self, AccountEvent, AccountHandle as _, ActorHandle, Command, Events, Options, PageAnswer,
     SendError, SessionWriter, page_reply, resets_list,
 };
+use kyubi_matrix::account::attachments::{self, NotSent, Reviewed, ReviewedFile, RoomAttachments};
 use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastError, BroadcastSend};
 use kyubi_matrix::account::edits::RedactRights;
 use kyubi_matrix::account::filter::TimelineClaims;
@@ -38,8 +39,9 @@ use kyubi_matrix::account::{
     url_parts,
 };
 use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, SecretStore, StoreKey};
+use kyubi_media::Prepared;
 use matrix_sdk::authentication::matrix::MatrixSession;
-use matrix_sdk::ruma::{event_id, owned_device_id, user_id};
+use matrix_sdk::ruma::{event_id, mxc_uri, owned_device_id, user_id};
 use matrix_sdk::test_utils::mocks::{MatrixMockServer, RoomRelationsResponseTemplate};
 use matrix_sdk::test_utils::wiremock::{Request, Respond, ResponseTemplate};
 use matrix_sdk::{Client, SessionMeta, SessionTokens};
@@ -138,7 +140,7 @@ impl Respond for History {
 /// list's connection, read from the request's body; every other request
 /// is answered with nothing new after a short wait, as a long poll would.
 pub(crate) struct Syncs {
-    pub(crate) first: std::sync::Mutex<Option<Value>>,
+    pub(crate) first: Mutex<Option<Value>>,
 }
 
 impl Respond for Syncs {
@@ -270,7 +272,7 @@ impl Account {
     /// [`Self::start`], with the actor's options.
     async fn start_with(name: &str, history: u64, synced: u64, options: Options) -> Self {
         let syncs = Syncs {
-            first: std::sync::Mutex::new(Some(first_sync(history, synced))),
+            first: Mutex::new(Some(first_sync(history, synced))),
         };
         Self::start_over(name, syncs, options, async |_| {}).await
     }
@@ -964,6 +966,7 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
             room,
             thread,
             body: "**hello**".to_owned(),
+            file: None,
             again: false,
             done,
         }))
@@ -1004,6 +1007,172 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
         .collect();
     assert_eq!(sent.len(), 2, "{sent:?}");
     assert!(sent.iter().all(|c| c["body"] == "**hello**"), "{sent:?}");
+    assert_eq!(sent[0]["m.relates_to"]["rel_type"], "m.thread");
+    assert_eq!(sent[0]["m.relates_to"]["event_id"], "$m2:hs.test");
+    assert_eq!(sent[1].get("m.relates_to"), None);
+    account.stop().await;
+}
+
+/// Where the settings refuse a file for what was found in it; `InThreads` is
+/// a `[thread]` block.
+#[derive(Clone, Copy)]
+enum Refuses {
+    Nowhere,
+    InThreads,
+    Everywhere,
+}
+
+/// The route of an actor's settings lookups: files are sent without a
+/// question, and `privacy.attachments.unstrippable` refuses where `refuses`
+/// says.
+fn attachment_settings(refuses: &Arc<Mutex<Refuses>>) -> RoomSettingsLookups {
+    let (route, mut asked) = RoomSettingsLookups::channel();
+    let refuses = Arc::clone(refuses);
+    tokio::spawn(async move {
+        while let Some(request) = asked.recv().await {
+            let Some(lookup) = request.into_lookup() else {
+                continue;
+            };
+            let unstrippable = match *refuses.lock().expect("the setting") {
+                Refuses::Everywhere => "refuse",
+                Refuses::InThreads if lookup.facts.thread => "refuse",
+                Refuses::InThreads | Refuses::Nowhere => "ask",
+            };
+            let value = |key: &str| {
+                Some(match key {
+                    "composer.confirm_send" => json!("never"),
+                    attachments::STRIP => json!(true),
+                    READ_ONLY | attachments::ORIGINAL_QUALITY | attachments::KEEP_FILENAMES => {
+                        json!(false)
+                    }
+                    attachments::UNSTRIPPABLE => json!(unstrippable),
+                    attachments::REVIEW => json!("always"),
+                    attachments::MAX_DIMENSION => json!(2048),
+                    attachments::JPEG_QUALITY => json!(85),
+                    _ => return None,
+                })
+            };
+            let answer = lookup.keys.iter().map(|k| value(k)).collect();
+            let _answered = lookup.reply.send(answer);
+        }
+    });
+    route
+}
+
+/// A file reviewed once goes to a room and to a thread of it, each with an
+/// upload of its own and the draft as its caption (D232). What was found in
+/// it needs the user's confirmation in every room, and a room whose settings
+/// refuse such a file gets nothing, whatever was confirmed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reviewed_file_goes_to_a_room_and_a_thread_as_their_settings_allow() {
+    let refuses = Arc::new(Mutex::new(Refuses::Nowhere));
+    let options = Options {
+        room_settings: Some(attachment_settings(&refuses)),
+        ..Options::default()
+    };
+    let mut account = Account::start_with("broadcast-file", 3, 3, options).await;
+    let server = &account.server;
+    let plain = server.mock_room_state_encryption().ignore_access_token();
+    plain.plain().mount().await;
+    let sends = server.mock_room_send().ignore_access_token();
+    sends.ok(event_id!("$sent:hs.test")).mount().await;
+    let relations = server.mock_room_relations().ignore_access_token();
+    relations
+        .ok(RoomRelationsResponseTemplate::default())
+        .mount()
+        .await;
+    let limits = server
+        .mock_authenticated_media_config()
+        .ignore_access_token();
+    limits.ok_default().mount().await;
+    // An address of its own for each upload, as every homeserver gives.
+    for address in [mxc_uri!("mxc://hs.test/a"), mxc_uri!("mxc://hs.test/b")] {
+        let upload = server.mock_upload().ignore_access_token().ok(address);
+        upload.up_to_n_times(1).mount().await;
+    }
+    account.open(TimelineClaims::none()).await;
+    account.settle().await;
+    let root = account
+        .rows
+        .iter()
+        .find(|row| number(row) == Some(2))
+        .expect("the thread's root")
+        .key;
+    let room = account.room;
+    let (done, resolved) = oneshot::channel();
+    account.command(Command::Threads(ThreadCommand::Resolve {
+        room,
+        row: root,
+        done,
+    }));
+    let root = account.answer(resolved).await.expect("a thread's root");
+    account.command(Command::Threads(ThreadCommand::Open { room, thread: root }));
+
+    // A photo sent as it is, with the comment it holds.
+    let as_it_is = RoomAttachments {
+        strip: false,
+        original_quality: true,
+        ..RoomAttachments::DEFAULTS
+    };
+    let policy = kyubi_core::egress::NetworkPolicy::Direct;
+    let step = attachments::settings(as_it_is, None, policy);
+    let item = Prepared::new(crate::attachments::photo(), &step).expect("a photo");
+    let found: Vec<u64> = item.inventory().findings.iter().map(|f| f.id).collect();
+    assert_ne!(found, [] as [u64; 0]);
+    let item = Reviewed::new("The plan.jpg".to_owned(), item);
+    let send_as = SendAs::new(account.handle.acct());
+    let mut answers = Vec::new();
+    for (refuse, confirmed, thread) in [
+        (Refuses::Nowhere, Vec::new(), None),
+        (Refuses::Everywhere, found.clone(), None),
+        (Refuses::InThreads, found.clone(), Some(root)),
+        (Refuses::Nowhere, found.clone(), Some(root)),
+        (Refuses::InThreads, found, None),
+    ] {
+        *refuses.lock().expect("the setting") = refuse;
+        let (done, sent) = oneshot::channel();
+        account.command(Command::Broadcast(BroadcastCommand::Send(BroadcastSend {
+            send_as,
+            room,
+            thread,
+            body: "as **agreed**".to_owned(),
+            file: Some(ReviewedFile {
+                item: item.clone(),
+                keep_name: false,
+                confirmed,
+            }),
+            again: false,
+            done,
+        })));
+        let answer = account.answer(sent).await;
+        answers.push(match answer {
+            Ok(()) => None,
+            Err(BroadcastError::Refused(SendError::NotSent(why))) => Some(why),
+            Err(other) => panic!("not refused by the permit: {other}"),
+        });
+    }
+    let refused = Some(NotSent::Refused);
+    assert_eq!(
+        answers,
+        [Some(NotSent::Unconfirmed), refused, refused, None, None]
+    );
+    assert_eq!(account.asked("/media/v3/upload").await, 2, "one each");
+    let sent: Vec<Value> = account
+        .server
+        .server()
+        .received_requests()
+        .await
+        .expect("recorded")
+        .iter()
+        .filter(|r| r.url.path().contains("/send/m.room.message/"))
+        .filter_map(|r| serde_json::from_slice(&r.body).ok())
+        .collect();
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    for event in &sent {
+        assert_eq!(event["msgtype"], "m.image");
+        assert_eq!(event["body"], "as **agreed**");
+        assert_eq!(event["filename"], "image.jpg");
+    }
     assert_eq!(sent[0]["m.relates_to"]["rel_type"], "m.thread");
     assert_eq!(sent[0]["m.relates_to"]["event_id"], "$m2:hs.test");
     assert_eq!(sent[1].get("m.relates_to"), None);
@@ -1111,6 +1280,7 @@ async fn a_read_only_account_s_actor_sends_nothing() {
                 room,
                 thread: None,
                 body: "hello".to_owned(),
+                file: None,
                 again: false,
                 done,
             })));
@@ -1162,7 +1332,7 @@ async fn the_mutes_come_before_what_a_sync_brings() {
     server
         .mock_sliding_sync()
         .respond_with(Syncs {
-            first: std::sync::Mutex::new(Some(first_sync(20, 20))),
+            first: Mutex::new(Some(first_sync(20, 20))),
         })
         .mount()
         .await;

@@ -1262,6 +1262,7 @@ fn convert_broadcast(snap: &kyubi_ui::workspace::BroadcastSnap) -> BroadcastSnap
         flow: snap.flow.as_ref().map(|flow| BroadcastFlowSnapshot {
             stage: flow.stage.to_owned(),
             picker: flow.picker,
+            file: flow.file,
             rows: flow
                 .rows
                 .iter()

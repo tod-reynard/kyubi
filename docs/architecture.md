@@ -6201,6 +6201,52 @@ its account, the picker names each row's, and a flag skips the picker,
 so without a question the user would learn only afterwards that another
 account had posted.
 
+### D232. A file sent to several rooms is reviewed once and uploaded for each (accepted; the choices listed as proposed are proposed)
+
+Decided on 2026-12-23. [Q410](open-questions.md#for-the-user) lets a
+broadcast carry a file, and [D132](#decision-records)'s plan says how it
+goes. This record fixes what the plan left open.
+
+- **It starts in the review dialog** (proposed).
+  *Send to several rooms…* there (`attachment_review::SendToRooms`), or
+  the key that opens the picker from a composer, opens the same picker
+  with the file. The caption goes with it as the message. The dialog
+  stays until the sending starts, so closing the picker leads back to
+  it, and the composer's own draft is left alone.
+- **One processing step, under one room's settings.** The file is
+  processed and reviewed once, as the settings of the room it was
+  attached in say. The user sees one result and confirms what was found
+  once.
+- **A permit and an upload for each target.** Each target's actor asks
+  the core for an `AttachmentPermit` of its own, with its account, its
+  room and `privacy.attachments.unstrippable` as it holds there, or for
+  the thread. A room that refuses what was found does not get the file,
+  whatever the user confirmed, and the status line says so. Each target
+  has its own upload through its own account's client, with a fresh key
+  where the room is encrypted, so no two of the messages share an
+  address or a key.
+- **What was found stays in sight** (proposed). The user confirmed it
+  with one room in mind, so the picker and the question name what the
+  file still holds, also where a target's own
+  `privacy.attachments.strip` would have taken it out.
+- **No upload is shared between rooms of one account.** It would save
+  bandwidth, and would show the homeserver which encrypted messages hold
+  the same file.
+- **A file has longer to arrive.** The five minutes of D231 are for a
+  message. matrix-sdk 0.20.1 gives one try of an upload five minutes, or
+  a second for each 125 kB where that is longer, and tries three times.
+  A file's send is given up five minutes after all of that.
+- **An account that stops with a send in hand** leaves the message in
+  its queue for the next start, as D322 says of every send. The status
+  line says that it may still go out, and does not offer to send it
+  again.
+- **The question shows the file** by the name it is sent under, its type
+  and size and its small picture, and says that the same file from
+  several accounts links them.
+
+Reason: the review is where the user sees what would leave the machine,
+so the way to several rooms starts there and no file can go round it.
+
 ### D231. How a broadcast's sends end, and what its picker leaves to the user (accepted)
 
 Decided on 2026-12-22, while [D132](#decision-records) was built, whose

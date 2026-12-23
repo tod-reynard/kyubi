@@ -24,13 +24,20 @@
 //! attachment methods (clippy's `disallowed-methods` and `kyubi-e2e`'s
 //! inventory test hold that).
 //!
+//! An item can also go to several rooms, of this account and others
+//! ([D232](../../../docs/architecture.md#decision-records)): the [`Review`]
+//! gives a [`Reviewed`] of it, which each account's actor sends from under a
+//! permit of its own (`super::broadcast`). The processing step ran once,
+//! under the settings of the room the file was attached in; each target's
+//! own `privacy.attachments.unstrippable` still decides over what was found.
+//!
 //! [`upload`] takes the event's name, `body` and `filename` from the permit
 //! alone, which the core computed itself (AT-4, AT-7): matrix-sdk 0.20.0's
 //! `make_media_type` writes the caption as `body` and the file name as
 //! `filename` when a caption is given, and the file name as `body` and no
 //! `filename` otherwise, so the name goes in as the file name and the
 //! permit's `body` as a caption exactly when the permit has a `filename`.
-//! The source is always `AttachmentSource::Data`, never a path. The MIME
+//! It takes the bytes, never a path. The MIME
 //! type is the sniffed type's (`kyubi_media::mime_type`), and the size and,
 //! for a picture, the width and height in `info` are measured from the bytes
 //! that are uploaded
@@ -55,18 +62,20 @@ use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::send::SendPermit;
 pub use kyubi_media::{Done, MediaError};
 use kyubi_media::{Prepared, Settings};
-use matrix_sdk::Client;
 use matrix_sdk::attachment::{
-    AttachmentInfo, BaseAudioInfo, BaseFileInfo, BaseImageInfo, BaseVideoInfo,
+    AttachmentConfig, AttachmentInfo, BaseAudioInfo, BaseFileInfo, BaseImageInfo, BaseVideoInfo,
 };
+use matrix_sdk::room::reply::Reply;
 use matrix_sdk::ruma::UInt;
 use matrix_sdk::ruma::events::room::message::TextMessageEventContent;
-use matrix_sdk_ui::timeline::{AttachmentConfig, AttachmentSource, Timeline};
+use matrix_sdk::send_queue::SendHandle;
+use matrix_sdk::{Client, Room};
+use matrix_sdk_ui::timeline::Error;
 use tokio::sync::Semaphore;
 
 use super::actor::SendError;
 use super::previews::PreviewPixels;
-use super::room_settings::{self, RoomSettingsLookups};
+use super::room_settings::{self, LookupFor, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
 use crate::storage::AcctId;
 
@@ -148,6 +157,8 @@ pub struct Review {
     /// The room's attachment settings, read for this run: the panel starts
     /// its keep-name toggle from `keep_filenames`.
     pub room: RoomAttachments,
+    /// The item itself, for sending it to several rooms.
+    pub reviewed: Reviewed,
 }
 
 impl std::fmt::Debug for Review {
@@ -211,12 +222,78 @@ impl From<NotClean> for NotSent {
     }
 }
 
+/// A processed item, with its original name as [`Review::name`] gives it. It
+/// shows neither its bytes nor the name, and is no permit: each upload of it
+/// needs one of its own.
+#[derive(Clone)]
+pub struct Reviewed(Arc<Kept>);
+
+struct Kept {
+    name: String,
+    prepared: Prepared,
+}
+
+impl std::fmt::Debug for Reviewed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Reviewed").field(&self.0.prepared).finish()
+    }
+}
+
+impl Reviewed {
+    /// `prepared`, which only the processing step makes, and the name of the
+    /// file it was made from.
+    #[must_use]
+    pub fn new(name: String, prepared: Prepared) -> Self {
+        Self(Arc::new(Kept { name, prepared }))
+    }
+
+    /// The item to upload.
+    #[must_use]
+    pub fn item(&self) -> &Prepared {
+        &self.0.prepared
+    }
+
+    /// The core's permit to send the item from `acct` to `room`, under
+    /// `policy`, the room's `privacy.attachments.unstrippable`.
+    pub(super) fn permit(
+        &self,
+        acct: AcctId,
+        room: RoomKey,
+        caption: Option<&str>,
+        keep_name: bool,
+        confirmed: &[u64],
+        policy: Unstrippable,
+    ) -> Result<AttachmentPermit, SendError> {
+        let item = self.item();
+        let upload = Upload {
+            acct: core_acct(acct),
+            dest: UploadDest::Room(room.0),
+            item: item.item(),
+            sniffed: item.sniffed(),
+            caption,
+            keep_name,
+            original: &self.0.name,
+        };
+        attachment_permit(&upload, item.inventory(), confirmed, policy)
+            .map_err(|reason| SendError::NotSent(reason.into()))
+    }
+}
+
+/// A reviewed file as the user sends it to several rooms.
+#[derive(Clone, Debug)]
+pub struct ReviewedFile {
+    /// The item.
+    pub item: Reviewed,
+    /// Whether the user kept the original name.
+    pub keep_name: bool,
+    /// The findings the user confirmed, by ID.
+    pub confirmed: Vec<u64>,
+}
+
 /// One prepared item, kept until it is sent or discarded.
 struct Held {
     room: RoomKey,
-    /// The original name, as [`Review::name`] gave it to the panel.
-    name: String,
-    prepared: Prepared,
+    item: Reviewed,
 }
 
 /// The actor's prepared items, by handle. Shared with the processing
@@ -226,20 +303,13 @@ struct Held {
 pub(super) struct Items(Arc<Mutex<HashMap<u64, Held>>>);
 
 impl Items {
-    /// Keeps `prepared` for `room` under its handle.
-    fn keep(&self, room: RoomKey, name: String, prepared: Prepared) {
+    /// Keeps `item` for `room` under its handle.
+    fn keep(&self, room: RoomKey, item: Reviewed) {
         let mut items = self
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        items.insert(
-            prepared.item(),
-            Held {
-                room,
-                name,
-                prepared,
-            },
-        );
+        items.insert(item.item().item(), Held { room, item });
     }
 
     /// Forgets an item.
@@ -260,7 +330,7 @@ impl Items {
         room: RoomKey,
         send: &AttachmentSend,
         policy: Unstrippable,
-    ) -> Result<(AttachmentPermit, Prepared), SendError> {
+    ) -> Result<(AttachmentPermit, Reviewed), SendError> {
         let mut items = self
             .0
             .lock()
@@ -269,21 +339,18 @@ impl Items {
             .get(&send.item)
             .filter(|held| held.room == room)
             .ok_or(SendError::NoSuchAttachment)?;
-        let upload = Upload {
-            acct: core_acct(acct),
-            dest: UploadDest::Room(room.0),
-            item: held.prepared.item(),
-            sniffed: held.prepared.sniffed(),
-            caption: send.caption.as_deref(),
-            keep_name: send.keep_name,
-            original: &held.name,
-        };
-        let permit = attachment_permit(&upload, held.prepared.inventory(), &send.confirmed, policy)
-            .map_err(|reason| SendError::NotSent(reason.into()))?;
+        let permit = held.item.permit(
+            acct,
+            room,
+            send.caption.as_deref(),
+            send.keep_name,
+            &send.confirmed,
+            policy,
+        )?;
         let held = items
             .remove(&send.item)
             .ok_or(SendError::NoSuchAttachment)?;
-        Ok((permit, held.prepared))
+        Ok((permit, held.item))
     }
 }
 
@@ -419,8 +486,8 @@ impl RoomAttachments {
     }
 }
 
-/// Reads the attachment settings for `room` through the room-scope lookups
-/// of D54, in one lookup. An actor started without a lookup route takes the
+/// Reads the attachment settings for `room`, or for a thread of it, through
+/// the room-scope lookups of D54, in one lookup. An actor started without a lookup route takes the
 /// registered defaults, as the send-as check takes `composer.confirm_send`'s;
 /// `None` when the room is unknown or any value could not be read, and then
 /// nothing is prepared or sent.
@@ -430,12 +497,13 @@ pub(super) async fn room_attachments(
     lookups: Option<&RoomSettingsLookups>,
     acct: AcctId,
     room: RoomKey,
+    target: LookupFor,
 ) -> Option<RoomAttachments> {
     let sdk_room = keys.room_id(room).and_then(|id| client.get_room(&id))?;
     let Some(lookups) = lookups else {
         return Some(RoomAttachments::DEFAULTS);
     };
-    let inputs = room_settings::read_inputs(client, &sdk_room).await;
+    let inputs = room_settings::read_inputs_for(client, &sdk_room, target).await;
     let asked: Vec<String> = KEYS.iter().map(|key| (*key).to_owned()).collect();
     let values = lookups.ask(&acct.to_string(), &inputs, &asked).await?;
     RoomAttachments::from_values(&values)
@@ -510,8 +578,9 @@ pub(super) async fn prepare(
         animated: prepared.animated(),
         picture,
         mime_type: prepared.mime_type(),
+        reviewed: Reviewed::new(name, prepared),
     };
-    items.keep(room, name, prepared);
+    items.keep(room, review.reviewed.clone());
     Ok(review)
 }
 
@@ -556,10 +625,15 @@ fn declared(item: &Prepared) -> AttachmentInfo {
     }
 }
 
-/// Uploads one prepared item to `room` and queues its media event, under
-/// the send-as check's permit and the core's attachment permit, both taken
-/// by value (SA-7, AT-7). The only call of an SDK upload or attachment
-/// method in kyubi.
+/// Queues the upload of one prepared item and its media event in `room`,
+/// under the send-as check's permit and the core's attachment permit, both
+/// taken by value (SA-7, AT-7), and gives the queued message's handle.
+/// `reply` is the thread it replies in, if any. The only call of an SDK
+/// upload or attachment method in kyubi.
+///
+/// Each call has the SDK upload the bytes anew, with a key of its own where
+/// the room is encrypted, so an item sent to several rooms has no address or
+/// key in common between them.
 ///
 /// # Errors
 ///
@@ -571,11 +645,12 @@ fn declared(item: &Prepared) -> AttachmentInfo {
     reason = "the one attachment upload, under its AttachmentPermit (verification.md §17, AT-7)"
 )]
 pub async fn upload(
-    timeline: &Timeline,
+    room: &Room,
+    reply: Option<Reply>,
     send: SendPermit,
     permit: AttachmentPermit,
-    item: Prepared,
-) -> Result<(), SendError> {
+    item: &Prepared,
+) -> Result<SendHandle, SendError> {
     let bound = permit.acct().raw() == send.account().raw()
         && permit.dest() == UploadDest::Room(send.room())
         && permit.item() == item.item();
@@ -590,17 +665,13 @@ pub async fn upload(
         .filename()
         .map(|_| TextMessageEventContent::plain(permit.body()));
     let config = AttachmentConfig {
-        info: Some(declared(&item)),
+        info: Some(declared(item)),
         caption,
+        reply,
         ..AttachmentConfig::default()
     };
-    let source = AttachmentSource::Data {
-        bytes: item.into_bytes(),
-        filename: permit.name().to_owned(),
-    };
-    timeline
-        .send_attachment(source, mime, config)
-        .use_send_queue()
+    room.send_queue()
+        .send_attachment(permit.name(), mime, item.bytes().to_vec(), config)
         .await
-        .map_err(|e| SendError::Queue(Box::new(e)))
+        .map_err(|_refused| SendError::Queue(Box::new(Error::FailedSendingAttachment)))
 }

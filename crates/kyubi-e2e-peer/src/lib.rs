@@ -23,6 +23,7 @@ use std::time::Duration;
 use matrix_sdk::authentication::matrix::MatrixSession;
 use matrix_sdk::config::SyncSettings;
 use matrix_sdk::encryption::verification::VerificationRequest;
+use matrix_sdk::media::{MediaFormat, MediaRequestParameters};
 use matrix_sdk::room::MessagesOptions;
 use matrix_sdk::ruma::api::client::account::register::v3::Request as RegisterRequest;
 use matrix_sdk::ruma::api::client::room::create_room::v3::{
@@ -859,6 +860,59 @@ impl Peer {
         .map_err(|_elapsed| PeerError::Timeout("a text message"))?
     }
 
+    /// Waits until a picture or a file whose body, the caption where it has
+    /// one, is exactly `body` is in the room's recent history, syncing as it
+    /// goes, and downloads it, decrypting it where the room is encrypted.
+    ///
+    /// # Errors
+    ///
+    /// [`PeerError::Timeout`] when it does not arrive within `within`, and
+    /// when the download fails.
+    pub async fn wait_for_file(
+        &self,
+        room: &RoomId,
+        body: &str,
+        within: Duration,
+    ) -> Result<ReceivedFile, PeerError> {
+        tokio::time::timeout(within, async {
+            loop {
+                self.sync_once().await?;
+                let Some(room) = self.client.get_room(room) else {
+                    continue;
+                };
+                let found = find_message(&room, |sent| {
+                    let (caption, name, source) = match sent {
+                        MessageType::Image(m) => (&m.body, m.filename(), &m.source),
+                        MessageType::File(m) => (&m.body, m.filename(), &m.source),
+                        _ => return None,
+                    };
+                    (caption == body).then(|| (name.to_owned(), source.clone()))
+                })
+                .await?;
+                let Some((_event, sender, (name, source))) = found else {
+                    continue;
+                };
+                let request = MediaRequestParameters {
+                    source,
+                    format: MediaFormat::File,
+                };
+                let bytes = self
+                    .client
+                    .media()
+                    .get_media_content(&request, false)
+                    .await
+                    .map_err(PeerError::at("download"))?;
+                return Ok(ReceivedFile {
+                    sender,
+                    name,
+                    bytes,
+                });
+            }
+        })
+        .await
+        .map_err(|_elapsed| PeerError::Timeout("a file"))?
+    }
+
     /// One `/v3/sync` round with a short server-side timeout.
     ///
     /// # Errors
@@ -902,11 +956,35 @@ impl Peer {
     }
 }
 
+/// A file [`Peer::wait_for_file`] found and downloaded.
+pub struct ReceivedFile {
+    /// Who sent it.
+    pub sender: OwnedUserId,
+    /// The name it was sent under.
+    pub name: String,
+    /// What the room's members read.
+    pub bytes: Vec<u8>,
+}
+
 /// The newest text message in the last 50 events whose body is `body`.
 async fn find_text(
     room: &Room,
     body: &str,
 ) -> Result<Option<(OwnedEventId, OwnedUserId)>, PeerError> {
+    let found = find_message(room, |sent| match sent {
+        MessageType::Text(text) if text.body == body => Some(()),
+        _ => None,
+    })
+    .await?;
+    Ok(found.map(|(event, sender, ())| (event, sender)))
+}
+
+/// The newest message in the last 50 events that `wanted` takes, with what it
+/// took from it.
+async fn find_message<T>(
+    room: &Room,
+    wanted: impl Fn(&MessageType) -> Option<T>,
+) -> Result<Option<(OwnedEventId, OwnedUserId, T)>, PeerError> {
     let mut options = MessagesOptions::backward();
     options.limit = UInt::from(50u32);
     let messages = room
@@ -920,10 +998,9 @@ async fn find_text(
         if let AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
             SyncMessageLikeEvent::Original(message),
         )) = event
-            && let MessageType::Text(text) = &message.content.msgtype
-            && text.body == body
+            && let Some(taken) = wanted(&message.content.msgtype)
         {
-            return Ok(Some((message.event_id, message.sender)));
+            return Ok(Some((message.event_id, message.sender, taken)));
         }
     }
     Ok(None)

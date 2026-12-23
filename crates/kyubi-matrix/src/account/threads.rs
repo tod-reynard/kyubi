@@ -28,12 +28,16 @@ use std::sync::Arc;
 
 use eyeball_im::VectorDiff;
 use futures_util::{FutureExt as _, StreamExt as _};
+use kyubi_core::attachment::AttachmentPermit;
 use kyubi_core::key_pool::{RowAction, needs_confirmation};
 use kyubi_core::notify::SharedEvent;
 use kyubi_core::send::SendPermit;
 use kyubi_core::thread_rules::{Subscription, ThreadFacts, UnreadCounts};
+use matrix_sdk::room::reply::{EnforceThread, Reply};
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
-use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation;
+use matrix_sdk::ruma::events::room::message::{
+    AddMentions, ReplyWithinThread, RoomMessageEventContentWithoutRelation,
+};
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, RoomId, UserId};
 use matrix_sdk::send_queue::SendHandle;
 use matrix_sdk::{Client, Room};
@@ -51,6 +55,7 @@ use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, SendError};
+use super::attachments::{Reviewed, upload};
 use super::edits::RightsWatch;
 use super::polls::PollWatch;
 use super::readers::{MemberChanges, ReadBy, next_members};
@@ -260,6 +265,21 @@ pub enum ThreadError {
     /// The actor has stopped.
     #[error("the account actor has stopped")]
     Gone,
+}
+
+/// What is sent in a thread.
+#[derive(Debug)]
+pub(crate) enum ThreadMessage {
+    /// A message, made of the text the user wrote.
+    Text(Box<RoomMessageEventContentWithoutRelation>),
+    /// A file the user reviewed, under its permit.
+    File(AttachmentPermit, Reviewed),
+}
+
+impl From<RoomMessageEventContentWithoutRelation> for ThreadMessage {
+    fn from(message: RoomMessageEventContentWithoutRelation) -> Self {
+        Self::Text(Box::new(message))
+    }
 }
 
 impl ThreadError {
@@ -970,7 +990,7 @@ impl Threads {
         &self,
         permit: SendPermit,
         thread: ThreadKey,
-        message: RoomMessageEventContentWithoutRelation,
+        message: impl Into<ThreadMessage>,
         confirmed: bool,
         main: Option<(Arc<Timeline>, u64)>,
     ) -> Result<SendHandle, ThreadError> {
@@ -986,11 +1006,27 @@ impl Threads {
         if needs_confirmation(RowAction::Reply, provenance) && !confirmed {
             return Err(ThreadError::NeedsConfirmation);
         }
-        let handle = open
-            .timeline
-            .send(message.with_relation(None).into())
-            .await
-            .map_err(|e| ThreadError::Queue(Box::new(e)))?;
+        let handle = match message.into() {
+            ThreadMessage::Text(message) => {
+                Box::pin(open.timeline.send(message.with_relation(None).into()))
+                    .await
+                    .map_err(|e| ThreadError::Queue(Box::new(e)))?
+            }
+            ThreadMessage::File(file, item) => {
+                let room = open.timeline.room();
+                let newest = newest_in(&open.timeline).await;
+                let reply = || threaded(newest.clone().unwrap_or_else(|| root.clone()));
+                // The SDK stores the file before it makes the relation, and
+                // leaves it there when that fails: what fails, fails here.
+                let empty = RoomMessageEventContentWithoutRelation::text_plain("");
+                Box::pin(room.make_reply_event(empty, reply()))
+                    .await
+                    .map_err(|e| ThreadError::Queue(Box::new(e.into())))?;
+                Box::pin(upload(room, Some(reply()), permit, file, item.item()))
+                    .await
+                    .map_err(ThreadError::SendAs)?
+            }
+        };
         // The user replied in the thread: they took part in it (TH-2).
         if let Some((room_id, root)) = self.ids.root(thread) {
             let _held = self
@@ -1263,7 +1299,28 @@ fn profile_name(profile: &TimelineDetails<Profile>, sender: &UserId) -> String {
     }
 }
 
-/// Logs a failed thread command by its name and reason, never its cause.
+/// The newest message that the thread's `timeline` holds and the server has.
+async fn newest_in(timeline: &Timeline) -> Option<OwnedEventId> {
+    timeline
+        .items()
+        .await
+        .iter()
+        .rev()
+        .filter_map(|item| item.as_event())
+        .find_map(|event| event.event_id().map(ToOwned::to_owned))
+}
+
+/// The relation of a file sent in a thread: what the thread's timeline gives
+/// a text it sends itself (`Timeline::infer_reply`, matrix-sdk-ui 0.20.1).
+/// `event_id` is the message that clients without threads show a reply to.
+const fn threaded(event_id: OwnedEventId) -> Reply {
+    Reply {
+        event_id,
+        enforce_thread: EnforceThread::Threaded(ReplyWithinThread::No),
+        add_mentions: AddMentions::Yes,
+    }
+}
+
 /// Whether `timeline` holds `event` as an item, and if so whether the
 /// account's own client could not decrypt it.
 async fn find_event(timeline: &Timeline, event: &EventId) -> Option<bool> {
@@ -1276,6 +1333,7 @@ async fn find_event(timeline: &Timeline, event: &EventId) -> Option<bool> {
         .map(|e| e.content().is_unable_to_decrypt())
 }
 
+/// Logs a failed thread command by its name and reason, never its cause.
 fn logged(command: &'static str, result: ThreadOutcome) -> ThreadOutcome {
     if let Err(e) = &result {
         tracing::warn!(name: log_events::ACCOUNT_THREAD_FAILED, command, reason = e.name());

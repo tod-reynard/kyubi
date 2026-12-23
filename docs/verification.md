@@ -12816,7 +12816,10 @@ R5-A) the account actor calls `attachment_permit` over the inventory of
 `kyubi-media`'s processed item (`kyubi_media::Prepared`) before the one
 upload path, `kyubi_matrix::account::attachments::upload`, which takes
 the permit by value and sends the name, `body` and `filename` it
-carries.
+carries. Since 2026-12-23 one item may go to several rooms
+([D232](architecture.md#decision-records)): each upload takes a permit
+of its own, for its account and room and under that room's
+`unstrippable`, so AT-6 and AT-7 hold for every one.
 
 *Sketch, as the code has it:*
 
@@ -14205,9 +14208,8 @@ silent, for the owner to confirm
 **Not proved.** That the sniffed type is right; that the independent
 parser finds everything the file holds (the reason it is independent of
 the writer); that the bytes `kyubi-media` uploads are the bytes it
-inventoried under that item; that `kyubi-matrix` builds only
-`AttachmentSource::Data`, never a path-based source (a wrapper API and
-review,
+inventoried under that item; that `kyubi-matrix` uploads those bytes and
+never a path (a wrapper API, the inventory test and review,
 [What the SDK does not do](privacy-and-security.md#what-the-sdk-does-not-do));
 the image pipeline, decoders and encoders (EX-3); that the English
 constants say what they should; that the allow-list's extensions are the

@@ -563,7 +563,7 @@ async fn send_pixel(account: &Account, timeline: &Timeline) {
         )
         .await
         .expect("the account's own joined room");
-    attachments::upload(timeline, send, permit, item)
+    attachments::upload(timeline.room(), None, send, permit, &item)
         .await
         .expect("it is queued");
 }

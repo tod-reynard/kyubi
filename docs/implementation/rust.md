@@ -666,11 +666,12 @@ Each sanctioned function carries
   which takes the core's `AttachmentPermit` by value with the send-as
   permit and the processed item
   ([verification.md §17](../verification.md#17-attachment-decisions),
-  AT-7). Its source is always `AttachmentSource::Data`; a path source,
-  which no lint can see, is caught by `kyubi-e2e`'s inventory test
-  (`no_upload_path_lacks_the_attachment_permit`). Two dev-only
-  exceptions upload eight bytes they made to test the transport: the
-  leak probe's `account` and `wire.rs`'s header comparison.
+  AT-7). It takes the processed bytes; an `AttachmentSource`, which may
+  name a path and which no lint can see, is caught by `kyubi-e2e`'s
+  inventory test (`no_upload_path_lacks_the_attachment_permit`). Two
+  dev-only exceptions upload eight bytes they made to test the
+  transport: the leak probe's `account` and `wire.rs`'s header
+  comparison.
 - **The OS time zone** (proposed): only `kyubi-ui`'s display formatter.
   `impl TryFrom<SystemTime> for jiff::ZonedDateTime` reads it through a
   trait impl the list cannot catch, so review does. Built 2026-12-13:

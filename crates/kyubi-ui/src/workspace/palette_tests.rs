@@ -233,6 +233,7 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("poll_dialog::Send", &[]),
     ("poll_dialog::Cancel", &[]),
     ("attachment_review::Send", &[]),
+    ("attachment_review::SendToRooms", &[]),
     ("attachment_review::Cancel", &[]),
     ("attachment_review::ToggleKeepName", &[]),
     ("attachment_review::ToggleOriginalQuality", &[]),

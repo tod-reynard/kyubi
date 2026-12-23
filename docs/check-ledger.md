@@ -5135,3 +5135,47 @@ Backfilled on 2026-12-19 (issue 2).
   without the nightly toolchain; it runs before the landing is asked for
   again.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, a reviewed file sent twice gets no second answer, test
+
+- **Check**: `kyubi-matrix`'s
+  `a_reviewed_file_goes_to_a_room_and_a_thread_as_their_settings_allow`,
+  on its first run.
+- **Change under test**: a file sent to several rooms
+  ([D232](architecture.md#decision-records)).
+- **What failed**: the second of two sends was uploaded, its message was
+  never sent, and no answer came in a minute.
+- **Cause**: the mock homeserver gave both uploads the same address, so
+  matrix-sdk's store most likely refused the second under a key it had
+  already (inferred, not traced). A homeserver gives every upload an
+  address of its own.
+- **Bug**: none in kyubi. A server that did repeat an address would have
+  the send end after the wait of D232, reported as not sent.
+- **Follow-up**: the test's server gives each upload its own address.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `inventory_rows_name_code_that_exists`, slip
+
+- **Check**: `kyubi-e2e`'s inventory test, before the landing.
+- **Change under test**: a file sent to several rooms (D232).
+- **What failed**: "row 46: `kyubi_matrix::account::threads` is a
+  function".
+- **Cause**: the row named a module where it names functions.
+- **Bug**: none; the row names `queue_reply`.
+- **Follow-up**: none.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `kyubi-matrix` does not compile beside two other features, limit
+
+- **Check**: `cargo clippy` on a trial merge of the landings that wait.
+- **Change under test**: a file sent to several rooms (D232), with the
+  composer's mentions (D410) and the person panel (D440).
+- **What failed**: "queries overflow the depth limit", while the
+  compiler laid out `Timeline::send`'s future.
+- **Cause**: each `async fn` that awaits another adds to the depth, and
+  the account actor's commands go down many. Each feature compiled
+  alone.
+- **Bug**: none; the two deepest calls of a broadcast are boxed.
+- **Follow-up**: a change that adds a level under the actor boxes the
+  call. The compiler's own hint, a higher limit, was not needed.
+- **Model**: `claude-opus-5-6`, in Claude Code.

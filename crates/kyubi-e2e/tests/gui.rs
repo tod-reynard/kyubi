@@ -1624,20 +1624,6 @@ fn selected_entry_text(list: &Value) -> Option<String> {
 /// `peer-a` reads the text in `general` from `kyubi-a` and in `planning`
 /// from `kyubi-b`, and the log names the steps.
 fn several_rooms(ctl: &Ctl, fixture: &Fixture) {
-    let room_of_two = |flow: &Value| {
-        let rows = flow["rows"].as_array()?;
-        let second = rows
-            .iter()
-            .enumerate()
-            .filter(|(_, r)| r["kind"] == "account")
-            .nth(1)?
-            .0;
-        rows.iter()
-            .enumerate()
-            .skip(second)
-            .find(|(_, r)| r["kind"] == "room" && r["barred"].is_null())
-            .map(|(at, _)| at)
-    };
     let staged = |s: &Value, stage: &str| {
         let flow = &s["broadcast"]["flow"];
         (flow["stage"] == stage).then(|| flow.clone())
@@ -1697,6 +1683,87 @@ fn several_rooms(ctl: &Ctl, fixture: &Fixture) {
             "broadcast.done"
         ]
     );
+    a_picture_to_several_rooms(ctl, fixture);
+}
+
+/// A picture with a caption goes to rooms of two accounts from its review
+/// dialog (D232), account 1's `general` having the focus. The question comes
+/// first, and `peer-a` then downloads the same processed picture in each
+/// room, from the right account and under the neutral name.
+fn a_picture_to_several_rooms(ctl: &Ctl, fixture: &Fixture) {
+    let within = Duration::from_secs(30);
+    let staged = |s: &Value, stage: &str| {
+        let flow = &s["broadcast"]["flow"];
+        (flow["stage"] == stage).then(|| flow.clone())
+    };
+    let photo =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../kyubi-media/tests/corpus/photo-camera.jpg");
+    let given = std::fs::metadata(&photo).expect("the photo's size").len();
+
+    ctl.act("composer::Attach", Some(json!({ "path": photo })));
+    let reviewed = ctl.until("the picture reviewed", within, |s| {
+        let review = &timeline_in(s, "acct:1", "general")?["attachment"];
+        if review["stage"] == "ready" {
+            review["len"].as_u64()
+        } else {
+            None
+        }
+    });
+    assert_ne!(reviewed, given, "the picture was processed");
+    let caption = format!("a picture to several rooms {}", fixture.run_id);
+    ctl.run(&["type", &caption]);
+    ctl.act("attachment_review::SendToRooms", None);
+    let flow = ctl.until("the list of rooms", within, |s| staged(s, "picking"));
+    assert_eq!(flow["file"], true);
+
+    ctl.run(&["type", "planning"]);
+    let row = ctl.until("planning through account 2", within, |s| {
+        room_of_two(&staged(s, "picking")?)
+    });
+    ctl.act("broadcast::Press", Some(json!({ "row": row })));
+    ctl.act("broadcast::Send", None);
+    let asked = ctl.until("the question", within, |s| staged(s, "asking"));
+    assert_eq!(asked["file"], true);
+    assert_eq!(asked["accounts"].as_array().map(Vec::len), Some(2));
+
+    ctl.act("broadcast::Confirm", None);
+    ctl.until("the end of the run", Duration::from_secs(90), |s| {
+        let left = &s["broadcast"];
+        let dialog = &timeline_in(s, "acct:1", "general")?["attachment"];
+        (left["flow"].is_null() && left["run"].is_null() && dialog.is_null()).then_some(())
+    });
+    assert_eq!(status_line(ctl), "Sent to 2 rooms");
+    for (room, from) in [("general", "user:kyubi-a"), ("planning", "user:kyubi-b")] {
+        let read = ctl.run(&[
+            "peer",
+            "peer-a",
+            "wait-file",
+            room,
+            &caption,
+            "--timeout",
+            "60s",
+        ]);
+        assert_eq!(read["from"], from, "in {room}");
+        assert_eq!(read["name"], "image.jpg", "in {room}");
+        assert_eq!(read["bytes"], reviewed, "what was reviewed, in {room}");
+    }
+}
+
+/// The place of the first room of the second account in a broadcast's rows
+/// that can receive.
+fn room_of_two(flow: &Value) -> Option<usize> {
+    let rows = flow["rows"].as_array()?;
+    let second = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r["kind"] == "account")
+        .nth(1)?
+        .0;
+    rows.iter()
+        .enumerate()
+        .skip(second)
+        .find(|(_, r)| r["kind"] == "room" && r["barred"].is_null())
+        .map(|(at, _)| at)
 }
 
 /// Pinning through `kyubi-ctl`, and an event the timeline has not loaded

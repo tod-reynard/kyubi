@@ -62,8 +62,9 @@ use image::RgbaImage;
 use kyubi_core::attachment::{FindingKind, Unstrippable, neutral_name, outbound_name};
 use kyubi_core::layout::PanelId;
 use kyubi_matrix::account::actor::{AccountHandle, Command};
-use kyubi_matrix::account::attachments::{Attachment, Done, PrepareError, Review};
+use kyubi_matrix::account::attachments::{Attachment, Done, PrepareError, Review, ReviewedFile};
 
+use super::broadcast::SeveralFile;
 use super::key_tip::Words;
 use super::previews::in_words;
 use super::saved_layouts::PanelAt;
@@ -91,6 +92,9 @@ pub mod actions {
         [
             /// Send the attachment as the review panel shows it.
             Send,
+            /// Send the attachment as the review panel shows it to several
+            /// rooms, chosen next.
+            SendToRooms,
             /// Drop the attachment without sending it.
             Cancel,
             /// Keep the file's original name, or send it under the neutral
@@ -110,6 +114,7 @@ pub mod actions {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ReviewStep {
     Send,
+    SendToRooms,
     Cancel,
     ToggleKeepName,
     ToggleOriginalQuality,
@@ -189,17 +194,17 @@ const fn kind_word(kind: FindingKind) -> &'static str {
     }
 }
 
-/// What the dialog says was found.
-const fn kind_shown(kind: FindingKind) -> &'static str {
+/// What was found, in words.
+const fn kind_named(kind: FindingKind) -> &'static str {
     match kind {
-        FindingKind::Location => "Found: a place",
-        FindingKind::Device => "Found: the device it was made with",
-        FindingKind::Person => "Found: a person's name",
-        FindingKind::Time => "Found: dates or times",
-        FindingKind::Software => "Found: the software it was made with",
-        FindingKind::Thumbnail => "Found: a small copy of the picture",
-        FindingKind::Embedded => "Found: other data stored in the file",
-        FindingKind::Unknown => "Found: parts Kyubi cannot read",
+        FindingKind::Location => "a place",
+        FindingKind::Device => "the device it was made with",
+        FindingKind::Person => "a person's name",
+        FindingKind::Time => "dates or times",
+        FindingKind::Software => "the software it was made with",
+        FindingKind::Thumbnail => "a small copy of the picture",
+        FindingKind::Embedded => "other data stored in the file",
+        FindingKind::Unknown => "parts Kyubi cannot read",
     }
 }
 
@@ -624,6 +629,10 @@ impl Workspace {
                 self.send_review(raw, window, cx);
                 return;
             }
+            ReviewStep::SendToRooms => {
+                self.review_to_rooms(panel, window, cx);
+                return;
+            }
         }
         self.data_revision += 1;
         cx.notify();
@@ -664,6 +673,84 @@ impl Workspace {
         self.dispatch_send(panel, account, room, pending, false, window, cx);
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// Whether the broadcast module is on in the room of `panel`, so that
+    /// its dialog offers several rooms.
+    fn sends_to_rooms(&self, panel: PanelId) -> bool {
+        let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
+            return false;
+        };
+        self.features
+            .resolutions(account, Some(room))
+            .iter()
+            .any(|(module, resolution)| module.as_str() == "broadcast" && resolution.active)
+    }
+
+    /// Whether the keys are in the caption of `panel`'s dialog.
+    pub(super) fn in_caption(&self, panel: u64, window: &Window, cx: &gpui::App) -> bool {
+        self.review_dialogs
+            .dialogs
+            .get(&panel)
+            .is_some_and(|draft| draft.caption.read(cx).focus_handle(cx).is_focused(window))
+    }
+
+    /// Opens the list of rooms with the panel's attachment as the dialog
+    /// shows it (`broadcast.rs`), or says why it cannot go yet. The dialog
+    /// stays until the sending begins.
+    pub(super) fn review_to_rooms(
+        &mut self,
+        panel: PanelId,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(draft) = self.review_dialogs.dialogs.get(&panel.raw()) else {
+            return;
+        };
+        let why = match &draft.stage {
+            _ if !self.sends_to_rooms(panel) => "Refused: sending to several rooms is off here",
+            _ if draft.sending => "Refused: the file is already being sent",
+            Stage::Preparing => "Refused: the file is still being processed",
+            Stage::Ready(review) if draft.sendable() => {
+                let file = SeveralFile {
+                    file: ReviewedFile {
+                        item: review.reviewed.clone(),
+                        keep_name: draft.keep_name,
+                        confirmed: if draft.confirmed {
+                            review.findings.iter().map(|f| f.id).collect()
+                        } else {
+                            Vec::new()
+                        },
+                    },
+                    handle: review.item,
+                    name: Self::review_name(draft, review),
+                    is: what_it_is(review),
+                    holds: review.findings.iter().map(|f| kind_named(f.kind)).collect(),
+                    picture: draft.picture.clone(),
+                };
+                let caption = draft.caption(cx).unwrap_or_default();
+                self.open_file_broadcast(panel, file, caption, window, cx);
+                return;
+            }
+            Stage::Ready(review) if review.parse_ok && !refused(review) => {
+                "Refused: confirm what was found in the file first"
+            }
+            Stage::Ready(_) | Stage::Failed(_) => "Refused: the file cannot be sent",
+        };
+        self.say_attaching(why, cx);
+    }
+
+    /// The attachment `item` of the panel's dialog is on its way to several
+    /// rooms: its dialog closes, if it still holds it.
+    pub(super) fn review_left(&mut self, panel: u64, item: u64) {
+        if self
+            .review_dialogs
+            .dialogs
+            .get(&panel)
+            .is_some_and(|draft| draft.item() == Some(item))
+        {
+            self.drop_review(panel);
+        }
     }
 
     /// What became of the send of the panel's attachment `item`: a queued
@@ -731,6 +818,19 @@ impl Workspace {
         let base = format!("kyubi.panel.timeline.{p}.attachment");
         let caption = draft.caption.read(cx).focus_handle(cx);
         let title = "Review the attachment before it is sent";
+        let several = self
+            .panel_numbered(p)
+            .is_some_and(|panel| self.sends_to_rooms(panel))
+            .then(|| {
+                self.text_button_in(
+                    p,
+                    vec![caption.clone()],
+                    format!("{base}.several"),
+                    "Send to several rooms\u{2026}",
+                    false,
+                    vec![Box::new(actions::SendToRooms)],
+                )
+            });
         let buttons = div()
             .flex()
             .flex_row()
@@ -744,6 +844,7 @@ impl Workspace {
                 false,
                 vec![Box::new(actions::Cancel)],
             ))
+            .children(several)
             .child(self.text_button_in(
                 p,
                 vec![caption.clone()],
@@ -876,12 +977,12 @@ impl Workspace {
                     lines.push(quiet("picture_note", note.to_owned()));
                 }
                 for (at, finding) in review.findings.iter().enumerate() {
-                    let found = kind_shown(finding.kind);
+                    let found = format!("Found: {}", kind_named(finding.kind));
                     lines.push(
                         div()
                             .id(SharedString::from(format!("{base}.finding_{at}")))
                             .role(Role::ListItem)
-                            .aria_label(found)
+                            .aria_label(found.clone())
                             .accessibility_id(format!("{base}.finding_{at}"))
                             .child(found)
                             .into_any_element(),

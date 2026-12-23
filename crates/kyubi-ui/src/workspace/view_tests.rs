@@ -3304,6 +3304,21 @@ fn a_generated_device_name_is_sent_and_cancel_sends_nothing(cx: &mut TestAppCont
     );
 }
 
+/// A small text file as the processing step leaves it, for a [`Review`]
+/// made by hand.
+///
+/// [`Review`]: kyubi_matrix::account::attachments::Review
+fn reviewed() -> kyubi_matrix::account::attachments::Reviewed {
+    use kyubi_matrix::account::attachments::{Reviewed, settings};
+    let step = settings(
+        RoomAttachments::DEFAULTS,
+        None,
+        kyubi_core::egress::NetworkPolicy::Direct,
+    );
+    let item = kyubi_media::Prepared::new(b"A note.\n".to_vec(), &step).expect("it needs no step");
+    Reviewed::new("note.txt".to_owned(), item)
+}
+
 /// What a fake actor saw of attachment commands: the original names and
 /// original-quality flags it was asked to prepare, and the sends.
 #[derive(Default)]
@@ -3387,6 +3402,7 @@ impl AccountHandle for Reviewing {
                     mime_type: "image/jpeg",
                     original_quality: original_quality.unwrap_or(room.original_quality),
                     room,
+                    reviewed: reviewed(),
                 };
                 let _answered = done.send(Ok(review));
             }

@@ -216,6 +216,13 @@ async fn act(
     let Some(target) = target else {
         return cross_sign(&peer, call.role, &user.password).await;
     };
+    let role_of = |sender: &str| {
+        seeded
+            .users
+            .iter()
+            .find(|(_, u)| u.user_id.as_str() == sender)
+            .map_or_else(|| "user:unknown".to_owned(), |(r, _)| format!("user:{r}"))
+    };
     match call.verb {
         "send" => {
             peer.send_text(&target.room_id, needs_text()?)
@@ -228,12 +235,23 @@ async fn act(
                 .wait_for_text(&target.room_id, needs_text()?, timeout)
                 .await
                 .map_err(timed_out)?;
-            let from = seeded
-                .users
-                .iter()
-                .find(|(_, u)| u.user_id == sender)
-                .map_or_else(|| "user:unknown".to_owned(), |(r, _)| format!("user:{r}"));
-            Ok(json!({ "peer": call.role, "room": room, "found": true, "from": from }))
+            Ok(
+                json!({ "peer": call.role, "room": room, "found": true, "from": role_of(sender.as_str()) }),
+            )
+        }
+        "wait-file" => {
+            let file = peer
+                .wait_for_file(&target.room_id, needs_text()?, timeout)
+                .await
+                .map_err(timed_out)?;
+            Ok(json!({
+                "peer": call.role,
+                "room": room,
+                "found": true,
+                "from": role_of(file.sender.as_str()),
+                "name": file.name,
+                "bytes": file.bytes.len(),
+            }))
         }
         "pin" => {
             // The peer pins its room's message with that text
@@ -344,6 +362,7 @@ pub(crate) fn run(
         call.verb,
         "send"
             | "wait"
+            | "wait-file"
             | "react"
             | "pin"
             | "invite"
@@ -358,7 +377,7 @@ pub(crate) fn run(
         return Err(Failure::new(
             2,
             "Usage",
-            "peer takes `send`, `wait`, `react`, `pin`, `invite`, `join`, `leave`, `link`, `thread`, `name`, `verify` or `cross-sign`",
+            "peer takes `send`, `wait`, `wait-file`, `react`, `pin`, `invite`, `join`, `leave`, `link`, `thread`, `name`, `verify` or `cross-sign`",
         ));
     }
     if call.verb == "thread" && call.root.is_none() {

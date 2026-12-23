@@ -91,7 +91,7 @@ impl AccountHandle for Keeping {
 
 /// A picture that was written again, or with `found` one that holds a place
 /// the user has to confirm.
-fn picture(item: u64, name: &str, found: bool) -> Review {
+pub(super) fn picture(item: u64, name: &str, found: bool) -> Review {
     Review {
         item,
         sniffed: Sniffed {
@@ -120,6 +120,7 @@ fn picture(item: u64, name: &str, found: bool) -> Review {
         mime_type: "image/jpeg",
         original_quality: false,
         room: RoomAttachments::DEFAULTS,
+        reviewed: super::reviewed(),
     }
 }
 

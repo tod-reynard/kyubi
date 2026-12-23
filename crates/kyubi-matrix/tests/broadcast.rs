@@ -9,17 +9,23 @@
 
 use std::time::Duration;
 
-use kyubi_matrix::account::broadcast::{BroadcastError, BroadcastOutcome, SEND_WAIT, queue, rooms};
+use kyubi_core::attachment::{Unstrippable, Upload, UploadDest, attachment_permit};
+use kyubi_core::egress::NetworkPolicy;
+use kyubi_matrix::account::attachments::{RoomAttachments, settings};
+use kyubi_matrix::account::broadcast::{
+    BroadcastError, BroadcastOutcome, SEND_WAIT, queue, queue_file, rooms,
+};
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{Keys, RoomKey};
 use kyubi_matrix::account::send_as::{SendAs, SendChecks};
 use kyubi_matrix::storage::AcctId;
+use kyubi_media::Prepared;
 use matrix_sdk::ruma::events::AnyMessageLikeEventContent;
 use matrix_sdk::ruma::events::room::message::{
     RoomMessageEventContent, RoomMessageEventContentWithoutRelation,
 };
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::ruma::{RoomId, event_id, room_id};
+use matrix_sdk::ruma::{RoomId, event_id, mxc_uri, room_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::{Client, Room};
 use matrix_sdk_test::JoinedRoomBuilder;
@@ -73,6 +79,40 @@ impl Account {
             .expect("a permit");
         let message = RoomMessageEventContentWithoutRelation::text_plain(text);
         queue(permit, &self.room, message, again)
+            .await?
+            .outcome(wait)
+            .await
+    }
+
+    /// Sends a small text file as a broadcast does.
+    async fn send_file(&mut self, again: bool, wait: Duration) -> BroadcastOutcome {
+        let key = self.keys.room(here());
+        let step = settings(RoomAttachments::DEFAULTS, None, NetworkPolicy::Direct);
+        let item = Prepared::new(b"A note.\n".to_vec(), &step).expect("it needs no step");
+        let wanted = Upload {
+            acct: kyubi_core::key_pool::AcctId::new(self.acct.as_u128()),
+            dest: UploadDest::Room(key.0),
+            item: item.item(),
+            sniffed: item.sniffed(),
+            caption: None,
+            keep_name: false,
+            original: "",
+        };
+        let file = attachment_permit(&wanted, item.inventory(), &[], Unstrippable::Refuse)
+            .expect("nothing was found");
+        let send = self
+            .checks
+            .check(
+                &self.client,
+                &self.keys,
+                SendAs::new(self.acct),
+                key,
+                LookupFor::Room,
+                None,
+            )
+            .await
+            .expect("a permit");
+        queue_file(send, &self.room, file, &item, again)
             .await?
             .outcome(wait)
             .await
@@ -179,6 +219,102 @@ async fn a_message_the_server_refuses_does_not_hold_up_the_room() {
         .await;
     a.send("later", false, SEND_WAIT).await.expect("sent");
     assert_eq!(a.waiting().await, 0);
+}
+
+/// A file's upload that the server refuses, for good or for now, fails the
+/// send and leaves neither the upload nor the message behind. Sent again, it
+/// brings the room one message.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_whose_upload_fails_leaves_nothing_behind() {
+    let mut a = account().await;
+    a.server
+        .mock_authenticated_media_config()
+        .ok_default()
+        .mount()
+        .await;
+    a.server
+        .mock_room_send()
+        .ok(event_id!("$sent:hs.test"))
+        .mount()
+        .await;
+    for (code, name) in [(413, "M_TOO_LARGE"), (429, "M_LIMIT_EXCEEDED")] {
+        let refusing = a
+            .server
+            .mock_upload()
+            .respond_with_code_and_json(
+                code,
+                json!({ "errcode": name, "error": "no", "retry_after_ms": 10 }),
+            )
+            .mount_as_scoped()
+            .await;
+        let failed = a.send_file(false, SEND_WAIT).await;
+        assert!(matches!(failed, Err(BroadcastError::NotSent)), "{failed:?}");
+        assert_eq!(a.waiting().await, 0);
+        assert!(a.room.send_queue().is_enabled());
+        assert_eq!(a.asked().await, Vec::<String>::new());
+        drop(refusing);
+    }
+    a.server
+        .mock_upload()
+        .ok(mxc_uri!("mxc://hs.test/note"))
+        .mount()
+        .await;
+    a.send_file(true, SEND_WAIT).await.expect("sent");
+    assert_eq!(a.asked().await, ["file.txt"]);
+    a.send("later", false, SEND_WAIT).await.expect("sent");
+    assert_eq!(a.waiting().await, 0);
+}
+
+/// A file the server has, whose message it then refuses, and one whose
+/// upload has no answer when the wait ends, are both reported as not sent,
+/// and nothing of either goes out later.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_half_sent_is_taken_back() {
+    let mut a = account().await;
+    a.server
+        .mock_authenticated_media_config()
+        .ok_default()
+        .mount()
+        .await;
+    let taken = a
+        .server
+        .mock_upload()
+        .ok(mxc_uri!("mxc://hs.test/a"))
+        .mount_as_scoped()
+        .await;
+    let refusing = a
+        .server
+        .mock_room_send()
+        .error_too_large()
+        .mount_as_scoped()
+        .await;
+    let failed = a.send_file(false, SEND_WAIT).await;
+    assert!(matches!(failed, Err(BroadcastError::NotSent)), "{failed:?}");
+    assert_eq!(a.asked().await, ["file.txt"]);
+    assert_eq!(a.waiting().await, 0);
+    drop((taken, refusing));
+
+    a.server
+        .mock_room_send()
+        .ok(event_id!("$sent:hs.test"))
+        .mount()
+        .await;
+    let slow = a
+        .server
+        .mock_upload()
+        .with_delay(Duration::from_secs(60))
+        .ok(mxc_uri!("mxc://hs.test/b"))
+        .mount_as_scoped()
+        .await;
+    let ended = a.send_file(false, Duration::from_secs(2)).await;
+    assert!(matches!(ended, Err(BroadcastError::NoAnswer)), "{ended:?}");
+    assert_eq!(a.waiting().await, 0);
+    drop(slow);
+    // The queue goes on at once, and holds nothing of the two files.
+    a.send("later", false, Duration::from_secs(20))
+        .await
+        .expect("sent");
+    assert_eq!(a.asked().await, ["file.txt", "later"]);
 }
 
 /// A room whose queue an earlier failure stopped takes nothing until the
