@@ -113,7 +113,10 @@
 //! what an image of one is for, what a custom emoji is called, and when a
 //! room's packs are asked for again ([`image_packs`]). For the command palette:
 //! which commands it lists for what is typed, and in which order
-//! ([`command_search`]). For the reactions to a message: which keys are shown
+//! ([`command_search`]). For what lies on the disk: what locks kyubi, and how
+//! long until a time without input does ([`lock`]); and what a log file is by
+//! its first bytes, which of its frames is read next, and what a run does with
+//! its own ([`log_file`]). For the reactions to a message: which keys are shown
 //! as one, who is counted for it, and what a press on one does ([`reactions`]).
 //!
 //! For settings that are sealed: which of an account's files counts at its
@@ -219,6 +222,10 @@ pub mod key_pool;
 pub mod key_verification;
 
 pub mod keys;
+
+pub mod lock;
+
+pub mod log_file;
 
 pub mod levels;
 

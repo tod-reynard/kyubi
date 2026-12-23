@@ -1176,10 +1176,16 @@ document in brackets at the end of an entry is the one that raised it.
   and a root kyubi set up itself is sound, since `set_owner_only`
   applies inheritance to what is already there.
 
-  *Answered by the user, 2026-12-23*
-  ([D825](architecture.md#decision-records)): yes, the check refuses an
-  owner who is neither the user kyubi runs as nor root. What was added
-  to this question on 2026-12-19 stays open.
+  *Answered 2026-12-23*: the user said that the check refuses an owner
+  who is neither the user kyubi runs as nor root
+  ([D825](architecture.md#decision-records)), and the plan they accepted
+  says the rest ([D633](architecture.md#decision-records)). A folder of
+  another user is refused; the user's own side is the user, root or
+  SYSTEM, and Administrators. On Windows the entries must pass on to new
+  files too. What others may reach is first closed to them, and kyubi
+  refuses only what stays writable for them. Files that carry entries of
+  their own are not looked at one by one: closing the folder gives the
+  files already in it the folder's entries.
 
 - **Q160. Which media loads without a click outside a joined room, and
   from other servers?**
@@ -5668,6 +5674,16 @@ document in brackets at the end of an entry is the one that raised it.
   ([D840](architecture.md#decision-records)): (a), as built. The offer
   of (c) is made only if the fault is ever seen.
 
+- **Q921. What should lock Kyubi by itself?** (Raised 2026-12-23,
+  [D636](architecture.md#decision-records).) A locked kyubi receives no
+  message and shows no notification until the passphrase is typed. Built
+  so: once a passphrase is set, the machine going to sleep locks it, and
+  neither the system's own lock nor a time without a key or click does
+  until the user turns it on. Or: (b) both are on as well, the time at
+  15 minutes, as in most password managers, for the price of silence
+  whenever nobody sits there. Or: (c) nothing locks by itself.
+  Recommended: as built.
+
 - **Q560. A long run of one person's messages.** Since
   [D264](architecture.md#decision-records) a message that follows one of
   the same person within five minutes has no name of its own. Each is
@@ -7016,7 +7032,9 @@ document in brackets at the end of an entry is the one that raised it.
   patches welcome", because the mov demuxer reads a grid only from
   seekable input (`read_image_grid` returns `AVERROR_PATCHWELCOME`
   otherwise, FFmpeg commit 41e349c). Recorded as D52, which replaces
-  D51's stdin clause with a private temporary file.
+  D51's stdin clause with a private temporary file. *Since 2026-12-23*
+  no picture is written to a file for this
+  ([D637](architecture.md#decision-records)): a tiled HEIC is refused.
 
 - **Q127. VoiceOver and the virtualized timeline.** How does VoiceOver
   on macOS read kyubi's timeline, a feed whose off-screen rows are not

@@ -11152,6 +11152,217 @@ the move of existing databases. D35 puts unsafe *operating-system* calls
 into `kyubi-platform`; these are none, and `kyubi-platform`, which small
 tools link too, would otherwise bring SQLite with it.
 
+### D632. Kyubi's processes keep their memory to themselves (accepted; details of the at-rest plan)
+
+In a release build `kyubi` and `kyubi-tor` ask the operating system, as
+the first thing they do, to leave no copy of their memory on the disk
+and to keep the user's other programs out of it
+(`kyubi_platform::harden_process`). A development build does not, so
+that a debugger reaches it. What was granted is logged; nothing that was
+refused stops a start.
+
+- **Windows.** The process's access list lets the user's other programs
+  wait for it, see that it runs and end it, and nothing more. SYSTEM and
+  Administrators keep full access. An entry for `OWNER RIGHTS` with
+  `READ_CONTROL` alone takes back the owner's right to rewrite the list.
+  KeePassXC gives itself nearly the same list by default (its
+  `Bootstrap::createWindowsDACL`, read 2026-12-23). No Windows Error
+  Reporting report is made for either program, and one made all the same
+  leaves the heap out. A library from another machine, or one that a
+  low-integrity program wrote, is not loaded.
+- **Not on Windows:** the policies that keep every foreign library out
+  (extension points, signed images, no generated code). They stop screen
+  readers that load a library into the program they read, input methods
+  and graphics drivers.
+- **Linux.** No core dump: the limit is one byte, since the kernel
+  ignores a limit of zero where a program such as systemd-coredump takes
+  the dumps and gives up a dump whose limit is one (`fs/coredump.c`,
+  read at v6.12). The limit passes to the programs Kyubi starts.
+- **`kyubi-tor` alone is not dumpable on Linux.** The plan wanted it for
+  `kyubi` too. The desktop portal opens `/proc/<pid>/root` of its caller
+  to tell a sandboxed program from others and refuses the call where it
+  cannot (`open_flatpak_info`, xdg-desktop-portal 1.20.3), and nobody
+  may open that of a process that is not dumpable (tried on Linux 6.18,
+  2026-12-23). Kyubi would lose its file dialogs and the system's dark
+  mode. For `kyubi` it is Yama's `ptrace_scope`, where the system sets
+  it, that keeps other programs out.
+- **macOS.** No core dump, and no debugger may attach.
+- **`kyubi-tor` uses `kyubi-platform`** by path. It is the one crate
+  both workspaces share; it depends on no other kyubi crate, so
+  [D5](#decision-records) stands.
+
+Reason: every other measure at rest ends where a crash report or another
+program of the same user can read the keys from memory.
+
+### D633. The data folders are the user's alone, and kyubi mends them (accepted; answers Q159; details of the at-rest plan)
+
+At its start, before it opens anything in them but the empty file of the
+lock on `<data>` (D790), kyubi looks at `<config>`, `<data>` and
+`<cache>`: whose they are, and what others may do there. The core
+decides (`folder_step`, ST-23).
+
+- **Kyubi mends before it complains.** Until now the folders were made
+  with the system's defaults, so on most machines the check of
+  [privacy-and-security.md](privacy-and-security.md#file-permissions)
+  would have refused every existing installation. A folder that others
+  can reach is first made the user's alone, and looked at again.
+- **A folder of another user is refused** (D825), and so is one that
+  others can still write to after that: they could replace what kyubi
+  reads. The user, SYSTEM or root, and Administrators count as the
+  user's own side.
+- **A folder that others can still only read is used**, and the log says
+  so.
+- **A drive that keeps no rights is used as it is**, such as a stick
+  formatted as FAT, and the log says that too. Whoever has the stick can
+  read and change what is on it, `<config>` with its network settings
+  included, so it is as safe as the pocket it is in. Kyubi knows such a
+  drive on Windows by what the volume says of itself, and elsewhere by a
+  change of the mode that reports success and changes nothing; a
+  question that fails counts as a drive that keeps rights.
+- **On Windows the entries must pass on to new files**, and an entry for
+  anyone else that lets them write counts as writing.
+
+### D634. The passphrase can be chosen, changed and given up (accepted; details of D14 and D392)
+
+- **It is done, not set.** "Protect Kyubi with a passphrase", "Change
+  the passphrase" and "Keep the keys in the system's keyring" are
+  actions. `privacy.at_rest.key_storage` says only what an installation
+  without accounts begins with; one that has accounts goes by where its
+  keys are, whatever the setting says (ST-24), so that editing it never
+  shuts anyone out.
+- **The keys stay the same keys.** The state key and the store keys move
+  as they are. No database and no file is encrypted again, and a move
+  cut short leaves one place that is complete.
+- **To a passphrase.** The accounts end. Each session is sealed into its
+  account's `session.enc`; then `keys.enc` is written in one step, and
+  from there on it counts (ST-19). Kyubi starts again and asks for the
+  passphrase. Only once it has opened the keys does kyubi delete them
+  from the keyring, each one only where it is the same there and
+  `keys.enc` holds it on the disk at that moment (ST-25).
+- **To the keyring.** The keys are written there and read back; then
+  `keys.enc` is renamed to `keys.enc.old`, and from there on the keyring
+  counts. Each session moves to the keyring as its account next saves it
+  (ST-9); until then `session.enc` opens with the account's key as
+  before. Some keyrings forget at the end of a session
+  ([Q690](open-questions.md#for-the-user)), which no reading back shows.
+  So the old file stays for a week, and longer while the keyring does
+  not hold the key that opens the list of accounts and one for each
+  account on it (ST-30). What the old file itself holds cannot be asked
+  without its passphrase. If a start finds it, and accounts, and a
+  keyring that opens and does not hold their state key, it is put back
+  and the passphrase asked for.
+  **A keyring that does not open changes nothing**: accounts that were
+  added since the move have their keys in the keyring alone, so going
+  back to the file for one bad start would shut them out. The window
+  says what is wrong, and that renaming the file by hand is the way back
+  if the keyring is gone for good. The file is no more than the disk
+  held all the time. The move is refused where the keyring holds another
+  state key.
+- **After a second move to a passphrase** the first one's file may open
+  with a passphrase that was given up. It goes at the first start in
+  which the new `keys.enc` has opened and holds every key on the disk,
+  however old it is, and every start asks. One that stays because a key
+  is missing is not written over by a later move.
+- **A question without an answer is no answer.** A keyring that fails,
+  or a file that cannot be read, never counts as "the key is not there":
+  copies in the keyring are owed on until it has said of each key that
+  it is gone or another's, and a start that cannot tell whose the shared
+  state key is stops. Before a copy is deleted the disk is told to keep
+  the name of the file that stands for it, so that a power cut does not
+  take both.
+- **A command that only reads changes none of this.** `kyubi logs` may
+  run beside the app: it takes no key over and moves no file.
+- **Each installation has a state key of its own in the keyring.** Until
+  now one under `--data-root` shared the entry `app/state-key` with the
+  one in the system's place, so that deleting it for one shut the other
+  out. An installation under `--data-root` now keeps its key under
+  `app/state-key-<id>`, the random id in `<data>/keyring-id`; at its
+  first start with this it takes the shared key over. One that is not
+  started before the other moves to a passphrase still loses its list of
+  accounts.
+- **Key files.** A passphrase can be joined by files that must be there
+  too: up to the first MiB of each, hashed, the hashes sorted and given
+  to Argon2id as its secret input. `keys.enc` does not say whether there
+  are any, and the window's text after a failure names both.
+- **Wrong tries wait.** From the fourth in a row on, 1, 2, 4, 8, 16 and
+  then 30 seconds (ST-26). It slows a person at the keyboard, not a copy
+  of the file: Argon2id does that.
+- **A forgotten passphrase** cannot be recovered. "Start over" in the
+  window moves the locked accounts into a folder of their own beside the
+  data and begins anew. Nothing is deleted, so a passphrase remembered
+  later still opens them by hand; the window names the folder.
+- **Every move happens at a start.** The keys move while no account runs
+  and no database is open. So each of the actions ends kyubi in order
+  and starts it again with `--start-again <why>`, and the window that
+  comes before the main one asks what it needs. The new process waits
+  for the old one to be gone: its standard input is a pipe that only the
+  old one holds. The option is kyubi's own and is not listed.
+
+### D635. Log files are one encrypted stream a run (accepted; details of D74)
+
+- **One file for each run**, `<cache>/logs/<start in UTC>.kylog`, and
+  not one for each account as D74's design had it: an outline is read in
+  the order things happened, across accounts, and each record names its
+  account's `acct-id`. A file for each account would also tell how many
+  there are.
+- **The format is `KYL1`**
+  ([the plan, 6.1](plans/on-device-data-security.md#61-on-disk-log-format-kyl1-framed-aead-stream)):
+  a header, then frames, each sealed for itself and numbered, and a last
+  one that says that the file was closed. A file cut short is read up to
+  the cut. Anything else that does not fit is refused (LE, component
+  137).
+- **What a file is, the core says from its first bytes:** a log of this
+  version, one kyubi does not know, or plain text.
+- **Records from before the keys are open** wait in memory and are
+  written once they are. Without the key nothing is written.
+- **A development build on a made-up root** writes plain lines, as D74
+  has it for the harness, unless its keys come from a real store.
+- **Writing.** A thread of its own writes what came in, about every
+  second. A file ends at 8 MiB and another begins; the newest ten are
+  kept.
+- **Reading.** `kyubi logs <file>` opens the keys as kyubi does: from
+  the keyring without a question, or with the passphrase, asked for on
+  the terminal without showing it or read from the file descriptor
+  `--passphrase-fd` names, never from an argument. `kyubi logs` without
+  a file lists the files there are. Plain JSON lines are still read.
+- **Any command that needs the keys opens them the same way**
+  (`authenticate`), `kyubi config` among them.
+
+### D636. A lock ends the process, and needs a passphrase (accepted; details of the at-rest plan)
+
+- **Locking is quitting and starting again at the passphrase window.**
+  The windows close at once, the accounts end in order, and the process
+  ends with everything it had in memory; a new one asks for the
+  passphrase and, once it has it, puts the windows back as at any start.
+  Wiping a running client instead would mean every buffer of matrix-sdk,
+  SQLite, GPUI and the graphics driver, which kyubi cannot reach.
+- **Without a passphrase there is no lock.** The keyring would open
+  again without a question, so a lock would only look like one. The
+  action says so and offers to set a passphrase.
+- **What locks** is the core's answer (LK, component 136): the action
+  `app::Lock`; and, each by a setting, no key, click or pointer movement
+  in a kyubi window for `privacy.at_rest.auto_lock_minutes`; the
+  system's own lock (`privacy.at_rest.lock_on_screen_lock`); and the
+  machine going to sleep (`privacy.at_rest.lock_on_sleep`).
+- **A locked kyubi receives nothing:** no messages and no notifications.
+  So only sleep locks by default, where nothing arrives anyway; the
+  other two are off until chosen
+  ([Q921](open-questions.md#for-the-user)).
+- **Sleep does not wait for long.** Windows gives a program about two
+  seconds. Where the accounts take longer to end, the rest happens after
+  the machine wakes, and a hibernation file may hold what was in memory.
+- **What each system reports.** Windows: the session's lock
+  (`WM_WTSSESSION_CHANGE`) and the suspend (`PBT_APMSUSPEND`). macOS:
+  the screen's lock (`com.apple.screenIsLocked`, which Apple does not
+  document) and `NSWorkspaceWillSleepNotification`. Linux and FreeBSD:
+  logind's `Lock` for the session and `PrepareForSleep`, the second held
+  back with a delay lock until kyubi is gone. A desktop that locks its
+  screen without telling logind goes unnoticed. The event
+  `session.watch` says what kyubi hears of.
+- **The window can be gone for some seconds.** With several profiles the
+  accounts take their ordinary time to end (D134), up to ten seconds,
+  before the passphrase window comes.
+
 ### D640. The emoji setting is applied where GPUI lays out text, so it holds in input fields too (accepted)
 
 The owner reported on 2026-12-23 that the composer draws the system's
