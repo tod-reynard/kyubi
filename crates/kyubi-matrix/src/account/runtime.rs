@@ -60,7 +60,7 @@ impl Runtimes {
         if running.ended {
             drop(running);
             runtime.shutdown_background();
-            return Err(io::Error::other("kyubi is quitting"));
+            return Err(io::Error::other("Kyubi is quitting"));
         }
         let id = running.next;
         running.next += 1;

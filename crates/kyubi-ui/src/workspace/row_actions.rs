@@ -309,9 +309,10 @@ impl Workspace {
         }
         let panel = self.layout.focused_panel();
         if self.select_key(panel, RowKey(row), cx) {
+            self.leave_pinned(panel);
             self.status = None;
         } else {
-            self.status = Some("Refused: the timeline lists no such row".into());
+            self.status = Some("Refused: that message is not here any more".into());
         }
         cx.notify();
     }
@@ -374,7 +375,7 @@ impl Workspace {
     pub(super) fn chosen_row(&mut self, cx: &mut Context<'_, Self>) -> Option<TimelineRow> {
         let row = self.selected_row().cloned();
         if row.is_none() {
-            self.status = Some("Refused: no row selected".into());
+            self.status = Some("Refused: no message selected".into());
             cx.notify();
         }
         row
@@ -395,12 +396,12 @@ impl Workspace {
             return;
         }
         self.status = Some(match &row.content {
-            RowContent::Message { body } => {
+            RowContent::Message { body, .. } => {
                 let text = self.masked_body(&row, body);
                 let from = self.focused_origin();
                 StatusLine::copied("Message", clipboard::copy(&text, from.as_ref(), cx))
             }
-            _ => "Refused: the selected row has no text to copy".into(),
+            _ => "Refused: the selected message has no text to copy".into(),
         });
         cx.notify();
     }
@@ -563,7 +564,7 @@ impl Workspace {
                 // A quote is sent, so it never takes a spoiler's text, even
                 // one this panel has revealed.
                 let text = match &row.content {
-                    RowContent::Message { body } => self.masked_body(row, body),
+                    RowContent::Message { body, .. } => self.masked_body(row, body),
                     _ => String::new(),
                 };
                 let quoted = text.lines().fold(String::new(), |mut q, line| {
@@ -760,6 +761,7 @@ mod tests {
                 shield: Shield::None,
                 html: None,
                 caption_html: None,
+                addressed: None,
                 image: None,
                 file: None,
                 utd,

@@ -59,8 +59,8 @@ pub struct Pins;
 // version (Maturity `Spec`, features-and-mscs.md, Flag tier).
 feature_flag! {
     pub static PINS_FLAG: pins {
-        title: "Pinned events",
-        description: "Pin and unpin events where you may, and list a room's pinned events.",
+        title: "Pinned messages",
+        description: "Pin and unpin messages where you may, and list a room's pinned messages.",
         default: true,
         merge: Replace,
         restricted: false,
@@ -69,8 +69,8 @@ feature_flag! {
 }
 
 static INFO: ModuleInfo = ModuleInfo {
-    title: "Pinned events",
-    description: "Pin a room's important events, unpin them, and list the pinned events.",
+    title: "Pinned messages",
+    description: "Pin a room's important messages, unpin them, and list the pinned messages.",
     mscs: &[],
     docs: "pinned-events",
 };
@@ -110,9 +110,9 @@ static SETTINGS: [&SettingGroup; 1] = [&PINS_FLAG];
 actions!(
     pins,
     [
-        /// Pin the selected event of the timeline.
+        /// Pin the selected message of the timeline.
         Pin,
-        /// Unpin the selected entry of the pinned-events list, or else the selected event of the timeline.
+        /// Unpin the selected entry of the list of pinned messages, or else the selected message of the timeline.
         Unpin,
     ]
 );
@@ -120,13 +120,13 @@ actions!(
 /// Every action with its palette entry and the request it hands the host.
 const ACTIONS: [(PaletteEntry, HostRequest); 2] = [
     (
-        palette("Pin event", "Pin the selected event in this room"),
+        palette("Pin message", "Pin the selected message in this room"),
         HostRequest::PinSelected,
     ),
     (
         palette(
-            "Unpin event",
-            "Unpin the selected pinned event, or the selected event",
+            "Unpin message",
+            "Unpin the selected pinned message, or the selected message",
         ),
         HostRequest::UnpinSelected,
     ),
@@ -136,7 +136,7 @@ const fn palette(title: &'static str, description: &'static str) -> PaletteEntry
     PaletteEntry {
         title,
         description,
-        category: "Pinned events",
+        category: "Pinned messages",
         when: "Timeline",
     }
 }

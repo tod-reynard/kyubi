@@ -1659,6 +1659,26 @@ fn a_menu_keeps_its_keys_when_a_panel_closes_under_it() {
     end(running);
 }
 
+/// B73, as the walk found it: a dock, the account manager and a zoom, then a
+/// press in the window's corner and a copy, left the keys with an element
+/// that no frame drew. It no longer happened when this was written, so the
+/// test has never failed.
+#[test]
+fn the_keys_stay_with_what_is_drawn_after_a_zoom() {
+    use crate::actions::Side::{Bottom, Left, Right};
+    for side in [Left, Right, Bottom] {
+        let mut running = Running::start(KeymapPreset::Kyubi, 0);
+        act(&mut running, Box::new(crate::actions::FocusDock { side }));
+        for keys in ["space l f", "space o a"] {
+            take(&mut running, &Step::Key(keys));
+        }
+        act(&mut running, Box::new(crate::actions::ToggleZoom));
+        take(&mut running, &Step::Press(0, 0));
+        take(&mut running, &Step::Key("ctrl-c"));
+        end(running);
+    }
+}
+
 /// B347, as the walk found it with another seed: the space rail's tiles
 /// showed that the pointer was over them only once something else drew.
 #[test]

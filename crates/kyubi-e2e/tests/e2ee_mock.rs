@@ -550,7 +550,7 @@ impl Account {
             a.rows.get(&room).is_some_and(|rows| {
                 rows.iter().any(|r| {
                     r.send_state == SendState::Sent
-                        && matches!(&r.content, RowContent::Message { body: b } if b == body)
+                        && matches!(&r.content, RowContent::Message { body: b, .. } if b == body)
                 })
             })
         })

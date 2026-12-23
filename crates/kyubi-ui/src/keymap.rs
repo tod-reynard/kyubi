@@ -1032,6 +1032,13 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         const STOPPED: &str = "Verification && reset_stopped && !Input";
         const PASSWORD: &str = "ResetPassword > Input";
         rows.extend([
+            // The window that asks for the passphrase (D392).
+            all(
+                "enter",
+                crate::unlock::actions::Submit,
+                "UnlockPassphrase > Input",
+            ),
+            all("secondary-q", crate::unlock::actions::Quit, "Unlock"),
             vim("space o v", verification::Open::default(), WS),
             bare("j", verification::SelectNext, VERIFY),
             all("down", verification::SelectNext, VERIFY),
@@ -1490,6 +1497,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("escape", quiet::Close, DIALOG),
         ]);
     }
+    rows.extend(jump_rows(os));
     rows.extend(kyubi_rows(os));
     // `secondary-1` to `secondary-9` focus that tab group of the centre. The
     // `kyubi` preset gives them to the spaces, and reaches the groups from
@@ -1560,12 +1568,35 @@ fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
     rows
 }
 
+/// Back and forward through what had the focus, by the keys browsers and
+/// editors have for it on `os`, in every preset and in text too (D494):
+/// `alt` with an arrow, and on macOS, where that moves by word in text,
+/// `cmd` with a bracket. Outside text the arrows work there as well, for
+/// the layouts that type a bracket with `alt`.
+fn jump_rows(os: OperatingSystem) -> Vec<Row> {
+    const WS: &str = "Workspace";
+    // Over the input's own meaning of the chord, if it has one.
+    const IN_TEXT: &str = "Workspace > Input";
+    let mac = matches!(os, OperatingSystem::Mac);
+    let arrows = if mac { "Workspace && !Input" } else { WS };
+    let mut rows = vec![
+        all("alt-left", actions::JumpBack, arrows),
+        all("alt-right", actions::JumpForward, arrows),
+    ];
+    if mac {
+        for context in [WS, IN_TEXT] {
+            rows.push(all("cmd-[", actions::JumpBack, context));
+            rows.push(all("cmd-]", actions::JumpForward, context));
+        }
+    }
+    rows
+}
+
 /// The rows of the `kyubi` preset alone on `os` (D101, D119): bare keys
 /// that act on the selected message, the panel modifier's chords for
 /// panels and docks, and `secondary` chords that open things and act on
 /// the app. Every chord holds in text too.
 fn kyubi_rows(os: OperatingSystem) -> Vec<Row> {
-    const WS: &str = "Workspace && !Input";
     let mut rows = vec![
         // In text too, over the input's own meaning of the chord, if it
         // has one: at the same depth the later binding wins.
@@ -1573,8 +1604,6 @@ fn kyubi_rows(os: OperatingSystem) -> Vec<Row> {
         kyubi("secondary-w", actions::Close, "TabGroup > Input"),
         // A new-tab panel (D104, D112), in text too, as `secondary-w` is.
         kyubi("secondary-t", actions::NewTab, "Workspace"),
-        kyubi("alt-left", actions::JumpBack, WS),
-        kyubi("alt-right", actions::JumpForward, WS),
         kyubi("enter", accounts::Reply, ROW),
         kyubi("r", accounts::PickReaction, ROW),
     ];

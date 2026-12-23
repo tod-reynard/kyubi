@@ -16,7 +16,7 @@ use gpui::{
 };
 use gpui_base::input::Input;
 use gpui_component::tooltip::Tooltip;
-use kyubi_core::layout::{Axis, OpenKind, PanelId, Region, Side};
+use kyubi_core::layout::{Axis, NodeView, OpenKind, PanelId, Region, Side};
 use kyubi_core::notify::badge_total;
 use kyubi_core::room_tree::{self, Presence};
 use kyubi_matrix::account::actor::{AccountState, Tab};
@@ -119,6 +119,18 @@ pub(super) fn id_text(text: impl Into<SharedString>, ids: &[&str]) -> StyledText
     id_draw::styled(id_draw::draw_ids(&text, &at), &[])
 }
 
+/// `text` as [`id_text`] draws it, on one line cut short with an ellipsis.
+/// GPUI looks for the place to cut in the face around the text, so one that
+/// is all identifiers (`all_ids`) stands in theirs, which is wider: else the
+/// ellipsis is past the edge.
+pub(super) fn id_line(text: impl Into<SharedString>, ids: &[&str], all_ids: bool) -> Div {
+    div()
+        .min_w_0()
+        .truncate()
+        .when(all_ids, |d| d.font_family(MONO))
+        .child(id_text(text, ids))
+}
+
 /// `text` as [`id_text`] draws it, laid out to wrap between words only,
 /// never inside one of `ids` (D130). `name` names its parts for the tests.
 pub(super) fn id_wrap(text: &str, ids: &[&str], name: &str) -> Div {
@@ -156,6 +168,13 @@ pub(super) fn count_text(count: u64) -> String {
     } else {
         count.to_string()
     }
+}
+
+/// Whether the rooms of `tab` have come for `account`, however few they
+/// are: before its first sync an account has not said which it has, and the
+/// list follows the choice of a tab a moment later.
+fn tab_has_come(account: &AccountModel, tab: Tab) -> bool {
+    account.state != AccountState::Starting && account.tab_rooms_for == Some(tab)
 }
 
 impl Workspace {
@@ -211,8 +230,13 @@ impl Workspace {
                                     .child(self.render_tree(p, &label, cx))
                                     .children(self.render_on_screen(p, cx)),
                             })
-                            .children(self.render_leaving(p, "navigator"))
-                            .children(self.render_navigator_report(p)),
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .px(scaled(8.))
+                                    .children(self.render_leaving(p, "navigator"))
+                                    .children(self.render_navigator_report(p)),
+                            ),
                     ),
             )
             .into_any_element()
@@ -858,6 +882,7 @@ impl Workspace {
                     format!("kyubi.panel.navigator.{p}.filter"),
                     focus,
                 ))
+                .child(a11y::field_border(&filter.input, t.divider, t.accent))
                 .flex_none()
                 .mx(scaled(8.))
                 .mt(scaled(8.))
@@ -869,8 +894,6 @@ impl Workspace {
                 .items_center()
                 .gap(scaled(6.))
                 .rounded(RADIUS_CONTROL)
-                .border_1()
-                .border_color(t.divider)
                 .bg(t.background)
                 .text_size(scaled(12.))
                 .child(icon(Icon::Search, 13.).text_color(t.text_muted))
@@ -905,6 +928,19 @@ impl Workspace {
         .map(|region| region.typing_in(filter.input.read(cx).focus_handle(cx)))
     }
 
+    /// What the focused navigator's filter was asked for and no room here
+    /// has: the switcher opens with it typed, since it looks in every
+    /// account and space.
+    pub(super) fn nav_sought_in_vain(&self, cx: &App) -> Option<String> {
+        let focused = self.panel_kind(self.layout.focused_panel());
+        if focused != PanelKind::View(ViewKind::Navigator) {
+            return None;
+        }
+        let filter = self.navigator.filter.as_ref()?;
+        let sought = filter.input.read(cx).value().trim().to_owned();
+        (!sought.is_empty() && self.nav_rows().is_empty()).then_some(sought)
+    }
+
     /// The room tree, of which only the rows on screen are drawn.
     fn render_tree(&self, p: u64, label: &str, cx: &Context<'_, Self>) -> AnyElement {
         let rows = Rc::new(self.nav_rows());
@@ -932,11 +968,16 @@ impl Workspace {
         // Nothing is said of accounts while the registry's are being read
         // or a login runs: there may be one in a moment.
         let none = self.live_accounts().is_empty();
+        let awaited = self
+            .accounts
+            .get(self.nav.account)
+            .filter(|m| !tab_has_come(m, self.nav.tab))
+            .and_then(|m| super::timeline_view::awaited(m.state, "Loading rooms\u{2026}"));
         let said = match (none, filtered) {
             (true, _) if self.pending_logins > 0 => "",
             (true, _) => "No accounts yet",
             (false, true) => "No room here has that name",
-            (false, false) => "No rooms here",
+            (false, false) => awaited.unwrap_or("No rooms here"),
         };
         let empty = div()
             .px(scaled(12.))
@@ -947,7 +988,10 @@ impl Workspace {
             .gap(scaled(10.))
             .text_size(scaled(12.))
             .text_color(self.tokens.text_muted)
-            .child(said)
+            .child(super::timeline_view::come_late(
+                format!("tree-{p}-says-{:?}-{said}", self.nav.tab),
+                div().child(said),
+            ))
             .when(none && self.pending_logins == 0, |d| {
                 d.child(self.text_button(
                     p,
@@ -955,6 +999,24 @@ impl Workspace {
                     "Add an account",
                     true,
                     Box::new(add_account::Add),
+                ))
+            })
+            .when(!none && filtered, |d| {
+                d.child(self.text_button(
+                    p,
+                    format!("kyubi.panel.navigator.{p}.seek_everywhere"),
+                    "Look everywhere",
+                    false,
+                    Box::new(crate::actions::switcher::Open),
+                ))
+            })
+            .when(!none && !filtered && awaited.is_none(), |d| {
+                d.child(self.text_button(
+                    p,
+                    format!("kyubi.panel.navigator.{p}.first_room"),
+                    "Create or join a room",
+                    false,
+                    Box::new(create_join::OpenCreateJoin),
                 ))
             });
         div()
@@ -966,6 +1028,8 @@ impl Workspace {
             .flex_col()
             .flex_1()
             .min_h_0()
+            // What an empty list says is cut where the window is too low.
+            .overflow_hidden()
             .py(scaled(3.))
             .map(|d| {
                 if count == 0 {
@@ -1259,18 +1323,19 @@ impl Workspace {
     }
 
     /// What is on screen in the centre when it is split: each group's shown
-    /// panel, the focused one marked. A click focuses it.
+    /// panel, in the order the groups are read in, the focused one marked. A
+    /// click focuses it.
     fn render_on_screen(&self, p: u64, cx: &Context<'_, Self>) -> Option<AnyElement> {
         let t = &self.tokens;
-        let in_centre = |panel: &PanelId| {
-            let group = self.layout.group_of(*panel);
-            group.and_then(|g| self.layout.region_of(g)) == Some(Region::Centre)
-        };
         let shown: Vec<PanelId> = self
             .layout
-            .panels()
+            .reading_order(Region::Centre)
             .into_iter()
-            .filter(|panel| in_centre(panel) && self.on_screen(*panel))
+            .filter_map(|group| match self.layout.node(group) {
+                Some(NodeView::TabGroup { panels, active, .. }) => panels.get(active).copied(),
+                _ => None,
+            })
+            .filter(|panel| self.on_screen(*panel))
             .collect();
         if shown.len() < 2 {
             return None;

@@ -11,12 +11,16 @@
 use std::time::Duration;
 
 use gpui::{
-    Context, IntoElement, KeyBinding, ParentElement, Render, Role, SharedString, Styled,
-    Subscription, Task, Window, div, prelude::*, relative,
+    Action, App, Context, FontWeight, IntoElement, KeyBinding, ParentElement, Render, Role,
+    SharedString, Styled, Subscription, Task, Window, div, prelude::*, relative,
 };
 use kyubi_core::keys::{EntryLabel, KeyGroup, PendingBinding, WhichKeyEntry};
 
+use crate::assets::{Icon, icon};
+use crate::features::{PaletteOffer, palette_offer};
+use crate::palette::catalogue::words_for;
 use crate::theme::{Tokens, scaled};
+use crate::workspace::key_tip::key_cap;
 
 /// The overlay's show delay, `keyboard.which_key_delay`'s proposed default.
 const DELAY_MS: u32 = 300;
@@ -43,6 +47,36 @@ const GROUPS: &[(&str, &str)] = &[
 struct Row {
     key: SharedString,
     label: SharedString,
+    /// Whether the key is followed by others, which `label` names.
+    more: bool,
+}
+
+/// The width of one entry: a key and a line of words. The overlay has as
+/// many beside each other as fit.
+const ENTRY: f32 = 330.;
+
+/// What a key that runs `action` does, in plain words: the command
+/// palette's (D165), a module's own, or for an action neither names the
+/// first sentence of its documentation.
+fn words(action: &dyn Action, window: &Window, cx: &App) -> String {
+    let name = action.name();
+    if let PaletteOffer::Module { title, .. } = palette_offer(name, window, cx) {
+        return title.to_owned();
+    }
+    words_for(action).unwrap_or_else(|| {
+        cx.action_documentation()
+            .get(name)
+            .map_or_else(|| name.to_owned(), |doc| first_sentence(doc))
+    })
+}
+
+/// The first sentence of a documentation comment, on one line, without its
+/// full stop and code marks.
+fn first_sentence(doc: &str) -> String {
+    let paragraph = doc.trim().split("\n\n").next().unwrap_or_default();
+    let line = paragraph.split_whitespace().collect::<Vec<_>>().join(" ");
+    let sentence = line.split(". ").next().unwrap_or_default();
+    sentence.trim_end_matches('.').replace('`', "")
 }
 
 /// How long the pending keys have waited.
@@ -72,6 +106,9 @@ impl Wait {
 pub struct WhichKey {
     tokens: Tokens,
     rows: Option<Vec<Row>>,
+    /// The keys pressed so far, and what they stand for if they have a name.
+    keys: SharedString,
+    pending: Option<SharedString>,
     wait: Wait,
     _subscription: Subscription,
 }
@@ -107,6 +144,8 @@ impl WhichKey {
         Self {
             tokens,
             rows: None,
+            keys: SharedString::default(),
+            pending: None,
             wait: Wait::Idle,
             _subscription: subscription,
         }
@@ -190,8 +229,6 @@ impl WhichKey {
         let id = |k: &str| {
             u32::try_from(keys.binary_search_by(|x| x.as_str().cmp(k)).unwrap_or(0)).unwrap_or(0)
         };
-        let action_names: Vec<&'static str> =
-            candidates.iter().map(|b| b.action().name()).collect();
         let bindings: Vec<PendingBinding> = binding_keys
             .iter()
             .zip(0u32..)
@@ -215,33 +252,34 @@ impl WhichKey {
         let entries: Option<Vec<WhichKeyEntry>> =
             kyubi_core::keys::which_key(&pending_ids, &bindings, &groups, elapsed, DELAY_MS);
 
-        let docs = cx.action_documentation().clone();
         self.rows = entries.map(|entries| {
             entries
                 .into_iter()
                 .map(|e| {
                     let key = keys.get(e.next as usize).cloned().unwrap_or_default();
                     let label = match e.label {
-                        EntryLabel::Action(a) => {
-                            action_names.get(a as usize).map_or_default(|name| {
-                                docs.get(name)
-                                    .and_then(|d| d.lines().next())
-                                    .unwrap_or(name)
-                                    .to_owned()
-                            })
-                        }
+                        EntryLabel::Action(a) => candidates
+                            .get(a as usize)
+                            .map_or_default(|b| words(b.action(), window, cx)),
                         EntryLabel::Group(g) => registry
                             .get(g as usize)
                             .map_or_default(|(_, n)| (*n).to_owned()),
-                        EntryLabel::Unnamed => format!("+{} bindings", e.bindings),
+                        EntryLabel::Unnamed => format!("{} more keys", e.bindings),
                     };
                     Row {
                         key: key.into(),
                         label: label.into(),
+                        more: !matches!(e.label, EntryLabel::Action(_)),
                     }
                 })
                 .collect()
         });
+        let prefix = pending_text.join(" ");
+        self.pending = registry
+            .iter()
+            .find(|(keys, _)| *keys == pending_text)
+            .map(|(_, name)| SharedString::from(*name));
+        self.keys = prefix.into();
         if self.rows.is_some() {
             // Keep GPUI's fixed 1 s timeout from cancelling the sequence while
             // the overlay is open.
@@ -270,35 +308,107 @@ impl Render for WhichKey {
             .left(scaled(12.))
             .right(scaled(12.))
             .max_h(relative(0.6))
+            .overflow_y_scroll()
             .flex()
             .flex_col()
-            .flex_wrap()
-            .content_start()
-            .p_2()
-            .gap_x_6()
-            .gap_y_0p5()
+            .gap(scaled(8.))
+            .px(scaled(14.))
+            .py(scaled(10.))
             .bg(t.overlay)
             .border_1()
             .border_color(t.border)
             .rounded(crate::theme::RADIUS_OVERLAY)
             .shadow_lg()
-            .children(rows.iter().enumerate().map(|(i, r)| {
+            .child(
                 div()
-                    .id(SharedString::from(format!("which-key-{i}")))
-                    .role(Role::ListItem)
-                    .aria_label(format!("{}: {}", r.key, r.label))
                     .flex()
                     .flex_row()
-                    .gap_3()
-                    .child(
+                    .items_center()
+                    .gap(scaled(8.))
+                    .child(key_cap(t, &self.keys))
+                    .children(self.pending.clone().map(|name| {
                         div()
-                            .w(scaled(70.))
-                            .font_family(crate::assets::MONO)
-                            .text_color(t.accent)
-                            .child(r.key.clone()),
-                    )
-                    .child(div().text_color(t.text).child(r.label.clone()))
-            }))
+                            .text_size(scaled(12.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(t.text_muted)
+                            .child(name)
+                    })),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap_x(scaled(16.))
+                    .gap_y(scaled(4.))
+                    .children(rows.iter().enumerate().map(|(i, r)| entry(t, i, r))),
+            )
             .into_any_element()
+    }
+}
+
+/// One entry: the key in a cap, in a column of its own so that the words
+/// start on one line, and a mark on a key that others follow.
+fn entry(t: &Tokens, i: usize, row: &Row) -> impl IntoElement {
+    div()
+        .id(SharedString::from(format!("which-key-{i}")))
+        .role(Role::ListItem)
+        .aria_label(format!("{}: {}", row.key, row.label))
+        .w(scaled(ENTRY))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(scaled(10.))
+        .child(
+            div()
+                .flex_none()
+                .min_w(scaled(52.))
+                .flex()
+                .flex_row()
+                .child(key_cap(t, &row.key)),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .text_color(if row.more { t.accent } else { t.text })
+                .child(row.label.clone()),
+        )
+        .when(row.more, |d| {
+            d.child(icon(Icon::ChevronRight, 12.).text_color(t.accent))
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use kyubi_settings::groups::KeymapPreset;
+
+    use super::first_sentence;
+    use crate::palette::catalogue::words_for;
+
+    /// Every sequence of keys of every preset says in plain words what it
+    /// does, and not with its action's documentation.
+    #[test]
+    fn every_sequence_has_words() {
+        let mut without = Vec::new();
+        for preset in [
+            KeymapPreset::Kyubi,
+            KeymapPreset::VimLike,
+            KeymapPreset::Standard,
+        ] {
+            for bound in crate::keymap::defaults(preset) {
+                if bound.keystrokes.contains(' ') && words_for(&*bound.action).is_none() {
+                    without.push((bound.keystrokes, bound.action.name()));
+                }
+            }
+        }
+        assert_eq!(without, vec![]);
+    }
+
+    #[test]
+    fn an_action_without_words_says_its_first_sentence() {
+        let doc = "Open a `details` block,\nor close it. With no arguments,\nall.\n\nMore.";
+        assert_eq!(first_sentence(doc), "Open a details block, or close it");
+        assert_eq!(first_sentence("Go."), "Go");
+        assert_eq!(first_sentence(""), "");
     }
 }

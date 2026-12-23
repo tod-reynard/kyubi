@@ -567,3 +567,29 @@ fn what_is_not_pictured_is_said(cx: &mut TestAppContext) {
     answer(&asked, cx, large);
     assert!(note(cx).is_some_and(|said| said.contains("large")));
 }
+
+/// The lines stand beside the picture where the panel has room for both,
+/// and under it in a narrow one, where they would get a word each.
+#[gpui::test]
+fn the_lines_go_under_the_picture_in_a_narrow_panel(cx: &mut TestAppContext) {
+    let (workspace, cx, asked) = open(cx);
+    let panel = focused(&workspace, cx);
+    attach(&workspace, cx, panel, "photo.jpg");
+    let mut review = picture(1, "photo.jpg", false);
+    review.picture = Some(Arc::new(PreviewPixels {
+        width: 300,
+        height: 200,
+        rgba: vec![0; 300 * 200 * 4],
+    }));
+    answer(&asked, cx, review);
+    let lines: &'static str = format!("attachment-lines-{panel}").leak();
+    for (width, beside) in [(1200., true), (340., false)] {
+        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(900.)));
+        draw(cx);
+        let shown = cx.debug_bounds("attachment-picture").expect("a picture");
+        let lines = cx.debug_bounds(lines).expect("its lines");
+        assert_eq!(lines.left() >= shown.right(), beside, "{width}: {lines:?}");
+        assert_eq!(lines.top() < shown.bottom(), beside, "{width}: {lines:?}");
+        assert!(lines.size.width >= gpui::px(200.), "{width}: {lines:?}");
+    }
+}

@@ -53,7 +53,7 @@ use crate::theme::scaled;
 use crate::workspace::{LastShown, Seat, Windows, Workspace};
 
 mod switcher;
-pub(crate) use switcher::mark;
+pub(crate) use switcher::tag;
 
 /// The setting that says what a profile is called.
 const LABEL: &str = "profile.label";

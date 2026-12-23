@@ -757,7 +757,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 - [ ] Decide on switchable icon themes
       ([D210](docs/architecture.md#decision-records)). The owner raised
       them on 2026-12-21 and chose Lucide as the default on 2026-12-22.
-      `appearance.emoji` switches the emoji face; icons have one set.
+      `appearance.emoji` switches the emoji face; icons have one set,
+      whose thickness `appearance.icon_stroke` sets
+      ([D600](docs/architecture.md#decision-records)).
       [The research](docs/research/2026-12-21-emoji-and-icon-sets.md)
       names the sets with a free licence, Phosphor (six weights) and
       Tabler among them. Done when the owner has said whether kyubi gets
@@ -792,13 +794,12 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   [design/README.md](docs/design/README.md),
   [D91, D98](docs/architecture.md#decision-records)), left out of the
   pass of 2026-12-16, which put looks and navigation first. Each part is
-  done with its action, binding, palette entry and view test:
-  - a timeline's member sidebar gives way, or lies over the messages,
-    when the panel is too narrow for both;
+  done with its action, binding, palette entry and view test (the member
+  sidebar lies over the messages of a narrow panel since 2026-12-23,
+  `the_members_stand_over_the_messages_of_a_narrow_panel`):
   - the space rail's buttons for threads and invites, and its wide form
     with names (direct messages have theirs in the item
     *The navigator's orders, rows, direct messages and create or join*);
-  - successive messages of one sender under one name;
   - how the account trusts a member's identity, in the member list's
     rows;
   - the navigator's filter kept between runs (its folds and browsed
@@ -932,18 +933,17 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       and Features views, the space browser's prompts and the send
       confirmations; the font check on the bundled Source Code Pro; the
       colour-separation property test; labels that name a sender without
-      a display name without their ID. Left: (1) the thread list's root
-      and latest senders (`ThreadEntrySnap::root_sender`,
-      `kyubi-matrix::account::threads::sender_name`) and a reply
-      preview's sender still stand for a sender without a display name
-      by their user ID, which reaches the thread list's labels and
-      snapshot (B81): they need what `TimelineRow::sender_id` gives
-      rows, and the reply quote and pinned list then draw such an ID in
-      `MONO`; (2) the status line's last message and OS notifications
-      draw text the window cannot set a face in, and a status message
-      that names an ID stays in the text face; (3) once a theme or a
-      setting can change the monospace face, the face is checked when it
-      is loaded, as
+      a display name without their ID. Built 2026-12-22: the thread
+      list's root and latest senders (D260, B211). Left: (1) a reply
+      preview's sender, and a thread chip's latest sender
+      (`RootSummary::latest_sender`), still stand for a sender without a
+      display name by their user ID (B81): they need what
+      `TimelineRow::sender_id` gives rows, and the reply quote and
+      pinned list then draw such an ID in `MONO`; (2) the status line's
+      last message and OS notifications draw text the window cannot set
+      a face in, and a status message that names an ID stays in the text
+      face; (3) once a theme or a setting can change the monospace face,
+      the face is checked when it is loaded, as
       `assets::tests::the_monospace_face_tells_look_alike_characters_apart`
       checks the bundled one, and one that fails is refused with a
       message rather than used; (4) a room alias may hold characters
@@ -1239,17 +1239,6 @@ What M6 built is under Done. What is left of the rules in
       in the row. Done when it fails on the frozen spec's stub bodies
       and passes on the proved ones.
 
-- [ ] When a room's send queue takes a message of a broadcast
-      ([D231](docs/architecture.md#decision-records)). *Problem:*
-      `admitted`, `settled`, `standing` and `ended` in
-      `kyubi-matrix::account::broadcast` are synchronous and tested, but
-      they decide over plain data outside the core (D15): whether a
-      queue is refused or started, and what a failed send comes to.
-      *Intended outcome:* they are functions of `kyubi-core::broadcast`,
-      specified with "a room gets a message once" and "every send ends
-      in one outcome". *Done when:* they are proved and the shell only
-      converts the queue's reports.
-
 - [ ] The wrong-account guards' independent test (WA-1 to WA-7,
       component 102;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
@@ -1288,6 +1277,71 @@ What M6 built is under Done. What is left of the rules in
 - [ ] The mutation pass of component 96 (verification.md section 96,
       [D84](docs/architecture.md#decision-records)): mutants 14 to 22
       have not been run. Done when each is killed or explained.
+
+- [ ] Message text, component 112 (MT-1 to MT-8;
+      [verification.md §112](docs/verification.md#112-message-text),
+      [D266](docs/architecture.md#decision-records)): where the web
+      addresses stand in a message's text, which text of a formatted
+      body is looked through for them, and whether a text is only emoji.
+      The spec was frozen on 2026-12-22 (ledger entry "Message text")
+      and audited the same day (D89), with no change. The verus-prover
+      wrote the three bodies and proved every lemma and every clause but
+      one the same day (ledger entry "Message text, all but one clause
+      proved"): that a link leaves out no character that belongs to it.
+      Verus could not prove it as a postcondition in the form the spec
+      had, so it was frozen again the same day in another form that says
+      the same (ledger entry "Message text, one clause frozen in another
+      form"), and passes the gate since. The shell calls it since
+      2026-12-22 (`rich_rows.rs`). *Left:* the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)) over the
+      specifier's planned mutants, and the independent test in
+      `kyubi-ui`, by neither Verus role and by somebody who has not read
+      `kyubi-core::message_text`'s specification functions (D77), as the
+      row "Message text" of
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      describes it. Done when the mutation pass has run with each
+      survivor fixed or explained, and the test passes on the proved
+      bodies, fails on the frozen spec's stubs, and that row says so.
+
+- [ ] Matrix names typed as text, component 112 (MT-9 to MT-16;
+      [verification.md §112](docs/verification.md#112-message-text),
+      [D269](docs/architecture.md#decision-records)): where the
+      `matrix:` URIs, user IDs and room aliases stand that somebody
+      typed in a text, and where each leads. The spec was frozen on
+      2026-12-23, audited ([D89](docs/architecture.md#decision-records))
+      and frozen again the same day, and `matrix_names` and
+      `name_target` are written and proved against it since (ledger
+      entries "Message text, typed Matrix names"). The timeline draws
+      them since 2026-12-23 (`kyubi_matrix::typed_links`), and the
+      composers colour them while they are written
+      (`composer_marks.rs`). *Left:* the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)) over the
+      specifier's planned mutants; and the independent test in
+      `kyubi-ui`, by neither Verus role and by somebody who has not read
+      `kyubi-core::message_text`'s specification functions (D77), as the
+      row "Message text, typed Matrix names" of
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      describes it. Done when a typed name is a link in the timeline and
+      in the composer by the core's answer, the mutation pass has run
+      with each survivor fixed or explained, and the test passes on the
+      proved bodies, fails on the frozen spec's stubs, and that row says
+      so.
+
+- [ ] Message heads, component 94 (MH-1 to MH-6;
+      [verification.md §94](docs/verification.md#94-message-heads),
+      [D264](docs/architecture.md#decision-records)): which rows of a
+      timeline are drawn without their sender's name and avatar. The
+      spec was audited (D89) and frozen on 2026-12-22 (ledger entry
+      "Message heads"), and the verus-prover proved `row_heads` and the
+      four lemmas against it the same day (ledger entry "Message heads,
+      verified"). The shell draws by the answer in a timeline, a thread
+      panel and an event panel (`kyubi-ui`'s `workspace/runs.rs`,
+      2026-12-22), and the independent test is built there
+      ([Property tests in the shell](docs/verification.md#property-tests-in-the-shell)).
+      *Left:* the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)) over the
+      specifier's planned mutants. Done when it has run with each
+      survivor fixed or explained.
 
 - [ ] Identifier escapes, component 48 (IE-1 to IE-7;
       [verification.md §48](docs/verification.md#48-identifier-escapes),
@@ -1454,16 +1508,6 @@ What M6 built is under Done. What is left of the rules in
       reset on the server's page and it finishes, and another cancels
       while it waits.
 
-- [ ] A recovered device that still counts as unverified (B336, found
-      2026-12-22). An answer to an older `/keys/query`, handled after
-      the one that shows the device signed, puts the unsigned device
-      back, and nothing asks again until the user's keys change. The
-      account should ask for its own keys once more when its device
-      turns unverified while it holds the self-signing key; whether it
-      asks is a decision for the core. Done when the T1a reset test,
-      which recovers a fourth device, waits for that device to be
-      verified and passes 48 runs six at a time against tuwunel.
-
 - [ ] The identity reset's property test (IR-1 to IR-11, IR-13 to IR-19;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
       for neither Verus role (D77), in `kyubi-matrix`, written from
@@ -1483,6 +1527,23 @@ What M6 built is under Done. What is left of the rules in
       and state. Done when the test exists, fails on the frozen spec's
       stubs and passes on the proved bodies.
 
+- [ ] Two more property tests for neither Verus role (D77), each written
+      from the design without reading the specification functions, in
+      `kyubi-matrix`
+      ([verification.md](docs/verification.md#property-tests-in-the-shell)).
+      The passphrase (ST-4, ST-9 and ST-18 to ST-22, from
+      [privacy-and-security.md](docs/privacy-and-security.md#passphrase-fallback)
+      and D392): every store under every setting, keyring and file;
+      every start; numbers around each bound; lengths around 8. Asking
+      for the own keys again (IR-20 to IR-24, from D393): every input
+      under every reading and state, and random runs against a history
+      the test keeps itself, with at most two requests between two
+      readings as verified or returns of the connection, each after its
+      wait, and none beside a reset; and an actor test in which the
+      server is out of reach for both requests and the device heals once
+      it is back. Done when all exist, fail on the frozen specs' stubs
+      and pass on the proved bodies.
+
 - [ ] What cannot be read of the settings, component 2 (SR-23 and SR-24;
       [verification.md §2](docs/verification.md#2-settings-resolver),
       [D147](docs/architecture.md#decision-records)): the spec of
@@ -1497,21 +1558,6 @@ What M6 built is under Done. What is left of the rules in
       independent mutation pass
       ([D84](docs/architecture.md#decision-records)). Done when it has
       run with each survivor fixed or explained.
-
-- [ ] An independent look at the tests of the four repaired
-      specifications (SA-16, SA-17, RS-10, KV-14 as amended, KV-17,
-      SR-25 and SR-26;
-      [verification.md](docs/verification.md#property-tests-in-the-shell),
-      rows "Sending-account checks", "Network decisions", "Verification
-      actions" and "Settings resolver"). The tests exist since
-      2026-12-22 (`kyubi-matrix`'s `tests/send.rs`, `receipts.rs`,
-      `own_accounts.rs` and `verify_direct_room.rs`, `kyubi-net`'s
-      `tests/gates.rs`, `kyubi-settings`'s `tests/stack.rs`), and four
-      mutants of the bodies and callers each failed one. Their author
-      had read the specification, which
-      [D77](docs/architecture.md#decision-records) does not want. Done
-      when someone in neither Verus role has checked their expected
-      values against the design documents alone.
 
 - [ ] Settings search, component 55 (SE-1 to SE-8;
       [verification.md §55](docs/verification.md#55-settings-search),
@@ -1891,28 +1937,22 @@ What M6 built is under Done. What is left of the rules in
 - [ ] Saved window layouts: what still restores less than it was (D110,
   built 2026-12-19). Each item is done when it restores as it was, with
   a test.
-      - Space browsers, event panels and source panels are saved by view
-      and account only and come back as placeholders. - A panel opened
-      in this run whose room was never named before quit is saved
-      without its room. - A room the user opened while its placeholder
-      waited shows in two panels once the account answers: the core
-      has no edit that gives a panel another context, so the two
-      cannot merge. - Fields above panel level (window, region, tabs,
-      split, child) that this build does not read are not written
-      back. - With saving off for a run (a transient read error at
-      start), a removed account's panels stay in `windows.enc` until a
-      later run saves. - An offline start holds every account's
-      restore question, and its panels wait, until a sync completes
-      the room list. - "Complete" is the room list service running and
-      the store holding the server's count of rooms, since
-      matrix-sdk-ui 0.20.0 keeps the list's own loading state private;
-      replace it when that state is public. - A restored browsing of a
-      space is checked against the account's top-level spaces as the
-      window holds them when the account's answer comes (RL-14,
-      `kept_tab`, since 2026-12-20); if that answer comes before the
-      actor's first batch of spaces, the space is no tab yet and the
-      account is browsed outside any space. Untested on a live
-      account.
+      - Event and source panels are saved by view and account only and
+      do not come back (D268), nor does the browser of a space the
+      account is not in (D490). - A panel opened in this run whose
+      room was never named before quit is saved without its room. - A
+      room the user opened while its placeholder waited shows in two
+      panels once the account answers: the core has no edit that gives
+      a panel another context, so the two cannot merge. - Fields above
+      panel level (window, region, tabs, split, child) that this build
+      does not read are not written back. - With saving off for a run
+      (a transient read error at start), a removed account's panels
+      stay in `windows.enc` until a later run saves. - An offline
+      start holds every account's restore question, and its panels
+      wait, until a sync completes the room list. - "Complete" is the
+      room list service running and the store holding the server's
+      count of rooms, since matrix-sdk-ui 0.20.0 keeps the list's own
+      loading state private; replace it when that state is public.
 
 - [ ] Moving a group to a centre that shows only the start panel.
       `workspace::MoveGroupToRegion` puts it beside the start panel,
@@ -2093,31 +2133,6 @@ What M6 built is under Done. What is left of the rules in
       body took 847 ms on 100 kB of `%40`. Nothing guards it until the
       benchmark exists.
 
-- [ ] A link inside a masked spoiler is opened before the reveal (bug
-      B38; found by the verus-auditor's audit of component 16 on
-      2026-12-19, from the sources, not run). ui-and-keyboard.md (Rich
-      text, Spoilers): "a click on masked text reveals that message's; a
-      link inside a masked spoiler takes no click until it is revealed".
-      In `crates/kyubi-ui/src/workspace/rich_rows.rs`, `render_body`
-      passes `InteractiveText::on_click` a masked row's spoiler ranges
-      before its link ranges and relies on the first range taking the
-      click, but `gpui-pre` 0.3.14 calls the listener for every range
-      that holds both the mouse-down and the mouse-up
-      (`src/elements/text.rs` 1032-1039), so one click dispatches both
-      `ToggleSpoilers` and `OpenLink`: a Matrix link opens at once, a
-      web link raises the question that shows its full URL. `find_link`
-      (`o`, `kyubi-ctl do timeline::OpenLink`) takes `rich.links` by
-      index and never asks whether the link lies in a masked spoiler.
-      The sanitizer's output nests the link inside the spoiler node
-      (HS-9); `prepare_tokens` loses that when it flattens the links.
-      The design names the click only; refusing `o` too is the reading
-      that keeps hidden text hidden. Outcome: a masked row gives
-      `on_click` no link range inside a masked spoiler, and `find_link`
-      refuses such a link until the row is revealed. Done when a view
-      test clicks a link inside a masked spoiler and sees only the
-      reveal, a second click opens the link, and `o` on the masked row
-      refuses.
-
 - [ ] The settings resolver's second check after S-3, S-5 and S-11
       ([verification.md, Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
       row "Settings resolver"). Written from configuration.md, by an
@@ -2154,6 +2169,8 @@ What M6 built is under Done. What is left of the rules in
       `PROTOCOL_VERSION`, so it waits for Q368's answer rather than
       changing twice.
 
+      Done 2026-12-23, by an agent that read neither the specification nor its proofs (`tests/examples.rs`): the examples of a `default` profile with `extends`, one that no file declares, a profile that extends it, a set in another order in a narrower layer, and a sync merge of such a set, asked of the core since sync has no caller. Only Q368's parts are left.
+
 - [ ] A malformed media preview setting never reaches kyubi (bug B270).
       matrix-sdk 0.20.1 drops an account-data event it cannot
       deserialize, so `{"media_previews": false}` reads as absent and
@@ -2165,16 +2182,16 @@ What M6 built is under Done. What is left of the rules in
       `a_media_setting_is_read_from_the_room_then_the_account` covering
       `false`.
 
-- [ ] Second checks for the five repaired specifications of 2026-12-22
-      (SR-19, NT-4 and NT-25, AG-1, AG-8, ST-18). The tests beside them
-      are examples by the author of the specifications, and D77 asks for
-      a check by neither Verus role. Done when each of the bug ledger's
-      checks for B58, B61, B63, B64 and B65 runs: random JSON types and
-      failed reads for the four media events; random events with IDs
-      repeated across rooms; random spellings of one homeserver, judged
-      by "NP-1's admission and the gate agree"; random data roots and
-      start flags; and a session with planted text driven outside a
-      fixture session.
+- [ ] The second check of AG-8
+      ([D77](docs/architecture.md#decision-records)), the last of the
+      five repaired specifications of 2026-12-22. The media rules
+      (SR-19, `media_rules_apart`), the notifications (NT-4, NT-25,
+      `tests/notify_apart.rs`), the gate and the data roots (AG-1,
+      ST-18, `start_rules_tests`) have theirs since 2026-12-23, by an
+      agent of neither Verus role, and nothing departed from the design.
+      Done when the check of bug B58 runs: a session with planted text
+      driven outside a fixture session, judged by "no reply carries a
+      planted byte unless a reveal permit for its kind was given".
 
 - [ ] A set setting declared `replace` without a set order compares by
       order in `inspect` and the sync merge
@@ -2446,6 +2463,27 @@ What M6 built is under Done. What is left of the rules in
       core change: `own_read` takes a room, and every other answer would
       restate its rule in the shell. Links: D15, D18, D114, KS-45, Q379.
 
+- [ ] **A device added while an account starts stays unknown** (B457,
+      [bug-ledger.md](docs/bug-ledger.md)). matrix-sdk 0.20.1 asks for
+      the tracked users' keys beside a connection's first sync request,
+      whose answer names no changes, so a device added between the two
+      answers is missed until its user's devices change again. Outcome:
+      once the encryption sync has had its first answer, kyubi asks for
+      the account's own user's keys once more. `SyncService` does not
+      say when that is; the room list's first answer, which D393 reads
+      as being online again, comes at about the same time, so a wait
+      after it is the likely rule, longer than its 5 s over Tor. The
+      question goes through `own_keys_step`, so that it never runs
+      beside a reset, and so needs a change of IR-20's spec: today a
+      device that reads as verified never asks. The first request of the
+      short sync's connection (D394) would ask for every tracked user
+      instead, at the price of a second connection at each start, which
+      sets kyubi apart from a plain SDK client (D23). Also report it to
+      matrix-rust-sdk, which could send the query after the first
+      answer; the owner sends reports. Done when a T1a test through a
+      relay that holds the first sync answer back while a second device
+      logs in sees the device, and fails without the change.
+
 - [ ] The backup fetch for an event-focused panel's row whose session
       the account holds from a later index, with the pool off (KS-42,
       KS-45 reading 14 in
@@ -2463,8 +2501,7 @@ What M6 built is under Done. What is left of the rules in
       `UtdCause` folds the reasons together), an upstream request for a
       public lookup across event-focused caches, or the owner's
       acceptance of the gap. Done when one of these is in place and
-      reading 14 says so. Depends on the per-row fetch being built (the
-      KS-42 shell item).
+      reading 14 says so.
 
 - [ ] The account state's test for AS-6 as changed and for the audit's runs
   V-1 and V-3, for neither Verus role (D77). What `kyubi-matrix`'s tests
@@ -2525,10 +2562,11 @@ What M6 built is under Done. What is left of the rules in
       an existing installation's data. D-1: the "portable data root"
       indicator is never shown. D-4: a harness file that does not parse
       counts as none, so a development build uses the real keyring. D-5:
-      a registry that was set aside is told on stderr only. D-11:
-      `session_place` has no caller. D-12: the SOCKS5 table's reply
-      codes disagree with the proved ones, which fit RFC 1928 better.
-      Done when each is fixed with a test or the document is corrected.
+      a registry that was set aside is told on stderr only. (D-11:
+      `session_place` has a caller since 2026-12-23.) D-12: the SOCKS5
+      table's reply codes disagree with the proved ones, which fit RFC
+      1928 better. Done when each is fixed with a test or the document
+      is corrected.
 
 - [ ] The Tor gates close late when the helper dies (audit batch
       [N](docs/audits/2026-12-16-core-specs/N.md), N-5). The supervisor
@@ -2603,35 +2641,6 @@ What M6 built is under Done. What is left of the rules in
       [Q620](docs/open-questions.md#for-the-user). Read in the source,
       not reproduced. Done when Q620 is answered and a test holds the
       answer.
-
-- [ ] The automation endpoint: what Fable's second look found
-      ([HS-19](docs/audits/2026-12-19-fable-second-look/HS-19.md)).
-      HS19-1 (bug B58) is done (2026-12-22, AG-8). HS19-4 (bug B59): the
-      screenshot path check, `path.starts_with`, admits `..`, so a PNG
-      can be written outside the data root, and the check is a decision
-      over plain data in an `async fn` (D15, D18). HS19-5: `do` without
-      `--panel` dispatches with no availability check, so it answers
-      `dispatched` for an action nothing handled; the `do` row of
-      testing-and-automation.md (proposed) asks for the check, and the
-      companion kyubi-ctl.md claims it for `--panel` only. Done when a
-      path with `..`, or outside the screenshot directory once resolved,
-      is refused; and `do` without a panel checks availability, or the
-      design row is corrected; each with a test.
-
-- [ ] The screen-capture notices
-      ([HS-23-24](docs/audits/2026-12-19-fable-second-look/HS-23-24.md),
-      HS23-1, bug B60). At the window's opening a failed read of
-      `privacy.screen_capture.exclude` is reported and then replaced by
-      the first-hidden notice, which tells the user to change the
-      setting that could not be read. On macOS and Linux the failure
-      notice says the window stays hidden while nothing hides it, and
-      "could not be hidden" is shown also when the failed call was the
-      one that shows the window. Which notice shows is a decision over
-      the read's outcome, the call's outcome and the shown-before flag,
-      which D15 would put in the core. Done when each case shows what
-      privacy-and-security.md's Screen capture asks for, with a test of
-      the notices; what a failed call does waits on
-      [Q390](docs/open-questions.md#for-the-user) (b).
 
 - [ ] Smaller findings of Fable's second look
   ([2026-12-19](docs/audits/2026-12-19-fable-second-look.md)):
@@ -3637,15 +3646,6 @@ What M6 built is under Done. What is left of the rules in
     (the dialog's warning takes no submit; a flagged name is not sent; a
     typed name is what `GET /devices` lists). Neither pins a white-space
     name or the 64-byte bound, which wait on Q261;
-
-  - a late rename answer lands on whatever dialog the panel holds then
-    (Fable's second look,
-    [HS-5](docs/audits/2026-12-19-fable-second-look/HS-5.md), HS5-7, bug
-    B62): `renamed` finds the dialog by panel alone, so account A's
-    `Flagged` answer makes B's dialog flagged and `ctrl-enter` sends the
-    name on B with `confirmed`, past B's own check, and a late `Ok`
-    closes B's dialog. Done when an answer reaches only the dialog, and
-    the account, it was asked for, with a test;
 
   - [Q12](docs/open-questions.md#settled-by-a-test-or-prototype) waits
     for an OAuth login.
@@ -5597,6 +5597,17 @@ What M6 built is under Done. What is left of the rules in
 
 ## Testing and automation
 
+- [ ] Two tests of the readers beside messages fail when the machine is
+      overloaded. On 2026-12-23
+      `readers::a_reader_stands_at_the_last_message_they_read` waited in
+      vain for a new avatar in 2 of 60 runs, five copies of the
+      `readers` and `read_only` tests at a time on four cores, and
+      `readers::nobody_types_in_a_room_the_account_left` failed once
+      beside a test that kept a core busy and passed alone. Not known: a
+      slow machine alone, or an update of a member that the actor loses.
+      Done when the cause is named, and either the actor or the tests
+      are repaired and 60 such runs pass.
+
 - [ ] Take out the shared CI runs once their days are over (D220,
       [architecture.md](docs/architecture.md#decision-records)). The
       owner allowed them until 2026-12-25, when `scripts/land.py` goes
@@ -5735,21 +5746,6 @@ What M6 built is under Done. What is left of the rules in
         two faults of the walk's own (the check-ledger entry "the
         workspace walk at 200 cases").
 
-- [ ] Keys left with an element not drawn after a zoom and a corner
-      press (B73 in [bug-ledger.md](docs/bug-ledger.md), 2026-12-19).
-      The workspace walk at 200 cases from seed 1 (`on-ci` run
-      50537484100) ended with focus on an element no frame draws after,
-      with the `kyubi` preset on Linux: `workspace::FocusDock`, the keys
-      `space l f`, `space o a`, `tab_group::ToggleZoom`, a press at the
-      window's top-left corner, and `ctrl-c`. Its shrunk input, which
-      replays on the same tree: preset `kyubi`, dispatcher seed 0,
-      `Action(973)`, `Binding(24631)`, `Binding(6455)`, `Action(50406)`,
-      `Press(0, 0)`, `Binding(12244)`. Intended outcome: the element
-      found and the cause fixed, with a regression test in
-      `walk_tests.rs` in the form of the others there. Done when the
-      test fails without the fix and the walk passes at 200 cases from
-      seed 1.
-
 - [ ] A hover style stays drawn after the pointer leaves (B69 in
       [bug-ledger.md](docs/bug-ledger.md), 2026-12-19). `gpui-pre`
       0.3.14 paints an element's hover style by where the pointer is
@@ -5763,15 +5759,6 @@ What M6 built is under Done. What is left of the rules in
       project's AI policy), or fixed in a patch under a D-record; then
       the workspace walk's `pointer_rests` workaround removed. Done when
       the walk passes without the workaround.
-
-- [ ] A button under the pointer's first move is drawn without its hover
-      style (B314 in [bug-ledger.md](docs/bug-ledger.md), 2026-12-22).
-      The first move of a window, onto the left edge of the space rail's
-      create-or-join button, draws nothing, where a full redraw draws
-      the button hovered. `SEED=1 WALK_CASES=200` of the workspace walk
-      finds it in one step, and so does `SEED=3`. Intended outcome: the
-      cause found, in kyubi or in GPUI's hover listener. Done when both
-      seeds pass.
 
 - [ ] Random faults and peer orders in end-to-end runs (families N and P
       of
@@ -5911,16 +5898,6 @@ What M6 built is under Done. What is left of the rules in
       thread, so the poll can reach the account's sync before or after
       the thread timeline takes its first items from the event cache.
       Which order the failing runs had is not known.
-
-- [ ] The two-user verification test timed out once (2026-12-17). CI's
-      `e2e` job on `ci/landing` (job 154174021608, commit f5dbd972)
-      failed
-      `kyubi-e2e::it e2ee::sas_verification_between_two_users_verifies_both_identities`
-      at "waiting for the request to be ready" after 60 s, under a
-      change to CI workflows alone; every other run of that day passed
-      it. Intended outcome: the cause found under a stress run of the
-      test against the harness homeserver, and fixed. Done when a stress
-      run passes with no step over its limit.
 
 - [ ] `just fmt` formats every file
       ([D83](docs/architecture.md#decision-records), 2026-12-12). The
@@ -6146,9 +6123,11 @@ What M6 built is under Done. What is left of the rules in
       it, 2026-12-12), so the bare scan counts an instance alive when
       its endpoint answers `hello`
       ([verification.md §35](docs/verification.md#35-kyubi-ctls-decisions)).
-      Done when kyubi takes the lock, a test shows a second process on
-      the same `<data>` refused, and `kyubi-ctl`'s liveness reads the
-      lock.
+      `keys.enc` does without it (D392): its writers hold a lock of
+      their own. The registry `accounts.enc` does not: a second process
+      writes it from the copy it read at its start. Done when kyubi
+      takes the lock, a test shows a second process on the same `<data>`
+      refused, and `kyubi-ctl`'s liveness reads the lock.
 
 - [ ] verify-heavy's Windows workaround rests on a private cargo
       variable. `just verify-heavy` sets
@@ -8685,10 +8664,10 @@ What is left:
       each account's `general` a message sent after the relaunch. It
       passed in both gui jobs of CI runs 49202663666 and 49207666917.
       Not checked: a `just dev-run` on a root that holds accounts, where
-      the OS keyring holds the secrets instead of the fixture store.
-      Left: that check; `session/windows.enc`; the passphrase fallback
-      with `keys.enc`; and the size of an `OAuthSession` (Q37). Done
-      when those are.
+      the OS keyring holds the secrets instead of the fixture store. The
+      passphrase fallback with `keys.enc` was built on 2026-12-23 (D392,
+      under Done). Left: that check; `session/windows.enc`; and the size
+      of an `OAuthSession` (Q37). Done when those are.
 
 - [ ] The `kyubi-tor` helper and its supervisor, what is left after M4
       (Done, below;
@@ -8887,12 +8866,18 @@ What is left:
       ([matrix-sdk.md, Building a Client](docs/implementation/matrix-sdk.md#building-a-client)).
       The settings are registered and read when an account starts
       (2026-12-12; `encryption.send_to` 2026-12-21), so a change made
-      while the account runs applies only at its next start; the design
-      says a change restarts the actor with a rebuilt `Client` from the
-      same store. Done when a settings write that changes an account's
-      resolved value restarts that account's actor with the new value
-      (and no other account's), and a test shows the pool's record of
-      the value change with it.
+      while the account runs applies only at its next start, which the
+      settings editor says beside them and `encryption.backup_download`
+      since 2026-12-23. What makes it more than a stop and a start: the
+      window's room keys, open timelines, drafts and running flows
+      belong to the old actor, so the new one has to take over its key
+      table and its open panels ask again; the old one's `Stop` is
+      answered first (`StateCell`, above). The design says a change
+      restarts the actor with a rebuilt `Client` from the same store.
+      Done when a settings write that changes an account's resolved
+      value restarts that account's actor with the new value (and no
+      other account's), and a test shows the pool's record of the value
+      change with it.
 
 - [ ] Encryption in the UI
       ([accounts-and-crypto.md](docs/accounts-and-crypto.md#encryption-per-account)).
@@ -8993,81 +8978,6 @@ What is left:
       verus-specifier: an answer over the steps of the flows with one
       user, whose property is that a request is permitted only when
       every one has ended. Done when it verifies and the actor asks it.
-
-- [ ] The per-row backup fetch of `encryption.backup_download =
-      once-and-per-message` (KS-25,
-      [Backups and their download](docs/accounts-and-crypto.md#backups-and-their-download)).
-      Both values build with `OneShot` today, the strategy taken from
-      the core's `download_plan` since 2026-12-02, so the setting changes
-      nothing yet. The key pool's asker (`kyubi-matrix/src/key_pool.rs`)
-      already sees every undecryptable row of the account's own open
-      timelines with its reason and session, which is where the fetch
-      would be asked. Left: for each undecryptable row of the account's
-      own timeline, ask the core (`SessionFetch::row_seen`, KS-42, in the
-      paragraphs below, which holds `backup_fetch_allowed`'s rule) and, when it says so,
-      call `Backups::download_room_key(room, session_id)` with the
-      session from the row's `EncryptedMessage::MegolmV1AesSha2`; never
-      for a pooled attempt. Not settled: which rows may fetch again
-      after a fetch found nothing, which was specified on 2026-12-13 as
-      KS-42 and is the owner's to confirm (Q308, below); and
-      whether an open timeline re-decrypts after `download_room_key`
-      (the SDK imports through the store, whose room-key stream the
-      redecryptor follows, inferred and not read through). Done when a
-      T1a test shows a key backed up after recovery fetched for its row
-      under `once-and-per-message` and not under `once`.
-
-      The re-fetch, specified and frozen on 2026-12-13 by the
-      verus-specifier
-      ([verification.md §3](docs/verification.md#3-key-pool-policy),
-      KS-42; ledger entry "Key-pool policy (the backup re-fetch)"):
-      `SessionFetch::unasked`, `SessionFetch::row_seen(plan, cause,
-      reason, first_sight)`, which answers a `FetchStep`, and
-      `SessionFetch::answered(outcome)`, with `FetchOutcome`, beside
-      `backup_fetch_allowed`, which is unchanged.
-
-      Proved 2026-12-13 by the verus-prover, without a change to the
-      frozen spec (ledger entry "Key-pool policy (the backup re-fetch),
-      verified"). `row_seen` asks `backup_fetch_allowed` (KS-25) and
-      `pool_eligible` (KS-29) and reads the record; `answered` records
-      the outcome of a fetch in flight and leaves any other record as it
-      was. `lemma_ks42_a_row_fetches_at_most_once` rests on KS-30's
-      `lemma_ks30_a_sight_takes_up_an_unseen_row`; the other two lemmas
-      needed no proof. Evidence: the gate on `kyubi-core`
-      (`--no-cheating`, in `just check`) passes with 3,987 verified
-      and 0 errors, and `just lint`'s Verus API scan passes.
-
-      Left, for the shell, after the owner's answer: the
-      account's own asker keeps a `SessionFetch` for each room and
-      session in memory, asks `row_seen` at each report of an
-      undecryptable row with `SeenRows::sight`'s answer, calls
-      `download_room_key` once where the answer says `fetch`, and tells
-      `answered` how every such call ended (verification.md's "For
-      KS-42" and "When the shell asks").
-
-      Open for the shell: a call of `row_seen` builds in, as
-      behaviour, KS-25's proposed mapping (`OneShot` plus kyubi's own
-      fetch, "open for the owner's review" in accounts-and-crypto.md,
-      with no Q-number) and every reading of
-      [Q308](docs/open-questions.md#for-the-user): the record by room
-      and session; one fetch for a row whatever it gave, a failure
-      included; a session fetched again after a fetch that found
-      nothing at the first sight of another of its rows, with no limit,
-      no wait and no timer; no reset by a restored backup, and a clean
-      start each run; no fetch once the backup returned a key; only a
-      missing session or an unknown index; a fetch that sent nothing
-      counted; no user action; no regard for the pool's result; and no
-      wait before the first fetch. How the shell reads the SDK's answer
-      as a `FetchOutcome` (404 `M_NOT_FOUND` as `NotInBackup`) is from
-      the specification and no server was asked. What rests on no
-      reading: that no pooled attempt fetches and that nothing is
-      fetched under `once` (D46, KS-25, proved), and that a row's fetch
-      is asked for when the row is shown. The owner keeps Q308 open, so
-      no per-row fetch is built until it is answered.
-
-      The independent test (D77), by neither Verus role, done
-      2026-12-23: `kyubi-matrix`'s `tests/backup_refetch.rs`, from the
-      sentences of verification.md §3 and Q308. It passes on the proved
-      bodies, and six planted faults are caught.
 
 - [ ] Cross-verifying own accounts, off by default
   ([Cross-verifying own accounts](docs/accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)).
@@ -9283,36 +9193,6 @@ What is left:
       subscription to, the flow's subscription deliver it again, and one
       flow result.
 
-- [ ] Late in-room verification events
-      ([Q125](docs/open-questions.md#settled-by-a-test-or-prototype)).
-      The peer's SAS accept, and sometimes its MAC and done, reached
-      kyubi one 30-second long poll late. That happened in every run of
-      the two-user T1a test alone against the `just e2e-up` stack, but
-      not in the full `just e2e` run (2026-12-02). Done when the cause
-      is found and either fixed upstream or reported, and the test's
-      steps no longer need 150 seconds. *2026-12-12 (M6 1A):* in CI the
-      delay is there in the full run too, though not in every run. The
-      two-user test took 31.6 to 62.0 seconds in ten of the eleven `e2e`
-      jobs read, and 2.1 seconds in one (Q125). The flaky 150-second
-      timeouts of the in-room request test (Done) were a lost request
-      (Q247), not this delay. A traced run placed the cause on the
-      server's side (Q125): tuwunel v2.1.0 answered kyubi's room-list
-      long poll as the peer's event was stored, but without it, then
-      held kyubi's next request, sent 29 ms later, for its whole 30
-      seconds before returning the event. *Left:* report it to tuwunel,
-      with the owner's go-ahead, since it is an outward post (no
-      matching issue found on 2026-12-12); once a fixed tuwunel is
-      pinned, the test's in-room steps can drop to `STEP`. Draft: "With
-      simplified sliding sync (MSC4186) on tuwunel v2.1.0, a client's
-      waiting request is answered at the moment another user's event in
-      a room it follows is stored, but without that event. The client's
-      next request, sent about 30 ms later with the new `pos`, is then
-      held for its whole timeout (30 s) and only then returns the event.
-      Traced once from the client's side with matrix-sdk-ui 0.20.0's
-      `SyncService`, request and response times against the other user's
-      send; the same 30-second delay shows in ten of the eleven CI runs
-      read of the two-user in-room verification test."
-
 - [ ] A verification request kyubi cannot decrypt when its sync brings
       it is lost ([Q247](docs/open-questions.md#waiting-on-upstream),
       [Verification](docs/accounts-and-crypto.md#verification)).
@@ -9339,7 +9219,35 @@ What is left:
       `actor.rs`. Done when a matrix-sdk release that kyubi uses
       fixes #7490 and #5007, or kyubi narrows the loss, and a T1a test
       has a peer ask in a room where it has not written before and kyubi
-      is still shown the request.
+      is still shown the request. *2026-12-23:* kyubi narrows the loss:
+      when a key opens a request that is already there, the room is read
+      again from it on ([D395](docs/architecture.md#decision-records));
+      the T1a test `e2ee::a_request_that_comes_before_its_key_is_shown`
+      holds the key back and expects the request. *Left:* a request that
+      decrypts in time but comes from a device kyubi does not know yet,
+      for which no key follows; a test that refuses a reading once and
+      expects the next one (B453).
+
+- [ ] The test of from where a room's last messages are read again for a
+      verification, which does not come from the specification
+      ([verification.md §25](docs/verification.md#25-verification-actions),
+      KV-18 to KV-22). The verus-specifier wrote the rule on 2026-12-23
+      and nothing checks it apart from them. *Intended outcome:* a test
+      in `kyubi-matrix`, by neither Verus role
+      ([D77](docs/architecture.md#decision-records)), written from D394,
+      D395, Q247 and matrix-sdk-crypto's source without reading the
+      specification functions. Done when it runs every list of up to
+      three messages over every flag, kind and flow, built through a
+      `match` with no wildcard, against a model of the SDK's
+      verification machine that takes the messages one by one: no
+      reading asks again about a flow that has ended or cancels one that
+      runs, and none that would have helped without that is left out;
+      when it runs times at and beside both bounds, with the
+      milliseconds at both ends of a second, against
+      `is_timestamp_valid`'s rule on ruma's own time types; and when
+      actor tests show that a late key beside a request that has ended
+      does not ask the user again, and that one for a running flow
+      leaves that flow running.
 
 - [ ] MSC4268 history to an invitee that has not fetched the inviter's
       identity ([Q123](docs/open-questions.md#waiting-on-upstream)).
@@ -9877,23 +9785,25 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       [D14, D22, D25, D32, D35, D74](docs/architecture.md#decision-records)).
       *Problem:* Windows Credential Manager and unsandboxed Linux Secret
       Service do not isolate keys per app; macOS uses the legacy Login
-      Keychain instead of Data Protection Keychain; passphrase mode
-      (`keys.enc`) is unbuilt and returns an error at startup
-      (`crates/kyubi/src/main.rs:476-481`); there is no lock or
-      auto-lock; process dump/attach hardening (`PR_SET_DUMPABLE`, WER
-      no-heap, process DACL) and locked secret buffers are unwired;
-      `privacy.logs.to_file` is unbuilt and must write encrypted logs
-      rather than plain JSON Lines (D74), while `Redactor.key` and
-      pre-redaction scratch buffers in `crates/kyubi/src/logs.rs` are
-      not locked or zeroized; and locked `matrix-sdk-sqlite` 0.20.0
-      value-level encryption leaves plaintext millisecond event
-      timestamps (`events.timestamp`), media access times
-      (`media.last_access`), thread subscription statuses, row counts,
-      value sizes and unencrypted `set_custom_value` rows on disk
-      without `PRAGMA secure_delete = ON`. *Intended outcome:* upgrade
-      macOS signed bundles to Data Protection Keychain (`protected`),
-      move Linux to `oo7` 0.7.3 (Secret Portal isolation in
-      Flatpak/Snap), and add optional Windows CNG TPM wrapping; build
+      Keychain instead of Data Protection Keychain; the passphrase is
+      asked for only where no keyring opens (D392, 2026-12-23), so it
+      cannot be chosen, changed or moved to or from a keyring, has no
+      key files, no pause after wrong tries and no way to start afresh
+      once it is forgotten but deleting the data by hand; there is no
+      lock or auto-lock; process dump/attach hardening
+      (`PR_SET_DUMPABLE`, WER no-heap, process DACL) and locked secret
+      buffers are unwired; `privacy.logs.to_file` is unbuilt and must
+      write encrypted logs rather than plain JSON Lines (D74), while
+      `Redactor.key` and pre-redaction scratch buffers in
+      `crates/kyubi/src/logs.rs` are not locked or zeroized; and locked
+      `matrix-sdk-sqlite` 0.20.0 value-level encryption leaves plaintext
+      millisecond event timestamps (`events.timestamp`), media access
+      times (`media.last_access`), thread subscription statuses, row
+      counts, value sizes and unencrypted `set_custom_value` rows on
+      disk without `PRAGMA secure_delete = ON`. *Intended outcome:*
+      upgrade macOS signed bundles to Data Protection Keychain
+      (`protected`), move Linux to `oo7` 0.7.3 (Secret Portal isolation
+      in Flatpak/Snap), and add optional Windows CNG TPM wrapping; build
       first-class passphrase mode (`KYK1` `<data>/keys.enc`, RFC 9106
       Argon2id, optional keyfiles, zero-re-encrypt rotation and
       `keyring <-> passphrase` migration); write opt-in `<cache>/logs/`
@@ -10092,6 +10002,103 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 ## Done
 
+- [x] Two walk findings that are gone, checked 2026-12-23: the keys left
+      with an element not drawn after a zoom and a corner press (B73),
+      whose steps are a test now, and a button of the space rail not
+      drawn hovered (B314), which B347's commit fixed. The walk passes
+      at 200 cases from seeds 1 and 3.
+
+- [x] Verifying another user stood still for up to 30 seconds at a step,
+      or for good (found and fixed 2026-12-23,
+      [D394](docs/architecture.md#decision-records), B450 and B451;
+      before, "Late in-room verification events",
+      [Q125](docs/open-questions.md#settled-by-a-test-or-prototype)).
+      The replies matrix-sdk makes in the room list's sync waited for
+      the encryption's, and a message that came before its key never
+      reached the verification. One short sync after each step, and
+      after a key for the room, closes both. Evidence:
+      `kyubi-e2e::it e2ee::a_ready_that_comes_before_its_key_is_read_again`
+      fails without the second part each time and without the first in
+      about every second run; of the two-user test, 11 of 17 runs, six
+      at a time, took 35 seconds or more before, and none of 72 took
+      more than 13 after. Its steps allow 60 seconds now, not 150.
+
+- [x] A passphrase where there is no keyring
+      ([D392](docs/architecture.md#decision-records),
+      [privacy-and-security.md](docs/privacy-and-security.md#passphrase-fallback),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#the-passphrase-window)).
+      Done 2026-12-23: kyubi stopped with an error there, and now asks
+      for one. Tested by `storage::key_file::tests` (the file opens with
+      its passphrase alone, a changed one does not, numbers out of
+      bounds take no memory),
+      `storage::a_session_never_goes_into_the_keys_file` and
+      `unlock::tests`; ST-18 to ST-22 are proved (ledger entry "The
+      passphrase fallback, and asking for the own keys again,
+      verified"). Looked at on Linux without a Secret Service: a new
+      passphrase, a wrong and a right one after a restart, and the
+      refusal beside accounts of a keyring. What is left of the plan is
+      in "On-device data security" above.
+
+- [x] A recovered device that still counted as unverified (B336). Done
+      2026-12-23 ([D393](docs/architecture.md#decision-records)): an
+      account that holds its self-signing key while its device reads as
+      unverified asks for its own keys again and signs the device if the
+      server has it unsigned. Two T1a tests provoke the two causes and
+      fail without the request:
+      `a_device_that_an_old_answer_made_unverified_heals` and
+      `a_device_whose_signature_was_lost_signs_itself`, 30 of 30 runs,
+      six at a time. The reset's test waits for its fourth device to be
+      verified, 48 of 48 runs, six at a time. IR-20 to IR-24 are proved.
+
+- [x] The per-row backup fetch of `encryption.backup_download =
+      once-and-per-message` (KS-25, KS-42,
+      [Backups and their download](docs/accounts-and-crypto.md#backups-and-their-download)).
+      Done 2026-12-22 (D391), before the owner's answer to
+      [Q308](docs/open-questions.md#for-the-user), whose readings it
+      follows: the key pool's asker (`kyubi-matrix/src/key_pool.rs`,
+      `Fetches`) keeps a `SessionFetch` for each room and session in
+      memory, asks `row_seen` at each sight of an undecryptable row, and
+      tells `answered` how each `Backups::download_room_key` ended
+      (`M_NOT_FOUND` as `NotInBackup`). An open timeline shows the row
+      decrypted once the key is in the store. Tested by the T1a test
+      `a_row_fetches_its_key_from_the_backup_when_the_setting_says_so`
+      against tuwunel: decrypted under `once-and-per-message`, not under
+      `once`. The core's part was proved on 2026-12-13 (ledger entry
+      "Key-pool policy (the backup re-fetch), verified"). Its
+      independent test (D77), by neither Verus role, is `kyubi-matrix`'s
+      `tests/backup_refetch.rs` (2026-12-23), written from the sentences
+      of verification.md §3 and Q308; six planted faults are caught.
+
+- [x] The test of a broadcast's message in the send queue (BQ-1 to BQ-8,
+      component 91;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by an agent that has not read
+      `kyubi-core::broadcast_queue` (D77), written from
+      [D231](docs/architecture.md#decision-records) and the prose of
+      section 91. Built 2026-12-23 as
+      `crates/kyubi-matrix/tests/broadcast_queue.rs`: four tables over
+      every small input, and 20,000 random runs from a fixed seed
+      against a simulated queue. What it covers is in the row. Its five
+      tests pass on the proved bodies in about two seconds in a debug
+      build, and each of 24 wrong versions of the functions, three of
+      them answering the same whatever they are asked, made at least one
+      fail. All five fail on the frozen spec's stub bodies. It found two
+      sentences of D231 that say otherwise than the library and the
+      proof ([D234](docs/architecture.md#decision-records)).
+
+- [x] When a room's send queue takes a message of a broadcast
+      ([D231](docs/architecture.md#decision-records)). Done 2026-12-23:
+      whether a queue takes the message, and what each of its reports
+      comes to, is `kyubi-core::broadcast_queue`'s
+      ([component 91](docs/verification.md#91-a-broadcasts-message-in-the-send-queue),
+      BQ-1 to BQ-8, verified); `kyubi-matrix::account::broadcast` waits,
+      converts and calls. Nothing starts a queue again once its account
+      was told to stop (B186 in [bug-ledger.md](docs/bug-ledger.md)).
+      Tested by
+      `actor_timelines::a_stopped_account_keeps_a_broadcasts_message`
+      and `kyubi-matrix`'s `broadcast` tests. The independent property
+      test is the item above.
+
 - [x] An account still starting at exit. Done 2026-12-23
       ([D233](docs/architecture.md#decision-records)): tokio dropped the
       actor inside the `tokio::spawn` that refused it on a runtime that
@@ -10253,6 +10260,46 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       errors, and the erasure build. The independent test is open under
       *Verified core*.
 
+- [x] An independent look at the tests of the four repaired
+      specifications (SA-16, SA-17, RS-10, KV-14 as amended, KV-17,
+      SR-25 and SR-26). Done 2026-12-23 by an agent of neither Verus
+      role, from the design documents without the specification
+      ([D77](docs/architecture.md#decision-records)): no expected value
+      departs from the design. `kyubi-net`'s `tests/gates.rs` took the
+      moment an opening becomes void from the core's own answer, and
+      never tried a helper that ended without an exit code; it reads it
+      from the event now and tries both. `own_accounts.rs` has IDs that
+      begin or end like one of the user's. The comments say which values
+      the design leaves open. A space layer deeper in its chain, which
+      `stack.rs` does not try, is in `random_stacks.rs`.
+
+- [x] The screen-capture notices
+      ([HS-23-24](docs/audits/2026-12-19-fable-second-look/HS-23-24.md),
+      HS23-1, bug B60). Done 2026-12-23: the core decides what the
+      status line says of the setting's read and the platform's call
+      (SC-5 to SC-8), with a test of all inputs by neither Verus role
+      (`capture_notices_tests`) and three of the shell in `stage_tests`.
+      The audit of the spec found B471, fixed with it. What a failed
+      call should lead to waits on
+      [Q390](docs/open-questions.md#for-the-user) (b), and no failing
+      call was seen on Windows itself.
+
+- [x] The automation endpoint: what Fable's second look found
+      ([HS-19](docs/audits/2026-12-19-fable-second-look/HS-19.md)). Done
+      2026-12-23. HS19-1 (bug B58) was done on 2026-12-22 (AG-8). HS19-4
+      (bug B59): `screenshot` writes only a file right in the screenshot
+      directory, and through no link (`screenshot_tests`). HS19-5: `do`
+      without `--panel` answers `NotAvailable` for an action nothing
+      handles, as with a panel
+      (`do_answers_refused_only_for_its_own_action`).
+
+- [x] A link inside a masked spoiler is opened before the reveal (bug
+      B38). Done 2026-12-23: the first click only reveals, the second
+      opens the link's question, and `o` says that a spoiler hides the
+      link until it is revealed. Refusing `o` too is a reading: the
+      design names the click only. Tested in `view_tests::panel_links`,
+      which fails without either half of the fix.
+
 - [x] The test of a space's own room order (SO-1 to SO-8,
       [verification.md](docs/verification.md#property-tests-in-the-shell)).
       Done 2026-12-22 by the shell's author, for neither Verus role
@@ -10287,6 +10334,18 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `view_tests/person.rs` and `session_tests.rs`; and looked at in
       the running app against a test homeserver, in both appearances and
       after a restart.
+
+- [x] The conflict findings' test after the amendment of 2026-12-19, by
+      neither Verus role (KT-15 and KT-17;
+      [verification.md §15](docs/verification.md#15-keyboard-tools)).
+      Rewritten 2026-12-19 in `kyubi-ui`'s `conflict_tests.rs` from
+      ui-and-keyboard.md and GPUI itself, with real `gpui::Keymap`s for
+      its second oracle (`a915d7b94` to `481ec7cd2`); all 12 tests pass
+      on the body proved again (`efe7fda6b`). Done 2026-12-23: twelve
+      planted faults, the planned misreadings and slips among them, were
+      put into the proved body one at a time, and each fails two tests
+      or more. What a larger sample of real keymaps would find is in the
+      item on the fourth audit.
 
 - [x] Hear of every message of a burst. *Problem:* in a room that no
       panel shows, only the newest of several messages that arrive

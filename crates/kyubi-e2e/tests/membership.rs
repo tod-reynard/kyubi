@@ -177,7 +177,7 @@ async fn kyubi_accepts_an_invitation_and_leaves_the_room() {
         .until("the message in the joined room", |k| {
             k.rows
                 .iter()
-                .any(|r| matches!(&r.content, RowContent::Message { body: b } if *b == body))
+                .any(|r| matches!(&r.content, RowContent::Message { body: b, .. } if *b == body))
         })
         .await;
 

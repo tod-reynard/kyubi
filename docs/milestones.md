@@ -453,13 +453,12 @@ shared-key badge. The full `just e2e` of 2026-12-02 printed
 `RAN tier=real tests=14` and `RAN tier=gui tests=1`. Q10 and Q34 were
 answered on 2026-12-02; Q12 is not settled, because kyubi has no OAuth
 login to measure (its entry, 2026-12-07); Q122 is still open. Left from
-M5, all in [TODO.md](../TODO.md): "Encryption in the UI", "The per-row
-backup fetch of `encryption.backup_download = once-and-per-message`",
-"Tests for the key pool's rejected-token and own-decryption paths",
-"Cross-verifying own accounts, off by default", "Verification with a
-user who shares no DM room" (Q124), "MSC4268 history to an invitee that
-has not fetched the inviter's identity" (Q123), and the E2EE scenarios
-beyond the T1a ones, in "The end-to-end harness".
+M5, all in [TODO.md](../TODO.md): "Encryption in the UI", "Tests for the
+key pool's rejected-token and own-decryption paths", "Cross-verifying
+own accounts, off by default", "Verification with a user who shares no
+DM room" (Q124), "MSC4268 history to an invitee that has not fetched the
+inviter's identity" (Q123), and the E2EE scenarios beyond the T1a ones,
+in "The end-to-end harness".
 
 ## M6. First usable release
 

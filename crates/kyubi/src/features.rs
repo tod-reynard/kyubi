@@ -93,4 +93,14 @@ mod tests {
             );
         }
     }
+
+    /// Each module action that kyubi's own views press by name is
+    /// registered.
+    #[gpui::test]
+    fn the_views_press_actions_that_exist(cx: &mut gpui::TestAppContext) {
+        let names = cx.update(|cx| cx.all_action_names().to_vec());
+        for pressed in kyubi_ui::features::PRESSED_BY_NAME {
+            assert!(names.contains(&pressed), "{pressed} is registered");
+        }
+    }
 }

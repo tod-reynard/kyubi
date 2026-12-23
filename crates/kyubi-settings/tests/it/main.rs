@@ -19,6 +19,8 @@ mod check;
 mod convert;
 #[path = "../derive.rs"]
 mod derive;
+#[path = "../examples.rs"]
+mod examples;
 #[path = "../random_stacks.rs"]
 mod random_stacks;
 #[path = "../registry.rs"]
