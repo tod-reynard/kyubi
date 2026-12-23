@@ -248,7 +248,8 @@ intended outcome and done condition, linking design docs/Q-numbers.
 Distinguish proposals, implemented behaviour, tests and live checks, and
 date measurements. When done and verified against code and checks, move
 the whole item to `## Done` marked `- [x]` with evidence. Partial work
-stays open stating what remains.
+stays open stating what remains. Waits on other projects go in
+`docs/upstream.toml` (D760).
 
 Never leave `todo!()`, `unimplemented!()` or placeholder `panic!`:
 unfinished code is an open `TODO.md` item and returns a real error. Any

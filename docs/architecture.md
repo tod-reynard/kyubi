@@ -11244,6 +11244,37 @@ order, in place of the order in which the sets were built.
 Reason: a name is what a reader looks for in such a list.
 `named_sets_are_listed_by_name` in `kyubi-settings` checks both.
 
+### D760. One list holds what kyubi waits for in other projects, and a script checks it (accepted)
+
+The owner asked on 2026-12-23 for one place for all that waits on
+something outside, and a way to check on it. Until then such waits stood
+in `TODO.md`, the questions, `deny.toml`, design documents and comments,
+and were seen again only by chance. The first check found two that had
+come unnoticed, one of them the way out of an ignored advisory.
+
+- **[docs/upstream.toml](upstream.toml) is the list.** Each entry says
+  what has to happen, what it holds up, what to do then, and how a
+  script can tell. The item or question that waits keeps its own text
+  and names the entry.
+- **A check reads the thing itself** where it can: the source or the
+  dependencies of a release on crates.io, a page of the project, or the
+  state of an issue or a proposal. For a crate, only a release that is
+  old enough counts.
+- **A workflow runs it weekly** and keeps one issue in this repository.
+  It says something only when something is new.
+- **It reads and does nothing else.** It bumps no dependency, and writes
+  nothing to another project. The requests do not name kyubi.
+- **`just lint` holds the list and the documents together**: an entry
+  that nothing names, a name without an entry, and a wait that says so
+  in the usual words without an entry all fail.
+
+Reason: a list that nobody must keep goes stale, so the lint makes it
+part of writing down a wait. GitHub's own notices tell of a comment on
+an issue, not of a release that has the fix, and would come from the
+owner's account. Dependabot's version updates open a pull request for
+each release, where nearly all of these waits are for one certain
+change.
+
 ### D820. M6 ends with a usable, installable release, and the rest is M7 (accepted)
 
 M6 asked for every *Verified core* item to be closed. Each new feature

@@ -1158,12 +1158,14 @@ resolution exists, and the research reproduced the failure with
 R).
 
 **When it goes away.** Arti `main` widened the range to
-`>=0.36.0, <0.43.0` on 2026-11-26 (R). That range contains rusqlite
+`>=0.36.0, <0.43.0` on 2026-11-26 (R), and tor-dirmgr 0.49.0 of
+2026-12-01 has it (API, read 2026-12-23). That range contains rusqlite
 0.41.1, which satisfies both sides. The newer rusqlite 0.42.0 and 0.43.0
 (2026-11-11, 2026-11-15) require `libsqlite3-sys ^0.40.0` (API), so
-matrix-sdk-sqlite's `^0.41.1` keeps the shared graph on 0.41.x. Even
-after an arti release with the wider range, D5 keeps the helper process,
-because of arti's `exit(1)` on an obsolete consensus
+matrix-sdk-sqlite's `^0.41.1` keeps the shared graph on 0.41.x.
+matrix-sdk-sqlite 0.21.0 requires `^0.43.0` (API, read 2026-12-23), so
+the conflict is back with that bump. With that release too, D5 keeps the
+helper process, because of arti's `exit(1)` on an obsolete consensus
 ([Q6](open-questions.md#waiting-on-upstream)).
 
 What the two workspaces share, and how drift is prevented
