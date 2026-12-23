@@ -10137,6 +10137,33 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       a test lists the palette's labels and none uses a word the answer
       retired.
 
+- [ ] Ideas from the research of 2026-12-22, none of them accepted
+  ([record](docs/research/2026-12-22-new-ideas.md), which has the
+  evidence and a rough size for each). *Problem:* nineteen features that
+  fit kyubi were found and not yet planned; the owner has not chosen
+  among those left. *Built since:* read-only rooms (D350), the paste
+  check between accounts (D351), timed mutes and quiet hours (D340,
+  D341) and "Did this notify?" (D342); the inbox (D430, D431) covers
+  most of the catch-up queue. *Left, in the record's order:*
+  - reminders and saved messages, sealed on this machine;
+  - a number of its own for a room, which never moves;
+  - tracking parameters stripped from links before they are sent;
+  - selecting rooms in the navigator, to mute, move or leave them at
+    once (slash commands do part of it, D461);
+  - a conversation saved to a file;
+  - an edited message's versions compared;
+  - a watch panel, one stream of several rooms;
+  - names hidden while the screen is shared;
+  - long messages folded;
+  - private names for people, and a warning at a look-alike;
+  - several actions on one key;
+  - a jump to a date;
+  - an alert at a room's next message, or when it falls silent;
+  - marks on the scroll bar.
+
+  *Done when:* each has an item of its own because the owner wants it,
+  or is noted here as turned down.
+
 ## Done
 
 - [x] Emoji in the composer and the other input fields (2026-12-23,
