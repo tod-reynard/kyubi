@@ -124,6 +124,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [114. The command language](#114-the-command-language)
   - [115. Moderation](#115-moderation)
   - [116. Names of saved layouts](#116-names-of-saved-layouts)
+  - [119. Reading a room](#119-reading-a-room)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -226,6 +227,7 @@ attempt, successful or not, is recorded in
 | 114 | The command language | `kyubi-core::command` | CL-1 to CL-22, but for CL-19, retired | What stands behind a slash command's name is read by one reader and the command's own table of flags and arguments, and the first mistake refuses the whole command, as does what is missing; no flag becomes part of a reason or of another flag's value, whatever dash or white space it is typed with, and a mention is one word whatever its name holds and no part of a flag; any text can be given as a value and comes back as it was; what completes at the caret is what running takes the word for; a word is told for a whole ID, a pattern or a bare name, and a pattern that names everybody is found however it is written ([D460, D461, D462](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23, one lemma of CL-8 only for tables whose flags' names hold none of the white space it lists |
 | 115 | Moderation | `kyubi-core::moderation` | MO-1 to MO-23 | A person is invited, removed, banned, unbanned or given a power level only as the authorization rules of room version 12 allow it, never by an account outside the room, and a creator is never acted on but by an invitation; a removal, a ban, many acts, a list from a pattern and what the account could not take back ask first, `--yes` never answers the last two, and what became lasting after the user agreed is asked again; an agreement to an act answers only for the room, person, act and membership it was given for, and one to opened permissions or shut out servers only for its room; an act, an edit of a setting, of the permissions and of the server access list each take a permit that holds what may be sent; encryption, a room opened to anyone or read by anyone, a permission for everyone, a fall of the account's own level and servers shut out are each asked about, exactly; no permit exists for a server access list that does not let the account's own server in; an entry has a fault exactly when no server's name could match it ([D470](architecture.md#decision-records), [D471](architecture.md#decision-records), [D472](architecture.md#decision-records), [D473](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 116 | Names of saved layouts | `kyubi-core::saved_layouts` | SV-1 to SV-6 | A layout is saved or renamed only under a name of 1 to 40 characters, with single spaces and none at the ends, that is neither a preset's nor `previous`; a name that is taken is asked about before its layout is replaced, and a rename never takes another layout's name; a profile that keeps 100 layouts gets no new one; what was saved opens by its name ([D480](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23 |
+| 119 | Reading a room | `kyubi-core::reading` | RR-1 to RR-11 | A room opens at the first message of somebody else after the account's receipt, under a line that stays there, looks through at most ten pages for a receipt that is not loaded, and opens at its newest message else; the same receipt read again starts nothing over, so a button that went away stays away; a mention counts until it was on screen, however it came there, and the next one is the first below the view, else the first of all; a jump up is gone back to the message it was made from, up to 32 of them; a message sent leaves the view where it is exactly while something new below it was not on screen ([D520, D521](architecture.md#decision-records)); specified 2026-12-23, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -562,6 +564,7 @@ existing one:
 | When an account's send queue is switched on again after a failed send | [99. Kept sends](#99-kept-sends) | [D320](architecture.md#decision-records) |
 | Which samples of a re-encoded picture are cleared before it is written, whether a pixel of it is transparent, and what a kept original name becomes | [96. What a re-encoded picture is written with](#96-what-a-re-encoded-picture-is-written-with) | [D290](architecture.md#decision-records) |
 | Whether a layout may be saved or renamed under a name, whether it replaces another, and which layout a name opens | [116. Names of saved layouts](#116-names-of-saved-layouts) | [D480](architecture.md#decision-records) |
+| Which message a room opens at and where its line "New messages" stands; how long the first unread message is looked for; what the buttons over the messages show, count and lead to; whether sending leaves the view where it is | [119. Reading a room](#119-reading-a-room) | [D520, D521](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#opening-at-the-first-unread-message) |
 
 #### Decisions without a section yet
 
@@ -30995,6 +30998,221 @@ lists themselves, beside the specification function.
 - That the shell passes every layout of the profile, keeps `typed` as
   the name, asks again before it acts later, and does what the answer
   says to the list it asked about.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
+### 119. Reading a room
+
+**Purpose.** A room opens at the first message its account has not read,
+under a line of Kyubi's own, and buttons over the messages lead to the
+newest one, to the next mention and back from a jump
+([D520, D521](architecture.md#decision-records),
+[ui-and-keyboard.md](ui-and-keyboard.md#opening-at-the-first-unread-message)).
+What is new, where the view goes, what the buttons show and where they
+lead are choices over the timeline's rows, so under
+[D15](architecture.md#decision-records) the core makes them:
+`kyubi-core::reading`, specified and frozen with stub bodies on
+2026-12-23 by the verus-specifier; not proved yet.
+
+*Sketch (as frozen):*
+
+```rust
+pub struct ReadRow { pub key: u64, pub kind: RowKind, pub own: bool, pub mention: bool }
+pub enum ReadUpTo { Row(u64), Earlier, Never }
+pub enum OpenStep { Land(usize), Older, Newest }
+pub const OPENING_PAGES: u32 = 10;
+pub const JUMPS: usize = 32;
+pub fn opening_step(rows: &[ReadRow], read: ReadUpTo, pages: u32, ended: bool) -> OpenStep;
+pub struct Buttons { pub first: bool, pub back: bool, pub mentions: usize, pub newest: bool,
+    pub new: usize }
+impl Reading {
+    pub fn opened(rows: &[ReadRow], read: ReadUpTo) -> Reading;
+    pub fn read_again(&mut self, rows: &[ReadRow], read: ReadUpTo) -> bool;
+    pub fn found(&mut self, rows: &[ReadRow], key: u64);
+    pub fn drawn(&mut self, rows: &[ReadRow], screen: Screen);
+    pub fn line(&self) -> Option<u64>;
+    pub fn buttons(&self, rows: &[ReadRow], screen: Screen) -> Buttons;
+    pub fn next_mention(&self, rows: &[ReadRow], screen: Screen) -> Option<usize>;
+    pub fn went_to_first(&mut self);
+    pub fn left(&mut self, key: u64);
+    pub fn back(&mut self, rows: &[ReadRow], screen: Screen) -> Option<usize>;
+    pub fn at_newest(&mut self);
+    pub fn stays_on_send(&self, rows: &[ReadRow], screen: Screen) -> bool;
+    pub fn carried(&mut self, moved: &[(u64, u64)]);
+}
+```
+
+**The caller** is `kyubi-ui`'s timeline panel, written in the same
+feature; it was not read, since it was not there. `Screen` is
+[component 36](#36-timeline-list)'s, the rows the list drew in its view
+in its latest layout (reading 38 there). What the shell is to do:
+
+- **One mirror for the rows and the receipt.** The actor's answer names
+  a row by its key, and `rows` must have it when the core is asked. A
+  key no row has makes nothing new.
+- **`Earlier` only for a receipt whose event the timeline has not
+  loaded.** The account's receipt may stand on an event that no row
+  draws; the actor then names the row matrix-sdk-ui 0.20.0 draws it at
+  (`latest_user_read_receipt_timeline_event_id`, as `kyubi-matrix`'s
+  `account/unread.rs` calls it, read 2026-12-23).
+- **While a room looks for its mark `drawn` is not called.** The newest
+  messages are shown meanwhile, and a row that was drawn counts as seen
+  with all new ones before it. Called then, `new` would be 0 once the
+  view goes to the mark, and a message sent from there would go to the
+  newest one and mark all as read. D520 has the panel not count as
+  showing its newest message in that time either.
+- **`found` comes before the view goes to the mark**, and before a
+  `read_again` with its row, which would else bring back a button that
+  was used.
+- **`at_newest` is called for a layout that shows the newest message and
+  is later than the last jump.** A layout from before the jump took
+  effect would forget the place just left.
+- **`read_again` says that the reader starts over, not that the view
+  moves.** Whether it does is D520's: it does for a tab that comes to
+  the front and stood at its newest message.
+- **`opened` is called once the rows are there.** Without rows and
+  without a receipt nothing counts as new until the account has one.
+
+**Properties**, for any arguments.
+
+- RR-1. New. A row is new when it stands after the row the account's
+  receipt stands on, the account did not send it, and it is a message,
+  an undecryptable one, or what a module or the fallback draws. Every
+  loaded row stands after a receipt whose row is not loaded (`Earlier`),
+  and none after no receipt (`Never`) or after a key no row has.
+- RR-2. Opening. With the receipt's row loaded the view goes to the
+  first new row, and to the newest row where none is new. With `Earlier`
+  a page of older rows is asked for while fewer than ten were loaded and
+  neither the start was reached nor a page failed; then, as with
+  `Never`, the view is at the newest row.
+- RR-3. Opened. The receipt's place at that moment is kept; with `Never`
+  the newest row's, so that what arrives later is new. The line stands
+  over the row where RR-2 lands, and there is none where it lands
+  nowhere. It stays there: no message that arrives while the reader
+  watches moves it or gets one.
+- RR-4. Read again. A receipt on a loaded row starts the reader over
+  exactly where a new row stands after it and the first of them is not
+  the one the line stands over. `Earlier` does exactly where a new row
+  is loaded, the receipt held is not itself `Earlier`, and no row has
+  its key. `Never` does not. Starting over is opening again (RR-3) but
+  for the places to go back to, which stay. Otherwise nothing changes.
+- RR-5. Found. Where the receipt held is `Earlier` and a row has the
+  key, the receipt's place and the line are what they would be had the
+  room opened then; all else stays. Otherwise nothing changes.
+- RR-6. Drawn. The mentions on screen are seen. The newest new row that
+  was on screen is the last new one of them, but for one held that is
+  loaded and stands as late or later; so it never goes back. The first
+  new message is reached once the line's row is on screen.
+- RR-7. The first and the newest. `first` shows while the first new
+  message was neither reached nor gone to and is not on screen: with a
+  line, or with the receipt held at `Earlier`. `newest` shows while a
+  row the selection may rest on (KS-35), the account's own too, stands
+  below the screen. `new` counts the new rows below the screen after the
+  newest new one that was on it, and a message sent leaves the view
+  where it is exactly while that is more than 0.
+- RR-8. Mentions. `mentions` counts the new mentions that have not been
+  on screen and are not there now. The next one is the first of these
+  below the screen, else the first of all, and there is none exactly
+  where the count is 0.
+- RR-9. Back. A jump from a row adds its key as the newest, unless it is
+  that already, and of more than 32 the oldest goes. Going back answers
+  the newest whose row stands below the screen and forgets it and all
+  after it. Where none does, the answer is none and all are kept. The
+  button shows exactly where there is an answer. Reaching the newest
+  message forgets them all.
+- RR-10. Carried. Every key held is replaced by the one its first pair
+  names, all at once, and stays where no pair has it. Nothing else
+  changes.
+- RR-11. Totality and one answer. No public function has a precondition,
+  none panics where rows, keys and screen are out of step, and each
+  contract allows one answer.
+
+**Second statements** ([D77](architecture.md#decision-records)). The
+contracts name specification functions that search from the front or the
+back; the literal clauses beside them read the rows with quantifiers.
+
+- RR-1: `spec_unread`, which names the four kinds and the first row with
+  the receipt's key and is what every literal clause reads; and
+  `lemma_rr2_in_values`.
+- RR-2: the literal clauses of `opening_step`, with the number 10;
+  `lemma_rr2_it_lands_at_the_line`, a relation; `lemma_rr2_in_values`.
+- RR-3: the literal clauses of `opened`, and the same two lemmas.
+- RR-4: the literal clauses of `read_again`, one for each kind of
+  receipt; `lemma_rr4_the_same_receipt_starts_over_once`, over time; and
+  five values in `lemma_rr2_in_values`.
+- RR-5: the literal clauses of `found`, and `lemma_rr5_found_is_opened`,
+  a relation.
+- RR-6: the literal clauses of `drawn`, and `lemma_rr6_in_values`.
+- RR-7: the literal clauses of `buttons` and `stays_on_send`;
+  `lemma_rr7_an_arrival_counts_once`, which says of the numbers what a
+  message that arrives adds to them; and `lemma_rr6_in_values`.
+- RR-8: the literal clauses of `buttons` and `next_mention`, the lemma
+  on arrivals, `lemma_rr8_it_leads_somewhere_while_it_counts` and
+  `lemma_rr6_in_values`.
+- RR-9: the literal clauses of `left`, `back`, `at_newest` and
+  `buttons`, with the number 32; `lemma_rr9_a_jump_is_gone_back`, a
+  round trip; and `lemma_rr9_in_values`.
+- RR-10: the literal clauses of `carried` (`spec_renames`), and
+  `lemma_rr9_in_values` for two keys exchanged.
+- RR-11: the signatures. Each contract is an equality with a value, or
+  fixes the place.
+
+The values are one example of nine rows (`spec_example`).
+
+*Determinacy.* Each stub fails its contract.
+
+**Readings chosen**, where D520 and D521 are silent:
+
+1. **The same receipt starts nothing over.** The panel asks at each
+   focus, and the receipt moves only once the newest message was on
+   screen. A reader half way through what is new, back from another
+   window, would else lose what they had seen and get the button to the
+   first new message again. The line tells the two apart: over the same
+   first new row it is the same catch-up.
+2. **`Earlier` starts over once, and not while the row of the receipt
+   held is loaded.** A room whose mark was not found answers `Earlier`
+   at each focus, and a button that went away would come back each time.
+   Where a room was read, was left and lost its older rows to a gap in
+   the sync, `Earlier` is news, and the room looks for its mark again. A
+   receipt never goes back, so while the old one's row is loaded, one
+   that is not loaded is no older: it stands on an event that has not
+   arrived.
+3. **`first` does not show while its row is on screen**, also before
+   `drawn` was called or in a window that is not active: it would lead
+   nowhere.
+4. **`first` shows also where the line's row is not loaded any more**,
+   and where only own messages are loaded after an `Earlier`.
+5. **`new` counts what is after the newest new row that was on screen**,
+   not each row that was skipped. Who goes to the newest message has
+   marked the rest as read; the mentions among it are kept (RR-8).
+6. **A held place whose row is gone hides nothing.** Where the newest
+   new row that was on screen is not loaded any more, all new rows below
+   count.
+7. **Going back without an answer keeps the places.** Whether one stands
+   below depends on where the view is, and the button shows by the same
+   rule, so scrolling up brings it back.
+8. **A jump may be noted whichever way it goes.** A place above the
+   screen is passed over, so a jump down shows no button.
+9. **`found` leaves `reached` as it is**: who had already gone to the
+   first new message, in a panel of its own, does not get the button
+   again.
+10. **Of rows with one key the first is meant**, and of pairs with one
+    old key the first. The shell makes neither.
+11. **The newest row stands for a missing receipt whatever it shows**, a
+    change of topic or a day divider too. If that row goes, nothing is
+    new until the account has a receipt.
+
+**Not proved.** That the shell does what the list above asks of it; that
+the receipt waits while the mark is looked for (SA-2 is told by the
+shell whether the panel is at its newest message); that a search ends
+when the reader scrolls, selects, sends or goes elsewhere; that `own`
+and `mention` say what matrix-sdk says; and that a page is asked for
+through the account's own client.
+
+**Cost.** A note for the prover, no property. `buttons` and `drawn` run
+at each frame, over up to some thousand rows, so none should take more
+than one pass over the rows for each place looked up, and `drawn` should
+not note a mention twice.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 

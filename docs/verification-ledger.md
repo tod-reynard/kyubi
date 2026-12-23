@@ -53542,3 +53542,142 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: no hint was needed. `forwarded_as` asks its inputs in the
   order of the specification function; `place_forward` is one `match`
   with guards and no wildcard arm.
+
+### 2026-12-23, Reading a room, not verified
+
+- **Component and properties**:
+  [119. Reading a room](verification.md#119-reading-a-room), a new
+  component, RR-1 to RR-11, in a new module, `kyubi-core::reading`
+  (`opening_step` and the methods of `Reading`), for
+  [D520 and D521](architecture.md#decision-records). Specified and
+  frozen with stub bodies in the commit that adds this entry; not
+  proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D520 and D521
+  and builds the shell (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. No switch of model; no subagent was
+  started.
+
+- **Size**: `reading.rs` 1,216 lines, 862 without blank and comment
+  lines: 33 specification functions, nine lemmas with empty bodies and
+  fourteen exec functions, all stubs. No proof line.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. The first run on the module was well formed. The whole
+  crate with `--no-cheating` and `--check-toolchain`: 7,588 verified and
+  23 errors, all postconditions of the fourteen stubs and the nine
+  lemmas. Clippy with warnings denied, rustdoc, verusfmt 0.7.4 and the
+  API scan passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: as section 119 lists them: for each function
+  literal clauses over the rows, with the numbers 10 and 32, beside the
+  equality with its specification function; the relations
+  `lemma_rr2_it_lands_at_the_line`,
+  `lemma_rr4_the_same_receipt_starts_over_once`,
+  `lemma_rr5_found_is_opened`, `lemma_rr7_an_arrival_counts_once`,
+  `lemma_rr8_it_leads_somewhere_while_it_counts` and
+  `lemma_rr9_a_jump_is_gone_back`; and the values of
+  `lemma_rr2_in_values`, `lemma_rr6_in_values` and
+  `lemma_rr9_in_values`.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  against Verus but the stubs. Misreadings, applied to the specification
+  function and the body together: (1) RR-1, an own message is new: every
+  literal clause that reads `spec_unread`, and the values; (2) RR-1, the
+  receipt's own row is new: the same; (3) RR-1, a change of topic is
+  new, or a poll is not: the same; (4) RR-1, a key no row has makes
+  every row new, or `Never` does: the clauses on `Land` and the line;
+  (5) RR-2, eleven pages, or nine: the clause on `Older`; (6) RR-2,
+  `Earlier` lands on the first loaded row once the search ended: the
+  clause on `Land`, and `lemma_rr2_it_lands_at_the_line`; (7) RR-3, with
+  `Never` the receipt stays nowhere: the clause on the receipt's place;
+  (8) RR-3, `Earlier` gets a line over the first loaded new row: the
+  clause on the line; (9) RR-4, any new row after the receipt starts the
+  reader over, whatever the line: the clause for a loaded row, and
+  `lemma_rr4_the_same_receipt_starts_over_once`; (10) RR-4, `Earlier`
+  starts over each time: the clause for it, and the same lemma; (11)
+  RR-4, `Earlier` never does, or does while the held row is loaded: the
+  clause for it, and two values; (12) RR-4, starting over forgets the
+  places to go back to: the relation with `old`'s places in the clause
+  on `spec_start`; a mutant of the call and not of that function; (13)
+  RR-5, `found` sets the place for a key no row has, or where it was
+  known: the two clauses on no change; (14) RR-5, `found` clears what
+  was seen: the clauses on the rest; (15) RR-6, the newest new row on
+  screen always takes the place, so it goes back on scrolling up: the
+  clause that it never does, and a value; (16) RR-6, a mention is seen
+  only when it is new, or only the last one on screen is: the clause on
+  the mentions; (17) RR-7, `first` shows while its row is on screen, or
+  not with `Earlier`: the clause on `first`, and a value; (18) RR-7,
+  `newest` only for a message of somebody else: the clause on it; (19)
+  RR-7, `new` leaves out what was seen, or counts what is on screen: its
+  clause, the lemma on arrivals and the values; (20) RR-8, a mention on
+  screen counts, or one of the account's own: the clauses on `mentions`,
+  and the values; (21) RR-8, the next mention is always the first of
+  all, or none where none is below: the clauses of `next_mention`, and
+  the values; (22) RR-9, a place on screen is gone back to: the clause
+  on `spec_below`, and a value; (23) RR-9, the places passed over stay:
+  the clause that the row is that of the first place not kept; (24)
+  RR-9, without an answer the places are forgotten: the clause on
+  `None`; (25) RR-9, 31 places or 33, or the newest goes: the clauses of
+  `left`, and `lemma_rr9_a_jump_is_gone_back`; (26) RR-10, the pairs
+  applied one after another: `spec_renames`, and the values of an
+  exchange; (27) RR-10, a key no pair has is dropped: the same clauses.
+  Slips, the body alone: (28) `<=` for `<` at `screen.end`; (29) an
+  index past the end where `screen.end` is behind the rows; (30) the
+  search for the last place that begins at the front; (31) the mentions
+  not carried; (32) `line` or `reached` left as they were by
+  `read_again`.
+
+- **Second check**: missing. `kyubi-ui` is the crate that owes it, from
+  D520, D521, ui-and-keyboard.md and the prose of RR-1 to RR-11, by an
+  author of neither Verus role who has not read the specification
+  functions (D77). Neither its row in *Property tests in the shell* nor
+  its `TODO.md` item is there yet: both belong to the session that
+  builds the shell.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D520, D521,
+  ui-and-keyboard.md and the brief of the session that wrote them. A
+  script outside the tree, not committed, held a transcription of the
+  specification functions against one of the literal clauses, over
+  120,000 random cases of up to five rows and five keys, repeated ones
+  and places past the end among them: the literal clauses, the six
+  relations and all values hold, and each of four misreadings, (1), (2),
+  (9) with (10), and (15), breaks a literal clause. It is the
+  specifier's own and no second check. Two rules of the brief were
+  changed or settled: read again, a receipt starts the reader over only
+  for another line, and `Earlier` only once and while no row has the key
+  held; section 119 says why (readings 1 and 2). Not on the high-stakes
+  list. Not audited yet (D89), and not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 119 lists under *Not proved*.
+
+- **Notes**: for the prover. `spec_first` recurses from the front and
+  `spec_last` and `spec_count` from the back, so a loop from the front
+  carries `spec_first(p, from, end) == spec_first(p, at, end)` and
+  `n == spec_count(p, from, at)`, and one from the back the like for
+  `spec_last`. Three lemmas on them, over any `spec_fn`, should serve
+  every function: `None` exactly where nothing is picked, and else the
+  first, or the last; and a count is 0 exactly where nothing is picked,
+  and no more than its places. One lemma ties `spec_place` to
+  `spec_stands`, and one `spec_new` to `spec_unread`. Two predicates
+  that agree on a stretch give the same count and the same first place
+  there; that is what the lemma on arrivals and that on the same receipt
+  need, for `rows + more`. The set of mentions is an `ISet` made from
+  the held vector, so its order and its repeats are free.
