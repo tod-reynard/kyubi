@@ -9350,13 +9350,13 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 - [ ] Forward messages the key pool opened. A message this account shows
       with another local account's key is refused
       ([D252](docs/architecture.md#decision-records)), because the pool
-      gives its text alone (`PooledContent::Message`): neither whether
-      that is a file's name nor whether it hides a spoiler. Done when
-      the pool gives the formatted body and the file as the account's
-      own rows have them, `forwarded_as` says what such a message is
-      forwarded as and whether it asks first (`RowAction::Forward`,
-      KS-24), and a test holds that a spoiler and a file name read
-      through the pool are not sent in clear.
+      did not say whether its text was a file's name or hid a spoiler.
+      Since B440 it gives the formatted body, so a spoiler is known; a
+      file still is not. Done when the pool gives the file as the
+      account's own rows have it, `forwarded_as` says what such a
+      message is forwarded as and whether it asks first
+      (`RowAction::Forward`, KS-24), and a test holds that a spoiler and
+      a file name read through the pool are not sent in clear.
 
 - [ ] Pre-send image redaction and censoring editor
       ([plan](docs/plans/image-redaction-editor.md),
@@ -10516,6 +10516,13 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       for a split the new group, its weight and the split that holds it.
       Audited and proved with that change; tested by hand-drawn
       workspaces in `kyubi-ui/tests/layout/frames.rs`.
+
+- [x] Hide spoilers in search results. Done 2026-12-23 (B442): a message
+      that may hold a spoiler is searched and shown as the sanitizer
+      reads its formatted body, with "[Spoiler]" for each, so what it
+      hides is neither shown nor found. The HTML parser moved to
+      `kyubi-matrix` for it. Tested for a message, a caption and an
+      edit: `account::search::tests::a_result_never_gives_a_spoiler`.
 
 - [x] A status bar that says where you are, what just happened and how
       each account is (the owner's request, 2026-12-22;

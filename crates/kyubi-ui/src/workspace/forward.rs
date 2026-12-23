@@ -28,7 +28,7 @@ use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::downloads::{NotFetched, ReceivedFile};
 use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::room_settings::LookupFor;
-use kyubi_matrix::account::rows::{RoomKey, RowContent, RowPool, TimelineRow};
+use kyubi_matrix::account::rows::{RoomKey, RowContent, RowPool, TimelineRow, may_hold_spoiler};
 use tokio::sync::oneshot;
 
 use super::Workspace;
@@ -130,8 +130,8 @@ fn forwarded(row: &TimelineRow) -> Forwarded {
 
 /// Whether `row`'s message may hide something its row does not show.
 fn hides(row: &TimelineRow) -> bool {
-    let html = row.source.as_deref().and_then(super::rich_rows::rich_html);
-    html.is_some_and(|html| super::rich_rows::may_hold_spoiler(html))
+    let html = row.rich_html();
+    html.is_some_and(|html| may_hold_spoiler(html))
 }
 
 /// Whether `row`'s message can be forwarded.
@@ -159,7 +159,7 @@ fn draft_of(row: &TimelineRow, markdown: bool) -> Option<String> {
     let RowContent::Message { body } = &row.content else {
         return None;
     };
-    let html = row.source.as_deref().and_then(super::rich_rows::rich_html);
+    let html = row.rich_html();
     unnamed_draft(body, html.map(|html| &**html), hides(row), markdown)
 }
 

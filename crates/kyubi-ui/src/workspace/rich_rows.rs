@@ -65,7 +65,7 @@ use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::focused::FocusTarget;
 use kyubi_matrix::account::links::{LinkCommand, LinkTarget, LinkedEvent, link_reply};
 use kyubi_matrix::account::room_settings::LookupFor;
-use kyubi_matrix::account::rows::{RoomKey, RowKey, RowSource, TimelineRow};
+use kyubi_matrix::account::rows::{RoomKey, RowKey, SPOILER_TEXT, TimelineRow, may_hold_spoiler};
 
 use super::focused_row::{PanelRow, Shows};
 use super::identity::Element;
@@ -436,7 +436,11 @@ impl Prepared {
 /// What a message that may hold a spoiler shows, as its text and in its
 /// label, while nothing has read its body: before its parse is in, when
 /// the sanitizer kept nothing of it, and in a view that draws no rich text.
-pub(super) const SPOILER_PENDING_TEXT: &str = "Message with a spoiler";
+pub(super) const SPOILER_PENDING_TEXT: &str = SPOILER_TEXT;
+
+/// What a link of a message read with another account's key answers.
+pub(super) const POOLED_LINK: &str =
+    "Refused: another account's key opened this message, so open its links from that account";
 
 /// What a masked spoiler shows in a high-contrast theme (D400), padded as a
 /// pill's text is.
@@ -444,18 +448,6 @@ const SPOILER_LABEL: &str = "\u{a0}Spoiler\u{a0}";
 
 /// What stands for a masked spoiler in a row's label and snapshot text.
 const SPOILER_MASK_TEXT: &str = "(spoiler)";
-
-/// Whether `html` may hold a spoiler: it names `data-mx-spoiler` anywhere,
-/// in any ASCII case. The parser lowercases attribute names and decodes no
-/// entity in one, so every spoiler the sanitizer keeps passes this test;
-/// text that merely mentions the name passes it too, which only hides
-/// more.
-pub(super) fn may_hold_spoiler(html: &str) -> bool {
-    const NAME: &[u8] = b"data-mx-spoiler";
-    html.as_bytes()
-        .windows(NAME.len())
-        .any(|w| w.eq_ignore_ascii_case(NAME))
-}
 
 /// A parsed body's text with each spoiler replaced by
 /// [`SPOILER_MASK_TEXT`], block by block.
@@ -494,31 +486,21 @@ pub(super) fn spoiler_free(html: Option<&str>, body: &str) -> String {
     }
 }
 
-/// The HTML a row's rich text is drawn from (D136): its `formatted_body`,
-/// or a media message's formatted caption, whose `body` is the caption in
-/// plain text.
-pub(super) fn rich_html(source: &RowSource) -> Option<&Arc<str>> {
-    source.html.as_ref().or(source.caption_html.as_ref())
-}
-
 /// A message's text where a view cannot reveal a spoiler (the pinned
 /// list): [`spoiler_free`] over the HTML its rich
 /// text is drawn from, its formatted body or its formatted caption.
 pub(super) fn plain_body(row: &TimelineRow, body: &str) -> String {
-    spoiler_free(
-        row.source.as_deref().and_then(rich_html).map(|h| &**h),
-        body,
-    )
+    spoiler_free(row.rich_html().map(|h| &**h), body)
 }
 
 /// A row's text with its spoilers masked: [`masked`] over the HTML its
 /// rich text is drawn from, its formatted body or its formatted caption.
 fn masked_row(
-    source: Option<&RowSource>,
+    row: &TimelineRow,
     body: &str,
     parsed: impl FnOnce(&Arc<str>) -> Option<Slot>,
 ) -> String {
-    masked(source.and_then(rich_html), body, parsed)
+    masked(row.rich_html(), body, parsed)
 }
 
 /// A message's text with its spoilers masked: `body` when `html`, its
@@ -567,9 +549,7 @@ impl Workspace {
     /// cache: what the `>` quote puts in the composer, since a quote
     /// sends what it holds.
     pub(super) fn masked_body(&self, row: &TimelineRow, body: &str) -> String {
-        masked_row(row.source.as_deref(), body, |h| {
-            cached(h, reading(&self.tokens))
-        })
+        masked_row(row, body, |h| cached(h, reading(&self.tokens)))
     }
 
     /// What the generic fallback shows of `html`, a representation of an
@@ -1218,17 +1198,22 @@ pub(super) fn forget_prepared() {
     PREPARED.with_borrow_mut(HashMap::clear);
 }
 
-/// Puts `slot` in the cache for `html`. Rows that are gone hold the
-/// cache's copy of their HTML alone, and go first when it is full; a body
-/// being parsed is held by its task too.
+/// Puts `slot` in the cache for `html`. Bodies whose rows are gone leave it
+/// at the next frame ([`forget_gone`]); a body being parsed is held by its
+/// task too.
 fn store(html: &Arc<str>, theme: Theme, slot: Slot) {
     let key = cache_key(html, theme);
     PREPARED.with_borrow_mut(|cache| {
-        if cache.len() > 1024 && !cache.contains_key(&key) {
-            cache.retain(|_, (held, _)| Arc::strong_count(held) > 1);
-        }
         cache.insert(key, (Arc::clone(html), slot));
     });
+}
+
+/// Drops from the cache every body whose row is gone: nothing but the
+/// cache holds its HTML. Run once a frame, so what the key pool opened
+/// stays in no cache once the pool is turned off or the account that
+/// opened it is locked or removed (D46).
+pub(super) fn forget_gone() {
+    PREPARED.with_borrow_mut(|cache| cache.retain(|_, (held, _)| Arc::strong_count(held) > 1));
 }
 
 /// The prepared body of `html` for an action on its row, parsed on the
@@ -1497,7 +1482,7 @@ impl Workspace {
                 .child(over)
                 .into_any_element()
         };
-        let Some(html) = row.source.as_deref().and_then(rich_html) else {
+        let Some(html) = row.rich_html() else {
             return plain(text);
         };
         let theme = reading(t);
@@ -1808,8 +1793,8 @@ impl Workspace {
             Some(Slot::Done(done)) => done,
             Some(Slot::Pending) | None => None,
         };
-        let rich = row.source.as_deref().and_then(rich_html).and_then(parsed);
-        let fallback = if row.source.as_deref().and_then(rich_html).is_some() {
+        let rich = row.rich_html().and_then(parsed);
+        let fallback = if row.rich_html().is_some() {
             None
         } else {
             self.fallback_html((account, room), row, cx)
@@ -2011,8 +1996,7 @@ impl Workspace {
 
     /// The HTML body of the message `found` names, if it has one.
     fn row_html(&self, found: PanelRow) -> Option<Arc<str>> {
-        let source = self.row_at(found)?.source.as_deref()?;
-        rich_html(source).cloned()
+        self.row_at(found)?.rich_html().cloned()
     }
 
     /// `timeline::OpenLink`: does with a link of a message, in the panel
@@ -2059,6 +2043,13 @@ impl Workspace {
         action: &actions::OpenLink,
     ) -> Result<(u64, usize, String), &'static str> {
         let found = self.message_row(action.panel, action.row)?;
+        let row = self.row_at(found);
+        // Following it would act for this account on what only another
+        // could read: a join tells the sender so, and a page may open from
+        // an address the other account hides (D46).
+        if row.is_some_and(|row| row.pool.is_some()) {
+            return Err(POOLED_LINK);
+        }
         let html = self
             .row_html(found)
             .ok_or("Refused: the message has no links")?;
@@ -2607,6 +2598,7 @@ mod tests {
                 replaces: kyubi_matrix::account::edits::Replaces::Nothing,
                 unsent: None,
             })),
+            pooled_html: None,
             fallback: None,
             poll: None,
             thread: None,
@@ -2702,6 +2694,7 @@ mod tests {
             },
             pool: None,
             source: Some(Arc::new(source)),
+            pooled_html: None,
             fallback: None,
             poll: None,
             thread: None,
@@ -2714,22 +2707,22 @@ mod tests {
             reactions: Vec::new(),
             readers: Vec::new(),
         };
-        let spoiler = source("the end: <span data-mx-spoiler>he was dead</span>");
+        let spoiler = row(source("the end: <span data-mx-spoiler>he was dead</span>"));
         let rich = Arc::new(
             prepare("the end: <span data-mx-spoiler>he was dead</span>", WHITE).expect("kept"),
         );
         assert_eq!(
-            masked_row(Some(&spoiler), caption, |_| Some(Slot::Done(Some(rich)))),
+            masked_row(&spoiler, caption, |_| Some(Slot::Done(Some(rich)))),
             "the end: (spoiler)"
         );
         assert_eq!(
-            masked_row(Some(&spoiler), caption, |_| None),
+            masked_row(&spoiler, caption, |_| None),
             SPOILER_PENDING_TEXT
         );
-        assert_eq!(plain_body(&row(spoiler), caption), SPOILER_PENDING_TEXT);
-        let plain = source("the end: <b>he was dead</b>");
-        assert_eq!(masked_row(Some(&plain), caption, |_| None), caption);
-        assert_eq!(plain_body(&row(plain), caption), caption);
+        assert_eq!(plain_body(&spoiler, caption), SPOILER_PENDING_TEXT);
+        let plain = row(source("the end: <b>he was dead</b>"));
+        assert_eq!(masked_row(&plain, caption, |_| None), caption);
+        assert_eq!(plain_body(&plain, caption), caption);
     }
 
     /// Under a high-contrast theme a masked spoiler shows its label, and not

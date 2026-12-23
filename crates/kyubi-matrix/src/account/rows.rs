@@ -284,8 +284,9 @@ pub struct ReplyPreview {
     pub sender_name: String,
     /// The sender's avatar and colour seed.
     pub face: Face,
-    /// The message's text; `None` when the SDK does not have the event or
-    /// it has no text.
+    /// The message's text, or [`SPOILER_TEXT`] for one that may hold a
+    /// spoiler; `None` when the SDK does not have the event or it has no
+    /// text.
     pub body: Option<String>,
 }
 
@@ -701,6 +702,10 @@ pub struct TimelineRow {
     /// The event's source, for an event row the account's own client
     /// holds; `None` for virtual rows and rows the key pool decrypted.
     pub source: Option<Arc<RowSource>>,
+    /// The HTML formatted body, or caption, of a message the key pool
+    /// decrypted, whose source is not held here; `None` for every other
+    /// row. Views read [`Self::rich_html`].
+    pub pooled_html: Option<Arc<str>>,
     /// What the generic fallback reads, for a row that a module's renderer
     /// or the fallback draws ([`RowContent::is_dispatched`]).
     pub fallback: Option<Arc<FallbackText>>,
@@ -855,6 +860,17 @@ impl TimelineRow {
     /// The row's latest JSON, for a module's renderer.
     pub fn json(&self) -> Option<&str> {
         self.source.as_deref().and_then(RowSource::latest)
+    }
+
+    /// The HTML the row's rich text is drawn from (D136): its
+    /// `formatted_body`, or a media message's formatted caption, whose
+    /// `body` is the caption in plain text. A message the key pool
+    /// decrypted has it too, so that its spoilers stay hidden.
+    pub fn rich_html(&self) -> Option<&Arc<str>> {
+        let source = self.source.as_deref();
+        source
+            .and_then(|s| s.html.as_ref().or(s.caption_html.as_ref()))
+            .or(self.pooled_html.as_ref())
     }
 
     /// The sender's display name, for a label: `None` where `sender_name`
@@ -1325,6 +1341,35 @@ fn html_body(event: &EventTimelineItem) -> Option<Arc<str>> {
     (formatted.format == MessageFormat::Html).then(|| Arc::from(formatted.body.as_str()))
 }
 
+/// What stands for a message that may hold a spoiler where nothing has read
+/// its formatted body, or where a view cannot reveal the spoiler.
+pub const SPOILER_TEXT: &str = "Message with a spoiler";
+
+/// Whether `html` may hold a spoiler: it names `data-mx-spoiler` anywhere,
+/// in any ASCII case. The parser lowercases attribute names and decodes no
+/// entity in one, so every spoiler the sanitizer keeps passes this test;
+/// text that merely mentions the name passes it too, which only hides
+/// more.
+pub fn may_hold_spoiler(html: &str) -> bool {
+    const NAME: &[u8] = b"data-mx-spoiler";
+    html.as_bytes()
+        .windows(NAME.len())
+        .any(|w| w.eq_ignore_ascii_case(NAME))
+}
+
+/// A message's text for a view that quotes it and cannot reveal a spoiler,
+/// such as the quote over a reply and a thread's summary: its plain `body`,
+/// or [`SPOILER_TEXT`] when its formatted body or caption may hold a
+/// spoiler, whose text `body` gives in the clear.
+pub(crate) fn quoted_text(message: &MessageType) -> String {
+    let html = super::notify::html_body(message);
+    if html.as_deref().is_some_and(may_hold_spoiler) {
+        SPOILER_TEXT.to_owned()
+    } else {
+        message.body().to_owned()
+    }
+}
+
 /// A media message's HTML formatted caption.
 fn caption_html(event: &EventTimelineItem) -> Option<Arc<str>> {
     let TimelineItemContent::MsgLike(msg) = event.content() else {
@@ -1457,6 +1502,7 @@ pub fn row(
             content: RowContent::Virtual(divider(item)),
             pool: None,
             source: None,
+            pooled_html: None,
             fallback: None,
             poll: None,
             thread: None,
@@ -1486,6 +1532,7 @@ pub fn row(
     };
     let result = mark.as_ref().map_or(PoolResult::Nothing, PoolMark::result);
     let mut pooled_text = None;
+    let mut pooled_html = None;
     let (content, pool) = match (row_standing(own, result), mark) {
         // The client's own refusal, or a row whose answer is not known:
         // it shows as the client holds it.
@@ -1501,7 +1548,10 @@ pub fn row(
             }),
         ) => (
             match content {
-                PooledContent::Message(body) => RowContent::Message { body },
+                PooledContent::Message { body, html } => {
+                    pooled_html = html;
+                    RowContent::Message { body }
+                }
                 PooledContent::Dispatched { event_type, text } => {
                     pooled_text = Some(text);
                     RowContent::OtherMessageLike { event_type }
@@ -1545,6 +1595,7 @@ pub fn row(
         content,
         pool,
         source,
+        pooled_html,
         fallback,
         poll: None,
         thread: None,
@@ -1607,10 +1658,7 @@ fn reply(keys: &Keys, content: &TimelineItemContent) -> Option<ReplyPreview> {
         });
     };
     let (sender_name, _, face) = person(keys, &event.sender, &event.sender_profile);
-    let body = match own_content(&event.content) {
-        RowContent::Message { body } | RowContent::UnknownMsgType { body, .. } => Some(body),
-        _ => None,
-    };
+    let body = event.content.as_message().map(|m| quoted_text(m.msgtype()));
     Some(ReplyPreview {
         sender: Some(keys.user(&event.sender)),
         sender_name,
@@ -1640,7 +1688,26 @@ mod tests {
     use matrix_sdk::RoomHero;
     use matrix_sdk::ruma::{owned_event_id, owned_mxc_uri, owned_user_id};
 
-    use super::{Keys, RoomKey, others_avatar};
+    use matrix_sdk::ruma::events::room::message::{MessageType, TextMessageEventContent};
+
+    use super::{Keys, RoomKey, SPOILER_TEXT, others_avatar, quoted_text};
+
+    /// A quote over a reply and a thread's summary cannot reveal a spoiler,
+    /// so they never give its text (B441).
+    #[test]
+    fn a_quoted_message_never_gives_its_spoiler() {
+        let quoted = |html: &str| {
+            quoted_text(&MessageType::Text(TextMessageEventContent::html(
+                "the end: secret",
+                html,
+            )))
+        };
+        assert_eq!(
+            quoted("the end: <span DATA-MX-spoiler>secret</span>"),
+            SPOILER_TEXT
+        );
+        assert_eq!(quoted("the <b>end</b>: secret"), "the end: secret");
+    }
 
     /// Only a room that is direct with one person, and has one other
     /// member, is shown with that member's avatar: never a group with one

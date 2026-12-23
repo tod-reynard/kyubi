@@ -2172,7 +2172,9 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
     let at_a = first.room(&name).await;
     first.join(at_a).await;
     first.open(at_a);
-    let secret = format!("pooled {}", random_tag());
+    // Formatted, so that the test sees the pool pass the formatted body on,
+    // which is what hides a spoiler (B440).
+    let secret = format!("**pooled** {}", random_tag());
     first.send(at_a, &secret).await;
 
     // B is invited only now, so A's session was never shared with B.
@@ -2188,7 +2190,10 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
             s.row_of(at_b, &secret).is_some_and(|r| shown_by(r, by))
         })
         .await;
-    let row = second.row_of(at_b, &secret).expect("the row").key;
+    let shown = second.row_of(at_b, &secret).expect("the row");
+    let html = shown.rich_html().expect("the row keeps its formatting");
+    assert!(html.contains("<strong>pooled</strong>"));
+    let row = shown.key;
 
     // Acting on a pooled row asks first: unconfirmed, the actor refuses.
     let as_b = second.acct;

@@ -4454,14 +4454,14 @@ be drawn formatted wherever an event carries one, threads and media
 captions included.
 
 - **White space.** Outside `pre` and `code`, the parser writes each run
-  of ASCII white space as one space (`kyubi-ui`'s `html.rs`), and the
-  renderer drops a space that would open a line or follow a space, and
-  the spaces and line breaks that end a block; a block left with nothing
-  but white space is not drawn. Inside `pre` and `code` the text is kept
-  as sent, but for the line breaks that end a code block. This is HTML's
-  normal white-space processing, part of reading the wire format (EX-5),
-  so it stays in the shell; the sanitizer (verification.md §16) is
-  unchanged and sees the collapsed text.
+  of ASCII white space as one space (`kyubi-matrix`'s `html.rs`), and
+  the renderer drops a space that would open a line or follow a space,
+  and the spaces and line breaks that end a block; a block left with
+  nothing but white space is not drawn. Inside `pre` and `code` the text
+  is kept as sent, but for the line breaks that end a code block. This
+  is HTML's normal white-space processing, part of reading the wire
+  format (EX-5), so it stays in the shell; the sanitizer
+  (verification.md §16) is unchanged and sees the collapsed text.
 - **Small text and other client additions.** A `-#` line, as Sable sends
   it, is a `sub` that holds the whole line (its `data-md="-#"` is
   dropped by the allowlist); a block whose text is all superscript or

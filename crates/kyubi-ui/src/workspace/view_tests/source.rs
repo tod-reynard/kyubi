@@ -58,6 +58,7 @@ pub(super) fn message(key: u64) -> TimelineRow {
             replaces: kyubi_matrix::account::edits::Replaces::Nothing,
             unsent: None,
         })),
+        pooled_html: None,
         fallback: None,
         poll: None,
         thread: None,

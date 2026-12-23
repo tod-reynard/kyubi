@@ -3511,6 +3511,7 @@ impl Render for Workspace {
             return self.render_resting(window, cx);
         }
         self.frames = self.frames.wrapping_add(1);
+        rich_rows::forget_gone();
         self.head_baseline = head_line::HeadBaseline::measure(cx.text_system());
         self.window_units = window_units(window);
         self.strip = f32::from(scaled(TAB_BAR).to_pixels(window.rem_size()));

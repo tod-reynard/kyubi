@@ -5421,3 +5421,71 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: both lists and
   [rust.md](implementation/rust.md#sanctioned-sites) name it.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `notify::facts::one_profile_names_an_event_once_for_every_account` and `threads::a_thread_reopened_after_a_synced_reply_names_its_root_again`, flake
+
+- **Check**: integration tests of `kyubi-matrix`, in a cloud container
+  beside other test programs.
+- **Change under test**: merges of features that wait to land, none of
+  which touches either test.
+- **What failed**: each never ended once in a run of the whole suite.
+  The first also did in 2 of 72 runs by itself beside two other test
+  programs, though it began a new poll before its servers were dropped;
+  112 later runs under load all ended, so no stack was taken.
+- **Cause**: not seen in a hung run. Taken to be the one above of
+  `wiremock` 0.6.5 waiting for its locks with `block_on` in a poll that
+  has used tokio's budget up: `MatrixMockServer::sync_room` drops a
+  scoped mock in the middle of both tests, where a new poll at the end
+  does not help.
+- **Bug**: none.
+- **Follow-up**: both run unconstrained, as the tests of pins do. The
+  TODO item on mock servers dropped by themselves holds the rest.
+- **Model**: not looked up; the first came with b2d85970 or before it.
+
+### 2026-12-23, `e2ee::sign_out_ends_the_device_on_the_server_and_stop_ends_the_actor`, flake
+
+- **Check**: end-to-end test (T1a), run in a cloud container.
+- **Change under test**: editing messages (D250), fitted to read-only
+  rooms, neither of which touches the end of an actor.
+- **What failed**: "the stopped actor takes no command": it took one, in
+  1 of 9 runs.
+- **Cause**: the actor answered `Stop` and closed its command channel
+  after that, so a caller that was quick enough found it open. Nothing
+  read the command.
+- **Bug**: none a user could meet: the account's model is gone by then.
+- **Follow-up**: ending every connection of a stopped account (D233)
+  closes the channel before the answer.
+- **Model**: not looked up.
+
+### 2026-12-23, `cargo check` of the fuzz target `composer_markdown`
+
+- **Check**: type check of the `fuzz/` workspace, run by hand.
+- **Change under test**: hiding spoilers in the message search (B442).
+- **What failed**: `markdown.rs` now calls the crate's `html` module,
+  and the target includes that file alone, where there is no such
+  module. `check.yml` does not build `fuzz/`, so the landing's own fuzz
+  run would have been the first to fail.
+- **Cause**: the change.
+- **Bug**: none.
+- **Follow-up**: the target includes the parser too, and reads back the
+  HTML it made as the search does.
+- **Model**: Claude Opus 5.6.
+
+### 2026-12-23, `account::search::tests::a_result_never_gives_a_spoiler` and `outage::a_stop_ends_an_account_in_the_middle_of_a_request`
+
+- **Check**: tests of `kyubi-matrix` and `kyubi-e2e`, in a cloud
+  container, on the features that wait for one landing put together.
+- **Change under test**: hiding spoilers in the message search (B442),
+  with the slash commands and the encryption work.
+- **What failed**: the first expected "[Spoiler]" where the slash
+  commands' plain text names a spoiler's reason too, "[Spoiler for
+  film]". The second counted one more sync after a stop, 48 for 47.
+- **Cause**: of the first, both features change what `plain_text` says
+  and neither knew of the other. Of the second, not seen again in 12
+  runs by itself; taken to be a request already under way on a loaded
+  machine, which the test counts from the moment `Stop` is answered.
+- **Bug**: none.
+- **Follow-up**: the search's test takes a spoiler without a reason.
+  Ending every connection of a stopped account (D233) is to settle the
+  second.
+- **Model**: Claude Opus 5.6.

@@ -308,7 +308,7 @@ fn json_len(text: &str) -> usize {
 }
 
 /// The verified sanitizer's answer. The theme decides only over colours,
-/// which no draft holds.
+/// which no draft holds and no plain text shows.
 fn kept(tokens: &[HtmlToken]) -> RichText {
     let theme = Theme {
         background: Rgb {
@@ -1269,6 +1269,23 @@ fn plain_text(input: &[HtmlToken], rich: &RichText, mentions: &BTreeSet<usize>) 
     }
     out.text.truncate(out.text.trim_end().len());
     out.text
+}
+
+/// What a received formatted body says, as plain text with [`HIDDEN`] for
+/// each spoiler, or nothing when the sanitizer kept no text. A link to a
+/// person or a room in Matrix is its text alone, as the message shows it.
+pub(crate) fn without_spoilers(html: &str) -> Option<String> {
+    let tokens = crate::html::tokens(html);
+    let rich = kept(&tokens);
+    let mentions = rich.tokens().iter().filter_map(|token| match token {
+        RichToken::Open {
+            kind: Kind::MatrixLink { .. },
+            source,
+        } => Some(*source),
+        _ => None,
+    });
+    let text = plain_text(&tokens, &rich, &mentions.collect());
+    (!text.is_empty()).then_some(text)
 }
 
 /// Whether what follows a node of this kind starts a line of its own.

@@ -1396,7 +1396,7 @@ fallback never fetches media and never follows URLs from an unknown
 event. Formatted content is sanitized like any other message.
 *Built (2026-12-13, M6 task 12A):* a representation that is not
 `text/plain` goes through the rich-text sanitizer a message's
-`formatted_body` goes through (`kyubi_ui::html` and the core's
+`formatted_body` goes through (`kyubi_matrix::html` and the core's
 `sanitize`, HS-1 to HS-8), parsed on GPUI's background executor the
 first time its row is drawn, and the row shows the text the sanitizer
 keeps, with each spoiler masked: "Formatted text" until the parse is in,
