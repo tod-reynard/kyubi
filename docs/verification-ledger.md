@@ -54069,6 +54069,111 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - The values rest on one lemma, `lemma_example`, about any stretch of
     `spec_example` and any mark. It is the module's heaviest.
 
+### 2026-12-23, Reading a room (frozen a fourth time, after its property test), not verified
+
+- **Component and properties**:
+  [119. Reading a room](verification.md#119-reading-a-room), RR-3, RR-5
+  and RR-7 of RR-1 to RR-13, in `kyubi-core::reading`. The fourth freeze
+  of the spec, after the proof of the third (the entry before this one),
+  for bug B527, which the independent property test found: the spec
+  contradicted D520. No signature and no exec body changed. The proof is
+  open.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: 121 lines added to `reading.rs` and 31 removed: two
+  specification functions changed (`spec_mark`, `spec_first_shown`), one
+  literal predicate (`spec_fresh`), two clauses of `buttons`, three
+  lemma statements, and one new lemma with an empty body.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. On the module: 100 verified and 10 functions failing, all
+  postconditions: `mark_of`, `read_again`, `buttons`, `lemma_sought`,
+  `lemma_rr4_what_comes_after_a_moved_receipt`,
+  `lemma_rr4_a_receipt_ahead_is_taken_up_when_it_arrives`,
+  `lemma_rr5_found_is_opened`,
+  `lemma_rr5_a_row_named_before_it_came_brings_the_line`,
+  `lemma_rr2_in_values` and `lemma_rr6_in_values`. The whole crate was
+  not run, and neither were clippy and rustdoc. verusfmt passed.
+
+- **Exec bugs a failed proof exposed**: none. The bug was in the spec,
+  which the proved code followed.
+
+- **Second statements**: as section 119 lists them. New are
+  `lemma_rr5_a_row_named_before_it_came_brings_the_line`, which goes
+  through B527 step by step and names the line by the first unread row
+  and not by `spec_line`; the clause of `buttons` that `first` has a
+  line or a held event; and values in `lemma_rr2_in_values` and
+  `lemma_rr6_in_values`. `lemma_rr5_found_is_opened` now also speaks of
+  a receipt that was named before its row came, and
+  `lemma_rr4_the_same_receipt_starts_over_once` leaves that case out no
+  longer: its old exception was the bug seen from the other side.
+
+- **Mutants**: planned beside those of the second and third entries, for
+  the independent mutation pass (D84). Misreadings: (53) RR-3, a receipt
+  named at a row that has not come sets the mark on that row, as the
+  third freeze had it: `spec_fresh`, both lemmas of RR-5,
+  `lemma_rr4_the_same_receipt_starts_over_once`, and a value; (54) RR-7,
+  `first` shows wherever the mark's row is not loaded, as the third
+  freeze had it: the two clauses of `buttons`, and a value; (55) RR-7,
+  `first` needs a held event and a line: the clause of `buttons`, and
+  `lemma_rr5_a_row_named_before_it_came_brings_the_line`. Slip, the body
+  alone: (56) the mark's row looked up among the rows from `from` on, or
+  not at all, in `mark_of`. (53) and (54) were applied together to the
+  specification functions and the bodies of the scratch proof named
+  under *Spec review*: seven functions failed, `lemma_sought`, `buttons`
+  and five of the lemmas in this entry.
+
+- **Second check**: exists: `kyubi-ui`'s `reading_tests`, which found
+  the bug. Its model shows `first` also where the row that stood for a
+  missing receipt has gone, which RR-7 no longer has; its author is to
+  settle that from D521.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D520 and D521. The
+  tester's trial fix was taken: the state for "not loaded" exists
+  (`Mark::Before`), and `awaits_mark`, RR-4 and RR-5 are right for it as
+  they stand. Drawing the line in `look` wherever there is none was
+  rejected: it would give a line to what arrives while the reader
+  watches, and `awaits_mark` would still have told the shell not to call
+  `look`. RR-1 and RR-2 say the same as before for every state in which
+  the row is not loaded. In case (b) of RR-4 a row that came unnoticed
+  no longer starts the reader over, which took back what was seen; it
+  brings the line by RR-5 (reading 18). A mark whose row a gap took away
+  keeps its key, as before (reading 19). That the contracts can be met
+  and every lemma is true was checked with a scratch proof outside the
+  tree, not committed, with changed bodies of `mark_of` and `buttons`:
+  110 verified, 0 errors. Not on the high-stakes list. This freeze is
+  not audited (D89), and not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the ten functions above, the verus-prover's; what
+  section 119 lists under *Not proved*.
+
+- **Notes**: for the prover. `mark_of` has to look the key up, and
+  `start` and the callers of `first_new` each call it, so the table
+  under *Cost* holds only if its answer is passed on. In `read_again`
+  and the lemma on a receipt ahead, the literal clauses speak of
+  `Mark::Row(key)` where the specification function has `Mark::Before`:
+  without the row, both make the same rows unread, which has to be
+  asserted for each row. The other lemmas need `lemma_place` for the key
+  that was named, and the values the stretches 0 to 5, 0 to 4 and 5 to 9
+  of `lemma_example`.
+
 ### 2026-12-23, Image packs, not verified
 
 - **Component and properties**:

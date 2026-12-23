@@ -119,12 +119,13 @@ pub closed spec fn spec_event(read: ReadUpTo) -> Option<u64> {
     }
 }
 
-/// RR-3. The mark a receipt sets. Where the account has none, the newest row
-/// stands for it.
+/// RR-3. The mark a receipt sets: on its row where that is among the rows, and
+/// before all of them where it is not, also where the row was named already.
+/// Where the account has none, the newest row stands for it.
 pub closed spec fn spec_mark(rows: Seq<ReadRow>, read: ReadUpTo) -> Mark {
     match read {
-        ReadUpTo::Row { key, .. } => Mark::Row(key),
-        ReadUpTo::Earlier { .. } => Mark::Before,
+        ReadUpTo::Row { key, .. } if spec_place(rows, key) is Some => Mark::Row(key),
+        ReadUpTo::Row { .. } | ReadUpTo::Earlier { .. } => Mark::Before,
         ReadUpTo::Never => if rows.len() > 0 {
             Mark::Row(rows.last().key)
         } else {
@@ -387,7 +388,8 @@ pub closed spec fn spec_drawn(
     }
 }
 
-/// RR-7. Whether the way to the first new message is shown.
+/// RR-7. Whether the way to the first new message is shown: it leads to the
+/// line's row or else to the event of the receipt held.
 pub closed spec fn spec_first_shown(
     state: ReadingModel,
     rows: Seq<ReadRow>,
@@ -395,7 +397,7 @@ pub closed spec fn spec_first_shown(
 ) -> bool {
     state.opening is Settled && !state.reached && match state.line {
         Some(key) => !spec_shows(rows, screen, key),
-        None => spec_unplaced(rows, state.mark),
+        None => state.event is Some && spec_unplaced(rows, state.mark),
     }
 }
 
@@ -606,7 +608,12 @@ pub open spec fn spec_line_over(rows: Seq<ReadRow>, mark: Mark, line: Option<u64
 /// nothing yet.
 pub open spec fn spec_fresh(rows: Seq<ReadRow>, read: ReadUpTo, now: ReadingModel) -> bool {
     &&& match read {
-        ReadUpTo::Row { key, event } => now.event == Some(event) && now.mark == Mark::Row(key),
+        ReadUpTo::Row { key, event } => now.event == Some(event) && if exists|j: int|
+            0 <= j < rows.len() && (#[trigger] rows[j]).key == key {
+            now.mark == Mark::Row(key)
+        } else {
+            now.mark is Before
+        },
         ReadUpTo::Earlier { event } => now.event == Some(event) && now.mark is Before,
         ReadUpTo::Never => now.event is None && if rows.len() == 0 {
             now.mark is Nowhere
@@ -789,9 +796,11 @@ pub enum ReadUpTo {
 /// After what a row is new.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
-    /// After the row with this key; anywhere where no row has it.
+    /// After the row with this key, which was loaded when the mark was set;
+    /// anywhere once no row has it any more.
     Row(u64),
-    /// Anywhere: the receipt's row is not loaded.
+    /// Anywhere: the receipt's row was not loaded yet, whether it was named or
+    /// not.
     Before,
     /// Nothing is: there was neither a receipt nor a row.
     Nowhere,
@@ -1433,9 +1442,10 @@ impl Reading {
     /// receipt stands, and `lands` whether the view goes to the first new row
     /// ([`entry`]).
     ///
-    /// - RR-3: the receipt is held as it is, and the newest row stands for a
-    ///   missing one, so that what arrives later is new. The line stands over
-    ///   the first new row, and there is none where nothing is new or the
+    /// - RR-3: the receipt's event is held, with the mark on its row, or
+    ///   before all rows while that is not among them. The newest row stands
+    ///   for a missing one, so that what arrives later is new. The line stands
+    ///   over the first new row, and there is none where nothing is new or the
     ///   receipt's row is not loaded. Nothing was on screen yet, and there is
     ///   nowhere to go back to.
     /// - RR-2: where the view is to land, the search for the receipt's row
@@ -1577,7 +1587,8 @@ impl Reading {
 
     /// Takes up the account's receipt, read again when the panel came into
     /// focus and does not open ([`entry`]), and answers what the panel does
-    /// next. It never lands: the view stays.
+    /// next. The view stays, but for one case: a search that began when the
+    /// room opened goes on, and may still land.
     ///
     /// - RR-4: a receipt with a new row after it starts the reader over where
     ///   it stands on another event than the one held, or where no line is
@@ -2095,7 +2106,8 @@ impl Reading {
     }
 
     /// The number of the event the receipt held stands on: where the way to
-    /// the first new message leads while there is no line (RR-3).
+    /// the first new message leads while there is no line, or the line's row is
+    /// not loaded (RR-7).
     ///
     /// It is none where the account had no receipt.
     pub fn held(&self) -> (event: Option<u64>)
@@ -2109,10 +2121,12 @@ impl Reading {
     ///
     /// - RR-7: `first` while the room does not look for its mark, the first
     ///   new message was not reached and its row is not on screen; also while
-    ///   there is no line since the mark's row is not loaded. `newest` while a
-    ///   row the selection may rest on stands below the screen, and `new`
-    ///   counts the new ones below it that stand after the newest that was on
-    ///   screen.
+    ///   there is no line since the row of the receipt held is not loaded. So
+    ///   it leads to the row of [`Reading::line`] or else to the event of
+    ///   [`Reading::held`], and does not show where both are none. `newest`
+    ///   while a row the selection may rest on stands below the screen, and
+    ///   `new` counts the new ones below it that stand after the newest that
+    ///   was on screen.
     /// - RR-8: `mentions` counts the new mentions that have not been on screen
     ///   and are not there now.
     /// - RR-9: `back` exactly where [`Reading::back`] leads somewhere.
@@ -2125,11 +2139,13 @@ impl Reading {
             shown.newest <==> spec_newest_below(rows@, screen),
             shown.new == spec_new_below(self@, rows@, screen),
             // RR-7. The first new message.
-            shown.first <==> self@.opening is Settled && !self@.reached && (self@.line is Some
-                || spec_not_loaded(rows@, self@.mark)) && forall|i: int|
+            shown.first <==> self@.opening is Settled && !self@.reached && (self@.line is Some || (
+            self@.event is Some && spec_not_loaded(rows@, self@.mark))) && forall|i: int|
                 0 <= i < rows@.len() && screen.first <= i < screen.end ==> self@.line != Some(
                     (#[trigger] rows@[i]).key,
                 ),
+            // It leads somewhere: to the row of `line` or the event of `held`.
+            shown.first ==> self@.line is Some || self@.event is Some,
             // The newest message, whoever sent it.
             shown.newest <==> spec_message_below(rows@, screen),
             // What is new below, and not seen yet.
@@ -3147,7 +3163,8 @@ pub proof fn lemma_rr2_no_landing_after_the_reader_acted(
 /// again, whatever row it is named at by then, and whatever rows came or went
 /// meanwhile, the line's own too: so a button that went away does not come
 /// back. Nor do they once they ended the search for one that is not loaded, or
-/// it was given up: so each focus does not ask for ten pages more.
+/// it was given up: so each focus does not ask for ten pages more, and a row
+/// that came after it was named takes back nothing that was seen since.
 pub proof fn lemma_rr4_the_same_receipt_starts_over_once(
     before: ReadingModel,
     rows: Seq<ReadRow>,
@@ -3163,11 +3180,7 @@ pub proof fn lemma_rr4_the_same_receipt_starts_over_once(
             let after = spec_again(before, rows, read).0;
             let ended = ReadingModel { opening: Opening::Settled, ..after };
             &&& !spec_starts_over(after, later, same)
-            &&& read is Earlier || !spec_not_loaded(rows, after.mark) ==> !spec_starts_over(
-                ended,
-                later,
-                same,
-            )
+            &&& !spec_starts_over(ended, later, same)
         }),
 {
     let after = spec_again(before, rows, read).0;
@@ -3279,11 +3292,12 @@ pub proof fn lemma_rr4_a_receipt_ahead_is_taken_up_when_it_arrives(
     lemma_first_new(later, Mark::Row(key));
 }
 
-/// RR-5. A room that opened before its receipt's row was loaded, and whose
-/// reader ended the search before anything was on screen, is as if it opened
-/// when the row came.
+/// RR-5. A room that opened before its receipt's row was loaded, whether that
+/// was named already or not, and whose reader ended the search before anything
+/// was on screen, is as if it opened when the row came.
 pub proof fn lemma_rr5_found_is_opened(
     early: Seq<ReadRow>,
+    named: ReadUpTo,
     rows: Seq<ReadRow>,
     key: u64,
     event: u64,
@@ -3291,12 +3305,20 @@ pub proof fn lemma_rr5_found_is_opened(
     jumps: Seq<u64>,
 )
     requires
+        match named {
+            ReadUpTo::Row { key: then, event: of } => of == event && spec_not_loaded(
+                early,
+                Mark::Row(then),
+            ),
+            ReadUpTo::Earlier { event: of } => of == event,
+            ReadUpTo::Never => false,
+        },
         0 <= at < rows.len(),
         rows[at].key == key,
     ensures
         ({
             let read = ReadUpTo::Row { key, event };
-            let was = spec_start(early, ReadUpTo::Earlier { event }, Opening::Settled, jumps);
+            let was = spec_start(early, named, Opening::Settled, jumps);
             spec_look(was, rows, read, None) == (
                 spec_start(rows, read, Opening::Settled, jumps),
                 Next::Nothing,
@@ -3304,6 +3326,46 @@ pub proof fn lemma_rr5_found_is_opened(
         }),
 {
     lemma_place(rows, key);
+}
+
+/// RR-5, RR-7. Step by step: a room opens with its receipt named at a row that
+/// has not come, the reader acts, and what is loaded is drawn. The way to the
+/// first new message shows. Once the row is there the panel is still to hand
+/// its rows on, and then the line stands where it would had the room opened
+/// now, over the first unread row after the receipt's, and the way shows until
+/// that is on screen. Nothing that was seen is taken back.
+pub proof fn lemma_rr5_a_row_named_before_it_came_brings_the_line(
+    early: Seq<ReadRow>,
+    rows: Seq<ReadRow>,
+    key: u64,
+    event: u64,
+    lands: bool,
+    before: Screen,
+    screen: Screen,
+    first: int,
+)
+    requires
+        forall|j: int| 0 <= j < early.len() ==> (#[trigger] early[j]).key != key,
+        spec_first_unread(rows, Mark::Row(key), first),
+        exists|j: int| 0 <= j < rows.len() && (#[trigger] rows[j]).key == key,
+    ensures
+        ({
+            let read = ReadUpTo::Row { key, event };
+            let opened = spec_opened(early, read, lands).0;
+            let acted = ReadingModel { opening: Opening::Settled, ..opened };
+            let drawn = spec_drawn(acted, early, before);
+            let (found, next) = spec_look(drawn, rows, read, None);
+            &&& spec_first_shown(drawn, early, before)
+            &&& spec_not_loaded(rows, drawn.mark)
+            &&& next is Nothing
+            &&& found.line == Some(rows[first].key)
+            &&& found.line == spec_opened(rows, read, lands).0.line
+            &&& found == ReadingModel { mark: Mark::Row(key), line: found.line, ..drawn }
+            &&& spec_first_shown(found, rows, screen) <==> forall|i: int|
+                0 <= i < rows.len() && screen.first <= i < screen.end ==> (#[trigger] rows[i]).key
+                    != rows[first].key
+        }),
+{
 }
 
 /// RR-7, RR-8. The numbers count: a message that arrives below the view, with
@@ -3443,6 +3505,8 @@ pub proof fn lemma_rr2_in_values()
             let idle = spec_opened(rows.take(8), on(7), true).0;
             let lost = spec_opened(rows, away, false).0;
             let new = spec_opened(rows, ReadUpTo::Never, true).0;
+            let (late, waits) = spec_opened(rows.take(5), on(6), true);
+            let acted = ReadingModel { opening: Opening::Settled, ..late };
             &&& next(on(1)) == Next::Land(3)
             &&& next(on(3)) == Next::Land(3)
             &&& next(on(6)) == Next::Land(6)
@@ -3514,6 +3578,15 @@ pub proof fn lemma_rr2_in_values()
             &&& spec_again(lost, rows, on(1)).0.line == Some(
                 4u64,
             )
+            // Nor for one whose row came after it was named and the reader had
+            // acted: that has its line, by `look` and read again.
+            &&& waits == Next::Wait && acted.mark is Before && acted.line is None
+            &&& !spec_starts_over(acted, rows, on(6))
+            &&& spec_look(acted, rows, on(6), None).0.mark == Mark::Row(6)
+            &&& spec_look(acted, rows, on(6), None).0.line == Some(7u64)
+            &&& spec_again(acted, rows, on(6)).0.line == Some(
+                7u64,
+            )
             // A mark that left the loaded rows makes all of them new.
             &&& spec_new_below(reader, rows.skip(3), Screen { first: 0, end: 0 }) == 4
             &&& !spec_starts_over(reader, rows.skip(3), away)
@@ -3557,6 +3630,10 @@ pub proof fn lemma_rr6_in_values()
             let past = Screen { first: 7, end: 20 };
             let seen = spec_drawn(opened, rows, at);
             let end = spec_drawn(opened, rows, past);
+            let on = ReadUpTo::Row { key: 4, event: 50 };
+            let idle = spec_start(rows.take(4), on, Opening::Settled, seq![]);
+            let never = spec_start(rows.take(4), ReadUpTo::Never, Opening::Settled, seq![]);
+            let none = Screen { first: 0, end: 0 };
             &&& spec_first_shown(opened, rows, top)
             &&& spec_new_below(opened, rows, top) == 4
             &&& spec_mentions(opened, rows, top) == 2
@@ -3601,7 +3678,20 @@ pub proof fn lemma_rr6_in_values()
             // the way to the first new message shows once the search ended.
             &&& spec_drawn(looking, rows, past) == looking
             &&& !spec_first_shown(looking, rows, past)
-            &&& spec_first_shown(ended, rows, past)
+            &&& spec_first_shown(
+                ended,
+                rows,
+                past,
+            )
+            // Where a gap took the mark's row from a room without a line, the
+            // way leads to the receipt's event, and there is none where the
+            // newest row stood for a missing one. All is new to both.
+            &&& idle.line is None && never.line is None && idle.mark == never.mark
+            &&& !spec_first_shown(idle, rows.take(4), none)
+            &&& spec_first_shown(idle, rows.skip(5), none)
+            &&& !spec_first_shown(never, rows.skip(5), none)
+            &&& spec_new_below(idle, rows.skip(5), none) == 3
+            &&& spec_new_below(never, rows.skip(5), none) == 3
         }),
 {
     let rows = spec_example();
