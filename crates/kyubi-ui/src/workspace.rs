@@ -58,6 +58,8 @@ use crate::snapshot::{
 use crate::theme::{Look, Tokens, scaled};
 use crate::views::ViewKind;
 use crate::which_key::WhichKey;
+use chrome::TAB_BAR;
+use dividers::shares;
 
 mod account_manager;
 mod acting;
@@ -95,6 +97,8 @@ mod drag_tests;
 #[cfg(test)]
 mod drift_tests;
 mod emoji_picker;
+#[cfg(test)]
+mod extents_tests;
 mod focused;
 mod focused_row;
 mod forward;
@@ -479,6 +483,8 @@ pub struct Workspace {
     viewer: Option<Entity<media_viewer::MediaViewer>>,
     /// The window's size in text units in this frame (`window_units`).
     window_units: (u32, u32),
+    /// How thick a collapsed group's strip is in this frame, in pixels.
+    strip: f32,
     /// Each timeline panel's composer, by `PanelId`.
     composers: HashMap<u64, Entity<TextareaState>>,
     /// What each composer's Markdown colours were made from
@@ -743,6 +749,7 @@ impl Workspace {
             forwards: forward::ForwardUi::default(),
             viewer: None,
             window_units: window_units(window),
+            strip: 0.,
             composers: HashMap::new(),
             composer_marks: composer_marks::ComposerMarks::default(),
             drafts: drafts::DraftsUi::default(),
@@ -2748,9 +2755,12 @@ impl Workspace {
         })
     }
 
+    /// Node `id` and what is in it, `within` a split of that axis or as the
+    /// root of what is drawn.
     fn render_node(
         &mut self,
         id: NodeId,
+        within: Option<Axis>,
         win: (u32, u32),
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
@@ -2760,7 +2770,7 @@ impl Workspace {
                 children,
                 weights,
             }) => {
-                let total: u32 = weights.iter().sum::<u32>().max(1);
+                let strips = self.strips(&children, win);
                 let split = div()
                     .flex()
                     .relative()
@@ -2777,21 +2787,24 @@ impl Workspace {
                 // What the mouse drags lies over the children, so it comes
                 // after them.
                 let mut handles = Vec::with_capacity(dividers);
-                let mut up_to = 0;
+                let total = shares(&strips, &weights, children.len()).total;
                 for (c, (child, w)) in children
                     .into_iter()
                     .zip(weights.iter().copied())
                     .enumerate()
                 {
+                    let strip = strips.get(c) == Some(&true);
                     // A divider between each child and the one before it.
                     if let Some(before) = c.checked_sub(1)
                         && let Some(&weight) = weights.get(before)
                     {
                         kids.push(self.render_divider(id, axis, before, weight));
-                        let share = (up_to, total);
-                        handles.push(self.divider_handle(id, axis, before, share, dividers));
+                        // A strip has no size of its own to drag.
+                        if !strip && strips.get(before) == Some(&false) {
+                            let shares = shares(&strips, &weights, c);
+                            handles.push(self.divider_handle(id, axis, before, shares, dividers));
+                        }
                     }
-                    up_to += w;
                     // EX-1: the weight becomes a flex fraction; the integer
                     // geometry, not pixels, decides adjacency.
                     #[expect(
@@ -2800,12 +2813,16 @@ impl Workspace {
                     )]
                     let share = relative(w as f32 / total as f32);
                     let cell = div().flex().overflow_hidden().border_color(border);
-                    let cell = match axis {
-                        Axis::Horizontal => cell.h_full().w(share),
-                        Axis::Vertical => cell.w_full().h(share),
+                    // A collapsed group is a strip as thick as a tab bar, and
+                    // the others share what it leaves by their weights.
+                    let cell = match (axis, strip) {
+                        (Axis::Horizontal, false) => cell.h_full().w(share),
+                        (Axis::Vertical, false) => cell.w_full().h(share),
+                        (Axis::Horizontal, true) => cell.h_full().flex_none().w(scaled(TAB_BAR)),
+                        (Axis::Vertical, true) => cell.w_full().flex_none().h(scaled(TAB_BAR)),
                     };
                     kids.push(
-                        cell.child(self.render_node(child, win, cx))
+                        cell.child(self.render_node(child, Some(axis), win, cx))
                             .into_any_element(),
                     );
                 }
@@ -2815,7 +2832,7 @@ impl Workspace {
                 panels,
                 active,
                 collapsed: _,
-            }) => self.render_group(id, &panels, active, win, cx),
+            }) => self.render_group(id, (&panels, active), within, win, cx),
             None => div().into_any_element(),
         }
     }
@@ -2835,8 +2852,8 @@ impl Workspace {
     fn render_group(
         &mut self,
         id: NodeId,
-        panels: &[PanelId],
-        active: usize,
+        (panels, active): (&[PanelId], usize),
+        within: Option<Axis>,
         win: (u32, u32),
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
@@ -2846,7 +2863,6 @@ impl Workspace {
         if drawn == Drawn::Hidden {
             return div().into_any_element();
         }
-        let count = panels.len();
         let mut group = div()
             .id(SharedString::from(format!("group-{group_name}")))
             .role(Role::Group)
@@ -2869,20 +2885,8 @@ impl Workspace {
                 d.opacity(drag::SOURCE_OPACITY)
             });
         if drawn == Drawn::Strip {
-            // A collapsed group is its tab list, drawn as a strip and
-            // reported collapsed.
-            let text = format!("{count} tabs");
             return group
-                .child(
-                    div()
-                        .id(SharedString::from(format!("tabs-{group_name}")))
-                        .role(Role::TabList)
-                        .aria_label(format!("{text}, collapsed"))
-                        .aria_expanded(false)
-                        .px_1()
-                        .text_color(t.text_muted)
-                        .child(text),
-                )
+                .children(self.render_strip(id, panels, active, within))
                 .into_any_element();
         }
         group = group.child(self.render_tabs(id, panels, active, cx));
@@ -3374,31 +3378,21 @@ impl Workspace {
         .into_any_element()
     }
 
-    fn render_dock(
-        &mut self,
-        r: Region,
-        win: (u32, u32),
-        cx: &mut Context<'_, Self>,
-    ) -> Option<AnyElement> {
-        let root = self.layout.root(r)?;
-        // A zoomed group is drawn in the centre's place, a dock's too.
-        if self.layout.zoomed().is_some() {
-            return None;
-        }
-        // LT-27: the core draws or hides each group. A dock whose groups
-        // are all hidden (hidden, auto-hidden without focus, or yielded to
-        // the centre's least width, LT-23) draws no frame either, so the
-        // centre takes its width.
-        let drawn = self
-            .layout
-            .reading_order(r)
-            .into_iter()
-            .any(|g| self.layout.draw_state(g, win.0, win.1) != Drawn::Hidden);
-        if !drawn {
-            return None;
-        }
-        let size = self.layout.dock_size(r);
-        let tree = self.render_node(root, win, cx);
+    /// Dock `r` as the core draws it in a window of `win` text units
+    /// (LT-23): beside the centre, over its edge, or not at all.
+    fn render_dock(&mut self, r: Region, win: (u32, u32), cx: &mut Context<'_, Self>) -> DrawnDock {
+        let extents = self.layout.dock_extents(win.0, win.1);
+        let extent = match r {
+            Region::Left => extents.left,
+            Region::Right => extents.right,
+            Region::Bottom => extents.bottom,
+            Region::Centre => return DrawnDock::default(),
+        };
+        let size = extent.size;
+        let Some(root) = self.layout.root(r).filter(|_| size > 0) else {
+            return DrawnDock::default();
+        };
+        let tree = self.render_node(root, None, win, cx);
         let dock = div()
             .id(SharedString::from(format!("region-{}", region_name(r))))
             .debug_selector(|| format!("region-{}", region_name(r)))
@@ -3421,13 +3415,52 @@ impl Workspace {
             Region::Bottom => dock.w_full().h(rems(size as f32 * dividers::LINE_REMS)),
             _ => dock.h_full().w(rems(size as f32)),
         };
-        let dock = Self::dock_drags(r, dock.relative(), cx);
+        // An auto-hide dock, or one the window has no room for, lies over
+        // the centre while it has the focus, and what is under it takes no
+        // press.
+        let dock = if extent.overlay {
+            let over = dock
+                .absolute()
+                .occlude()
+                .shadow_lg()
+                .max_w_full()
+                .max_h_full()
+                .border_color(self.tokens.divider)
+                .child(crate::paint::overlay_mark());
+            match r {
+                Region::Left => over.top_0().left_0().border_r_1(),
+                Region::Right => over.top_0().right_0().border_l_1(),
+                _ => over.bottom_0().left_0().border_t_1(),
+            }
+        } else {
+            dock.relative()
+        };
+        let dock = Self::dock_drags(r, dock, cx);
         let edge = self.dock_handle(r);
-        Some(dock.child(tree).child(edge).into_any_element())
+        let drawn = Some(dock.child(tree).child(edge).into_any_element());
+        if extent.overlay {
+            DrawnDock {
+                over: drawn,
+                ..DrawnDock::default()
+            }
+        } else {
+            DrawnDock {
+                beside: drawn,
+                ..DrawnDock::default()
+            }
+        }
     }
 }
 
-/// `index.generation`, the form snapshots use for a node.
+/// How a dock is drawn in one frame: at most one of the two.
+#[derive(Default)]
+struct DrawnDock {
+    /// Beside the centre, taking room from it.
+    beside: Option<AnyElement>,
+    /// Over the edge of the centre.
+    over: Option<AnyElement>,
+}
+
 /// What a timeline panel's list draws its rows by, counted once a frame.
 struct DrawnRows<'a> {
     /// The frozen modules, whose renderers draw the rows the core timeline
@@ -3439,6 +3472,7 @@ struct DrawnRows<'a> {
     positions: &'a (Vec<Option<usize>>, usize),
 }
 
+/// `index.generation`, the form snapshots use for a node.
 pub fn node_name(id: NodeId) -> String {
     format!("{}.{}", id.index(), id.generation())
 }
@@ -3479,6 +3513,7 @@ impl Render for Workspace {
         self.frames = self.frames.wrapping_add(1);
         self.head_baseline = head_line::HeadBaseline::measure(cx.text_system());
         self.window_units = window_units(window);
+        self.strip = f32::from(scaled(TAB_BAR).to_pixels(window.rem_size()));
         self.settle_drag(cx);
         self.reconcile_viewer(window, cx);
         self.reconcile_navigator(window, cx);
@@ -3513,11 +3548,11 @@ impl Render for Workspace {
         let left = self.render_dock(Region::Left, win, cx);
         let right = self.render_dock(Region::Right, win, cx);
         let bottom = self.render_dock(Region::Bottom, win, cx);
-        // A zoomed group is drawn alone, in all the room there is, and not in
-        // its share of the split it stands in (B432).
+        // A zoomed group is drawn alone, wherever its region is, and not in its
+        // share of the split it stands in (L2-6, B432).
         let zoomed = self.layout.zoomed();
         let centre_root = zoomed.or_else(|| self.layout.root(Region::Centre));
-        let centre = centre_root.map(|root| self.render_node(root, win, cx));
+        let centre = centre_root.map(|root| self.render_node(root, None, win, cx));
         self.time_message(window, cx);
         Self::drag_root(div().id("workspace"), cx)
             .capture_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, _, _| {
@@ -5083,9 +5118,10 @@ impl Render for Workspace {
                     .flex_row()
                     .flex_grow(1.)
                     .min_h_0()
-                    .children(left)
+                    .children(left.beside)
                     .child(
                         div()
+                            .relative()
                             .flex()
                             .flex_col()
                             .flex_grow(1.)
@@ -5101,9 +5137,12 @@ impl Render for Workspace {
                                     .min_h_0()
                                     .children(centre),
                             )
-                            .children(bottom),
+                            .children(bottom.beside)
+                            .children(left.over)
+                            .children(right.over)
+                            .children(bottom.over),
                     )
-                    .children(right),
+                    .children(right.beside),
             )
             // Heard, and drawn as nothing, also while the bar is hidden.
             .child(self.render_announcer())

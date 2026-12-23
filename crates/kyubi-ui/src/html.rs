@@ -265,9 +265,12 @@ pub(crate) fn collapse_white_space(text: &str) -> String {
 
 /// An HTML element's name as the parser gives it, in lower case. An element
 /// of another namespace (SVG, `MathML`) is written with a prefix that no
-/// allowlist entry has, so the sanitizer keeps only its text.
+/// allowlist entry has, so the sanitizer keeps only its text. A `script` or
+/// `style` keeps its plain name in every namespace, so it goes with its
+/// content inside an SVG too (B276).
 fn tag_name(name: &QualName) -> String {
-    if name.ns == ns!(html) {
+    let hidden = matches!(&*name.local, "script" | "style");
+    if name.ns == ns!(html) || hidden {
         name.local.to_string()
     } else if name.ns == ns!(svg) {
         format!("svg:{}", name.local)

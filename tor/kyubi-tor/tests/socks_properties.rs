@@ -191,6 +191,33 @@ fn ends(did: &Did) -> bool {
     matches!(did, Did::Connect { .. } | Did::Close(_))
 }
 
+/// A field of 1 to 255 bytes with its length in front, as RFC 1928 and
+/// RFC 1929 write methods, names, passwords and domain names.
+fn field(bytes: &[u8]) -> Vec<u8> {
+    let mut out = vec![u8::try_from(bytes.len()).expect("at most 255 bytes")];
+    out.extend_from_slice(bytes);
+    out
+}
+
+/// Any 1 to 255 bytes, the two ends often.
+fn text() -> impl Strategy<Value = Vec<u8>> {
+    prop_oneof![
+        1 => proptest::collection::vec(any::<u8>(), 1),
+        1 => proptest::collection::vec(any::<u8>(), 255),
+        4 => proptest::collection::vec(any::<u8>(), 1..=255),
+    ]
+}
+
+/// A destination: RFC 1928's address type, the address as it stands on the
+/// wire, and the bytes a connect must name.
+fn destination() -> impl Strategy<Value = (u8, Vec<u8>, Vec<u8>)> {
+    prop_oneof![
+        any::<[u8; 4]>().prop_map(|a| (1, a.to_vec(), a.to_vec())),
+        text().prop_map(|name| (3, field(&name), name)),
+        any::<[u8; 16]>().prop_map(|a| (4, a.to_vec(), a.to_vec())),
+    ]
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(2000))]
 
@@ -259,5 +286,48 @@ proptest! {
             prop_assert!(!run.did.iter().any(connects));
         }
         prop_assert!(run.read <= 1032);
+    }
+
+    /// SX-12, from RFC 1928 sections 3 to 5 and RFC 1929 section 2: every
+    /// handshake a client may send with method 2 and a registered pair is
+    /// accepted, whatever else its bytes hold.
+    #[test]
+    fn every_handshake_of_the_subset_connects(
+        before in proptest::collection::vec(any::<u8>(), 0..=254),
+        after in proptest::collection::vec(any::<u8>(), 0..=254),
+        user in text(),
+        pass in text(),
+        (kind, address, host) in destination(),
+        port in any::<u16>(),
+    ) {
+        let mut methods = before;
+        methods.push(2);
+        methods.extend(after);
+        if methods.len() > 255 {
+            // Keep the 2 among the 255 that fit.
+            let at = methods.iter().position(|m| *m == 2).expect("pushed");
+            let start = at.min(methods.len() - 255);
+            methods = methods[start..start + 255].to_vec();
+        }
+        let mut input = vec![5];
+        input.extend(field(&methods));
+        input.push(1);
+        input.extend(field(&user));
+        input.extend(field(&pass));
+        input.extend([5, 1, 0, kind]);
+        input.extend(&address);
+        input.extend(port.to_be_bytes());
+
+        let mut map = map_with(&user, &pass, SlotKind::Account);
+        let run = drive(&input, &mut map);
+        prop_assert_eq!(run.read, input.len(), "every byte is read");
+        prop_assert_eq!(
+            run.did,
+            vec![
+                Did::Reply(vec![5, 2]),
+                Did::Reply(vec![1, 0]),
+                Did::Connect { slot: SLOT.id, host, port },
+            ]
+        );
     }
 }

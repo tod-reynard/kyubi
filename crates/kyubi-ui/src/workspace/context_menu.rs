@@ -1067,9 +1067,11 @@ impl Workspace {
         if kind == PanelKind::View(ViewKind::Start) {
             return;
         }
-        let tabs = match self.layout.node(group) {
-            Some(NodeView::TabGroup { panels, .. }) => panels.len(),
-            _ => 0,
+        let (tabs, collapsed) = match self.layout.node(group) {
+            Some(NodeView::TabGroup {
+                panels, collapsed, ..
+            }) => (panels.len(), collapsed),
+            _ => (0, false),
         };
         if self.layout.is_preview(panel) {
             let keep = panel::KeepOpen { panel: Some(raw) };
@@ -1097,6 +1099,11 @@ impl Workspace {
             let zoomed = self.layout.zoomed() == Some(group);
             let label = if zoomed { "Unzoom" } else { "Zoom" };
             items.on_chosen("zoom", label, ws::ToggleZoom);
+            if collapsed {
+                items.on_chosen("collapse", "Keep expanded", ws::Restore);
+            } else if self.layout.reading_order(Region::Centre).len() > 1 {
+                items.on_chosen("collapse", "Collapse to a strip", ws::Collapse);
+            }
         }
         items.line();
         Self::layout_items(items);

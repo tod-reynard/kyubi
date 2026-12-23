@@ -11,7 +11,9 @@
 use std::sync::Arc;
 
 use kyubi_core::registry::EventKind;
-use kyubi_core::timeline::{EventRole, EventTypeEntry, claim_set, protocol_deny_list};
+use kyubi_core::timeline::{
+    EventFacts, EventRole, EventTypeEntry, admits, claim_set, protocol_deny_list, rebuild_due,
+};
 use kyubi_matrix::account::filter::{TimelineClaims, admitted, event_facts};
 use kyubi_matrix::account::rows::FallbackText;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
@@ -220,6 +222,84 @@ fn the_three_terms() {
     assert!(admitted(&note, &rules, claims.claims()));
     assert!(!claims.same(&TimelineClaims::new(claim_set(&table, &[true]))));
     assert!(claims.same(&claims.clone()));
+}
+
+/// Whether a timeline shows an event of terms 2 and 3, by the sentences of
+/// "Timeline filter composition": "A type a module only reads registers
+/// nothing in the filter", the first entry that declares it as an item or an
+/// aggregation decides its role, an aggregation of "a compiled module,
+/// active or not" is "never an item", an item is claimed while its module is
+/// active, "also when the deny table lists it", and the fallback admits any
+/// other message-like event that is no protocol traffic.
+fn shown(table: &[EventTypeEntry], active: &[bool], kind: EventKind, name: &str) -> bool {
+    let declared = table
+        .iter()
+        .find(|entry| entry.kind == kind && entry.name == name && entry.role != EventRole::Hidden);
+    let fallback = kind == EventKind::MessageLike && !protocol_deny_list().contains(&name);
+    match declared {
+        Some(entry) if entry.role == EventRole::Aggregation => false,
+        Some(entry) => active[entry.module] || fallback,
+        None => fallback,
+    }
+}
+
+/// Every table of up to three entries, over a type of kyubi's own and one of
+/// the deny table, both kinds, every role and two modules, under every gate
+/// and every change of the gates; so also a type one module only reads and
+/// another registers, in both orders (EF-1 as changed for audit finding
+/// G-1). Written by neither Verus role (D77), from
+/// features-and-mscs.md.
+#[test]
+fn a_type_a_module_only_reads_changes_nothing() {
+    let names = ["org.example.x", "m.key.verification.done"];
+    let kinds = [EventKind::MessageLike, EventKind::State];
+    let gates = [[false, false], [false, true], [true, false], [true, true]];
+    let mut entries = Vec::new();
+    for name in names {
+        for kind in kinds {
+            for role in [EventRole::Item, EventRole::Aggregation, EventRole::Hidden] {
+                for module in 0..2 {
+                    entries.push((kind, name, role, module));
+                }
+            }
+        }
+    }
+    let count = entries.len() + 1;
+    for picked in 0..count.pow(3) {
+        let table: Vec<EventTypeEntry> = [picked, picked / count, picked / count / count]
+            .into_iter()
+            .filter_map(|at| entries.get(at % count))
+            .map(|(kind, name, role, module)| EventTypeEntry {
+                kind: *kind,
+                name: (*name).to_owned(),
+                role: *role,
+                module: *module,
+            })
+            .collect();
+        let answers = gates.map(|active| {
+            let claims = claim_set(&table, &active);
+            let mut answers = Vec::new();
+            for kind in kinds {
+                for name in names {
+                    let facts = EventFacts {
+                        kind,
+                        event_type: name.to_owned(),
+                    };
+                    let answer = admits(&facts, &claims);
+                    assert_eq!(answer, shown(&table, &active, kind, name));
+                    answers.push(answer);
+                }
+            }
+            answers
+        });
+        // A timeline is built again exactly when its filter would answer
+        // differently.
+        for (before, old) in gates.iter().zip(&answers) {
+            for (after, new) in gates.iter().zip(&answers) {
+                assert_eq!(rebuild_due(&table, before, after), old != new);
+            }
+        }
+    }
 }
 
 /// What the actor extracts of an event for the fallback: the type, the

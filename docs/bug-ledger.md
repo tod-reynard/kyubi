@@ -61,7 +61,7 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 105: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B221, B223, B230, B233, B235, B236, B237, B239, B241, B242, B243, B266, B273, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B381, B382, B391, B420, B431, B432, B433, B434, B435, B436 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 107: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B221, B223, B230, B233, B235, B236, B237, B239, B241, B242, B243, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B381, B382, B391, B420, B431, B432, B433, B434, B435, B436 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 45: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B430 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 13: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 3: B1, B91, B251 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
@@ -69,7 +69,7 @@ found is answered under I or V, which would have come before it.
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 7: B6, B80, B127, B220, B302, B320, B321 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 6: B52, B53, B54, B55, B193, B195 | no; `TODO.md`, "Account timing under D11's budget" |
-| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 10: B17, B21, B22, B23, B59, B74, B140, B200, B234, B392 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
+| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 11: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 5: B16, B93, B126, B269, B350 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 3: B24, B25, B26 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 8: B40, B41, B44, B45, B48, B142, B271, B326 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
@@ -4552,6 +4552,89 @@ found is answered under I or V, which would have come before it.
   ([D331](architecture.md#decision-records)), in the commit that proves
   what a layout edit leaves alone.
 
+### B276. 2026-12-23, the text of a style sheet inside an SVG is shown in a message
+
+- **Found by**: the one-time audit of the core's specifications
+  ([RT-8](audits/2026-12-16-core-specs/RT.md)), by reading the parser.
+- **Where**: `kyubi-ui::html`, `tag_name`, unverified shell.
+- **What goes wrong**: a formatted message with
+  `<svg><style>.a{fill:red}</style></svg>hi` reads ".a{fill:red}hi". The
+  shell named the element `svg:style`, and the core drops the content of
+  `style` and `script` only. Nothing ran and nothing was fetched.
+- **Since**: not known; before the first commit of the clone at hand
+  (2026-12-20).
+- **Would have caught it first**: the fuzzer of formatted bodies
+  ([F](#checks-the-entries-call-for)), judging that no text between
+  `<style>` and its end is in the output, in any namespace. The corpus
+  that has this rule held no SVG with either element.
+- **Regression test**: the case "script and style inside SVG and MathML"
+  in `html/corpus.rs`.
+- **Fixed by**: the shell names the two alike in every namespace, in
+  this entry's commit.
+
+### B277. 2026-12-23, a zoomed group and an auto-hide dock leave or take room they should not
+
+- **Found by**: the one-time audit of the core's specifications
+  ([L2-4](audits/2026-12-16-core-specs/L2.md)), by reading the shell.
+- **Where**: `kyubi-ui::workspace`, `render`, `render_dock` and
+  `render_node`, unverified shell.
+- **What goes wrong**: three things the core decides were drawn
+  otherwise. A group zoomed in a split kept its share, with empty bands
+  where the others had been. An auto-hide dock, or one a narrow window
+  has no room for, pushed the centre aside while it had the focus, and
+  should lie over its edge. A collapsed group kept its whole share
+  behind the words "2 tabs", and should be a strip.
+- **Since**: the first workspace (M2).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), judging after each draw that
+  every dock's bounds are what `dock_extents` says and that the groups
+  drawn fill the rest. It judged no bounds until this entry's commit,
+  and does since (`arranged`).
+- **Regression test**: `extents_tests`, five of them.
+- **Fixed by**: `render` asks `dock_extents` for each dock, draws a
+  zoomed group alone and a collapsed one as a strip, in this entry's
+  commit.
+
+### B278. 2026-12-23, back goes to a tab the user did not come from
+
+- **Found by**: the same audit
+  ([L1-23](audits/2026-12-16-core-specs/L1.md)), as an effect nothing
+  showed yet; since back and forward have keys (D205) it shows.
+- **Where**: `kyubi-ui::workspace::select`, `activate_panel`, unverified
+  shell.
+- **What goes wrong**: from room C, a click on the tab of room A in
+  another group whose tab in front is room B goes to A, and back then
+  goes to B, which the user never chose, and only after it to C. The
+  shell focused the group first, which records its tab in front as gone
+  to, and then chose the tab.
+- **Since**: the first tabs that could be pressed (M2).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), judging that back after any one
+  action returns to the panel that had the focus before it.
+- **Regression test**:
+  `extents_tests::back_after_a_chosen_tab_goes_to_where_one_was`.
+- **Fixed by**: the tab is chosen before its group is focused, in this
+  entry's commit.
+
+### B279. 2026-12-23, the form for a new account leaves the switcher open
+
+- **Found by**: the workspace walk ([W](#checks-the-entries-call-for)),
+  with `SEED=303 WALK_CASES=600`. Three steps after shrinking.
+- **Where**: `kyubi-ui::workspace::add_account`, `open_add_form`,
+  unverified shell.
+- **What goes wrong**: `account_manager::Add`, run while the switcher or
+  the palette is open, as the automation endpoint can, gives the keys to
+  the form's first field and leaves the overlay open. While one is open
+  the workspace gives focus to no panel, so with a new tab over the form
+  the keys stay with a field that is not drawn, and typing goes nowhere.
+- **Since**: the form for a new account beside the palette (D165).
+- **Would have caught it first**: the workspace walk (W), which found
+  it.
+- **Regression test**:
+  `walk_tests::the_form_for_a_new_account_closes_the_switcher`.
+- **Fixed by**: the form closes an open palette before it takes the
+  keys, in this entry's commit.
+
 ### B280. 2026-12-22, after the mute dialog is opened over a menu, no panel has the keys
 
 - **Found by**: the implementer, driving the running app with
@@ -6461,3 +6544,21 @@ found is answered under I or V, which would have come before it.
   `a_row_acts_on_its_own_layout`.
 - **Fixed by**: this entry's commit: the actions take the row's place
   beside the name, which counts while the layout there has that name.
+
+### B470. 2026-12-23, a list's scroll bar is as long as its frame after its width changes
+
+- **Found by**: the workspace walk ([W](#checks-the-entries-call-for)),
+  with `SEED=505 WALK_CASES=400`. Four steps after shrinking.
+- **Where**: `kyubi-ui::scroll`, `list_scroll_bar`, unverified shell.
+- **What goes wrong**: a list whose rows have heights of their own, such
+  as a conversation or the settings, forgets every height while it is
+  laid out at a new width. The bar guesses the heights not known, but
+  had asked before the layout, so that frame drew it as if only the rows
+  in view were there: far too long, until something drew again.
+- **Since**: the scroll bars (D206).
+- **Would have caught it first**: the workspace walk (W), which found
+  it.
+- **Regression test**:
+  `walk_tests::a_list_at_a_new_width_keeps_its_scroll_bar`.
+- **Fixed by**: the bar, laid out after the list, asks once more, in
+  this entry's commit.

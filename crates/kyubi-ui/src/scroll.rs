@@ -13,7 +13,7 @@
 use gpui::{
     App, Div, ElementId, InteractiveElement, IntoElement, ListState, ParentElement, Pixels,
     RenderOnce, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Window,
-    px,
+    canvas, div, px,
 };
 use gpui_component::scroll::{Scrollbar, ScrollbarHandle};
 
@@ -32,13 +32,32 @@ pub(crate) fn scroll_bar<H: ScrollbarHandle + Clone>(handle: &H) -> Scrollbar {
 /// drawn yet is taken to be tall: the bar spans the whole list, and each
 /// row's own height replaces the guess once it is drawn. Asked before the
 /// list is laid out, since a new row and a new width each forget heights.
-pub(crate) fn list_scroll_bar(list: &ListState, about: Pixels) -> Scrollbar {
+///
+/// The list forgets them again while it is laid out, when its width is a new
+/// one, so the bar, laid out after it, asks once more (B470).
+pub(crate) fn list_scroll_bar(list: &ListState, about: Pixels) -> Div {
+    guess_heights(list, about);
+    let forgot = list.clone();
+    let again = canvas(
+        move |_, _, _| guess_heights(&forgot, about),
+        |_, (), _, _| {},
+    );
+    div()
+        .absolute()
+        .size_full()
+        .top_0()
+        .left_0()
+        .child(again.absolute().size_0())
+        .child(scroll_bar(list))
+}
+
+/// Takes each row of `list` whose height is not known to be `about` tall.
+fn guess_heights(list: &ListState, about: Pixels) {
     // None while a height is unknown, and for a list that does not scroll,
     // which is short.
     if list.is_scrolled_to_end().is_none() {
         let _same_list = list.clone().with_uniform_item_height(about);
     }
-    scroll_bar(list)
 }
 
 /// A column that scrolls, with its scroll bar beside its children and not

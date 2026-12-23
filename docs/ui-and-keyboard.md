@@ -583,16 +583,18 @@ space's tab show the key of their place.
 - **Tab**: short title, the account's colour with its tag (its user ID
   when no tag is set), and an unread or highlight count.
 - **States**: a preview tab is in italics with a "preview" label. A
-  collapsed group is drawn as a strip one line (or one em) thick at its
-  split's edge, showing the active panel's tab and the group's panel
-  count. While it holds focus it is drawn in full at its weight, and it
-  returns to a strip when focus leaves, the way an auto-hide dock
+  collapsed group is drawn as a strip as thick as a tab bar in its place
+  in the split, showing the mark of the active panel's tab, its name
+  where the strip lies flat, and the group's panel count. A press on it
+  focuses it. While it holds focus it is drawn in full at its weight,
+  and it returns to a strip when focus leaves, the way an auto-hide dock
   behaves; the focused group is never drawn as a strip
-  ([Directional focus](#directional-focus)). A zoomed group's tab bar
-  shows "zoomed". A placeholder keeps a saved panel's spec when it
-  cannot open. An *unavailable view* names the module that provides it.
-  An *unavailable context* names what is missing: an account that is not
-  in the registry, or a room the account is no longer joined to. The
+  ([Directional focus](#directional-focus)). A zoomed group always has a
+  tab bar, with a "Zoomed" badge that ends the zoom when pressed. A
+  placeholder keeps a saved panel's spec when it cannot open. An
+  *unavailable view* names the module that provides it. An
+  *unavailable context* names what is missing: an account that is not in
+  the registry, or a room the account is no longer joined to. The
   placeholder offers to close itself. A placeholder is never rebound to
   another account or room ([Persistence](#persistence)). A timeline
   whose room was upgraded is not a placeholder: it stays open, and its
@@ -3963,7 +3965,7 @@ names the subject by its per-process key and `at` a place in the window.
 | The button for the order of the rooms | the orders the list is not in, use the usual order (D450) |
 | An account of the rail | show its rooms, mute or take the mute off, verification and recovery, manage accounts, move to another profile |
 | The profile's chip in the window bar | switch profile, rename profile, new profile, disconnect |
-| A panel, by its tab, a room's header or its row under *On screen* | keep open (a preview); for a room, go to the first unread message, search messages, room info; close, close other tabs, close the group; move to a split right or below; zoom; move to the centre, the right or the bottom dock |
+| A panel, by its tab, a room's header or its row under *On screen* | keep open (a preview); for a room, go to the first unread message, search messages, room info; close, close other tabs, close the group; move to a split right or below; zoom; collapse to a strip, or keep expanded, beside other groups; move to the centre, the right or the bottom dock |
 | The same in a dock | close; move to the centre or the other dock; hide and auto-hide the dock |
 | A dock, by its button in the window bar or the free part of its tab bar; the navigator | show or hide, auto-hide or stop |
 | The status bar | hide or show the keys, the accounts; keep messages; hide the bar |

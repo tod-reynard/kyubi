@@ -253,8 +253,10 @@ impl Workspace {
             self.edit(window, cx, |l| l.focus_group(group));
         } else {
             self.edit(window, cx, |l| {
-                l.focus_group(group)?;
-                l.activate(group, at)
+                // First the tab: a focus move records the panel in front in
+                // the jump list, which is the one chosen only then (B278).
+                l.activate(group, at)?;
+                l.focus_group(group)
             });
         }
     }

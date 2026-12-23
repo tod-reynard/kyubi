@@ -21284,7 +21284,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Upgrade breakage**: none.
 - **Second check**: none yet; the independent test of the per-row
   fetch's item in [TODO.md](../TODO.md) is still open, for neither Verus
-  role (D77).
+  role (D77). Since 2026-12-23 `kyubi-matrix`'s
+  `tests/backup_refetch.rs`, written from the design's sentences by an
+  agent of neither Verus role; it agrees with the proved body, and the
+  six faults planted for it are caught.
 - **Left unverified**: as in the specifier's entry: the shell's part,
   none of which is built, and the readings a call would build in, which
   wait on [Q308](open-questions.md#for-the-user).
@@ -34342,7 +34345,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Second check**: none yet. The layout row of verification.md's
   *Property tests in the shell* names what it owes for LT-57, an item of
   [TODO.md](../TODO.md) ("Property tests for `open_in_place`"), by
-  neither Verus role (D77).
+  neither Verus role (D77). Since 2026-12-23 `kyubi-ui`'s
+  `tests/layout/in_place.rs`, written from the design's sentences by an
+  agent of neither Verus role; it agrees with the proved body, and the
+  faults planted for it are caught.
 
 - **Human help**: none.
 
@@ -36839,7 +36845,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   and name as another entry's item or aggregation (Gamma's `Hidden`
   `m.alpha` is a state type, Alpha's `m.alpha` message-like). The
   `TODO.md` item for a table with a `Hidden` entry before and after a
-  registration stays open.
+  registration stays open. Since 2026-12-23 `kyubi-matrix`'s
+  `a_type_a_module_only_reads_changes_nothing`, written from
+  features-and-mscs.md by an agent of neither Verus role, holds every
+  table of up to three entries; it agrees with the proved bodies.
 
 - **Human help**: none.
 
@@ -36996,7 +37005,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   test expects an answer the new rules change (their values hold no
   match inside another, no `&` or `'` in an alias, and no
   `Authorization` header). The logging layer's redactor tests, 12,
-  passed on the proved body in CI run 50453622809.
+  passed on the proved body in CI run 50453622809. Since 2026-12-23
+  `logs/whole_match_tests.rs` checks LR-10 to LR-12, written from D33,
+  D36, the grammars and the audit's inputs by an agent that did neither
+  Verus role. It agreed with the proved body on every value from its
+  first run; five planted faults are caught.
 
 - **Human help**: none.
 
@@ -37398,7 +37411,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Second check**: missing, as the specifier's entry says (the
   `TODO.md` item for property tests of a restored session's focus and of
-  the docks under a zoom).
+  the docks under a zoom). Since 2026-12-23 `kyubi-ui`'s
+  `tests/layout/restored.rs`, written from the design's sentences by an
+  agent of neither Verus role; it agrees with the proved body, and the
+  faults planted for it are caught.
 
 - **Human help**: none.
 
@@ -37613,6 +37629,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   and now fails against the proved body (Notes); the `TODO.md` item "The
   conflict findings' test after the amendment of 2026-12-19" asks for it
   to be rewritten by neither Verus role, and must land with this proof.
+  It was rewritten the same day; twelve faults planted in the proved
+  body on 2026-12-23 each fail two of its tests or more.
 
 - **Human help**: none.
 
@@ -37796,7 +37814,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `receive_from_reports_each_layer_in_three_orders`,
   `a_profile_extends_the_default_profile_without_its_file` and
   `the_default_profile_never_takes_a_base`. The random comparison
-  against a reference resolver is still a `TODO.md` item.
+  against a reference resolver is still a `TODO.md` item. Since
+  2026-12-23 it is `kyubi-settings`' `tests/random_stacks.rs`, 20,000
+  random stacks against a resolver written from configuration.md's prose
+  by an agent of neither Verus role; it agrees with the proved body, and
+  ten faults planted for it are caught (two more change no answer: only
+  a tightening setting is held once anchored, and it is anchored by its
+  first layer; and policy layers come last).
 
 - **Human help**: none.
 
@@ -37945,7 +37969,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Second check**: none yet: the property-test item "A test of the key
   pool's own-answer rules written by neither Verus role" in `TODO.md` is
-  open.
+  open. Since 2026-12-23 it is `kyubi-matrix`'s
+  `tests/pool_own_answer.rs`, written from the design's sentences by an
+  agent of neither Verus role; it agrees with the proved body, and the
+  18 faults planted for it are caught.
 
 - **Human help**: none.
 
@@ -39788,7 +39815,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_ie5_pieces_in_values` and `lemma_ie3_styled_text_in_values`.
 
 - **Second check**: none yet: `TODO.md`, "The identifier escapes'
-  property test".
+  property test". Since 2026-12-23 `kyubi-ui`'s
+  `tests/core/id_escapes.rs`, written from the design's sentences by an
+  agent of neither Verus role; it agrees with the proved body, and the
+  faults planted for it are caught.
 
 - **Human help**: none.
 
@@ -40205,7 +40235,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   with its selector, a flag on each platform, plain text, ranges and
   highlights) passed on the proved body in run 50821283405. The test
   that does not come from the specification is still the `TODO.md` item
-  "The emoji presentation's property test".
+  "The emoji presentation's property test". Since 2026-12-23 it is
+  `kyubi-ui`'s `emoji/presentation_tests.rs`, written from D133's
+  sentences by an agent of neither Verus role; it agrees with the proved
+  body, and the 12 faults planted for it are caught.
 
 - **Human help**: none.
 
@@ -40810,7 +40843,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the specifier wrote it, and the pass is an open item of `TODO.md`.
 
 - **Second check**: none yet; the `TODO.md` item "The settings search's
-  property test".
+  property test". Since 2026-12-23 `kyubi-ui`'s
+  `tests/core/settings_search.rs`, written from the design's sentences
+  by an agent of neither Verus role; it agrees with the proved body, and
+  the faults planted for it are caught.
 
 - **Human help**: none.
 
@@ -42554,7 +42590,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Second check**: none. `kyubi-matrix`'s `tests/preview_rules.rs` was
   not touched or run by the prover, and the `TODO.md` item "The image
-  preview's property test" stays open.
+  preview's property test" stays open. Since 2026-12-23 that test holds
+  a reference written from the plan alone, by an agent of neither Verus
+  role, which agrees with the proved body on every image.
 
 - **Human help**: none.
 
@@ -42799,7 +42837,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   tests matching `readers` (a drawn row with the undrawn ones after it,
   many readers counted, and the column's layout and label) pass on the
   proved bodies, with Verus erased; they are examples and not the
-  property test the component is owed.
+  property test the component is owed. Since 2026-12-23 `kyubi-ui`'s
+  `tests/core/row_readers.rs`, written from the design's sentences by an
+  agent of neither Verus role; it agrees with the proved body, and the
+  faults planted for it are caught.
 
 - **Human help**: none.
 
@@ -43585,8 +43626,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Mutants**: planned, not run by the prover (D84).
 
-- **Second check**: missing for the amended rule; the `TODO.md` item of
-  that entry.
+- **Second check**: since 2026-12-23 `kyubi-ui`'s
+  `tests/layout/jumps.rs`, twelve hand-drawn workspaces and random runs
+  beside a jump list of the test's own, written from D205 and
+  ui-and-keyboard.md by an agent that neither specified nor proved the
+  rule but had read LT-35. Five faults planted for it, each caught: back
+  always one entry back, no preview replaced, a dock's preview replaced,
+  only a last tab replaced, and forward by two. The dock's got past the
+  first version, whose preview had lost its mark on the way into the
+  dock.
 
 - **Human help**: none.
 
@@ -44953,7 +45001,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the specifier wrote it.
 
 - **Second check**: none yet; the `TODO.md` item "The test of what
-  cannot be read".
+  cannot be read". Since 2026-12-23 it is `kyubi-settings`'
+  `tests/unread_any_value.rs`, every row of configuration.md's table for
+  every registered setting, written by an agent of neither Verus role;
+  it agrees with the proved body, and the seven faults planted for it
+  are caught.
 
 - **Human help**: none. The specifier's focused runs named the fuel that
   proves the lemmas in values.
@@ -50564,9 +50616,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `tests/processing.rs`; DN-6 has the test of typed names; SX-12 has the
   four handshakes recorded from reqwest; ST-13 to ST-15 have
   `kyubi-matrix`'s `tests/removal.rs`, which runs whole removals. DN-14
-  to DN-16, random acceptable handshakes and the types no list names are
-  the `TODO.md` item "Tests for the specifications repaired on
-  2026-12-22".
+  to DN-16, random acceptable handshakes and the types no list names
+  have theirs since 2026-12-23 (`typed_name.rs`, `socks_properties.rs`,
+  `processing.rs`), by the coordinating agent, who had read the
+  specifications, so weaker than D77 asks. Four faults planted for them,
+  each caught: a flag taken from another account's dialog, a
+  confirmation that counts for any text, one PNG type more on the keep
+  list, and a domain name closed above 63 bytes.
 
 - **Human help**: none.
 

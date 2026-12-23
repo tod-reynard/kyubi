@@ -633,6 +633,12 @@ impl Workspace {
             cx.notify();
             return;
         }
+        // An open palette would keep the workspace from moving the keys on
+        // from the form's field once the form's panel is covered or closed
+        // (B279).
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+        }
         if !self.adding.open.contains_key(&panel) {
             self.adding.opened += 1;
             let form = Self::new_add_form(self.adding.opened, panel, window, cx);

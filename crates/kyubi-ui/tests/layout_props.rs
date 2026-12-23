@@ -23,18 +23,30 @@ mod background;
 mod do_answers;
 #[path = "layout/frames.rs"]
 mod frames;
+#[path = "core/id_escapes.rs"]
+mod id_escapes;
 #[path = "core/identity_colours.rs"]
 mod identity_colours;
+#[path = "layout/in_place.rs"]
+mod in_place;
 #[path = "core/interface_zoom.rs"]
 mod interface_zoom;
+#[path = "layout/jumps.rs"]
+mod jumps;
 #[path = "layout/profiles.rs"]
 mod profiles;
 #[path = "core/received.rs"]
 mod received;
 #[path = "layout/refusals.rs"]
 mod refusals;
+#[path = "layout/restored.rs"]
+mod restored;
 #[path = "core/room_tree.rs"]
 mod room_tree;
+#[path = "core/row_readers.rs"]
+mod row_readers;
+#[path = "core/settings_search.rs"]
+mod settings_search;
 #[path = "core/space_order.rs"]
 mod space_order;
 #[path = "layout/thread_places.rs"]

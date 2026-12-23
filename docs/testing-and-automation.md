@@ -547,16 +547,18 @@ every step it judges: the frame drawn equals the frame a forced full
 redraw draws; nothing is painted over an element but its descendants and
 marked overlays; the focused element is drawn, and focus on a panel's
 own handle is where its rule puts it; every state kept per panel names a
-live panel of its kind; what is drawn agrees with the snapshot; a
-selection follows its entry across a background event; enter in a
-new-tab panel opens the entry last drawn selected; the log filter the
-settings claim is the one running. At its end, save, restore and save
-again gives the same file. The two frame checks are `kyubi-ui`'s
-`paint::checks` (`frame_is_current`, `paint_order`), which any view test
-can call; the paint-order check judges quads alone and its limits are in
-`paint.rs` and `TODO.md`'s item. The test runs a fixed 24 cases from
-proptest seed 1 in every `kyubi-ui` run (14.4 s on a Linux runner,
-2026-12-19); `WALK_CASES` and `SEED` widen it:
+live panel of its kind; what is drawn agrees with the snapshot; the
+docks and the groups have the places and sizes the core gives them, and
+the centre's fill the rest (B277); a selection follows its entry across
+a background event; enter in a new-tab panel opens the entry last drawn
+selected; the log filter the settings claim is the one running. At its
+end, save, restore and save again gives the same file. The two frame
+checks are `kyubi-ui`'s `paint::checks` (`frame_is_current`,
+`paint_order`), which any view test can call; the paint-order check
+judges quads alone and its limits are in `paint.rs` and `TODO.md`'s
+item. The test runs a fixed 24 cases from proptest seed 1 in every
+`kyubi-ui` run (14.4 s on a Linux runner, 2026-12-19); `WALK_CASES` and
+`SEED` widen it:
 
 ```sh
 just gh workflow run on-ci.yml --ref <branch> -f os=linux -f setup=build \

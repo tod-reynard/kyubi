@@ -16,7 +16,7 @@ use gpui::{
 };
 use gpui_component::TitleBar;
 use kyubi_core::identity::{FocusBorder, Frame, focus_frame};
-use kyubi_core::layout::{NodeId, PanelId, Region, Visibility};
+use kyubi_core::layout::{Axis, NodeId, PanelId, Region, Visibility};
 
 use super::context_menu::actions::Subject;
 use super::context_menu::{HasMenu as _, side_of};
@@ -41,7 +41,7 @@ const BAR_ENDS: f32 = 240.;
 /// The width of the window bar's field, where the window has room for it.
 const BAR_FIELD: f32 = 360.;
 /// The height of a tab bar.
-const TAB_BAR: f32 = 32.;
+pub(super) const TAB_BAR: f32 = 32.;
 
 /// A dot that says a profile in the background has unread mentions. An
 /// element of its own, because it reads the other workspaces, which it can
@@ -574,6 +574,13 @@ impl Workspace {
             [only] => (dock.is_some(), dock.is_none().then_some(*only)),
             _ => (count > 1, None),
         };
+        // A zoomed group says so in its bar, so it always has one.
+        let zoomed = self.layout.zoomed() == Some(id);
+        let (drawn, headed) = if zoomed {
+            (true, None)
+        } else {
+            (drawn, headed)
+        };
         // Whether the group's rooms are seen through more than one account,
         // so that each tab names its account too.
         let mut tab_accounts = panels
@@ -739,8 +746,110 @@ impl Workspace {
                     None => d.child(rest),
                 }
             })
+            .children(zoomed.then(|| self.unzoom_button(id, panels.get(active).copied())))
             .items_center()
             .into_any_element()
+    }
+
+    /// The badge in a zoomed group's bar, which ends the zoom when pressed.
+    fn unzoom_button(&self, id: NodeId, shown: Option<PanelId>) -> Stateful<gpui::Div> {
+        let t = &self.tokens;
+        let name = node_name(id);
+        div()
+            .id(SharedString::from(format!("unzoom-{name}")))
+            .role(Role::Button)
+            .aria_label("Zoomed. Show the other groups")
+            .pressable(format!("kyubi.group.{name}.unzoom"), |_, window, cx| {
+                window.dispatch_action(Box::new(actions::ToggleZoom), cx);
+            })
+            .tooltip(self.key_tip(
+                Words::say("Show the other groups"),
+                shown.as_ref().map(PanelId::raw),
+                Box::new(actions::ToggleZoom),
+            ))
+            .debug_selector(|| "unzoom".into())
+            .flex_none()
+            .mx(scaled(6.))
+            .px(scaled(6.))
+            .rounded(RADIUS_CONTROL)
+            .border_1()
+            .border_color(t.divider)
+            .text_size(scaled(11.5))
+            .text_color(t.text_muted)
+            .hover(|d| d.bg(t.hover))
+            .child("Zoomed")
+    }
+
+    /// A collapsed group while it has no focus: a strip with the mark of
+    /// its active tab, that tab's name where the strip lies flat, and how
+    /// many tabs there are. A press focuses it, which draws it in full.
+    pub(super) fn render_strip(
+        &self,
+        id: NodeId,
+        panels: &[PanelId],
+        active: usize,
+        within: Option<Axis>,
+    ) -> Option<AnyElement> {
+        let panel = panels.get(active).copied()?;
+        let t = &self.tokens;
+        let p = panel.raw();
+        let count = panels.len();
+        // Above or below its siblings it is a row, and else a column.
+        let flat = within == Some(Axis::Vertical);
+        let tab = div()
+            .id(SharedString::from(format!("tab-{p}")))
+            .role(Role::Tab)
+            .aria_label(self.marked_title(panel))
+            .aria_selected(true)
+            .aria_position_in_set(active + 1)
+            .aria_size_of_set(count)
+            .on_a11y_action(
+                gpui::AccessibleAction::Click,
+                a11y::select_handler(None, Box::new(actions::ActivatePanel { panel: p })),
+            )
+            .pressable(format!("kyubi.tab.{p}"), move |_, window, cx| {
+                window.dispatch_action(Box::new(actions::ActivatePanel { panel: p }), cx);
+            })
+            .menu_of(Subject::Panel { panel: p })
+            .tooltip(id_tip(
+                self.title_for(Reader::Eye, panel),
+                self.panel_account_id(panel).as_slice(),
+            ))
+            .debug_selector(|| format!("strip-{p}"))
+            .cursor_pointer()
+            .size_full()
+            .flex()
+            .items_center()
+            .gap(scaled(7.))
+            .overflow_hidden()
+            .hover(|d| d.bg(t.hover))
+            .map(|d| {
+                if flat {
+                    d.flex_row().px(scaled(10.))
+                } else {
+                    d.flex_col().py(scaled(8.))
+                }
+            })
+            .children(self.tab_avatars(panel, false))
+            .when(flat, |d| {
+                d.child(div().min_w_0().truncate().child(id_text(
+                    self.tab_title(panel),
+                    self.panel_account_id(panel).as_slice(),
+                )))
+            })
+            .child(div().flex_none().child(count.to_string()));
+        let tabs = if count == 1 { "tab" } else { "tabs" };
+        let strip = div()
+            .id(SharedString::from(format!("tabs-{}", node_name(id))))
+            .role(Role::TabList)
+            .aria_label(format!("{count} {tabs}, collapsed"))
+            .aria_expanded(false)
+            .size_full()
+            .bg(t.background)
+            .text_size(scaled(12.5))
+            .text_color(t.text_muted)
+            .child(tab);
+        Some(strip.into_any_element())
     }
 
     /// The colour of a group's frame, as the core decides it (UC-12, D117,
