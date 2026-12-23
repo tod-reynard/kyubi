@@ -306,7 +306,7 @@ implementation document.
 | **interface zoom** | The percentage everything in a window is drawn at, `appearance.zoom` (D170). Not a *zoomed* tab group, which fills the window while the others are hidden. |
 | **action** | A named GPUI action, `namespace::Name`, optionally with JSON arguments. It is what a key binding, a palette entry or a menu item invokes. |
 | **key context** | A GPUI key-context identifier on the element tree (`Workspace`, `RoomList`, `Timeline`, `Composer`, ...). Bindings are matched against it. |
-| **scope** | One configuration layer: `default`, `application`, `profile`, `account`, `space`, `room`, `session`, `policy`, in increasing precedence ([configuration.md](configuration.md#scopes)). The `policy` scope has three sources, in increasing precedence: **derived policy values** computed in memory (for example `network.require_tor` on Tails or Whonix, `features.calls` off for Tor accounts), the machine policy file, and the user's lock file. |
+| **scope** | One configuration layer: `default`, `application`, `profile`, `account`, `space`, `room`, `session`, `policy`, in increasing precedence ([configuration.md](configuration.md#scopes)). The `policy` scope has three sources, in increasing precedence: the user's lock file, the machine policy file, and **derived policy values** computed in memory (for example `network.require_tor` on Tails or Whonix, `features.calls` off for Tor accounts), so no file can loosen a derived value ([Q374](open-questions.md#for-the-user)). |
 | **preset** | A named group of room settings that rooms, spaces and accounts can use (D146, not built). Not the keymap's `keymap.preset`. |
 | **condition block** | A key such as `"[dm]"` or `"[encrypted]"` inside a scope's file, holding overrides that apply where the condition holds. It is the analogue of VS Code's `"[python]"`. |
 | **max scope** | The narrowest scope at which a setting may be set. A value written at a narrower scope is ignored with a diagnostic. |
@@ -4932,7 +4932,7 @@ Reason: the owner's choice. One room and a group of rooms are separate
 jobs: a sealed value keeps the first simple, and a preset does the
 second without a generated group for every customised room.
 
-### D147. What cannot be read of a settings layer counts as its safest value (proposed)
+### D147. What cannot be read of a settings layer counts as its safest value (accepted)
 
 Until 2026-12-22 a settings file that did not parse at the start left
 its scope empty, and a key whose value had the wrong type was dropped,
@@ -4974,6 +4974,10 @@ because the file may have required Tor.
 Reason: the lost value may have been the strict one, and only the user
 can say. Failing towards the safe value is what D6 does for Tor and what
 the screen-capture rule already did for a failed read.
+
+The owner accepted it on 2026-12-23, with that price
+([Q390](open-questions.md#for-the-user), part a, and
+[Q425](open-questions.md#for-the-user)).
 
 ### D150. The settings editor scrolls, searches and gives each setting a widget of its type (accepted; the choices listed as proposed are proposed)
 
@@ -10548,3 +10552,101 @@ order, in place of the order in which the sets were built.
 
 Reason: a name is what a reader looks for in such a list.
 `named_sets_are_listed_by_name` in `kyubi-settings` checks both.
+
+### D840. Questions with a clear best answer are decided by recommendation (proposed; the owner may change any of them)
+
+On 2026-12-23 the owner said that there were more open questions than
+they could work through, and asked which ones needed them. Of the 151
+questions without a final answer, 7 are theirs to decide, in five
+decisions, and 8 become settings. For the others the document that
+raised the question, or the way kyubi works today, already pointed to
+one answer.
+
+- **What was decided.** Those answers are written under their questions
+  in [open-questions.md](open-questions.md), each beginning "Decided by
+  recommendation, 2026-12-23, open to change". They were chosen without
+  the owner and are not the owner's word. Code may depend on them as on
+  a proposed record that is built.
+- **What was left out.** An answer that would weaken a rule on privacy
+  or safety, that cannot be undone or that costs money stays with the
+  owner. Where that holds for one part of a question, its paragraph says
+  "Still open for the user".
+- **Changing one.** The owner's word is added under the question as
+  "Answered by the user", with its date, and the code follows it. An
+  answer that turns out to need more than its paragraph gets a record of
+  its own.
+- **Work that waited** for one of these questions no longer does. What
+  had no item yet is in [TODO.md](../TODO.md), under "Work from
+  questions decided by recommendation".
+
+Reason: a question with one good answer costs the owner's attention and
+holds up work, and a choice that can be changed later costs little when
+it turns out wrong.
+
+### D841. Received media is hostile, decoded in a locked-down process, and never on disk unencrypted (accepted; the choices listed as proposed are proposed)
+
+The owner set these rules on 2026-12-23, when they chose that videos
+play inside kyubi ([Q354](open-questions.md#for-the-user)), for pictures
+as well as for video. They are written out, with what the code does
+today, in
+[privacy-and-security.md](privacy-and-security.md#received-media).
+
+- **All received media is hostile**, whoever sent it.
+- **It is decoded only in a locked-down process**, sandboxed on Windows,
+  Linux and macOS. Where that cannot be had, the file is not decoded
+  (**proposed**).
+- **One process decodes the pictures of one profile, and each video gets
+  a fresh one.** They serve pictures, video, sound and any format added
+  later. Message text stays in the main process.
+- **Decoding runs on the CPU first.** Hardware decoding would let the
+  graphics driver into the sandbox, so it needs its own record, with 4K
+  playback on the CPU measured before it.
+- **No decrypted or decoded byte reaches the disk unencrypted**, unless
+  the user saves or opens the file. A picture handed to the operating
+  system to be shown counts as written (**proposed**).
+- **Only streaming may come before the check of the hash.** A mismatch
+  stops playback with a warning, and nothing of a file that was not
+  checked is kept, saved, opened or forwarded (the last part
+  **proposed**).
+- **The rules are held by proofs where a decision can be made over plain
+  data, and by tests elsewhere**, as the owner asked. The table in
+  privacy-and-security.md says which.
+- **Until the process exists**, the four formats decoded in the main
+  process stay there. No format and no decoder of received media is
+  added outside the process.
+
+This record does not choose the library, how each system locks the
+process down, or whether D52's temporary file for pictures being sent
+goes. The records of that work do.
+
+Reason: decoders are where a crafted file does harm, and one that is
+broken into should find nothing worth taking. A process sees whatever
+else it decodes, hence one for each profile and each video. The cost is
+small: on Linux in a cloud container on 2026-12-23, with a small test
+program and no sandbox, a process started in 12 ms, and handing over a
+640×640 preview took 0.35 ms, a 1080p frame 0.6 ms and a 4K frame (NV12)
+2.3 ms. Windows and macOS were not measured. A decrypted file on disk
+undoes the encryption of the account's stores.
+
+### D842. Dependencies are weighed against a guideline, all the way down (accepted)
+
+The owner's answer to [Q363](open-questions.md#for-the-user) on
+2026-12-23. The guideline is in
+[dependencies.md](dependencies.md#acceptance-rule).
+
+- **It is a guideline.** Downloads, activity, maintainers, audits and
+  unsafe code are evidence. Each dependency is judged on its own merits.
+- **Kyubi does not write its own Matrix library, Matrix cryptography or
+  UI toolkit.** It takes them with the unsafe and C code beneath them,
+  prefers what is audited or widely used, and adds safety on top where
+  it can.
+- **A small crate that is little used, inactive or unaudited is likely
+  better as kyubi's own verified code** (D15).
+- **Every crate beneath a dependency is judged as well**, since an audit
+  of a library does not cover what it pulls in. A crate inside another
+  project's tree is replaced through that project first, and by a patch
+  of kyubi's own only with a record.
+
+Reason: a fixed bar would refuse libraries that kyubi cannot do without,
+matrix-sdk and GPUI among them, and would let through a crate that
+passes by numbers while a fault in it could do harm.

@@ -94,6 +94,7 @@ convert inputs and carry out the answer.
   - [Pasted images](#pasted-images)
   - [The pre-send review panel](#the-pre-send-review-panel)
   - [Core and shell](#core-and-shell)
+- [Received media](#received-media)
 - [Per-account isolation](#per-account-isolation)
 - [At rest](#at-rest)
   - [Store encryption and the keyring](#store-encryption-and-the-keyring)
@@ -371,8 +372,8 @@ Whonix is detected, `network.require_tor = true` becomes one of the
 the result, so no settings file can turn it off, and the settings UI
 shows it as managed. A settings file that cannot be read when kyubi
 starts counts as holding `true`, since it may have
-([D147](architecture.md#decision-records), proposed): the accounts under
-it stay offline unless they use Tor, until the file is repaired.
+([D147](architecture.md#decision-records)): the accounts under it stay
+offline unless they use Tor, until the file is repaired.
 
 *Built, 2026-12-16; turning it on acts at once since 2026-12-22.* The
 executable resolves the setting, derived value included, for each
@@ -3180,6 +3181,76 @@ processing step on an attached file
 takes the permit by value (`kyubi_matrix::account::attachments::upload`,
 inventory row 46).
 
+## Received media
+
+**Decided** ([D841](architecture.md#decision-records), the owner's rules
+of 2026-12-23). They hold for every picture, video, sound, sticker and
+avatar that arrives, for its preview and for a thumbnail a server made,
+in encrypted rooms and in others.
+
+1. **All of it is hostile, whoever sent it.** The user wants to play a
+   video from somebody they do not trust. A valid hash only says that
+   the file is the one its sender sent, and a sender can put anything in
+   it. So no setting, and no trust in a person or a server, loosens the
+   rules below.
+2. **It is decoded only in the locked-down process**: a process of its
+   own that reaches no network, opens no file, starts no program and
+   holds no key or token. It gets bytes and gives back pixels and sound,
+   and kyubi checks the sizes it names before it uses them. It is
+   sandboxed on Windows, Linux and macOS. The pictures of one profile
+   share a process, and each video gets a fresh one, because a process
+   that is broken into sees whatever else it decodes. Decoding runs on
+   the CPU, which keeps the graphics driver out of the sandbox. Where
+   that process cannot be started or locked down, the file is shown as a
+   file and not decoded.
+3. **No decrypted or decoded byte reaches the disk unencrypted**, unless
+   the user saves the file or opens it in another program. This covers
+   temporary files, caches, a decoder's own scratch files, logs and
+   crash reports. Giving a picture to the operating system so that it
+   can show it, in a notification for example, counts as writing it,
+   since kyubi cannot tell where the system keeps it. A copy to the
+   clipboard is the user's own act.
+4. **The hash comes first, except while streaming.** An encrypted file
+   carries one SHA-256 of its whole ciphertext, and AES-CTR notices no
+   change, so whoever serves the file can alter it without the key. The
+   [Matrix specification](https://github.com/matrix-org/matrix-spec/blob/main/content/client-server-api/modules/end_to_end_encryption.md)
+   says "Clients MUST verify the hash before using the file contents"
+   (read 2026-12-23). Kyubi departs from that for one case, which the
+   owner accepted: a video or sound may play while it downloads. The
+   hash is checked once the whole file is here, the parts that seeking
+   skipped included. A mismatch stops playback, says so and is final:
+   nothing of that file is kept, saved, opened or forwarded. The same
+   goes for a file whose hash has not been checked yet.
+
+What the process cannot promise: a fault in the operating system's own
+isolation, and memory that the system writes to its page file. The
+second is a matter for
+[on-device data security](plans/on-device-data-security.md).
+
+**Today** (read in the source on 2026-12-23, at `f95a3d63`; no test
+holds it):
+
+- Rule 3 holds for previews and avatars as far as was read. They are
+  kept in matrix-sdk's media store, which opens with the account's store
+  key, and a plain file is written by "Save as" alone.
+- Rule 2 does not hold. JPEG, PNG, GIF and WebP are decoded in kyubi's
+  main process, by the `image` crate's decoders under limits of size and
+  memory (`kyubi-media`, `decode.rs`). Until the locked-down process
+  exists they stay there, and no other format and no other decoder of
+  received media is added outside it.
+- `kyubi-media`'s `ffmpeg.rs` writes a file the user *sends* to a
+  private temporary file ([D52](architecture.md#decision-records)).
+  Nothing in the app runs it, and received media never goes through it.
+
+**How the rules are held.** What can be decided over plain data goes in
+the core and is proved (D15); the rest is tested on every system.
+
+| Rule | Proved in the core | Tested |
+|---|---|---|
+| 2 | a decode is allowed only under a permit, and the permit is given only while the process is up and reports that it is locked down | on Windows, Linux and macOS, the process itself tries to open a file, to connect and to start a program, and fails at each; the decoders are fuzzed |
+| 3 | bytes of received media go to a place on disk only under a permit, given for an encrypted store or for a file the user chose | a picture with known bytes, encrypted and as pixels, is received, shown and closed, and then no file under the data, cache and temporary directories holds them; `clippy.toml` lists the functions that write files, so each place that calls one is named with its reason |
+| 4 | the state of a stream: it reads "checked" only after every byte was hashed and the hash matched, a mismatch is never left, and saving, keeping, opening and forwarding need "checked" | a file altered in one byte plays, then stops with the warning, and leaves nothing behind |
+
 ## Per-account isolation
 
 R4 runs several accounts at once. Each account has its own instance of
@@ -3359,9 +3430,9 @@ that name accounts, homeservers, rooms or contexts are sealed.
 - The state key is a random 32-byte key in the keyring under service
   `kyubi`, user `app/state-key`, created on first start; under the
   passphrase fallback it is wrapped in `keys.enc` like the account keys.
-- A file that does not open under the key is treated as unreadable: the
-  registry is kept untouched beside a fresh one, and the session layout
-  is handled as a rejected file
+- A registry that does not open under the key stops startup and is left
+  as it is ([Q389](open-questions.md#for-the-user)); a session layout
+  that does not is handled as a rejected file
   ([ui-and-keyboard.md](ui-and-keyboard.md#persistence)).
 - Files the user edits stay plain text with owner-only permissions: the
   application's and the profiles' settings, keymaps and themes. Named
@@ -3818,14 +3889,13 @@ the call stays in `kyubi-ui`, which holds the window.
 *Built on Windows, 2026-12-01 (M4).* `privacy.screen_capture.exclude` is
 registered with `max_scope = "profile"` and the default `cfg!(windows)`.
 Its safe value is `true` (2026-12-22), which stands in for one that
-cannot be read ([D147](architecture.md#decision-records), proposed). The
-workspace resolves it for the window's profile (`Context::Window`,
-`default` until windows choose a profile) when the window opens and
-after every settings write, and `kyubi_ui::capture::apply` sets
-`WDA_EXCLUDEFROMCAPTURE` or `WDA_NONE`. A failed read keeps the window
-hidden and says so in the status line. What a failed read and a missing
-settings store give is a core decision,
-`kyubi_core::capture::capture_exclusion`
+cannot be read ([D147](architecture.md#decision-records)). The workspace
+resolves it for the window's profile (`Context::Window`, `default` until
+windows choose a profile) when the window opens and after every settings
+write, and `kyubi_ui::capture::apply` sets `WDA_EXCLUDEFROMCAPTURE` or
+`WDA_NONE`. A failed read keeps the window hidden and says so in the
+status line. What a failed read and a missing settings store give is a
+core decision, `kyubi_core::capture::capture_exclusion`
 ([SC-1 to SC-4](verification.md#23-screen-capture-exclusion), verified
 2026-12-01). Which notice the status line shows after the call is one
 too, `capture_notices` (SC-5 to SC-8, verified 2026-12-23): a failed

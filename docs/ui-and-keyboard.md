@@ -4439,12 +4439,9 @@ context = "Timeline && !Input"
   loader, since JSON Schema cannot parse it. The same schema validates
   all three formats after parsing, as for settings
   ([configuration.md](configuration.md)).
-- **Profiles.** A profile may carry `profiles/<name>/keymap.*`, layered
-  after the user file (proposed; [configuration.md](configuration.md)
-  owns the profile scope). Whether a profile's binding over one of the
-  user file is a clash or an override, and how one GPUI keymap serves
-  windows of different profiles, is
-  [Q366](open-questions.md#for-the-user).
+- **Profiles.** A profile has no keymap of its own: GPUI holds one
+  keymap for all windows, and the user's file serves every profile
+  ([Q366](open-questions.md#for-the-user)).
 
 The **keymap editor** view lists every binding with its source layer,
 context and action, edits the user file losslessly, and shows the
@@ -4709,13 +4706,16 @@ the [media viewer](#media-viewer), which fetches the image itself.
   asks the actor of the panel's account once, naming the image by an
   interned key and the room it is shown in; a request nobody clicked for
   waits up to a second; at most four run at a time for an account; and
-  the rules are read again just before one goes out. The actor decodes
-  the image (jpeg, png, gif or webp, the first frame alone) on a
-  blocking thread, shrinks it to at most 640 pixels a side and hands the
-  window its pixels. No bytes from a server or a sender reach GPUI. A
-  file is kept in the account's media cache once it proved to be an
-  image, a decrypted one under a hash of its keys, so no other message
-  is drawn from it.
+  the rules are read again just before one goes out. Where the panels of
+  two accounts show one room, both fetch its images; that only the
+  focused panel's account does so by itself is decided and not built
+  ([Q481](open-questions.md#for-the-user)). The actor decodes the image
+  (jpeg, png, gif or webp, the first frame alone) on a blocking thread,
+  shrinks it to at most 640 pixels a side and hands the window its
+  pixels. No bytes from a server or a sender reach GPUI. A file is kept
+  in the account's media cache once it proved to be an image, a
+  decrypted one under a hash of its keys, so no other message is drawn
+  from it.
 - **Its size.** It is drawn at the size the event declares, shrunk to
   fit 320 by 320 design pixels and the panel's width, and never
   enlarged. A row whose event declares no size is measured again when

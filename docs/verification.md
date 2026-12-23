@@ -12848,15 +12848,16 @@ Readings chosen on 2026-12-19, when KT-15 and KT-17 were amended:
   list of every probe is below the keymap's length (Not proved, below).
   `longer` is in the order the library gives it; `complete` and
   `extending` are in the keymap's order, each place once.
-- A profile's keymap (`profiles/<name>/keymap.*`, proposed) is passed as
-  `Layer::User`, so a profile's binding over one of the user's file at
-  one depth, with another action, is a clash and a warning, as a
-  module's over a default's is an error, and not an override. The design
-  layers the profile's file after the user's, but its override row names
-  only "a user binding overriding a default", and configuration.md calls
-  the user keymap application-wide while GPUI holds one keymap for every
-  window: [Q366](open-questions.md#for-the-user). The profile layer is
-  not built, so nothing reaches this reading today (KT-5 of the audit of
+- A profile's keymap, which [Q366](open-questions.md#for-the-user) has
+  since dropped, is passed as `Layer::User`, so a profile's binding over
+  one of the user's file at one depth, with another action, is a clash
+  and a warning, as a module's over a default's is an error, and not an
+  override. The design layers the profile's file after the user's, but
+  its override row names only "a user binding overriding a default", and
+  configuration.md calls the user keymap application-wide while GPUI
+  holds one keymap for every window:
+  [Q366](open-questions.md#for-the-user). The profile layer is not
+  built, so nothing reaches this reading today (KT-5 of the audit of
   2026-12-16).
 
 **Chords the operating system reserves** (specified 2026-12-12 by the
@@ -16613,11 +16614,11 @@ when no settings store exists. It applies the answer to the window with
   `sharingType`, is `Unsupported` when it is built.
 - `Failed` is also the outcome where the value in force is the safest
   one standing in for a value that could not be read
-  ([D147](architecture.md#decision-records), proposed). SC-1 answers the
-  same as for the `true` that stands there. The value in force stands in
-  exactly when the layer it came from, the winner of the resolver's own
-  report (SR-8), is one that could not be read. A lost file that a
-  narrower one overrides is no failed read of this setting.
+  ([D147](architecture.md#decision-records)). SC-1 answers the same as
+  for the `true` that stands there. The value in force stands in exactly
+  when the layer it came from, the winner of the resolver's own report
+  (SR-8), is one that could not be read. A lost file that a narrower one
+  overrides is no failed read of this setting.
 - It keeps `first_hidden_shown` for the process, starting at `false`,
   and stores the one answered. The notice speaks of the window, and the
   status line belongs to a profile's workspace: where the first-hidden
@@ -26541,9 +26542,10 @@ pub fn preview_over(fetch: PreviewFetch, clicked: bool, body: u64) -> (over: Pre
 
 **The two limits are proposed values**: 8 MiB without a click (the
 *auto limit*) and 64 MiB on one (the *click limit*). They are the
-subject of [Q355](open-questions.md#for-the-user), which the owner has
-not answered. Another value changes the two constants and the three
-lemmas in values, and no rule.
+subject of [Q355](open-questions.md#for-the-user), decided by
+recommendation on 2026-12-23: they stay, and become the defaults of two
+settings, which is not specified yet. Another value changes the two
+constants and the three lemmas in values, and no rule.
 
 **What the shell supplies**, read in the locked sources on 2026-12-21
 (ruma-events 0.36.0, js_int 0.2.2, matrix-sdk 0.20.1), and in
