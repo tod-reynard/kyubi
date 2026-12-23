@@ -208,7 +208,7 @@ pub(super) struct Links {
 
 impl Links {
     /// The number of `event` in `room`, made on first sight.
-    fn number(&mut self, room: RoomKey, event: OwnedEventId) -> u64 {
+    pub(super) fn number(&mut self, room: RoomKey, event: OwnedEventId) -> u64 {
         if let Some((key, _)) = self
             .events
             .iter()
@@ -398,7 +398,7 @@ pub(super) fn opens(uri: &MatrixUri, rooms: &[Room], keys: &Keys, confirmed: boo
 
 /// Where `event` of `room` is: its row in the room's live timeline, or a
 /// number for the event panel.
-async fn locate(
+pub(super) async fn locate(
     keys: &Keys,
     links: &mut Links,
     live: &impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,

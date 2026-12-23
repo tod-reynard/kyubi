@@ -624,6 +624,8 @@ impl Workspace {
         items.on_chosen("open_right", "Open to the right", navigator::OpenRight);
         items.on_chosen("open_below", "Open below", navigator::OpenBelow);
         items.line();
+        self.about_room(items, account, row.room);
+        items.line();
         // A room the account is not in yet sends it no messages.
         let offered = self.offers_for(account, row.room);
         if !offered.accept && !offered.withdraw {
@@ -645,6 +647,15 @@ impl Workspace {
         }
         self.membership_items(items, account, row.room);
         false
+    }
+
+    /// The entries that say more of `room`. Without a membership there are
+    /// no messages to search.
+    fn about_room(&self, items: &mut Items, account: usize, room: RoomKey) {
+        if !self.not_joined_yet(account, room) {
+            items.on_chosen("search", "Search messages", super::search::actions::InRoom);
+        }
+        items.on_chosen("info", "Room info", super::room_info::actions::Open);
     }
 
     /// What the account can do about its membership of `room`, as the core
@@ -739,6 +750,14 @@ impl Workspace {
         if self.layout.is_preview(panel) {
             let keep = panel::KeepOpen { panel: Some(raw) };
             items.named("keep", "Keep open", keep);
+        }
+        if let PanelKind::Timeline(account, room) = kind {
+            if !self.not_joined_yet(account, room) {
+                let unread = accounts::GoToUnread;
+                items.on_chosen("unread", "Go to the first unread message", unread);
+            }
+            self.about_room(items, account, room);
+            items.line();
         }
         items.named("close", "Close", panel::Close { panel: raw });
         if dock.is_none() {

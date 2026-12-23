@@ -2086,9 +2086,11 @@ document in brackets at the end of an entry is the one that raised it.
   on among the rows on screen, and half a page is half of that, rounded
   down and at least one row; no key wraps; a list whose rows on screen
   are not known moves one row; and from no selection a paging key does
-  what `j` or `k` does. Confirm, or say which differ. No action is bound
-  to these keys until this is answered. [verification.md,
-  ui-and-keyboard.md]
+  what `j` or `k` does. Confirm, or say which differ.
+  *Built on these readings, 2026-12-22,* in timelines and event panels,
+  since the owner asked that day for reversible choices to be made
+  without waiting. The question stays open until the owner has used the
+  keys. [verification.md, ui-and-keyboard.md]
 
 - **Q273. Which chords does kyubi treat as reserved by the operating
   system?** The design's conflict table names five examples (`alt-f4`
@@ -4564,8 +4566,10 @@ document in brackets at the end of an entry is the one that raised it.
   sees, and one more request to its own homeserver), and draw the line?
   Or should it draw a line of its own from where its receipt stood when
   the room was opened, and send nothing? Recommended: the second, which
-  adds nothing to the wire. `g u` (jump to the first unread) waits on
-  the same answer. [ui-and-keyboard.md, The timeline]
+  adds nothing to the wire. *Built in part, 2026-12-22:* `g u` jumps to
+  the first message after where the receipt stood when the room last
+  came into focus, and sends nothing. The line itself is still for the
+  owner. [ui-and-keyboard.md, The timeline]
 
 - **Q640. Does a mention get through a timed mute or quiet hours?**
   (Raised 2026-12-22 with

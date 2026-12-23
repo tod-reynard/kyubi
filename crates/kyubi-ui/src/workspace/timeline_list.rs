@@ -81,8 +81,8 @@ use gpui::{
     ListState, ParentElement as _, Pixels, Styled as _, canvas, div, px,
 };
 use kyubi_core::timeline_list::{
-    ListCall, ListRow, Move, PageOutcome, PageSeen, PageWatch, Screen, Selected, move_selection,
-    selection_after, selection_place,
+    ListCall, ListRow, Move, PageMove, PageOutcome, PageSeen, PageWatch, Screen, Selected,
+    move_selection, page_selection, selection_after, selection_place,
 };
 use kyubi_core::timing::{Draw, GapBounds, fan_out_schedule};
 use kyubi_matrix::account::actor::{Command, PageAnswer, page_reply};
@@ -231,12 +231,54 @@ pub(super) fn screen_of(on: OnScreen) -> Option<Screen> {
     }
 }
 
-/// Whether a move waits for the next layout (§36, reading 44): `j` and `k`
-/// read the rows on screen, so they wait while the rows have changed since
-/// the latest layout, and every move waits behind one that waits, so the
-/// keys keep their order.
-pub(super) fn waits(step: Move, on: OnScreen, queued: bool) -> bool {
-    queued || (matches!(step, Move::Next | Move::Prev) && on == OnScreen::Stale)
+/// A key that moves a panel's selection: by a row or to an end, or by a
+/// page.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum RowMove {
+    /// `j`, `k`, `g g` and `shift-g`.
+    Step(Move),
+    /// `ctrl-d`, `ctrl-u`, `pagedown` and `pageup`.
+    Page(PageMove),
+}
+
+impl From<Move> for RowMove {
+    fn from(step: Move) -> Self {
+        Self::Step(step)
+    }
+}
+
+impl From<PageMove> for RowMove {
+    fn from(step: PageMove) -> Self {
+        Self::Page(step)
+    }
+}
+
+impl RowMove {
+    /// Where the move takes a selection on `selected`, as the core says
+    /// (TL-4 to TL-7, TL-15 to TL-18).
+    pub(super) fn to(
+        self,
+        rows: &[ListRow],
+        selected: Option<u64>,
+        screen: Option<Screen>,
+    ) -> Option<Selected> {
+        match self {
+            Self::Step(step) => move_selection(rows, selected, screen, step),
+            Self::Page(step) => page_selection(rows, selected, screen, step),
+        }
+    }
+}
+
+/// Whether a move waits for the next layout (§36, reading 44): `j`, `k` and
+/// the paging keys read the rows on screen, so they wait while the rows
+/// have changed since the latest layout, and every move waits behind one
+/// that waits, so the keys keep their order.
+pub(super) fn waits(step: RowMove, on: OnScreen, queued: bool) -> bool {
+    let reads_the_screen = matches!(
+        step,
+        RowMove::Step(Move::Next | Move::Prev) | RowMove::Page(_)
+    );
+    queued || (reads_the_screen && on == OnScreen::Stale)
 }
 
 /// A timeline panel's list.
@@ -253,7 +295,7 @@ pub(super) struct PanelList {
     stepped: Option<(u64, Option<Screen>)>,
     /// Moves pressed while the rows had changed since the latest layout,
     /// waiting for the next one, in order.
-    waiting: VecDeque<Move>,
+    waiting: VecDeque<RowMove>,
 }
 
 impl PanelList {
@@ -546,7 +588,7 @@ impl Workspace {
             let Some(shown) = self.lists.panels.get_mut(&panel) else {
                 continue;
             };
-            let waiting: Vec<Move> = shown.waiting.drain(..).collect();
+            let waiting: Vec<RowMove> = shown.waiting.drain(..).collect();
             for step in waiting {
                 self.move_now(panel, account, room, step, cx);
             }
@@ -754,10 +796,12 @@ impl Workspace {
     }
 
     /// Moves the focused timeline's selection by `step`, where the core
-    /// says (TL-4 to TL-7, TL-18), with the rows on screen of the list's
-    /// latest layout. `j` and `k` pressed while the rows have changed since
-    /// that layout wait for the next one (§36, reading 44).
-    pub(super) fn move_row(&mut self, step: Move, cx: &mut Context<'_, Self>) {
+    /// says (TL-4 to TL-7, TL-15 to TL-18), with the rows on screen of the
+    /// list's latest layout. `j`, `k` and the paging keys pressed while the
+    /// rows have changed since that layout wait for the next one (§36,
+    /// reading 44).
+    pub(super) fn move_row(&mut self, step: impl Into<RowMove>, cx: &mut Context<'_, Self>) {
+        let step = step.into();
         let panel = self.layout.focused_panel();
         let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
             return;
@@ -781,7 +825,7 @@ impl Workspace {
         panel: u64,
         account: usize,
         room: RoomKey,
-        step: Move,
+        step: RowMove,
         cx: &mut Context<'_, Self>,
     ) {
         let rows = self.list_rows(account, room, cx);
@@ -790,7 +834,7 @@ impl Workspace {
             .panels
             .get(&panel)
             .and_then(|shown| screen_of(shown.on_screen()));
-        let to = move_selection(&rows, self.selected_key(panel), screen, step);
+        let to = step.to(&rows, self.selected_key(panel), screen);
         self.settle_selection(panel, &rows, to, true);
         if let Some(ask) = self.step_paging(panel, account, room, &rows, to.map(|s| s.place)) {
             self.send_ask(ask, cx);

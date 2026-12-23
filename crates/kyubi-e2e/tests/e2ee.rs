@@ -277,6 +277,8 @@ impl Account {
             | AccountEvent::Pins(_)
             | AccountEvent::Focused(_)
             | AccountEvent::Members(_)
+            | AccountEvent::Search(_)
+            | AccountEvent::RoomInfo(_)
             | AccountEvent::Typing { .. }
             | AccountEvent::Mutes(_)
             | AccountEvent::ServiceStatus { .. } => {}

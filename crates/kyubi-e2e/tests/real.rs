@@ -359,6 +359,8 @@ impl Kyubi {
                 | AccountEvent::RoomFacts { .. }
                 | AccountEvent::Notification(_)
                 | AccountEvent::Members(_)
+                | AccountEvent::Search(_)
+                | AccountEvent::RoomInfo(_)
                 | AccountEvent::Typing { .. }
                 | AccountEvent::SpaceChildren(_)
                 | AccountEvent::Profile(_)

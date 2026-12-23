@@ -140,9 +140,9 @@ pub mod logs;
 
 pub mod members;
 
-pub mod membership;
-
 pub mod message_search;
+
+pub mod membership;
 
 pub mod navigator;
 

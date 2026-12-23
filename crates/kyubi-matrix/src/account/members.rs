@@ -554,7 +554,7 @@ fn membership(state: &MembershipState) -> Option<Membership> {
 
 /// A member's power level as the SDK reads it. ruma's `Int` is the
 /// canonical JSON range, which fits an `i64`.
-fn power(member: &RoomMember) -> Power {
+pub(super) fn power(member: &RoomMember) -> Power {
     match member.power_level() {
         UserPowerLevel::Int(level) => Power::Level(i64::from(level)),
         // `Infinite`, and any variant a later ruma adds, which is above
@@ -564,7 +564,7 @@ fn power(member: &RoomMember) -> Power {
 }
 
 /// The view's role of the SDK's.
-fn role(role: &RoomMemberRole) -> Role {
+pub(super) fn role(role: &RoomMemberRole) -> Role {
     match role {
         RoomMemberRole::Creator => Role::Creator,
         RoomMemberRole::Administrator => Role::Administrator,

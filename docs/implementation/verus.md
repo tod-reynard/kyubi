@@ -69,7 +69,7 @@ and time is never read.
 `timeline_list`, `members`, `theme`, `identity`, `palette`,
 `custom_event`, `dirs`, `action_answer`, `room_tree`, `sync_restart`,
 `log_filter`, `id_escape`, `emoji`, `log_order`, `settings_search`,
-`room_order`, `readers`, `copied`, `quiet`, `message_search`,
+`room_order`, `readers`, `copied`, `message_search`, `quiet`,
 `membership`, `switcher`, plus `trusted`. The names for components 8 to
 18 are **proposed**. A new decision gets its own module, or a fold into
 an existing one as verification.md proposes, never a helper in the shell
@@ -216,8 +216,8 @@ From
   (the log table's order), `IE-` (identifier escapes), `EP-` (emoji
   presentation), `SE-` (settings search), `RD-` (row readers), `DK-`
   (docks and the centre's edits), `ZM-` (interface zoom), `PI-` (image
-  previews, in `egress`), `PC-` (the pieces of a copied stretch), `QT-`
-  (quiet and its reasons), `MS-` (message search), `JL-` (joining and
+  previews, in `egress`), `PC-` (the pieces of a copied stretch), `MS-`
+  (message search), `QT-` (quiet and its reasons), `JL-` (joining and
   leaving a room), `QS-` (the quick switcher's order), `RF-` (received
   files). The ranges are in the
   [summary table](../verification.md#summary).

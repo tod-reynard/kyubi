@@ -735,11 +735,14 @@ impl Workspace {
             | PanelKind::ThreadList(account, room)
             | PanelKind::Event(account, room, _)
             | PanelKind::Members(account, room)
+            | PanelKind::Search(account, Some(room))
+            | PanelKind::RoomInfo(account, room)
             | PanelKind::Source(account, room, _) => Some((account, room)),
             PanelKind::View(_)
             | PanelKind::Settings(_)
             | PanelKind::SpaceBrowser(_)
             | PanelKind::Verification(_)
+            | PanelKind::Search(_, None)
             | PanelKind::Kept(_) => None,
         }
     }

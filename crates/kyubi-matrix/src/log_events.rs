@@ -152,6 +152,17 @@ pub const ACCOUNT_MEMBER_CHAT_REFUSED: &str = "account.member_chat_refused";
 /// The user agreed to a new direct chat with a member; `ok` whether the
 /// direct room was created.
 pub const ACCOUNT_MEMBER_CHAT_STARTED: &str = "account.member_chat_started";
+/// A search ended a run; `scope` is `room` or `account`, `looked` counts the
+/// messages looked through, `found` those found and `unreadable` those the
+/// account could not decrypt. The query is never logged.
+pub const ACCOUNT_SEARCH_RUN: &str = "account.search_run";
+/// A search loaded older messages of its room; `pages` counts the pages
+/// asked of the homeserver, `brought` says whether one held a message to
+/// search, and `ok` whether none failed.
+pub const ACCOUNT_SEARCH_OLDER: &str = "account.search_older";
+/// A search could not go on; `stage` is `room` (the account knows no such
+/// room), `read` (the event cache's store) or `older`.
+pub const ACCOUNT_SEARCH_FAILED: &str = "account.search_failed";
 /// An event-focused timeline opened (D68); `context` is how many events
 /// of context were asked for around the event.
 pub const ACCOUNT_FOCUS_OPENED: &str = "account.focus_opened";
@@ -593,6 +604,30 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_MEMBER_CHAT_STARTED,
         level: "info",
         fields: &[("ok", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_SEARCH_RUN,
+        level: "info",
+        fields: &[
+            ("scope", "string"),
+            ("looked", "number"),
+            ("found", "number"),
+            ("unreadable", "number"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_SEARCH_OLDER,
+        level: "info",
+        fields: &[
+            ("pages", "number"),
+            ("brought", "boolean"),
+            ("ok", "boolean"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_SEARCH_FAILED,
+        level: "warn",
+        fields: &[("stage", "string")],
     },
     EventDecl {
         name: ACCOUNT_FOCUS_OPENED,

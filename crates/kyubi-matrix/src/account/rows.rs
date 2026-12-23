@@ -1129,7 +1129,7 @@ impl Keys {
 /// The avatar of the one other person in a direct room, by how many people
 /// the account has the room as direct with and the members its summary
 /// names.
-fn others_avatar(direct_targets: usize, heroes: &[RoomHero]) -> Option<OwnedMxcUri> {
+pub(super) fn others_avatar(direct_targets: usize, heroes: &[RoomHero]) -> Option<OwnedMxcUri> {
     match heroes {
         [other] if direct_targets == 1 => other.avatar_url.clone(),
         _ => None,

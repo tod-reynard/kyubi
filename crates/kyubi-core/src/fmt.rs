@@ -5754,6 +5754,34 @@ impl fmt::Debug for crate::readers::Readers {
     }
 }
 
+// A message a search found (MS-5). Its time says when somebody sent a
+// message, so it is left out; the number is the shell's own.
+impl fmt::Debug for crate::message_search::Hit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Hit")
+            .field("message", &self.message)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::message_search::Span {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Span")
+            .field("start", &self.start)
+            .field("end", &self.end)
+            .finish()
+    }
+}
+
+// An edit of a message (MS-9), without its time, as a hit is.
+impl fmt::Debug for crate::message_search::EditSeen {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EditSeen")
+            .field("valid", &self.valid)
+            .finish_non_exhaustive()
+    }
+}
+
 // A piece of a copy (PC-1 to PC-9): byte offsets and a flag, no text.
 impl fmt::Debug for crate::copied::Piece {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

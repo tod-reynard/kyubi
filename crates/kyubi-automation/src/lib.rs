@@ -28,13 +28,13 @@ use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOpt
 use kyubi_automation_proto::{
     AccountSnapshot, ActionInfo, AddAccountSnapshot, AttachmentReviewSnapshot, ChatAskSnapshot,
     ConfirmSnapshot, CreateJoinSnapshot, DISCOVERY_DIR, Discovery, EmojiSnapshot, EntrySnapshot,
-    ErrorCode, FailedInviteSnapshot, FeatureRowSnapshot, FieldOutline, FlowSnapshot, HintSnapshot,
-    InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot, LogOutline,
-    LogRowSnapshot, MemberSnapshot, NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot,
-    PROTOCOL_VERSION, PanelModel, PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
-    PollDraftSnapshot, PoolRowSnapshot, QuietDialogSnapshot, RailSnapshot, RegionSnapshot,
-    RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, Response, RichSnapshot,
-    RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
+    ErrorCode, FailedInviteSnapshot, FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot,
+    HintSnapshot, InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot,
+    LogOutline, LogRowSnapshot, MemberSnapshot, NewTabEntrySnapshot, NodeSnapshot,
+    NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PinnedEntrySnapshot,
+    PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot, QuietDialogSnapshot, RailSnapshot,
+    RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, Response,
+    RichSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
     SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot,
     ThreadEntrySnapshot, ViewerSnapshot,
 };
@@ -1644,6 +1644,74 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 text: shown(&c.text, clear),
             }),
         },
+        ModelSnap::Search {
+            account,
+            account_label,
+            room,
+            room_name,
+            query,
+            state,
+            found,
+            looked,
+            unreadable,
+            older,
+            results,
+            selected,
+        } => PanelModel::Search {
+            account: format!("acct:{account}"),
+            account_label: shown(account_label, clear),
+            room: room.map(|k| format!("room:{k}")),
+            room_name: room_name.as_deref().map(|n| shown(n, clear)),
+            query: shown(query, clear),
+            state: (*state).to_owned(),
+            found: *found,
+            looked: *looked,
+            unreadable: *unreadable,
+            older: (*older).to_owned(),
+            results: results
+                .iter()
+                .map(|f| FoundSnapshot {
+                    reference: format!("found:{}", f.result),
+                    room: format!("room:{}", f.room),
+                    sender: f.sender.as_deref().map(|n| shown(n, clear)),
+                    time: f.time,
+                    has: f.has.map(str::to_owned),
+                    text: shown(&f.text, clear),
+                })
+                .collect(),
+            selected: selected.map(|k| format!("found:{k}")),
+        },
+        ModelSnap::RoomInfo {
+            account,
+            account_label,
+            room,
+            room_name,
+            state,
+            topic,
+            has_address,
+            joined,
+            invited,
+            encrypted,
+            join_rule,
+            history,
+            role,
+            version,
+        } => PanelModel::RoomInfo {
+            account: format!("acct:{account}"),
+            account_label: shown(account_label, clear),
+            room: format!("room:{room}"),
+            room_name: shown(room_name, clear),
+            state: (*state).to_owned(),
+            topic: topic.as_deref().map(|t| shown(t, clear)),
+            has_address: *has_address,
+            joined: *joined,
+            invited: *invited,
+            encrypted: *encrypted,
+            join_rule: join_rule.map(str::to_owned),
+            history: history.map(str::to_owned),
+            role: role.map(str::to_owned),
+            version: version.clone(),
+        },
         ModelSnap::Event {
             account,
             account_label,
@@ -2683,6 +2751,60 @@ mod reveal {
     }
 
     /// D175: the latest message in a navigator's row is message content.
+    #[test]
+    fn a_search_and_a_topic_are_shown_only_under_a_permit_for_text() {
+        let search = ModelSnap::Search {
+            account: 1,
+            account_label: "first".to_owned(),
+            room: Some(1),
+            room_name: Some("general".to_owned()),
+            query: "green tea".to_owned(),
+            state: "shown",
+            found: 1,
+            looked: 1,
+            unreadable: 0,
+            older: "can",
+            results: vec![kyubi_ui::snapshot::FoundSnap {
+                result: 1,
+                room: 1,
+                sender: Some("Hana".to_owned()),
+                time: 0,
+                has: None,
+                text: "Green tea at noon".to_owned(),
+            }],
+            selected: None,
+        };
+        let info = ModelSnap::RoomInfo {
+            account: 1,
+            account_label: "first".to_owned(),
+            room: 1,
+            room_name: "general".to_owned(),
+            state: "shown",
+            topic: Some("Tea and trains".to_owned()),
+            has_address: true,
+            joined: 1,
+            invited: 0,
+            encrypted: None,
+            join_rule: None,
+            history: None,
+            role: None,
+            version: None,
+        };
+        let text = permit(&fixture(), &[], Reveal::SnapshotText);
+        for (model, words) in [
+            (search, &["green tea", "Green tea", "Hana", "general"][..]),
+            (info, &["Tea and trains", "general"][..]),
+        ] {
+            let written = |clear| {
+                serde_json::to_string(&convert_model(&model, clear)).expect("a snapshot is JSON")
+            };
+            for word in words {
+                assert!(written(text.as_ref()).contains(word), "{word}");
+                assert!(!written(None).contains(word), "{word}");
+            }
+        }
+    }
+
     #[test]
     fn a_rooms_latest_message_is_shown_only_under_a_permit_for_text() {
         let model = ModelSnap::Navigator {

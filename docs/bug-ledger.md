@@ -61,12 +61,12 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 57: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B221, B223, B241, B242, B243, B280, B281, B282, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B344 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 60: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B221, B223, B241, B242, B243, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B344 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 29: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B270 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 4: B2, B4, B39, B222 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 2: B1, B91 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 5: B7, B51, B130, B141, B240 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
-| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 6: B6, B80, B127, B220, B320, B321 | no |
+| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 6: B7, B51, B130, B141, B240, B300 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
+| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 7: B6, B80, B127, B220, B302, B320, B321 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 4: B52, B53, B54, B55 | no; `TODO.md`, "Account timing under D11's budget" |
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 7: B17, B21, B22, B23, B59, B74, B140 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
@@ -3707,6 +3707,99 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `quiet_tests::a_late_answer_leaves_the_keys`, the
   end of `a_mute_ends_by_itself` and of `accounts_are_quiet_apart`.
 - **Fixed by**: this entry's commit.
+
+### B300. 2026-12-22, a search panel could show another account's results
+
+- **Found by**: the `shell-reviewer`, before the message search landed.
+- **Where**: `kyubi-ui::workspace::search`, unverified shell.
+- **What goes wrong**: an account's search was numbered by its panel,
+  and results were given to the panel of that number, whatever account
+  sent them. A loaded layout numbers its panels afresh, so results of an
+  ended search that were still on their way could reach another
+  account's search panel, which would show them.
+- **Since**: the message search (D360), never on master.
+- **Would have caught it first**: an actor whose events come late, in
+  any order with the workspace's edits, over two accounts
+  ([C](#checks-the-entries-call-for)), judged by "what a panel shows
+  came from its own account". It does not exist.
+- **Regression test**:
+  `view_tests::search::results_of_another_search_are_not_shown`.
+- **Fixed by**: this entry's commit: a search's number is never used
+  again, and results are taken only from the panel's account.
+
+### B301. 2026-12-22, a late answer takes the focus to a message found
+
+- **Found by**: the `shell-reviewer`, before the message search landed.
+- **Where**: `kyubi-ui::workspace::search`, and `open_focused` in
+  `focused`, unverified shell.
+- **What goes wrong**: opening a message found asks the account where it
+  is. When the answer came after the user had gone elsewhere, the focus
+  went to the message all the same, and what was being typed with it.
+  With the search closed meanwhile, the account asked its homeserver for
+  the surroundings of a message no panel showed.
+- **Since**: the message search (D360), never on master. `open_focused`
+  asked without a panel since event panels were built (D68).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with an account whose answers come
+  some steps late, judged by "focus moves only on a user's step". The
+  walk's fake account answers at once.
+- **Regression test**:
+  `view_tests::search::a_late_answer_moves_no_focus`.
+- **Fixed by**: this entry's commit. Going to a pinned message and
+  following a link to one have the same weakness: `TODO.md`, "Late
+  answers that move the focus".
+
+### B302. 2026-12-22, loading older messages for a search was not bounded
+
+- **Found by**: the `shell-reviewer`, before the message search landed.
+- **Where**: `kyubi-matrix::account::search`, unverified shell.
+- **What goes wrong**: pages that brought only messages the store
+  already held counted as read from the store, and so not against the
+  ten a request may ask for. matrix-sdk 0.20.1 also asks the homeserver
+  for such pages: after a room's timeline was reset, and where every
+  message of a page is the account's own. One asking could then page
+  through all the known history.
+- **Since**: the message search (D360), never on master.
+- **Would have caught it first**: random `/messages` answers, repeated
+  and overlapping ones among them, to the real library
+  ([R](#checks-the-entries-call-for)), judged by a budget of requests
+  for each asking. It does not exist.
+- **Regression test**:
+  `search::a_request_for_older_messages_is_bounded`.
+- **Fixed by**: this entry's commit: a page counts unless the store kept
+  the same chunks before and after it.
+
+### B303. 2026-12-22, a screen reader is not told which result is selected
+
+- **Found by**: the accessibility contract of another branch, run over
+  the search's view tests before either landed.
+- **Where**: `kyubi-ui::workspace::search`, unverified shell.
+- **What goes wrong**: `j` and `k` move the selection while the focus
+  stays on the panel, and the selected row did not claim to be the
+  focused one (`aria_active_descendant`), so nothing was spoken.
+- **Since**: the message search (D360), never on master.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with a screen reader connected,
+  judged by "the selection the keys move is spoken". That rule comes
+  with the accessibility contract.
+- **Regression test**:
+  `view_tests::search::a_slash_searches_the_room_and_the_keys_walk_what_is_found`.
+- **Fixed by**: this entry's commit.
+
+### B304. 2026-12-22, the room info's member count is missing for a screen reader
+
+- **Found by**: the same run as B303.
+- **Where**: `kyubi-ui::workspace::room_info`, unverified shell.
+- **What goes wrong**: the "Members" button and the line that counts the
+  members had one element ID and one `accessibility_id`. A release build
+  drops the second node, so the count was not read out.
+- **Since**: the room info (D362), never on master.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with a screen reader connected:
+  GPUI itself panics at a doubled node in a debug build.
+- **Regression test**:
+  `view_tests::search::a_long_room_info_scrolls_by_key`.
+- **Fixed by**: this entry's commit: the lines have IDs of their own.
 
 ### B310. 2026-12-22, closing the palette leaves the keys on the panel
 

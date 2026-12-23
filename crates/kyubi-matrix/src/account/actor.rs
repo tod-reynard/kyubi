@@ -81,10 +81,12 @@ use super::readers::{MemberChanges, ReadBy, next_members, person_in};
 use super::receipts::{ReceiptCommand, Receipts};
 use super::removal::KeyLossFacts;
 use super::reporting::{self, ReportCommand};
+use super::room_info::{RoomInfoCommand, RoomInfoEvent, RoomInfos};
 use super::room_settings::{
     Discarded, RoomChange, RoomSettingValues, RoomSettingsError, RoomSettingsLookups, SealedRooms,
 };
 use super::rows::{self, Keys, Person, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
+use super::search::{SearchCommand, SearchEvent, Searches};
 use super::send_as::{SendAs, SendChecks, SendRefusal, Target};
 use super::services::ServiceStart;
 use super::space_children::space_children;
@@ -95,6 +97,7 @@ use super::spaces::{
 };
 use super::threads::{self, Roots, ThreadCommand, ThreadEvent, Threads, next_generic};
 use super::typing::Typists;
+use super::unread::{self, UnreadCommand};
 use crate::key_pool::{self, KeyPool, Seat};
 use crate::log_events;
 use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
@@ -627,6 +630,11 @@ pub enum Command {
     /// follow a room's member list, read it again, stop, or find a
     /// member's direct room.
     Members(MembersCommand),
+    /// Follow what a room is, for the room info view, or stop
+    /// (`super::room_info`, D362).
+    RoomInfo(RoomInfoCommand),
+    /// A search of the account's messages (`super::search`, D360, D361).
+    Search(SearchCommand),
     /// Send a report to the account's homeserver (features-and-mscs.md,
     /// Reporting).
     Report(ReportCommand),
@@ -637,6 +645,8 @@ pub enum Command {
     /// An automatic read receipt or typing notice under the core's permit,
     /// or the end of a typing notice (`super::receipts`, D11, D61).
     Receipts(ReceiptCommand),
+    /// Say where the account stopped reading a room (`super::unread`).
+    Unread(UnreadCommand),
     /// Find what a Matrix link in a message names (`super::links`).
     Links(LinkCommand),
     /// Mute a room or the account for a while, or ask what notifies
@@ -908,6 +918,10 @@ pub enum AccountEvent {
     Pins(PinEvent),
     /// A followed room's member list was read (`super::members`).
     Members(MembersEvent),
+    /// What a followed room is changed (`super::room_info`).
+    RoomInfo(RoomInfoEvent),
+    /// A search's results changed (`super::search`).
+    Search(SearchEvent),
     /// An event-focused timeline's rows changed, or it could not open
     /// (D68, `super::focused`).
     Focused(FocusEvent),
@@ -1608,6 +1622,8 @@ pub async fn start_prepared(
     .with_settings(acct, options.room_settings.clone());
     let pins = Pins::new(client.clone(), keys.clone(), events.clone());
     let members = Members::new(client.clone(), keys.clone(), events.clone(), busy.clone());
+    let room_infos = RoomInfos::new(client.clone(), keys.clone(), events.clone(), busy.clone());
+    let searches = Searches::new(client.clone(), keys.clone(), events.clone(), busy.clone());
     let focused =
         Focused::new(client.clone(), keys.clone(), events.clone()).with_seat(seat.clone());
     let receipts = Receipts::new(client.clone(), acct, options.room_settings.clone());
@@ -1668,6 +1684,8 @@ pub async fn start_prepared(
             spaces,
             pins,
             members,
+            room_infos,
+            searches,
             focused,
             links: links::Links::default(),
             threads,
@@ -1750,6 +1768,10 @@ struct Actor {
     pins: Pins,
     /// The followed member lists.
     members: Members,
+    /// The rooms the room info views follow.
+    room_infos: RoomInfos,
+    /// The open searches.
+    searches: Searches,
     /// The open event-focused timelines (D68).
     focused: Focused,
     /// The events Matrix links named that were not loaded.
@@ -2462,6 +2484,36 @@ async fn serve(mut actor: Actor) {
                 actor.focused.paginate(focus, done, actor.busy.raise());
             }
             Command::Members(command) => actor.members.command(command),
+            Command::RoomInfo(command) => actor.room_infos.command(command),
+            Command::Search(command) => match command {
+                SearchCommand::Open { search, scope } => actor.searches.open(search, scope),
+                SearchCommand::Query {
+                    search,
+                    asked,
+                    text,
+                } => actor.searches.query(search, asked, text),
+                SearchCommand::Older { search } => actor.searches.older(search),
+                SearchCommand::Close { search } => actor.searches.close(search),
+                SearchCommand::Locate { hit, done } => {
+                    let _busy = actor.busy.raise();
+                    let timelines = &actor.timelines;
+                    let answer = match actor.searches.event(hit) {
+                        Some((room, event)) => {
+                            let live = |room| {
+                                timelines.get(&room).map(|open: &OpenTimeline| {
+                                    (Arc::clone(&open.timeline), open.generation)
+                                })
+                            };
+                            let place =
+                                links::locate(&actor.keys, &mut actor.links, &live, room, event)
+                                    .await;
+                            Some((room, place))
+                        }
+                        None => None,
+                    };
+                    let _gone = done.send(answer);
+                }
+            },
             Command::RenameDevice(command) => {
                 let _busy = actor.busy.raise();
                 device::rename(&actor.client, command, device::local_names()).await;
@@ -2502,6 +2554,21 @@ async fn serve(mut actor: Actor) {
                         |room, thread| threads.open_timeline(room, thread),
                     )
                     .await;
+            }
+            Command::Unread(command) => {
+                let _busy = actor.busy.raise();
+                let timelines = &actor.timelines;
+                unread::command(
+                    &actor.keys,
+                    &mut actor.links,
+                    |room| {
+                        timelines
+                            .get(&room)
+                            .map(|open| (Arc::clone(&open.timeline), open.generation))
+                    },
+                    command,
+                )
+                .await;
             }
             Command::Links(command) => {
                 let _busy = actor.busy.raise();
@@ -2552,6 +2619,8 @@ async fn serve(mut actor: Actor) {
     actor.polls.stop();
     actor.pins.stop();
     actor.members.stop();
+    actor.room_infos.stop().await;
+    actor.searches.stop().await;
     actor.focused.stop();
     actor.avatars.stop().await;
     actor.previews.stop().await;
