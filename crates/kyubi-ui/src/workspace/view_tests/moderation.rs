@@ -372,6 +372,29 @@ fn a_question_closed_sends_nothing(cx: &mut TestAppContext) {
     assert_eq!(asked.act, "set_level");
 }
 
+/// A loaded layout numbers its panels afresh, so a question open before it
+/// is gone, and is not drawn over the room that has its panel's number then.
+#[gpui::test]
+fn a_loaded_layout_closes_the_question(cx: &mut TestAppContext) {
+    let (workspace, heard, cx) = open(cx);
+    act_on(&workspace, cx, Act::Ban, &[3], false);
+    let asked = question(&workspace, cx).expect("the ban is asked about");
+    let layout = crate::actions::OpenLayout {
+        name: Some("classic".to_owned()),
+        place: None,
+    };
+    workspace.update_in(cx, |ws, window, cx| ws.open_layout(&layout, window, cx));
+    cx.run_until_parked();
+    let reused = cx.update(|_, cx| {
+        let panels = workspace.read(cx).layout.panels();
+        panels.into_iter().any(|p| p.raw() == asked.panel)
+    });
+    assert!(reused, "else its number alone would close it");
+    assert!(question(&workspace, cx).is_none());
+    press(cx, "y");
+    assert!(hear(&heard, |h| h.acted.is_empty()));
+}
+
 /// Asks for `act` on `people` of room 1, as a command does.
 fn act_on(
     workspace: &Entity<Workspace>,

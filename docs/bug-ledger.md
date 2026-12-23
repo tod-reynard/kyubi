@@ -6328,6 +6328,25 @@ found is answered under I or V, which would have come before it.
   `a_failed_read_keeps_the_changes_to_the_servers`.
 - **Fixed by**: this entry's commit.
 
+### B418. 2026-12-23, a loaded layout keeps the question about a person
+
+- **Found by**: another feature's session, reading what opening a layout
+  leaves behind.
+- **Where**: `kyubi-ui::workspace::layouts` (`forget_panels`),
+  unverified shell.
+- **What goes wrong**: a loaded layout numbers its panels afresh, and
+  the question before somebody is removed or banned kept its panel's
+  number. It was then drawn over whichever room had that number, which
+  may be another account's. Agreeing still acted in the room it was
+  asked for.
+- **Since**: this branch.
+- **Would have caught it first**: the workspace walk with the question
+  among its state and a layout loaded among its steps, judged by
+  "nothing kept by a panel's number outlives a load". The walk's check
+  asks only that the number is one of an open panel, which it can be.
+- **Regression test**: `a_loaded_layout_closes_the_question`.
+- **Fixed by**: this entry's commit.
+
 ### B430. 2026-12-23, a capital sharp s keeps two names of one layout apart
 
 - **Found by**: writing the second check of component 116 (D77): asked
