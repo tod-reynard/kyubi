@@ -1284,6 +1284,19 @@ What M6 built is under Done. What is left of the rules in
       [D84](docs/architecture.md#decision-records)): mutants 14 to 22
       have not been run. Done when each is killed or explained.
 
+- [ ] The independent test of sealed settings (SD-1 to SD-7, component
+      129;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::sealed_settings`'s specification functions (D77),
+      written from
+      [D620 and D622](docs/architecture.md#decision-records) and the
+      prose of [section 129](docs/verification.md#129-sealed-settings):
+      the account's files in `kyubi-settings`, the editing session in
+      `kyubi-ui`. What it compares is in the row "Sealed settings" of
+      that table. Done when it passes on the proved bodies, fails on the
+      frozen spec's stubs, and the row says so.
+
 - [ ] Message text, component 112 (MT-1 to MT-8;
       [verification.md §112](docs/verification.md#112-message-text),
       [D266](docs/architecture.md#decision-records)): where the web
