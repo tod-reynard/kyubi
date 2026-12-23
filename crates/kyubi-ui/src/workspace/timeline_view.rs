@@ -499,7 +499,7 @@ impl Workspace {
                 ),
             )
             .child(self.render_typing(p, account, room))
-            .children(self.render_emoji_picker(p))
+            .children(self.render_emoji_picker(p, false))
             .children(if self.reads_only(panel) {
                 Some(self.render_read_only("timeline", p, account))
             } else {
@@ -2081,66 +2081,23 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The reactions under a message, the account's own outlined in the
-    /// accent. A click sends or takes back that reaction on the row, as
-    /// `timeline::React` with its key does.
+    /// The reactions under a message. A click sends or takes back that
+    /// reaction on the row, as `timeline::React` with its key does.
     fn render_reactions(&self, p: u64, r: &TimelineRow) -> Option<AnyElement> {
         if r.reactions.is_empty() {
             return None;
         }
-        let t = &self.tokens;
         let row = r.key.0;
-        let count = r.reactions.len();
         let pill = |(i, reaction): (usize, &Reaction)| {
-            let Reaction { key, count: n, .. } = reaction;
-            let own = reaction.own;
-            div()
-                .id(SharedString::from(format!("reaction-{p}-{row}-{i}")))
-                .role(Role::Button)
-                .aria_label(who_reacted::label(reaction))
-                .tooltip(self.reaction_tip(p, r, i, reaction))
-                .aria_toggled(own.into())
-                .aria_position_in_set(i + 1)
-                .aria_size_of_set(count)
-                .pressable(
-                    format!("kyubi.panel.timeline.{p}.row.{row}.reaction.{}", i + 1),
-                    click_all(
-                        p,
-                        vec![
-                            Box::new(accounts::SelectRow { row }),
-                            Box::new(accounts::React { key: key.clone() }),
-                        ],
-                    ),
-                )
-                .cursor_pointer()
-                .h(scaled(21.))
-                .px(scaled(8. - REACTION_PAD))
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(scaled(5. - REACTION_PAD))
-                .rounded_full()
-                .border_1()
-                .text_size(scaled(REACTION_TEXT))
-                .line_height(relative(REACTION_LINE))
-                .map(|d| {
-                    if own {
-                        d.border_color(t.accent).bg(t.mention_highlight)
-                    } else {
-                        d.border_color(t.divider)
-                            .bg(t.surface_raised)
-                            .text_color(t.text_muted)
-                            .hover(|d| d.border_color(t.border))
-                    }
-                })
-                .child(
-                    div()
-                        .max_w(scaled(160.))
-                        .px(scaled(REACTION_PAD))
-                        .truncate()
-                        .child(crate::emoji::reaction_key(key.clone())),
-                )
-                .child(div().font_family(MONO).child(n.to_string()))
+            let id = format!("kyubi.panel.timeline.{p}.row.{row}.reaction.{}", i + 1);
+            let react = accounts::React {
+                key: reaction.key.clone(),
+            };
+            let press = click_all(
+                p,
+                vec![Box::new(accounts::SelectRow { row }), Box::new(react)],
+            );
+            self.reaction_pill(p, r, i, reaction).pressable(id, press)
         };
         Some(
             div()
@@ -2156,6 +2113,59 @@ impl Workspace {
                 .children(r.reactions.iter().enumerate().map(pill))
                 .into_any_element(),
         )
+    }
+
+    /// The reaction at place `i` of message `r`, from 0, with how many sent
+    /// it, outlined in the accent where the account did. The caller gives it
+    /// its press.
+    pub(super) fn reaction_pill(
+        &self,
+        p: u64,
+        r: &TimelineRow,
+        i: usize,
+        reaction: &Reaction,
+    ) -> Stateful<Div> {
+        let t = &self.tokens;
+        let Reaction {
+            key, count, own, ..
+        } = reaction;
+        div()
+            .id(SharedString::from(format!("reaction-{p}-{}-{i}", r.key.0)))
+            .role(Role::Button)
+            .aria_label(who_reacted::label(reaction))
+            .tooltip(self.reaction_tip(p, r, i, reaction))
+            .aria_toggled((*own).into())
+            .aria_position_in_set(i + 1)
+            .aria_size_of_set(r.reactions.len())
+            .cursor_pointer()
+            .h(scaled(21.))
+            .px(scaled(8. - REACTION_PAD))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(5. - REACTION_PAD))
+            .rounded_full()
+            .border_1()
+            .text_size(scaled(REACTION_TEXT))
+            .line_height(relative(REACTION_LINE))
+            .map(|d| {
+                if *own {
+                    d.border_color(t.accent).bg(t.mention_highlight)
+                } else {
+                    d.border_color(t.divider)
+                        .bg(t.surface_raised)
+                        .text_color(t.text_muted)
+                        .hover(|d| d.border_color(t.border))
+                }
+            })
+            .child(
+                div()
+                    .max_w(scaled(160.))
+                    .px(scaled(REACTION_PAD))
+                    .truncate()
+                    .child(crate::emoji::reaction_key(key.clone())),
+            )
+            .child(div().font_family(MONO).child(count.to_string()))
     }
 
     /// What can be done with a message, selected or pointed at. The buttons

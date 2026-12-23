@@ -2461,7 +2461,7 @@ expression: s
           "x-kyubi-sync": "never"
         },
         "composer.paste_check": {
-          "description": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+          "description": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in Kyubi are known.",
           "type": "string",
           "enum": [
             "other-account",
@@ -2479,7 +2479,7 @@ expression: s
             "None."
           ],
           "title": "Ask before pasting from another account",
-          "markdownDescription": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+          "markdownDescription": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in Kyubi are known.",
           "default": "other-profile",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -2801,8 +2801,8 @@ expression: s
         "notifications.enabled": {
           "type": "boolean",
           "title": "Desktop notifications",
-          "description": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
-          "markdownDescription": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
+          "description": "Show desktop notifications. \"Do not disturb\" turns this off until\nKyubi exits or the time you chose.",
+          "markdownDescription": "Show desktop notifications. \"Do not disturb\" turns this off until\nKyubi exits or the time you chose.",
           "default": true,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -3002,8 +3002,8 @@ expression: s
           "minimum": 1,
           "maximum": 100,
           "title": "JPEG quality",
-          "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
-          "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+          "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+          "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
           "default": 85,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -3015,8 +3015,8 @@ expression: s
         "privacy.attachments.keep_filenames": {
           "type": "boolean",
           "title": "Keep file names",
-          "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-          "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+          "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+          "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
           "default": false,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -3033,8 +3033,8 @@ expression: s
           "minimum": 1,
           "maximum": 16384,
           "title": "Largest image size",
-          "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
-          "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+          "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+          "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
           "default": 2048,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -3068,11 +3068,11 @@ expression: s
           ],
           "enumDescriptions": [
             "For every attachment.",
-            "Only for an attachment in which kyubi found something it could not\nremove."
+            "Only for an attachment in which Kyubi found something it could not\nremove."
           ],
           "markdownEnumDescriptions": [
             "For every attachment.",
-            "Only for an attachment in which kyubi found something it could not\nremove."
+            "Only for an attachment in which Kyubi found something it could not\nremove."
           ],
           "title": "Show the review",
           "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
@@ -3107,7 +3107,7 @@ expression: s
           }
         },
         "privacy.attachments.unstrippable": {
-          "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+          "description": "What happens to a file whose metadata Kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
           "type": "string",
           "enum": [
             "refuse",
@@ -3122,7 +3122,7 @@ expression: s
             "Ask before sending it as it is."
           ],
           "title": "When metadata cannot be removed",
-          "markdownDescription": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+          "markdownDescription": "What happens to a file whose metadata Kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
           "default": "ask",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "tighten-only",
@@ -3140,8 +3140,8 @@ expression: s
         "privacy.clipboard.mark_messages": {
           "type": "boolean",
           "title": "Mark copied messages as sensitive",
-          "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
-          "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+          "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: Kyubi does not mark copied message text, whatever this\nsays.",
+          "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: Kyubi does not mark copied message text, whatever this\nsays.",
           "default": false,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -3156,8 +3156,8 @@ expression: s
         "privacy.device_name": {
           "type": "string",
           "title": "Device name",
-          "description": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: kyubi sends none of its\nown. Not applied yet: kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
-          "markdownDescription": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: kyubi sends none of its\nown. Not applied yet: kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
+          "description": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
+          "markdownDescription": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
           "default": "",
           "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
@@ -3222,8 +3222,8 @@ expression: s
         "privacy.receipts.public": {
           "type": "boolean",
           "title": "Send public read receipts",
-          "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
-          "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
+          "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
+          "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
           "default": false,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -3254,8 +3254,8 @@ expression: s
         "privacy.typing.send": {
           "type": "boolean",
           "title": "Send typing notices",
-          "description": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
-          "markdownDescription": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+          "description": "Tell the room while you type a message. Off, Kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+          "markdownDescription": "Tell the room while you type a message. Off, Kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
           "default": false,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -3327,7 +3327,7 @@ expression: s
           "x-kyubi-sync": "never"
         },
         "timeline.unsupported_events": {
-          "description": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+          "description": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
           "type": "string",
           "enum": [
             "show",
@@ -3344,8 +3344,8 @@ expression: s
             "A one-line note naming the event's type.",
             "Nothing."
           ],
-          "title": "Events kyubi cannot show",
-          "markdownDescription": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+          "title": "Events Kyubi cannot show",
+          "markdownDescription": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
           "default": "show",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -3431,7 +3431,7 @@ expression: s
               "x-kyubi-sync": "never"
             },
             "paste_check": {
-              "description": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+              "description": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in Kyubi are known.",
               "type": "string",
               "enum": [
                 "other-account",
@@ -3449,7 +3449,7 @@ expression: s
                 "None."
               ],
               "title": "Ask before pasting from another account",
-              "markdownDescription": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+              "markdownDescription": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in Kyubi are known.",
               "default": "other-profile",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -3875,8 +3875,8 @@ expression: s
             "enabled": {
               "type": "boolean",
               "title": "Desktop notifications",
-              "description": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
-              "markdownDescription": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
+              "description": "Show desktop notifications. \"Do not disturb\" turns this off until\nKyubi exits or the time you chose.",
+              "markdownDescription": "Show desktop notifications. \"Do not disturb\" turns this off until\nKyubi exits or the time you chose.",
               "default": true,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -4082,8 +4082,8 @@ expression: s
               "minimum": 1,
               "maximum": 100,
               "title": "JPEG quality",
-              "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
-              "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
               "default": 85,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -4095,8 +4095,8 @@ expression: s
             "attachments.keep_filenames": {
               "type": "boolean",
               "title": "Keep file names",
-              "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-              "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+              "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+              "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
               "default": false,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -4113,8 +4113,8 @@ expression: s
               "minimum": 1,
               "maximum": 16384,
               "title": "Largest image size",
-              "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
-              "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
               "default": 2048,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -4148,11 +4148,11 @@ expression: s
               ],
               "enumDescriptions": [
                 "For every attachment.",
-                "Only for an attachment in which kyubi found something it could not\nremove."
+                "Only for an attachment in which Kyubi found something it could not\nremove."
               ],
               "markdownEnumDescriptions": [
                 "For every attachment.",
-                "Only for an attachment in which kyubi found something it could not\nremove."
+                "Only for an attachment in which Kyubi found something it could not\nremove."
               ],
               "title": "Show the review",
               "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
@@ -4187,7 +4187,7 @@ expression: s
               }
             },
             "attachments.unstrippable": {
-              "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+              "description": "What happens to a file whose metadata Kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
               "type": "string",
               "enum": [
                 "refuse",
@@ -4202,7 +4202,7 @@ expression: s
                 "Ask before sending it as it is."
               ],
               "title": "When metadata cannot be removed",
-              "markdownDescription": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+              "markdownDescription": "What happens to a file whose metadata Kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
               "default": "ask",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "tighten-only",
@@ -4220,8 +4220,8 @@ expression: s
             "clipboard.mark_messages": {
               "type": "boolean",
               "title": "Mark copied messages as sensitive",
-              "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
-              "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+              "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: Kyubi does not mark copied message text, whatever this\nsays.",
+              "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: Kyubi does not mark copied message text, whatever this\nsays.",
               "default": false,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -4236,8 +4236,8 @@ expression: s
             "device_name": {
               "type": "string",
               "title": "Device name",
-              "description": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: kyubi sends none of its\nown. Not applied yet: kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
-              "markdownDescription": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: kyubi sends none of its\nown. Not applied yet: kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
+              "description": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
+              "markdownDescription": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
               "default": "",
               "x-kyubi-max-scope": "account",
               "x-kyubi-merge": "replace",
@@ -4302,8 +4302,8 @@ expression: s
             "receipts.public": {
               "type": "boolean",
               "title": "Send public read receipts",
-              "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
-              "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
+              "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
+              "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
               "default": false,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -4334,8 +4334,8 @@ expression: s
             "typing.send": {
               "type": "boolean",
               "title": "Send typing notices",
-              "description": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
-              "markdownDescription": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+              "description": "Tell the room while you type a message. Off, Kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+              "markdownDescription": "Tell the room while you type a message. Off, Kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
               "default": false,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -4374,8 +4374,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 100,
                   "title": "JPEG quality",
-                  "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
-                  "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+                  "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+                  "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
                   "default": 85,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -4387,8 +4387,8 @@ expression: s
                 "keep_filenames": {
                   "type": "boolean",
                   "title": "Keep file names",
-                  "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-                  "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                  "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                  "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
                   "default": false,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -4405,8 +4405,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 16384,
                   "title": "Largest image size",
-                  "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
-                  "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+                  "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+                  "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
                   "default": 2048,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -4440,11 +4440,11 @@ expression: s
                   ],
                   "enumDescriptions": [
                     "For every attachment.",
-                    "Only for an attachment in which kyubi found something it could not\nremove."
+                    "Only for an attachment in which Kyubi found something it could not\nremove."
                   ],
                   "markdownEnumDescriptions": [
                     "For every attachment.",
-                    "Only for an attachment in which kyubi found something it could not\nremove."
+                    "Only for an attachment in which Kyubi found something it could not\nremove."
                   ],
                   "title": "Show the review",
                   "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
@@ -4479,7 +4479,7 @@ expression: s
                   }
                 },
                 "unstrippable": {
-                  "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+                  "description": "What happens to a file whose metadata Kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
                   "type": "string",
                   "enum": [
                     "refuse",
@@ -4494,7 +4494,7 @@ expression: s
                     "Ask before sending it as it is."
                   ],
                   "title": "When metadata cannot be removed",
-                  "markdownDescription": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+                  "markdownDescription": "What happens to a file whose metadata Kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
                   "default": "ask",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "tighten-only",
@@ -4518,8 +4518,8 @@ expression: s
                 "mark_messages": {
                   "type": "boolean",
                   "title": "Mark copied messages as sensitive",
-                  "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
-                  "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+                  "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: Kyubi does not mark copied message text, whatever this\nsays.",
+                  "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: Kyubi does not mark copied message text, whatever this\nsays.",
                   "default": false,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -4599,8 +4599,8 @@ expression: s
                 "public": {
                   "type": "boolean",
                   "title": "Send public read receipts",
-                  "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
-                  "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
+                  "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
+                  "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
                   "default": false,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -4643,8 +4643,8 @@ expression: s
                 "send": {
                   "type": "boolean",
                   "title": "Send typing notices",
-                  "description": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
-                  "markdownDescription": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+                  "description": "Tell the room while you type a message. Off, Kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+                  "markdownDescription": "Tell the room while you type a message. Off, Kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
                   "default": false,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -4731,7 +4731,7 @@ expression: s
               "x-kyubi-sync": "never"
             },
             "unsupported_events": {
-              "description": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+              "description": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
               "type": "string",
               "enum": [
                 "show",
@@ -4748,8 +4748,8 @@ expression: s
                 "A one-line note naming the event's type.",
                 "Nothing."
               ],
-              "title": "Events kyubi cannot show",
-              "markdownDescription": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+              "title": "Events Kyubi cannot show",
+              "markdownDescription": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
               "default": "show",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -8293,7 +8293,7 @@ expression: s
               "x-kyubi-sync": "never"
             },
             "composer.paste_check": {
-              "description": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+              "description": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in Kyubi are known.",
               "type": "string",
               "enum": [
                 "other-account",
@@ -8311,7 +8311,7 @@ expression: s
                 "None."
               ],
               "title": "Ask before pasting from another account",
-              "markdownDescription": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+              "markdownDescription": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in Kyubi are known.",
               "default": "other-profile",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -8467,8 +8467,8 @@ expression: s
             "notifications.enabled": {
               "type": "boolean",
               "title": "Desktop notifications",
-              "description": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
-              "markdownDescription": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
+              "description": "Show desktop notifications. \"Do not disturb\" turns this off until\nKyubi exits or the time you chose.",
+              "markdownDescription": "Show desktop notifications. \"Do not disturb\" turns this off until\nKyubi exits or the time you chose.",
               "default": true,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -8648,8 +8648,8 @@ expression: s
               "minimum": 1,
               "maximum": 100,
               "title": "JPEG quality",
-              "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
-              "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
               "default": 85,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -8661,8 +8661,8 @@ expression: s
             "privacy.attachments.keep_filenames": {
               "type": "boolean",
               "title": "Keep file names",
-              "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-              "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+              "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+              "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
               "default": false,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -8679,8 +8679,8 @@ expression: s
               "minimum": 1,
               "maximum": 16384,
               "title": "Largest image size",
-              "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
-              "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
               "default": 2048,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -8714,11 +8714,11 @@ expression: s
               ],
               "enumDescriptions": [
                 "For every attachment.",
-                "Only for an attachment in which kyubi found something it could not\nremove."
+                "Only for an attachment in which Kyubi found something it could not\nremove."
               ],
               "markdownEnumDescriptions": [
                 "For every attachment.",
-                "Only for an attachment in which kyubi found something it could not\nremove."
+                "Only for an attachment in which Kyubi found something it could not\nremove."
               ],
               "title": "Show the review",
               "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
@@ -8753,7 +8753,7 @@ expression: s
               }
             },
             "privacy.attachments.unstrippable": {
-              "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+              "description": "What happens to a file whose metadata Kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
               "type": "string",
               "enum": [
                 "refuse",
@@ -8768,7 +8768,7 @@ expression: s
                 "Ask before sending it as it is."
               ],
               "title": "When metadata cannot be removed",
-              "markdownDescription": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+              "markdownDescription": "What happens to a file whose metadata Kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
               "default": "ask",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "tighten-only",
@@ -8786,8 +8786,8 @@ expression: s
             "privacy.clipboard.mark_messages": {
               "type": "boolean",
               "title": "Mark copied messages as sensitive",
-              "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
-              "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+              "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: Kyubi does not mark copied message text, whatever this\nsays.",
+              "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: Kyubi does not mark copied message text, whatever this\nsays.",
               "default": false,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -8855,8 +8855,8 @@ expression: s
             "privacy.receipts.public": {
               "type": "boolean",
               "title": "Send public read receipts",
-              "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
-              "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
+              "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
+              "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
               "default": false,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -8871,8 +8871,8 @@ expression: s
             "privacy.typing.send": {
               "type": "boolean",
               "title": "Send typing notices",
-              "description": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
-              "markdownDescription": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+              "description": "Tell the room while you type a message. Off, Kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+              "markdownDescription": "Tell the room while you type a message. Off, Kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
               "default": false,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -8925,7 +8925,7 @@ expression: s
               "x-kyubi-sync": "never"
             },
             "timeline.unsupported_events": {
-              "description": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+              "description": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
               "type": "string",
               "enum": [
                 "show",
@@ -8942,8 +8942,8 @@ expression: s
                 "A one-line note naming the event's type.",
                 "Nothing."
               ],
-              "title": "Events kyubi cannot show",
-              "markdownDescription": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+              "title": "Events Kyubi cannot show",
+              "markdownDescription": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
               "default": "show",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -8988,7 +8988,7 @@ expression: s
                   "x-kyubi-sync": "never"
                 },
                 "paste_check": {
-                  "description": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+                  "description": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in Kyubi are known.",
                   "type": "string",
                   "enum": [
                     "other-account",
@@ -9006,7 +9006,7 @@ expression: s
                     "None."
                   ],
                   "title": "Ask before pasting from another account",
-                  "markdownDescription": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+                  "markdownDescription": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in Kyubi are known.",
                   "default": "other-profile",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -9225,8 +9225,8 @@ expression: s
                 "enabled": {
                   "type": "boolean",
                   "title": "Desktop notifications",
-                  "description": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
-                  "markdownDescription": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
+                  "description": "Show desktop notifications. \"Do not disturb\" turns this off until\nKyubi exits or the time you chose.",
+                  "markdownDescription": "Show desktop notifications. \"Do not disturb\" turns this off until\nKyubi exits or the time you chose.",
                   "default": true,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -9412,8 +9412,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 100,
                   "title": "JPEG quality",
-                  "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
-                  "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+                  "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+                  "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
                   "default": 85,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -9425,8 +9425,8 @@ expression: s
                 "attachments.keep_filenames": {
                   "type": "boolean",
                   "title": "Keep file names",
-                  "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-                  "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                  "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                  "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
                   "default": false,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -9443,8 +9443,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 16384,
                   "title": "Largest image size",
-                  "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
-                  "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+                  "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+                  "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
                   "default": 2048,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -9478,11 +9478,11 @@ expression: s
                   ],
                   "enumDescriptions": [
                     "For every attachment.",
-                    "Only for an attachment in which kyubi found something it could not\nremove."
+                    "Only for an attachment in which Kyubi found something it could not\nremove."
                   ],
                   "markdownEnumDescriptions": [
                     "For every attachment.",
-                    "Only for an attachment in which kyubi found something it could not\nremove."
+                    "Only for an attachment in which Kyubi found something it could not\nremove."
                   ],
                   "title": "Show the review",
                   "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
@@ -9517,7 +9517,7 @@ expression: s
                   }
                 },
                 "attachments.unstrippable": {
-                  "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+                  "description": "What happens to a file whose metadata Kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
                   "type": "string",
                   "enum": [
                     "refuse",
@@ -9532,7 +9532,7 @@ expression: s
                     "Ask before sending it as it is."
                   ],
                   "title": "When metadata cannot be removed",
-                  "markdownDescription": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+                  "markdownDescription": "What happens to a file whose metadata Kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
                   "default": "ask",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "tighten-only",
@@ -9550,8 +9550,8 @@ expression: s
                 "clipboard.mark_messages": {
                   "type": "boolean",
                   "title": "Mark copied messages as sensitive",
-                  "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
-                  "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+                  "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: Kyubi does not mark copied message text, whatever this\nsays.",
+                  "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: Kyubi does not mark copied message text, whatever this\nsays.",
                   "default": false,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -9619,8 +9619,8 @@ expression: s
                 "receipts.public": {
                   "type": "boolean",
                   "title": "Send public read receipts",
-                  "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
-                  "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
+                  "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
+                  "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
                   "default": false,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -9635,8 +9635,8 @@ expression: s
                 "typing.send": {
                   "type": "boolean",
                   "title": "Send typing notices",
-                  "description": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
-                  "markdownDescription": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+                  "description": "Tell the room while you type a message. Off, Kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+                  "markdownDescription": "Tell the room while you type a message. Off, Kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
                   "default": false,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -9656,8 +9656,8 @@ expression: s
                       "minimum": 1,
                       "maximum": 100,
                       "title": "JPEG quality",
-                      "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
-                      "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+                      "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+                      "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
                       "default": 85,
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
@@ -9669,8 +9669,8 @@ expression: s
                     "keep_filenames": {
                       "type": "boolean",
                       "title": "Keep file names",
-                      "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-                      "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                      "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                      "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
                       "default": false,
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
@@ -9687,8 +9687,8 @@ expression: s
                       "minimum": 1,
                       "maximum": 16384,
                       "title": "Largest image size",
-                      "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
-                      "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+                      "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+                      "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
                       "default": 2048,
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
@@ -9722,11 +9722,11 @@ expression: s
                       ],
                       "enumDescriptions": [
                         "For every attachment.",
-                        "Only for an attachment in which kyubi found something it could not\nremove."
+                        "Only for an attachment in which Kyubi found something it could not\nremove."
                       ],
                       "markdownEnumDescriptions": [
                         "For every attachment.",
-                        "Only for an attachment in which kyubi found something it could not\nremove."
+                        "Only for an attachment in which Kyubi found something it could not\nremove."
                       ],
                       "title": "Show the review",
                       "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
@@ -9761,7 +9761,7 @@ expression: s
                       }
                     },
                     "unstrippable": {
-                      "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+                      "description": "What happens to a file whose metadata Kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
                       "type": "string",
                       "enum": [
                         "refuse",
@@ -9776,7 +9776,7 @@ expression: s
                         "Ask before sending it as it is."
                       ],
                       "title": "When metadata cannot be removed",
-                      "markdownDescription": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+                      "markdownDescription": "What happens to a file whose metadata Kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
                       "default": "ask",
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "tighten-only",
@@ -9800,8 +9800,8 @@ expression: s
                     "mark_messages": {
                       "type": "boolean",
                       "title": "Mark copied messages as sensitive",
-                      "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
-                      "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+                      "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: Kyubi does not mark copied message text, whatever this\nsays.",
+                      "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: Kyubi does not mark copied message text, whatever this\nsays.",
                       "default": false,
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
@@ -9881,8 +9881,8 @@ expression: s
                     "public": {
                       "type": "boolean",
                       "title": "Send public read receipts",
-                      "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
-                      "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
+                      "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
+                      "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
                       "default": false,
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
@@ -9903,8 +9903,8 @@ expression: s
                     "send": {
                       "type": "boolean",
                       "title": "Send typing notices",
-                      "description": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
-                      "markdownDescription": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+                      "description": "Tell the room while you type a message. Off, Kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+                      "markdownDescription": "Tell the room while you type a message. Off, Kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
                       "default": false,
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
@@ -9966,7 +9966,7 @@ expression: s
                   "x-kyubi-sync": "never"
                 },
                 "unsupported_events": {
-                  "description": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+                  "description": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
                   "type": "string",
                   "enum": [
                     "show",
@@ -9983,8 +9983,8 @@ expression: s
                     "A one-line note naming the event's type.",
                     "Nothing."
                   ],
-                  "title": "Events kyubi cannot show",
-                  "markdownDescription": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+                  "title": "Events Kyubi cannot show",
+                  "markdownDescription": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
                   "default": "show",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -13582,7 +13582,7 @@ expression: s
               "x-kyubi-sync": "never"
             },
             "composer.paste_check": {
-              "description": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+              "description": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in Kyubi are known.",
               "type": "string",
               "enum": [
                 "other-account",
@@ -13600,7 +13600,7 @@ expression: s
                 "None."
               ],
               "title": "Ask before pasting from another account",
-              "markdownDescription": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+              "markdownDescription": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in Kyubi are known.",
               "default": "other-profile",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -13781,8 +13781,8 @@ expression: s
             "notifications.enabled": {
               "type": "boolean",
               "title": "Desktop notifications",
-              "description": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
-              "markdownDescription": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
+              "description": "Show desktop notifications. \"Do not disturb\" turns this off until\nKyubi exits or the time you chose.",
+              "markdownDescription": "Show desktop notifications. \"Do not disturb\" turns this off until\nKyubi exits or the time you chose.",
               "default": true,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -13962,8 +13962,8 @@ expression: s
               "minimum": 1,
               "maximum": 100,
               "title": "JPEG quality",
-              "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
-              "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
               "default": 85,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -13975,8 +13975,8 @@ expression: s
             "privacy.attachments.keep_filenames": {
               "type": "boolean",
               "title": "Keep file names",
-              "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-              "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+              "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+              "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
               "default": false,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -13993,8 +13993,8 @@ expression: s
               "minimum": 1,
               "maximum": 16384,
               "title": "Largest image size",
-              "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
-              "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
               "default": 2048,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -14028,11 +14028,11 @@ expression: s
               ],
               "enumDescriptions": [
                 "For every attachment.",
-                "Only for an attachment in which kyubi found something it could not\nremove."
+                "Only for an attachment in which Kyubi found something it could not\nremove."
               ],
               "markdownEnumDescriptions": [
                 "For every attachment.",
-                "Only for an attachment in which kyubi found something it could not\nremove."
+                "Only for an attachment in which Kyubi found something it could not\nremove."
               ],
               "title": "Show the review",
               "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
@@ -14067,7 +14067,7 @@ expression: s
               }
             },
             "privacy.attachments.unstrippable": {
-              "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+              "description": "What happens to a file whose metadata Kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
               "type": "string",
               "enum": [
                 "refuse",
@@ -14082,7 +14082,7 @@ expression: s
                 "Ask before sending it as it is."
               ],
               "title": "When metadata cannot be removed",
-              "markdownDescription": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+              "markdownDescription": "What happens to a file whose metadata Kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
               "default": "ask",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "tighten-only",
@@ -14100,8 +14100,8 @@ expression: s
             "privacy.clipboard.mark_messages": {
               "type": "boolean",
               "title": "Mark copied messages as sensitive",
-              "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
-              "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+              "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: Kyubi does not mark copied message text, whatever this\nsays.",
+              "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: Kyubi does not mark copied message text, whatever this\nsays.",
               "default": false,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -14169,8 +14169,8 @@ expression: s
             "privacy.receipts.public": {
               "type": "boolean",
               "title": "Send public read receipts",
-              "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
-              "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
+              "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
+              "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
               "default": false,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -14185,8 +14185,8 @@ expression: s
             "privacy.typing.send": {
               "type": "boolean",
               "title": "Send typing notices",
-              "description": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
-              "markdownDescription": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+              "description": "Tell the room while you type a message. Off, Kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+              "markdownDescription": "Tell the room while you type a message. Off, Kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
               "default": false,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -14239,7 +14239,7 @@ expression: s
               "x-kyubi-sync": "never"
             },
             "timeline.unsupported_events": {
-              "description": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+              "description": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
               "type": "string",
               "enum": [
                 "show",
@@ -14256,8 +14256,8 @@ expression: s
                 "A one-line note naming the event's type.",
                 "Nothing."
               ],
-              "title": "Events kyubi cannot show",
-              "markdownDescription": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+              "title": "Events Kyubi cannot show",
+              "markdownDescription": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
               "default": "show",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -14302,7 +14302,7 @@ expression: s
                   "x-kyubi-sync": "never"
                 },
                 "paste_check": {
-                  "description": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+                  "description": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in Kyubi are known.",
                   "type": "string",
                   "enum": [
                     "other-account",
@@ -14320,7 +14320,7 @@ expression: s
                     "None."
                   ],
                   "title": "Ask before pasting from another account",
-                  "markdownDescription": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+                  "markdownDescription": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in Kyubi are known.",
                   "default": "other-profile",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -14570,8 +14570,8 @@ expression: s
                 "enabled": {
                   "type": "boolean",
                   "title": "Desktop notifications",
-                  "description": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
-                  "markdownDescription": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
+                  "description": "Show desktop notifications. \"Do not disturb\" turns this off until\nKyubi exits or the time you chose.",
+                  "markdownDescription": "Show desktop notifications. \"Do not disturb\" turns this off until\nKyubi exits or the time you chose.",
                   "default": true,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -14757,8 +14757,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 100,
                   "title": "JPEG quality",
-                  "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
-                  "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+                  "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+                  "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
                   "default": 85,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -14770,8 +14770,8 @@ expression: s
                 "attachments.keep_filenames": {
                   "type": "boolean",
                   "title": "Keep file names",
-                  "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-                  "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                  "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                  "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
                   "default": false,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -14788,8 +14788,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 16384,
                   "title": "Largest image size",
-                  "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
-                  "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+                  "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+                  "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
                   "default": 2048,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -14823,11 +14823,11 @@ expression: s
                   ],
                   "enumDescriptions": [
                     "For every attachment.",
-                    "Only for an attachment in which kyubi found something it could not\nremove."
+                    "Only for an attachment in which Kyubi found something it could not\nremove."
                   ],
                   "markdownEnumDescriptions": [
                     "For every attachment.",
-                    "Only for an attachment in which kyubi found something it could not\nremove."
+                    "Only for an attachment in which Kyubi found something it could not\nremove."
                   ],
                   "title": "Show the review",
                   "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
@@ -14862,7 +14862,7 @@ expression: s
                   }
                 },
                 "attachments.unstrippable": {
-                  "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+                  "description": "What happens to a file whose metadata Kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
                   "type": "string",
                   "enum": [
                     "refuse",
@@ -14877,7 +14877,7 @@ expression: s
                     "Ask before sending it as it is."
                   ],
                   "title": "When metadata cannot be removed",
-                  "markdownDescription": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+                  "markdownDescription": "What happens to a file whose metadata Kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
                   "default": "ask",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "tighten-only",
@@ -14895,8 +14895,8 @@ expression: s
                 "clipboard.mark_messages": {
                   "type": "boolean",
                   "title": "Mark copied messages as sensitive",
-                  "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
-                  "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+                  "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: Kyubi does not mark copied message text, whatever this\nsays.",
+                  "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: Kyubi does not mark copied message text, whatever this\nsays.",
                   "default": false,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -14964,8 +14964,8 @@ expression: s
                 "receipts.public": {
                   "type": "boolean",
                   "title": "Send public read receipts",
-                  "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
-                  "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
+                  "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
+                  "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
                   "default": false,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -14980,8 +14980,8 @@ expression: s
                 "typing.send": {
                   "type": "boolean",
                   "title": "Send typing notices",
-                  "description": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
-                  "markdownDescription": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+                  "description": "Tell the room while you type a message. Off, Kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+                  "markdownDescription": "Tell the room while you type a message. Off, Kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
                   "default": false,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -15001,8 +15001,8 @@ expression: s
                       "minimum": 1,
                       "maximum": 100,
                       "title": "JPEG quality",
-                      "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
-                      "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+                      "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+                      "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
                       "default": 85,
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
@@ -15014,8 +15014,8 @@ expression: s
                     "keep_filenames": {
                       "type": "boolean",
                       "title": "Keep file names",
-                      "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-                      "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                      "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                      "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
                       "default": false,
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
@@ -15032,8 +15032,8 @@ expression: s
                       "minimum": 1,
                       "maximum": 16384,
                       "title": "Largest image size",
-                      "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
-                      "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+                      "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+                      "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
                       "default": 2048,
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
@@ -15067,11 +15067,11 @@ expression: s
                       ],
                       "enumDescriptions": [
                         "For every attachment.",
-                        "Only for an attachment in which kyubi found something it could not\nremove."
+                        "Only for an attachment in which Kyubi found something it could not\nremove."
                       ],
                       "markdownEnumDescriptions": [
                         "For every attachment.",
-                        "Only for an attachment in which kyubi found something it could not\nremove."
+                        "Only for an attachment in which Kyubi found something it could not\nremove."
                       ],
                       "title": "Show the review",
                       "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
@@ -15106,7 +15106,7 @@ expression: s
                       }
                     },
                     "unstrippable": {
-                      "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+                      "description": "What happens to a file whose metadata Kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
                       "type": "string",
                       "enum": [
                         "refuse",
@@ -15121,7 +15121,7 @@ expression: s
                         "Ask before sending it as it is."
                       ],
                       "title": "When metadata cannot be removed",
-                      "markdownDescription": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+                      "markdownDescription": "What happens to a file whose metadata Kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
                       "default": "ask",
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "tighten-only",
@@ -15145,8 +15145,8 @@ expression: s
                     "mark_messages": {
                       "type": "boolean",
                       "title": "Mark copied messages as sensitive",
-                      "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
-                      "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+                      "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: Kyubi does not mark copied message text, whatever this\nsays.",
+                      "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: Kyubi does not mark copied message text, whatever this\nsays.",
                       "default": false,
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
@@ -15226,8 +15226,8 @@ expression: s
                     "public": {
                       "type": "boolean",
                       "title": "Send public read receipts",
-                      "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
-                      "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
+                      "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
+                      "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
                       "default": false,
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
@@ -15248,8 +15248,8 @@ expression: s
                     "send": {
                       "type": "boolean",
                       "title": "Send typing notices",
-                      "description": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
-                      "markdownDescription": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+                      "description": "Tell the room while you type a message. Off, Kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+                      "markdownDescription": "Tell the room while you type a message. Off, Kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
                       "default": false,
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
@@ -15311,7 +15311,7 @@ expression: s
                   "x-kyubi-sync": "never"
                 },
                 "unsupported_events": {
-                  "description": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+                  "description": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
                   "type": "string",
                   "enum": [
                     "show",
@@ -15328,8 +15328,8 @@ expression: s
                     "A one-line note naming the event's type.",
                     "Nothing."
                   ],
-                  "title": "Events kyubi cannot show",
-                  "markdownDescription": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+                  "title": "Events Kyubi cannot show",
+                  "markdownDescription": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
                   "default": "show",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",

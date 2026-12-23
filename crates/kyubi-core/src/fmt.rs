@@ -6623,7 +6623,7 @@ debug_variants!(crate::identity_reset::Cause {
     Failed
 });
 
-// Asking for the account's own keys again (IR-20 to IR-24).
+// Asking for the keys of the account's own user (IR-20 to IR-26).
 debug_variants!(crate::identity_reset::OwnDevice {
     Unknown,
     Unverified,
@@ -6655,6 +6655,7 @@ impl fmt::Debug for crate::identity_reset::OwnKeys {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("OwnKeys")
             .field("asked", &self.asked)
+            .field("owed", &self.owed)
             .field("work", &self.work)
             .finish()
     }
@@ -6664,7 +6665,7 @@ impl fmt::Debug for crate::identity_reset::OwnKeysAction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Wait { ms } => f.debug_struct("Wait").field("ms", ms).finish(),
-            Self::Ask => f.write_str("Ask"),
+            Self::Ask { may_sign } => f.debug_struct("Ask").field("may_sign", may_sign).finish(),
             Self::DropRequest => f.write_str("DropRequest"),
         }
     }

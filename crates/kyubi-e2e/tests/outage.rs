@@ -275,6 +275,29 @@ async fn syncs(server: &MatrixMockServer) -> usize {
         .count()
 }
 
+/// Answers what the SDK asks for the user's keys, with none, so that it does
+/// not ask at every sync.
+async fn serve_keys(server: &MatrixMockServer) {
+    Mock::given(method("POST"))
+        .and(path_regex(".*/keys/query$"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "device_keys": { "@alice:hs.test": {} } })),
+        )
+        .mount(server.server())
+        .await;
+}
+
+/// How many requests for users' keys reached the server.
+async fn key_queries(server: &MatrixMockServer) -> usize {
+    let requests = server.server().received_requests().await;
+    let requests = requests.expect("wiremock records requests");
+    requests
+        .iter()
+        .filter(|request| request.url.path().ends_with("/keys/query"))
+        .count()
+}
+
 /// Short bounds, so that the test's restarts come within a second.
 const QUICK: RestartBounds = RestartBounds {
     first_ms: 100,
@@ -325,6 +348,35 @@ async fn an_account_syncs_again_after_its_network_comes_back() {
         syncs(&server).await > before,
         "sync requests reach the server again"
     );
+    let _disk = account.stop().await;
+}
+
+/// D396: an account asks for its own user's keys once, 5 seconds after its
+/// network came back, for a device that was added while it did (B457).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_returned_network_has_the_own_keys_asked_for_once() {
+    let (server, relay) = server().await;
+    server.mock_sliding_sync().ok_json(synced()).mount().await;
+    serve_keys(&server).await;
+    let mut account = Account::start(relay.url(), QUICK).await;
+    let _first = account
+        .until(AccountState::Syncing, Duration::from_secs(30))
+        .await;
+    // Past the question of its start, and past the one D393 has after it: this
+    // server keeps no signature of the device. The next is 30 seconds on.
+    let _asked = account.during(Duration::from_secs(12)).await;
+
+    relay.cut(true);
+    let _lost = account
+        .until(AccountState::Offline, Duration::from_secs(60))
+        .await;
+    let before = key_queries(&server).await;
+    relay.cut(false);
+    let _back = account
+        .until(AccountState::Syncing, Duration::from_secs(30))
+        .await;
+    let _asked = account.during(Duration::from_secs(12)).await;
+    assert_eq!(key_queries(&server).await, before + 1, "asked once");
     let _disk = account.stop().await;
 }
 
@@ -627,11 +679,14 @@ async fn a_signed_out_account_is_not_started_again() {
         .ok_json(synced())
         .mount_as_scoped()
         .await;
+    serve_keys(&server).await;
     let mut account = Account::start(relay.url(), QUICK).await;
     let _first = account
         .until(AccountState::Syncing, Duration::from_secs(30))
         .await;
 
+    // Time for the account to hear that it is online.
+    let _online = account.during(Duration::from_secs(1)).await;
     drop(working);
     server
         .mock_sliding_sync()
@@ -652,8 +707,15 @@ async fn a_signed_out_account_is_not_started_again() {
     // send one request; after that, nothing.
     let _settled = account.during(Duration::from_secs(1)).await;
     let before = syncs(&server).await;
-    // Several of QUICK's windows (at most 400 ms each).
-    let later = account.during(Duration::from_secs(3)).await;
+    let queries = key_queries(&server).await;
+    // Several of QUICK's windows (at most 400 ms each), and the end of the
+    // wait before the own user's keys are asked for (D396).
+    let later = account.during(Duration::from_secs(8)).await;
+    assert_eq!(
+        key_queries(&server).await,
+        queries,
+        "a signed-out account asks for no keys (AS-2)"
+    );
     assert_eq!(
         syncs(&server).await,
         before,
@@ -1047,6 +1109,9 @@ async fn a_stop_ends_an_account_in_the_middle_of_a_request() {
     let took = stopping.elapsed();
     assert!(took < Duration::from_secs(10), "stopped after {took:?}");
     assert!(signed_out.await.is_err(), "the sign-out was dropped");
+    // A request that left before the stop may still be on its way through the
+    // relay.
+    tokio::time::sleep(Duration::from_millis(500)).await;
     let before = syncs(&server).await;
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(syncs(&server).await, before, "no sync after the stop");

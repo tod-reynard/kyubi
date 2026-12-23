@@ -1561,14 +1561,16 @@ What M6 built is under Done. What is left of the rules in
       [privacy-and-security.md](docs/privacy-and-security.md#passphrase-fallback)
       and D392): every store under every setting, keyring and file;
       every start; numbers around each bound; lengths around 8. Asking
-      for the own keys again (IR-20 to IR-24, from D393): every input
-      under every reading and state, and random runs against a history
-      the test keeps itself, with at most two requests between two
-      readings as verified or returns of the connection, each after its
-      wait, and none beside a reset; and an actor test in which the
-      server is out of reach for both requests and the device heals once
-      it is back. Done when all exist, fail on the frozen specs' stubs
-      and pass on the proved bodies.
+      for the own keys again (IR-20 to IR-26, from D393 and D396): every
+      input under every reading and state, and random runs against a
+      history the test keeps itself, with at most two requests that the
+      account may sign after between two readings as verified or returns
+      of the connection, one request after each return whatever the
+      device reads as, each after its wait, and none beside a reset; and
+      an actor test in which the server is out of reach for both
+      requests and the device heals once it is back. Done when all
+      exist, fail on the frozen specs' stubs and pass on the proved
+      bodies.
 
 - [ ] What cannot be read of the settings, component 2 (SR-23 and SR-24;
       [verification.md §2](docs/verification.md#2-settings-resolver),
@@ -2489,26 +2491,15 @@ What M6 built is under Done. What is left of the rules in
       core change: `own_read` takes a room, and every other answer would
       restate its rule in the shell. Links: D15, D18, D114, KS-45, Q379.
 
-- [ ] **A device added while an account starts stays unknown** (B457,
+- [ ] **Report the key query of a first sync to matrix-rust-sdk** (B457,
       [bug-ledger.md](docs/bug-ledger.md)). matrix-sdk 0.20.1 asks for
       the tracked users' keys beside a connection's first sync request,
       whose answer names no changes, so a device added between the two
-      answers is missed until its user's devices change again. Outcome:
-      once the encryption sync has had its first answer, kyubi asks for
-      the account's own user's keys once more. `SyncService` does not
-      say when that is; the room list's first answer, which D393 reads
-      as being online again, comes at about the same time, so a wait
-      after it is the likely rule, longer than its 5 s over Tor. The
-      question goes through `own_keys_step`, so that it never runs
-      beside a reset, and so needs a change of IR-20's spec: today a
-      device that reads as verified never asks. The first request of the
-      short sync's connection (D394) would ask for every tracked user
-      instead, at the price of a second connection at each start, which
-      sets kyubi apart from a plain SDK client (D23). Also report it to
-      matrix-rust-sdk, which could send the query after the first
-      answer; the owner sends reports. Done when a T1a test through a
-      relay that holds the first sync answer back while a second device
-      logs in sees the device, and fails without the change.
+      answers is missed. Sent after that answer, the query would miss
+      none. Kyubi asks for its own user's keys once more (D396); another
+      user's new device stays missed until that user's devices change
+      again. The owner sends reports. Done when the report is out, or
+      the locked SDK asks after the answer.
 
 - [ ] The backup fetch for an event-focused panel's row whose session
       the account holds from a later index, with the pool off (KS-42,

@@ -46,6 +46,7 @@ use kyubi_core::storage::PassphraseStart;
 use kyubi_matrix::account::manager::{ClientSettings, Manager, RestoreInputs};
 use kyubi_matrix::account::tor_service::{LINGER, TorService, TorSetup};
 use kyubi_matrix::account::{BackupDownload, ReceiveFrom, SendTo, Threading};
+use kyubi_matrix::log_events;
 use kyubi_matrix::storage::{AccountBook, SecretStore};
 use kyubi_net::tor::{HelperCommand, TorConfig, TorDirs};
 use kyubi_settings::groups::KeymapPreset;
@@ -1015,7 +1016,7 @@ fn write_schemas(config: PathBuf, cx: &gpui::App) {
             let written = config::write_schemas(&config);
             if written.is_err() {
                 tracing::warn!(
-                    name: kyubi_matrix::log_events::CONFIG_SCHEMAS_NOT_WRITTEN,
+                    name: log_events::CONFIG_SCHEMAS_NOT_WRITTEN,
                     "schemas not written"
                 );
             }

@@ -4763,18 +4763,21 @@ back to the panel it came from.
 
 | Keys (context `MediaViewer`) | Action |
 |---|---|
-| `left`, `h` / `right`, `l` | the image before / after it among those the panel has loaded; at either end it stays |
+| `left` / `right`, and `h` / `l` in the vim-like preset | the image before / after it among those the panel has loaded; at either end it stays |
+| `enter` (`kyubi`), `r` (vim-like) | reply to its message (`timeline::Reply`) |
+| `r` (`kyubi`), `shift-r` (vim-like) | pick a reaction to it (`timeline::PickReaction`) |
+| `l` / `h` / `d` (`kyubi`) | react with a thumb up / a heart / a thumb down, or take that back (`timeline::React`) |
 | `+`, `=`, `up`, `k` / `-`, `down`, `j` | closer / farther, by fixed steps |
 | `0`, `home` / `1`, `end` | the whole image / one pixel of the image for one of the screen |
-| `enter` | between those two |
+| `z`, and `enter` but for the `kyubi` preset | between those two |
 | `shift` with an arrow or `h`, `j`, `k`, `l` | move a larger image |
 | `s`, `secondary-s` | save the file |
-| `r`, `f5` | fetch it again, after it failed |
+| `f5` | fetch it again, after it failed |
 | `escape`, `q` | close |
 
 The `standard` preset has no bare letters. With the mouse, a click on
-the image does what `enter` does, a drag moves it, the wheel zooms round
-the pointer, the sides of the window step, and a click beside the image
+the image does what `z` does, a drag moves it, the wheel zooms round the
+pointer, the sides of the window step, and a click beside the image
 closes the viewer.
 
 - **What it draws.** The preview stands in, stretched to the image's
@@ -4788,6 +4791,12 @@ closes the viewer.
   pixels; saving it gives the file as it was sent. An animation shows
   its first frame.
 - **What it fetches** is the image it shows and never its neighbours.
+- **Answering it** ([D303](architecture.md#decision-records)). Under the
+  image stand *Reply*, the message's reactions, the quick ones it does
+  not have, and *React* for the emoji picker, which opens over the
+  viewer. They act on the message shown, whichever is selected under the
+  viewer. A reply closes the viewer and goes to the composer; a reaction
+  leaves it open, unless it has to be confirmed.
 - **Who sent it,** when, the file's name, and which of how many images
   it is stand at the top, a caption at the bottom.
 - **When it closes by itself:** its message is deleted, its account is
@@ -4800,9 +4809,11 @@ closes the viewer.
   `workspace/view_place.rs`).
 - **Without pixels.** The viewer is a `Dialog` (`kyubi.media_viewer`)
   with the image (`.image`) and its buttons (`.previous`, `.next`,
-  `.zoom_out`, `.toggle_size`, `.zoom_in`, `.save`, `.retry`, `.close`).
-  The snapshot's `viewer` names the panel, the row, the image's state,
-  the scale and which of how many it is (automation protocol 40).
+  `.zoom_out`, `.toggle_size`, `.zoom_in`, `.save`, `.retry`, `.close`,
+  `.reply`, `.react`, `.reaction.<n>`, `.thumbs_up`, `.heart`,
+  `.thumbs_down`). The snapshot's `viewer` names the panel, the row, the
+  image's state, the scale and which of how many it is (automation
+  protocol 40).
 
 Not built: videos, sounds and animations, a room's media apart from its
 messages, and a strip of thumbnails.
