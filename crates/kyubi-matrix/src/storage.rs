@@ -30,6 +30,7 @@
 //! the choices are `kyubi-core` decisions (D15). Keyring calls block; an
 //! account actor makes them through `spawn_blocking`.
 
+pub mod account_settings;
 pub mod book;
 pub mod key_file;
 pub mod key_move;

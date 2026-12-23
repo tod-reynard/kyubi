@@ -189,8 +189,8 @@ pub struct OsKeyring {
 const KEYRING_ID_FILE: &str = "keyring-id";
 
 /// The user string of the state key of the installation `id`.
-fn own_state_key(id: uuid::Uuid) -> Option<String> {
-    Some(format!("app/state-key-{}", id.simple()))
+fn own_state_key(id: uuid::Uuid) -> String {
+    format!("app/state-key-{}", id.simple())
 }
 
 /// Whether `key` opens the registry of `data`; not where there is none.
@@ -254,7 +254,7 @@ impl OsKeyring {
             None => None,
         };
         let id = uuid::Uuid::new_v4();
-        self.state_key = own_state_key(id);
+        self.state_key = Some(own_state_key(id));
         if let Some(key) = shared {
             self.set(SecretName::StateKey, key.as_bytes())?;
         }
@@ -279,7 +279,7 @@ impl OsKeyring {
         match std::fs::read_to_string(data.join(KEYRING_ID_FILE)) {
             Ok(id) => {
                 let id = uuid::Uuid::try_parse(id.trim()).map_err(|_id| StoreError::BadName)?;
-                self.state_key = own_state_key(id);
+                self.state_key = Some(own_state_key(id));
                 Ok(self)
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(self),
@@ -454,7 +454,8 @@ impl SecretStore for FileStore {
     }
 }
 
-#[cfg(all(test, not(windows)))]
+#[cfg(test)]
+#[cfg(not(windows))]
 mod tests {
     //! An installation's own entry in the keyring (D634), against
     //! `keyring-core`'s store in memory; on Windows that store refuses the

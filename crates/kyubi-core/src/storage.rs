@@ -1311,12 +1311,16 @@ pub fn forget_in_keyring(store: SecretStore, held: Held, keys_file: bool) -> (r:
 /// `state_key` says whether the place the keys are in, the `keys.enc` where
 /// there is one and the keyring otherwise, holds the key that opens the
 /// registry, `None` where that is not known: before the passphrase is typed,
-/// where no keyring opens, or where something could not be read. `all_keys` says
-/// whether it holds a key for each account of the registry as well, and `days`
-/// how many whole days ago the file was renamed. The shell asks at every start
+/// where no keyring opens, or where something could not be read; without a
+/// registry it says whether there is a state key at all. `all_keys` says
+/// whether it holds a key for each account of the registry as well, `false`
+/// where that is not known, and `days` how many whole days ago the file was
+/// renamed. The shell asks at every start
 /// but a harness root's, before it chooses the store, which it then chooses from
 /// what the root holds once the answer was carried out; and again, at every
-/// start, once a passphrase has opened the `keys.enc`.
+/// start, once a passphrase has opened the `keys.enc`. Where a keyring opens and
+/// gives no answer, the shell stops the start: this function only leaves the file
+/// alone, and what becomes of the registry then is not its to say.
 ///
 /// ST-30: the file is put back exactly where there is no `keys.enc`, there are
 /// accounts, and the keyring is known not to hold their state key. One start in
@@ -2223,7 +2227,8 @@ pub proof fn lemma_st25_a_move_back_forgets_nothing(
 /// (ST-20), and the registry is not set aside (ST-8), whatever the setting says
 /// and however old the file is. Where the keyring says nothing and there is no
 /// `keys.enc`, nothing is changed, and a start without a keyring is refused, so
-/// that the next one finds everything as it was. A file that was put back is
+/// that the next one finds everything as it was. A keyring that opens and gives
+/// no answer is not covered: the shell stops there. A file that was put back is
 /// asked its passphrase, and asking again finds nothing to do. `key_in_file` is
 /// what the store that is no keyring says of the state key.
 pub proof fn lemma_st30_an_old_file_keeps_the_accounts(

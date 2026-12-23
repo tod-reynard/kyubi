@@ -78,6 +78,13 @@ impl Keyring {
         self.held.lock().expect("no test panicked with it")
     }
 
+    fn ask(&self) {
+        let asking = self.asking.lock().expect("no test panicked with it").take();
+        if let Some(asking) = asking {
+            asking();
+        }
+    }
+
     fn names(&self) -> Vec<String> {
         self.held().keys().cloned().collect()
     }
@@ -89,10 +96,7 @@ impl SecretStore for Keyring {
     }
 
     fn get(&self, name: SecretName) -> Result<Option<Zeroizing<Vec<u8>>>, StoreError> {
-        let asking = self.asking.lock().expect("no test panicked with it").take();
-        if let Some(asking) = asking {
-            asking();
-        }
+        self.ask();
         if self.shut.load(Ordering::Relaxed) {
             return Err(StoreError::Unavailable(keyring_core::Error::NoDefaultStore));
         }
@@ -341,7 +345,7 @@ fn a_keyring_that_does_not_answer_is_asked_again() {
     made.lock().expect("moved");
     let store = made.open();
     made.keyring.shut.store(true, Ordering::Relaxed);
-    assert!(forget(&store, &made.keyring, made.data()).is_err());
+    let _error = forget(&store, &made.keyring, made.data()).expect_err("no answer");
     assert!(forgetting_owed(made.data()));
     made.keyring.shut.store(false, Ordering::Relaxed);
     for fails_at in 0..4 {
@@ -369,7 +373,7 @@ fn copies_stay_while_the_key_file_is_another() {
     assert_eq!(made.keyring.names(), before);
     assert!(forgetting_owed(made.data()));
     std::fs::remove_file(made.data().join(KEYS_FILE)).expect("gone");
-    assert!(forget(&earlier, &made.keyring, made.data()).is_err());
+    let _error = forget(&earlier, &made.keyring, made.data()).expect_err("no file");
     assert_eq!(made.keyring.names(), before);
 }
 
@@ -392,7 +396,7 @@ fn an_account_is_added_while_the_keyring_asks() {
         assert_eq!(stored, Ok(true), "stored while the keyring asks");
     }));
     let _gone = forget(&store, &made.keyring, made.data()).expect("forgotten");
-    assert!(made.keyring.names().is_empty());
+    assert_eq!(made.keyring.names(), Vec::<String>::new());
     assert!(made.open().get(new).expect("read").is_some());
     made.assert_whole();
 }
@@ -419,6 +423,34 @@ fn storing_and_forgetting_do_not_wait_for_each_other() {
         let _gone = forget(&store, &made.keyring, made.data()).expect("forgotten");
     }
     made.assert_whole();
+}
+
+/// An old file that is kept because the keyring lost an account's key has the
+/// only copy of it, and a later move to the keyring leaves it alone.
+#[test]
+fn a_kept_old_file_is_not_written_over() {
+    let made = installation();
+    made.lock().expect("moved");
+    to_keyring(&made.open(), &made.keyring, made.data()).expect("back");
+    let lost = SecretName::StoreKey(made.accounts[1]);
+    made.keyring.delete(lost).expect("the keyring lost it");
+    made.lock().expect("moved again");
+    to_keyring(&made.open(), &made.keyring, made.data()).expect("and back");
+    let kept = std::fs::read_dir(made.data())
+        .expect("listed")
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("keys.enc.old."))
+        })
+        .expect("the first file");
+    let aside = made.data().join("aside");
+    std::fs::create_dir(&aside).expect("a folder");
+    std::fs::rename(kept, aside.join(KEYS_FILE)).expect("moved");
+    let first = PassphraseStore::open(&aside, PASSPHRASE).expect("it opens");
+    assert!(first.get(lost).expect("read").is_some());
 }
 
 /// While the old file is kept, so is a refreshed session beside it, or a
@@ -530,8 +562,8 @@ fn a_keyring_that_does_not_open_once_costs_nothing() {
     let step = see_to_old_file(None, made.data()).expect("looked");
     assert_eq!(step, OldFileStep::Nothing);
     made.keyring.shut.store(true, Ordering::Relaxed);
-    let step = see_to_old_file(Some(&made.keyring), made.data()).expect("looked");
-    assert_eq!(step, OldFileStep::Nothing);
+    let unknown = see_to_old_file(Some(&made.keyring), made.data());
+    let _stopped = unknown.expect_err("a start does not go on by a guess");
     made.keyring.shut.store(false, Ordering::Relaxed);
     assert!(old.exists() && !key_file_exists(made.data()).expect("looked"));
     assert!(made.keyring.get(new).expect("read").is_some());
@@ -552,7 +584,7 @@ fn a_move_whose_session_cannot_be_written_changes_nothing() {
     made.assert_whole();
     // And where the key file itself has to be.
     std::fs::create_dir(made.data().join(KEYS_FILE)).expect("in the way");
-    assert!(made.lock().is_err());
+    let _error = made.lock().expect_err("in the way");
     std::fs::remove_dir(made.data().join(KEYS_FILE)).expect("out of the way");
     made.assert_whole();
     made.lock().expect("moved in the end");

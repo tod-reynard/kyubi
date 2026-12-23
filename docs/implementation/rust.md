@@ -720,8 +720,10 @@ Each sanctioned function carries
   `kyubi-ctl` and in the T1b test's `pause`, and (2026-12-07) between
   two tries of a removal's directory deletion in
   `kyubi_matrix::account::removal`, which runs on a blocking thread of
-  the runtime while the stopped account's SQLite connections close; and
-  (2026-12-23) in a Windows test of `kyubi-platform` that plays the
+  the runtime while the stopped account's SQLite connections close;
+  (2026-12-23) between two tries of the lock of sealed settings in
+  `kyubi_matrix::storage::account_settings`, for two seconds at most;
+  and (2026-12-23) in a Windows test of `kyubi-platform` that plays the
   system waiting for a program before it sleeps. Not network sites.
 - **The Tor helper** (M4, 2026-12-01; D5): no lint exception, because
   neither call is on the list, but two designed sites. `kyubi-net`'s

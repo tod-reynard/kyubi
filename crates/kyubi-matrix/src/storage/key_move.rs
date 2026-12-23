@@ -30,7 +30,9 @@ use std::time::SystemTime;
 
 use super::key_file::{KEYS_FILE, Keys};
 use super::registry::REGISTRY_FILE;
-use super::sealed::{Purpose, SealError, flush_name, read_sealed, write_atomically, write_sealed};
+use super::sealed::{
+    Purpose, SealError, flush_name, read_sealed, set_aside, write_atomically, write_sealed,
+};
 use super::session::session_path;
 use super::{
     AcctId, KeyFileError, PassphraseStore, Registry, SecretName, SecretStore, StateKey, StoreError,
@@ -180,6 +182,9 @@ pub fn to_keyring(
     keyring: &dyn SecretStore,
     data: &Path,
 ) -> Result<(), MoveError> {
+    // One from an earlier move goes if this file holds all that it can say of;
+    // otherwise it may have the only copy of a key, and is not written over.
+    let _step = see_to_old_file_beside(store, data)?;
     // No other kyubi adds a key to the file while it is read and renamed.
     let _locked = store.lock_file()?;
     if !store.is_as_on_disk()? {
@@ -245,6 +250,7 @@ fn retire(data: &Path) -> std::io::Result<()> {
         .write(true)
         .open(&file)?
         .set_modified(SystemTime::now())?;
+    let _earlier = set_aside(&old, u32::MAX)?;
     std::fs::rename(file, old)?;
     // The keys are in both places: whichever name is there after a power
     // cut, one of them counts and is whole.
@@ -262,7 +268,10 @@ fn retire(data: &Path) -> std::io::Result<()> {
 ///
 /// # Errors
 ///
-/// When the files cannot be looked at or changed.
+/// When the files cannot be looked at or changed, or the keyring opens and
+/// does not say whether it holds the state key. The start stops then: it
+/// would ask the keyring again, and might take a second answer for the truth
+/// and begin a new list of accounts.
 pub fn see_to_old_file(
     keyring: Option<&dyn SecretStore>,
     data: &Path,
@@ -316,6 +325,11 @@ fn old_file_step(
         Some(place) => holds(place, data),
         None => (None, false),
     };
+    if state_key.is_none() && place.is_some() {
+        return Err(std::io::Error::other(
+            "it is not known whether the keys are where they should be",
+        ));
+    }
     let step = old_keys_file_step(
         true,
         keys_file,

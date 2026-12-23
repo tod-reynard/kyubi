@@ -250,6 +250,10 @@ impl Workspace {
             !self.lost_here(cx).is_empty(),
             &["workspace::DiscardUnreadRoomSettings"],
         );
+        needs(
+            !self.lost_own(cx).is_empty(),
+            &["workspace::DiscardUnreadAccountSettings"],
+        );
         let zooms = |step| zoom_after(self.zoom.get(), step) != self.zoom.get();
         let passphrase = crate::at_rest::has_passphrase(cx);
         needs(passphrase == Some(false), &["passphrase::Set"]);
