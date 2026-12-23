@@ -31,6 +31,7 @@ use kyubi_matrix::account::person::{
 use kyubi_matrix::account::rows::Keys;
 use matrix_sdk::Client;
 use matrix_sdk::encryption::LocalTrust;
+use matrix_sdk::ruma::api::client::keys::get_keys;
 use matrix_sdk::ruma::{RoomId, RoomVersionId, UserId, room_id, user_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::test_utils::wiremock::matchers::{
@@ -889,15 +890,45 @@ async fn a_later_act_ends_an_earlier_one() {
     assert!(rig.says_nothing().await);
     assert_eq!(key_queries(&server).await, before, "neither asked");
 
-    // Its request is on its way when the act ends.
+    // Its request is on its way when the act ends, and the answer that names
+    // the device comes after.
+    let bob = user_id!("@bob:hs.test");
+    let mut ask = get_keys::v3::Request::new();
+    ask.device_keys.insert(bob.to_owned(), Vec::new());
+    let answer = alice.send(ask).await.expect("the mock answers");
+    let late = json!({ "device_keys": answer.device_keys });
+    Mock::given(method("POST"))
+        .and(path_regex("/keys/query$"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(late)
+                .set_delay(Duration::from_millis(500)),
+        )
+        .with_priority(1)
+        .mount(server.server())
+        .await;
+    let before = key_queries(&server).await;
     rig.block(&of, BlockAct::Set, 4);
     assert_eq!(rig.said().await, (4, BlockSaid::NeedsTurn));
     rig.turn(&of, 4, true);
+    while key_queries(&server).await == before {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let encryption = alice.encryption();
+    let tablet = async || {
+        let device = encryption.get_device(bob, "TABLET".into()).await;
+        device.expect("the store is open")
+    };
+    assert!(tablet().await.is_none(), "the answer is still to come");
     rig.people
         .command(PersonCommand::EndBlock { of: of.clone() });
+    let device = loop {
+        if let Some(device) = tablet().await {
+            break device;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
     assert!(rig.says_nothing().await);
-    let bob = user_id!("@bob:hs.test");
-    let device = alice.encryption().get_device(bob, "TABLET".into()).await;
-    let device = device.expect("the store is open");
-    assert!(device.is_none_or(|device| !device.is_blacklisted()));
+    assert!(!device.is_blacklisted());
+    assert!(!tablet().await.expect("it is listed").is_blacklisted());
 }

@@ -9573,11 +9573,15 @@ D440's *No blocking of single devices yet*.
   first to be lifted.
 - **The user's own devices are not blocked**, nor are those of a person
   who is another account of the same profile. Signing one out is the way
-  to stop it.
+  to stop it. Who the person is counts when the answer is given, too, as
+  an account may say it while the question stands. An account that is
+  locked or paused may not have said who it is, and one can join the
+  profile later, so such a block can come to be. It is shown like any
+  other and has the button that lifts it.
 - **The panel shows** a blocked device as blocked by its own account
   and, where another account of the profile blocks it, says so.
 - **The patch.** `[patch.crates-io]` replaces `matrix-sdk-crypto` 0.20.1
-  in the root workspace by `crates/matrix-sdk-crypto`, a copy with four
+  in the root workspace by `crates/matrix-sdk-crypto`, a copy with five
   changes, each marked "Kyubi (D444)":
   1. `IdentityBasedStrategy`, which `cross-signed-devices` is, withholds
      keys from a blocked device as the other strategies do. Upstream
@@ -9586,9 +9590,16 @@ D440's *No blocking of single devices yet*.
   2. A blocked device that asks for a key gets none.
   3. An interactive verification does not turn a block into trust.
   4. A blocked device that a homeserver no longer lists is kept.
-- **Its end.** The copy goes when an upstream release keeps all four.
+  5. Only the call that sets a device's trust by hand sets or lifts a
+     block. Upstream saves a device whole from a copy it read before, so
+     an answer about the person's devices could undo a block set
+     meanwhile.
+- **Advisories.** cargo-deny skips a crate that is a copy, so
+  `just deny` asks for advisories on the vendored crates by itself
+  (`scripts/patched-advisories.py`).
+- **Its end.** The copy goes when an upstream release keeps all five.
   Until then a new matrix-sdk version copies the crate again with the
-  same four changes, and the tests of `kyubi-matrix` that block a device
+  same five changes, and the tests of `kyubi-matrix` that block a device
   with real keys fail if one is forgotten.
 - **The core decides** which device may be blocked, which accounts the
   second answer covers, and whether a device can read

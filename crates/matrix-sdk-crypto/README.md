@@ -1,13 +1,13 @@
 # matrix-sdk-crypto (vendored)
 
-The Matrix encryption library matrix-sdk uses, with four small changes
+The Matrix encryption library matrix-sdk uses, with five small changes
 that make the block of a single device hold (D444 in
 [docs/architecture.md](../../docs/architecture.md#decision-records)).
 
 - **Origin:** `matrix-sdk-crypto` 0.20.1 from crates.io, whose
   `.cargo_vcs_info.json` names `matrix-org/matrix-rust-sdk` commit
   `055c87000efdc164df188bed3395ac65df9819f9`. `.cargo/mermaid.html` and
-  every file under `src/` but the four named below are byte for byte
+  every file under `src/` but the six named below are byte for byte
   upstream's, except that Git keeps `src/olm/signing/mod.rs` with LF
   line ends throughout.
 - **Licence:** Apache-2.0, as upstream. The changes are under the same
@@ -20,6 +20,10 @@ that make the block of a single device hold (D444 in
   - `src/verification/mod.rs`: a verification does not lift a block.
   - `src/identities/manager.rs`: a blocked device the homeserver no
     longer lists is kept.
+  - `src/store/crypto_store_wrapper.rs` and `src/identities/device.rs`:
+    only `Device::set_local_trust` sets or lifts a block. Anything else
+    that saves a device read it some time before, and keeps the block,
+    or the lack of one, that is stored by then.
 - **Left as it is:** `rustfmt.toml` keeps kyubi's formatter off the
   copy.
 - **The manifest** has upstream's dependencies and the features that
@@ -30,4 +34,4 @@ that make the block of a single device hold (D444 in
   workspace compiles them.
 - **How it takes effect:** `[patch.crates-io]` in the root `Cargo.toml`.
 - **Re-vendoring:** with each new matrix-sdk version, copy the crate
-  again and make the same four changes, unless upstream has them.
+  again and make the same five changes, unless upstream has them.

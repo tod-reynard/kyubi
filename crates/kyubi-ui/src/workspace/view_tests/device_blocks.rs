@@ -398,6 +398,59 @@ fn the_users_own_devices_have_no_button(cx: &mut TestAppContext) {
     }
 }
 
+/// What an account says while a question stands counts at the answer: a person
+/// who turns out to be another account of the profile is not blocked, and an
+/// account that left does nothing. A block that the profile set before it knew
+/// can be lifted, and nobody else is offered to set one then.
+#[gpui::test]
+fn an_answer_is_held_to_what_is_known_by_then(cx: &mut TestAppContext) {
+    let (workspace, heard, cx) = three(cx, Trust::Unset, [&[], &[]]);
+    cx.simulate_keystrokes("] shift-b");
+    settle(cx);
+    assert_eq!(asked(&workspace, cx).all, [1, 2, 3]);
+    workspace.update(cx, |ws, cx| {
+        ws.accounts[2].removed = true;
+        ws.empty_slot(2, cx);
+    });
+    cx.simulate_keystrokes("a");
+    settle(cx);
+    let taken: Vec<_> = heard.iter().map(said).collect();
+    assert_eq!(taken, [vec!["block 1"], vec!["block 1"], vec![]]);
+    says(&workspace, cx, 0, 1, BlockSaid::Done);
+    says(&workspace, cx, 1, 1, BlockSaid::Done);
+
+    cx.simulate_keystrokes("shift-b");
+    settle(cx);
+    assert_eq!(asked(&workspace, cx).act, "block");
+    let us = Seen {
+        own: true,
+        ..blocking(&[])
+    };
+    looked(&workspace, cx, 1, us);
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert_eq!(
+        status(&workspace, cx).as_deref(),
+        Some("Refused: this is a device of your own, which you can sign out instead")
+    );
+    assert!(shown(&workspace, cx).2.is_none());
+    assert_eq!(said(&heard[0]), Vec::<String>::new());
+
+    tell(&workspace, cx, trusting(Trust::Blocked));
+    let devices = shown(&workspace, cx).0;
+    assert_eq!(
+        (devices[0].button, devices[1].button),
+        (Some("unblock"), None)
+    );
+    cx.simulate_keystrokes("shift-b");
+    settle(cx);
+    let block = asked(&workspace, cx);
+    assert_eq!((block.all, block.others), (vec![1], Vec::new()));
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert_eq!(said(&heard[0]), ["unblock 2"]);
+}
+
 /// `]` and `[` go through the devices drawn, and one of them or a room has
 /// the keys, never both.
 #[gpui::test]

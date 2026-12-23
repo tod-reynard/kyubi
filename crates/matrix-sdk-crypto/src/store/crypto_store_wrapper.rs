@@ -13,7 +13,7 @@ use super::{
     types::RoomKeyBundleInfo,
 };
 use crate::{
-    CryptoStoreError, OwnUserIdentityData, Session, UserIdentityData,
+    CryptoStoreError, DeviceData, LocalTrust, OwnUserIdentityData, Session, UserIdentityData,
     olm::InboundGroupSession,
     store,
     store::{
@@ -56,6 +56,10 @@ pub(crate) struct CryptoStoreWrapper {
     /// The sender side of a broadcast channel which sends out information about
     /// historic room key bundles we have received.
     historic_room_key_bundles_broadcaster: broadcast::Sender<RoomKeyBundleInfo>,
+
+    /// Kyubi (D444): held while devices are saved, from the look at which of
+    /// them are blocked until they are written.
+    device_blocks: Mutex<()>,
 }
 
 /// Capacity of the room keys received broadcast channel.
@@ -91,7 +95,50 @@ impl CryptoStoreWrapper {
             secrets_broadcaster,
             identities_broadcaster,
             historic_room_key_bundles_broadcaster,
+            device_blocks: Mutex::new(()),
         }
+    }
+
+    /// Kyubi (D444): sets the local trust of a device, on the device as it is
+    /// stored now. This alone sets a block or lifts one.
+    pub(crate) async fn save_local_trust(
+        &self,
+        device: &DeviceData,
+        trust_state: LocalTrust,
+    ) -> store::Result<()> {
+        let _saving = self.device_blocks.lock().await;
+        let stored = self.store.get_device(device.user_id(), device.device_id()).await?;
+        let stored = stored.unwrap_or_else(|| device.clone());
+        stored.set_trust_state(trust_state);
+
+        self.write_changes(Changes {
+            devices: DeviceChanges { changed: vec![stored], ..Default::default() },
+            ..Default::default()
+        })
+        .await
+    }
+
+    /// Kyubi (D444): what saves a device read it some time before, so a block
+    /// set or lifted since would be undone. Each device keeps the block, or the
+    /// lack of one, that is stored, and a blocked one is not deleted.
+    async fn keep_blocks(&self, devices: &mut DeviceChanges) -> store::Result<()> {
+        for device in devices.new.iter().chain(&devices.changed) {
+            let stored = self.store.get_device(device.user_id(), device.device_id()).await?;
+            if let Some(stored) = stored
+                && stored.is_blacklisted() != device.is_blacklisted()
+            {
+                device.set_trust_state(stored.local_trust_state());
+            }
+        }
+
+        for device in std::mem::take(&mut devices.deleted) {
+            let stored = self.store.get_device(device.user_id(), device.device_id()).await?;
+            if !stored.is_some_and(|stored| stored.is_blacklisted()) {
+                devices.deleted.push(device);
+            }
+        }
+
+        Ok(())
     }
 
     /// Save the set of changes to the store.
@@ -102,7 +149,20 @@ impl CryptoStoreWrapper {
     /// # Arguments
     ///
     /// - `changes` - The set of changes that should be stored.
-    pub async fn save_changes(&self, changes: Changes) -> store::Result<()> {
+    pub async fn save_changes(&self, mut changes: Changes) -> store::Result<()> {
+        // Kyubi (D444): only `save_local_trust` sets or lifts a block.
+        let _saving = if changes.devices.is_empty() {
+            None
+        } else {
+            let saving = self.device_blocks.lock().await;
+            self.keep_blocks(&mut changes.devices).await?;
+            Some(saving)
+        };
+
+        self.write_changes(changes).await
+    }
+
+    async fn write_changes(&self, changes: Changes) -> store::Result<()> {
         let room_key_updates: Vec<_> =
             changes.inbound_group_sessions.iter().map(RoomKeyInfo::from).collect();
 

@@ -261,13 +261,12 @@ impl Run {
     /// change that fails is the store's failure.
     async fn step(&self, asked: DevicesAsked) -> BlockStep {
         let _alone = self.stepping.lock().await;
-        let found = self
-            .client
-            .encryption()
-            .get_device(&self.user(), &self.of.device.0)
-            .await;
+        let encryption = self.client.encryption();
+        let found = encryption.get_device(&self.user(), &self.of.device.0).await;
         let (held, device) = match found {
             Err(_) => (Held::Unreadable, None),
+            // Without an `OlmMachine` it finds none either.
+            Ok(None) if encryption.ed25519_key().await.is_none() => (Held::Unreadable, None),
             Ok(None) => (Held::Missing, None),
             Ok(Some(device)) => (Held::Known(trust(&device)), Some(device)),
         };

@@ -26,9 +26,9 @@ use std::rc::{Rc, Weak};
 
 use gpui::{AnyElement, Context};
 use kyubi_core::account_state::AccountState;
-use kyubi_core::person::{BlockAct, BlockFailure, Trust, block_button, block_covers};
+use kyubi_core::person::{BlockAct, BlockFailure, PersonDevice, Trust, block_button, block_covers};
 use kyubi_matrix::account::device_blocks::{BlockOf, BlockSaid, act_name, failure_name};
-use kyubi_matrix::account::person::{DeviceOf, PersonCommand, PersonDetails};
+use kyubi_matrix::account::person::{DeviceOf, PersonCommand, PersonDetails, PersonRef};
 
 use super::Workspace;
 use super::people::{listed, plain_name};
@@ -108,12 +108,24 @@ pub(super) struct DeviceBlocks {
 /// A question about one device.
 pub(super) struct BlockAsk {
     of: BlockOf,
+    /// What the view's account knew of the device then.
+    facts: PersonDevice,
     act: BlockAct,
     /// The accounts of the profile the act could be done for, the view's own
     /// first of all among them.
     all: Vec<usize>,
     /// The others for which the reverse could be done.
     others: Vec<usize>,
+}
+
+impl BlockAsk {
+    /// What an answer does.
+    const fn does(&self, answer: BlockAnswer) -> BlockAct {
+        match answer {
+            BlockAnswer::Here | BlockAnswer::All => self.act,
+            BlockAnswer::Others => reverse(self.act),
+        }
+    }
 }
 
 /// An answer to it.
@@ -227,6 +239,23 @@ impl Workspace {
         block_button(&self.locals(&details.who), device.facts)
     }
 
+    /// Whether a block can be set on a device at all, as the profile's
+    /// accounts stand now: not on one of the user's own.
+    fn may_block(&self, who: &PersonRef, facts: PersonDevice) -> bool {
+        let unblocked = PersonDevice {
+            trust: Trust::Unset,
+            ..facts
+        };
+        block_button(&self.locals(who), unblocked) == Some(BlockAct::Set)
+    }
+
+    /// Whether an answer would block a device that has turned out to be the
+    /// user's own since the question was asked: an account of the profile
+    /// said who it is, or one joined.
+    pub(super) fn block_is_on_own(&self, ask: &BlockAsk, answer: BlockAnswer) -> bool {
+        ask.does(answer) == BlockAct::Set && !self.may_block(&ask.of.who, ask.facts)
+    }
+
     /// The question for a device of `whom`, where it has a button.
     pub(super) fn block_ask(
         &self,
@@ -239,10 +268,15 @@ impl Workspace {
         let seen = self.shared_with(whom).map_or(&[][..], |with| &with.entries);
         let blocks = self.blocked_by(whom, details, device);
         let covers = |act| block_covers(act, whom.0, &accounts, seen, &blocks);
-        let mut others = covers(reverse(act));
+        let back = reverse(act);
+        let mut others = covers(back);
         others.retain(|account| *account != whom.0);
+        if back == BlockAct::Set && !self.may_block(&details.who, device.facts) {
+            others.clear();
+        }
         Some(BlockAsk {
             of: block_of(details, device),
+            facts: device.facts,
             act,
             all: covers(act),
             others,
@@ -281,10 +315,7 @@ impl Workspace {
         answer: BlockAnswer,
         cx: &mut Context<'_, Self>,
     ) {
-        let act = match answer {
-            BlockAnswer::Here | BlockAnswer::All => ask.act,
-            BlockAnswer::Others => reverse(ask.act),
-        };
+        let act = ask.does(answer);
         let accounts = self.covered(account, ask, answer);
         if accounts.is_empty() {
             return;

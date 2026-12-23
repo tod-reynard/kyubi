@@ -1086,12 +1086,12 @@ way have not been checked, so it is not proposed.
 Since 2026-12-23 ([D444](architecture.md#decision-records))
 `[patch.crates-io]` of the root workspace puts
 [crates/matrix-sdk-crypto](../crates/matrix-sdk-crypto/README.md) in the
-place of `matrix-sdk-crypto` 0.20.1: upstream's source with four
+place of `matrix-sdk-crypto` 0.20.1: upstream's source with five
 changes, each marked "Kyubi (D444)", so that a device the user blocked
 is given no room key under any setting. A bump of matrix-sdk copies the
-crate again with the same four, and the `device_block` tests of
+crate again with the same five, and the `device_block` tests of
 `kyubi-matrix` fail if one is forgotten. It goes when an upstream
-release keeps all four.
+release keeps all five.
 
 ## SQLite: bundled
 
@@ -1467,6 +1467,13 @@ allow-list: a crate in either graph that declares one fails the check.
 CI run and daily on the default branch. A vulnerability fails the check.
 An entry in `ignore` needs a reason and an expiry date, which the
 documented `ignore` table format supports.
+
+cargo-deny 0.22.2 skips a crate without a source
+(`src/advisories/helpers/db.rs`, read 2026-12-23), which is what
+`[patch.crates-io]` makes of the vendored `libsqlite3-sys` and
+`matrix-sdk-crypto`. So since 2026-12-23 `just deny` also runs
+`scripts/patched-advisories.py`, which asks osv.dev, where the RustSec
+database is carried, about each of them by name and version.
 
 **Sources (`[sources]`).** crates.io only. `unknown-git = "deny"` and
 `unknown-registry = "deny"`. A Zed git dependency (option B of

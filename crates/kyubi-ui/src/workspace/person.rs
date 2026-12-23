@@ -74,6 +74,9 @@ use crate::scroll::scrolled;
 use crate::snapshot::{ChatAskSnap, ModelSnap, PersonDeviceSnap, PersonRoomSnap};
 use crate::theme::{RADIUS_CONTROL, scaled};
 
+/// Why a device of the user's own is not blocked.
+const OWN_DEVICE: &str = "Refused: this is a device of your own, which you can sign out instead";
+
 /// The view name in accessibility IDs and saved layouts.
 pub(super) const PERSON_VIEW: &str = "person";
 
@@ -979,10 +982,7 @@ impl Workspace {
             return self.say("Refused: no device selected", cx);
         };
         let Some(ask) = self.block_ask(whom, &details, device) else {
-            return self.say(
-                "Refused: this is a device of your own, which you can sign out instead",
-                cx,
-            );
+            return self.say(OWN_DEVICE, cx);
         };
         self.select_device(key, number);
         if let Some(view) = self.person.views.get_mut(&key) {
@@ -1003,6 +1003,9 @@ impl Workspace {
             return self.say("Refused: this panel asks about no device", cx);
         };
         let (_, (account, _)) = key;
+        if self.block_is_on_own(&ask, answer) {
+            return self.say(OWN_DEVICE, cx);
+        }
         if self.block_offers(account, &ask, answer) {
             self.block_answered(account, &ask, answer, cx);
             return;

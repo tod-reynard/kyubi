@@ -3,21 +3,23 @@
 
 //! T0 tests that a blocked device gets no room key (D444), with real keys:
 //! `OlmMachine`s that talk through matrix-sdk's `MatrixMockServer`. They hold
-//! kyubi's copy of matrix-sdk-crypto (`crates/matrix-sdk-crypto`) to the four
+//! kyubi's copy of matrix-sdk-crypto (`crates/matrix-sdk-crypto`) to the five
 //! changes it makes, and fail when a copy of a newer version leaves one out.
 //! Where a key could go out, that is under every value of
 //! `encryption.send_to`. Alice blocks Bob's tablet;
 //! his phone, which stays, is the control. Every identifier is synthetic.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use kyubi_matrix::account::SendTo;
 use matrix_sdk::encryption::LocalTrust;
 use matrix_sdk::encryption::verification::{
     SasState, SasVerification, Verification, VerificationRequestState,
 };
+use matrix_sdk::ruma::api::client::keys::get_keys;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
 use matrix_sdk::ruma::events::key::verification::VerificationMethod;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
@@ -605,4 +607,54 @@ async fn a_block_outlives_a_homeservers_answers_and_a_new_start() {
         w.alice = alice(&w.server, w.send_to, &w.store).await;
         assert_eq!(w.blocked().await, blocked, "started again");
     }
+}
+
+/// A block set or lifted while an answer about the person's devices is taken
+/// in stays as the user left it. The answer changes both devices, so each is
+/// written again from a copy read before; the act falls somewhere in between.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_block_set_while_an_answer_is_taken_in_stays() {
+    let w = World::new(SendTo::CrossSignedDevices).await;
+    let mut ask = get_keys::v3::Request::new();
+    ask.device_keys.insert(bob_id().to_owned(), Vec::new());
+    let answer = w.alice.send(ask).await.expect("the mock answers");
+    let bobs = serde_json::to_value(&answer.device_keys[bob_id()]).expect("JSON");
+    let round = Arc::new(AtomicU64::new(0));
+    let named = Arc::clone(&round);
+    Mock::given(method("POST"))
+        .and(path_regex("/keys/query$"))
+        .respond_with(move |_: &Request| {
+            let mut bobs = bobs.clone();
+            for device in [tablet_id(), phone_id()] {
+                let name = named.fetch_add(1, Ordering::SeqCst);
+                bobs[device.as_str()]["unsigned"] =
+                    json!({ "device_display_name": name.to_string() });
+            }
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "device_keys": { "@bob:hs.test": bobs } }))
+        })
+        .with_priority(1)
+        .mount(w.server.server())
+        .await;
+    let encryption = w.alice.encryption();
+    let mut undone = Vec::new();
+    for round in 0..40_u64 {
+        let trust = if round % 2 == 0 {
+            LocalTrust::BlackListed
+        } else {
+            LocalTrust::Unset
+        };
+        let act = async {
+            tokio::time::sleep(Duration::from_micros(500 + round * 100)).await;
+            w.set(trust).await;
+        };
+        let (asked, ()) = tokio::join!(encryption.request_user_identity(bob_id()), act);
+        asked.expect("the mock answers");
+        if w.blocked().await != (round % 2 == 0) {
+            undone.push(round);
+        }
+    }
+    assert!(undone.is_empty(), "undone in rounds {undone:?}");
+    let tablet = known(&w.alice, tablet_id()).await;
+    assert_ne!(tablet.display_name(), None, "the answers were taken in");
 }

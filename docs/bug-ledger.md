@@ -8255,3 +8255,45 @@ found is answered under I or V, which would have come before it.
   `keymap::tests::no_key_means_two_things_in_one_panel`, which is that
   check, and `the_profile_keys_work_among_the_members`.
 - **Fixed by**: this entry's commit.
+
+### B387. 2026-12-23, an answer about devices undoes a block set meanwhile
+
+- **Found by**: the shell-reviewer (D90), reading D444 before it landed;
+  then a test made it happen in 15 of 80 tries.
+- **Where**: matrix-sdk-crypto 0.20.1 (upstream), as kyubi uses it.
+- **What goes wrong**: whatever changes a device in the store (a
+  `/keys/query` answer, a new Olm session, a finished verification)
+  reads it whole and saves it whole later. A trust the user set in
+  between is overwritten, so a device just blocked gets the next key,
+  after kyubi said that the block is set.
+- **Since**: upstream behaviour; it matters since D444, which had not
+  landed.
+- **Would have caught it first**: interleavings
+  ([C](#checks-the-entries-call-for)) of the user's acts with the
+  library's own writes to its store.
+- **Regression test**:
+  `device_block::a_block_set_while_an_answer_is_taken_in_stays` in
+  `kyubi-matrix`.
+- **Fixed by**: this entry's commit, with the fifth change to the
+  vendored copy.
+
+### B388. 2026-12-23, a block on the user's own device has no way back
+
+- **Found by**: the shell-reviewer (D90), reading D444 before it landed.
+- **Where**: `kyubi-core::person` (PV-30, the specification) and
+  `kyubi-ui`, unverified shell.
+- **What goes wrong**: a device of a person who is another account of
+  the profile has no button. While that account is locked or paused, or
+  has not joined the profile yet, the window cannot tell, and the device
+  can be blocked. Once it can tell, the button is gone, and with it the
+  only way to lift the block. An account that said who it is while the
+  question stood was blocked all the same.
+- **Since**: D444, which had not landed.
+- **Would have caught it first**: independent tests
+  ([I](#checks-the-entries-call-for)) of the panel over random orders of
+  what the accounts say and what the user does, judged by "a block that
+  is set can be lifted".
+- **Regression test**:
+  `view_tests::device_blocks::an_answer_is_held_to_what_is_known_by_then`
+  in `kyubi-ui`.
+- **Fixed by**: this entry's commit.

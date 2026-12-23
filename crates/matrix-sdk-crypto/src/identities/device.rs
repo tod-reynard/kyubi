@@ -48,7 +48,7 @@ use crate::{
     store::{
         CryptoStoreWrapper, Result as StoreResult,
         caches::SequenceNumber,
-        types::{Changes, DeviceChanges},
+        types::Changes,
     },
     types::{
         DeviceKey, DeviceKeys, EventEncryptionAlgorithm, Signatures, SignedKey,
@@ -424,12 +424,9 @@ impl Device {
     pub async fn set_local_trust(&self, trust_state: LocalTrust) -> StoreResult<()> {
         self.inner.set_trust_state(trust_state);
 
-        let changes = Changes {
-            devices: DeviceChanges { changed: vec![self.inner.clone()], ..Default::default() },
-            ..Default::default()
-        };
-
-        self.verification_machine.store.save_changes(changes).await
+        // Kyubi (D444): on the device as it is stored now, and in turn with
+        // everything else that saves devices.
+        self.verification_machine.store.inner().save_local_trust(&self.inner, trust_state).await
     }
 
     /// Encrypt the given content for this `Device`.
