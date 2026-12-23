@@ -74,6 +74,8 @@ PanelSnap {
             report: None,
             confirm: None,
             send_as: None,
+            read_only: false,
+            paste: None,
             link: None,
             poll: None,
             attachment: None,

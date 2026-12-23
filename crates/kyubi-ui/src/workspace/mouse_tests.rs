@@ -11,7 +11,7 @@ use gpui::{
     TestAppContext, VisualTestContext, point, px, size,
 };
 use gpui_component::Root;
-use kyubi_core::layout::OpenKind;
+use kyubi_core::layout::{Axis, OpenKind, Side};
 use kyubi_matrix::account::rows::{Reaction, RoomKey, RowKey, Shield, TimelineRow};
 use kyubi_settings::groups::KeymapPreset;
 
@@ -22,6 +22,7 @@ use super::view_tests::message_row;
 use super::view_tests::rich::html_row;
 use super::view_tests::row_notes::shielded;
 use crate::a11y::Pressables;
+use crate::paste_check;
 
 const NONE: Modifiers = Modifiers {
     control: false,
@@ -212,6 +213,45 @@ fn a_drag_selects_a_messages_text(cx: &mut TestAppContext) {
     assert_eq!(clipboard(cx), "alpha", "from the composer");
     clicks(cx, from, 1);
     assert_eq!(selected_text(cx), "", "a click selects nothing");
+}
+
+/// Selected text is copied as the account of the panel it is selected in,
+/// also when the keys are in another account's composer beside it (D351).
+#[gpui::test]
+fn selected_text_is_copied_as_its_panels_account(cx: &mut TestAppContext) {
+    let (ws, cx, p) = room(cx, vec![message_row(6, false)]);
+    let other = ws.update_in(cx, |ws, window, cx| {
+        ws.accounts.push(account_one());
+        let beside = OpenKind::Beside(Axis::Horizontal, Side::After);
+        ws.open_room(1, RoomKey(1), beside, window, cx);
+        ws.layout.focused_panel().raw()
+    });
+    settle(cx);
+    assert_ne!(other, p);
+    let text = bounds(cx, &format!("text-{p}-6-0"));
+    drag(
+        cx,
+        point(text.left() + px(0.5), text.center().y),
+        point(text.right() - px(1.), text.center().y),
+    );
+    let selected = selected_text(cx);
+    assert_ne!(selected, "");
+    ws.update_in(cx, |ws, window, cx| {
+        let composer = ws.composers[&other].clone();
+        window.focus(&gpui::Focusable::focus_handle(&composer, cx), cx);
+    });
+    settle(cx);
+    assert_eq!(selected_text(cx), selected, "the selection stays");
+    cx.simulate_keystrokes("ctrl-c");
+    settle(cx);
+    assert_eq!(clipboard(cx), selected);
+    let (own, asked) = ws.update(cx, |ws, cx| {
+        let into = ws.origin(1).expect("the other account");
+        let every = serde_json::json!("other-account");
+        let asked = paste_check::check(&selected, &into, Some(&every), cx);
+        (ws.accounts[0].acct, asked.expect("it asks"))
+    });
+    assert!(asked.is_from(own));
 }
 
 /// A drag goes on into the next message, and neither shows nor copies a

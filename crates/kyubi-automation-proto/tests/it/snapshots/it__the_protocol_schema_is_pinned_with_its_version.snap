@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 44,
+  "protocol_version": 45,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -951,6 +951,19 @@ expression: schema
                 ],
                 "default": null
               },
+              "read_only": {
+                "description": "Whether the room is read-only for the account, so that a notice\nstands in place of the composer (D350, protocol 45).",
+                "type": "boolean",
+                "default": false
+              },
+              "paste": {
+                "description": "The question before text copied as another account is pasted, or\na length marker, while it waits (D351, protocol 45).",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
               "link": {
                 "description": "A link's question, while it waits (protocol 18).",
                 "anyOf": [
@@ -1340,6 +1353,19 @@ expression: schema
                   {
                     "type": "null"
                   }
+                ],
+                "default": null
+              },
+              "read_only": {
+                "description": "Whether the room is read-only for the account, so that a notice\nstands in place of the composer (D350, protocol 45).",
+                "type": "boolean",
+                "default": false
+              },
+              "paste": {
+                "description": "The question before text copied as another account is pasted, or\na length marker, while it waits (D351, protocol 45).",
+                "type": [
+                  "string",
+                  "null"
                 ],
                 "default": null
               },

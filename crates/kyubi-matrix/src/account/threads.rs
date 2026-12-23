@@ -29,7 +29,7 @@ use std::sync::Arc;
 use eyeball_im::VectorDiff;
 use futures_util::{FutureExt as _, StreamExt as _};
 use kyubi_core::key_pool::{RowAction, needs_confirmation};
-use kyubi_core::send::{SendPermit, receipt_public};
+use kyubi_core::send::SendPermit;
 use kyubi_core::thread_rules::{Subscription, ThreadFacts, UnreadCounts};
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation;
@@ -51,8 +51,8 @@ use tracing::Instrument as _;
 use super::actor::{AccountEvent, SendError};
 use super::polls::PollWatch;
 use super::readers::{MemberChanges, ReadBy, next_members};
-use super::receipts::RECEIPTS_PUBLIC;
-use super::room_settings::{self, LookupFor, RoomSettingsLookups};
+use super::receipts;
+use super::room_settings::{LookupFor, RoomSettingsLookups};
 use super::rows::{self, Keys, RoomKey, RootSummary, RowThread, TimelineRow};
 use super::send_as::{SendAs, Target};
 use crate::key_pool::{self, Seat};
@@ -989,16 +989,13 @@ impl Threads {
             .timelines
             .get(&(room, thread))
             .ok_or(ThreadError::NotOpen)?;
-        let public = receipt_public(
-            room_settings::privacy(
-                &self.client,
-                self.settings.as_ref(),
-                open.timeline.room(),
-                LookupFor::Thread,
-                RECEIPTS_PUBLIC,
-            )
-            .await,
-        );
+        let public = receipts::public_in(
+            &self.client,
+            self.settings.as_ref(),
+            open.timeline.room(),
+            LookupFor::Thread,
+        )
+        .await;
         let receipt = if public {
             ReceiptType::Read
         } else {

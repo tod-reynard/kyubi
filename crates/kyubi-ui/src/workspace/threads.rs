@@ -2325,7 +2325,12 @@ impl Workspace {
             )
             .children(send_confirm)
             .children(self.render_link_ask(p))
-            .children(composer)
+            .children(self.render_paste_ask(THREAD_VIEW, panel))
+            .children(if self.reads_only(panel) {
+                Some(self.render_read_only(THREAD_VIEW, p, account))
+            } else {
+                composer.map(gpui::IntoElement::into_any_element)
+            })
             .into_any_element()
     }
 
@@ -2694,6 +2699,8 @@ impl Workspace {
                     send_as: self
                         .thread_send_waiting(Reader::Tree, panel)
                         .map(|(send, text)| SendAsSnap { send, text }),
+                    read_only: self.reads_only(panel),
+                    paste: self.paste_question(Reader::Tree, panel),
                 })
             }
             PanelKind::ThreadList(account, room) => {

@@ -242,11 +242,23 @@ pub fn act_check(act: Act, read: PrivacyRead) -> (answer: ActAnswer)
         act is Join || act is Leave || act is Report || act is Verify ==> answer is Allowed,
         read == PrivacyRead::Value(false) || read is Absent ==> answer is Allowed,
 {
-    // A stub (D71): the verus-prover writes the body. It refuses every act,
-    // which WA-3 does not allow for a join.
-    let _ = act;
-    let _ = read;
-    ActAnswer::Refused(ActRefusal::Unread)
+    let why = match read {
+        PrivacyRead::Value(true) => ActRefusal::ReadOnly,
+        PrivacyRead::Failed => ActRefusal::Unread,
+        PrivacyRead::Value(false) | PrivacyRead::Absent => return ActAnswer::Allowed,
+    };
+    match act {
+        Act::Message
+        | Act::Reaction
+        | Act::Poll
+        | Act::Pin
+        | Act::Invite
+        | Act::SpaceEdit
+        | Act::NewRoom => ActAnswer::Refused(why),
+        Act::ReadReceipt => ActAnswer::Private,
+        Act::Typing => ActAnswer::Withheld,
+        Act::Join | Act::Leave | Act::Report | Act::Verify => ActAnswer::Allowed,
+    }
 }
 
 impl CopyNote {
@@ -282,9 +294,7 @@ impl CopyNote {
                     PasteRead::Value(PasteCheck::OtherAccount),
                 ),
     {
-        // A stub (D71): the verus-prover writes the body. The profile is
-        // wrong but for the first one, which WA-7 refuses.
-        CopyNote { from: Place { profile: 0, account: from.account }, allowed: Vec::new() }
+        CopyNote { from, allowed: Vec::new() }
     }
 
     /// Where the copy was made (WA-7), for the question to name.
@@ -292,9 +302,27 @@ impl CopyNote {
         ensures
             from == self.spec_source(),
     {
-        // A stub (D71): the verus-prover writes the body. The profile is
-        // wrong but for the first one, which WA-7 refuses.
-        Place { profile: 0, account: self.from.account }
+        self.from
+    }
+
+    /// Whether the user has allowed this copy to be pasted as `acct` (WA-7).
+    fn allows(&self, acct: AcctId) -> (r: bool)
+        ensures
+            r == self.spec_allows(acct),
+    {
+        let mut at: usize = 0;
+        while at < self.allowed.len()
+            invariant
+                at <= self.allowed@.len(),
+                forall|i: int| 0 <= i < at ==> self.allowed@[i] != acct,
+            decreases self.allowed@.len() - at,
+        {
+            if self.allowed[at].same(acct) {
+                return true;
+            }
+            at += 1;
+        }
+        false
     }
 
     /// Says whether pasting at `into` asks first. `holds` says whether the
@@ -327,13 +355,18 @@ impl CopyNote {
                 &&& read == PasteRead::Value(PasteCheck::Never) ==> answer is Paste
             },
     {
-        // A stub (D71): the verus-prover writes the body. It always asks,
-        // which WA-5 refuses for the copy's own account.
-        let _ = self.from;
-        let _ = into;
-        let _ = holds;
-        let _ = read;
-        PasteAnswer::Ask
+        let setting_asks = match read {
+            PasteRead::Value(PasteCheck::OtherAccount) | PasteRead::Failed => true,
+            PasteRead::Value(PasteCheck::OtherProfile) => self.from.profile != into.profile,
+            PasteRead::Value(PasteCheck::Never) => false,
+        };
+        if holds && setting_asks && !into.account.same(self.from.account) && !self.allows(
+            into.account,
+        ) {
+            PasteAnswer::Ask
+        } else {
+            PasteAnswer::Paste
+        }
     }
 
     /// Records that the user said yes to pasting this copy at `into`. Only the
@@ -357,10 +390,12 @@ impl CopyNote {
                 at.account != into.account ==> (#[trigger] final(self).spec_asks(at, holds, read))
                     == old(self).spec_asks(at, holds, read),
     {
-        // A stub (D71): the verus-prover writes the body. It changes nothing,
-        // which WA-7 refuses for an account not allowed before.
-        let _ = self.from;
-        let _ = into;
+        broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+        // A second yes for an account keeps the list as short as it was.
+
+        if !self.allows(into.account) {
+            self.allowed.push(into.account);
+        }
     }
 }
 

@@ -191,6 +191,10 @@ pub enum ChatError {
     /// create it.
     #[error("the chat could not be started")]
     ChatFailed,
+    /// The room, or the account, is read-only (D350), or whether it is could
+    /// not be read; nothing was sent.
+    #[error(transparent)]
+    HeldBack(#[from] super::read_only::HeldBack),
 }
 
 impl ChatError {
@@ -201,6 +205,7 @@ impl ChatError {
             Self::NoChat => "no_chat",
             Self::Identifier => "identifier",
             Self::ChatFailed => "chat_failed",
+            Self::HeldBack(why) => why.name(),
         }
     }
 }

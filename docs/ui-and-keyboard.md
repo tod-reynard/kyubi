@@ -3156,7 +3156,7 @@ composer types.
 The keys that act on a message at once (`enter`, `r`, `+`, `l`, `h`, `d`
 and the digits) rest while the panel asks something or has a dialog
 open: its context then holds `confirming`, `send_confirming`,
-`link_asking` or `dialog_open`.
+`link_asking`, `paste_asking` or `dialog_open`.
 
 #### The standard preset
 
@@ -4613,6 +4613,25 @@ handling, and stable accessibility IDs.
   formatting, only `body` is sent. Both composers colour the draft as it
   is typed, from the same parse. The setting `composer.markdown` turns
   both off for a room.
+- **A read-only room** (`composer.read_only`,
+  [D350](architecture.md#decision-records), proposed; built 2026-12-22).
+  A line stands in place of either composer, with the account's avatar,
+  an eye and "Read-only as" the account
+  (`kyubi.panel.<view>.<p>.read_only`), and a button that opens the
+  room's own settings (`room::OpenSettings`), where it can be turned off
+  for the room alone. `i`, a reply, a quote, a reaction, a pin and an
+  attachment, dropped files included, each say in the status line why
+  nothing happens. A draft written before is kept and comes back with
+  the composer.
+- **A paste as another account** (`composer.paste_check`,
+  [D351](architecture.md#decision-records), proposed; built 2026-12-22).
+  A timeline or thread panel that asks adds `paste_asking` to its
+  context and takes the focus from the field. The `AlertDialog`
+  (`kyubi.panel.<view>.<p>.paste`) names both accounts, not the text;
+  its buttons and, in `paste_asking && !Input`, `enter`
+  (`paste::Confirm`) and `escape` (`paste::Cancel`) answer it, and the
+  focus goes back to the field. It is answered before any other question
+  the panel holds. Snapshots carry it as the panel's `paste`.
 - **Height** (built 2026-12-21). Both composers are one line tall and
   grow with the draft, wrapped lines counted, up to ten lines; a longer
   draft scrolls.

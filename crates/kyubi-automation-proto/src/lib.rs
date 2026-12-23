@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 44;
+pub const PROTOCOL_VERSION: u32 = 45;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -527,6 +527,14 @@ pub enum PanelModel {
         /// waits for it.
         #[serde(default)]
         send_as: Option<SendAsSnapshot>,
+        /// Whether the room is read-only for the account, so that a notice
+        /// stands in place of the composer (D350, protocol 45).
+        #[serde(default)]
+        read_only: bool,
+        /// The question before text copied as another account is pasted, or
+        /// a length marker, while it waits (D351, protocol 45).
+        #[serde(default)]
+        paste: Option<String>,
         /// A link's question, while it waits (protocol 18).
         #[serde(default)]
         link: Option<Box<LinkAskSnapshot>>,
@@ -663,6 +671,14 @@ pub enum PanelModel {
         /// waits for it.
         #[serde(default)]
         send_as: Option<SendAsSnapshot>,
+        /// Whether the room is read-only for the account, so that a notice
+        /// stands in place of the composer (D350, protocol 45).
+        #[serde(default)]
+        read_only: bool,
+        /// The question before text copied as another account is pasted, or
+        /// a length marker, while it waits (D351, protocol 45).
+        #[serde(default)]
+        paste: Option<String>,
         /// The question a link asks before it opens, while it waits.
         #[serde(default)]
         link: Option<Box<LinkAskSnapshot>>,

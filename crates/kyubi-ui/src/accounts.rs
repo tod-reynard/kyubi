@@ -213,6 +213,20 @@ pub mod send_as {
     );
 }
 
+/// The question before text copied as one account is pasted as another
+/// (accounts-and-crypto.md, Never sending from the wrong account; D351).
+pub mod paste {
+    gpui::actions!(
+        paste,
+        [
+            /// Paste as the panel's account, which the question names.
+            Confirm,
+            /// Do not paste.
+            Cancel,
+        ]
+    );
+}
+
 /// The composer's actions. A module of their own, beside `timeline`.
 pub mod composer {
     use gpui::Action;

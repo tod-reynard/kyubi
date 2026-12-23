@@ -156,7 +156,7 @@ fn a_link_is_copied_only_when_the_clipboard_took_it(cx: &mut TestAppContext) {
 /// and is made when that holds the text.
 #[gpui::test]
 fn an_uninstalled_clipboard_is_gpuis_in_tests(cx: &mut TestAppContext) {
-    let copied = cx.update(|cx| crate::clipboard::copy("a plain text", cx));
+    let copied = cx.update(|cx| crate::clipboard::copy("a plain text", None, cx));
     assert_eq!(copied, Ok(Copied::Made));
     let held = cx.read_from_clipboard().and_then(|item| item.text());
     assert_eq!(held.as_deref(), Some("a plain text"));

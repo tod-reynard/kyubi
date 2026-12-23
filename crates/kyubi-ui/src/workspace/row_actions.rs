@@ -294,6 +294,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        // The actor would refuse it, once a question or a dialog was answered.
+        if matches!(
+            act,
+            Act::Reply | Act::Quote | Act::React(_) | Act::Pin | Act::Unpin
+        ) && self.refuse_read_only(self.layout.focused_panel(), cx)
+        {
+            return;
+        }
         if self.asks_first(panel, &act, row) {
             self.data_revision += 1;
             cx.notify();
@@ -358,13 +366,14 @@ impl Workspace {
         };
         let panel = self.layout.focused_panel().raw();
         if let Some(text) = self.selected_in(panel, row.key, window, cx) {
-            self.copied_selection(&text, cx);
+            self.copied_selection(panel, &text, cx);
             return;
         }
         self.status = Some(match &row.content {
             RowContent::Message { body } => {
                 let text = self.masked_body(&row, body);
-                StatusLine::copied("Message", clipboard::copy(&text, cx))
+                let from = self.focused_origin();
+                StatusLine::copied("Message", clipboard::copy(&text, from.as_ref(), cx))
             }
             _ => "Refused: the selected row has no text to copy".into(),
         });

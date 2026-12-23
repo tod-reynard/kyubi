@@ -301,7 +301,7 @@ impl Workspace {
         self.status = Some(match text {
             Some(text) => StatusLine::copied(
                 if address { "Room address" } else { "Room ID" },
-                clipboard::copy(&text, cx),
+                clipboard::copy(&text, None, cx),
             ),
             None if address => "Refused: the room has no address".into(),
             None => "Refused: the room is not read yet".into(),

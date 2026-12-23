@@ -182,6 +182,8 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                 account: "acct:1".to_owned(),
                 text: text("Send as Alice?"),
             }),
+            read_only: false,
+            paste: None,
             link: None,
             pinned: None,
             report: None,

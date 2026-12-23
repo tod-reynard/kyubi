@@ -151,6 +151,8 @@ icons! {
     Pin => "lucide/pin",
     /// A key: a row decrypted with another account's keys (D46, D138).
     Key => "lucide/key-round",
+    /// An eye: a room the account only reads (D350).
+    Eye => "lucide/eye",
     /// A pencil: an edited message (D138).
     Pencil => "lucide/pencil",
     /// A clock face: a message being sent (D138).

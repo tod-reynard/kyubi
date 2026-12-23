@@ -29,7 +29,7 @@ use super::{
     members_actions as members, poll_dialog_actions as poll, quiet_actions as quiet,
     report_dialog_actions as report, verification_actions as verification,
 };
-use crate::accounts::{self, composer, pooled_row, send_as};
+use crate::accounts::{self, composer, paste, pooled_row, send_as};
 use crate::actions::{palette, switcher};
 
 /// The actions of the spaces module that answer a question, which this crate
@@ -120,6 +120,7 @@ fn once_a_press(action: &dyn Action) -> bool {
             composer::Send::name_for_type(),
             pooled_row::Continue::name_for_type(),
             send_as::Confirm::name_for_type(),
+            paste::Confirm::name_for_type(),
             palette::Confirm::name_for_type(),
             switcher::Open::name_for_type(),
             switcher::OpenTab::name_for_type(),

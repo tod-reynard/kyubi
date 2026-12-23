@@ -6687,7 +6687,9 @@ gate in the account's actor.
   profile, a space, an account and a room, the narrower one deciding. So
   an account can be read-only but for one room, and one room can be
   read-only for one account while another account writes there. On is
-  the safe value.
+  the safe value. A `[thread]` block holds for what is sent, voted and
+  marked read in a thread; a reaction and a pin follow the room, as the
+  send-as check does.
 - **What it means.** The account can read there, and nobody else in the
   room sees anything it does. Refused are messages, replies, reactions,
   attachments, polls and votes, pins, invitations, changes to a space's
@@ -6698,13 +6700,21 @@ gate in the account's actor.
 - **What stays possible.** Joining and leaving, since they say which
   rooms one reads; reporting, which other members do not see; verifying
   a device or a person, and everything the encryption needs, since a
-  reader who cannot verify is less safe. Each of these has its own
-  question or its own button and does not happen by a slip of the hand.
+  reader who cannot verify is less safe; and naming the account's
+  devices, which is no act in a room, though others can look the names
+  up. Each of these has its own question or its own button and does not
+  happen by a slip of the hand.
 - **One gate.** The account's actor puts every command from the window
   to one function before it carries the command out. The function's
   match names every command, so a new one does not compile until
   somebody says what it is. The core answers (WA-1 to WA-4). The gate
   stands before the send-as check and changes nothing in it.
+- **Two rooms and links.** Adding a room to a space writes in both, so
+  either being read-only refuses it. A space counts as read-only when
+  its value as a space or as a room says so. A link to a room may join,
+  and a link to a person may start a chat: which one it is, is asked
+  once the link is resolved. A chat started from the member list counts
+  as a new one, since the window asks to open an existing chat first.
 - **Unread fails closed.** When the setting cannot be read, what others
   would see is refused, as `composer.confirm_send` does.
 - **What was sent before is sent.** A message queued while the account
@@ -6726,9 +6736,11 @@ Built on 2026-12-22 from the same list as
 and as easy to take out.
 
 - **What it does.** Kyubi remembers which account a copy was made as.
-  When that text is pasted into a composer of an account the setting
-  covers, kyubi asks first and names both accounts. Yes pastes it, and
-  the same copy is then not asked about for that account again.
+  When that text is pasted into a timeline or thread panel of an account
+  the setting covers, whether in the composer, a caption or another of
+  the panel's fields, kyubi asks first and names both accounts. Yes
+  pastes it, and the same copy is then not asked about for that account
+  again.
 - **The setting.** `composer.paste_check`: `other-account`,
   `other-profile` or `never`, from the safest to the least safe, down to
   a room. The default is `other-profile`: a profile is the boundary
@@ -6740,8 +6752,9 @@ and as easy to take out.
   kept, nothing goes on the system's clipboard beside the text, and the
   key is made at random for each run.
 - **What it does not see.** A copy made in another program, text typed
-  by hand, a part of the copied text, and a copy that another program
-  changed. It is a guard against a slip, not a wall.
+  by hand, a part of the copied text, a copy that another program
+  changed, and a paste outside the timeline and thread panels, such as
+  in a new room's name. It is a guard against a slip, not a wall.
 - **The core decides** when to ask (WA-5 to WA-8).
 
 Reason: a pasted message is the easiest way to link two accounts by

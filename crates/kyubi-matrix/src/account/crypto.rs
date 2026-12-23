@@ -294,6 +294,10 @@ pub enum CryptoError {
     /// it or sends it without history (Q70).
     #[error("the invite failed")]
     InviteFailed(InviteKey),
+    /// The room, or the account, is read-only (D350), or whether it is could
+    /// not be read; nothing was sent.
+    #[error(transparent)]
+    HeldBack(#[from] super::read_only::HeldBack),
     /// The actor has stopped.
     #[error("the account actor has stopped")]
     Gone,

@@ -74,6 +74,13 @@ pub(crate) fn serve(mut requests: mpsc::UnboundedReceiver<RoomRequest>, cx: &mut
 /// What a lookup resolves to.
 fn values(settings: &Settings, lookup: &RoomLookup) -> Vec<Option<serde_json::Value>> {
     match &lookup.room_id {
+        Some(space) if lookup.as_space => settings.space_values(
+            &lookup.account,
+            space.as_str(),
+            lookup.facts,
+            &lookup.graph,
+            &lookup.keys,
+        ),
         Some(room) => settings.room_values(
             &lookup.account,
             room.as_str(),
@@ -237,6 +244,7 @@ mod tests {
         let lookup = RoomLookup {
             account: ACCT.to_owned(),
             room_id: Some(room.try_into().expect("a room ID")),
+            as_space: false,
             facts: facts(),
             graph: SpaceGraph { rooms: Vec::new() },
             keys: vec![KEY.to_owned()],

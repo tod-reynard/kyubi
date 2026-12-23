@@ -30,7 +30,9 @@
 //! core as it is: `kyubi_core::send::receipt_public` says whether the
 //! receipt is public (SA-9), and `typing_step` which typing notice is ended
 //! and whether one is turned on (SA-10). A setting that cannot be read
-//! gives the private receipt and no typing notice. This file decides
+//! gives the private receipt and no typing notice. In a read-only room the
+//! same two hold whatever the settings say (`super::read_only`, WA-2). This
+//! file decides
 //! nothing (D15).
 
 use std::sync::Arc;
@@ -40,10 +42,12 @@ use kyubi_core::send::{
     OwnReceipt, PrivacyRead, ReceiptKind, ReceiptPermit, TypingEnd, TypingStop, receipt_check,
     receipt_public, typing_end, typing_step,
 };
+use kyubi_core::wrong_account::{Act, ActAnswer};
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::{Client, Room};
 use matrix_sdk_ui::timeline::Timeline;
 
+use super::read_only;
 use super::room_settings::{self, LookupFor, RoomSettingsLookups};
 use super::rows::RoomKey;
 use super::threads::ThreadKey;
@@ -51,7 +55,7 @@ use crate::log_events;
 use crate::storage::AcctId;
 
 /// The setting that makes read receipts public.
-pub(super) const RECEIPTS_PUBLIC: &str = "privacy.receipts.public";
+const RECEIPTS_PUBLIC: &str = "privacy.receipts.public";
 /// The setting that allows typing notices.
 const TYPING_SEND: &str = "privacy.typing.send";
 
@@ -209,8 +213,8 @@ impl Receipts {
     ) -> Result<Done, ReceiptError> {
         let timeline = named(&permit, main, thread).ok_or(ReceiptError::NotOpen)?;
         let target = LookupFor::of(permit.thread().as_ref());
-        let read = self.privacy(target, timeline.room(), RECEIPTS_PUBLIC).await;
-        let public = receipt_public(read);
+        let settings = self.settings.as_ref();
+        let public = public_in(&self.client, settings, timeline.room(), target).await;
         let receipt = if public {
             ReceiptType::Read
         } else {
@@ -235,7 +239,14 @@ impl Receipts {
         let timeline = named(&permit, main, thread).ok_or(ReceiptError::NotOpen)?;
         let room = timeline.room().clone();
         let target = LookupFor::of(permit.thread().as_ref());
-        let read = self.privacy(target, &room, TYPING_SEND).await;
+        // A notice withheld in a read-only room (WA-2) is one its setting
+        // turns off: one that is on is still ended.
+        let settings = self.settings.as_ref();
+        let answer = read_only::in_room(&self.client, settings, Act::Typing, &room, target).await;
+        let read = match answer {
+            ActAnswer::Allowed => self.privacy(target, &room, TYPING_SEND).await,
+            _ => PrivacyRead::Value(false),
+        };
         // Which notice is ended, and whether one is turned on, is the
         // core's (SA-10).
         let on = self.typing.as_ref().map(|(key, _)| key.0);
@@ -280,6 +291,24 @@ impl Receipts {
     async fn privacy(&self, target: LookupFor, room: &Room, key: &str) -> PrivacyRead {
         room_settings::privacy(&self.client, self.settings.as_ref(), room, target, key).await
     }
+}
+
+/// Whether a read receipt the account sends in `room`, or for a thread of
+/// it, is public, as `privacy.receipts.public` resolves there now (SA-9). In
+/// a read-only room it is private whatever that setting says (WA-2).
+pub(super) async fn public_in(
+    client: &Client,
+    settings: Option<&(String, RoomSettingsLookups)>,
+    room: &Room,
+    target: LookupFor,
+) -> bool {
+    let own = match read_only::in_room(client, settings, Act::ReadReceipt, room, target).await {
+        ActAnswer::Allowed => {
+            room_settings::privacy(client, settings, room, target, RECEIPTS_PUBLIC).await
+        }
+        _ => PrivacyRead::Value(false),
+    };
+    receipt_public(own)
 }
 
 /// The open timeline a permit names: the room's main timeline, or the

@@ -77,6 +77,8 @@ mod preview_rules;
 mod previews;
 #[path = "../quiet.rs"]
 mod quiet;
+#[path = "../read_only.rs"]
+mod read_only;
 #[path = "../readers.rs"]
 mod readers;
 #[path = "../receipts.rs"]
