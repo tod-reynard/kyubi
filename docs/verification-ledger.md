@@ -47537,6 +47537,238 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   is written out: the entry with an `a`, or a `1` between brackets, for
   each wildcard.
 
+### 2026-12-22, Person panel, not verified
+
+- **Component and properties**:
+  [111. Person panel](verification.md#111-person-panel), a new
+  component, PV-1 to PV-17, in a new module, `kyubi-core::person`
+  (`person_asks`, `mutual_rooms`, `device_reads`, `text_cut` and
+  `field_cut`, with their input and answer types). Specified and frozen
+  (`c1b547dc`, PV-1 to PV-15), audited, amended and frozen again; not
+  proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier (D71), a subagent of the session that wrote D440 and
+  D441 and writes the shell's side (Claude Code harness, cloud
+  container), at a reasoning-effort setting of 8, not the definition's.
+  No switch of model; no subagent was started. The amendment: the same
+  model, role and setting, a second subagent of that session. Prover:
+  not yet.
+
+- **Size**: `person.rs` 956 lines, 654 of them neither blank nor
+  comment: 15 specification functions (two of them only for the
+  examples), ten lemmas with empty bodies, and five exec functions,
+  their stubs two lines each. `Debug` impls for the twelve types in
+  `fmt.rs`. As first frozen: 692 and 465 lines, 12 specification
+  functions, seven lemmas, four exec functions.
+
+- **Effort**: one session, the wall-clock time not measured. One Verus
+  run on a draft, `check-verus.yml` run 51149733230 (commit `d9541a5b`),
+  the whole crate with `--no-cheating`: well formed on its first run,
+  5,689 verified and 9 errors, each a postcondition, in the four stubs
+  and in five of the seven lemmas. `lemma_pv9_a_block_is_passed_over`
+  and `lemma_pv_devices_in_values` verified with their empty bodies. The
+  frozen text differs from the draft in the place of three comments,
+  which verusfmt 0.7.4 asked for (`check.yml` run 51149733320). Clippy
+  ran there and in the container, clean; `scripts/verus-api-check.py`
+  had 0 findings. For the amendment, one run on a draft of it,
+  `check-verus.yml` run 51156570529 (commit `910aa540`): well formed on
+  its first run, 5,696 verified and 11 errors, each a postcondition, in
+  the five stubs and in six of the ten lemmas. PV-9's lemma, both of
+  PV-16 and `lemma_pv_devices_in_values` verified with their empty
+  bodies. The frozen text is the draft's, unchanged.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  PV-1 to PV-4: the literal clauses of `person_asks`. PV-5 and PV-6: the
+  literal clauses of `mutual_rooms` and `lemma_pv5_rooms_in_values`.
+  PV-7: the clause that every room answered is joined, and
+  `lemma_pv7_the_servers_word_adds_only_joined_rooms`. PV-8 to PV-12:
+  the literal clauses of `device_reads`, one for each answer and one for
+  each value of `send_to`, where `spec_device_reads` goes by the SDK's
+  order of decision; `lemma_pv9_a_block_is_passed_over`; and
+  `lemma_pv_devices_in_values`. PV-13: the literal clauses on both
+  limits and `lemma_pv13_a_break_stands_between_two_lines`. PV-14: the
+  literal clauses on where a cut stands,
+  `lemma_pv14_looser_limits_show_no_less` and
+  `lemma_pv14_cuts_in_values`. PV-15: the signatures. PV-16: the clause
+  on `OnRequest`, the clause that no device held as verified is given a
+  refusal, `lemma_pv16_only_a_refusal_of_an_own_device_gives_way` and
+  `lemma_pv16_own_devices_in_values`. PV-17: the literal clauses, with
+  the limits as numbers, and `lemma_pv17_fields_in_values`.
+
+- **Mutants**: planned for the independent mutation pass (D84); Verus
+  ran none but the stubs. Misreadings, each applied to the specification
+  function and the body together:
+  - (1) PV-1, a restored panel asks for the profile as an opened one
+    does: PV-1's clause;
+  - (2) PV-2, a refresh asks only for the mutual rooms, or `KeysAsked`
+    for the profile too: PV-2's and PV-4's clauses;
+  - (3) PV-3, the mutual rooms asked of oneself, or where the server
+    does not offer them: PV-3's first clause;
+  - (4) PV-3, asked only on an opening: PV-3's second clause;
+  - (5) PV-4, a refresh sends a key query: PV-4's first clause;
+  - (6) PV-5, a room the server names is mutual whether or not the
+    account is joined: the clause on `joined`, PV-7's lemma and the
+    values;
+  - (7) PV-5, both the store and the server must name a room: the two
+    clauses on rooms that may not be left out;
+  - (8) PV-5, the server's answer, where it names any room, replaces the
+    store's: the clause on `here`;
+  - (9) PV-5, a space counts: the clause on `space`;
+  - (10) PV-9, a blocked device does not read under
+    `cross-signed-devices`: the clause on that value, the one on
+    `Blocked`, PV-9's lemma and the values;
+  - (11) PV-8, an unverified own identity keeps messages back under
+    every value: the clause on `OwnUnverified`;
+  - (12) PV-8, the changed identity of the person told before the
+    account's own: the clauses on `OwnerChanged` and on `NoOwnIdentity`;
+  - (13) PV-8, a changed identity keeps back a message under
+    `all-devices` too: the clause on `OwnerChanged` and the values;
+  - (14) PV-9, a device must be verified, not only signed: the clause on
+    `CrossSigned` and the values;
+  - (15) PV-10, a dehydrated device is treated as any other: the clause
+    on `All` and the values;
+  - (16) PV-10, every unsigned device is withheld from under
+    `all-devices`: the same;
+  - (17) PV-11, a device marked as ignored does not read, or a blocked
+    one that is verified by cross-signing does: the clause on
+    `Verified`, and the one on `Blocked`;
+  - (18) PV-12, the account's own device goes by its signature: the
+    clauses on `Reads` and the values;
+  - (19) PV-13, a `'\n'` ends a line, so that a text ending with one has
+    no empty line after it: PV-13's lemma, and `"ab\n"` in the values;
+  - (20) PV-13, the breaks counted against the limit, so one line too
+    many: the clause for one line, and the values;
+  - (21) PV-13, the empty text is one line: PV-13's lemma, and the
+    clause for no line;
+  - (22) PV-14, a text with too many lines is cut after the break: the
+    clause for one line, and `"ab\ncd"`;
+  - (23) PV-14, a text too long is cut back to its last line break: the
+    clause on a cut text, and `"ab\ncd"` at 4;
+  - (24) PV-13, `'\r'` parts lines too: the clause on a text without
+    `'\n'`, and `"a\rb"`;
+  - (32) PV-4, the button sends a key query also for a person whose list
+    matrix-sdk follows, or only for one it follows: PV-4's first clause;
+  - (33) PV-16, a blocked own device is `Blocked` although it is
+    verified, as the spec had it before the audit: the clauses on
+    `OnRequest` and on `Blocked`, the one on the four refusals, and the
+    values;
+  - (34) PV-16, only the local trust state counts as verified, or only
+    cross-signing does: the clause on `OnRequest` and the values;
+  - (35) PV-16, another person's verified device gets keys by asking
+    too: PV-16's relation and the values;
+  - (36) PV-16, a dehydrated device does: the same;
+  - (37) PV-16, `OnRequest` is told in place of `NothingSent`: the
+    clauses of PV-8 and the values;
+  - (38) PV-17, the biography's limits for every field, or the limits of
+    lines and characters exchanged: the clauses with the numbers and the
+    values;
+  - (39) PV-17, `<` for `<=`, so that a text as long as its limit loses
+    a character: the values.
+
+  Slips, the body alone:
+  - (25) the last room of the list not looked at: the clauses on rooms
+    that may not be left out;
+  - (26) a room pushed twice, once for the store and once for the
+    server: PV-6's clause;
+  - (27) `Trust::Verified` and `Trust::Ignored` in the wrong arm: the
+    clause on `Verified`;
+  - (28) `owner` read for `own`: PV-8's clauses;
+  - (29) `<=` for `<` at the limit of characters: the clause on it;
+  - (30) a limit of 0 lines not looked at: the clause for it;
+  - (31) `most_lines - 1` taken without a check, at 0: Verus's own check
+    of underflow;
+  - (40) `this` not looked at before `own_user`, so that the device the
+    account runs on is `OnRequest`: the clauses on `Reads`;
+  - (41) the arms of `Field` exchanged: PV-17's clauses.
+
+- **Second check**: missing. The row "Person panel" of verification.md's
+  *Property tests in the shell* describes the test; the `TODO.md` item
+  is "The person panel's property test", for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed: the bodies
+  need slices, `Vec::push` and comparisons.
+
+- **Spec review**: checked by the specifier against D440, D441, Q740 and
+  the brief of the session that wrote them, and `device_reads` against
+  matrix-sdk-crypto 0.20.1's `share_strategy.rs`,
+  `identities/device.rs`, `identities/user.rs` and `store/mod.rs`. A
+  script outside the tree, in Python, held the specification to a
+  transcription of the SDK's three strategies over all 1,344 states they
+  read, and found the literal clauses to leave exactly one answer for
+  all 1,728 inputs of `device_reads`, all 16 of `person_asks`, and every
+  list of up to three rooms; `text_cut`'s rule, its clauses and the
+  values were held to a reference that splits and joins lines, for every
+  text of up to six characters over two characters and a break. It is
+  not the second check: its author wrote the specification. The brief
+  had no input for the account's own device; `this` was added, since the
+  SDK leaves that device out of the recipients (section 111,
+  *Readings chosen*). The callers were being written at the same time
+  and were not read. On the high-stakes list since this entry; the owner
+  has not read the top-level statements.
+
+  Audited (D89) the same day by the verus-auditor (Fable 5.2 at `high`,
+  by its definition), on `c1b547dc`, before any proof. Five findings,
+  answered by the session that wrote D440 and D441, which changed both
+  records for them (`e50ca755`), and put into the spec by the specifier:
+  - (1) `device_reads` said that a blocked or unsigned device of the
+    account's own user reads nothing, while matrix-sdk-crypto gives any
+    key to such a device when it asks, if the account holds it as
+    verified (`should_share_key`). Accepted: `PersonDevice::own_user`,
+    the answer `OnRequest`, PV-16, and what section 111 says of it under
+    "Not proved". `lemma_pv9_a_block_is_passed_over` was restated, since
+    a local mark as verified now changes the answer for an own device
+    that is not signed; that a block changes none stays.
+  - (2) The rule that a key query is for a person whose devices are not
+    known stood only on the button's place on the screen. Accepted, with
+    another fact than whether the list was ever fetched:
+    `PersonFacts::devices_followed`, and PV-4 reads it.
+  - (3) D440's limits were the shell's to pass. Accepted: `Field`,
+    `field_cut`, the limits as constants, PV-17. `text_cut` stays under
+    it, public only for the property test.
+  - (4) That a refresh asks for the mutual rooms again was a reading
+    against D441's wording. Accepted: D441 says so now, and the reading
+    is gone. So is the one that a space is no mutual room.
+  - (5) `IdentityChanged` and `OwnerChanged` were described as the
+    person's change alone, while the verification violation also follows
+    a change of the account's own identity. Accepted as wording; the
+    names stay.
+
+  The specifier then read `share_strategy.rs` and `gossiping/machine.rs`
+  again and held the amended spec to a transcription of both over the
+  same 1,344 states: no disagreement; three of them are `OnRequest`, and
+  in nine more matrix-sdk would serve a request, had a dehydrated device
+  a client to send one. The literal clauses leave exactly one answer for
+  all 3,456 inputs of `device_reads` and all 32 of `person_asks`, and
+  the new lemmas and values hold in the same model. The amended text was
+  not sent back to the auditor.
+
+- **Upgrade breakage**: none yet. A new matrix-sdk needs
+  `share_strategy.rs` and `gossiping/machine.rs` read again: nothing in
+  the proof notices a change there, only the property test would.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  and what section 111 lists under "Not proved".
+
+- **Notes**: until the proof lands the stubs ask nothing, list no room,
+  call every device `NotVerified` and show no text. For the prover:
+  `text_cut`'s maximality needs that a longer beginning has no fewer
+  lines, one induction over `spec_breaks`; the values need
+  `reveal_strlit` for each text. The values of PV-17 need how many
+  breaks a text of one repeated character has, one induction each for
+  `'a'` and `'\n'`, and a longer beginning refuted by it.
+
 ### 2026-12-22, The inbox, not verified
 
 - **Component and properties**:

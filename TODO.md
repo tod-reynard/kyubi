@@ -1689,6 +1689,36 @@ What M6 built is under Done. What is left of the rules in
       with each survivor fixed or explained, and `hit_put` stays well
       under the limit when unrelated functions are added to the module.
 
+- [ ] Person panel, component 111 (PV-1 to PV-17;
+      [verification.md §111](docs/verification.md#111-person-panel),
+      [D440, D441](docs/architecture.md#decision-records)): the spec of
+      `kyubi-core::person` (`person_asks`, `mutual_rooms`,
+      `device_reads`, `text_cut` and `field_cut`) was frozen on
+      2026-12-22, audited by the verus-auditor
+      ([D89](docs/architecture.md#decision-records)) and frozen again
+      the same day with the audit's five findings answered (ledger entry
+      "Person panel"), with stubs that ask nothing, list no room, call
+      every device not verified and show no text. The shell's callers
+      are `kyubi-matrix`'s `account/person.rs` and `kyubi-ui`'s
+      `workspace/person.rs`. Left: the proof by the verus-prover, the
+      owner's reading of the top-level statements (the component is on
+      the high-stakes list), and the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). Done when the gate
+      passes with the five bodies and every lemma proved, the ledger
+      says whether the owner has read the statements, and the mutation
+      pass has run with each survivor fixed or explained.
+
+- [ ] The person panel's property test (PV-1 to PV-14, PV-16 and PV-17;
+      [verification.md](docs/verification.md#property-tests-in-the-shell)),
+      for neither Verus role (D77), in `kyubi-matrix`, written from
+      D440, D441 and matrix-sdk-crypto's source without reading
+      `person`'s specification functions, as the row "Person panel" of
+      verification.md's *Property tests in the shell* describes it;
+      `device_reads` is compared with whom the library itself gives a
+      room key, with a message and on request, through the shell's own
+      conversion. Done when the test exists, fails on the frozen spec's
+      stubs and passes on the proved bodies.
+
 - [ ] Docks and the centre's edits, component 61 (DK-1 to DK-5;
       [verification.md §61](docs/verification.md#61-docks-and-the-centres-edits),
       [D160](docs/architecture.md#decision-records)): the independent

@@ -50,6 +50,9 @@
 //! setting is set in ([`settings_search`]). For a copy of a message's text:
 //! which parts of the stretch are copied as text, and which stand for a
 //! masked spoiler ([`copied`]).
+//! For the panel of one person: what it asks the homeserver, which rooms are
+//! mutual, whether a device reads what the account sends, and where a long
+//! text is cut ([`person`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
 //! their order and how many are avatars ([`readers`]). For an account's
 //! identity reset: which call comes next, and that the old key backup is
@@ -190,6 +193,8 @@ pub mod network;
 pub mod notify;
 
 pub mod palette;
+
+pub mod person;
 
 pub mod pins;
 
