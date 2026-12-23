@@ -169,7 +169,7 @@ fn the_source_opens_in_a_panel_of_its_own(cx: &mut TestAppContext) {
     cx.dispatch_action(ViewSource);
     assert_eq!(
         status(&workspace, cx).as_deref(),
-        Some("Refused: no message selected")
+        Some("Refused: select a message first")
     );
     workspace.update(cx, |ws, _| {
         ws.timeline_ui.entry(panel).or_default().selected = Some(RowKey(5));

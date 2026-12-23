@@ -5,10 +5,12 @@
 //! ([accounts-and-crypto.md, When the history share fails](../../../../docs/accounts-and-crypto.md#when-the-history-share-fails-q70);
 //! D46, the owner's answer to Q70).
 //!
-//! `invite::Open` (`space i u` in a timeline) opens the dialog in the
-//! focused timeline panel, for its room and through its account (D11),
-//! with a field for the user ID and focus in it. `enter`
-//! (`invite_dialog::Send`) has the core's parser read the text
+//! `invite::Open` (`space i u` in a timeline, the button of a member list
+//! and a room's menu) opens the dialog in the timeline of the room in focus,
+//! through its account (D11), with a field for a name or a user ID and
+//! focus in it. Under the field stand the people the account chats with
+//! (`invite_people.rs`, D498): `enter` on one of them puts their user ID in
+//! the field. Otherwise `enter` (`invite_dialog::Send`) has the core's parser read the text
 //! (`kyubi_core::ids::UserId::parse`, through `Invitee::parse`); text it
 //! refuses sends nothing and the dialog stays. Otherwise the account's actor
 //! invites the user, sharing the room's history first (MSC4268,
@@ -42,13 +44,16 @@ use std::collections::HashMap;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, Focusable as _, IntoElement as _,
-    ParentElement as _, Role, Window,
+    ParentElement as _, Role, Subscription, Window,
 };
-use gpui_base::input::{InputAccessibility, InputState};
+use gpui_base::input::{InputAccessibility, InputEvent, InputState};
+use kyubi_core::composer::EnterStep;
+use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::crypto::{CryptoError, CryptoOutcome, InviteKey, Invitee, reply};
-use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::account::rows::{Membership, RoomKey};
 
+use super::invite_people::{NOBODY, Suggestions};
 use super::questions::Answer;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
@@ -98,12 +103,26 @@ pub mod actions {
     gpui::actions!(
         invite_dialog,
         [
-            /// Invite the user the field names.
+            /// Invite the user the field names, or put the selected person
+            /// in it.
             Send,
+            /// Select the next person the invite dialog suggests.
+            SelectNext,
+            /// Select the previous person the invite dialog suggests.
+            SelectPrev,
             /// Close the invite dialog without inviting.
             Cancel,
         ]
     );
+
+    /// Put a person the invite dialog suggests in its field.
+    #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
+    #[action(namespace = invite_dialog)]
+    pub struct Take {
+        /// The person's key in this run; the selected one when absent.
+        #[serde(default)]
+        pub user: Option<u64>,
+    }
 }
 
 /// What the without-history choice says.
@@ -118,6 +137,10 @@ struct InviteDialog {
     account: usize,
     room: RoomKey,
     input: Entity<InputState>,
+    /// Whom it suggests.
+    people: Suggestions,
+    /// Lists them again as the text changes.
+    _changes: Subscription,
     /// Whether its invite is out, waiting for the actor's answer.
     sending: bool,
 }
@@ -162,6 +185,25 @@ impl InvitesUi {
         self.pending
     }
 
+    /// Whom panel `panel`'s dialog suggests.
+    pub(super) fn people_mut(&mut self, panel: u64) -> Option<&mut Suggestions> {
+        self.dialogs
+            .get_mut(&panel)
+            .map(|dialog| &mut dialog.people)
+    }
+
+    /// Panel `panel`'s field.
+    pub(super) fn input(&self, panel: u64) -> Option<Entity<InputState>> {
+        let dialog = self.dialogs.get(&panel)?;
+        Some(dialog.input.clone())
+    }
+
+    /// The account and the room of panel `panel`'s dialog.
+    pub(super) fn place(&self, panel: u64) -> Option<(usize, RoomKey)> {
+        let dialog = self.dialogs.get(&panel)?;
+        Some((dialog.account, dialog.room))
+    }
+
     /// Notes a failed invite of `account`, once: the actor's event and the
     /// command's answer both report it.
     fn note_failed(&mut self, account: usize, invite: InviteKey, room: RoomKey) {
@@ -200,6 +242,10 @@ impl InvitesUi {
 pub struct InviteSnap {
     /// How many characters the field holds.
     pub chars: usize,
+    /// The names of the people suggested.
+    pub people: Vec<String>,
+    /// The place of the selected one, from 1.
+    pub selected: Option<usize>,
     /// Whether its invite is out.
     pub sending: bool,
 }
@@ -214,15 +260,25 @@ pub struct FailedInviteSnap {
 }
 
 impl Workspace {
-    /// `invite::Open`: opens the invite dialog in the focused timeline
-    /// panel and focuses its field.
+    /// `invite::Open`: opens the invite dialog in the timeline of the room
+    /// in focus and focuses its field.
     pub(super) fn open_invite(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let panel = self.layout.focused_panel();
-        let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
-            self.status = Some("Refused: invite from a room's timeline".into());
-            cx.notify();
+        let Some((account, room)) = self.room_in_focus() else {
+            self.refuse("Refused: go to a room first", cx);
             return;
         };
+        if self.membership_of(account, room) != Some(Membership::Joined) {
+            self.refuse("Refused: only a member of a room can invite to it", cx);
+            return;
+        }
+        let timeline = PanelKind::Timeline(account, room);
+        if self.panel_kind(self.layout.focused_panel()) != timeline {
+            self.open_room(account, room, OpenKind::Target, window, cx);
+        }
+        let panel = self.layout.focused_panel();
+        if self.panel_kind(panel) != timeline {
+            return;
+        }
         let p = panel.raw();
         let room_name = self
             .accounts
@@ -230,25 +286,35 @@ impl Workspace {
             .map_or_else(String::new, |m| m.room_name(room));
         let id = format!("kyubi.panel.timeline.{p}.invite.user");
         let input = cx.new(|cx| {
-            let mut state = InputState::new(window, cx).placeholder("@name:server");
+            let mut state = InputState::new(window, cx).placeholder("Name or @name:server");
             state.set_accessibility(
                 InputAccessibility::new(Some(Role::TextInput))
-                    .with_label(Some(format!("User ID to invite to {room_name}").into()))
+                    .with_label(Some(
+                        format!("Name or user ID to invite to {room_name}").into(),
+                    ))
                     .with_accessibility_id(Some(id.into()))
                     .with_value_exposed(false),
             );
             state
         });
         let handle = input.read(cx).focus_handle(cx);
+        let changes = cx.subscribe(&input, move |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.suggest_people(p, (account, room), cx);
+            }
+        });
         self.invites.dialogs.insert(
             p,
             InviteDialog {
                 account,
                 room,
                 input,
+                people: Suggestions::default(),
+                _changes: changes,
                 sending: false,
             },
         );
+        self.ask_invitable(p, account, room, cx);
         window.focus(&handle, cx);
         self.data_revision += 1;
         cx.notify();
@@ -268,9 +334,13 @@ impl Workspace {
             cx.notify();
             return;
         }
+        if let EnterStep::Accept { .. } = dialog.people.enter() {
+            self.take_invitee(None, window, cx);
+            return;
+        }
         let text = dialog.input.read(cx).value().to_string();
         let Some(user) = Invitee::parse(&text) else {
-            self.status = Some("Refused: that is not a user ID".into());
+            self.status = Some("Refused: that is not a user ID, such as @name:server".into());
             cx.notify();
             return;
         };
@@ -354,6 +424,23 @@ impl Workspace {
         }
     }
 
+    /// Whom panel `p`'s dialog suggests and what is typed there, while the
+    /// dialog is still that of the account and room `at`.
+    pub(super) fn suggesting(
+        &mut self,
+        p: u64,
+        at: (usize, RoomKey),
+        cx: &gpui::App,
+    ) -> Option<(&mut Suggestions, String)> {
+        let dialog = self.invites.dialogs.get_mut(&p)?;
+        ((dialog.account, dialog.room) == at).then(|| {
+            (
+                &mut dialog.people,
+                dialog.input.read(cx).value().to_string(),
+            )
+        })
+    }
+
     /// Forgets the dialogs of panels that are gone. `live` lists the open
     /// panels' raw IDs.
     pub(super) fn keep_invites(&mut self, live: &[u64]) {
@@ -384,7 +471,7 @@ impl Workspace {
     ) {
         let PanelKind::Timeline(account, room) = self.panel_kind(self.layout.focused_panel())
         else {
-            self.status = Some("Refused: choose from the room's timeline".into());
+            self.status = Some("Refused: choose in the room itself".into());
             cx.notify();
             return;
         };
@@ -476,22 +563,42 @@ impl Workspace {
     }
 
     /// Panel `p`'s invite dialog, while it is open.
-    pub(super) fn render_invite(&self, p: u64, room_name: &str) -> Option<AnyElement> {
+    pub(super) fn render_invite(
+        &self,
+        p: u64,
+        room_name: &str,
+        cx: &gpui::App,
+    ) -> Option<AnyElement> {
         let dialog = self.invites.dialogs.get(&p)?;
         let text = format!("Invite someone to {room_name}, sharing the room's history");
         let id = format!("kyubi.panel.timeline.{p}.invite");
+        let at = (dialog.account, dialog.room);
         let answers = if dialog.sending {
             vec![Answer::plain("cancel", "Close".to_owned(), actions::Cancel)]
         } else {
+            // With a person selected the press only puts them in the field.
+            let picks = matches!(dialog.people.enter(), EnterStep::Accept { .. });
+            let does = if picks { "Choose" } else { "Invite" };
             vec![
-                Answer::strong("send", "Invite".to_owned(), actions::Send),
+                Answer::strong("send", does.to_owned(), actions::Send),
                 Answer::cancel(actions::Cancel),
             ]
         };
         Some(
             self.question(Role::Dialog, &id, text.clone())
                 .child(crate::emoji::text(text))
-                .child(self.add_field("User ID", "InviteDialog", &dialog.input))
+                .child(self.add_field("Name or user ID", "InviteDialog", &dialog.input))
+                .children(
+                    (!dialog.sending)
+                        .then(|| self.render_suggestions(p, at, &dialog.people))
+                        .flatten(),
+                )
+                .children(
+                    dialog
+                        .people
+                        .finds_nobody(&dialog.input.read(cx).value())
+                        .then(|| self.question_note(NOBODY)),
+                )
                 .children(
                     dialog
                         .sending
@@ -547,8 +654,11 @@ impl Workspace {
     /// Panel `p`'s invite dialog, for its snapshot.
     pub(super) fn invite_snap(&self, p: u64, cx: &gpui::App) -> Option<InviteSnap> {
         let dialog = self.invites.dialogs.get(&p)?;
+        let (people, selected) = dialog.people.snap();
         Some(InviteSnap {
             chars: dialog.input.read(cx).value().chars().count(),
+            people,
+            selected,
             sending: dialog.sending,
         })
     }

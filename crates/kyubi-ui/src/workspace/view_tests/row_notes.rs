@@ -12,12 +12,13 @@ use std::sync::Arc;
 
 use gpui::{Bounds, Entity, Pixels, TestAppContext, VisualTestContext};
 use kyubi_matrix::account::rows::{
-    RoomKey, RowContent, RowKey, RowPool, RowSource, SendFailure, SendState, Shield, TimelineRow,
+    RoomKey, RowContent, RowKey, RowPool, RowSource, SendFailure, SendState, SentAs, Shield,
+    TimelineRow,
 };
 use kyubi_matrix::storage::AcctId;
 
 use super::super::Workspace;
-use super::super::row_notes::Kind;
+use super::super::row_notes::{Kind, placed};
 use super::message_row;
 use super::source::{shown, status, unknown};
 use crate::accounts::{Reader, ShowRowNotes};
@@ -38,7 +39,7 @@ const SNAP: f32 = 1.;
 /// the tooltip draws escaped and names.
 const LOOK_ALIKE: &str = "@ad\u{430}:example.org";
 
-/// Every note's name in its debug selector, in the head's order.
+/// Every note's name in its debug selector.
 const NAMES: [&str; 5] = ["shield", "edited", "pinned", "badge", "send"];
 
 /// `row` sent at [`TIME`].
@@ -144,49 +145,133 @@ fn part(cx: &mut VisualTestContext, panel: u64, key: u64, what: &str) -> Option<
     cx.debug_bounds(selector)
 }
 
-/// D138: in every row kind the time is the head's last part, ending at
-/// the head's right edge, and every row's time ends in one column; each
-/// note stands before the time. Checked in a wide panel and a narrow one.
+/// D703: in every row kind the time ends in one column, and beside it the
+/// note of the encryption has a column of its own, there on a row without
+/// one too. The notes of the message itself follow its text, and how far its
+/// sending is stands under the time, where its readers will. Checked in a
+/// wide panel and a narrow one.
 #[gpui::test]
-fn the_time_is_last_in_every_row_kind_and_in_one_column(cx: &mut TestAppContext) {
+fn every_note_has_its_place_in_every_row_kind(cx: &mut TestAppContext) {
     let (_workspace, cx, panel) = drawn_rows(cx);
+    let near = |a: Pixels, b: Pixels| (f32::from(a) - f32::from(b)).abs() <= SNAP;
     for width in [1600., 560.] {
         cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(1400.)));
         draw(cx);
-        let mut column: Option<f32> = None;
+        let mut columns: Option<(Pixels, Pixels)> = None;
         for key in 1..=9 {
             let case = format!("{width} px wide, row {key}");
             let time = part(cx, panel, key, "time").unwrap_or_else(|| panic!("{case}: no time"));
-            let marks = part(cx, panel, key, "marks").expect("the marks are drawn");
             let head = part(cx, panel, key, "head").expect("the head is drawn");
+            let lock = part(cx, panel, key, "lock").expect("the column is there");
             assert!(
-                (f32::from(time.right()) - f32::from(marks.right())).abs() <= SNAP,
-                "{case}: the time {time:?} ends the marks {marks:?}"
+                near(time.right(), head.right()),
+                "{case}: the time {time:?} ends the head {head:?}"
             );
             assert!(
-                (f32::from(marks.right()) - f32::from(head.right())).abs() <= SNAP,
-                "{case}: the marks {marks:?} end at the head's edge {head:?}"
+                lock.left() > time.right(),
+                "{case}: {lock:?} after {time:?}"
             );
-            let right = f32::from(time.right());
-            let first = *column.get_or_insert(right);
-            assert!(
-                (right - first).abs() <= SNAP,
-                "{case}: the time ends at {right}, not in the column at {first}"
-            );
+            let (ends, starts) = *columns.get_or_insert((time.right(), lock.left()));
+            assert!(near(time.right(), ends), "{case}: the time's column");
+            assert!(near(lock.left(), starts), "{case}: the lock's column");
             for name in NAMES {
-                if let Some(note) = part(cx, panel, key, name) {
-                    assert!(
-                        note.right() <= time.left(),
-                        "{case}: the {name} note {note:?} stands before the time {time:?}"
-                    );
-                    assert!(
-                        note.top() < time.bottom() && time.top() < note.bottom(),
-                        "{case}: the {name} note {note:?} is on the time's line {time:?}"
-                    );
+                let Some(note) = part(cx, panel, key, name) else {
+                    continue;
+                };
+                let case = format!("{case}, {name} at {note:?}");
+                match name {
+                    "shield" | "badge" => {
+                        assert!(near(note.left(), lock.left()), "{case}: in {lock:?}");
+                        assert!(note.right() <= lock.right(), "{case}: in {lock:?}");
+                        assert!(
+                            note.top() < time.bottom() && time.top() < note.bottom(),
+                            "{case}: on the time's line {time:?}"
+                        );
+                    }
+                    "send" => {
+                        assert!(near(note.right(), time.right()), "{case}: under {time:?}");
+                        assert!(note.top() >= time.bottom(), "{case}: under {time:?}");
+                    }
+                    _ => {
+                        assert!(note.top() >= head.bottom(), "{case}: under {head:?}");
+                        assert!(note.right() < time.left(), "{case}: before {time:?}");
+                    }
                 }
             }
         }
     }
+}
+
+/// D703: the notes of a message follow the last word of its text, on that
+/// word's line, whether it is one line or several, and never leave the
+/// text's width.
+#[gpui::test]
+fn a_message_s_own_notes_follow_its_last_word(cx: &mut TestAppContext) {
+    let said = |key: u64, words: usize| {
+        let mut row = timed(message_row(key, false));
+        row.content = RowContent::Message {
+            body: "word ".repeat(words).trim_end().to_owned(),
+            sent_as: SentAs::Text,
+        };
+        (row.edited, row.pinned) = (true, true);
+        row
+    };
+    let counts = [1, 2, 9, 40, 41, 42, 43, 44, 45];
+    let rows = (1..).zip(counts).map(|(key, words)| said(key, words));
+    let rows = rows.collect();
+    let (workspace, cx, panel) = drawn_rows(cx);
+    super::source::reset(&workspace, cx, rows);
+    for width in [1000., 560.] {
+        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(2400.)));
+        draw(cx);
+        let mut lefts = std::collections::BTreeSet::new();
+        for key in (1..).take(counts.len()) {
+            let case = format!("{width} px wide, row {key}");
+            let frame = part(cx, panel, key, "frame").expect("the row is drawn");
+            let column = part(cx, panel, key, "readers-column").expect("the column");
+            let edited = part(cx, panel, key, "edited").expect("edited");
+            let pinned = part(cx, panel, key, "pinned").expect("pinned");
+            assert!(pinned.left() > edited.right(), "{case}");
+            assert!(pinned.right() <= column.left(), "{case}: {pinned:?}");
+            assert!(pinned.top() < edited.bottom() && edited.top() < pinned.bottom());
+            // On the last line: less than a line above the row's end.
+            let under = frame.bottom() - edited.bottom();
+            assert!(
+                under >= gpui::px(0.) && under < edited.size.height,
+                "{case}"
+            );
+            lefts.insert(f32::from(edited.left()).round().to_string());
+        }
+        assert!(lefts.len() > 4, "each after its own text: {lefts:?}");
+    }
+}
+
+/// D703: a message another account decrypted (D46) that has a shield too has
+/// one icon for both, the shield, whose words and tooltip say both.
+#[gpui::test]
+fn a_shield_and_a_shared_key_have_one_place(cx: &mut TestAppContext) {
+    let (workspace, cx, panel) = drawn_rows(cx);
+    let by = workspace.update(cx, |ws, _| ws.accounts.first().map(|a| a.acct));
+    let mut row = timed(message_row(1, false));
+    row.pool = Some(RowPool::Shown {
+        by: by.expect("an account"),
+        room: RoomKey(1),
+        shield: Shield::Red("unsigned device"),
+    });
+    let lock = workspace.update(cx, |ws, _| placed(ws.row_notes(Reader::Eye, &row)).lock);
+    let lock = lock.expect("a note");
+    assert_eq!(lock.kind.name(), "shield");
+    let tip = lock.tip().text;
+    for said in [
+        "has not verified",
+        "\nDecrypted with keys from your account",
+    ] {
+        assert!(tip.contains(said), "{said:?} in {tip:?}");
+    }
+    super::source::reset(&workspace, cx, vec![row]);
+    draw(cx);
+    assert!(part(cx, panel, 1, "shield").is_some());
+    assert_eq!(part(cx, panel, 1, "badge"), None, "one icon");
 }
 
 /// D138: each note kind is drawn as its icon, and its tooltip gives its
@@ -303,7 +388,7 @@ fn the_notes_reach_the_status_line_and_the_snapshot_holds_no_identifier(cx: &mut
     cx.dispatch_action(ShowRowNotes);
     assert_eq!(
         status(&workspace, cx).as_deref(),
-        Some("Refused: no message selected")
+        Some("Refused: select a message first")
     );
     for (key, said) in [
         (1, "The selected row has no notes"),

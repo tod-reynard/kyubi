@@ -286,7 +286,7 @@ impl Workspace {
             EditKind::Add { chosen: None }
         } else {
             let Some(selected) = ui.selected() else {
-                self.refuse("Refused: no room is selected", cx);
+                self.refuse("Refused: select a room first", cx);
                 return Err(HostError::NothingSelected);
             };
             // A child shown in place belongs to its subspace, whose own

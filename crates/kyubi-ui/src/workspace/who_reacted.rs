@@ -9,10 +9,14 @@
 //! same of the selected message in a card under the panel's rows
 //! (`timeline::ShowReactions`): every reaction at once, with the digit that
 //! adds or takes back each of the first nine. The card takes no keys from
-//! the rows, so it follows the selection, and `escape` closes it.
+//! the rows, so it follows the selection, and `escape` closes it. Who has
+//! read up to the message is shown in the same card
+//! (`timeline::ShowReaders`, D704).
 //!
 //! A person is drawn by their display name and their user ID (D123); a
 //! label holds display names alone (D92).
+
+use std::rc::Rc;
 
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, Context, FontWeight, HighlightStyle, Hsla,
@@ -21,15 +25,17 @@ use gpui::{
     prelude::FluentBuilder as _, px, relative,
 };
 use gpui_component::tooltip::Tooltip;
-use kyubi_matrix::account::rows::{Reaction, RoomKey, TimelineRow};
+use kyubi_core::layout::PanelId;
+use kyubi_matrix::account::rows::{Reaction, RoomKey, RowKey, RowReader, TimelineRow};
 use unicode_segmentation::UnicodeSegmentation as _;
 
-use super::Workspace;
 use super::custom_emoji::ReactionKey;
 use super::id_draw::{self, Drawn};
 use super::key_tip::key_cap;
 use super::navigator_view::Tip;
 use super::people::{Naming, label_of, listed};
+use super::people_lines::{self, DRAWN, PersonLine};
+use super::{Workspace, labels};
 use crate::a11y::shortcut;
 use crate::accounts;
 use crate::assets::{Icon, MONO};
@@ -65,13 +71,14 @@ const WORDS: f32 = 15.;
 /// The text size of the names.
 const NAMES: f32 = 13.;
 
-/// The widest such a reaction and the widest line of names are drawn in the
-/// tooltip, in design pixels.
+/// The widest such a reaction is drawn in the tooltip, in design pixels.
 const KEY_WIDEST: f32 = 200.;
-const NAMES_WIDEST: f32 = 360.;
 
 /// The tallest the card's list is drawn, in design pixels.
 const CARD_TALLEST: f32 = 220.;
+
+/// The least height the card shrinks to, with one of its lines in sight.
+const CARD_LEAST: f32 = 76.;
 
 /// How many of those who sent `reaction` are not among the ones named: past
 /// [`NAMED`], or not read from the store yet.
@@ -158,6 +165,21 @@ fn key_drawn(key: &ReactionKey, size: f32) -> gpui::Div {
         .child(key.drawn(size))
 }
 
+/// Whom the card shows of the selected message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Who {
+    /// Those who reacted, by reaction.
+    Reacted,
+    /// Those who have read up to it (D185).
+    Read,
+}
+
+/// The open card, by how far it is scrolled.
+pub(super) struct Card {
+    who: Who,
+    scroll: ScrollHandle,
+}
+
 /// The action that adds the reaction at place `i`, from 0, or takes it back:
 /// one of the first nine, which have a key.
 fn toggle(i: usize) -> Option<accounts::ToggleNthReaction> {
@@ -183,6 +205,8 @@ impl Workspace {
         let tokens = self.tokens.clone();
         let reaction = reaction.clone();
         let key = self.reaction_of(p, &reaction);
+        let who = self.reacted_lines(p, &reaction);
+        let more = reaction.count.saturating_sub(who.len());
         move |window, cx| {
             let keys = own
                 .as_ref()
@@ -193,8 +217,7 @@ impl Workspace {
             } else {
                 "adds yours"
             };
-            let who = named(&reaction, "\n").tip();
-            let (tokens, key) = (tokens.clone(), key.clone());
+            let (tokens, key, who) = (tokens.clone(), key.clone(), Rc::clone(&who));
             let tooltip = Tooltip::element(move |_, _| {
                 div()
                     .flex()
@@ -209,7 +232,7 @@ impl Workspace {
                             .flex()
                             .flex_col()
                             .min_w_0()
-                            .max_w(scaled(NAMES_WIDEST))
+                            .max_w(scaled(people_lines::WIDEST))
                             .gap(scaled(6.))
                             // A picture says no name of its own.
                             .children(key.is_picture().then(|| {
@@ -218,7 +241,7 @@ impl Workspace {
                                     .text_color(tokens.text_muted)
                                     .child(crate::emoji::text(key.name.clone()))
                             }))
-                            .child(names(who.clone(), tokens.text_muted))
+                            .child(people_lines::list(&who, more, &tokens))
                             .children(keys.as_ref().map(|keys| {
                                 div()
                                     .flex()
@@ -239,6 +262,18 @@ impl Workspace {
         }
     }
 
+    /// The lines of the first of those who sent `reaction` of a message in
+    /// panel `p`, the account itself before the others.
+    fn reacted_lines(&self, p: u64, reaction: &Reaction) -> Rc<[PersonLine]> {
+        let Some((account, room)) = self.messages_of(p) else {
+            return Rc::from([]);
+        };
+        let own = reaction.own.then(|| self.own_line(account));
+        let others = reaction.others.iter();
+        let others = others.map(|person| self.person_line((account, room), person, None));
+        own.into_iter().chain(others).take(DRAWN).collect()
+    }
+
     /// How `reaction` of a message in panel `p` is shown.
     pub(super) fn reaction_of(&self, p: u64, reaction: &Reaction) -> ReactionKey {
         match self.messages_of(p) {
@@ -247,28 +282,41 @@ impl Workspace {
         }
     }
 
-    /// Whether panel `panel` shows who reacted.
+    /// Whether panel `panel` shows who reacted, or who has read.
     pub(super) fn reactions_open(&self, panel: u64) -> bool {
         self.timeline_ui
             .get(&panel)
-            .is_some_and(|ui| ui.reacted.is_some())
+            .is_some_and(|ui| ui.who.is_some())
     }
 
-    /// `timeline::ShowReactions`: shows who reacted to the selected message,
-    /// or closes that where it is open.
-    pub(super) fn show_reactions(&mut self, cx: &mut Context<'_, Self>) {
-        let panel = self.layout.focused_panel().raw();
-        if self.reactions_open(panel) {
+    /// `timeline::ShowReactions` and `timeline::ShowReaders`: shows `who` of
+    /// the selected message, or closes that where it is open.
+    pub(super) fn show_who(&mut self, who: Who, cx: &mut Context<'_, Self>) {
+        let focused = self.layout.focused_panel();
+        let panel = focused.raw();
+        let card = self.timeline_ui.get(&panel).and_then(|ui| ui.who.as_ref());
+        if card.is_some_and(|card| card.who == who) {
             self.close_reactions(cx);
             return;
         }
         let Some(row) = self.chosen_row(cx) else {
             return;
         };
-        if row.reactions.is_empty() {
-            self.status = Some("Nobody has reacted to the selected message".into());
+        let nobody = match who {
+            Who::Reacted => row
+                .reactions
+                .is_empty()
+                .then_some("Nobody has reacted to the selected message"),
+            Who::Read => {
+                let read = self.readers_said(focused, row.key, cx).is_some();
+                (!read).then_some("No read receipt stands at the selected message")
+            }
+        };
+        if let Some(nobody) = nobody {
+            self.status = Some(nobody.into());
         } else {
-            self.timeline_ui.entry(panel).or_default().reacted = Some(ScrollHandle::new());
+            let scroll = ScrollHandle::new();
+            self.timeline_ui.entry(panel).or_default().who = Some(Card { who, scroll });
             self.data_revision += 1;
         }
         cx.notify();
@@ -278,7 +326,7 @@ impl Workspace {
     pub(super) fn close_reactions(&mut self, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel().raw();
         if let Some(ui) = self.timeline_ui.get_mut(&panel)
-            && ui.reacted.take().is_some()
+            && ui.who.take().is_some()
         {
             self.data_revision += 1;
             cx.notify();
@@ -292,7 +340,8 @@ impl Workspace {
         let Some(scroll) = self
             .timeline_ui
             .get(&panel)
-            .and_then(|ui| ui.reacted.as_ref())
+            .and_then(|ui| ui.who.as_ref())
+            .map(|card| &card.scroll)
         else {
             return;
         };
@@ -303,23 +352,44 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The card of who reacted to the selected message of panel `p`.
-    pub(super) fn render_who_reacted(
+    /// The open card of panel `p`: who reacted to its selected message, or
+    /// who has read up to it.
+    pub(super) fn render_who(
+        &self,
+        panel: PanelId,
+        at: (usize, RoomKey),
+        cx: &App,
+    ) -> Option<AnyElement> {
+        let p = panel.raw();
+        let ui = self.timeline_ui.get(&p)?;
+        let card = ui.who.as_ref()?;
+        let selected = ui.selected.and_then(|key| {
+            let rows = self.accounts.get(at.0)?.timelines.get(&at.1)?;
+            rows.iter().find(|row| row.key == key)
+        });
+        let (title, nobody, entries) = match card.who {
+            Who::Reacted => (
+                "Who reacted",
+                "Nobody has reacted to this message",
+                self.reacted_entries(p, at, selected.map_or(&[], |row| &row.reactions)),
+            ),
+            Who::Read => (
+                "Read by",
+                "No read receipt stands at this message",
+                selected.map_or_else(Vec::new, |row| self.reader_entries(panel, at, row.key, cx)),
+            ),
+        };
+        Some(self.who_card(p, &card.scroll, (title, nobody), entries))
+    }
+
+    /// The card's line for each of `reactions`.
+    fn reacted_entries(
         &self,
         p: u64,
-        account: usize,
-        room: RoomKey,
-    ) -> Option<AnyElement> {
-        let ui = self.timeline_ui.get(&p)?;
-        let scroll = ui.reacted.as_ref()?;
+        (account, room): (usize, RoomKey),
+        reactions: &[Reaction],
+    ) -> Vec<AnyElement> {
         let t = &self.tokens;
-        let reactions: &[Reaction] = ui
-            .selected
-            .and_then(|key| {
-                let rows = self.accounts.get(account)?.timelines.get(&room)?;
-                rows.iter().find(|row| row.key == key)
-            })
-            .map_or(&[], |row| row.reactions.as_slice());
         let base = format!("kyubi.panel.timeline.{p}.reacted");
         let keys = reactions
             .iter()
@@ -361,63 +431,117 @@ impl Workspace {
                         .min_w_0()
                         .child(names(named(reaction, ", ").drawn(), t.text_muted)),
                 )
+                .into_any_element()
         };
+        reactions.iter().zip(keys).enumerate().map(entry).collect()
+    }
+
+    /// The card's line for each of those who have read up to message `key`,
+    /// the newest first.
+    fn reader_entries(
+        &self,
+        panel: PanelId,
+        at: (usize, RoomKey),
+        key: RowKey,
+        cx: &App,
+    ) -> Vec<AnyElement> {
+        let p = panel.raw();
+        let readers = self.readers_at(panel, key, cx);
+        let count = readers.len();
+        let line = |(i, reader): (usize, &RowReader)| {
+            let name = label_of(&reader.person);
+            let when = reader.at.and_then(labels::today_or_moment);
+            let said = match &when {
+                Some(when) => format!("{name}, {when}"),
+                None => name,
+            };
+            self.person_line(at, &reader.person, when)
+                .drawn(&self.tokens)
+                .id(SharedString::from(format!("read-{p}-{i}")))
+                .role(Role::ListItem)
+                .aria_label(said)
+                .aria_position_in_set(i + 1)
+                .aria_size_of_set(count)
+                .accessibility_id(format!("kyubi.panel.timeline.{p}.reacted.{}", i + 1))
+                .debug_selector(|| format!("read-{p}-{i}"))
+                .into_any_element()
+        };
+        readers.iter().enumerate().map(line).collect()
+    }
+
+    /// The card with `entries` under `title`, or `nobody` where it has none.
+    fn who_card(
+        &self,
+        p: u64,
+        scroll: &ScrollHandle,
+        (title, nobody): (&'static str, &'static str),
+        entries: Vec<AnyElement>,
+    ) -> AnyElement {
+        let t = &self.tokens;
+        let base = format!("kyubi.panel.timeline.{p}.reacted");
+        let count = entries.len();
         let list = div()
             .id(SharedString::from(format!("reacted-{p}")))
             .role(Role::List)
-            .aria_label("Reactions")
+            .aria_label(title)
             .accessibility_id(format!("{base}.list"))
             .track_scroll(scroll)
             .overflow_y_scroll()
+            .min_h_0()
             .max_h(scaled(CARD_TALLEST))
             .flex()
             .flex_col()
             .gap(scaled(4.))
             .pr(scaled(12.))
-            .children(reactions.iter().zip(keys).enumerate().map(entry));
-        Some(
-            div()
-                .id(SharedString::from(format!("who-reacted-{p}")))
-                .role(Role::Group)
-                .aria_label("Who reacted")
-                .accessibility_id(base.clone())
-                .debug_selector(|| format!("who-reacted-{p}"))
-                .my(scaled(6.))
-                .p(scaled(8.))
-                .flex()
-                .flex_col()
-                .gap(scaled(6.))
-                .rounded(RADIUS_CONTROL)
-                .border_1()
-                .border_color(t.border)
-                .bg(t.surface_raised)
-                .child(
+            .children(entries);
+        div()
+            .id(SharedString::from(format!("who-reacted-{p}")))
+            .role(Role::Group)
+            .aria_label(title)
+            .accessibility_id(base.clone())
+            .debug_selector(|| format!("who-reacted-{p}"))
+            .mx(scaled(14.))
+            .my(scaled(6.))
+            .p(scaled(8.))
+            .flex()
+            .flex_col()
+            // In a low panel the list gives way, not the card's edge.
+            .min_h(scaled(CARD_LEAST))
+            .gap(scaled(6.))
+            .rounded(RADIUS_CONTROL)
+            .border_1()
+            .border_color(t.border)
+            .bg(t.surface_raised)
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .text_size(scaled(12.))
+                    .text_color(t.text_muted)
+                    .child(if count == 0 { nobody } else { title })
+                    .child(self.icon_button(
+                        format!("{base}.close"),
+                        Icon::Close,
+                        "Close",
+                        false,
+                        Some(p),
+                        Box::new(actions::Close),
+                    )),
+            )
+            .when(count > 0, |d| {
+                d.child(
                     div()
+                        .relative()
                         .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .text_size(scaled(12.))
-                        .text_color(t.text_muted)
-                        .child(if count == 0 {
-                            "Nobody has reacted to this message"
-                        } else {
-                            "Who reacted"
-                        })
-                        .child(self.icon_button(
-                            format!("{base}.close"),
-                            Icon::Close,
-                            "Close",
-                            false,
-                            Some(p),
-                            Box::new(actions::Close),
-                        )),
+                        .flex_col()
+                        .min_h_0()
+                        .child(list)
+                        .child(scroll_bar(scroll)),
                 )
-                .when(count > 0, |d| {
-                    d.child(div().relative().child(list).child(scroll_bar(scroll)))
-                })
-                .into_any_element(),
-        )
+            })
+            .into_any_element()
     }
 }
 

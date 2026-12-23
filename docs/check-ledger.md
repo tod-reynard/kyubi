@@ -5936,3 +5936,43 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none known.
 - **Follow-up**: none; whoever sees it again should look at its wait.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, clippy refuses the action that takes out one answer of a poll, slip
+
+- **Check**: `cargo clippy --workspace --all-targets`, in a cloud
+  container.
+- **Change under test**: `poll_dialog::RemoveAnswer` names an answer
+  (B497).
+- **What failed**: `clippy::unsafe_derive_deserialize`, on the action's
+  derive.
+- **Cause**: an action with an argument needs the module's `#![expect]`,
+  as every other module with one has.
+- **Bug**: none.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, the gui tier's `…next_unread_moves` reads a thread's rows too early, wrong test
+
+- **Check**: `just e2e --tier gui`, on a branch, before its landing.
+- **Change under test**: one switch for every avatar's colour, and
+  suggestions in the invite dialog (D498, D499); neither is in the way
+  of the test.
+- **What failed**: the thread the unread move went to had no rows yet.
+- **Cause**: the test took the first snapshot that named the thread and
+  asked for the peer's reply in the same snapshot. The rows come after
+  the key.
+- **Bug**: none.
+- **Follow-up**: the test waits for the rows, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `a_menu_is_used_by_keys` after a merge, wrong test
+
+- **Check**: `kyubi-ui`'s unit tests, on this change merged with the
+  notification levels (D500) before either had landed.
+- **Change under test**: "Invite someone" in a room's menu.
+- **What failed**: the menu's last entry was 14th by the test's count,
+  not 13th.
+- **Cause**: both changes added one entry and raised the same number in
+  the test to the same value, so their texts merged.
+- **Bug**: none.
+- **Follow-up**: the test takes the last place from the menu's entries.
+- **Model**: Claude Opus 5.6 in Claude Code.

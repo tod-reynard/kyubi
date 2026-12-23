@@ -101,7 +101,7 @@ impl Workspace {
             .border_b_1()
             .border_color(self.tokens.divider)
             .text_size(scaled(12.5))
-            .children(account.map(|a| self.account_avatar(a, 16., Element::TabAccountAvatar)))
+            .children(account.map(|a| self.account_avatar(a, 16.)))
             .child(what)
             .child(
                 div()
@@ -816,14 +816,7 @@ impl Workspace {
                         .bg(t.accent),
                 )
             })
-            .child(self.person_avatar(
-                account,
-                room,
-                e.root.face,
-                &e.root.name,
-                ENTRY_AVATAR,
-                Some(Element::TimelineAvatars),
-            ))
+            .child(self.person_avatar(account, room, e.root.face, &e.root.name, ENTRY_AVATAR))
             .child(
                 div()
                     .flex_1()

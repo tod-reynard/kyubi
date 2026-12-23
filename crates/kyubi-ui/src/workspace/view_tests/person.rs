@@ -414,7 +414,7 @@ fn a_shared_room_is_opened_by_key(cx: &mut TestAppContext) {
     settle(cx);
     assert_eq!(
         status(&workspace, cx).as_deref(),
-        Some("Refused: no room selected")
+        Some("Refused: select a room first")
     );
     cx.simulate_keystrokes("shift-j shift-j shift-j shift-k");
     settle(cx);

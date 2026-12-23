@@ -528,6 +528,10 @@ pub(crate) const ROWS: &[Row] = &[
         "Show who reacted to the selected message",
     ),
     on_message(
+        "timeline::ShowReaders",
+        "Show who has read the selected message",
+    ),
+    on_message(
         "timeline::ViewSource",
         "Show or hide the selected message's source",
     ),

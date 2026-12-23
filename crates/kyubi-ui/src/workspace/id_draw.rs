@@ -13,12 +13,12 @@
 use std::ops::Range;
 
 use gpui::{
-    Div, HighlightStyle, Hsla, InteractiveElement as _, ParentElement as _, SharedString,
+    Div, HighlightStyle, Hsla, InteractiveElement as _, ParentElement as _, Rems, SharedString,
     Styled as _, StyledText, div, hsla, relative,
 };
 use kyubi_core::id_escape::escape_identifier;
 
-use super::head_line::on_line_baseline;
+use super::head_line::{on_baseline, on_line_baseline};
 use super::id_words::{Part, parts, words};
 use crate::assets::MONO;
 
@@ -214,6 +214,18 @@ pub(crate) fn wrapped(
     colours: &[(Range<usize>, HighlightStyle)],
     name: &str,
 ) -> Div {
+    wrapped_on(drawn, colours, name, None)
+}
+
+/// [`wrapped`] with each line's baseline at `baseline` below its top, or
+/// where the text style has it for `None`: for texts of two sizes side by
+/// side in lines of one height.
+pub(crate) fn wrapped_on(
+    drawn: &Drawn,
+    colours: &[(Range<usize>, HighlightStyle)],
+    name: &str,
+    baseline: Option<Rems>,
+) -> Div {
     let mut ids = 0;
     let mut lines = div().flex().flex_col().min_w_0();
     for line in words(&drawn.text, &drawn.ids) {
@@ -229,9 +241,12 @@ pub(crate) fn wrapped(
                 let piece = |range: &Range<usize>| {
                     let at = range.start;
                     let name = name.to_owned();
-                    on_line_baseline(styled_part(drawn, colours, range), move || {
-                        format!("{name}-at-{at}")
-                    })
+                    let text = styled_part(drawn, colours, range);
+                    let probe = move || format!("{name}-at-{at}");
+                    match baseline {
+                        Some(baseline) => on_baseline(text, baseline, probe),
+                        None => on_line_baseline(text, probe),
+                    }
                 };
                 boxed = boxed.child(match part {
                     Part::Plain(range) => div().flex_none().child(piece(&range)),
@@ -247,7 +262,7 @@ pub(crate) fn wrapped(
                                 div()
                                     .min_w_0()
                                     .truncate()
-                                    .child(piece(&local))
+                                    .child(piece(&local).cut_as_mono())
                                     .debug_selector(move || at_local),
                             )
                             .child(

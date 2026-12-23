@@ -118,6 +118,34 @@ impl StatusLine {
     pub(super) fn text(&self) -> SharedString {
         self.text.clone()
     }
+
+    /// The text as it is drawn: beside the warning sign of a refusal it goes
+    /// without the "Refused:" that marks it, and begins as a sentence does.
+    /// Who does not see the sign is told [`Self::text`].
+    pub(super) fn drawn(&self) -> SharedString {
+        match self.text.strip_prefix("Refused: ") {
+            Some(why) if self.kind == TextKind::Refused => as_a_sentence(why).into(),
+            _ => self.text(),
+        }
+    }
+}
+
+/// `text` with a capital first letter, unless its first word is a name to be
+/// typed as it is: a command, a setting or an action.
+fn as_a_sentence(text: &str) -> String {
+    let first = text.split_whitespace().next().unwrap_or_default();
+    let word = first.trim_end_matches([',', ':', '.', ';']);
+    let mut rest = text.chars();
+    match rest.next() {
+        Some(letter)
+            if word
+                .chars()
+                .all(|c| c.is_alphabetic() || matches!(c, '\'' | '-')) =>
+        {
+            letter.to_uppercase().chain(rest).collect()
+        }
+        _ => text.to_owned(),
+    }
 }
 
 /// A text is a refusal when it starts with "Refused", as the workspace's do;

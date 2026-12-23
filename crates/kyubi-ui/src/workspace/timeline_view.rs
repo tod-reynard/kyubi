@@ -64,7 +64,7 @@ use crate::emoji::{REACTION_LINE, REACTION_PAD, REACTION_PICTURE, REACTION_TEXT}
 use crate::module_rows;
 use crate::scroll::{list_scroll_bar, scrolled};
 use crate::theme::{RADIUS_CONTROL, TEXT, scaled};
-use row_notes::MARK_GAP;
+use row_notes::{MARK_GAP, Note};
 
 /// How tall a message not drawn yet is taken to be, for the scroll bar.
 pub(super) const ROW_ABOUT: f32 = 44.;
@@ -448,14 +448,14 @@ impl Workspace {
                         .children(self.render_acting(p, "timeline", cx))
                         .children(self.render_failed_invites(p, account, room))
                         .children(self.render_report(p, &room_name))
-                        .children(self.render_invite(p, &room_name))
-                        .children(self.render_poll_dialog(p))
+                        .children(self.render_invite(p, &room_name, cx))
+                        .children(self.render_poll_dialog(p, cx))
                         .children(self.render_message_text(p))
-                        .children(self.render_who_reacted(p, account, room))
                         .children(self.render_review(p, model, cx))
                         .children(self.render_paste_ask("timeline", panel)),
                 ),
             )
+            .children(self.render_who(panel, (account, room), cx))
             .child(self.render_typing(p, account, room))
             .children(self.render_emoji_picker(p, false))
             .children(if self.reads_only(panel) {
@@ -665,7 +665,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(9.))
             .child(
-                self.room_avatar(account, room, face, room_name, 24., Element::TitleBarAvatar)
+                self.room_avatar(account, room, face, room_name, 24.)
                     .debug_selector(|| format!("timeline-header-{p}-avatar")),
             )
             .child(
@@ -1294,7 +1294,7 @@ impl Workspace {
                             .items_center()
                             .gap(scaled(9.))
                             .child(
-                                self.account_avatar(account, 18., Element::ComposerAvatar)
+                                self.account_avatar(account, 18.)
                                     .debug_selector(|| format!("composer-{p}-avatar")),
                             )
                             .children(self.crypto_marks(account, format!("composer-{p}-crypto")))
@@ -1536,8 +1536,9 @@ impl Workspace {
                             let above =
                                 drawn_rows.runs.get(..ix)?.iter().rposition(|r| r.goes_on)?;
                             let beside = !drawn_rows.runs.get(above)?.head;
-                            let notes = self.row_notes(Reader::Eye, rows.get(above)?).len();
-                            beside.then_some(notes)
+                            let above = rows.get(above)?;
+                            let notes = self.row_notes(Reader::Eye, above);
+                            beside.then_some(row_notes::placed(notes).sending.len())
                         });
                         let above = above.flatten().unwrap_or_default();
                         d.child(self.render_row_buttons(p, account, r, (as_, above, read), cx))
@@ -1751,14 +1752,7 @@ impl Workspace {
     /// The head of a message's row: its sender's name and user ID (D123),
     /// then the row's notes, and the time last, so that every row's time
     /// ends at the head's right edge (D138).
-    fn row_head(
-        &self,
-        p: u64,
-        r: &TimelineRow,
-        notes: Vec<AnyElement>,
-        time: Option<String>,
-        baseline: gpui::Rems,
-    ) -> Div {
+    fn row_head(&self, p: u64, r: &TimelineRow, time: Option<String>, baseline: gpui::Rems) -> Div {
         let key = r.key.0;
         div()
             .flex()
@@ -1768,30 +1762,20 @@ impl Workspace {
             .line_height(scaled(head_line::LINE))
             .debug_selector(|| format!("row-{p}-{key}-head"))
             .child(self.sender_line(p, r))
-            .child(
+            .children(time.map(|time| {
+                let (_, _, size) = HeadText::Time.face();
                 div()
                     .flex_none()
-                    .flex()
-                    .flex_row()
-                    .items_start()
-                    .gap_x(scaled(8.))
-                    .debug_selector(|| format!("row-{p}-{key}-marks"))
-                    .children(notes)
-                    .children(time.map(|time| {
-                        let (_, _, size) = HeadText::Time.face();
-                        div()
-                            .flex_none()
-                            .font_family(MONO)
-                            .text_size(scaled(size))
-                            .text_color(self.tokens.text_muted)
-                            .child(head_line::on_baseline(
-                                StyledText::new(time),
-                                baseline,
-                                move || format!("row-{p}-{key}-time"),
-                            ))
-                            .debug_selector(move || format!("row-{p}-{key}-time"))
-                    })),
-            )
+                    .font_family(MONO)
+                    .text_size(scaled(size))
+                    .text_color(self.tokens.text_muted)
+                    .child(head_line::on_baseline(
+                        StyledText::new(time),
+                        baseline,
+                        move || format!("row-{p}-{key}-time"),
+                    ))
+                    .debug_selector(move || format!("row-{p}-{key}-time"))
+            }))
     }
 
     /// A message as every panel draws it: the sender's avatar, then their
@@ -1844,37 +1828,41 @@ impl Workspace {
         // the right edge (D138).
         let baseline = self.head_baseline.below_top();
         // D138: the row's notes as icons.
-        let notes = self
-            .row_notes(Reader::Eye, r)
-            .iter()
-            .map(|note| note.element(view, p, key, t))
-            .collect::<Vec<_>>();
-        let time = r.time.and_then(labels::clock);
-        // D264: a message that continues the one above it has its notes
-        // beside its text, and its time where the avatar would stand, for
-        // as long as it is pointed at or selected.
-        let group = SharedString::from(format!("{id}-{key}-pointed"));
-        let (head, notes) = if run.head {
-            (
-                Some(self.row_head(p, r, notes, time.clone(), baseline)),
-                None,
-            )
-        } else {
-            (None, Some(notes).filter(|notes| !notes.is_empty()))
+        let notes = row_notes::placed(self.row_notes(Reader::Eye, r));
+        // The height of a line of the message's text.
+        let line = TEXT * BODY_LINE;
+        let drawn = |notes: &[Note]| -> Vec<AnyElement> {
+            let drawn = notes
+                .iter()
+                .map(|note| note.element((view, p, key), line, t));
+            drawn.collect()
         };
+        let sending = drawn(&notes.sending);
+        let first = if run.head { head_line::LINE } else { line };
+        let lock = notes
+            .lock
+            .map(|note| note.element((view, p, key), first, t));
+        let end = self.body_end((p, r.key));
+        let mut below = below.into_iter();
+        let body = below.next().map(|body| match notes.about.as_slice() {
+            [] => body,
+            about => row_notes::after_text(body, end, drawn(about)).into_any_element(),
+        });
+        let below = body.into_iter().chain(below);
+        let time = r.time.and_then(labels::clock);
+        // D264: a message that continues the one above it has its time where
+        // the avatar would stand, for as long as it is pointed at or
+        // selected.
+        let group = SharedString::from(format!("{id}-{key}-pointed"));
+        let head = run
+            .head
+            .then(|| self.row_head(p, r, time.clone(), baseline));
         let beside = if run.head {
-            self.person_avatar(
-                account,
-                room,
-                r.face,
-                &r.sender_name,
-                SENDER_AVATAR,
-                Some(Element::TimelineAvatars),
-            )
-            .debug_selector(|| format!("row-{p}-{key}-avatar"))
-            .id(SharedString::from(format!("row-{p}-{key}-open-avatar")))
-            .map(|d| opens_person(d, p, r.sender))
-            .into_any_element()
+            self.person_avatar(account, room, r.face, &r.sender_name, SENDER_AVATAR)
+                .debug_selector(|| format!("row-{p}-{key}-avatar"))
+                .id(SharedString::from(format!("row-{p}-{key}-open-avatar")))
+                .map(|d| opens_person(d, p, r.sender))
+                .into_any_element()
         } else {
             let (_, _, size) = HeadText::Time.face();
             div()
@@ -1950,7 +1938,6 @@ impl Workspace {
                     .pb(scaled(if run.goes_on { RUN_PAD } else { ROW_PAD }))
                     .flex()
                     .flex_row()
-                    .gap(scaled(10.))
                     .when(run.head, |d| d.rounded_t(RADIUS_CONTROL))
                     .when(!run.goes_on, |d| d.rounded_b(RADIUS_CONTROL))
                     .when_some(back, gpui::Styled::bg)
@@ -1964,6 +1951,7 @@ impl Workspace {
                         div()
                             .flex_1()
                             .min_w_0()
+                            .ml(scaled(10.))
                             .flex()
                             .flex_col()
                             .gap(scaled(ROW_GAP))
@@ -1971,7 +1959,7 @@ impl Workspace {
                             .children(head)
                             .map(|content| {
                                 let quote = r.reply.as_deref().map(|r| self.render_quote(r));
-                                if readers.is_none() && notes.is_none() {
+                                if readers.is_none() && sending.is_empty() {
                                     return content.children(quote).children(below);
                                 }
                                 // D185: under the time, a column as wide on
@@ -1992,27 +1980,19 @@ impl Workspace {
                                                 .children(quote)
                                                 .children(below),
                                         )
-                                        .children(notes.map(|notes| {
-                                            div()
-                                                .flex_none()
-                                                .flex()
-                                                .flex_row()
-                                                .items_start()
-                                                .gap_x(scaled(8.))
-                                                .line_height(scaled(head_line::LINE))
-                                                .debug_selector(|| format!("row-{p}-{key}-marks"))
-                                                .children(notes)
-                                        }))
-                                        .children(readers.as_ref().map(|readers| {
-                                            self.readers_column(
-                                                view,
-                                                (p, key),
-                                                (account, room),
-                                                readers,
-                                            )
-                                        })),
+                                        .child(self.readers_column(
+                                            view,
+                                            (p, key),
+                                            (account, room),
+                                            readers.as_ref(),
+                                            sending,
+                                        )),
                                 )
                             }),
+                    )
+                    .child(
+                        row_notes::lock_column(lock)
+                            .debug_selector(|| format!("row-{p}-{key}-lock")),
                     ),
             )
     }
@@ -2171,9 +2151,10 @@ impl Workspace {
         // As wide as the marks drawn there, and drawn nowhere: the head's,
         // or those beside the text of this row, and of the one above where
         // the buttons reach into both.
-        let own = self.row_notes(Reader::Eye, r).len();
+        let own = row_notes::placed(self.row_notes(Reader::Eye, r));
+        let own = own.sending.len();
         let marks = match as_ {
-            ButtonsAs::OnHead { .. } => row_notes::marks_apart(own, r.time.and_then(labels::clock)),
+            ButtonsAs::OnHead { .. } => row_notes::marks_apart(0, r.time.and_then(labels::clock)),
             // Nothing stands at the row's end: they cover as little of its
             // words as they can.
             ButtonsAs::OnLine if own == 0 && !read => div(),
@@ -2216,7 +2197,7 @@ impl Workspace {
         // Their right edge is the head's.
         .top(scaled(as_.top()))
         .left(scaled(16.))
-        .right(scaled(20.))
+        .right(scaled(20. + row_notes::LOCK_APART))
         .w_auto()
         .h(scaled(ButtonsAs::HIGH))
         .into_any_element()

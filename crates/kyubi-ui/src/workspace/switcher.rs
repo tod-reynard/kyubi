@@ -25,7 +25,6 @@ use kyubi_core::switcher::{Place, PlaceKind, switcher_order};
 use kyubi_matrix::account::actor::Tab;
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
 
-use super::identity::Element;
 use super::labels::{entry_badge, entry_calls, entry_label, entry_marks, membership_mark};
 use super::navigator_view::id_line;
 use super::{PanelKind, Workspace};
@@ -39,6 +38,9 @@ use crate::views::ViewKind;
 
 /// The side of an entry's avatar, at the interface's own size.
 const AVATAR: f32 = 20.;
+/// What an account keeps in a narrow panel: its swatch and the start of its
+/// name.
+const MARKER_LEAST: f32 = 56.;
 
 /// A place to go to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -515,14 +517,7 @@ impl Workspace {
         let (picture, account): (AnyElement, _) = match to {
             Destination::Room(account, room) => {
                 let face = entry.map_or_default(|e| e.face);
-                let avatar = self.room_avatar(
-                    account,
-                    room,
-                    face,
-                    &title.drawn,
-                    AVATAR,
-                    Element::RoomListAvatar,
-                );
+                let avatar = self.room_avatar(account, room, face, &title.drawn, AVATAR);
                 (avatar.flex_none().into_any_element(), Some(account))
             }
             Destination::Space(account, space) => {
@@ -531,14 +526,7 @@ impl Workspace {
                     .get(account)
                     .and_then(|m| m.strip.iter().find(|s| s.space == space))
                     .map_or_default(|s| s.face);
-                let avatar = self.room_avatar(
-                    account,
-                    space,
-                    face,
-                    &title.drawn,
-                    AVATAR,
-                    Element::RoomListSubspaceAvatar,
-                );
+                let avatar = self.room_avatar(account, space, face, &title.drawn, AVATAR);
                 (avatar.flex_none().into_any_element(), Some(account))
             }
             Destination::Panel(_) | Destination::View(_) => {
@@ -578,9 +566,13 @@ impl Workspace {
             .and_then(|a| Some((a, self.accounts.get(a)?)))
             .map(|(a, model)| {
                 let text = Self::marker_text(Reader::Eye, model);
+                // In a narrow panel it gives way before the name does: which
+                // place it is comes first, and the swatch still says whose.
                 self.marker(a, &text, false, model.drawn_id().as_slice())
-                    .flex_none()
+                    .flex_shrink(1000.)
+                    .min_w(scaled(MARKER_LEAST))
                     .text_size(scaled(11.))
+                    .debug_selector(|| format!("place-{}-account", to.name()))
             });
         div()
             .flex()
@@ -592,7 +584,8 @@ impl Workspace {
             .child(picture)
             .child(
                 div()
-                    .flex_1()
+                    .flex_grow(1.)
+                    .flex_shrink(1.)
                     .min_w_0()
                     .flex()
                     .flex_row()
@@ -600,6 +593,7 @@ impl Workspace {
                     .gap(scaled(8.))
                     .child(
                         div()
+                            .debug_selector(|| format!("place-{}-name", to.name()))
                             .min_w_0()
                             .truncate()
                             .text_color(t.text)

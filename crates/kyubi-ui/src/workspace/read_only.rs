@@ -23,7 +23,6 @@ use gpui::{
 use kyubi_core::layout::PanelId;
 use kyubi_matrix::account::room_settings::LookupFor;
 
-use super::identity::Element;
 use super::key_tip::Words;
 use super::navigator_view::id_wrap;
 use super::timeline_view::click_all;
@@ -139,7 +138,7 @@ impl Workspace {
                     .border_color(t.divider)
                     .text_size(scaled(13.5))
                     .text_color(t.text_muted)
-                    .child(self.account_avatar(account, 18., Element::ComposerAvatar))
+                    .child(self.account_avatar(account, 18.))
                     .child(icon(Icon::Eye, 13.).text_color(t.text_muted))
                     .child(div().flex_1().min_w_0().child(id_wrap(
                         &notice(model.name(Reader::Eye)),

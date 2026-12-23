@@ -2080,6 +2080,7 @@ impl Workspace {
             let whole = text.clone();
             let said: Said = Rc::new(move |r| whole.get(r.clone()).unwrap_or_default().to_owned());
             let over = selectable(0, text, &styled, said);
+            self.body_ends((p, row.key), Some(styled.layout().clone()));
             div()
                 .debug_selector(|| format!("text-{p}-{}-0", row.key.0))
                 .relative()
@@ -2116,6 +2117,8 @@ impl Workspace {
         // The cells of the table being drawn, which goes into the column once
         // a block outside it follows.
         let mut cells: Vec<(TableCell, AnyElement)> = Vec::new();
+        // The last block's text, where it is one of words.
+        let mut end: Option<TextLayout> = None;
         for (at, block) in rich.drawn(revealed).iter().enumerate() {
             if !block.fold.inside.iter().all(|d| open(*d)) {
                 continue;
@@ -2128,6 +2131,7 @@ impl Workspace {
             // A cell's text is indented within its cell.
             let left = steps(block.indent - block.cell.map_or(0, |c| c.indent.min(block.indent)));
             if block.kind == BlockKind::Rule {
+                end = None;
                 let rule = div().my_1().ml(left).h(px(1.)).bg(t.divider);
                 match block.cell {
                     Some(cell) => cells.push((cell, rule.into_any_element())),
@@ -2269,6 +2273,8 @@ impl Workspace {
             };
             let over = selectable(at, SharedString::from(block.text.clone()), &styled, said);
             let layout_of_clicks = styled.layout().clone();
+            let words = block.kind != BlockKind::Code && block.cell.is_none();
+            end = words.then(|| styled.layout().clone());
             let drawn = InteractiveText::new(
                 SharedString::from(format!("rich-{p}-{}-{at}", key.0)),
                 styled,
@@ -2343,6 +2349,7 @@ impl Workspace {
         if !cells.is_empty() {
             column = column.child(draw_table(cells, t));
         }
+        self.body_ends((p, key), end.filter(|_| !rich.shortened));
         if rich.shortened && view != "timeline" {
             // The source panel opens from a timeline panel's row only.
             column = column.child(
@@ -2663,7 +2670,7 @@ impl Workspace {
             None => self.layout.focused_panel(),
         };
         let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
-            return Err("Refused: the focused panel is no timeline");
+            return Err("Refused: go to a room first");
         };
         Ok((panel.raw(), account, room))
     }
@@ -2674,7 +2681,7 @@ impl Workspace {
             Some(row) => Some(RowKey(row)),
             None => self.timeline_ui.get(&panel).and_then(|ui| ui.selected),
         }
-        .ok_or("Refused: no message selected")
+        .ok_or("Refused: select a message first")
     }
 
     /// What the rich text of the message `found` names is made from, if it

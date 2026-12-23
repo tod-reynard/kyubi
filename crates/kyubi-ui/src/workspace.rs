@@ -37,7 +37,7 @@ use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountState, Command, Tab};
 use kyubi_matrix::account::manager::PasswordLogin;
 use kyubi_matrix::account::room_settings::LookupFor;
-use kyubi_matrix::account::rows::{RoomKey, RowContent, RowPool, SendState};
+use kyubi_matrix::account::rows::{RoomKey, RowContent, RowPool, SendState, UserKey};
 
 use crate::a11y::Pressable as _;
 use crate::accounts::navigator as nav_actions;
@@ -125,6 +125,7 @@ mod identity;
 mod identity_reset_tests;
 mod inbox;
 mod inbox_view;
+mod invite_people;
 mod invites;
 pub use inbox::{InboxRowSnap, InboxSnap};
 pub use invites::{FailedInviteSnap, InviteSnap};
@@ -177,6 +178,7 @@ mod palette_tests;
 mod paste_check;
 mod pasted;
 mod people;
+mod people_lines;
 mod person;
 mod pins;
 mod pointed;
@@ -580,6 +582,8 @@ pub struct Workspace {
     /// The messages' text the window's selection takes in
     /// (`text_select.rs`).
     picked: text_select::Picked,
+    /// The text that ends the row drawn last (`row_notes.rs`).
+    text_end: row_notes::TextEnd,
     /// The emoji picker, while it is open (D411).
     emoji_picker: Option<emoji_picker::OpenPicker>,
     /// The emoji picked since the window opened, the last first.
@@ -826,6 +830,7 @@ impl Workspace {
             drag: drag::DragUi::default(),
             held_keys,
             picked: text_select::Picked::default(),
+            text_end: row_notes::TextEnd::default(),
             emoji_picker: None,
             recent_emoji: Vec::new(),
             emoji_tone: 0,
@@ -3373,7 +3378,7 @@ impl Workspace {
     /// entries pass the tag where one is set and the user ID otherwise
     /// ([`Self::marker_text`]); headers and the composer pass the ID.
     /// `ids` are the identifiers `text` may be, drawn in the monospace face
-    /// (D123).
+    /// (D123). In less room than it needs, the text is cut short.
     fn marker(&self, account: usize, text: &str, strong: bool, ids: &[&str]) -> gpui::Div {
         let t = &self.tokens;
         let colour = self.account_colour(identity::Element::AccountMarker, account);
@@ -3395,7 +3400,11 @@ impl Workspace {
                     .bg(colour)
                     .debug_selector(|| format!("marker-{account}-swatch")),
             )
-            .child(navigator_view::id_wrap(text, ids, "marker"))
+            .child(navigator_view::id_line(
+                text.to_owned(),
+                ids,
+                ids.contains(&text),
+            ))
     }
 
     /// The marks of [`Self::crypto_marks`] for an accessible label: each
@@ -3480,7 +3489,7 @@ impl Workspace {
                             Box::new(account_manager::manager_actions::Select { account: i + 1 }),
                         )
                         .child(
-                            self.account_avatar(i, 28., identity::Element::AccountManagerAvatar)
+                            self.account_avatar(i, 28.)
                                 .debug_selector(|| format!("account-{p}-{i}-avatar")),
                         )
                         .child(
@@ -4575,7 +4584,10 @@ impl Render for Workspace {
                 this.mention_sender(w, cx);
             }))
             .on_action(cx.listener(|this, _: &accounts::ShowReactions, _, cx| {
-                this.show_reactions(cx);
+                this.show_who(who_reacted::Who::Reacted, cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::ShowReaders, _, cx| {
+                this.show_who(who_reacted::Who::Read, cx);
             }))
             .on_action(cx.listener(|this, _: &reactions_actions::Close, _, cx| {
                 this.close_reactions(cx);
@@ -4937,6 +4949,19 @@ impl Render for Workspace {
                 this.cancel_invite(w, cx);
             }))
             .on_action(
+                cx.listener(|this, _: &invites::actions::SelectNext, _, cx| {
+                    this.step_invitee(MenuStep::Next, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &invites::actions::SelectPrev, _, cx| {
+                    this.step_invitee(MenuStep::Previous, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, a: &invites::actions::Take, w, cx| {
+                this.take_invitee(a.user.map(UserKey), w, cx);
+            }))
+            .on_action(
                 cx.listener(|this, action: &invites::actions::RetryWithHistory, _, cx| {
                     this.choose_for_invite(invites::Choice::Retry, action.invite, cx);
                 }),
@@ -5224,8 +5249,8 @@ impl Render for Workspace {
                 }),
             )
             .on_action(
-                cx.listener(|this, _: &poll_dialog::actions::RemoveAnswer, w, cx| {
-                    this.poll_dialog_step(poll_dialog::PollStep::RemoveAnswer, w, cx);
+                cx.listener(|this, a: &poll_dialog::actions::RemoveAnswer, w, cx| {
+                    this.poll_dialog_step(poll_dialog::PollStep::RemoveAnswer(a.answer), w, cx);
                 }),
             )
             .on_action(

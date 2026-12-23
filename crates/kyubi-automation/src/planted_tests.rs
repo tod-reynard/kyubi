@@ -1380,6 +1380,7 @@ impl World {
             "planted_tests::Threads",
             "timeline::ShowRowNotes",
             "timeline::ShowReactions",
+            "timeline::ShowReaders",
             "timeline::DeleteMessage",
             "timeline::Forward",
             "timeline::CopyPermalink",

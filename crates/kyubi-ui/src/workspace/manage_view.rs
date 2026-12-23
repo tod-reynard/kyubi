@@ -233,16 +233,9 @@ impl Workspace {
                             .flex_row()
                             .items_center()
                             .gap(scaled(9.))
-                            .children(face.map(|face| {
-                                self.room_avatar(
-                                    account,
-                                    room,
-                                    face,
-                                    &name,
-                                    30.,
-                                    Element::TitleBarAvatar,
-                                )
-                            }))
+                            .children(
+                                face.map(|face| self.room_avatar(account, room, face, &name, 30.)),
+                            )
                             .child(
                                 div()
                                     .flex_1()

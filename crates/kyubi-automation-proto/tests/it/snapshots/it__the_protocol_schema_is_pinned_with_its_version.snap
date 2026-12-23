@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 63,
+  "protocol_version": 64,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -3703,6 +3703,22 @@ expression: schema
             "format": "uint",
             "minimum": 0
           },
+          "people": {
+            "description": "The names of the people suggested, or length markers, without a user\nID (protocol 64).",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "selected": {
+            "description": "The place of the selected one, from 1 (protocol 64).",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint",
+            "minimum": 0
+          },
           "sending": {
             "description": "Whether its invite is out, waiting for the account's answer.",
             "type": "boolean"
@@ -3710,6 +3726,7 @@ expression: schema
         },
         "required": [
           "user_chars",
+          "people",
           "sending"
         ]
       },

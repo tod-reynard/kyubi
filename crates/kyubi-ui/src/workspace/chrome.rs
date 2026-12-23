@@ -569,7 +569,7 @@ impl Workspace {
             PanelKind::Settings(SettingsOf::Account(account))
             | PanelKind::Verification(account)
             | PanelKind::Search(account, None) => {
-                let avatar = self.account_avatar(account, 16., Element::TabAccountAvatar);
+                let avatar = self.account_avatar(account, 16.);
                 let avatar = avatar.debug_selector(|| format!("tab-{p}-account"));
                 return Some(div().flex_none().child(avatar));
             }
@@ -585,15 +585,15 @@ impl Workspace {
         let shown = if let PanelKind::Person(_, person) = self.panel_kind(panel) {
             let face = self.person_face(account, person)?;
             let name = self.person_name(account, person).unwrap_or_default();
-            self.person_avatar(account, room, face, &name, size, Some(Element::TabAvatar))
+            self.person_avatar(account, room, face, &name, size)
         } else {
             let face = self.child_face(account, room).unwrap_or_default();
-            self.room_avatar(account, room, face, &name, size, Element::TabAvatar)
+            self.room_avatar(account, room, face, &name, size)
         };
         let shown = shown.debug_selector(|| format!("tab-{p}-room"));
         Some(if mixed {
             let named = format!("tab-{p}-account");
-            self.with_account(shown, account, Element::TabAccountAvatar, back, named)
+            self.with_account(shown, account, back, named)
         } else {
             div().flex_none().child(shown)
         })

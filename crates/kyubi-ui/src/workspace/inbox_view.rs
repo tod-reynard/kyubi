@@ -435,7 +435,7 @@ impl Workspace {
         let mut body = Vec::new();
         if several {
             body.push(
-                self.account_avatar(account, 14., Element::TabAccountAvatar)
+                self.account_avatar(account, 14.)
                     .id(SharedString::from(format!("inbox-{p}-account-{key}")))
                     .debug_selector(|| format!("inbox-{p}-account-{key}"))
                     .tooltip(super::navigator_view::id_tip(
@@ -446,16 +446,9 @@ impl Workspace {
             );
         }
         body.push(
-            self.room_avatar(
-                account,
-                room,
-                entry.face,
-                &entry.name,
-                18.,
-                Element::RoomListAvatar,
-            )
-            .flex_none()
-            .into_any_element(),
+            self.room_avatar(account, room, entry.face, &entry.name, 18.)
+                .flex_none()
+                .into_any_element(),
         );
         body.push(
             div()

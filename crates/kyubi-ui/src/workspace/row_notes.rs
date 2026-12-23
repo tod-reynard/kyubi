@@ -1,31 +1,48 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! A timeline row's notes (D138): what its head says of the row besides
-//! its sender and time, each drawn as a small symbolic icon before the
-//! time, which always comes last. The notes, in their order: the SDK's
-//! shield (D135), edited, pinned, the key pool's (D46), and the send state
-//! of a local echo. Each icon is a `Status` node of its own, labelled with
+//! A timeline row's notes (D138): what is said of the row besides its
+//! sender and time, each drawn as a small symbolic icon. The notes, in
+//! their order: the SDK's shield (D135), edited, pinned, the key pool's
+//! (D46), and the send state of a local echo. Each has the place of what
+//! it speaks of ([`placed`], D703): the message, its sending or its
+//! encryption. Each icon is a `Status` node of its own, labelled with
 //! its kind and never a Matrix identifier, and its tooltip gives the note's
 //! whole text, with an identifier in it in the monospace face, escaped
 //! (D123, D124). `timeline::ShowRowNotes` says the selected row's notes in
 //! the status line.
 
+use std::cell::RefCell;
+
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, Hsla, Role, SharedString, div};
-use kyubi_matrix::account::rows::{RowPool, SendState, TimelineRow};
+use gpui::{
+    AnyElement, App, Bounds, Context, Display, Div, Element, ElementId, GlobalElementId, Hsla,
+    InspectorElementId, LayoutId, Pixels, Position, Role, SharedString, Style, TextLayout, Window,
+    div, point,
+};
+use kyubi_matrix::account::rows::{RowKey, RowPool, SendState, TimelineRow};
 
 use super::head_line::HeadText;
 use super::id_draw::{self, Drawn};
 use super::navigator_view::{drawn_tip, id_ranges};
 use super::trust_mark::{self, Level};
-use super::{Workspace, head_line, row_actions};
+use super::{Workspace, row_actions};
 use crate::accounts::Reader;
 use crate::assets::{Icon, MONO, icon};
 use crate::theme::{Tokens, scaled};
 
 /// The size of a note's icon, in design pixels.
 const MARK: f32 = 11.;
+
+/// How far a row's texts, time and readers end before the row's right edge,
+/// in design pixels: the column of [`lock_column`] and the gap before it.
+pub(super) const LOCK_APART: f32 = MARK + LOCK_GAP;
+
+/// The gap before a note after a text, in design pixels.
+const ABOUT_GAP: f32 = 6.;
+
+/// The gap before [`lock_column`], in design pixels.
+const LOCK_GAP: f32 = 8.;
 
 /// The gap between two of a row's marks, and between them and what stands
 /// beside them.
@@ -116,6 +133,167 @@ impl Kind {
     }
 }
 
+/// A row's notes where they are drawn (D703).
+#[derive(Default)]
+pub(super) struct Placed {
+    /// What is said of the message itself: after its text.
+    pub(super) about: Vec<Note>,
+    /// How far the sending is: where the readers stand once it is sent.
+    pub(super) sending: Vec<Note>,
+    /// What is said of its encryption: in a column of its own at the row's
+    /// right edge.
+    pub(super) lock: Option<Note>,
+}
+
+/// Where each of a row's `notes` is drawn. The key pool's note goes into the
+/// shield, where a row has both, since they have one place.
+pub(super) fn placed(notes: Vec<Note>) -> Placed {
+    let mut at = Placed::default();
+    for note in notes {
+        match (note.kind, &mut at.lock) {
+            (Kind::Edited | Kind::Pinned, _) => at.about.push(note),
+            (Kind::Sending | Kind::NotSent(_), _) => at.sending.push(note),
+            (Kind::Shield(..) | Kind::Pool, Some(lock)) => {
+                lock.text = format!("{}\n{}", lock.text, note.text);
+                lock.ids.extend(note.ids);
+                lock.also = Some(note.kind);
+            }
+            (Kind::Shield(..) | Kind::Pool, lock) => *lock = Some(note),
+        }
+    }
+    at
+}
+
+/// The column at a row's right edge with the note of its encryption, or
+/// empty: as wide on every row, so that they stand under each other.
+pub(super) fn lock_column(note: Option<AnyElement>) -> Div {
+    div()
+        .flex_none()
+        .w(scaled(MARK))
+        .ml(scaled(LOCK_GAP))
+        .children(note)
+}
+
+/// `body` with the notes `about` it after the last word of its text, whose
+/// layout is `end`. A body that ends with something else, as a picture, has
+/// them beside it at its foot.
+pub(super) fn after_text(body: AnyElement, end: Option<TextLayout>, about: Vec<AnyElement>) -> Div {
+    let count = f32::from(u8::try_from(about.len()).unwrap_or(u8::MAX));
+    let about = div()
+        .flex()
+        .flex_row()
+        .gap_x(scaled(ABOUT_GAP))
+        .children(about);
+    match end {
+        Some(end) => div()
+            .relative()
+            // Its lines leave them their place, wherever the last one ends.
+            .pr(scaled(count * (MARK + ABOUT_GAP)))
+            .child(body)
+            .child(AtEnd {
+                end,
+                child: about.into_any_element(),
+            }),
+        None => div()
+            .flex()
+            .flex_row()
+            .items_end()
+            .gap_x(scaled(ABOUT_GAP))
+            .child(div().flex_initial().min_w_0().child(body))
+            .child(about.flex_none()),
+    }
+}
+
+/// `child` after the last word of the text laid out in `end`, and in the
+/// middle of its last line. It is prepainted after the text, takes no space,
+/// and is drawn over what is there.
+struct AtEnd {
+    end: TextLayout,
+    child: AnyElement,
+}
+
+/// How wide the last of the lines is that the end of a text was wrapped
+/// into.
+fn last_width(end: &TextLayout) -> Pixels {
+    end.line_layouts()
+        .last()
+        .map_or_else(Pixels::default, |line| {
+            let from = line.wrap_boundaries.last().and_then(|at| {
+                let run = line.unwrapped_layout.runs.get(at.run_ix)?;
+                Some(run.glyphs.get(at.glyph_ix)?.position.x)
+            });
+            line.unwrapped_layout.width - from.unwrap_or_default()
+        })
+}
+
+impl Element for AtEnd {
+    type RequestLayoutState = LayoutId;
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, LayoutId) {
+        let child = self.child.request_layout(window, cx);
+        let style = Style {
+            position: Position::Absolute,
+            display: Display::Flex,
+            ..Style::default()
+        };
+        (window.request_layout(style, [child], cx), child)
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        child: &mut LayoutId,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let size = window.layout_bounds(*child).size;
+        let (text, line) = (self.end.bounds(), self.end.line_height());
+        let gap = scaled(ABOUT_GAP).to_pixels(window.rem_size());
+        let origin = point(
+            text.left() + last_width(&self.end) + gap,
+            text.bottom() - (line + size.height) / 2.,
+        );
+        let origin = point(origin.x.round(), origin.y.round());
+        window.with_element_offset(origin - bounds.origin, |window| {
+            self.child.prepaint(window, cx);
+        });
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _child: &mut LayoutId,
+        (): &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+    }
+}
+
+/// The text that ends the body of the row drawn last, if one does: the
+/// panel, the row and the text's layout.
+pub(super) type TextEnd = RefCell<Option<((u64, RowKey), TextLayout)>>;
+
 /// One note of a row: its kind, its whole text and the identifiers the
 /// text names.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,6 +303,8 @@ pub(super) struct Note {
     pub(super) text: String,
     /// The identifiers in `text`, drawn in the monospace face (D123).
     pub(super) ids: Vec<String>,
+    /// The kind of a second note its text holds too ([`placed`]).
+    pub(super) also: Option<Kind>,
 }
 
 impl Note {
@@ -133,6 +313,15 @@ impl Note {
             kind,
             text: text.into(),
             ids: Vec::new(),
+            also: None,
+        }
+    }
+
+    /// Its icon's accessibility label.
+    fn label(&self) -> String {
+        match self.also {
+            Some(also) => format!("{}, {}", self.kind.label(), also.label()),
+            None => self.kind.label(),
         }
     }
 
@@ -144,17 +333,23 @@ impl Note {
         id_draw::tip_text(&self.text, &id_ranges(&self.text, &ids))
     }
 
-    /// The note's icon in the head of row `key` in panel `p` of `view`.
-    pub(super) fn element(&self, view: &str, p: u64, key: u64, t: &Tokens) -> AnyElement {
+    /// The note's icon in row `key` of panel `p` of `view`, in the middle of
+    /// a line of `high` design pixels.
+    pub(super) fn element(
+        &self,
+        (view, p, key): (&str, u64, u64),
+        high: f32,
+        t: &Tokens,
+    ) -> AnyElement {
         let name = self.kind.name();
         div()
             .id(SharedString::from(format!("{name}-{p}-{key}")))
             .role(Role::Status)
-            .aria_label(self.kind.label())
+            .aria_label(self.label())
             .accessibility_id(format!("kyubi.panel.{view}.{p}.row.{key}.{name}"))
             .tooltip(drawn_tip(self.tip()))
             .flex_none()
-            .h(scaled(head_line::LINE))
+            .h(scaled(high))
             .flex()
             .items_center()
             .debug_selector(move || format!("row-{p}-{key}-{name}"))
@@ -176,8 +371,8 @@ pub(super) fn said(notes: &[Note], readers: Option<String>) -> String {
 }
 
 impl Workspace {
-    /// The notes of row `r`, in the order its head draws them. The key
-    /// pool's names the decrypting account for `reader`: by its drawn name
+    /// The notes of row `r`, in the order the status line says them
+    /// ([`placed`] has the drawn one). The key pool's names the decrypting account for `reader`: by its drawn name
     /// in a tooltip, by its label in the status line, which the
     /// accessibility tree reads too.
     pub(super) fn row_notes(&self, reader: Reader, r: &TimelineRow) -> Vec<Note> {
@@ -209,6 +404,7 @@ impl Workspace {
                 kind: Kind::Pool,
                 text: row_actions::badge_text(&name),
                 ids: id.into_iter().collect(),
+                also: None,
             });
         }
         match r.send_state {
@@ -224,6 +420,18 @@ impl Workspace {
             notes.push(Note::plain(kind, trust_mark::capitalised(&text)));
         }
         notes
+    }
+
+    /// Notes that the text laid out in `end` ends the body of row `key` in
+    /// panel `p`, or that no text does.
+    pub(super) fn body_ends(&self, at: (u64, RowKey), end: Option<TextLayout>) {
+        *self.text_end.borrow_mut() = end.map(|end| (at, end));
+    }
+
+    /// The text that ends the body of row `at`, which was just drawn.
+    pub(super) fn body_end(&self, at: (u64, RowKey)) -> Option<TextLayout> {
+        let (of, end) = self.text_end.borrow_mut().take()?;
+        (of == at).then_some(end)
     }
 
     /// `timeline::ShowRowNotes`: says the selected row's notes in the

@@ -649,9 +649,9 @@ impl EmojiPicker {
         });
         let (at, of, keep_open) = (self.at, self.of, asked.keep_open);
         let none = if self.offered.stickers {
-            "Refused: no sticker is selected"
+            "Refused: select a sticker first"
         } else {
-            "Refused: no emoji is selected"
+            "Refused: select an emoji first"
         };
         let _gone = self.workspace.update(cx, |ws, cx| match taken {
             Some(taken) => ws.emoji_taken(at, of, taken, keep_open, window, cx),
@@ -1295,7 +1295,7 @@ impl Workspace {
         let at = self.messages_at(panel);
         match at.filter(|at| self.composer_at(*at).is_some()) {
             Some(at) => self.open_emoji_picker(at, For::Composer, window, cx),
-            None => self.refuse("Refused: the focused panel has no composer", cx),
+            None => self.refuse("Refused: go to a room first", cx),
         }
     }
 

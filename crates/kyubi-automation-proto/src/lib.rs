@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 63;
+pub const PROTOCOL_VERSION: u32 = 64;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -2024,6 +2024,11 @@ pub struct PollDraftSnapshot {
 pub struct InviteDialogSnapshot {
     /// How many characters the user-ID field holds.
     pub user_chars: usize,
+    /// The names of the people suggested, or length markers, without a user
+    /// ID (protocol 64).
+    pub people: Vec<String>,
+    /// The place of the selected one, from 1 (protocol 64).
+    pub selected: Option<usize>,
     /// Whether its invite is out, waiting for the account's answer.
     pub sending: bool,
 }

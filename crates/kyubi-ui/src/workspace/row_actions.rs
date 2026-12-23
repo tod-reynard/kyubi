@@ -55,9 +55,9 @@ pub(super) struct TimelineUi {
     pub(super) confirm: Option<Pending>,
     /// A link's question that waits for the user (`link_opener.rs`).
     pub(super) link: Option<super::link_opener::LinkAsk>,
-    /// The open card of who reacted to the selected row, by how far it is
-    /// scrolled (`who_reacted.rs`, D267).
-    pub(super) reacted: Option<gpui::ScrollHandle>,
+    /// The open card of who reacted to the selected row, or of who has read
+    /// up to it (`who_reacted.rs`, D267, D704).
+    pub(super) who: Option<super::who_reacted::Card>,
     /// The rows whose spoilers are revealed (`timeline::ToggleSpoilers`).
     pub(super) spoilers: std::collections::HashSet<RowKey>,
     /// The `details` blocks shown open, by row and place among the row's
@@ -309,7 +309,7 @@ impl Workspace {
     /// rest on (TL-4), as `j` and `k` move the selection.
     pub(super) fn select_row(&mut self, row: u64, cx: &mut Context<'_, Self>) {
         if self.focused_timeline().is_none() {
-            self.status = Some("Refused: the focused panel is no timeline".into());
+            self.status = Some("Refused: go to a room first".into());
             cx.notify();
             return;
         }
@@ -381,7 +381,7 @@ impl Workspace {
     pub(super) fn chosen_row(&mut self, cx: &mut Context<'_, Self>) -> Option<TimelineRow> {
         let row = self.selected_row().cloned();
         if row.is_none() {
-            self.status = Some("Refused: no message selected".into());
+            self.status = Some("Refused: select a message first".into());
             cx.notify();
         }
         row

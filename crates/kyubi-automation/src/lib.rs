@@ -1623,6 +1623,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             }),
             invite: invite.as_ref().map(|i| InviteDialogSnapshot {
                 user_chars: i.chars,
+                people: i.people.iter().map(|name| shown(name, clear)).collect(),
+                selected: i.selected,
                 sending: i.sending,
             }),
             failed_invites: failed_invites

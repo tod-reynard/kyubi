@@ -469,7 +469,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let Some(row) = self.nav_selected() else {
-            self.status = Some("Refused: no room selected".into());
+            self.status = Some("Refused: select a room first".into());
             cx.notify();
             return;
         };
@@ -590,7 +590,7 @@ impl Workspace {
     /// the core's (RT-8 to RT-10). Focus stays where it is.
     pub(super) fn reveal_focused(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some((account, room)) = self.room_in_view() else {
-            self.status = Some("Refused: no room is open".into());
+            self.status = Some("Refused: open a room first".into());
             cx.notify();
             return;
         };
@@ -691,7 +691,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         if self.layout.find(ViewKind::Navigator.key()).is_none() {
-            self.status = Some("Refused: no navigator is open".into());
+            self.status = Some("Refused: show the room list first".into());
             cx.notify();
             return;
         }

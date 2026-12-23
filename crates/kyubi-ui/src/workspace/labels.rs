@@ -76,6 +76,23 @@ pub(crate) fn moment(ms: u64) -> Option<String> {
     time_text(ms, &system_zone())
 }
 
+/// When somebody read a message, short: its minute if that was today, else
+/// the date before it, in this machine's zone.
+pub(super) fn today_or_moment(ms: u64) -> Option<String> {
+    let zone = system_zone();
+    let full = time_text(ms, &zone)?;
+    let (date, minute) = full.split_once(' ')?;
+    let today = u64::try_from(Timestamp::now().as_millisecond())
+        .ok()
+        .and_then(|now| time_text(now, &zone));
+    let is_today = today.is_some_and(|now| now.split(' ').next() == Some(date));
+    Some(if is_today {
+        minute.to_owned()
+    } else {
+        full.clone()
+    })
+}
+
 /// The minute a row draws beside its sender, `HH:MM` in this machine's
 /// zone: the day is on the rule above it.
 pub(super) fn clock(ms: u64) -> Option<String> {

@@ -203,6 +203,91 @@ fn the_readers_are_said_without_a_user_id(cx: &mut TestAppContext) {
     }
 }
 
+/// Rests the pointer on the readers of row `key` until their tooltip opens,
+/// and says what was drawn since.
+fn rest_on_readers(
+    cx: &mut VisualTestContext,
+    panel: u64,
+    key: u64,
+) -> std::collections::BTreeSet<String> {
+    let at = part(cx, panel, key, "readers").expect("the readers");
+    cx.simulate_mouse_move(at.center(), None, gpui::Modifiers::default());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    let _before = crate::emoji::drawn::take();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    draw(cx);
+    crate::emoji::drawn::take()
+}
+
+/// D704: pointing at a message's readers lists them, the newest first, each
+/// by name and user ID with the time they read it, and counts those after
+/// the tenth. Each has their name's line for themselves.
+#[gpui::test]
+fn the_readers_tooltip_is_a_list(cx: &mut TestAppContext) {
+    let (workspace, cx, panel) = shown(cx, Vec::new());
+    let many: Vec<u64> = (1..=13).collect();
+    put(&workspace, cx, vec![row(1, &many), row(2, &[1])]);
+    let drawn = rest_on_readers(cx, panel, 1);
+    assert!(bounds(cx, "readers-tip".to_owned()).is_some());
+    for text in ["P13", "@p13", "P4", "and 3 more"] {
+        assert!(drawn.contains(text), "{text:?} in {drawn:?}");
+    }
+    assert!(!drawn.contains("P3"), "the older ones are counted");
+    // The last line's time: P4 read it at minute 4.
+    let when = super::super::head_line::probes::text("person-when");
+    let at = super::super::labels::today_or_moment(1_766_000_000_000 + 4 * 60_000);
+    assert!(when.is_some() && when == at, "{when:?}, not {at:?}");
+    // One without a display name has the user ID in its place, once.
+    let drawn = rest_on_readers(cx, panel, 2);
+    assert!(drawn.contains("@p1") && !drawn.contains("and"), "{drawn:?}");
+}
+
+/// D704, D200: a press on the readers opens the list of them all, as `g v`
+/// does for the selected message; the list follows the selection, and
+/// `escape` closes it.
+#[gpui::test]
+fn a_press_or_a_key_lists_every_reader(cx: &mut TestAppContext) {
+    let (workspace, cx, panel) = shown(cx, Vec::new());
+    let many: Vec<u64> = (1..=13).collect();
+    put(
+        &workspace,
+        cx,
+        vec![row(1, &many), row(2, &[2]), row(3, &[])],
+    );
+    let card = format!("who-reacted-{panel}");
+    let listed = |cx: &mut VisualTestContext| {
+        (0..20)
+            .filter(|i| bounds(cx, format!("read-{panel}-{i}")).is_some())
+            .count()
+    };
+    let selected = |cx: &mut VisualTestContext| {
+        workspace.update(cx, |ws, _| {
+            ws.timeline_ui.get(&panel).and_then(|ui| ui.selected)
+        })
+    };
+    let at = part(cx, panel, 1, "readers").expect("the readers");
+    cx.simulate_click(at.center(), gpui::Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert_eq!(selected(cx), Some(RowKey(1)));
+    assert!(bounds(cx, card.clone()).is_some(), "the card opens");
+    assert_eq!(listed(cx), 13, "all of them");
+    cx.simulate_keystrokes("j");
+    draw(cx);
+    assert_eq!((selected(cx), listed(cx)), (Some(RowKey(2)), 1));
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    assert!(bounds(cx, card.clone()).is_none(), "escape closes it");
+    cx.simulate_keystrokes("g v");
+    draw(cx);
+    assert!(bounds(cx, card.clone()).is_some(), "the keys open it");
+    cx.simulate_keystrokes("g v");
+    draw(cx);
+    assert!(bounds(cx, card).is_none(), "and close it");
+}
+
 /// D185: a thread panel draws its rows' readers as a timeline does, and
 /// its snapshot counts them.
 #[gpui::test]

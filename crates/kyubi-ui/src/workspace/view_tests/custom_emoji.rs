@@ -667,7 +667,7 @@ fn a_room_without_stickers_says_so(cx: &mut TestAppContext) {
     w.keys("enter ctrl-pagedown down");
     assert_eq!(
         w.status().as_deref(),
-        Some("Refused: no sticker is selected")
+        Some("Refused: select a sticker first")
     );
     assert_eq!(w.asked().stickers, []);
 }

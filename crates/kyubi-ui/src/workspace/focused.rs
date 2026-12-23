@@ -929,9 +929,8 @@ impl Workspace {
     /// the panel shows it.
     pub(super) fn select_event_row(&mut self, row: u64, cx: &mut Context<'_, Self>) {
         let PanelKind::Event(_, _, focus) = self.panel_kind(self.layout.focused_panel()) else {
-            self.status = Some(
-                "Refused: the focused panel does not show a message with those around it".into(),
-            );
+            self.status =
+                Some("Refused: go to a message opened by a link or a search first".into());
             cx.notify();
             return;
         };

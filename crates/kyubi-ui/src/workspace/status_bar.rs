@@ -40,7 +40,6 @@ use kyubi_settings::write::{Edit, Target};
 use self::actions::Part;
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::{At, Open as OpenMenu, Subject};
-use super::identity::Element;
 use super::key_tip::Words;
 use super::navigator_view::{id_text, id_tip};
 use super::questions::module_action;
@@ -655,7 +654,7 @@ impl Workspace {
             TextKind::Refused => (Some(Icon::Warning), t.warning),
             TextKind::Failed => (Some(Icon::Warning), t.danger),
         };
-        let text = message.text();
+        let text = message.drawn();
         self.status_button(
             "dismiss",
             "Dismiss the message",
@@ -669,7 +668,7 @@ impl Workspace {
             div()
                 .id("status-line")
                 .role(Role::Status)
-                .aria_label(text.clone())
+                .aria_label(message.text())
                 .accessibility_id("kyubi.status")
                 .min_w_0()
                 .truncate()
@@ -865,7 +864,7 @@ impl Workspace {
             .menu_of(subject)
             .tooltip(id_tip(tip, model.drawn_id().as_slice()))
             .child(
-                self.account_avatar(i, 14., Element::StatusBarAvatar)
+                self.account_avatar(i, 14.)
                     .debug_selector(|| format!("status-{i}-avatar")),
             )
             .children(word.map(|word| {

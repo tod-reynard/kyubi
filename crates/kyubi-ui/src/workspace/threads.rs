@@ -1293,7 +1293,7 @@ impl Workspace {
     pub(super) fn select_thread_row(&mut self, row: u64, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
         let PanelKind::Thread(account, room, thread) = self.panel_kind(panel) else {
-            self.status = Some("Refused: the focused panel is no thread panel".into());
+            self.status = Some("Refused: go to a thread first".into());
             cx.notify();
             return;
         };
@@ -1372,7 +1372,7 @@ impl Workspace {
     pub(super) fn select_thread_entry(&mut self, thread: u64, cx: &mut Context<'_, Self>) -> bool {
         let panel = self.layout.focused_panel();
         let Some((account, room)) = self.thread_list_of(panel) else {
-            self.status = Some("Refused: the focused panel shows no thread list".into());
+            self.status = Some("Refused: go to a room's list of threads first".into());
             cx.notify();
             return false;
         };

@@ -382,6 +382,9 @@ impl Workspace {
             .previews
             .draw((account, room, image.preview), self.frames);
         let texted = shows_text(image.captioned, &shown);
+        if !texted {
+            self.body_ends((p, row.key), None);
+        }
         div()
             .flex()
             .flex_col()

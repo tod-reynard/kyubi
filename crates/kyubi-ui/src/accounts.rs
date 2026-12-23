@@ -138,6 +138,9 @@ actions!(
         /// Show who reacted to the selected row, and each reaction large,
         /// or close that again.
         ShowReactions,
+        /// Show who has read up to the selected row, and when, or close
+        /// that again.
+        ShowReaders,
         /// Pick a reaction to the selected row in the emoji picker.
         PickReaction,
     ]

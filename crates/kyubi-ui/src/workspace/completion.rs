@@ -156,7 +156,7 @@ fn person_text(name: Option<String>, user_id: &str) -> String {
 }
 
 /// A user ID without its server, by which a person is found too.
-fn local_part(user_id: &str) -> &str {
+pub(super) fn local_part(user_id: &str) -> &str {
     let id = user_id.strip_prefix('@').unwrap_or(user_id);
     id.split_once(':').map_or(id, |(local, _)| local)
 }
@@ -315,7 +315,7 @@ impl CompletionUi {
 
 /// The entries of `all` that `query` finds by their name, the best first
 /// (D551).
-fn ranked<T>(query: &str, all: Vec<T>, name: impl Fn(&T) -> String) -> Vec<T> {
+pub(super) fn ranked<T>(query: &str, all: Vec<T>, name: impl Fn(&T) -> String) -> Vec<T> {
     ranked_by(query, all, |one| (name(one), String::new()))
 }
 
@@ -1061,7 +1061,7 @@ impl Workspace {
             return;
         }
         let Some((at, row)) = self.focused_message() else {
-            return self.refuse("Refused: no message selected", cx);
+            return self.refuse("Refused: select a message first", cx);
         };
         let Some(sender) = row.sender.filter(|_| may_mention(row)) else {
             return self.refuse("Refused: nobody else sent this message", cx);
@@ -1072,7 +1072,7 @@ impl Workspace {
         let id = row.sender_id.as_deref().unwrap_or(&row.sender_name);
         let put = Put::Mention(MentionTo::User(sender), person_text(named, id));
         let Some(composer) = self.composer_at(at) else {
-            return self.refuse("Refused: the focused panel has no composer", cx);
+            return self.refuse("Refused: go to a room first", cx);
         };
         let range = composer.read(cx).selected_range();
         self.put_in(at, range, &put, true, window, cx);
@@ -1344,14 +1344,7 @@ impl Workspace {
             Choice::Person(person) => {
                 let named = person_name(person);
                 let shown = named.clone().unwrap_or_else(|| person.user_id.clone());
-                let mark = self.person_avatar(
-                    at.account,
-                    at.room,
-                    person.face,
-                    &shown,
-                    20.,
-                    Some(Element::TimelineAvatars),
-                );
+                let mark = self.person_avatar(at.account, at.room, person.face, &shown, 20.);
                 let id = || id_text(person.user_id.clone(), &[person.user_id.as_str()]);
                 let colour = t.hashed(person.face.seed);
                 let (name, id) = match named {
@@ -1381,7 +1374,7 @@ impl Workspace {
                 let mark = face.map_or_else(
                     || sign("#"),
                     |face| {
-                        self.room_avatar(at.account, *room, face, of, 20., Element::RoomListAvatar)
+                        self.room_avatar(at.account, *room, face, of, 20.)
                             .into_any_element()
                     },
                 );

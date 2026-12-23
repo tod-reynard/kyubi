@@ -481,8 +481,9 @@ fn a_reactions_tooltip_names_who_reacted(cx: &mut TestAppContext) {
     assert!(found(cx, "reaction-tip").is_none(), "no tooltip yet");
     rest_on(cx, ".row.1.reaction.1");
     let drawn = crate::emoji::drawn::take();
-    let who = "You\nMika @mika:example.org\nand 1 more";
-    assert!(drawn.contains(who), "{who:?} is not among {drawn:?}");
+    for who in ["You", "Mika", "@mika", ":example.org", "and 1 more"] {
+        assert!(drawn.contains(who), "{who:?} is not among {drawn:?}");
+    }
     let pill = cx.update(|window, _| window.rem_size()) * (21. / 16.);
     let emoji = bounds(cx, "reaction-tip-key");
     assert!(emoji.size.height > pill * 2., "large: {emoji:?}");
@@ -496,7 +497,9 @@ fn a_reactions_tooltip_names_who_reacted(cx: &mut TestAppContext) {
     point_at(cx, point(px(1.), px(1.)));
     rest_on(cx, ".row.1.reaction.2");
     let drawn = crate::emoji::drawn::take();
-    assert!(drawn.contains("Ren @ren:example.org"), "{drawn:?}");
+    for who in ["Ren", "@ren", ":example.org"] {
+        assert!(drawn.contains(who), "{who:?} is not among {drawn:?}");
+    }
     assert!(found(cx, "tip-key-2").is_some(), "its own key");
 }
 
@@ -699,10 +702,13 @@ fn a_messages_buttons_leave_its_marks_alone(cx: &mut TestAppContext) {
                     let headed = [6, 10].contains(&other);
                     let avatar = found(cx, &format!("row-{p}-{other}-avatar"));
                     assert_eq!(avatar.is_some(), headed, "{other}");
-                    for part in ["marks", "time", "readers"] {
+                    for part in ["edited", "shield", "time", "readers"] {
                         let Some(marks) = found(cx, &format!("row-{p}-{other}-{part}")) else {
-                            let none = [(8, "marks"), (7, "readers"), (10, "readers")];
-                            assert!(none.contains(&(other, part)), "{part} of {other}");
+                            let none = match part {
+                                "readers" => [7, 10].contains(&other),
+                                part => part != "time" && other == 8,
+                            };
+                            assert!(none, "{part} of {other}");
                             continue;
                         };
                         assert!(

@@ -404,7 +404,7 @@ impl Workspace {
             .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
             .when(!syncing, |d| d.child(edge))
             .child(
-                self.account_avatar(i, 26., Element::AccountRailAvatar)
+                self.account_avatar(i, 26.)
                     .when(!syncing, |d| d.opacity(t.fade(0.6)))
                     .debug_selector(|| format!("rail-{p}-{}-avatar", i + 1)),
             )
@@ -559,14 +559,7 @@ impl Workspace {
                 .enumerate()
                 .map(|(at, s)| {
                     let face = self
-                        .room_avatar(
-                            account,
-                            s.space,
-                            s.face,
-                            &s.name,
-                            26.,
-                            Element::SpaceRailAvatar,
-                        )
+                        .room_avatar(account, s.space, s.face, &s.name, 26.)
                         .debug_selector(|| format!("navigator-{p}-space-{at}"));
                     let mark = self.space_mark(account, s.space);
                     let tab = (Tab::Space(s.space), Some(s.face.seed));
@@ -769,15 +762,8 @@ impl Workspace {
         let space_colour =
             chosen.and_then(|s| self.identity(Element::RoomListSpaceName, s.face.seed));
         let avatar = chosen.map(|s| {
-            self.room_avatar(
-                self.nav.account,
-                s.space,
-                s.face,
-                &s.name,
-                18.,
-                Element::RoomListSpaceAvatar,
-            )
-            .debug_selector(|| format!("navigator-{p}-head-avatar"))
+            self.room_avatar(self.nav.account, s.space, s.face, &s.name, 18.)
+                .debug_selector(|| format!("navigator-{p}-head-avatar"))
         });
         // Beside the list's two buttons the name of the tab needs the room
         // more than the account's, which the marker above says too.
@@ -1072,14 +1058,11 @@ impl Workspace {
         let bright = badge.unread || open_here || room.is_some_and(labels::entry_calls);
         let face = room.map_or_default(|e| e.face);
         let place = under.map_or_else(|| k.to_string(), |s| format!("{k}.under.{s}"));
-        // A subspace's name and avatar have switches of their own (D116).
-        let (as_avatar, as_name) = if space {
-            (
-                Element::RoomListSubspaceAvatar,
-                Element::RoomListSubspaceName,
-            )
+        // A subspace's name has a switch of its own (D116).
+        let as_name = if space {
+            Element::RoomListSubspaceName
         } else {
-            (Element::RoomListAvatar, Element::RoomListName)
+            Element::RoomListName
         };
         let named = room.and(self.identity(as_name, face.seed));
         let preview = self.nav_style().rows == RoomRows::Preview;
@@ -1090,7 +1073,7 @@ impl Workspace {
         };
         let latest = self.nav_latest(row.room);
         let avatar = self
-            .room_avatar(account, row.room, face, &row.name, size, as_avatar)
+            .room_avatar(account, row.room, face, &row.name, size)
             .flex_none()
             .debug_selector(|| format!("navigator-{p}-avatar-{place}"));
         // Every row has the column, a room's empty, so a subspace's avatar
@@ -1381,7 +1364,7 @@ impl Workspace {
         let raw = panel.raw();
         let focused = panel == self.layout.focused_panel();
         let avatar = self.panel_account(panel).map(|account| {
-            self.account_avatar(account, 14., Element::OnScreenAvatar)
+            self.account_avatar(account, 14.)
                 .debug_selector(|| format!("onscreen-{p}-{raw}-avatar"))
         });
         let name = self.tab_title(panel);

@@ -411,7 +411,7 @@ impl Workspace {
     /// `timeline::EditMessage`: edits the focused panel's selected message.
     pub(super) fn edit_selected(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some((at, row)) = self.focused_message() else {
-            return self.refuse("Refused: no message selected", cx);
+            return self.refuse("Refused: select a message first", cx);
         };
         let row = row.clone();
         self.start_edit(at, &row, window, cx);
@@ -421,7 +421,7 @@ impl Workspace {
     /// that may be edited (ME-3).
     pub(super) fn edit_last(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(at) = self.messages_at(self.layout.focused_panel()) else {
-            return self.refuse("Refused: the focused panel has no composer", cx);
+            return self.refuse("Refused: go to a room first", cx);
         };
         let row = self.rows_at(at).and_then(|rows| {
             let flags: Vec<bool> = rows.iter().map(editable).collect();
@@ -606,7 +606,7 @@ impl Workspace {
     /// selected message.
     pub(super) fn delete_selected(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some((at, row)) = self.focused_message() else {
-            return self.refuse("Refused: no message selected", cx);
+            return self.refuse("Refused: select a message first", cx);
         };
         let key = row.key;
         self.ask_deletion(at, key, false, window, cx);

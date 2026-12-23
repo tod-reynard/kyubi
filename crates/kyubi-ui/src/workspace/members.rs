@@ -1027,7 +1027,7 @@ impl Workspace {
     pub(super) fn select_member(&mut self, member: u64, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
         let Some((account, room)) = self.members_of(panel) else {
-            self.status = Some("Refused: the focused panel shows no members".into());
+            self.status = Some("Refused: go to a member list first".into());
             cx.notify();
             return;
         };
@@ -1069,7 +1069,7 @@ impl Workspace {
     pub(super) fn show_membership(&mut self, list: actions::List, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
         if self.members_of(panel).is_none() {
-            self.status = Some("Refused: the focused panel shows no members".into());
+            self.status = Some("Refused: go to a member list first".into());
             cx.notify();
             return;
         }
@@ -1105,7 +1105,7 @@ impl Workspace {
                 .any(|m| m.user.0 == *key)
         });
         let Some(key) = listed else {
-            self.status = Some("Refused: no member selected".into());
+            self.status = Some("Refused: select a member first".into());
             cx.notify();
             return;
         };
@@ -1273,7 +1273,7 @@ impl Workspace {
     ) {
         let panel = self.layout.focused_panel();
         let Some((account, room)) = self.members_of(panel) else {
-            self.status = Some("Refused: the focused panel shows no members".into());
+            self.status = Some("Refused: go to a member list first".into());
             cx.notify();
             return;
         };
@@ -1298,7 +1298,7 @@ impl Workspace {
             self.status = Some(StatusLine::refused(if lost {
                 "Refused: whoever was marked is not in this list any more"
             } else {
-                "Refused: no member selected"
+                "Refused: select a member first"
             }));
             cx.notify();
             return;
@@ -1412,7 +1412,7 @@ impl Workspace {
             return;
         }
         let Some(member) = self.selected_member(panel.raw()).map(|m| m.user) else {
-            self.status = Some("Refused: no member selected".into());
+            self.status = Some("Refused: select a member first".into());
             cx.notify();
             return;
         };
@@ -1783,7 +1783,6 @@ impl Workspace {
                     member.face,
                     member.display_name.as_deref().unwrap_or(&member.user_id),
                     24.,
-                    None,
                 )
                 .id(SharedString::from(format!("members-{panel}-{key}-avatar")))
                 .debug_selector(|| format!("members-{panel}-{key}-avatar"))
@@ -1983,6 +1982,14 @@ impl Workspace {
                             .flex()
                             .flex_row()
                             .items_center()
+                            .child(self.icon_button(
+                                format!("{id}.invite"),
+                                Icon::Plus,
+                                "Invite someone",
+                                false,
+                                Some(p),
+                                Box::new(super::invites::actions::Open),
+                            ))
                             .child(self.icon_button(
                                 format!("{id}.manage"),
                                 Icon::Settings,

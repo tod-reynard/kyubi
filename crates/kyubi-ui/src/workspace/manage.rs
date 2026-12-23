@@ -152,7 +152,7 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &mut Context<'_, Wo
     root.on_action(cx.listener(
         |this, _: &actions::Open, w, cx| match this.room_acted_on() {
             Some((account, room)) => this.open_manage(account, room, w, cx),
-            None => this.refuse("Refused: no room is in focus", cx),
+            None => this.refuse("Refused: go to a room first", cx),
         },
     ))
     .on_action(
@@ -1127,7 +1127,7 @@ impl Workspace {
 
     fn select_line(&mut self, line: usize, cx: &mut Context<'_, Self>) {
         let Some((panel, ..)) = self.managed() else {
-            self.refuse("Refused: the focused panel is no Manage view", cx);
+            self.refuse("Refused: go to a room's Manage view first", cx);
             return;
         };
         if line >= self.manage_lines(panel).len() {
@@ -1632,7 +1632,7 @@ impl Workspace {
     /// goes on from there.
     fn save_manage(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some((panel, ..)) = self.managed() else {
-            self.refuse("Refused: the focused panel is no Manage view", cx);
+            self.refuse("Refused: go to a room's Manage view first", cx);
             return;
         };
         if self
