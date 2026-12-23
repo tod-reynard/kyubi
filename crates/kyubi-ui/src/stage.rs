@@ -26,11 +26,12 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     App, AppContext as _, BorrowAppContext as _, Context, Entity, FocusHandle, Global,
-    InteractiveElement as _, IntoElement, MouseDownEvent, ParentElement as _, QuitMode, Render,
-    SharedString, Styled as _, Window, canvas, div,
+    InteractiveElement as _, IntoElement, MouseDownEvent, MouseMoveEvent, ParentElement as _,
+    QuitMode, Render, ScrollEvent, SharedString, Styled as _, Window, canvas, div,
 };
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::layout::ProfileRef;
+use kyubi_core::lock::LockCause;
 use kyubi_core::profiles::{
     self, Exit, Launch, MoveStep, Phase, ProfileDraw, Profiles, ShowStep, Start, UnloadStep, Wanted,
 };
@@ -47,6 +48,8 @@ use tokio::sync::oneshot;
 use self::switcher::{Asking, Moving, Switcher};
 use crate::accounts::AccountsGlobal;
 use crate::actions::{self, profile};
+use crate::at_rest::actions as passphrase;
+use crate::at_rest::{Again, IdleWatch};
 use crate::capture;
 use crate::settings::SettingsGlobal;
 use crate::theme::scaled;
@@ -321,6 +324,8 @@ pub struct Stage {
     switcher: Option<Entity<Switcher>>,
     /// What had the focus when the switcher opened, and gets it back.
     back: Option<FocusHandle>,
+    /// Since when nobody has touched the window (D636).
+    pub(crate) idle: IdleWatch,
     /// What was refused because something is still being sent, and is done
     /// when it is asked for again soon.
     asked: Option<Asked>,
@@ -373,6 +378,18 @@ impl Stage {
             ws.come_forward(window, cx);
             ws.apply_capture(window, cx);
         });
+        let stage = cx.entity().downgrade();
+        let own = window.window_handle();
+        cx.intercept_keystrokes(move |_, window, cx| {
+            if window.window_handle() == own {
+                let _gone = stage.update(cx, |stage, _| stage.idle.touch()());
+            }
+        })
+        .detach();
+        cx.observe_global_in::<SettingsGlobal>(window, |this, window, cx| {
+            this.watch_idle(window, cx);
+        })
+        .detach();
         let mut this = Self {
             table: Profiles::new(),
             names: Names::new(there_are),
@@ -385,6 +402,7 @@ impl Stage {
             switches: 0,
             switcher: None,
             back: None,
+            idle: IdleWatch::default(),
             asked: None,
             hidden_since: None,
             exits: BTreeMap::new(),
@@ -394,6 +412,7 @@ impl Stage {
             pressed_shut: false,
         };
         this.ask(Asking::Which, window, cx);
+        this.watch_idle(window, cx);
         this
     }
 
@@ -641,13 +660,13 @@ impl Stage {
 
     /// Says `text`, a refusal, in the switcher while it is open, and in the
     /// status line of what is shown.
-    fn say(&self, text: impl Into<SharedString>, cx: &mut App) {
+    pub(crate) fn say(&self, text: impl Into<SharedString>, cx: &mut App) {
         self.tell(text.into(), false, cx);
     }
 
     /// As [`Stage::say`], with whether the text says that something
     /// `failed`, which stands in the status line until it is dismissed.
-    fn tell(&self, text: SharedString, failed: bool, cx: &mut App) {
+    pub(crate) fn tell(&self, text: SharedString, failed: bool, cx: &mut App) {
         if let Some(switcher) = &self.switcher {
             let why = text.trim_start_matches("Refused: ").to_owned();
             let mut letters = why.chars();
@@ -1292,6 +1311,11 @@ impl Stage {
         true
     }
 
+    /// Whether a quit has begun.
+    pub(crate) fn is_quitting(&self) -> bool {
+        self.quitting
+    }
+
     /// Quits kyubi (`app::Quit`, or the window's close button). The layouts
     /// are saved, the window closes, and each profile that runs stops at its
     /// own moment, all its accounts together (PF-10, D240); the process ends
@@ -1462,13 +1486,31 @@ impl Render for Stage {
                 this.rename(a.name.as_deref(), a.label.as_deref(), w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::Quit, w, cx| this.quit(w, cx)))
+            .on_action(cx.listener(|this, _: &actions::Lock, w, cx| {
+                let _said = this.lock_for(LockCause::Asked, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &passphrase::Set, w, cx| {
+                this.move_keys(Again::Set, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &passphrase::Change, w, cx| {
+                this.move_keys(Again::Change, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &passphrase::UseKeyring, w, cx| {
+                this.move_keys(Again::UseKeyring, w, cx);
+            }))
             // First, so that it hears of a press before the switcher does.
             .child(canvas(|_, _, _| (), {
                 let stage = cx.entity().downgrade();
+                let (moved, scrolled) = (self.idle.touch(), self.idle.touch());
                 move |_, (), window, _| {
+                    window.on_mouse_event(move |_: &MouseMoveEvent, _, _, _| moved());
+                    window.on_mouse_event(move |_: &ScrollEvent, _, _, _| scrolled());
                     window.on_mouse_event(move |_: &MouseDownEvent, phase, _, cx| {
                         if phase.capture() {
-                            let _gone = stage.update(cx, |stage, _| stage.pressed_shut = false);
+                            let _gone = stage.update(cx, |stage, _| {
+                                stage.pressed_shut = false;
+                                stage.idle.touch()();
+                            });
                         }
                     });
                 }

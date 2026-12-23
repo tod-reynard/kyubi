@@ -905,6 +905,73 @@ pub struct Privacy {
     pub device_name: String,
 }
 
+/// Where Kyubi keeps the keys of what it stores on this computer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeyStorage {
+    /// In the system's keyring, which opens when you log in. Where there is
+    /// none, a passphrase.
+    #[default]
+    Keyring,
+    /// Behind a passphrase, which Kyubi asks for each time it starts.
+    Passphrase,
+}
+
+/// # On this computer
+/// How Kyubi keeps what it stores here from others who use or find this
+/// computer.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "privacy.at_rest", order = 645)]
+pub struct AtRest {
+    /// # Keep the keys
+    /// Where a new installation keeps its keys: in the system's keyring, or
+    /// behind a passphrase. Where there are accounts already, this changes
+    /// nothing; "Protect with a passphrase" and "Keep the keys in the
+    /// system's keyring" in the command palette move their keys.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["password", "passphrase", "keyring", "keychain", "encryption"])]
+    pub key_storage: KeyStorage,
+    /// # Lock after
+    /// Lock Kyubi after this many minutes without a key, a click or a
+    /// pointer movement in one of its windows. 0 is never. A locked Kyubi
+    /// receives no messages. Locking needs a passphrase.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["lock", "idle", "timeout", "passphrase"])]
+    pub auto_lock_minutes: u32,
+    /// # Lock with the screen
+    /// Lock Kyubi when the system locks its screen. A locked Kyubi receives
+    /// no messages. Locking needs a passphrase.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["lock", "screen", "passphrase"])]
+    pub lock_on_screen_lock: bool,
+    /// # Lock before sleep
+    /// Lock Kyubi when the computer goes to sleep, so that no key stays in
+    /// its memory meanwhile. Locking needs a passphrase.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["lock", "sleep", "suspend", "hibernate", "passphrase"])]
+    pub lock_on_sleep: bool,
+}
+
+impl Default for AtRest {
+    fn default() -> Self {
+        Self {
+            key_storage: KeyStorage::Keyring,
+            auto_lock_minutes: 0,
+            lock_on_screen_lock: false,
+            lock_on_sleep: true,
+        }
+    }
+}
+
+/// # Log files
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "privacy.logs", order = 650)]
+pub struct Logs {
+    /// # Write log files
+    /// Keep Kyubi's log in encrypted files too, the newest ten of up to
+    /// 8 MB each. They hold what the log view shows with names and
+    /// addresses replaced. `kyubi logs` reads them. Off, the log is only in
+    /// memory and gone when Kyubi quits.
+    #[setting(max_scope = "application", safe = false, tags = ["privacy"], keywords = ["log", "debug", "file", "disk"])]
+    pub to_file: bool,
+}
+
 /// When media and avatars load without a click. Variants are listed from the
 /// safest to the least safe.
 #[derive(

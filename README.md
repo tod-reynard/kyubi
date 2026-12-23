@@ -226,9 +226,8 @@ today:
   ([Q131](docs/open-questions.md#settled-by-a-test-or-prototype); the
   flat-review gap is in [TODO.md](TODO.md#accessibility)).
 - User-configured HTTP/SOCKS proxy route wiring (currently refused
-  rather than falling back), passphrase fallback when no OS keyring is
-  available, HEIC/AVIF conversion via `ffmpeg`, and concealed clipboard
-  marking on macOS and Linux.
+  rather than falling back), HEIC/AVIF conversion via `ffmpeg`, and
+  concealed clipboard marking on macOS and Linux.
 - Post-first-release modules in
   [docs/features-and-mscs.md](docs/features-and-mscs.md#roadmap):
   MatrixRTC calls, image packs, live location, extended profiles, and

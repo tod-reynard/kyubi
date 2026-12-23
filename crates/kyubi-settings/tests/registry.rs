@@ -221,6 +221,11 @@ fn documented_scopes_and_merge_kinds() {
         "network.tor.detect_environment",
         "privacy.attachments.ffmpeg_path",
         "privacy.timing.startup_delay_max_secs",
+        "privacy.at_rest.key_storage",
+        "privacy.at_rest.auto_lock_minutes",
+        "privacy.at_rest.lock_on_screen_lock",
+        "privacy.at_rest.lock_on_sleep",
+        "privacy.logs.to_file",
     ];
     expected.sort_unstable();
     assert_eq!(application, expected);

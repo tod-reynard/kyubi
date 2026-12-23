@@ -6011,6 +6011,96 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test asks for the new rule, in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-23, the lock's chord takes a character of some keyboards, slip
+
+- **Check**:
+  `keymap::tests::no_kyubi_chord_needs_altgr_or_takes_its_characters`,
+  in a cloud container.
+- **Change under test**: the lock (D636), first on `secondary-alt-l`.
+- **What failed**: Windows sends AltGr as ctrl and alt, so the chord
+  takes a character of a Polish keyboard.
+- **Cause**: as said; the chord was chosen without a look at the rule.
+- **Bug**: none.
+- **Follow-up**: the lock is `secondary-shift-k`.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `a_refused_start_leaves_the_root_as_it_was`, bug
+
+- **Check**: `kyubi`'s `start_rules_tests`, in a cloud container.
+- **Change under test**: the check of the data folders (D633).
+- **What failed**: a start that the harness gate refuses had made the
+  folders already.
+- **Cause**: the folders were made before the gate was asked.
+- **Bug**: B636.
+- **Follow-up**: they are made after it.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, the list of log events and two snapshots, slip
+
+- **Check**: `log_events::declared_events_match_the_pinned_list`,
+  `every_event_call_site_is_as_declared` and `kyubi-settings`' schema
+  snapshots, in a cloud container.
+- **Change under test**: the events and settings of D632 to D636.
+- **What failed**: the new events and settings were not on the lists,
+  and one event was written with another field name than declared.
+- **Cause**: as said.
+- **Bug**: none.
+- **Follow-up**: the lists were updated and the field was renamed.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, four booleans in one function, wrong check
+
+- **Check**: clippy's `fn_params_excessive_bools` on `kyubi-core`, in a
+  cloud container.
+- **Change under test**: ST-27 and ST-30.
+- **What failed**: the functions take four and more facts of the disk.
+- **Cause**: the lint asks for a type where the arguments are
+  independent facts that the specification names one by one.
+- **Bug**: none.
+- **Follow-up**: `#[expect]` with that reason.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, a sleeping test that is no sanctioned site, slip
+
+- **Check**: `every_lint_exception_is_a_sanctioned_site` of
+  `kyubi-e2e`'s `inventory`, in a cloud container.
+- **Change under test**: the test of the sleep notice on Windows (D636).
+- **What failed**: its `thread::sleep` was not on the list.
+- **Cause**: the list was not updated with it.
+- **Bug**: none.
+- **Follow-up**: it is on the list and in rust.md.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `a_folder_that_is_not_there_is_no_reason_to_stop`, bug
+
+- **Check**: `kyubi`'s `folders` tests, on Windows on CI.
+- **Change under test**: the check of the data folders (D633).
+- **What failed**: a missing folder was an error and not a missing one.
+- **Cause**: the errors of Windows calls had lost their kind.
+- **Bug**: B886.
+- **Follow-up**: `win_err` unwraps the system's number.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `tor/Cargo.lock` out of date, slip
+
+- **Check**: clippy of the `tor/` workspace in `check.yml`.
+- **Change under test**: new dependencies of `kyubi-platform`.
+- **What failed**: `--locked`, since only the root's lockfile had them.
+- **Cause**: the `tor/` workspace uses that crate too and was not run.
+- **Bug**: none.
+- **Follow-up**: the lockfile was updated.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `lemma_st30_an_old_file_keeps_the_accounts`, wrong check
+
+- **Check**: Verus on `kyubi-core::storage`, in a cloud container.
+- **Change under test**: ST-30 with a keyring that gives no answer.
+- **What failed**: a clause that holds.
+- **Cause**: the solver does not split an `Option<bool>` by itself.
+- **Bug**: none.
+- **Follow-up**: one assertion in the proof.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-23, the view test of declining with a reason, caught a mistake before landing
 
 - **Check**: `an_invitation_is_declined_with_a_reason`, a new view test
@@ -6097,6 +6187,34 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: none; whoever sees it again should look at its wait.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-23, `actor_timelines::a_stopped_account_keeps_a_broadcasts_message`, wrong check
+
+- **Check**: `kyubi-matrix`'s integration tests, in the whole suite run
+  in a cloud container before a landing.
+- **Change under test**: a stopping account closes its databases (D632).
+- **What failed**: the test's last look at the send queue, with "store
+  closed".
+- **Cause**: the test asked the stopped account's client for the queue.
+  The message was still stored. The change had been checked with the
+  storage tests only.
+- **Bug**: none.
+- **Follow-up**: the test opens the databases again and finds the
+  message.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `image_packs::a_room_s_packs_are_listed_the_nearest_first` under load, open
+
+- **Check**: the same run.
+- **Change under test**: D630 to D637, which touch nothing the test
+  uses.
+- **What failed**: "the events come: Elapsed", as in the entry on
+  `rooms_that_share_packs_share_the_request` above.
+- **Cause**: the test asks for packs before the account is connected.
+  Without other load its six tests passed three times in a row.
+- **Bug**: none known.
+- **Follow-up**: the repair of these tests is a landing of its own.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-23, the accessibility contract on a list with tick boxes, slip
 
 - **Check**: the new view tests of forwarding to several rooms (D235),
@@ -6130,6 +6248,17 @@ Backfilled on 2026-12-19 (issue 2).
   comes once the room is open, and the harness keeps the listed spaces,
   in this entry's commit; 72 of 72 runs passed under the same load.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `media_on_disk.rs` after a merge, slip
+
+- **Check**: clippy of the workspace in a cloud container, on the merge
+  with the run ahead (D580).
+- **Change under test**: the test that receives known pictures (D637).
+- **What failed**: `SentFile` had two new fields.
+- **Cause**: both sides merged without a conflict.
+- **Bug**: none.
+- **Follow-up**: the test names them.
+- **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-23, `stage_tests::a_quit_stops_each_profile_at_its_own_moment` by chance, flake
 

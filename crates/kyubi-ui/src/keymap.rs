@@ -312,6 +312,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         // The interface zoom (D170), in text too. `+` is a key of its own on
         // some layouts and the shifted `=` on others, so both are bound, as
         // browsers do; the last one bound is the one a tooltip shows.
+        // Locking, and the passphrase that makes it possible (D636).
+        all("secondary-shift-k", actions::Lock, "Workspace"),
+        vim("space k l", actions::Lock, WS),
+        vim("space k s", crate::at_rest::actions::Set, WS),
+        vim("space k c", crate::at_rest::actions::Change, WS),
+        vim("space k r", crate::at_rest::actions::UseKeyring, WS),
         all("secondary-=", actions::ZoomIn, "Workspace"),
         all("secondary-+", actions::ZoomIn, "Workspace"),
         all("secondary--", actions::ZoomOut, "Workspace"),
@@ -1058,7 +1064,23 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 crate::unlock::actions::Submit,
                 "UnlockPassphrase > Input",
             ),
+            // A form with no field: enter presses its main button.
+            all("enter", crate::unlock::actions::Submit, "Unlock && plain"),
             all("secondary-q", crate::unlock::actions::Quit, "Unlock"),
+            all("escape", crate::unlock::actions::Back, "Unlock"),
+            all("secondary-o", crate::unlock::actions::AddKeyFile, "Unlock"),
+            all("alt-o", crate::unlock::actions::ForgetKeyFiles, "Unlock"),
+            all(
+                "secondary-shift-o",
+                crate::unlock::actions::AddNewKeyFile,
+                "Unlock",
+            ),
+            all(
+                "alt-shift-o",
+                crate::unlock::actions::ForgetNewKeyFiles,
+                "Unlock",
+            ),
+            all("alt-l", crate::unlock::actions::StartOver, "Unlock"),
             vim("space o v", verification::Open::default(), WS),
             bare("j", verification::SelectNext, VERIFY),
             all("down", verification::SelectNext, VERIFY),

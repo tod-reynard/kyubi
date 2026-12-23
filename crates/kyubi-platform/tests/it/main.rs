@@ -11,6 +11,8 @@
 mod acl;
 #[path = "../contrast.rs"]
 mod contrast;
+#[path = "../harden.rs"]
+mod harden;
 #[path = "../instance.rs"]
 mod instance;
 #[path = "../names.rs"]

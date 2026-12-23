@@ -364,6 +364,34 @@ pub(crate) const ROWS: &[Row] = &[
         "Open the menu of what is selected",
         "context right click",
     ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "app::Lock",
+        "Lock Kyubi until the passphrase is entered",
+        "password secure away",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "passphrase::Set",
+        "Protect Kyubi with a passphrase",
+        "password lock encryption keys keyring key file",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "passphrase::Change",
+        "Change the passphrase",
+        "password lock key file",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "passphrase::UseKeyring",
+        "Keep the keys in the system's keyring",
+        "password remove passphrase keychain",
+    ),
     found_by(APP, ANYWHERE, "app::Quit", "Quit Kyubi", "exit close"),
     // The room a timeline shows, and its selected message.
     one(

@@ -1063,8 +1063,25 @@ pub fn mode_others(mode: u32) -> (r: OthersMay)
         r is Nothing <==> mode & 0o077 == 0,
         r is Read <==> mode & 0o022 == 0 && mode & 0o055 != 0,
 {
-    let _ = mode;
-    OthersMay::Write
+    proof {
+        lemma_write_bits(mode);
+    }
+    if mode & 0o022 != 0 {
+        OthersMay::Write
+    } else if mode_acceptable(mode) {
+        OthersMay::Nothing
+    } else {
+        OthersMay::Read
+    }
+}
+
+/// Whether an entry may let somebody write who is not on the user's own side.
+fn may_let_others_write(entry: FolderAce) -> (r: bool)
+    ensures
+        r == lets_others_write(entry),
+{
+    !matches!(entry.ace.kind, AceKind::Deny) && matches!(entry.ace.trustee, Trustee::Other)
+        && entry.lets_write
 }
 
 /// Says what a folder's discretionary ACL lets others than the user, SYSTEM
@@ -1088,8 +1105,37 @@ pub fn acl_others(protected: bool, dacl_present: bool, aces: &[FolderAce]) -> (r
             0 <= i < aces@.len() ==> (#[trigger] aces@[i]).passes_on && aces@[i].ace.kind
                 == AceKind::Allow && aces@[i].ace.trustee != Trustee::Other,
 {
-    let _ = (protected, dacl_present, aces);
-    OthersMay::Write
+    if !dacl_present {
+        return OthersMay::Write;
+    }
+    let mut closed = protected;
+    let mut at: usize = 0;
+    while at < aces.len()
+        invariant
+            at <= aces@.len(),
+            dacl_present,
+            forall|k: int| 0 <= k < at ==> !lets_others_write(#[trigger] aces@[k]),
+            closed <==> protected && forall|k: int|
+                0 <= k < at ==> (#[trigger] aces@[k]).passes_on && owner_entry(aces@[k].ace),
+        decreases aces@.len() - at,
+    {
+        let entry = aces[at];
+        if may_let_others_write(entry) {
+            return OthersMay::Write;
+        }
+        if !entry.passes_on || !is_owner_entry(entry.ace) {
+            closed = false;
+        }
+        at += 1;
+    }
+    proof {
+        lemma_acl_by_entry(protected, dacl_present, aces@);
+    }
+    if closed {
+        OthersMay::Nothing
+    } else {
+        OthersMay::Read
+    }
 }
 
 /// Decides what a start does with `<config>`, `<data>` or `<cache>`, before it
@@ -1124,8 +1170,25 @@ pub fn folder_step(owner: FolderOwner, others: OthersMay, keeps_rights: bool, me
         r == FolderStep::Refuse(FolderRefusal::OthersWrite) <==> keeps_rights && owner
             != FolderOwner::Other && others == OthersMay::Write && mended,
 {
-    let _ = (owner, others, keeps_rights, mended);
-    FolderStep::Refuse(FolderRefusal::AnotherOwner)
+    if !keeps_rights {
+        return FolderStep::OpenUnprotected;
+    }
+    if matches!(owner, FolderOwner::Other) {
+        return FolderStep::Refuse(FolderRefusal::AnotherOwner);
+    }
+    match others {
+        OthersMay::Nothing => FolderStep::Open,
+        OthersMay::Read => if mended {
+            FolderStep::OpenExposed
+        } else {
+            FolderStep::Mend
+        },
+        OthersMay::Write => if mended {
+            FolderStep::Refuse(FolderRefusal::OthersWrite)
+        } else {
+            FolderStep::Mend
+        },
+    }
 }
 
 /// Decides which storage a start goes by: what the shell passes to
@@ -1149,8 +1212,11 @@ pub fn key_storage_at_start(setting: KeyStorage, registry_exists: bool, keys_fil
         r == KeyStorage::Passphrase <==> setting == KeyStorage::Passphrase && (!registry_exists
             || keys_file),
 {
-    let _ = (registry_exists, keys_file);
-    setting
+    if registry_exists && !keys_file {
+        KeyStorage::Keyring
+    } else {
+        setting
+    }
 }
 
 /// Decides whether the installation's keys may move to the other store. `store`
@@ -1195,8 +1261,19 @@ pub fn key_move_admitted(
             == SecretStore::Passphrase && to == KeyMove::ToKeyring && keyring_opens
             && keyring_state_key == Held::Different,
 {
-    let _ = (store, to, keyring_opens, keyring_state_key);
-    Err(KeyMoveRefusal::FixtureStore)
+    match (store, to) {
+        (SecretStore::FixtureFile, _) => Err(KeyMoveRefusal::FixtureStore),
+        (SecretStore::OsKeyring, KeyMove::ToPassphrase) => Ok(()),
+        (SecretStore::OsKeyring, KeyMove::ToKeyring)
+        | (SecretStore::Passphrase, KeyMove::ToPassphrase) => Err(KeyMoveRefusal::AlreadyThere),
+        (SecretStore::Passphrase, KeyMove::ToKeyring) => if !keyring_opens {
+            Err(KeyMoveRefusal::NoKeyring)
+        } else if matches!(keyring_state_key, Held::Different) {
+            Err(KeyMoveRefusal::AnothersKeys)
+        } else {
+            Ok(())
+        },
+    }
 }
 
 /// Decides whether the keyring's copy of one key is deleted, once a passphrase
@@ -1225,8 +1302,7 @@ pub fn forget_in_keyring(store: SecretStore, held: Held, keys_file: bool) -> (r:
             ||| !keys_file
         },
 {
-    let _ = (store, held, keys_file);
-    false
+    matches!(store, SecretStore::Passphrase) && matches!(held, Held::Same) && keys_file
 }
 
 /// Decides what a start does with a `keys.enc.old`, the key file that a move to
@@ -1283,8 +1359,22 @@ pub fn old_keys_file_step(
             ||| state_key == Some(false) && (keys_file || !registry_exists)
         },
 {
-    let _ = (old_file, keys_file, registry_exists, state_key, all_keys, days);
-    OldFileStep::Nothing
+    if !old_file {
+        return OldFileStep::Nothing;
+    }
+    match state_key {
+        Some(true) => if all_keys && (keys_file || days >= OLD_KEYS_FILE_DAYS) {
+            OldFileStep::Delete
+        } else {
+            OldFileStep::Nothing
+        },
+        Some(false) => if !keys_file && registry_exists {
+            OldFileStep::PutBack
+        } else {
+            OldFileStep::Nothing
+        },
+        None => OldFileStep::Nothing,
+    }
 }
 
 /// How many seconds the passphrase window waits before it takes another try,
@@ -1305,8 +1395,73 @@ pub fn passphrase_wait_secs(failures: u32) -> (r: u32)
         failures == 8 ==> r == 16,
         failures >= 9 ==> r == 30,
 {
-    let _ = failures;
-    30
+    proof {
+        lemma_waits_in_values(failures as nat);
+    }
+    match failures {
+        0..=3 => 0,
+        4 => 1,
+        5 => 2,
+        6 => 4,
+        7 => 8,
+        8 => 16,
+        _ => 30,
+    }
+}
+
+/// The two write bits and the four others among the six bits of the group and of
+/// everyone else.
+proof fn lemma_write_bits(mode: u32)
+    ensures
+        mode & 0o022 != 0 <==> mode & 0o020 != 0 || mode & 0o002 != 0,
+        mode & 0o077 == 0 <==> mode & 0o022 == 0 && mode & 0o055 == 0,
+        (mode & 0o077) & 0o022 == mode & 0o022,
+{
+    assert(mode & 0o022 != 0 <==> mode & 0o020 != 0 || mode & 0o002 != 0) by (bit_vector);
+    assert(mode & 0o077 == 0 <==> mode & 0o022 == 0 && mode & 0o055 == 0) by (bit_vector);
+    assert((mode & 0o077) & 0o022 == mode & 0o022) by (bit_vector);
+}
+
+/// [`spec_acl_others`] over the entries themselves instead of the list of what
+/// each names.
+proof fn lemma_acl_by_entry(protected: bool, dacl_present: bool, entries: Seq<FolderAce>)
+    ensures
+        spec_acl_others(protected, dacl_present, entries) == OthersMay::Write <==> !dacl_present
+            || exists|i: int| 0 <= i < entries.len() && lets_others_write(#[trigger] entries[i]),
+        spec_acl_others(protected, dacl_present, entries) == OthersMay::Nothing <==> dacl_present
+            && protected && forall|i: int|
+            0 <= i < entries.len() ==> (#[trigger] entries[i]).passes_on && owner_entry(
+                entries[i].ace,
+            ),
+{
+    let named = entries.map_values(|entry: FolderAce| entry.ace);
+    assert(forall|i: int|
+        0 <= i < entries.len() ==> #[trigger] named[i] == (#[trigger] entries[i]).ace);
+    if spec_acl_acceptable(protected, dacl_present, named) {
+        assert forall|i: int| 0 <= i < entries.len() implies owner_entry(
+            (#[trigger] entries[i]).ace,
+        ) by {
+            assert(owner_entry(named[i]));
+        }
+    }
+}
+
+/// The waits of ST-26 in values, unfolded once a failure; from the ninth on,
+/// twice 30 is above 30 again.
+proof fn lemma_waits_in_values(failures: nat)
+    ensures
+        failures <= 3 ==> spec_passphrase_wait_secs(failures) == 0,
+        failures == 4 ==> spec_passphrase_wait_secs(failures) == 1,
+        failures == 5 ==> spec_passphrase_wait_secs(failures) == 2,
+        failures == 6 ==> spec_passphrase_wait_secs(failures) == 4,
+        failures == 7 ==> spec_passphrase_wait_secs(failures) == 8,
+        failures == 8 ==> spec_passphrase_wait_secs(failures) == 16,
+        failures >= 9 ==> spec_passphrase_wait_secs(failures) == 30,
+    decreases failures,
+{
+    if failures > 4 {
+        lemma_waits_in_values((failures - 1) as nat);
+    }
 }
 
 /// ST-1. ACL acceptance: an ACL is acceptable exactly when a DACL is present,
@@ -1939,6 +2094,8 @@ pub proof fn lemma_st23_folders_in_values()
         spec_folder_step(FolderOwner::CurrentUser, spec_mode_others(0o700), false, false)
             == FolderStep::OpenUnprotected,
 {
+    lemma_st27_modes_in_values(0);
+    assert(0o777u32 & 0o022u32 != 0) by (bit_vector);
 }
 
 /// ST-24. The setting shuts nobody out. Over every start: where a keyring
@@ -2139,6 +2296,9 @@ pub proof fn lemma_st30_an_old_file_keeps_the_accounts(
             ) == OldFileStep::Nothing
         }),
 {
+    if let Some(holds) = state_key {
+        assert(state_key == Some(true) || state_key == Some(false));
+    }
 }
 
 /// ST-30. The second question, once a passphrase has opened the `keys.enc`:
@@ -2241,6 +2401,8 @@ pub proof fn lemma_st26_the_wait_never_falls(failures: nat, more: nat)
         spec_passphrase_wait_secs(more) <= 30,
     decreases more,
 {
+    lemma_waits_in_values(failures);
+    lemma_waits_in_values(more);
 }
 
 /// ST-27. Modes in values: the one kyubi gives, the system's defaults, one that
@@ -2263,6 +2425,21 @@ pub proof fn lemma_st27_modes_in_values(mode: u32)
         spec_mode_others(mode) == spec_mode_others(mode & 0o077),
         spec_mode_others(mode) == OthersMay::Nothing <==> spec_mode_acceptable(mode),
 {
+    lemma_six_bits(mode);
+    lemma_write_bits(mode);
+    assert(0o700u32 & 0o022u32 == 0 && 0o700u32 & 0o070u32 == 0 && 0o700u32 & 0o007u32 == 0)
+        by (bit_vector);
+    assert(0o40700u32 & 0o022u32 == 0 && 0o40700u32 & 0o070u32 == 0 && 0o40700u32 & 0o007u32 == 0)
+        by (bit_vector);
+    assert(0u32 & 0o022u32 == 0 && 0u32 & 0o070u32 == 0 && 0u32 & 0o007u32 == 0) by (bit_vector);
+    assert(0o755u32 & 0o022u32 == 0 && 0o755u32 & 0o070u32 != 0) by (bit_vector);
+    assert(0o750u32 & 0o022u32 == 0 && 0o750u32 & 0o070u32 != 0) by (bit_vector);
+    assert(0o711u32 & 0o022u32 == 0 && 0o711u32 & 0o070u32 != 0) by (bit_vector);
+    assert(0o040u32 & 0o022u32 == 0 && 0o040u32 & 0o070u32 != 0) by (bit_vector);
+    assert(0o720u32 & 0o022u32 != 0) by (bit_vector);
+    assert(0o702u32 & 0o022u32 != 0) by (bit_vector);
+    assert(0o775u32 & 0o022u32 != 0) by (bit_vector);
+    assert(0o41777u32 & 0o022u32 != 0) by (bit_vector);
 }
 
 /// ST-28. Lists in values: what kyubi writes, the user, SYSTEM and
@@ -2312,6 +2489,24 @@ pub proof fn lemma_st28_lists_in_values(user: FolderAce, system: FolderAce, admi
             &&& spec_acl_others(true, true, Seq::empty()) == OthersMay::Nothing
         }),
 {
+    let ours = seq![user, system, admins];
+    lemma_acl_by_entry(true, true, ours);
+    let not_passed_on = seq![FolderAce { passes_on: false, ..user }, system];
+    lemma_acl_by_entry(true, true, not_passed_on);
+    let anyone = |kind: AceKind, lets_write: bool|
+        FolderAce { ace: Ace { kind, trustee: Trustee::Other }, passes_on: true, lets_write };
+    assert forall|kind: AceKind, lets_write: bool| #[trigger]
+        spec_acl_others(true, true, ours.push(anyone(kind, lets_write))) == if lets_write && kind
+            != AceKind::Deny {
+            OthersMay::Write
+        } else {
+            OthersMay::Read
+        } by {
+        let list = ours.push(anyone(kind, lets_write));
+        lemma_acl_by_entry(true, true, list);
+        assert(list[3] == anyone(kind, lets_write));
+    }
+    lemma_acl_by_entry(true, true, Seq::empty());
 }
 
 /// ST-28. An entry more never closes a folder: one that others can write to
@@ -2330,6 +2525,10 @@ pub proof fn lemma_st28_an_entry_never_closes_a_folder(
             &&& after == OthersMay::Nothing ==> before == OthersMay::Nothing
         }),
 {
+    let longer = entries.push(added);
+    lemma_acl_by_entry(protected, dacl_present, entries);
+    lemma_acl_by_entry(protected, dacl_present, longer);
+    assert forall|i: int| 0 <= i < entries.len() implies longer[i] == #[trigger] entries[i] by {}
 }
 
 /// ST-29. A move there and one back. From one store at most one move is

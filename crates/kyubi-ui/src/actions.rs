@@ -368,6 +368,9 @@ actions!(
     [
         /// Quit kyubi.
         Quit,
+        /// Lock kyubi until the passphrase is entered: it ends and starts
+        /// again.
+        Lock,
         /// Zoom in: draw everything in the window one step larger.
         ZoomIn,
         /// Zoom out: draw everything in the window one step smaller.

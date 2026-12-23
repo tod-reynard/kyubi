@@ -40,11 +40,11 @@ use crate::stage::{ProfileState, Stage};
 
 /// A configuration directory of a test's own, removed when it is dropped,
 /// and where the accounts' settings are kept.
-pub(super) struct Config(PathBuf, Arc<MemoryVault>);
+pub(crate) struct Config(PathBuf, Arc<MemoryVault>);
 
 impl Config {
     /// One with a settings file of each of `profiles`, by name and text.
-    pub(super) fn new(profiles: &[(&str, &str)]) -> Self {
+    pub(crate) fn new(profiles: &[(&str, &str)]) -> Self {
         let name = format!("kyubi-stage-{}", AcctId::new_random());
         let this = Self(std::env::temp_dir().join(name), Arc::default());
         for (profile, text) in profiles {
@@ -53,7 +53,7 @@ impl Config {
         this
     }
 
-    pub(super) fn write(&self, file: &str, text: &str) {
+    pub(crate) fn write(&self, file: &str, text: &str) {
         let path = self.0.join(file);
         std::fs::create_dir_all(path.parent().expect("a directory")).expect("the directory");
         std::fs::write(path, text).expect("the settings file");
@@ -102,7 +102,7 @@ impl Drop for Config {
 /// A window's stage under gpui-component's `Root`, as in the app, with
 /// `config`'s settings, the default keys and no profile connected yet.
 /// `read` is the windows' file as a launch reads it.
-pub(super) fn staged<'a>(
+pub(crate) fn staged<'a>(
     cx: &'a mut TestAppContext,
     config: &Config,
     read: Option<WindowsRead>,

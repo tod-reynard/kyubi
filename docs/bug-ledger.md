@@ -8623,6 +8623,109 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: both directories are made before
   anything is moved, and a move makes none.
 
+### B634. 2026-12-23, the data folder is made for everybody to read
+
+- **Found by**: a look at the running app's folders after a first start.
+- **Where**: `kyubi`'s `main.rs`, unverified shell.
+- **What goes wrong**: the first thing a new installation writes under
+  `--data-root` is `keyring-id`, and writing it made `<data>` with the
+  system's default mode, 0755 on Linux. The check of the folders that
+  comes later closed it, so it stood open for a moment.
+- **Since**: this entry's commit; it never landed.
+- **Would have caught it first**: a model of the disk under every start
+  ([D](#checks-the-entries-call-for)) that looks at the mode of what is
+  there after each step.
+- **Regression test**: none; `kyubi_platform::make_private_dir` makes
+  it, and its tests check the mode.
+- **Fixed by**: this entry's commit.
+
+### B635. 2026-12-23, `enter` does nothing in a window whose button is marked
+
+- **Found by**: use of the running app: "Start over" after a lost
+  passphrase.
+- **Where**: `kyubi-ui`'s `unlock.rs` and `keymap.rs`, unverified shell.
+- **What goes wrong**: `enter` was bound in the fields of the passphrase
+  window alone. A form without a field draws its first button as the one
+  `enter` presses, and the key did nothing. The test of that form sent
+  the action and not the key.
+- **Since**: this entry's commit for the form with a button; it never
+  landed.
+- **Would have caught it first**: a walk through every form by keys
+  alone, in the view tests.
+- **Regression test**: `a_lost_passphrase_puts_the_accounts_aside`,
+  which presses the key now.
+- **Fixed by**: this entry's commit.
+
+### B636. 2026-12-23, a refused start leaves folders behind
+
+- **Found by**: the test `a_refused_start_leaves_the_root_as_it_was`.
+- **Where**: `kyubi`'s `main.rs`, unverified shell.
+- **What goes wrong**: the folders were made and their rights changed
+  before the harness gate (D25) was asked, so a development build that
+  refuses a root it does not know changed that root first.
+- **Since**: this entry's commit; it never landed.
+- **Would have caught it first**: random data roots
+  ([D](#checks-the-entries-call-for)), as that test does by hand.
+- **Regression test**: the same test.
+- **Fixed by**: this entry's commit: the gate is asked first.
+
+### B637. 2026-12-23, one start without a keyring shuts out newer accounts
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the
+  change.
+- **Where**: `kyubi-core`'s specification of ST-30, and `key_move.rs`.
+- **What goes wrong**: within a week of a move to the keyring, a start
+  in which the keyring did not open, or `kyubi logs` then, renamed the
+  old key file back. From then on kyubi went by that file, and accounts
+  added since the move, whose keys were in the keyring alone, were
+  locked.
+- **Since**: this entry's commit; it never landed.
+- **Would have caught it first**: random data roots
+  ([D](#checks-the-entries-call-for)) with a keyring that opens on some
+  days and not on others, over many starts, judged by every account that
+  is not removed being open whenever the keyring is.
+- **Regression test**:
+  `a_keyring_that_does_not_open_once_costs_nothing`,
+  `a_reader_changes_nothing_and_a_start_forgets_the_old_file`.
+- **Fixed by**: this entry's commit: a keyring that gives no answer
+  changes nothing, and commands that read do not ask.
+
+### B638. 2026-12-23, copies of the keys stay in the keyring for good
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the
+  change.
+- **Where**: `kyubi-matrix`'s `key_move.rs`, unverified shell.
+- **What goes wrong**: after a move to a passphrase, a keyring that
+  failed to answer once counted as one that holds another's keys. So
+  nothing was deleted, and the note that something still was to be
+  deleted went.
+- **Since**: this entry's commit; it never landed.
+- **Would have caught it first**: random data roots
+  ([D](#checks-the-entries-call-for)) with a keyring that fails at each
+  of its calls, judged by "copies there, or the note is".
+- **Regression test**: `a_keyring_that_does_not_answer_is_asked_again`,
+  `copies_stay_while_the_key_file_is_another`.
+- **Fixed by**: this entry's commit.
+
+### B639. 2026-12-23, storing a key and forgetting copies wait for each other
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the
+  change.
+- **Where**: `kyubi-matrix`'s `key_file.rs` and `key_move.rs`,
+  unverified shell.
+- **What goes wrong**: one thread took the lock on the disk and then the
+  one in memory, the other the reverse, so an account added right after
+  a move could hang kyubi. The lock on the disk was also held while the
+  keyring asked the user for a password.
+- **Since**: this entry's commit; it never landed.
+- **Would have caught it first**: every schedule of the two calls
+  ([C](#checks-the-entries-call-for)).
+- **Regression test**:
+  `storing_and_forgetting_do_not_wait_for_each_other`,
+  `an_account_is_added_while_the_keyring_asks`.
+- **Fixed by**: this entry's commit: the lock on the disk comes first,
+  and neither is held while the keyring is read.
+
 ### B640. 2026-12-23, small emoji have coloured edges
 
 - **Found by**: the owner using the app.
@@ -8732,3 +8835,145 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `view_tests::late_answers`, and
   `view_tests::members::a_chat_that_comes_late_moves_no_focus`.
 - **Fixed by**: this entry's commit.
+
+### B880. 2026-12-23, a key file with a passphrase given up stays for good
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the
+  change.
+- **Where**: `kyubi-matrix`'s `key_move.rs`, unverified shell.
+- **What goes wrong**: keys moved to the keyring and to a new passphrase
+  within a week left the first key file, which opens with the first
+  passphrase. It was looked at once, on the day of the second move, when
+  the week was not over, and never again.
+- **Since**: this entry's commit; it never landed.
+- **Would have caught it first**: random data roots
+  ([D](#checks-the-entries-call-for)) with two moves and many days,
+  judged by no file being left that opens with an earlier passphrase.
+- **Regression test**: `an_old_file_outlives_a_new_one_nobody_opened`.
+- **Fixed by**: this entry's commit: every start asks, and the week
+  counts only while the keyring has the keys.
+
+### B881. 2026-12-23, a power cut can take a key file and its copy
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the
+  change.
+- **Where**: `kyubi-matrix`'s `sealed.rs`, unverified shell.
+- **What goes wrong**: a file was written and renamed, and the disk was
+  not told to keep the new name. The keyring's copies of what is in it
+  were deleted soon after. A power cut in between could have left
+  neither.
+- **Since**: the code that writes sealed files; what is deleted for them
+  since this entry's commit, which never landed.
+- **Would have caught it first**: a model of a disk that forgets every
+  name it was not told to keep ([D](#checks-the-entries-call-for)).
+- **Regression test**: none: a test cannot cut the power. The order is
+  in `forget` and `to_keyring`.
+- **Fixed by**: this entry's commit: the name is flushed before anything
+  goes that the file stands for.
+
+### B882. 2026-12-23, a list of accounts that cannot be read costs its key
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the
+  change.
+- **Where**: `kyubi-matrix`'s `secrets.rs`, unverified shell.
+- **What goes wrong**: an installation under `--data-root` takes the
+  shared state key over when it opens its list of accounts. A list that
+  could not be read just then counted as one that the key does not open,
+  so the installation took a new entry, without a key, for good.
+- **Since**: this entry's commit; it never landed.
+- **Would have caught it first**: random data roots
+  ([D](#checks-the-entries-call-for)) with files that fail to open once.
+- **Regression test**: `an_unreadable_registry_gives_up_no_key`.
+- **Fixed by**: this entry's commit: such a start stops and changes
+  nothing.
+
+### B883. 2026-12-23, a run deletes its own log
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the
+  change.
+- **Where**: `kyubi`'s `log_files.rs`, unverified shell.
+- **What goes wrong**: where the clock had been set back and ten files
+  of a later date were there, the file just begun was the oldest by name
+  and was deleted.
+- **Since**: this entry's commit; it never landed.
+- **Would have caught it first**: random clocks over the files' names.
+- **Regression test**: `the_file_of_this_run_stays`.
+- **Fixed by**: this entry's commit.
+
+### B884. 2026-12-23, a first passphrase makes the data folder for everybody to read
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the
+  change.
+- **Where**: `kyubi-matrix`'s `key_file.rs`, unverified shell.
+- **What goes wrong**: as B634, by the other thing a new installation
+  can write first: `keys.enc` made `<data>` with mode 0755 on Linux
+  until the next start closed it.
+- **Since**: this entry's commit; it never landed.
+- **Would have caught it first**: as B634.
+- **Regression test**: `a_new_key_file_closes_its_folder`.
+- **Fixed by**: this entry's commit: `kyubi_platform::make_private_dir`
+  makes every one of them.
+
+### B885. 2026-12-23, on macOS a log file is never closed
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the change
+  and GPUI's source.
+- **Where**: `kyubi`'s `main.rs`, unverified shell.
+- **What goes wrong**: quitting ends the process there before `run`
+  returns, so what follows it in `main` never happened: the last second
+  of the log was lost and the file read as cut short. The orderly end of
+  the accounts is skipped in the same way, since long before this;
+  [TODO.md](../TODO.md) has it ("On macOS, quitting ends the accounts in
+  order").
+- **Since**: this entry's commit for the log.
+- **Would have caught it first**: the end-to-end quit test on macOS
+  ([O](#checks-the-entries-call-for)).
+- **Regression test**: none; not looked at on macOS.
+- **Fixed by**: this entry's commit: the log is closed as the app quits.
+
+### B886. 2026-12-23, a first start on Windows is refused
+
+- **Found by**: the test
+  `a_folder_that_is_not_there_is_no_reason_to_stop`, on CI.
+- **Where**: `kyubi-platform`'s `windows.rs`, unverified shell.
+- **What goes wrong**: errors of Windows calls kept the wrapped number
+  that the `windows` crate gives, for which the standard library knows
+  no kind. The new check of the folders took a missing folder for one it
+  could not check, and stopped the start.
+- **Since**: the function that turns the errors is older; nothing asked
+  for a kind before this entry's commit, which never landed.
+- **Would have caught it first**: the same tests on each system
+  ([O](#checks-the-entries-call-for)), as it did.
+- **Regression test**: `an_error_keeps_its_kind`, and the test that
+  found it.
+- **Fixed by**: this entry's commit.
+
+### B887. 2026-12-23, a second move writes over the only copy of a key
+
+- **Found by**: the verus-auditor (Claude Fable 5.2), reading the
+  callers of ST-30.
+- **Where**: `kyubi-matrix`'s `key_move.rs`, unverified shell.
+- **What goes wrong**: a keyring that lost one account's key keeps the
+  old key file, which has it. Moving to a passphrase and to the keyring
+  again renamed the new file, without that key, over the old one.
+- **Since**: this entry's commit; it never landed.
+- **Would have caught it first**: random data roots
+  ([D](#checks-the-entries-call-for)) with a keyring that loses single
+  keys and several moves, judged by every key that was ever stored being
+  in some file or keyring until its account is removed.
+- **Regression test**: `a_kept_old_file_is_not_written_over`.
+- **Fixed by**: this entry's commit: such a file is set aside.
+
+### B888. 2026-12-23, a keyring that fails once is believed the next time
+
+- **Found by**: the same.
+- **Where**: `kyubi-matrix`'s `key_move.rs`, unverified shell.
+- **What goes wrong**: where the keyring failed on the first look and
+  answered "none" on the second, the start had passed over the old key
+  file and then set the list of accounts aside.
+- **Since**: this entry's commit; it never landed.
+- **Would have caught it first**: as B638, over a whole start.
+- **Regression test**:
+  `a_keyring_that_does_not_open_once_costs_nothing`.
+- **Fixed by**: this entry's commit: a start stops where a keyring that
+  opens gives no answer.

@@ -1456,6 +1456,72 @@ expression: s
         "safe": false
       }
     },
+    "privacy.at_rest.auto_lock_minutes": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "title": "Lock after",
+      "description": "Lock Kyubi after this many minutes without a key, a click or a\npointer movement in one of its windows. 0 is never. A locked Kyubi\nreceives no messages. Locking needs a passphrase.",
+      "markdownDescription": "Lock Kyubi after this many minutes without a key, a click or a\npointer movement in one of its windows. 0 is never. A locked Kyubi\nreceives no messages. Locking needs a passphrase.",
+      "default": 0,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
+    "privacy.at_rest.key_storage": {
+      "description": "Where a new installation keeps its keys: in the system's keyring, or\nbehind a passphrase. Where there are accounts already, this changes\nnothing; \"Protect with a passphrase\" and \"Keep the keys in the\nsystem's keyring\" in the command palette move their keys.",
+      "type": "string",
+      "enum": [
+        "keyring",
+        "passphrase"
+      ],
+      "enumDescriptions": [
+        "In the system's keyring, which opens when you log in. Where there is\nnone, a passphrase.",
+        "Behind a passphrase, which Kyubi asks for each time it starts."
+      ],
+      "markdownEnumDescriptions": [
+        "In the system's keyring, which opens when you log in. Where there is\nnone, a passphrase.",
+        "Behind a passphrase, which Kyubi asks for each time it starts."
+      ],
+      "title": "Keep the keys",
+      "markdownDescription": "Where a new installation keeps its keys: in the system's keyring, or\nbehind a passphrase. Where there are accounts already, this changes\nnothing; \"Protect with a passphrase\" and \"Keep the keys in the\nsystem's keyring\" in the command palette move their keys.",
+      "default": "keyring",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
+    "privacy.at_rest.lock_on_screen_lock": {
+      "type": "boolean",
+      "title": "Lock with the screen",
+      "description": "Lock Kyubi when the system locks its screen. A locked Kyubi receives\nno messages. Locking needs a passphrase.",
+      "markdownDescription": "Lock Kyubi when the system locks its screen. A locked Kyubi receives\nno messages. Locking needs a passphrase.",
+      "default": false,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
+    "privacy.at_rest.lock_on_sleep": {
+      "type": "boolean",
+      "title": "Lock before sleep",
+      "description": "Lock Kyubi when the computer goes to sleep, so that no key stays in\nits memory meanwhile. Locking needs a passphrase.",
+      "markdownDescription": "Lock Kyubi when the computer goes to sleep, so that no key stays in\nits memory meanwhile. Locking needs a passphrase.",
+      "default": true,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
     "privacy.attachments.ffmpeg_path": {
       "type": "string",
       "title": "ffmpeg",
@@ -1653,6 +1719,22 @@ expression: s
       "x-kyubi-tags": [
         "privacy"
       ]
+    },
+    "privacy.logs.to_file": {
+      "type": "boolean",
+      "title": "Write log files",
+      "description": "Keep Kyubi's log in encrypted files too, the newest ten of up to\n8 MB each. They hold what the log view shows with names and\naddresses replaced. kyubi logs reads them. Off, the log is only in\nmemory and gone when Kyubi quits.",
+      "markdownDescription": "Keep Kyubi's log in encrypted files too, the newest ten of up to\n8 MB each. They hold what the log view shows with names and\naddresses replaced. `kyubi logs` reads them. Off, the log is only in\nmemory and gone when Kyubi quits.",
+      "default": false,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
     },
     "privacy.media.autoload": {
       "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -4003,6 +4085,72 @@ expression: s
     "privacy": {
       "type": "object",
       "properties": {
+        "at_rest.auto_lock_minutes": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Lock after",
+          "description": "Lock Kyubi after this many minutes without a key, a click or a\npointer movement in one of its windows. 0 is never. A locked Kyubi\nreceives no messages. Locking needs a passphrase.",
+          "markdownDescription": "Lock Kyubi after this many minutes without a key, a click or a\npointer movement in one of its windows. 0 is never. A locked Kyubi\nreceives no messages. Locking needs a passphrase.",
+          "default": 0,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
+        "at_rest.key_storage": {
+          "description": "Where a new installation keeps its keys: in the system's keyring, or\nbehind a passphrase. Where there are accounts already, this changes\nnothing; \"Protect with a passphrase\" and \"Keep the keys in the\nsystem's keyring\" in the command palette move their keys.",
+          "type": "string",
+          "enum": [
+            "keyring",
+            "passphrase"
+          ],
+          "enumDescriptions": [
+            "In the system's keyring, which opens when you log in. Where there is\nnone, a passphrase.",
+            "Behind a passphrase, which Kyubi asks for each time it starts."
+          ],
+          "markdownEnumDescriptions": [
+            "In the system's keyring, which opens when you log in. Where there is\nnone, a passphrase.",
+            "Behind a passphrase, which Kyubi asks for each time it starts."
+          ],
+          "title": "Keep the keys",
+          "markdownDescription": "Where a new installation keeps its keys: in the system's keyring, or\nbehind a passphrase. Where there are accounts already, this changes\nnothing; \"Protect with a passphrase\" and \"Keep the keys in the\nsystem's keyring\" in the command palette move their keys.",
+          "default": "keyring",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
+        "at_rest.lock_on_screen_lock": {
+          "type": "boolean",
+          "title": "Lock with the screen",
+          "description": "Lock Kyubi when the system locks its screen. A locked Kyubi receives\nno messages. Locking needs a passphrase.",
+          "markdownDescription": "Lock Kyubi when the system locks its screen. A locked Kyubi receives\nno messages. Locking needs a passphrase.",
+          "default": false,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
+        "at_rest.lock_on_sleep": {
+          "type": "boolean",
+          "title": "Lock before sleep",
+          "description": "Lock Kyubi when the computer goes to sleep, so that no key stays in\nits memory meanwhile. Locking needs a passphrase.",
+          "markdownDescription": "Lock Kyubi when the computer goes to sleep, so that no key stays in\nits memory meanwhile. Locking needs a passphrase.",
+          "default": true,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
         "attachments.ffmpeg_path": {
           "type": "string",
           "title": "ffmpeg",
@@ -4200,6 +4348,22 @@ expression: s
           "x-kyubi-tags": [
             "privacy"
           ]
+        },
+        "logs.to_file": {
+          "type": "boolean",
+          "title": "Write log files",
+          "description": "Keep Kyubi's log in encrypted files too, the newest ten of up to\n8 MB each. They hold what the log view shows with names and\naddresses replaced. kyubi logs reads them. Off, the log is only in\nmemory and gone when Kyubi quits.",
+          "markdownDescription": "Keep Kyubi's log in encrypted files too, the newest ten of up to\n8 MB each. They hold what the log view shows with names and\naddresses replaced. `kyubi logs` reads them. Off, the log is only in\nmemory and gone when Kyubi quits.",
+          "default": false,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
         },
         "media.autoload": {
           "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -4404,6 +4568,78 @@ expression: s
             "safe": false
           }
         },
+        "at_rest": {
+          "type": "object",
+          "properties": {
+            "auto_lock_minutes": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "title": "Lock after",
+              "description": "Lock Kyubi after this many minutes without a key, a click or a\npointer movement in one of its windows. 0 is never. A locked Kyubi\nreceives no messages. Locking needs a passphrase.",
+              "markdownDescription": "Lock Kyubi after this many minutes without a key, a click or a\npointer movement in one of its windows. 0 is never. A locked Kyubi\nreceives no messages. Locking needs a passphrase.",
+              "default": 0,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
+            "key_storage": {
+              "description": "Where a new installation keeps its keys: in the system's keyring, or\nbehind a passphrase. Where there are accounts already, this changes\nnothing; \"Protect with a passphrase\" and \"Keep the keys in the\nsystem's keyring\" in the command palette move their keys.",
+              "type": "string",
+              "enum": [
+                "keyring",
+                "passphrase"
+              ],
+              "enumDescriptions": [
+                "In the system's keyring, which opens when you log in. Where there is\nnone, a passphrase.",
+                "Behind a passphrase, which Kyubi asks for each time it starts."
+              ],
+              "markdownEnumDescriptions": [
+                "In the system's keyring, which opens when you log in. Where there is\nnone, a passphrase.",
+                "Behind a passphrase, which Kyubi asks for each time it starts."
+              ],
+              "title": "Keep the keys",
+              "markdownDescription": "Where a new installation keeps its keys: in the system's keyring, or\nbehind a passphrase. Where there are accounts already, this changes\nnothing; \"Protect with a passphrase\" and \"Keep the keys in the\nsystem's keyring\" in the command palette move their keys.",
+              "default": "keyring",
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
+            "lock_on_screen_lock": {
+              "type": "boolean",
+              "title": "Lock with the screen",
+              "description": "Lock Kyubi when the system locks its screen. A locked Kyubi receives\nno messages. Locking needs a passphrase.",
+              "markdownDescription": "Lock Kyubi when the system locks its screen. A locked Kyubi receives\nno messages. Locking needs a passphrase.",
+              "default": false,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
+            "lock_on_sleep": {
+              "type": "boolean",
+              "title": "Lock before sleep",
+              "description": "Lock Kyubi when the computer goes to sleep, so that no key stays in\nits memory meanwhile. Locking needs a passphrase.",
+              "markdownDescription": "Lock Kyubi when the computer goes to sleep, so that no key stays in\nits memory meanwhile. Locking needs a passphrase.",
+              "default": true,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
         "attachments": {
           "type": "object",
           "properties": {
@@ -4597,6 +4833,28 @@ expression: s
               "x-kyubi-tags": [
                 "privacy"
               ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "logs": {
+          "type": "object",
+          "properties": {
+            "to_file": {
+              "type": "boolean",
+              "title": "Write log files",
+              "description": "Keep Kyubi's log in encrypted files too, the newest ten of up to\n8 MB each. They hold what the log view shows with names and\naddresses replaced. kyubi logs reads them. Off, the log is only in\nmemory and gone when Kyubi quits.",
+              "markdownDescription": "Keep Kyubi's log in encrypted files too, the newest ten of up to\n8 MB each. They hold what the log view shows with names and\naddresses replaced. `kyubi logs` reads them. Off, the log is only in\nmemory and gone when Kyubi quits.",
+              "default": false,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
             }
           },
           "additionalProperties": false

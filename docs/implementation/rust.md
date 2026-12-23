@@ -717,10 +717,11 @@ Each sanctioned function carries
   `kyubi-ctl` and in the T1b test's `pause`, and (2026-12-07) between
   two tries of a removal's directory deletion in
   `kyubi_matrix::account::removal`, which runs on a blocking thread of
-  the runtime while the stopped account's SQLite connections close, and
+  the runtime while the stopped account's SQLite connections close;
   (2026-12-23) between two tries of the lock of sealed settings in
-  `kyubi_matrix::storage::account_settings`, for two seconds at most.
-  Not network sites.
+  `kyubi_matrix::storage::account_settings`, for two seconds at most;
+  and (2026-12-23) in a Windows test of `kyubi-platform` that plays the
+  system waiting for a program before it sleeps. Not network sites.
 - **The Tor helper** (M4, 2026-12-01; D5): no lint exception, because
   neither call is on the list, but two designed sites. `kyubi-net`'s
   supervisor (`kyubi_net::tor`) starts the helper process, only the
@@ -739,6 +740,18 @@ on any `#[expect]` or `#[allow]` of `clippy::disallowed_methods` or
 outgoing socket in any other file, and on an egress inventory row whose
 code path does not exist
 ([privacy-and-security.md](../privacy-and-security.md#rows-with-a-code-path)).
+
+### Files kyubi writes
+
+Nothing of received media is on disk in the clear but what the user
+saves ([D637](../architecture.md#decision-records)). So the same test
+lists every source file outside the tests that makes or writes a file
+(`WRITERS`), with what it writes, and fails on one that is not listed. A
+new writer goes there in the same change, and a reviewer reads its
+reason. Not listed but refused by `clippy.toml`: matrix-sdk's
+`Media::get_media_file`, which writes the decrypted file to a temporary
+directory. What a dependency writes by itself no list shows; the test
+`media_on_disk` of `kyubi-matrix` looks for that on the disk.
 
 A canary outside `kyubi-net` calls `reqwest::Client::new()` and CI
 asserts clippy rejects it

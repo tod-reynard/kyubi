@@ -1207,6 +1207,8 @@ async fn a_stopped_account_keeps_a_broadcasts_message() {
     let told = sent.try_recv().expect("answered before the stop is");
     assert!(matches!(told, Err(BroadcastError::StillQueued)), "{told:?}");
     assert!(!queue.is_enabled(), "nothing starts the queue again");
+    // The stop closed the databases. Opened again, they still hold it.
+    account.client.resume().await.expect("the databases open");
     assert_eq!(queue.subscribe().await.expect("the queue").0.len(), 1);
     let _removed = std::fs::remove_dir_all(&account.dir);
 }
