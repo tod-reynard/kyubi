@@ -9072,7 +9072,10 @@ only where it does little harm or where the file is the user's own.
   software, a small copy of the picture, other data, the camera, the
   lens and the exposure. What says nothing of anybody is not named:
   orientation, resolution, colour profile, format versions
-  (**proposed**).
+  (**proposed**). The core gives each EXIF tag its kind from a table:
+  the camera, the lens and the exposure are closed lists of named tags,
+  and a tag that is in no list is other data, so a value kyubi does not
+  know is never one that is shown.
 - **Values.** Of somebody else's file the camera, the lens and the
   exposure are shown, with a note that they can tell which phone or
   camera was used and can link pictures of one person. Every other kind
@@ -9088,8 +9091,9 @@ only where it does little harm or where the file is the user's own.
   block, and MP4 and QuickTime videos by their track metadata, with the
   parsers that already read what the user sends. XMP, IPTC, comments and
   text chunks are named as other data and not read (**proposed**), and
-  the panel says that they may hold more. Audio, documents and archives
-  are not covered yet ([TODO.md](../TODO.md)).
+  the panel says that they may hold more. A file whose metadata cannot
+  be read counts as holding other data, never as clean. Audio, documents
+  and archives are not covered yet ([TODO.md](../TODO.md)).
 - **Others' files are never fetched for this.** Somebody else's file is
   read only when it is on this computer whole: opened in the viewer,
   saved, or previewed from the file itself. A thumbnail carries none of
@@ -9133,20 +9137,28 @@ showing nothing, since then nobody warns anybody.
   media cache, one at a time for each account, and each waits a random
   time of half a minute to five minutes first (**proposed**), so that
   neither the thumbnail's request nor a screenful of pictures is
-  followed by a burst. The pattern is weaker for it and not gone, and
-  the setting's description says so. A fetch follows the rules of a
-  preview: `media_loads`, and at most 8 MiB.
+  followed by a burst. After the wait the rules are asked again, since
+  the setting, the room or the message may have changed. A picture whose
+  fetch failed, or that the cache has dropped since, is not fetched
+  again until kyubi starts anew. The pattern is weaker for it and not
+  gone, and the setting's description says so. A fetch follows the rules
+  of a preview: `media_loads` without a click, and at most 8 MiB, both
+  as the event declares and as it arrives; one that declares no size is
+  not fetched. A picture is an image message, or a file message that
+  declares an image type, which is how a client sends an original.
 - **Deleting** is the ordinary question before a deletion (D250). The
   details say that whoever has saved the file keeps it.
 - **Telling the sender.** `media::TellSender` opens the direct chat with
   them, asks first where there is none, and puts a draft into its
   composer that names the kinds and none of the values. Nothing is sent
   until the user sends it. A draft that waits there is kept, and the
-  text goes after it.
+  text goes after it. It is offered only in the open details, so that a
+  button does not mark a message that D582 leaves alone.
 - **A tally**, for the privacy dashboard: how many of an account's own
   files were looked at since kyubi started, how many hold a place and
   how many only something else. It is in memory alone, and never claims
-  that the rest are clean.
+  that the rest are clean. A file of a type kyubi does not read is not
+  in it.
 
 Reason: this is the part that helps most and cannot be turned against
 anyone. A warning sent by kyubi itself would be a message the user did
@@ -9158,10 +9170,11 @@ not write.
 account or a room. In a room where it is on **and** the account may
 delete other people's messages, a message whose file holds one of the
 kinds D580 names without a value gets a note in its head, as an edited
-or a pinned message does. The camera, the lens and the exposure alone
-give no mark (**proposed**). The note names no value, says so to the
-moderator alone, and covers only files that are here whole (D580). Where
-the setting cannot be read, there is no mark.
+or a pinned message does. The account's own messages get none, since
+D581 warns of them. The camera, the lens and the exposure alone give no
+mark (**proposed**). The note names no value, says so to the moderator
+alone, and covers only files that are here whole (D580). Where the
+setting cannot be read, there is no mark.
 
 Reason: a room that cares about this needs to find such messages without
 opening each one. Without the power to delete them, a mark would only
