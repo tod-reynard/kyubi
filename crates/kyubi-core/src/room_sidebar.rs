@@ -1,0 +1,289 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The sidebar of a room: whether a timeline panel's list, its room's members
+//! or its room's threads, is drawn beside the messages, over them or not at
+//! all, and what the lists' buttons and keys leave of it (D610, D611).
+//!
+//! Component 128 of [verification.md](../../../docs/verification.md),
+//! properties RB-1 to RB-6. A panel holds an `Option<RoomSidebar>`, so it
+//! never holds two lists. Whether the panel is wide enough for the messages
+//! beside a sidebar is the shell's to say, from pixels: `fits`.
+//!
+//! A sidebar that is held and not drawn is not closed. It is drawn again as
+//! soon as the panel is wide enough or the panel's keys go to it.
+use vstd::prelude::*;
+
+verus! {
+
+/// RB-1. How a panel's sidebar is drawn: beside the messages where both fit,
+/// whoever has the keys, and over them where they do not, but only while it
+/// has the panel's keys.
+pub closed spec fn spec_placement(held: Option<RoomSidebar>, fits: bool) -> SidebarPlace {
+    match held {
+        None => SidebarPlace::Hidden,
+        Some(sidebar) => if fits {
+            SidebarPlace::Beside
+        } else if sidebar.keys {
+            SidebarPlace::Over
+        } else {
+            SidebarPlace::Hidden
+        },
+    }
+}
+
+/// RB-2. Whether the list `asked` is drawn: the panel's sidebar holds it, and
+/// is drawn.
+pub closed spec fn spec_drawn(held: Option<RoomSidebar>, asked: SidebarList, fits: bool) -> bool {
+    &&& held is Some
+    &&& held->0.list == asked
+    &&& !(spec_placement(held, fits) is Hidden)
+}
+
+/// RB-3. What a press on the button of `asked` leaves: nothing if that list
+/// is drawn, and otherwise that list, with the keys only where it would not
+/// be drawn without them.
+pub closed spec fn spec_press(held: Option<RoomSidebar>, asked: SidebarList, fits: bool) -> Option<
+    RoomSidebar,
+> {
+    if spec_drawn(held, asked, fits) {
+        None
+    } else {
+        Some(RoomSidebar { list: asked, keys: !fits })
+    }
+}
+
+/// RB-4. What the action that sends the keys to the list `asked` leaves: that
+/// list, with the keys.
+pub closed spec fn spec_focus(asked: SidebarList) -> RoomSidebar {
+    RoomSidebar { list: asked, keys: true }
+}
+
+/// RB-5. The sidebar once the panel's keys go to it, or no longer do.
+pub closed spec fn spec_give_keys(held: Option<RoomSidebar>, keys: bool) -> Option<RoomSidebar> {
+    match held {
+        None => None,
+        Some(sidebar) => Some(RoomSidebar { list: sidebar.list, keys }),
+    }
+}
+
+/// Which list a sidebar shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SidebarList {
+    /// The room's members.
+    Members,
+    /// The room's threads.
+    Threads,
+}
+
+/// The sidebar a timeline panel holds, drawn or not.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct RoomSidebar {
+    /// The list it shows.
+    pub list: SidebarList,
+    /// Whether the panel's keys go to the sidebar rather than to the
+    /// messages, also while another panel has the focus.
+    pub keys: bool,
+}
+
+/// How a panel's sidebar is drawn.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SidebarPlace {
+    /// At the right of the messages, which make room for it.
+    Beside,
+    /// Over the right part of the messages.
+    Over,
+    /// Not at all: the panel holds none, or holds one that waits for more
+    /// room or for the keys.
+    Hidden,
+}
+
+/// RB-1. How the sidebar a panel holds is drawn. `fits` says whether the
+/// panel is wide enough for the messages beside a sidebar.
+pub fn placement(held: Option<RoomSidebar>, fits: bool) -> (place: SidebarPlace)
+    ensures
+        place == spec_placement(held, fits),
+        // The same in terms of the arguments: each place exactly when.
+        place is Beside <==> held is Some && fits,
+        place is Over <==> held is Some && held->0.keys && !fits,
+        place is Hidden <==> held is None || (!fits && !held->0.keys),
+{
+    // The stub of the frozen spec: no sidebar is ever drawn.
+    let _ = (held, fits);
+    SidebarPlace::Hidden
+}
+
+/// RB-2. Whether the button of the list `asked` is drawn as on: exactly while
+/// that list is drawn.
+pub fn button_on(held: Option<RoomSidebar>, asked: SidebarList, fits: bool) -> (on: bool)
+    ensures
+        on == spec_drawn(held, asked, fits),
+        // The same without the place: it is held, and has the room or the
+        // keys.
+        on <==> held == Some(RoomSidebar { list: asked, keys: true }) || (held == Some(
+            RoomSidebar { list: asked, keys: false },
+        ) && fits),
+{
+    // The stub of the frozen spec: no button is ever on.
+    let _ = (held, asked, fits);
+    false
+}
+
+/// RB-3. What the panel holds after a press on the button of the list
+/// `asked`, from what it held before the press.
+pub fn press_button(held: Option<RoomSidebar>, asked: SidebarList, fits: bool) -> (left: Option<
+    RoomSidebar,
+>)
+    ensures
+        left == spec_press(held, asked, fits),
+        // The same without what is drawn: when it hides, and what it shows.
+        left is None <==> held is Some && held->0.list == asked && (fits || held->0.keys),
+        left is Some ==> left->0.list == asked,
+        left is Some && fits ==> !left->0.keys,
+        left is Some && !fits ==> left->0.keys,
+{
+    // The stub of the frozen spec: a press changes nothing.
+    let _ = (asked, fits);
+    held
+}
+
+/// RB-4. What the panel holds after the action that sends the keys to the
+/// list `asked`, whatever it held before.
+pub fn focus_list(asked: SidebarList) -> (shown: RoomSidebar)
+    ensures
+        shown == spec_focus(asked),
+        shown.list == asked,
+        shown.keys,
+{
+    // The stub of the frozen spec: the list without the keys.
+    RoomSidebar { list: asked, keys: false }
+}
+
+/// RB-5. What the panel holds once its keys go to the sidebar (`keys`), or to
+/// the messages: the same list, or none if it held none.
+pub fn give_keys(held: Option<RoomSidebar>, keys: bool) -> (left: Option<RoomSidebar>)
+    ensures
+        left == spec_give_keys(held, keys),
+        // The same by its parts: nothing opens or closes, and the list stays.
+        left is Some <==> held is Some,
+        left is Some ==> left->0.list == held->0.list,
+        left is Some ==> left->0.keys == keys,
+{
+    // The stub of the frozen spec: the keys stay where they are.
+    let _ = keys;
+    held
+}
+
+/// RB-1. More room never takes a sidebar away; one with the keys is drawn at
+/// any width; and one that is not drawn has not got the keys.
+pub proof fn lemma_rb1_room_and_keys(held: Option<RoomSidebar>, fits: bool)
+    ensures
+        !(spec_placement(held, false) is Hidden) ==> !(spec_placement(held, true) is Hidden),
+        held is Some && held->0.keys ==> !(spec_placement(held, fits) is Hidden),
+        held is Some && spec_placement(held, fits) is Hidden ==> !held->0.keys,
+{
+}
+
+/// RB-2. At most one list is drawn, and one is exactly while the sidebar is.
+pub proof fn lemma_rb2_one_list_at_most(held: Option<RoomSidebar>, fits: bool)
+    ensures
+        !(spec_drawn(held, SidebarList::Members, fits) && spec_drawn(
+            held,
+            SidebarList::Threads,
+            fits,
+        )),
+        spec_placement(held, fits) is Hidden <==> !spec_drawn(held, SidebarList::Members, fits)
+            && !spec_drawn(held, SidebarList::Threads, fits),
+{
+}
+
+/// RB-3. A press always changes what is drawn: its list is drawn after it
+/// exactly when it was not before, and the other list is not drawn after it.
+/// So after a second press, at the same width, its list is drawn exactly when
+/// it was before the first.
+pub proof fn lemma_rb3_a_press_turns_its_list(
+    held: Option<RoomSidebar>,
+    asked: SidebarList,
+    other: SidebarList,
+    fits: bool,
+)
+    ensures
+        spec_drawn(spec_press(held, asked, fits), asked, fits) <==> !spec_drawn(held, asked, fits),
+        other != asked ==> !spec_drawn(spec_press(held, asked, fits), other, fits),
+        spec_drawn(spec_press(spec_press(held, asked, fits), asked, fits), asked, fits)
+            <==> spec_drawn(held, asked, fits),
+{
+}
+
+/// RB-4. The list the keys were sent to is drawn at any width, and a press on
+/// its button hides it there: `shift-t` in the list it showed.
+pub proof fn lemma_rb4_the_keys_show_their_list(asked: SidebarList, fits: bool)
+    ensures
+        spec_drawn(Some(spec_focus(asked)), asked, fits),
+        spec_press(Some(spec_focus(asked)), asked, fits) is None,
+{
+}
+
+/// RB-5. Where both fit, the keys do not change what is drawn. Where they do
+/// not, a sidebar is drawn exactly from when the keys go to it until they
+/// leave it.
+pub proof fn lemma_rb5_the_keys_draw_where_it_is_narrow(held: Option<RoomSidebar>, keys: bool)
+    ensures
+        spec_placement(spec_give_keys(held, keys), true) == spec_placement(held, true),
+        held is Some ==> (spec_placement(spec_give_keys(held, keys), false) is Hidden <==> !keys),
+        held is None ==> spec_placement(spec_give_keys(held, keys), false) is Hidden,
+{
+}
+
+/// RB-1 to RB-5. D611 in values, in a panel too narrow for both. The threads'
+/// button shows them over the messages, with the keys; escape leaves them
+/// held and not drawn, and they stand beside the messages if the panel grows;
+/// the button then shows them again, rather than closing them, and hides them
+/// while they are drawn. The members take their place, with the keys too.
+pub proof fn lemma_rb3_a_narrow_panel_in_values()
+    ensures
+        ({
+            let keyed = Some(RoomSidebar { list: SidebarList::Threads, keys: true });
+            let waiting = Some(RoomSidebar { list: SidebarList::Threads, keys: false });
+            let members = Some(RoomSidebar { list: SidebarList::Members, keys: true });
+            &&& spec_press(None, SidebarList::Threads, false) == keyed
+            &&& spec_placement(keyed, false) == SidebarPlace::Over
+            &&& spec_drawn(keyed, SidebarList::Threads, false)
+            &&& !spec_drawn(keyed, SidebarList::Members, false)
+            &&& spec_give_keys(keyed, false) == waiting
+            &&& spec_placement(waiting, false) == SidebarPlace::Hidden
+            &&& !spec_drawn(waiting, SidebarList::Threads, false)
+            &&& spec_placement(waiting, true) == SidebarPlace::Beside
+            &&& spec_press(waiting, SidebarList::Threads, false) == keyed
+            &&& spec_press(keyed, SidebarList::Threads, false) == None::<RoomSidebar>
+            &&& spec_press(keyed, SidebarList::Members, false) == members
+            &&& spec_press(waiting, SidebarList::Members, false) == members
+        }),
+{
+}
+
+/// RB-1 to RB-5. D611 in values, in a panel wide enough for both. The
+/// members' button shows them beside the messages, which keep the keys, and
+/// hides them, with the keys or without; the threads take their place, and
+/// leave the keys to the messages also where the members had them; and the
+/// action that sends the keys to a list shows it with them.
+pub proof fn lemma_rb3_a_wide_panel_in_values()
+    ensures
+        ({
+            let members = Some(RoomSidebar { list: SidebarList::Members, keys: false });
+            let keyed = Some(RoomSidebar { list: SidebarList::Members, keys: true });
+            let threads = Some(RoomSidebar { list: SidebarList::Threads, keys: false });
+            &&& spec_press(None, SidebarList::Members, true) == members
+            &&& spec_placement(members, true) == SidebarPlace::Beside
+            &&& spec_drawn(members, SidebarList::Members, true)
+            &&& !spec_drawn(members, SidebarList::Threads, true)
+            &&& Some(spec_focus(SidebarList::Members)) == keyed
+            &&& spec_placement(keyed, true) == SidebarPlace::Beside
+            &&& spec_press(members, SidebarList::Members, true) == None::<RoomSidebar>
+            &&& spec_press(keyed, SidebarList::Members, true) == None::<RoomSidebar>
+            &&& spec_press(members, SidebarList::Threads, true) == threads
+            &&& spec_press(keyed, SidebarList::Threads, true) == threads
+        }),
+{
+}
+
+} // verus!
