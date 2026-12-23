@@ -65,7 +65,8 @@
 //! For the inbox: which messages it lists and which count as read, its groups
 //! and their order, the next unread room, and where its selection goes
 //! ([`inbox`]). For the status bar: how long a message stays, whether the bar
-//! and the accounts' routes are drawn, and which accounts are ([`status_bar`]).
+//! and the accounts' routes are drawn, which accounts are, and what a press on
+//! a view's button does ([`status_bar`]).
 //! For what an account's send queue kept: when it is tried again
 //! ([`send_queue`]). For timed mutes and quiet hours: whether they silence what
 //! the notification decision would show, what the account's push rules mean,
@@ -113,6 +114,10 @@
 //! For the preview of a room the account has not joined: which request may go
 //! out, which of the events that came are drawn and with which text, and what
 //! the panel says ([`room_preview`]).
+//!
+//! For settings that are sealed: which of an account's files counts at its
+//! start and when an old plain one may go, and what becomes of a save, and of
+//! the file, while they are edited as text ([`sealed_settings`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -269,6 +274,8 @@ pub mod room_sidebar;
 pub mod room_tree;
 
 pub mod saved_layouts;
+
+pub mod sealed_settings;
 
 pub mod send;
 

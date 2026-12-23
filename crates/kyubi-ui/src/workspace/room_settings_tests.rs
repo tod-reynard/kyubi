@@ -114,7 +114,8 @@ fn window_with<'a>(cx: &'a mut TestAppContext, plain: Option<&str>) -> Window<'a
         },
         new_file_format: FileFormat::Jsonc,
     })
-    .expect("the settings load");
+    .expect("the settings load")
+    .with_memory_accounts();
     let info = AccountInfo {
         profile: "default".to_owned(),
         network: NetworkPolicy::Direct,
