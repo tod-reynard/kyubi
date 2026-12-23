@@ -53,12 +53,14 @@
 //! their order and how many are avatars ([`readers`]). For timed mutes and
 //! quiet hours: whether they silence what the notification decision would show,
 //! what the account's push rules mean, and why a message or a room does or does
-//! not notify ([`quiet`]). For received files: what opening a message does,
-//! whether the media viewer fetches an image whole, which body is accepted, and
-//! its zoom ([`received`]). For a room an account is invited to, has joined or
-//! has asked to join: what it may do about it, which way it is left, and what
-//! leaving it warns of ([`membership`]). For the quick switcher and the new-tab
-//! panel: which places a query lists, and in which order ([`switcher`]).
+//! not notify ([`quiet`]). For what an account's send queue kept: when it is
+//! tried again ([`send_queue`]). For received files: what opening a message
+//! does, whether the media viewer fetches an image whole, which body is
+//! accepted, and its zoom ([`received`]). For a room an account is invited to,
+//! has joined or has asked to join: what it may do about it, which way it is
+//! left, and what leaving it warns of ([`membership`]). For the quick switcher
+//! and the new-tab panel: which places a query lists, and in which order
+//! ([`switcher`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -177,6 +179,8 @@ pub mod room_order;
 pub mod room_tree;
 
 pub mod send;
+
+pub mod send_queue;
 
 pub mod settings_search;
 
