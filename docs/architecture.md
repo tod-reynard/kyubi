@@ -6120,6 +6120,24 @@ a second compilation of `kyubi-ui` on each system.
 Rejected: fewer seeds, which would weaken the check; and three parts,
 since the other jobs would then decide the length.
 
+### D228. Master's second run holds only the jobs that save a cache (accepted)
+
+Where `gate` has passed on the very commit that reaches master, `ci.yml`
+runs nothing there, unless a lockfile, a workspace's `Cargo.toml` or the
+toolchain changed or one of the build caches is missing: only master's
+run can save those for every other branch. It then ran every job. Now it
+runs `clippy`, `test`, `e2e` and `gui-linux`, which save the caches, and
+leaves out `test-ui`, `verify`, `gui-windows`, the leak tests and `fmt`,
+which save none and passed on that commit already. A commit on which
+`gate` has not passed is still checked whole.
+
+Four of the seven landings from the evening of 2026-12-22 to 05:01 UTC
+the next day set such a run off. Those that ended took 31 to 53 minutes,
+always beside the next landing, whose jobs wait for the same 20 runners.
+At 05:20 UTC eleven of the 17 jobs of a landing had waited for nine
+minutes, and master's second run held six runners, four of them for jobs
+that save nothing.
+
 ### D267. A reaction says who sent it, beside its emoji drawn large (accepted; the choices listed as proposed are proposed)
 
 Decided on 2026-12-22 at the owner's request: pointing at a reaction

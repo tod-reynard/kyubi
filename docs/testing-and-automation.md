@@ -3825,7 +3825,7 @@ build) or `automation`. Files the command writes to `out/` are uploaded.
 The name of the run, in `just gh run list`, holds the command.
 `just gh run watch <id> --exit-status` waits for it, and
 `just gh run download <id> -n out` fetches the files. GitHub runs at
-most 20 jobs at once for a free account, and a full CI run is 14 of
+most 20 jobs at once for a free account, and a full CI run is 16 of
 them, so do not start many together.
 
 ### CI as the gate
@@ -3867,21 +3867,23 @@ every commit on master has passed `gate` as itself, a frozen spec aside.
    request that waits and merges, the oldest first, six features at most
    ([D220](architecture.md#decision-records)). The branch is the lock:
    while a run without this feature holds it, the script waits, then
-   starts again at 1 from the new master; when a run holds this feature,
-   whoever started it, the script waits for that run. A lock left behind
-   is taken over by moving the branch to the new landing's commit: at
-   once when the lock's commit is on master already or CI failed on it,
-   and otherwise when its CI runs have been over for 30 minutes, since
-   its threads then died. A run that passed is not thrown away: if its
-   last request still stands and nobody has pushed it to master for five
-   minutes, a script that waits does so, and then takes its own turn.
-   The script that takes it over also ends the CI run of the commit it
-   replaced, with GitHub's force-cancel: the push cancels that run, but
-   the new one starts only when it is over, and a job that ignored the
-   cancellation, or `gate` waiting for a runner, kept it open for 5 to
-   10 minutes (runs 51166855107 and 51162763926, 2026-12-22). A landing
-   whose script was cut off goes on when the same command is run again,
-   as long as HEAD and the message are the same.
+   starts again at 1 from the new master. Meanwhile it already merges
+   what would follow that run, since a dozen requests take minutes to
+   merge. When a run holds this feature, whoever started it, the script
+   waits for that run. A lock left behind is taken over by moving the
+   branch to the new landing's commit: at once when the lock's commit is
+   on master already or CI failed on it, and otherwise when its CI runs
+   have been over for 30 minutes, since its threads then died. A run
+   that passed is not thrown away: if its last request still stands and
+   nobody has pushed it to master for five minutes, a script that waits
+   does so, and then takes its own turn. The script that takes it over
+   also ends the CI run of the commit it replaced, with GitHub's
+   force-cancel: the push cancels that run, but the new one starts only
+   when it is over, and a job that ignored the cancellation, or `gate`
+   waiting for a runner, kept it open for 5 to 10 minutes (runs
+   51166855107 and 51162763926, 2026-12-22). A landing whose script was
+   cut off goes on when the same command is run again, as long as HEAD
+   and the message are the same.
 3. It waits for `gate`, and for `a11y-linux` and `fuzz` where the change
    started them. The first failure ends the run, with the command that
    prints the failed job's log. If the feature was alone in it, the
@@ -3925,9 +3927,10 @@ the inventory test of `kyubi-e2e`, the one test that reads documents
 which `rustc` builds alone in seconds. A commit that reaches master
 having passed on `ci/landing` runs nothing more there, unless a
 lockfile, a workspace's `Cargo.toml` or the toolchain changed or one of
-master's caches is missing: rust-cache saves caches only on master,
-since a run restores only its own branch's caches and the default
-branch's (GitHub's
+master's caches is missing. Then the jobs that save a cache run, and
+since 2026-12-23 only those ([D228](architecture.md#decision-records)):
+rust-cache saves caches only on master, since a run restores only its
+own branch's caches and the default branch's (GitHub's
 [dependency caching reference](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache),
 read 2026-12-06).
 

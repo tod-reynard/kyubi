@@ -6,15 +6,18 @@
 #
 #   run=all    every job
 #   run=docs   documentation alone changed: the `fmt` job alone
+#   run=caches `gate` passed on this very commit, but master's build caches
+#              are to be saved anew: the jobs that save one (D228)
 #   run=none   `gate` already passed on this very commit, on the branch it
 #              landed through, or the commit is master itself, to which
 #              `just land` moves a lock it may not delete: nothing to repeat
 #
 # Master's run also saves the build caches every other run reads, which no
 # other branch can do for them. So a commit that passed already still runs
-# every job on master when a lockfile or the toolchain changed, or a cache is
-# missing: evicted from the repository's 10 GB, or never saved, as in a new
-# fork. Anything uncertain runs every job. It needs the history (a checkout
+# the jobs that save one on master when a lockfile or the toolchain changed,
+# or a cache is missing: evicted from the repository's 10 GB, or never saved,
+# as in a new fork. Whether the commit passed is never guessed: anything
+# uncertain about that runs every job. It needs the history (a checkout
 # with fetch-depth 0), uv, and GH_TOKEN with `checks: read` and
 # `actions: read`.
 set -euo pipefail
@@ -44,11 +47,11 @@ if [ "$GITHUB_REF" = refs/heads/master ]; then
   if [ "$passed" -gt 0 ]; then
     git diff --quiet "$base" HEAD -- Cargo.toml tor/Cargo.toml \
       Cargo.lock tor/Cargo.lock rust-toolchain.toml .cargo ||
-      answer all "the dependencies, their profiles or the toolchain changed, so the caches are saved anew"
+      answer caches "the dependencies, their profiles or the toolchain changed, so the caches are saved anew"
     saved=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/master&per_page=100" \
-      --jq '.actions_caches[].key') || answer all "the caches could not be listed"
+      --jq '.actions_caches[].key') || answer caches "the caches could not be listed"
     for cache in "${caches[@]}"; do
-      grep -q "^v0-rust-$cache-" <<< "$saved" || answer all "the cache $cache is missing"
+      grep -q "^v0-rust-$cache-" <<< "$saved" || answer caches "the cache $cache is missing"
     done
     answer none "gate passed on $GITHUB_SHA already"
   fi

@@ -188,6 +188,8 @@ class Sandbox:
 @contextlib.contextmanager
 def sandbox():
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        # Two sandboxes can hold commits of the same name.
+        land_together.SETTLED.clear()
         yield Sandbox(Path(tmp))
 
 
@@ -465,6 +467,43 @@ def test_place() -> None:
         land_together.fetch()
         again("t3/two")
         expect("and so does the next feature of a branch that landed one", line(), ["t3/one", "t3/two"])
+
+
+def test_prepared() -> None:
+    """The next batch is merged while the run before it is checked."""
+    with sandbox() as box:
+        box.commit("mine", b="b\n")
+        other = box.ask("two", c="c\n")
+        box.ask("three", d="d\n")
+        box.ask("with-two", c="other\n")
+        land_together.fetch()
+        theirs = next(r for r in land_together.requests() if r.sha == other)
+        tip, _ = land_together.build(land.out("rev-parse", land.MASTER), theirs, [], [])
+        box.git("push", "-q", "origin", f"{tip}:{land.LOCK}")
+        box.conclusion = ""
+        land_together.SETTLED.clear()
+        real, late = land_together.merged, []
+
+        def merged(on: str, asked: land_together.Request) -> str:
+            late.append(asked.ref) if box.remote("refs/heads/master") == tip else None
+            return real(on, asked)
+
+        def other_lands() -> None:
+            box.conclusion = "success"
+            box.git("push", "-q", "origin", f"{tip}:refs/heads/master")
+            box.git("push", "-q", "origin", f":{land.LOCK}")
+
+        box.on_wait, land_together.merged = other_lands, merged
+        try:
+            status, report = box.land()
+        finally:
+            land_together.merged = real
+        box.git("fetch", "-q", "origin")
+        expect("a batch prepared while another run is checked lands", (
+            status, box.git("log", "--format=%s", f"{tip}..origin/master").split("\n")),
+            (0, ["Land three", "Land the feature"]))
+        expect("and nothing is merged once that run is over", late, [])
+        expect("a conflict in it is told once, when the batch starts", report.count("land/t3/with-two conflicts"), 1)
 
 
 def test_batch_of_others() -> None:
@@ -1089,8 +1128,9 @@ def test_local_master() -> None:
 
 BOTH = (test_landing, test_local_master, test_failure, test_lock, test_free, test_refusals, test_two_commits,
         test_records)
-TESTS = [(test, True) for test in (test_attention, *BOTH, test_batch, test_place, test_batch_of_others, test_leases,
-                                   test_last_day, test_additions, test_protocol, test_removals, test_install, test_urls)] + [(test, False) for test in BOTH]
+TESTS = [(test, True) for test in (test_attention, *BOTH, test_batch, test_place, test_prepared, test_batch_of_others,
+                                   test_leases, test_last_day, test_additions, test_protocol, test_removals,
+                                   test_install, test_urls)] + [(test, False) for test in BOTH]
 
 
 def run(number: int) -> tuple[str, list[str]]:
