@@ -3840,7 +3840,7 @@ expression: schema
             ]
           },
           "also_set_in": {
-            "description": "Other file sections that set it: `acct:<n>` for another account of\nthe profile, and `elsewhere` for accounts of other profiles\n(protocol 61).",
+            "description": "Other file sections that set it: `acct:<n>` for another account of\nthe profile, and `elsewhere`, once, for all accounts outside it\n(protocol 61).",
             "type": "array",
             "items": {
               "type": "string"
