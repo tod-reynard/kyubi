@@ -1042,9 +1042,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   - `kyubi_core::inbox::room_done` has no caller since a room marked
     read is taken out by what its receipts covered. Take it and IB-3's
     clause for it out, or give it a use.
-  - The inbox lists every account of the window. Before anything
-    switches a window's profile (`switch_profile`), it must drop the
-    accounts of the other profile and their events' numbers.
   - The test of `kyubi_core::inbox` that does not come from its
     specification, by neither Verus role
     ([D77](docs/architecture.md#decision-records)); what it covers is in
