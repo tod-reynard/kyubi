@@ -3293,7 +3293,7 @@ mod reveal {
             version: None,
         };
         let some = |text: &str| Some(text.to_owned());
-        let shared_room = |name: &str, nick| PersonRoomSnap {
+        let shared_room = |name: &str, nick| kyubi_ui::snapshot::PersonRoomSnap {
             room: 2,
             name: name.to_owned(),
             account: 1,

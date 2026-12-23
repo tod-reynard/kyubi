@@ -24,6 +24,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -162,8 +163,19 @@ pub(super) struct ThroughUi {
     /// What came of it for each followed person.
     shared: HashMap<Whom, SharedWith>,
     acts: HashMap<Whom, Acts>,
+    /// What `shared` was put together with, for each account of the window.
+    standing: Vec<Standing>,
     /// The window's numbers for rooms.
     numbers: HashMap<SpaceRef, u64>,
+}
+
+/// What of an account changes whom a view looks through: it left, it is
+/// syncing, and its user is known.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Standing {
+    gone: bool,
+    online: bool,
+    known: bool,
 }
 
 impl ThroughUi {
@@ -276,6 +288,21 @@ impl Workspace {
             .retain(|whom, _| people.contains_key(whom));
         if people.is_empty() {
             self.through.numbers.clear();
+            self.through.standing.clear();
+            return;
+        }
+        let standing: Vec<Standing> = self
+            .accounts
+            .iter()
+            .map(|model| Standing {
+                gone: model.removed,
+                online: model.state == AccountState::Syncing,
+                known: model.drawn_id().is_some(),
+            })
+            .collect();
+        if standing != self.through.standing {
+            self.through.standing = standing;
+            changed = true;
         }
         if changed {
             self.share_all();
@@ -329,10 +356,10 @@ impl Workspace {
         };
         let locals = self.locals(&details.who);
         let through = person::looked_through(whom.0, unnamed(details), &locals);
-        let mut lists = vec![(whom.0, details.rooms.clone())];
+        let mut lists = vec![(whom.0, Arc::clone(&details.rooms))];
         for account in &through.rooms {
             if let Some(seen) = self.through.seen(*account, &details.who) {
-                lists.push((*account, seen.rooms.clone()));
+                lists.push((*account, Arc::clone(&seen.rooms)));
             }
         }
         // Names that came stay when their account goes offline.

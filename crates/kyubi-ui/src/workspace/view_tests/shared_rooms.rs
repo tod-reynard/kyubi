@@ -409,6 +409,36 @@ fn an_account_that_leaves_takes_along_what_it_gave(cx: &mut TestAppContext) {
     assert_eq!(said(&heard[1]), Vec::<String>::new(), "it is asked no more");
 }
 
+/// The view goes by where the accounts stand now, with nothing else that
+/// would have it put together again: once the first account on the person's
+/// homeserver is back, the names are the ones it gave.
+#[gpui::test]
+fn an_account_that_comes_back_is_looked_through_at_once(cx: &mut TestAppContext) {
+    let (workspace, _heard, cx) = viewed(cx, 3);
+    workspace.update(cx, |ws, _| {
+        ws.accounts[1].state = AccountState::Offline;
+        ws.accounts[2].user_id = Some("@three:example.org".to_owned());
+    });
+    tell(&workspace, cx, nameless(Vec::new()));
+    let gave = |name: &str| Seen {
+        names: Arc::new([("TABLETID".to_owned(), text(name))].into()),
+        names_asked: Asked::Answered,
+        ..knows(Vec::new())
+    };
+    looked(&workspace, cx, 1, gave("Kitchen tablet"));
+    looked(&workspace, cx, 2, gave("Tablet"));
+    assert_eq!(names(&workspace, cx).1, Some(3), "the first that is online");
+    workspace.update(cx, |ws, cx| {
+        ws.accounts[1].state = AccountState::Syncing;
+        cx.notify();
+    });
+    settle(cx);
+    assert_eq!(
+        names(&workspace, cx),
+        (vec![Some("Kitchen tablet".to_owned()), None], Some(2))
+    );
+}
+
 /// Names of devices the view's account has none for come through an account
 /// on the person's homeserver, which the view names; a name the account has
 /// itself stays its own. They stay while that account is offline.
