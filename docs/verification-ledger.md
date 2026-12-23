@@ -57554,3 +57554,121 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: DB-6 is an induction over the run with its own `ensures` as
   the invariant, so the proof needed no helper.
+
+### 2026-12-23, The room's sidebar, not verified
+
+- **Component and properties**:
+  [128. The room's sidebar](verification.md#128-the-rooms-sidebar), a
+  new component, RB-1 to RB-6, in a new module,
+  `kyubi-core::room_sidebar` (`placement`, `button_on`, `press_button`,
+  `focus_list`, `give_keys`, `SidebarList`, `RoomSidebar`,
+  `SidebarPlace`), from
+  [D610 and D611](architecture.md#decision-records). Specified and
+  frozen with stub bodies, in the commit that adds this entry. Not
+  audited, not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D610 and D611
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8; the agent definition names Opus 5.5 at `high`. No switch of
+  model; no subagent was started. Prover: not yet.
+
+- **Size**: `room_sidebar.rs`, 289 lines, 189 without blank and comment
+  lines: two enums, one struct, five closed specification functions,
+  seven lemmas with empty bodies and five exec functions, each a stub.
+
+- **Effort**: one session, one draft; Verus ran in the container, not on
+  CI. The gate on the frozen text (the whole crate, `--no-cheating`):
+  7,800 verified, 5 errors, the postconditions of the five stubs. The
+  seven lemmas, which speak of the specification functions alone, went
+  through with their empty bodies. Clippy, the format check and the API
+  scan are clean.
+
+- **Exec bugs a failed proof exposed**: none. The bodies are not
+  written.
+
+- **Second statements**: RB-1: the clauses of `placement` on each place,
+  and `lemma_rb1_room_and_keys`. RB-2: the second clause of `button_on`,
+  and `lemma_rb2_one_list_at_most`. RB-3: the last four clauses of
+  `press_button`, `lemma_rb3_a_press_turns_its_list`, and the two lemmas
+  in values. RB-4: `lemma_rb4_the_keys_show_their_list`. RB-5: the last
+  three clauses of `give_keys`, and
+  `lemma_rb5_the_keys_draw_where_it_is_narrow`. RB-6: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84). The
+  specifier ran each once, in a copy of the module outside the tree with
+  bodies written for that and not kept, which verified unchanged: Verus
+  refused all twenty. Misreadings, applied to the body and to the
+  specification function its contract names together, with the first
+  clause that failed:
+  - (1) RB-1, over the messages also without the keys: the clause on
+    `Over`;
+  - (2) RB-1, never drawn in a narrow panel: the clause on `Over`;
+  - (3) RB-1, beside the messages only with the keys: the clause on
+    `Beside`;
+  - (4) RB-2, on while the list is held, drawn or not: the literal
+    clause of `button_on`;
+  - (5) RB-2, both buttons on while the sidebar is drawn: the same, and
+    `lemma_rb2_one_list_at_most`;
+  - (6) RB-3, a press closes a list that is held and not drawn: the
+    clause on when it hides;
+  - (7) RB-3, a press always takes the keys: the clause where both fit;
+  - (8) RB-3, a press never takes the keys: the clause where they do
+    not;
+  - (9) RB-3, a list that takes the other's place keeps its keys: the
+    clause where both fit;
+  - (10) RB-3, a press on the other list's button only closes the
+    sidebar: the clause on when it hides;
+  - (11) RB-3, a press on a list that is drawn without the keys gives it
+    the keys: the same clause;
+  - (12) RB-4, the list is shown without the keys: the clause on `keys`,
+    and `lemma_rb4_the_keys_show_their_list`;
+  - (13) RB-5, taking the keys closes the sidebar: the clause that
+    nothing opens or closes;
+  - (14) RB-5, giving the keys opens the members where nothing is held:
+    the same clause.
+
+  Slips, the body alone, each refused in its function:
+  - (15) `placement` asks for the keys before the width;
+  - (16) `button_on` leaves the width out;
+  - (17) `press_button` gives `keys: fits`;
+  - (18) `press_button` keeps the list that was held;
+  - (19) `focus_list` always shows the threads;
+  - (20) `give_keys` always gives them.
+
+- **Second check**: the row "The room's sidebar" of
+  *Property tests in the shell*: not built. It is part of the `TODO.md`
+  item "The room's sidebar, component 128", for neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D610 and D611,
+  sentence by sentence; the shape of the functions is the session's that
+  wrote them. The readings are listed in section 128. In the same copy
+  Verus proved that the literal clauses of `placement`, `press_button`
+  and `give_keys` leave no answer but the rule's; those of the other two
+  name the answer. The properties were written before the shell was
+  read; then `kyubi-ui`'s `members.rs`, `timeline_view.rs` and
+  `Workspace::after_press` were. The member list of that day lay over
+  the messages without the keys, which D611 changes, and a press that no
+  child of the panel takes gives the messages the keys, which is why
+  section 128 asks for what was held before the press. Not on the
+  high-stakes list: nothing here leaves the machine or shows what is
+  hidden. The verus-auditor (D89) has not read it, nor has the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies, the verus-prover's; what the shell
+  does with the answers (section 128, *Not proved*).
+
+- **Notes**: until the bodies are written no sidebar is drawn and a
+  press changes nothing.

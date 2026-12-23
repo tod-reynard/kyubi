@@ -256,6 +256,8 @@ pub mod room_list;
 
 pub mod room_order;
 
+pub mod room_sidebar;
+
 pub mod room_tree;
 
 pub mod saved_layouts;
