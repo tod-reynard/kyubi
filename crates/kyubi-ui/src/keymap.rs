@@ -238,6 +238,9 @@ const ROW: &str = "Timeline && !Input && !MembersSidebar && !confirming \
 const THREAD_ROW: &str = "ThreadPanel && !Input && !send_confirming && !link_asking && !deleting \
                           && !paste_asking";
 
+/// The media viewer, but for the emoji picker's field in it.
+const VIEWER: &str = "MediaViewer && !Input";
+
 /// The same in an event panel.
 const EVENT_ROW: &str = "EventPanel && !Input && !link_asking";
 
@@ -1497,6 +1500,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("escape", quiet::Close, DIALOG),
         ]);
     }
+    rows.extend(jump_rows(os));
     rows.extend(kyubi_rows(os));
     // `secondary-1` to `secondary-9` focus that tab group of the centre. The
     // `kyubi` preset gives them to the spaces, and reaches the groups from
@@ -1525,12 +1529,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
 /// timelines (D101), so it opens in the others.
 fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
     use crate::workspace::{media_actions as media, media_viewer_actions as viewer};
-    const VIEWER: &str = "MediaViewer";
     let mut rows = vec![
         all("left", viewer::Previous, VIEWER),
         all("right", viewer::Next, VIEWER),
-        bare("h", viewer::Previous, VIEWER),
-        bare("l", viewer::Next, VIEWER),
+        // The `kyubi` preset reacts with these two, as in a timeline (D303).
+        vim("h", viewer::Previous, VIEWER),
+        vim("l", viewer::Next, VIEWER),
         all("up", viewer::ZoomIn, VIEWER),
         all("down", viewer::ZoomOut, VIEWER),
         bare("k", viewer::ZoomIn, VIEWER),
@@ -1542,7 +1546,8 @@ fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
         all("end", viewer::ActualSize, VIEWER),
         bare("0", viewer::Fit, VIEWER),
         bare("1", viewer::ActualSize, VIEWER),
-        all("enter", viewer::ToggleSize, VIEWER),
+        classic("enter", viewer::ToggleSize, VIEWER),
+        bare("z", viewer::ToggleSize, VIEWER),
         all("shift-left", viewer::PanLeft, VIEWER),
         all("shift-right", viewer::PanRight, VIEWER),
         all("shift-up", viewer::PanUp, VIEWER),
@@ -1554,7 +1559,8 @@ fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
         all("secondary-s", viewer::Save, VIEWER),
         bare("s", viewer::Save, VIEWER),
         all("f5", viewer::Retry, VIEWER),
-        bare("r", viewer::Retry, VIEWER),
+        vim("r", accounts::Reply, VIEWER),
+        vim("shift-r", accounts::PickReaction, VIEWER),
         bare("q", viewer::Close, VIEWER),
         all("escape", viewer::Close, VIEWER),
     ];
@@ -1567,12 +1573,35 @@ fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
     rows
 }
 
+/// Back and forward through what had the focus, by the keys browsers and
+/// editors have for it on `os`, in every preset and in text too (D494):
+/// `alt` with an arrow, and on macOS, where that moves by word in text,
+/// `cmd` with a bracket. Outside text the arrows work there as well, for
+/// the layouts that type a bracket with `alt`.
+fn jump_rows(os: OperatingSystem) -> Vec<Row> {
+    const WS: &str = "Workspace";
+    // Over the input's own meaning of the chord, if it has one.
+    const IN_TEXT: &str = "Workspace > Input";
+    let mac = matches!(os, OperatingSystem::Mac);
+    let arrows = if mac { "Workspace && !Input" } else { WS };
+    let mut rows = vec![
+        all("alt-left", actions::JumpBack, arrows),
+        all("alt-right", actions::JumpForward, arrows),
+    ];
+    if mac {
+        for context in [WS, IN_TEXT] {
+            rows.push(all("cmd-[", actions::JumpBack, context));
+            rows.push(all("cmd-]", actions::JumpForward, context));
+        }
+    }
+    rows
+}
+
 /// The rows of the `kyubi` preset alone on `os` (D101, D119): bare keys
 /// that act on the selected message, the panel modifier's chords for
 /// panels and docks, and `secondary` chords that open things and act on
 /// the app. Every chord holds in text too.
 fn kyubi_rows(os: OperatingSystem) -> Vec<Row> {
-    const WS: &str = "Workspace && !Input";
     let mut rows = vec![
         // In text too, over the input's own meaning of the chord, if it
         // has one: at the same depth the later binding wins.
@@ -1580,20 +1609,19 @@ fn kyubi_rows(os: OperatingSystem) -> Vec<Row> {
         kyubi("secondary-w", actions::Close, "TabGroup > Input"),
         // A new-tab panel (D104, D112), in text too, as `secondary-w` is.
         kyubi("secondary-t", actions::NewTab, "Workspace"),
-        kyubi("alt-left", actions::JumpBack, WS),
-        kyubi("alt-right", actions::JumpForward, WS),
         kyubi("enter", accounts::Reply, ROW),
         kyubi("r", accounts::PickReaction, ROW),
+        // On the message of the image shown (D303).
+        kyubi("enter", accounts::Reply, VIEWER),
+        kyubi("r", accounts::PickReaction, VIEWER),
     ];
-    for (keys, reaction) in [
-        ("l", "\u{1f44d}"),
-        ("h", "\u{2764}\u{fe0f}"),
-        ("d", "\u{1f44e}"),
-    ] {
-        let action = accounts::React {
-            key: reaction.to_owned(),
-        };
-        rows.push(kyubi(keys, action, ROW));
+    for row in [ROW, VIEWER] {
+        rows.extend(accounts::QUICK_REACTIONS.iter().map(|quick| {
+            let action = accounts::React {
+                key: quick.reaction.to_owned(),
+            };
+            kyubi(quick.keys, action, row)
+        }));
     }
     rows.extend(panel_rows(os));
     rows.extend(app_rows());

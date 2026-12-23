@@ -1258,6 +1258,18 @@ set up" or "recovery incomplete" in the account marker. Before any
 action that would lose keys (remove, sign out everywhere, reset
 identity), kyubi checks `recovery().is_last_device()`.
 
+*Built, 2026-12-23: the account asks for its own user's keys again*
+(`account/actor/own_keys.rs`). It does so for two reasons, decided by
+one rule of the core ([IR-20 to IR-26](verification.md)): once, 5
+seconds after it came online, since a device the user added while it did
+is otherwise unknown to it ([D396][dr], bug
+[B457](bug-ledger.md#entries)); and up to twice where the own device
+reads as unverified although the account holds its self-signing key,
+which also signs the device if the server has it unsigned ([D393][dr],
+bug [B336](bug-ledger.md#entries)). Online is a run's first sync answer,
+sync's return after it had failed, and its first answer after a reset or
+after the Tor helper came back.
+
 Backups belong to their account. The key pool copies no key, so another
 account's keys never reach this account's backup ([D46][dr],
 [Backups and their download](#backups-and-their-download)).
@@ -1595,9 +1607,9 @@ depends on the transport *[source-read, not tested]*.
 When the selection of a members view moves to a member, the view asks
 the panel's account `MemberIdentityStatus` for that member and says
 "Identity verified by this account", "Identity not verified by this
-account" or "This account knows no identity of the member", one to one
-from `IdentityStatus`, or that it could not be read. It keeps the answer
-while a members view has the member selected, and asks again on
+account" or "This person's identity is not known to this account", one
+to one from `IdentityStatus`, or that it could not be read. It keeps the
+answer while a members view has the member selected, and asks again on
 `members::Refresh` and whenever one of the account's verifications moves
 on. Since the stored identity turns verified only once a later key query
 brings the signature back (below), an answer read as a verification ends

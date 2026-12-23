@@ -1,0 +1,721 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! How the thread panel and the thread list are drawn
+//! ([ui-and-keyboard.md, Threads](../../../../docs/ui-and-keyboard.md#threads),
+//! D260); their state, their actions and their rows are `threads.rs`'s.
+//!
+//! Under the panel's header each has a strip as high as the member list's:
+//! what it shows at the left, and at the right the buttons of the threads
+//! module's actions, so that everything its keys do works by mouse. The
+//! module registers those actions, so a button is made from the action's
+//! name and is left out where the module is not there.
+
+use std::rc::Rc;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Action, AnyElement, App, Context, Div, FontWeight, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div, list, px,
+};
+use gpui_base::ElementExt as _;
+use kyubi_core::layout::PanelId;
+use kyubi_core::thread_rules::{self, Subscription, ThreadFilter};
+use kyubi_matrix::account::rows::{Person, RoomKey};
+use kyubi_matrix::account::threads::{ThreadEntry, ThreadKey, subscription_name};
+
+use super::Workspace;
+use super::identity::Element;
+use super::labels;
+use super::navigator_view::id_text;
+use super::people::{label_of, plain_name};
+use super::questions::module_action;
+use super::thread_rows::replies_text;
+use super::threads::{
+    THREAD_LIST_VIEW, THREAD_VIEW, actions, badge_text, paging_name, room_badge_text, wants_reading,
+};
+use super::timeline_view::{ComposerPlace, ROW_ABOUT};
+use crate::a11y::{self, Pressable as _};
+use crate::accounts::Reader;
+use crate::assets::{Icon, MONO, icon};
+use crate::scroll::{list_scroll_bar, scrolled};
+use crate::theme::{RADIUS_CONTROL, scaled};
+
+/// The height of the strip under a thread view's header, the member
+/// list's.
+const STRIP: f32 = 34.;
+/// The size of a thread's avatar in the list, its root's sender.
+const ENTRY_AVATAR: f32 = 28.;
+
+/// What a listed thread's entry is called in the accessibility tree,
+/// without a user ID (D92).
+pub(super) fn entry_label(e: &ThreadEntry) -> String {
+    let mut label = format!(
+        "{}: {}, {}, {}",
+        label_of(&e.root),
+        e.root_body,
+        replies_text(e.replies),
+        badge_text(thread_rules::thread_badge(e.info.facts()))
+    );
+    if thread_rules::subscription_offered(e.info.subscription) {
+        label.push_str(", ");
+        label.push_str(subscription_name(e.info.subscription));
+    }
+    label
+}
+
+impl Workspace {
+    /// The strip under a thread view's header: the account it is seen
+    /// through, `what`, and `buttons` at the right.
+    fn thread_strip(
+        &self,
+        account: usize,
+        what: impl gpui::IntoElement,
+        buttons: Vec<AnyElement>,
+    ) -> Div {
+        div()
+            .flex_none()
+            .h(scaled(STRIP))
+            .pl(scaled(12.))
+            .pr(scaled(5.))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(8.))
+            .border_b_1()
+            .border_color(self.tokens.divider)
+            .text_size(scaled(12.5))
+            .child(self.account_avatar(account, 16., Element::TabAccountAvatar))
+            .child(what)
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(scaled(3.))
+                    .children(buttons),
+            )
+    }
+
+    /// A strip's button that says what it does in a word, drawn as chosen
+    /// while `on`.
+    pub(super) fn strip_button(
+        &self,
+        id: String,
+        text: &'static str,
+        label: &'static str,
+        on: bool,
+        panel: u64,
+        action: Box<dyn Action>,
+    ) -> gpui::Stateful<Div> {
+        let t = &self.tokens;
+        let tip = self.key_tip(
+            super::key_tip::Words::say(label),
+            Some(panel),
+            action.boxed_clone(),
+        );
+        div()
+            .id(SharedString::from(id.clone()))
+            .role(Role::Button)
+            .aria_label(label)
+            .debug_selector(|| id.clone())
+            .pressable(id, a11y::click_handler(Some(panel), action))
+            .tooltip(tip)
+            .cursor_pointer()
+            .flex_none()
+            .px(scaled(8.))
+            .py(scaled(3.))
+            .rounded(RADIUS_CONTROL)
+            .text_size(scaled(12.))
+            .text_color(if on { t.text } else { t.text_muted })
+            .when(on, |d| d.bg(t.selection))
+            .when(!on, |d| d.hover(|d| d.bg(t.hover)))
+            .child(text)
+    }
+
+    /// Draws a thread panel: a strip with its root and its buttons, its
+    /// rows, and its composer, which is the timeline's.
+    pub(super) fn render_thread(
+        &self,
+        panel: PanelId,
+        account: usize,
+        room: RoomKey,
+        thread: ThreadKey,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
+        let t = &self.tokens;
+        let p = panel.raw();
+        let Some(model) = self.accounts.get(account) else {
+            return div().into_any_element();
+        };
+        let room_name = model.room_name(room);
+        // The list holds one item for each row of the thread's mirror,
+        // drawn or not, and draws each by its place, as a timeline panel's
+        // does. The rows' places among those the selection rests on, for the
+        // feed's set positions, are counted once a frame.
+        let modules = super::row_actions::modules_or_none(cx);
+        let positions = Rc::new(self.thread_positions(account, room, thread, &modules, cx));
+        let runs = Rc::new(self.threads.runs(p, &positions.0));
+        let rows = self.threads.list_of(p).cloned().map(|state| {
+            list(
+                state,
+                cx.processor(move |this: &mut Self, ix: usize, _window, cx| {
+                    this.render_thread_row(
+                        panel,
+                        (account, room, thread),
+                        ix,
+                        &modules,
+                        (&positions, &runs),
+                        cx,
+                    )
+                }),
+            )
+            // The feed's column gives the list the height left over.
+            .flex_1()
+            .w_full()
+        });
+        // The confirmation `composer.confirm_send` asks for, naming the
+        // account the reply goes out as, or the one for a reply to a pooled
+        // root, which names the account whose keys decrypted it (D46).
+        let asked = |reader| {
+            self.thread_send_waiting(reader, panel)
+                .map(|(_, text)| text)
+        };
+        let send_confirm = asked(Reader::Eye)
+            .zip(asked(Reader::Tree))
+            .map(|(drawn, label)| {
+                let id = format!("kyubi.panel.{THREAD_VIEW}.{p}.send_confirm");
+                let text = crate::accounts::Text { drawn, label };
+                div()
+                    .flex_none()
+                    .px(scaled(14.))
+                    .child(self.ask_send(p, &id, text, model))
+            });
+        let composer = self
+            .threads
+            .composer(p)
+            .map(|state| self.render_composer(ComposerPlace::Thread, p, account, room, state, cx));
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .child(self.render_thread_strip(p, account, room, thread, cx))
+            .child(
+                div()
+                    .id(SharedString::from(format!("thread-rows-{p}")))
+                    .role(Role::Feed)
+                    .aria_label(format!("Replies in the thread in {room_name}"))
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .flex_grow(1.)
+                    .min_h_0()
+                    .text_color(t.text)
+                    .children(rows)
+                    .children(
+                        self.threads
+                            .list_of(p)
+                            .map(|l| list_scroll_bar(l, px(ROW_ABOUT))),
+                    )
+                    // A selection stays in its list (D207).
+                    .contain_text_selection("text"),
+            )
+            .children(send_confirm)
+            .children(
+                self.render_held(p)
+                    .into_iter()
+                    .chain(self.render_deletion(p))
+                    .map(|asked| div().flex_none().px(scaled(14.)).child(asked)),
+            )
+            .children(self.render_emoji_picker(p, false))
+            .children(
+                // As wide as the composer they ask for.
+                self.render_link_ask(p)
+                    .into_iter()
+                    .chain(self.render_rooms_question(p, THREAD_VIEW))
+                    .chain(self.render_paste_ask(THREAD_VIEW, panel))
+                    .map(|asked| div().flex_none().px(scaled(14.)).child(asked)),
+            )
+            .children(if self.reads_only(panel) {
+                Some(self.render_read_only(THREAD_VIEW, p, account))
+            } else {
+                composer
+            })
+            .into_any_element()
+    }
+
+    /// A thread panel's strip: whose message the thread is under and how
+    /// it begins, what is unread in it, and its buttons.
+    fn render_thread_strip(
+        &self,
+        p: u64,
+        account: usize,
+        room: RoomKey,
+        thread: ThreadKey,
+        cx: &App,
+    ) -> AnyElement {
+        let t = &self.tokens;
+        let Some(model) = self.accounts.get(account) else {
+            return div().into_any_element();
+        };
+        let room_name = model.room_name(room);
+        let (root, info) = self
+            .threads
+            .info(account, room, thread)
+            .map_or((None, None), |(root, info)| (root.as_ref(), Some(*info)));
+        let badge = info.map(|i| thread_rules::thread_badge(i.facts()));
+        let subscription = info
+            .map(|i| i.subscription)
+            .filter(|s| thread_rules::subscription_offered(*s));
+        let status = {
+            let mut parts = Vec::new();
+            parts.extend(badge.map(badge_text));
+            parts.extend(subscription.map(|s| format!("subscription: {}", subscription_name(s))));
+            parts.join(", ")
+        };
+        let label = match root {
+            Some((sender, text)) => {
+                format!("Thread in {room_name}: {}, {text}", label_of(sender))
+            }
+            None => format!("Thread in {room_name}"),
+        };
+        let what = div()
+            .id(SharedString::from(format!("thread-header-{p}")))
+            .role(Role::Heading)
+            .aria_label(format!("{label}, as {}", model.label))
+            .accessibility_id(format!("kyubi.panel.{THREAD_VIEW}.{p}.header"))
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(6.))
+            .map(|d| match root {
+                Some((sender, text)) => d.child(self.writer_name(sender).flex_shrink(1.)).child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(t.text_muted)
+                        .child(crate::emoji::text(plain_name(text))),
+                ),
+                None => d.child(div().text_color(t.text_muted).child("Thread")),
+            });
+        // Always in the accessibility tree, drawn only when something is
+        // unread.
+        let unread = div()
+            .id(SharedString::from(format!("thread-status-{p}")))
+            .role(Role::Status)
+            .aria_label(if status.is_empty() {
+                "No facts yet".to_owned()
+            } else {
+                status
+            })
+            .accessibility_id(format!("kyubi.panel.{THREAD_VIEW}.{p}.badge"))
+            .flex_none()
+            .children(
+                badge
+                    .filter(|b| wants_reading(*b))
+                    .map(|b| self.count_pill(b.count, b.mentions > 0)),
+            );
+        let id = |name: &str| format!("kyubi.panel.{THREAD_VIEW}.{p}.{name}");
+        let press = |name: &str, which, label, action: &str| {
+            module_action(action, cx).map(|action| {
+                self.icon_button(id(name), which, label, false, Some(p), action)
+                    .into_any_element()
+            })
+        };
+        let follow = subscription.and_then(|s| {
+            let followed = s == Subscription::Subscribed;
+            let (text, label) = if followed {
+                ("Following", "Stop following the thread")
+            } else {
+                ("Follow", "Follow the thread")
+            };
+            module_action("threads::ToggleSubscription", cx).map(|action| {
+                self.strip_button(id("follow"), text, label, followed, p, action)
+                    .aria_toggled(followed.into())
+                    .into_any_element()
+            })
+        });
+        let read = badge
+            .filter(|b| wants_reading(*b))
+            .and_then(|_| press("read", Icon::Check, "Mark as read", "threads::MarkRead"));
+        let buttons = [
+            Some(unread.into_any_element()),
+            read,
+            follow,
+            press(
+                "threads",
+                Icon::Thread,
+                "All threads of the room",
+                "threads::OpenList",
+            ),
+            press("room", Icon::Chat, "Show the room", "threads::FocusParent"),
+        ];
+        self.thread_strip(account, what, buttons.into_iter().flatten().collect())
+            .into_any_element()
+    }
+
+    /// A person's display name in their colour, or their user ID in the
+    /// monospace face where they have none, cut off where it does not fit.
+    fn writer_name(&self, person: &Person) -> Div {
+        let colour = self
+            .identity(Element::TimelineNames, person.face.seed)
+            .unwrap_or(self.tokens.text);
+        let named = person.id.is_some();
+        div()
+            .min_w_0()
+            .truncate()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(colour)
+            .when(!named, |d| d.font_family(MONO).text_size(scaled(11.)))
+            .child(if named {
+                crate::emoji::text(plain_name(&person.name))
+            } else {
+                id_text(person.name.clone(), &[person.name.as_str()])
+            })
+    }
+
+    /// Draws a thread list: its strip with the filter, and one entry per
+    /// thread its filter shows, newest activity first as the actor orders
+    /// them.
+    pub(super) fn render_thread_list(
+        &self,
+        panel: PanelId,
+        account: usize,
+        room: RoomKey,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
+        let t = &self.tokens;
+        let p = panel.raw();
+        let Some(model) = self.accounts.get(account) else {
+            return div().into_any_element();
+        };
+        let room_name = model.room_name(room);
+        let entries = self.shown_entries(p, account, room);
+        let selected = self.threads.selected_entry(p);
+        let filter = self.threads.filter(p);
+        let paging = self
+            .threads
+            .list(account, room)
+            .map_or("loading", paging_name);
+        let count = entries.len();
+        let rows: Vec<AnyElement> = entries
+            .iter()
+            .enumerate()
+            .map(|(at, e)| {
+                self.render_thread_entry(
+                    panel,
+                    (account, room),
+                    e,
+                    (at, count),
+                    selected == Some(e.thread),
+                    cx,
+                )
+            })
+            .collect();
+        let note = match (paging, filter) {
+            ("failed", _) => Some("The threads could not be read"),
+            ("loading", _) if count == 0 => Some("Reading the threads"),
+            (_, ThreadFilter::All) if count == 0 => Some("No threads in this room yet"),
+            (_, ThreadFilter::Mine) if count == 0 => {
+                Some("No thread here that you started, answered or follow")
+            }
+            _ => None,
+        };
+        let more = (paging == "more")
+            .then(|| module_action("threads::LoadMore", cx))
+            .flatten()
+            .map(|action| {
+                div()
+                    .flex()
+                    .justify_center()
+                    .py(scaled(6.))
+                    .child(self.strip_button(
+                        format!("kyubi.panel.{THREAD_LIST_VIEW}.{p}.more"),
+                        "Show older threads",
+                        "Show older threads",
+                        false,
+                        p,
+                        action,
+                    ))
+            });
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .child(self.render_thread_list_strip(p, account, room, count, cx))
+            .children(note.map(|text| {
+                div()
+                    .flex_none()
+                    .px(scaled(12.))
+                    .py(scaled(8.))
+                    .text_size(scaled(12.))
+                    .text_color(t.text_muted)
+                    .child(text)
+            }))
+            .child(
+                scrolled(
+                    format!("thread-list-scroll-{p}"),
+                    div().flex_1().min_h_0(),
+                    div()
+                        .id(SharedString::from(format!("thread-list-entries-{p}")))
+                        .role(Role::List)
+                        .aria_label(format!("Threads of {room_name}"))
+                        .flex()
+                        .flex_col()
+                        .pt(scaled(4.))
+                        .children(rows)
+                        .children(more),
+                )
+                .follow(entries.iter().position(|e| selected == Some(e.thread))),
+            )
+            .into_any_element()
+    }
+
+    /// A thread list's strip: how many threads it shows, what is unread in
+    /// the room, and the filter's two answers.
+    fn render_thread_list_strip(
+        &self,
+        p: u64,
+        account: usize,
+        room: RoomKey,
+        count: usize,
+        cx: &App,
+    ) -> AnyElement {
+        let t = &self.tokens;
+        let Some(model) = self.accounts.get(account) else {
+            return div().into_any_element();
+        };
+        let list = self.threads.list(account, room);
+        let badge = list.map(super::threads::ListData::room_badge);
+        let filter = self.threads.filter(p);
+        let filter_text = match filter {
+            ThreadFilter::All => "Showing every thread",
+            ThreadFilter::Mine => "Showing your threads",
+        };
+        let what = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(6.))
+            .child(
+                div()
+                    .id(SharedString::from(format!("thread-list-header-{p}")))
+                    .role(Role::Heading)
+                    .aria_label(format!(
+                        "Threads of {}, as {}",
+                        model.room_name(room),
+                        model.label
+                    ))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Threads"),
+            )
+            .child(
+                div()
+                    .id(SharedString::from(format!("thread-list-badge-{p}")))
+                    .role(Role::Status)
+                    .aria_label(format!(
+                        "Room: {}; {filter_text}; {}",
+                        badge.map_or_else(|| "not loaded".to_owned(), room_badge_text),
+                        list.map_or("loading", paging_name),
+                    ))
+                    .accessibility_id(format!("kyubi.panel.{THREAD_LIST_VIEW}.{p}.filter"))
+                    .text_color(t.text_muted)
+                    .child(count.to_string()),
+            );
+        // The one action turns the filter over, so the answer in force is
+        // drawn as chosen and pressing it does nothing.
+        let answer = |which: ThreadFilter, name: &str, text, label| {
+            let action = module_action("threads::ToggleFilter", cx)?;
+            let on = filter == which;
+            let id = format!("kyubi.panel.{THREAD_LIST_VIEW}.{p}.{name}");
+            Some(if on {
+                self.chosen_answer(id, text, label).into_any_element()
+            } else {
+                self.strip_button(id, text, label, false, p, action)
+                    .into_any_element()
+            })
+        };
+        let buttons = [
+            answer(ThreadFilter::All, "all", "All", "Every thread"),
+            answer(
+                ThreadFilter::Mine,
+                "mine",
+                "Mine",
+                "Threads you started, answered or follow",
+            ),
+        ];
+        self.thread_strip(account, what, buttons.into_iter().flatten().collect())
+            .into_any_element()
+    }
+
+    /// The answer of a strip's choice that is in force: drawn as
+    /// [`Self::strip_button`] draws a chosen one, and pressed for nothing.
+    fn chosen_answer(&self, id: String, text: &'static str, label: &'static str) -> Div {
+        let t = &self.tokens;
+        div().child(
+            div()
+                .id(SharedString::from(id.clone()))
+                .role(Role::Button)
+                .aria_label(label)
+                .aria_toggled(true.into())
+                .pressable(id, |_, _, _| {})
+                .px(scaled(8.))
+                .py(scaled(3.))
+                .rounded(RADIUS_CONTROL)
+                .text_size(scaled(12.))
+                .text_color(t.text)
+                .bg(t.selection)
+                .child(text),
+        )
+    }
+
+    /// One thread of the list: its root's sender and text, how many
+    /// replies it has with the latest, when it was last active, and what is
+    /// unread in it. A click opens it, as `enter` does the selected one;
+    /// the accessibility tree's press selects it, as every list's does.
+    fn render_thread_entry(
+        &self,
+        panel: PanelId,
+        (account, room): (usize, RoomKey),
+        e: &ThreadEntry,
+        (at, count): (usize, usize),
+        selected: bool,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
+        let t = &self.tokens;
+        let p = panel.raw();
+        let badge = thread_rules::thread_badge(e.info.facts());
+        let key = e.thread.0;
+        let select = Box::new(actions::Select { thread: key });
+        let (me, thread) = (cx.weak_entity(), e.thread);
+        let unread = wants_reading(badge);
+        let head = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(8.))
+            .child(self.writer_name(&e.root).flex_1().text_size(scaled(12.5)))
+            .children(labels::moment(e.last_activity).map(|time| {
+                div()
+                    .flex_none()
+                    .font_family(MONO)
+                    .text_size(scaled(10.5))
+                    .text_color(t.text_muted)
+                    .child(time)
+            }))
+            .when(unread, |d| {
+                d.child(self.count_pill(badge.count, badge.mentions > 0))
+            });
+        let latest = e
+            .latest
+            .as_ref()
+            .zip(e.latest_body.as_ref())
+            .map(|(person, body)| {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_row()
+                    .gap(scaled(4.))
+                    .child(div().flex_none().max_w(scaled(120.)).truncate().child(
+                        if person.id.is_some() {
+                            crate::emoji::text(format!("{}:", plain_name(&person.name)))
+                        } else {
+                            id_text(format!("{}:", person.name), &[person.name.as_str()])
+                        },
+                    ))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(crate::emoji::text(plain_name(body))),
+                    )
+            });
+        let foot = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(6.))
+            .text_size(scaled(11.5))
+            .text_color(t.text_muted)
+            .child(icon(Icon::Thread, 11.).text_color(t.link))
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(t.link)
+                    .child(replies_text(e.replies)),
+            )
+            .children(latest);
+        div()
+            .id(SharedString::from(format!("thread-entry-{p}-{key}")))
+            .role(Role::ListItem)
+            .aria_label(entry_label(e))
+            .keys_on(selected)
+            .aria_position_in_set(at + 1)
+            .aria_size_of_set(count)
+            .on_a11y_action(
+                gpui::AccessibleAction::Click,
+                a11y::select_handler(Some(p), select),
+            )
+            .pressable(
+                format!("kyubi.panel.{THREAD_LIST_VIEW}.{p}.entry.{key}"),
+                // Hint mode presses from inside an update of the workspace,
+                // so the press waits for its end.
+                move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
+                    cx.stop_propagation();
+                    let me = me.clone();
+                    window.defer(cx, move |window, cx| {
+                        let _gone =
+                            me.update(cx, |ws, cx| ws.press_thread(panel, thread, window, cx));
+                    });
+                },
+            )
+            .debug_selector(|| format!("thread-entry-{p}-{key}"))
+            .cursor_pointer()
+            .flex_none()
+            .mx(scaled(6.))
+            .px(scaled(6.))
+            .py(scaled(6.))
+            .flex()
+            .flex_row()
+            .gap(scaled(9.))
+            .rounded(RADIUS_CONTROL)
+            .when(selected, |d| d.bg(t.selection))
+            .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
+            .child(self.person_avatar(
+                account,
+                room,
+                e.root.face,
+                &e.root.name,
+                ENTRY_AVATAR,
+                Some(Element::TimelineAvatars),
+            ))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(scaled(2.))
+                    .child(head)
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(scaled(12.5))
+                            .when(!unread, |d| d.text_color(t.text))
+                            .when(unread, |d| d.font_weight(FontWeight::MEDIUM))
+                            .child(crate::emoji::text(plain_name(&e.root_body))),
+                    )
+                    .child(foot),
+            )
+            .into_any_element()
+    }
+}

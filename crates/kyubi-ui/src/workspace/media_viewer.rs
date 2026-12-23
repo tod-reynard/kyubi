@@ -6,6 +6,10 @@
 //! one image of a panel's messages, or the picture of a person view, over
 //! the whole window, with the keys until it closes.
 //!
+//! Under the image are the ways to answer its message (D303): they and the
+//! timeline's keys for them run the timeline's own actions, on the message
+//! shown and not on the one selected under the viewer.
+//!
 //! It asks the panel's own account for the image whole
 //! (`Command::ViewImage`) when it shows it and for no other, and the row's
 //! preview stands in until the pixels are there. It keeps the message it
@@ -19,7 +23,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, AppContext as _, Bounds, Context, Div, FocusHandle, Focusable, Hsla,
+    Action as _, AnyElement, AppContext as _, Bounds, Context, Div, FocusHandle, Focusable, Hsla,
     InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, ParentElement as _, Pixels, Point, Render, Role, ScrollDelta, ScrollEvent,
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, WeakEntity,
@@ -31,17 +35,21 @@ use kyubi_core::navigator::{Step, move_selection};
 use kyubi_core::received::{ViewZoom, zoom_clicked, zoom_stepped};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::downloads::FileKey;
-use kyubi_matrix::account::previews::PreviewAnswer;
+use kyubi_matrix::account::previews::{PreviewAnswer, PreviewPixels};
 use kyubi_matrix::account::rows::{FileKind, RoomKey, RowContent, RowKey, TimelineRow};
 use tokio::sync::oneshot;
 
 use super::Workspace;
+use super::emoji_picker::For;
 use super::key_tip::Words;
 use super::media::file_of;
-use super::view_place::{Pair, drawn, fit, kept, on_image, zoomed};
+use super::messages_at::MessagesAt;
+use super::row_actions::Act;
+use super::view_place::{Pair, drawn, expected, fit, kept, on_image, zoomed};
 use crate::a11y::Pressable as _;
+use crate::accounts;
 use crate::assets::{Icon, icon};
-use crate::picture::{Picture, paint_viewed};
+use crate::picture::{Picture, paint_standing, paint_viewed, viewed_size};
 use crate::snapshot::ViewerSnap;
 use crate::theme::{Tokens, scaled};
 
@@ -112,20 +120,6 @@ enum Shown {
 }
 
 impl Shown {
-    fn of(answer: PreviewAnswer) -> Self {
-        match answer {
-            PreviewAnswer::Loaded(pixels) => {
-                RgbaImage::from_raw(pixels.width, pixels.height, pixels.rgba)
-                    .map_or(Self::Failed, |image| {
-                        Self::Picture(Rc::new(Picture::large(image)))
-                    })
-            }
-            PreviewAnswer::Held => Self::Held,
-            PreviewAnswer::TooLarge => Self::TooLarge,
-            PreviewAnswer::Failed | PreviewAnswer::Refused => Self::Failed,
-        }
-    }
-
     /// The state's name in a snapshot.
     const fn name(&self) -> &'static str {
         match self {
@@ -181,6 +175,9 @@ pub(crate) struct MediaViewer {
     /// Whether a press has begun here: the second of a double click that
     /// opened the viewer has not.
     pressed: bool,
+    /// Whether a reaction was sent from here, whose question, if it has one,
+    /// the panel under the viewer asks.
+    reacted: bool,
     /// What a touchpad has scrolled since the last step of the zoom.
     scrolled: f32,
     focus: FocusHandle,
@@ -204,6 +201,16 @@ struct Viewed {
     /// The preview the row shows, and the size its sender declares.
     preview: Option<Rc<Picture>>,
     declared: Option<(u32, u32)>,
+    /// The message, where it can be answered from here.
+    answered: Option<Answered>,
+}
+
+/// A message that can be answered from the viewer.
+struct Answered {
+    row: TimelineRow,
+    /// Whether it takes reactions here too: a thread panel's messages take
+    /// none anywhere.
+    reacts: bool,
 }
 
 /// The image of a row that has one the viewer can show.
@@ -282,13 +289,14 @@ impl Workspace {
                 stage: Rc::default(),
                 press: None,
                 pressed: false,
+                reacted: false,
                 scrolled: 0.,
                 focus: cx.focus_handle(),
                 back: window.focused(cx),
                 loading: Task::ready(()),
                 _watch: watch,
             };
-            viewer.show(at, answer, cx);
+            viewer.show(at, answer, window, cx);
             viewer
         });
         window.focus(&viewer.focus_handle(cx), cx);
@@ -346,7 +354,7 @@ impl Workspace {
         let file = file_of(row)?;
         let images = self.images(panel);
         let caption = match &row.content {
-            RowContent::Message { body } if file.captioned => {
+            RowContent::Message { body, .. } if file.captioned => {
                 Some(super::rich_rows::plain_body(row, body))
             }
             _ => None,
@@ -355,7 +363,7 @@ impl Workspace {
         Some(Viewed {
             sender: super::id_draw::name_or_id(&row.sender_name, row.named_by_id())
                 .into_any_element(),
-            said: crate::accounts::sender_label(row).to_owned(),
+            said: accounts::sender_label(row).to_owned(),
             time: row.time.and_then(super::labels::moment),
             name: file.name.to_string(),
             caption,
@@ -363,6 +371,13 @@ impl Workspace {
             count: images.len(),
             preview: image.and_then(|image| self.preview_picture((account, room, image.preview))),
             declared: image.and_then(|image| image.size),
+            answered: self
+                .messages_at(panel)
+                .filter(|_| !self.reads_only(panel))
+                .map(|at| Answered {
+                    row: row.clone(),
+                    reacts: at.thread.is_none(),
+                }),
         })
     }
 
@@ -374,7 +389,7 @@ impl Workspace {
         Some(Viewed {
             said: name
                 .clone()
-                .unwrap_or_else(|| crate::accounts::UNNAMED_PERSON.to_owned()),
+                .unwrap_or_else(|| accounts::UNNAMED_PERSON.to_owned()),
             sender: match name {
                 Some(name) => super::id_draw::name_or_id(&name, false),
                 None => super::id_draw::name_or_id(&details.user_id, true),
@@ -388,6 +403,7 @@ impl Workspace {
             preview: picture
                 .and_then(|picture| self.preview_picture((account, person.room, picture))),
             declared: None,
+            answered: None,
         })
     }
 
@@ -417,6 +433,8 @@ impl Workspace {
         let Some(viewer) = self.viewer.take() else {
             return;
         };
+        // Its picker goes with it.
+        self.emoji_picker = None;
         // What took the focus meanwhile keeps it.
         let (had, back) = {
             let viewer = viewer.read(cx);
@@ -452,12 +470,98 @@ impl Workspace {
         let Some(viewer) = &self.viewer else {
             return;
         };
+        let (panel, reacted) = (viewer.read(cx).panel, viewer.read(cx).reacted);
+        let asks = self
+            .timeline_ui
+            .get(&panel.raw())
+            .is_some_and(|ui| ui.confirm.is_some() || ui.send_confirm.is_some());
+        if reacted && asks {
+            // The question must be seen to be answered.
+            cx.defer_in(window, Self::close_viewer);
+            return;
+        }
+        if self.emoji_picker.is_some() {
+            // It lies over the viewer, and is not drawn there yet when it has
+            // just opened.
+            return;
+        }
         let focus = viewer.read(cx).focus.clone();
         let elsewhere = window
             .focused(cx)
             .is_some_and(|focused| !focus.contains(&focused, window));
         if elsewhere {
             cx.defer_in(window, Self::close_viewer);
+        }
+    }
+
+    /// The message of the open viewer's image, to be answered, or none, with
+    /// the reason in the status line, which the viewer shows too.
+    fn viewed_message(&mut self, cx: &mut Context<'_, Self>) -> Option<(MessagesAt, TimelineRow)> {
+        let viewer = self.viewer.as_ref()?.read(cx);
+        let (panel, row) = (viewer.panel, viewer.at.row);
+        if self.refuse_read_only(panel, cx) {
+            return None;
+        }
+        let found = match (self.messages_at(panel), row) {
+            (_, None) => Err("Refused: a profile picture is no message"),
+            (None, _) => Err("Refused: open the room to answer this message"),
+            (Some(at), Some(key)) => self
+                .row_of(at, key)
+                .map(|row| (at, row.clone()))
+                .ok_or("Refused: the message is no longer loaded"),
+        };
+        match found {
+            Ok(found) => Some(found),
+            Err(why) => {
+                self.refuse(why, cx);
+                None
+            }
+        }
+    }
+
+    /// `timeline::Reply` in the viewer: closes it, selects the message of its
+    /// image and goes to the composer, which answers it (D303).
+    fn reply_to_viewed(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some((at, row)) = self.viewed_message(cx) else {
+            return;
+        };
+        self.close_viewer(window, cx);
+        self.choose_message(at, row.key, cx);
+        if at.thread.is_some() {
+            // What is written there answers the thread.
+            self.focus_composer_at(at, window, cx);
+        } else {
+            let here = (at.panel.raw(), at.account, at.room);
+            self.act_on(here, Act::Reply, &row, window, cx);
+        }
+    }
+
+    /// The same of a message that takes reactions here.
+    fn viewed_to_react(&mut self, cx: &mut Context<'_, Self>) -> Option<(MessagesAt, TimelineRow)> {
+        let found = self.viewed_message(cx)?;
+        if found.0.thread.is_some() {
+            self.refuse("Refused: a thread's messages take no reactions here", cx);
+            return None;
+        }
+        if let Some(viewer) = &self.viewer {
+            viewer.update(cx, |viewer, _| viewer.reacted = true);
+        }
+        Some(found)
+    }
+
+    /// `timeline::React` in the viewer: adds the reaction `key` to the message
+    /// of its image, or takes it back.
+    fn react_to_viewed(&mut self, key: String, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some((at, row)) = self.viewed_to_react(cx) {
+            let here = (at.panel.raw(), at.account, at.room);
+            self.act_on(here, Act::React(key), &row, window, cx);
+        }
+    }
+
+    /// `timeline::PickReaction` in the viewer: opens the emoji picker over it.
+    fn pick_for_viewed(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some((at, row)) = self.viewed_to_react(cx) {
+            self.open_emoji_picker(at, For::Reaction(row.key), window, cx);
         }
     }
 
@@ -495,6 +599,7 @@ impl MediaViewer {
         &mut self,
         at: At,
         answer: Option<oneshot::Receiver<PreviewAnswer>>,
+        window: &Window,
         cx: &mut Context<'_, Self>,
     ) {
         self.at = at;
@@ -503,17 +608,48 @@ impl MediaViewer {
         self.offset = (0., 0.);
         self.press = None;
         self.scrolled = 0.;
-        self.loading = cx.spawn(async move |this, cx| {
+        self.loading = cx.spawn_in(window, async move |this, cx| {
             let answer = match answer {
                 Some(answer) => answer.await.unwrap_or(PreviewAnswer::Failed),
                 None => PreviewAnswer::Failed,
             };
+            let shown = match answer {
+                // What stands in stays until the image can be drawn, so that
+                // no frame is without either (B246).
+                PreviewAnswer::Loaded(pixels) => {
+                    let own = (pixels.width, pixels.height);
+                    let Ok(size) = this.update_in(cx, |this, window, _| this.first(own, window))
+                    else {
+                        return;
+                    };
+                    cx.background_executor()
+                        .spawn(async move { ready(pixels, size) })
+                        .await
+                        .map_or(Shown::Failed, |picture| Shown::Picture(Rc::new(picture)))
+                }
+                PreviewAnswer::Held => Shown::Held,
+                PreviewAnswer::TooLarge => Shown::TooLarge,
+                PreviewAnswer::Failed | PreviewAnswer::Refused => Shown::Failed,
+            };
             let _closed = this.update(cx, |this, cx| {
-                this.shown = Shown::of(answer);
+                this.shown = shown;
                 this.tell(cx);
             });
         });
         cx.notify();
+    }
+
+    /// The size to make an image of `own` pixels at for its first frame, in
+    /// which it is fitted: that of the stage as it is, or as good as the
+    /// whole window before the stage was drawn. Another size is made once it
+    /// is drawn at one, and this one stands in for it.
+    fn first(&self, own: (u32, u32), window: &Window) -> (u32, u32) {
+        let mut stage = self.stage.get();
+        if stage.is_empty() {
+            stage.size = window.viewport_size();
+        }
+        let at = image_bounds(own, ViewZoom::Fit, (0., 0.), stage, window);
+        viewed_size(own, at, window).unwrap_or(own)
     }
 
     /// Draws again, and moves the revision a waiting script looks at.
@@ -543,21 +679,30 @@ impl MediaViewer {
     }
 
     fn close(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        // The workspace reads this viewer as it closes it.
+        self.ask(Workspace::close_viewer, window, cx);
+    }
+
+    /// Has the workspace do `what`, once it can read this viewer again.
+    fn ask(
+        &self,
+        what: impl FnOnce(&mut Workspace, &mut Window, &mut Context<'_, Workspace>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let workspace = self.workspace.clone();
         window.defer(cx, move |window, cx| {
-            let _gone = workspace.update(cx, |ws, cx| ws.close_viewer(window, cx));
+            let _gone = workspace.update(cx, |ws, cx| what(ws, window, cx));
         });
     }
 
-    fn step(&mut self, step: Step, cx: &mut Context<'_, Self>) {
+    fn step(&mut self, step: Step, window: &Window, cx: &mut Context<'_, Self>) {
         let (panel, place, at) = (self.panel, self.place, self.at);
         let next = self.workspace.update(cx, |ws, _| {
             let next = ws.image_beside(panel, at, step)?;
             Some((next, ws.ask_image(place, next.file)))
         });
         if let Ok(Some((next, answer))) = next {
-            self.show(next, answer, cx);
+            self.show(next, answer, window, cx);
             self.tell(cx);
         }
     }
@@ -578,7 +723,7 @@ impl MediaViewer {
         window.dispatch_action(Box::new(save), cx);
     }
 
-    fn retry(&mut self, cx: &mut Context<'_, Self>) {
+    fn retry(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
         if !matches!(self.shown, Shown::Failed) {
             return;
         }
@@ -587,7 +732,7 @@ impl MediaViewer {
             .workspace
             .update(cx, |ws, _| ws.ask_image(place, at.file))
         {
-            self.show(at, answer, cx);
+            self.show(at, answer, window, cx);
             self.tell(cx);
         }
     }
@@ -610,7 +755,7 @@ impl MediaViewer {
         let workspace = self.workspace.upgrade()?;
         let viewed = workspace.read(cx).viewed(self.panel, self.at)?;
         let preview = viewed.preview?;
-        Some(viewed.declared.unwrap_or_else(|| preview.dimensions()))
+        Some(expected(viewed.declared, preview.dimensions()))
     }
 
     /// `at` from the middle of the stage.
@@ -765,23 +910,26 @@ impl MediaViewer {
         }
     }
 
-    /// The part of the window the image is drawn in, with `standing` in for
-    /// one that is not there yet, at the size `declared`.
+    /// The part of the window the image is drawn in, with its preview in the
+    /// place of one that is not there yet.
     fn render_stage(
         &self,
         viewed: Option<&Viewed>,
         t: &Tokens,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
-        let standing = matches!(self.shown, Shown::Loading)
-            .then(|| viewed.and_then(|v| v.preview.clone()))
-            .flatten();
-        let picture = match &self.shown {
-            Shown::Picture(picture) => Some((Rc::clone(picture), picture.dimensions())),
-            _ => standing.map(|preview| {
-                let own = preview.dimensions();
-                (preview, viewed.and_then(|v| v.declared).unwrap_or(own))
-            }),
+        // The image, or what stands in, and the size it is drawn as.
+        let (standing, picture) = match &self.shown {
+            Shown::Picture(picture) => (false, Some((Rc::clone(picture), picture.dimensions()))),
+            Shown::Loading => {
+                let preview = viewed.and_then(|v| Some((v.preview.clone()?, v.declared)));
+                let sized = preview.map(|(preview, declared)| {
+                    let size = expected(declared, preview.dimensions());
+                    (preview, size)
+                });
+                (true, sized)
+            }
+            _ => (false, None),
         };
         let words = picture.is_none().then(|| self.shown.words());
         let failed = matches!(self.shown, Shown::Failed);
@@ -820,7 +968,11 @@ impl MediaViewer {
                     move |bounds, (), window, cx| {
                         if let Some((picture, image)) = &picture {
                             let at = image_bounds(*image, zoom, offset, bounds, window);
-                            paint_viewed(picture, at, window, cx);
+                            if standing {
+                                paint_standing(picture, at, window);
+                            } else {
+                                paint_viewed(picture, at, window, cx);
+                            }
                         }
                     },
                 )
@@ -838,7 +990,7 @@ impl MediaViewer {
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .pressable(
                             "kyubi.media_viewer.retry",
-                            cx.listener(|this, _, _, cx| this.retry(cx)),
+                            cx.listener(|this, _, w, cx| this.retry(w, cx)),
                         )
                         .cursor_pointer()
                         .px(scaled(10.))
@@ -854,16 +1006,17 @@ impl MediaViewer {
 
     /// A button of the viewer, drawn by the caller.
     fn button(
-        id: &'static str,
+        id: &str,
         label: &'static str,
         action: Box<dyn gpui::Action>,
         ws: &Workspace,
         focus: &FocusHandle,
     ) -> gpui::Stateful<Div> {
+        let selector = format!("media-viewer-{id}");
         let tipped = action.boxed_clone();
         div()
-            .id(SharedString::from(format!("media-viewer-{id}")))
-            .debug_selector(move || format!("media-viewer-{id}"))
+            .id(SharedString::from(selector.clone()))
+            .debug_selector(move || selector)
             .role(Role::Button)
             .aria_label(label)
             .tooltip(
@@ -901,6 +1054,111 @@ impl MediaViewer {
             .justify_center()
             .hover(move |d| d.bg(hover))
             .child(icon(which, 20.).text_color(t.text_muted))
+            .into_any_element()
+    }
+
+    /// What answers the message under its image: a reply, the reactions it
+    /// has, the quick ones it has not, and the emoji picker (D303).
+    fn render_answers(&self, answered: &Answered, ws: &Workspace, t: &Tokens) -> AnyElement {
+        let Answered { row, reacts } = answered;
+        let (hover, text) = (t.hover, t.text);
+        let named = |id, label, which, action| {
+            Self::button(id, label, action, ws, &self.focus)
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(scaled(6.))
+                .px(scaled(8.))
+                .py(scaled(4.))
+                .rounded(scaled(3.))
+                .text_color(t.text_muted)
+                .hover(move |d| d.bg(hover).text_color(text))
+                .child(icon(which, 15.).text_color(t.text_muted))
+                .child(label)
+        };
+        let panel = self.panel.raw();
+        let pills = row.reactions.iter().enumerate().map(|(i, reaction)| {
+            let react = accounts::React {
+                key: reaction.key.clone(),
+            };
+            ws.reaction_pill(panel, row, i, reaction)
+                .debug_selector(move || format!("media-viewer-reaction-{}", i + 1))
+                .pressable(
+                    format!("kyubi.media_viewer.reaction.{}", i + 1),
+                    move |_, window, cx| window.dispatch_action(react.boxed_clone(), cx),
+                )
+        });
+        let has = |key: &str| row.reactions.iter().any(|r| same_emoji(&r.key, key));
+        let quick = accounts::QUICK_REACTIONS
+            .iter()
+            .filter(|quick| !has(quick.reaction))
+            .map(|quick| {
+                let react = accounts::React {
+                    key: quick.reaction.to_owned(),
+                };
+                let id = quick.name.to_lowercase().replace(' ', "_");
+                Self::button(&id, quick.name, Box::new(react), ws, &self.focus)
+                    .flex_none()
+                    .px(scaled(7.))
+                    .py(scaled(3.))
+                    .rounded_full()
+                    .hover(move |d| d.bg(hover))
+                    .text_size(scaled(14.))
+                    .child(crate::emoji::reaction_key(quick.reaction.to_owned()))
+            });
+        let reactions = reacts.then(|| {
+            div()
+                .min_w_0()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(scaled(5.))
+                .child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .flex()
+                        .flex_row()
+                        .gap(scaled(5.))
+                        .children(pills.map(gpui::Styled::flex_none)),
+                )
+                .children(quick)
+                .child(
+                    // One item, so that the open picker's line adds no gap
+                    // and moves no button.
+                    div()
+                        .flex_none()
+                        .flex()
+                        .flex_row()
+                        .child(named(
+                            "react",
+                            "React",
+                            Icon::React,
+                            Box::new(accounts::PickReaction),
+                        ))
+                        .children(ws.render_emoji_picker(panel, true)),
+                )
+        });
+        div()
+            .flex_none()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_center()
+            .gap(scaled(10.))
+            .px(scaled(12.))
+            .py(scaled(5.))
+            .border_t_1()
+            .border_color(t.divider)
+            .bg(t.overlay)
+            .child(named(
+                "reply",
+                "Reply",
+                Icon::Reply,
+                Box::new(accounts::Reply),
+            ))
+            .children(reactions)
             .into_any_element()
     }
 
@@ -1022,6 +1280,12 @@ impl MediaViewer {
     }
 }
 
+/// Whether two reactions are one emoji. Some clients send it without the
+/// selector that asks for its picture.
+fn same_emoji(a: &str, b: &str) -> bool {
+    a.trim_end_matches('\u{fe0f}') == b.trim_end_matches('\u{fe0f}')
+}
+
 /// The scale `zoom` shows, where `fitted` is the one that fits.
 const fn scale_of(zoom: ViewZoom, fitted: u32) -> u32 {
     match zoom {
@@ -1034,6 +1298,13 @@ const fn scale_of(zoom: ViewZoom, fitted: u32) -> u32 {
 fn fitting(image: (u32, u32), stage: Pair, display: f32) -> u32 {
     let held = |side: f32| (side - 2. * MARGIN).max(side / 2.);
     fit(image, (held(stage.0), held(stage.1)), display)
+}
+
+/// The picture of `pixels`, made at `size`; none where they are not as many
+/// as they say.
+fn ready(pixels: PreviewPixels, size: (u32, u32)) -> Option<Picture> {
+    let image = RgbaImage::from_raw(pixels.width, pixels.height, pixels.rgba)?;
+    Some(Picture::large_at(image, size))
 }
 
 /// Where an image of `image` pixels is drawn in `stage`, from a whole device
@@ -1104,6 +1375,12 @@ impl Render for MediaViewer {
         let cover: Hsla = t.background;
         let stage = self.render_stage(viewed.as_ref(), &t, cx);
         let ws = workspace.read(cx);
+        let answers = viewed
+            .as_ref()
+            .and_then(|v| v.answered.as_ref())
+            .map(|answered| self.render_answers(answered, ws, &t));
+        // A press beside the open picker closes it, and does no more.
+        let picking = ws.emoji_picker.is_some();
         let head = self.render_head(viewed, window.scale_factor(), ws, &t);
         let under = under.into_iter().flatten().map(|text| {
             div()
@@ -1132,8 +1409,10 @@ impl Render for MediaViewer {
             .bg(cover)
             .text_color(t.text)
             .text_size(scaled(13.))
-            .on_action(cx.listener(|this, _: &actions::Previous, _, cx| this.step(Step::Prev, cx)))
-            .on_action(cx.listener(|this, _: &actions::Next, _, cx| this.step(Step::Next, cx)))
+            .on_action(
+                cx.listener(|this, _: &actions::Previous, w, cx| this.step(Step::Prev, w, cx)),
+            )
+            .on_action(cx.listener(|this, _: &actions::Next, w, cx| this.step(Step::Next, w, cx)))
             .on_action(cx.listener(|this, _: &actions::ZoomIn, w, cx| {
                 this.zoom_by(true, None, w, cx);
             }))
@@ -1154,8 +1433,18 @@ impl Render for MediaViewer {
             .on_action(cx.listener(|this, _: &actions::PanUp, w, cx| this.pan(0., -1., w, cx)))
             .on_action(cx.listener(|this, _: &actions::PanDown, w, cx| this.pan(0., 1., w, cx)))
             .on_action(cx.listener(|this, _: &actions::Save, w, cx| this.save(w, cx)))
-            .on_action(cx.listener(|this, _: &actions::Retry, _, cx| this.retry(cx)))
+            .on_action(cx.listener(|this, _: &actions::Retry, w, cx| this.retry(w, cx)))
             .on_action(cx.listener(|this, _: &actions::Close, w, cx| this.close(w, cx)))
+            .on_action(cx.listener(|this, _: &accounts::Reply, w, cx| {
+                this.ask(Workspace::reply_to_viewed, w, cx);
+            }))
+            .on_action(cx.listener(|this, react: &accounts::React, w, cx| {
+                let key = react.key.clone();
+                this.ask(|ws, w, cx| ws.react_to_viewed(key, w, cx), w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::PickReaction, w, cx| {
+                this.ask(Workspace::pick_for_viewed, w, cx);
+            }))
             .child(head)
             .child(
                 div()
@@ -1168,6 +1457,8 @@ impl Render for MediaViewer {
                     .child(next),
             )
             .children(under)
+            .children(answers)
+            .when(picking, |d| d.child(div().absolute().inset_0().occlude()))
             .into_any_element()
     }
 }

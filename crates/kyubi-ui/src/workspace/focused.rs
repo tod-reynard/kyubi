@@ -79,6 +79,8 @@ use kyubi_matrix::account::focused::{FocusCommand, FocusEvent, FocusTarget};
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, SendState, TimelineRow};
 
 use super::focused_row::Shows;
+use super::rich_rows::as_said;
+use super::runs::{self, LastRuns, Run};
 use super::timeline_list::{Ask, OnScreen, Record, RowMove, screen_of, waits};
 use super::timeline_view::{ROW_ABOUT, RowFrame};
 use super::{PanelKind, Workspace, row_actions};
@@ -156,6 +158,9 @@ struct FocusedPanel {
     /// Whether a diff did not fit the rows (TL-3): the timeline is asked
     /// for again at the next reconcile.
     unfit: bool,
+    /// How the rows stood among their senders' messages when they were last
+    /// drawn (D264).
+    runs: LastRuns,
 }
 
 impl FocusedPanel {
@@ -433,13 +438,13 @@ impl FocusedUi {
 /// revealed masked, and the key pool's notice for a row it hides (D46).
 fn row_text(ws: &Workspace, p: u64, reader: Reader, row: &TimelineRow) -> Option<String> {
     match (&row.content, row.pool) {
-        (RowContent::Message { body }, _) => Some(ws.shown_body(p, row, body)),
+        (RowContent::Message { body, .. }, _) => Some(ws.shown_body(p, row, body)),
         (RowContent::Undecryptable, Some(RowPool::Hidden { by })) => {
             Some(row_actions::hidden_text(&ws.decrypter(reader, by).1))
         }
         (RowContent::Undecryptable, _) => Some(row_actions::undecryptable_text(row)),
         (RowContent::Virtual(_), _) => None,
-        _ => Some("An event this panel does not draw".to_owned()),
+        _ => Some("A message this panel does not draw".to_owned()),
     }
 }
 
@@ -545,6 +550,7 @@ impl Workspace {
                 waiting: VecDeque::new(),
                 watch: Rc::new(RefCell::new(PageWatch::idle())),
                 unfit: false,
+                runs: LastRuns::default(),
             },
         );
     }
@@ -610,7 +616,8 @@ impl Workspace {
             .collect();
         for (key, account, room, target) in unfit {
             self.status = Some(
-                "A change to the event's context did not fit its rows; it is loaded again".into(),
+                "The messages shown were out of step with the account; they are loaded again"
+                    .into(),
             );
             self.ask_focused(key, account, room, target);
         }
@@ -717,7 +724,7 @@ impl Workspace {
     pub(super) fn focused_title(&self, reader: Reader, account: usize, room: RoomKey) -> String {
         self.accounts.get(account).map_or_else(
             || "Event".to_owned(),
-            |a| format!("Event in {} - {}", a.room_name(room), a.name(reader)),
+            |a| format!("Message in {} - {}", a.room_name(room), a.name(reader)),
         )
     }
 
@@ -735,15 +742,20 @@ impl Workspace {
             return div().into_any_element();
         };
         let state = match focused.loading {
-            Loading::Asked => Some("Loading the event and its context"),
-            Loading::Failed => Some("The event could not be loaded"),
-            Loading::Shown if focused.at.is_none() => Some("The event is not among the rows"),
+            Loading::Asked => Some("Loading the message and those around it"),
+            Loading::Failed => Some("The message could not be loaded"),
+            Loading::Shown if focused.at.is_none() => Some("The message is not among those loaded"),
             Loading::Shown => None,
         };
+        let runs = runs::runs(&focused.rows, |_, row| {
+            row_text(self, panel.raw(), Reader::Eye, row).is_some()
+        });
+        focused.runs.settle(&focused.list, &focused.rows, &runs);
         let rows = list(
             focused.list.clone(),
             cx.processor(move |this: &mut Self, ix: usize, _window, cx| {
-                let row = this.render_focused_row(panel, focus, ix, cx);
+                let run = runs.get(ix).copied().unwrap_or(Run::ALONE);
+                let row = this.render_focused_row(panel, focus, ix, run, cx);
                 this.focused.drawn_row(focus, ix, row)
             }),
         )
@@ -771,7 +783,7 @@ impl Workspace {
                 div()
                     .id(SharedString::from(format!("event-{p}-rows")))
                     .role(Role::List)
-                    .aria_label("The event and its context")
+                    .aria_label("The message and those around it")
                     .accessibility_id(format!("kyubi.panel.{EVENT_VIEW}.{p}.rows"))
                     .relative()
                     .flex()
@@ -794,6 +806,7 @@ impl Workspace {
         panel: PanelId,
         focus: u64,
         ix: usize,
+        run: Run,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let p = panel.raw();
@@ -817,6 +830,7 @@ impl Workspace {
             }
             _ => None,
         };
+        let said = as_said(row, said);
         let mut label = format!("{}: {said}", crate::accounts::sender_label(row));
         if let Some(b) = &badge {
             label.push_str(", ");
@@ -835,6 +849,7 @@ impl Workspace {
             label,
             // It follows nothing live (D185).
             readers: None,
+            run,
             select: Box::new(actions::SelectRow { row: key }),
         };
         // A message's formatted body is drawn as the timeline draws it, and
@@ -878,7 +893,9 @@ impl Workspace {
                     _ => None,
                 },
                 text: match &r.content {
-                    RowContent::Message { body } => Some(self.shown_body(panel, r, body)),
+                    RowContent::Message { body, .. } => {
+                        Some(as_said(r, self.shown_body(panel, r, body)))
+                    }
                     _ => None,
                 },
                 undecryptable: r.content == RowContent::Undecryptable,
@@ -912,7 +929,9 @@ impl Workspace {
     /// the panel shows it.
     pub(super) fn select_event_row(&mut self, row: u64, cx: &mut Context<'_, Self>) {
         let PanelKind::Event(_, _, focus) = self.panel_kind(self.layout.focused_panel()) else {
-            self.status = Some("Refused: the focused panel is no event panel".into());
+            self.status = Some(
+                "Refused: the focused panel does not show a message with those around it".into(),
+            );
             cx.notify();
             return;
         };
@@ -925,7 +944,7 @@ impl Workspace {
                     self.send_ask(ask, cx);
                 }
             }
-            _ => self.status = Some("Refused: the event panel shows no such row".into()),
+            _ => self.status = Some("Refused: that message is not here any more".into()),
         }
         self.data_revision += 1;
         cx.notify();

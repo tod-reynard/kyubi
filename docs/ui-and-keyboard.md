@@ -129,6 +129,15 @@ What a change to the interface is asked, before it is done:
 | A scroll bar on the timeline, the rooms and the members | built (D206), on every list that scrolls but the pinned messages, the menus and the pickers |
 | Dragging over a message's text selects it | built (D207, [Selecting text](#selecting-text)) |
 | The mouse's back and forward buttons | built (D205) |
+| A click on a thread in the list opens it, and a thread has buttons | built (D260) |
+| A question is answered with a button | built (D261) |
+| A room's pinned messages have a button, and a click goes to one | built (D262) |
+| A click on a room of a space opens it, or asks to join it | built (D263) |
+| Several messages of one person stand under one name | built (D264) |
+| A button leads back to the newest message | built (D265) |
+| An address in a message is a link, however it was typed, and so is a `#room:server` or `@user:server` | built (D266, D269) |
+| A narrow panel still shows the room's name and how to close it | built 2026-12-23 (`workspace/header_fit.rs`): "More" has the buttons there is no room for |
+| The source panel copies with a button | built (D268) |
 | Dividers and docks' edges drag | built (D161) |
 | A tab closes with its X or a middle click, and moves by dragging | built (D100, D102) |
 | The empty window says what to click | built for the start panel (D205); a filter that matches nothing still offers no button |
@@ -1312,13 +1321,15 @@ differs from the above:
   moved the navigator since the restore. A space it no longer has is
   dropped: unfolded, and not browsed (the account is browsed outside any
   space); so is a space it has that is no longer one of its tabs, as the
-  core's `kept_tab` says (RL-14), such as one that became a subspace. A
-  browsing whose account went away before its answer browses nothing. An
-  entry of an account that is gone is not read, and a save writes
-  entries only for the accounts here, so a removed account's entry goes
-  with it. The docks' visibility is part of the layout and was saved
-  before (D110); nothing at start, at an account's start or answer, or
-  when the navigator browses changes it after a restore.
+  core's `kept_tab_after` says (RL-14), such as one that became a
+  subspace. An answer that comes before the account's spaces waits for
+  them (RL-16, B464). A browsing whose account went away before its
+  answer browses nothing. An entry of an account that is gone is not
+  read, and a save writes entries only for the accounts here, so a
+  removed account's entry goes with it. The docks' visibility is part of
+  the layout and was saved before (D110); nothing at start, at an
+  account's start or answer, or when the navigator browses changes it
+  after a restore.
 - **What the core is asked, and when.** The registry's rows are listed
   before any account's keys are read, so a keyring that waits for the
   user does not hold the restore back; each account's user ID and its
@@ -1429,9 +1440,13 @@ differs from the above:
   read for a reason other than its seal (an I/O error, which may pass),
   the window is neither restored nor saved in this run, and the log says
   why (`LAYOUT_SAVE_SKIPPED`).
-- **Not rebuilt.** Space browsers, single-event panels and source panels
-  are saved by view and account only and come back as placeholders
-  ([TODO.md](../TODO.md), "Saved window layouts").
+- **Space browsers** are saved with their space's room ID and come back
+  as room panels do, once the account has answered that it still has the
+  space and the spaces feature is on for it
+  ([D490](architecture.md#decision-records)). One of a space that the
+  account is not in names no space in the file and is left out.
+- **Not rebuilt.** Single-event panels and source panels are saved by
+  view and account only and are left out of a restore (D268).
 - **Rejected files.** The file is set aside as `windows.enc.rejected-N`,
   numbered after the highest copy there, the three newest kept, when it
   does not open (`unreadable`), does not parse (`unparsed`; an entry of
@@ -1526,12 +1541,13 @@ and read 2026-11-29).
 **Proposed** ([D240, D241, D242](architecture.md#decision-records)), for
 the accepted D134; built 2026-12-22 (`kyubi-ui` `stage.rs`). A window
 shows one profile at a time. The title bar names it between the app's
-name and the palette's field, as a chip: the first two letters on a
-square coloured from the profile's name, then its label. A dot on the
-chip says that a profile in the background has an unread mention.
-Clicking the chip, or `profile::OpenSwitcher` by its key or from the
-palette, opens the **profile switcher** under it; the same again,
-`escape` or a press elsewhere closes it.
+name and the palette's field, as a chip: its label on a tint of the
+profile's identity colour, with a border and text of that colour
+([D494](architecture.md#decision-records)). A dot on the chip says that
+a profile in the background has an unread mention. Clicking the chip, or
+`profile::OpenSwitcher` by its key or from the palette, opens the
+**profile switcher** under it; the same again, `escape` or a press
+elsewhere closes it.
 
 The switcher lists every profile with its colour, its label, how many
 accounts it has and what it is doing: shown, running in the background
@@ -1831,7 +1847,11 @@ it as a tab of the bottom dock.
   latest first in each.
 - **A click** opens the room, at the message when a message was clicked,
   and leaves it ready to type in, as a click in the navigator does. A
-  right click opens a menu with open, open in a split and mark read.
+  right click opens a menu with open, open in a split, mark read, mute
+  and "Does this room notify?".
+- **Muting** (`space q m`) and "Why?" (`space q w`) are about the
+  selected row's room. An invitation's room cannot be muted: it is not
+  joined yet, and the status line says so.
 - **When a row leaves**, because its room was read here or elsewhere,
   the selection goes to the row that takes its place, so `shift-r` again
   and again goes through the list.
@@ -2272,8 +2292,9 @@ rooms are a tree.
   browses that account, keeps the browsed space if the room is in it and
   takes the first that holds it otherwise, unfolds what is above it and
   selects it. Focus does not move.
-- **On screen** lists the open panels below the tree, by tab group, once
-  there are two.
+- **On screen** lists the panels that are shown below the tree, one for
+  each tab group, from left to right and from top to bottom, once there
+  are two.
 - A click previews a room, ready to type in (D200), and a double click
   opens it as a tab that stays (D99); a click on a subspace folds or
   unfolds it. A room's row and a row of *On screen* can be dragged into
@@ -2293,7 +2314,7 @@ rooms are a tree.
 | `l` / `right` | unfold the selected space, or open the selected room (`navigator::Expand`) | yes |
 | `h` / `left` | fold the selected space, or go up to the space the entry is under (`navigator::Collapse`) | yes |
 | `z` | fold or unfold the selected space (`navigator::ToggleFold`) | yes |
-| `/` | put focus in the filter (`navigator::FocusFilter`); there `down` and `up` move the selection, `enter` opens and `escape` clears the filter and goes back to the tree | yes |
+| `/` | put focus in the filter (`navigator::FocusFilter`); there `down` and `up` move the selection, `enter` opens and `escape` clears the filter and goes back to the tree. Where no room matches, a button and `ctrl-k` (`switcher::Open`) look for the same words in every account and space | yes |
 | `v` / `s` | open it in a new group right of / below the target (`navigator::OpenRight`, `OpenBelow`) | yes |
 | `space r r` | report the selected room to the browsed account's homeserver, through the report dialog (`reporting::ReportRoom`; reporting module, 2026-12-06) | yes |
 | `space i a` / `space i d` / `space i c` | accept the selected invitation, decline it, or withdraw the request to join ([Invitations and leaving](#invitations-and-leaving)) | yes |
@@ -2556,16 +2577,18 @@ item per module (`….module.<id>`), labelled with the module's title, the
 reason and the statuses; the snapshot's `features` model gives the same
 as codes (protocol 19). The view has no selection or keys of its own,
 sends no command when it opens, and does not show room-level
-resolutions.
+resolutions. Since 2026-12-23 it reads as a framed list under each
+account: the module's title, "On", "Off" or "Waiting", and why in a few
+plain words, for example "Part of the Matrix version the server has".
 
 #### LogViewer
 
 Context `LogViewer`. `workspace::OpenLog` (`space o l`) opens the log
 viewer in the bottom dock, or focuses it where it is, and gives a dock
-that nobody has sized 16 lines
-([D108, D155](architecture.md#decision-records)). It is a table: one row
-a record, under a header of six columns, each a button that sorts by its
-column and reverses the sort on a second press.
+that nobody has sized 16 lines, or two fifths of a window too low for
+that ([D108, D155, D268](architecture.md#decision-records)). It is a
+table: one row a record, under a header of six columns, each a button
+that sorts by its column and reverses the sort on a second press.
 
 | Column | Shows | First press sorts |
 |---|---|---|
@@ -2854,21 +2877,24 @@ panel. `space o p` shows the list above the rows, a `List`
 (`kyubi.panel.timeline.<p>.pinned`) of `ListItem`s labelled "sender,
 text" (`.pinned.entry.<k>`, with `<k>` the entry's row key, which the
 list makes in a key space of its own); `]` and `[` select in it, and
-`space p u` then unpins the selected entry. `space p p` and `space p u`
-are the pins module's fragment and act only where its handlers are
-installed, which is where the user may pin. `space r r`, `space r e` and
-`space r u` are the reporting module's; each opens the report dialog
-under the rows, a `Dialog` (`kyubi.panel.timeline.<p>.report`) that says
-what is reported and that the homeserver's administrators see it, with
-its reason field, a `TextInput` labelled "Reason for the report"
-(`.report.reason`), which takes focus. The dialog pushes the key context
-`ReportDialog`: `enter` (`report_dialog::Send`) sends and `escape`
-(`report_dialog::Cancel`) drops it, both in `ReportDialog > Input`, and
-focus returns to the panel. The status line says whether the homeserver
-took the report. A panel's snapshot gives the shown list (entries and
-selection) and the open dialog (what it reports, and the reason's length
-only). In the navigator, `space r r` opens the same dialog for the
-selected room (2026-12-06), under the room tree: the `Dialog` is
+`space p u` then unpins the selected entry, unless a message of the
+timeline was chosen by pointer since. A button in the header shows it
+too, and a click on an entry goes to it (D262). `space p p` and
+`space p u` are the pins module's fragment and act only where its
+handlers are installed, which is where the user may pin. `space r r`,
+`space r e` and `space r u` are the reporting module's; each opens the
+report dialog under the rows, a `Dialog`
+(`kyubi.panel.timeline.<p>.report`) that says what is reported and that
+the homeserver's administrators see it, with its reason field, a
+`TextInput` labelled "Reason for the report" (`.report.reason`), which
+takes focus. The dialog pushes the key context `ReportDialog`: `enter`
+(`report_dialog::Send`) sends and `escape` (`report_dialog::Cancel`)
+drops it, both in `ReportDialog > Input`, and focus returns to the
+panel. The status line says whether the homeserver took the report. A
+panel's snapshot gives the shown list (entries and selection) and the
+open dialog (what it reports, and the reason's length only). In the
+navigator, `space r r` opens the same dialog for the selected room
+(2026-12-06), under the room tree: the `Dialog` is
 `kyubi.panel.navigator.<p>.report` and its field
 `kyubi.panel.navigator.<p>.report.reason`, and the navigator's snapshot
 gives it as the timeline's does.
@@ -3032,6 +3058,19 @@ its read receipt goes out only while it shows its newest row. Only the
 threads the list has loaded count, and a draft in the old thread's
 composer goes with its panel, as on `q`.
 
+*Built (2026-12-22, [D260](architecture.md#decision-records)):* a strip
+under each one's header. The thread panel's names who started the thread
+and how it begins, and has the buttons `.read` (`threads::MarkRead`,
+while something is unread), `.follow` (`threads::ToggleSubscription`,
+where the account can follow threads), `.threads` (`threads::OpenList`)
+and `.room` (`threads::FocusParent`). The thread list's has its count
+and the filter's answers `.all` and `.mine` (`threads::ToggleFilter`);
+under the entries `.more` (`threads::LoadMore`) stands while the server
+has more. An entry shows the avatar and the name of who started the
+thread, when it was last active, its text, its number of replies and the
+latest one. A click opens it, as `enter` does; a press from the
+accessibility tree selects it, as in every list.
+
 *Built (2026-12-04):* the main timeline's thread rows. Under a thread
 root's row a `Status` (`kyubi.panel.timeline.<p>.row.<k>.thread`) says
 its reply count, its latest reply and, where the threads module is
@@ -3051,8 +3090,20 @@ context `Members` then holds, so the members view's keys work, and
 panel stays the timeline, so its account, its receipts and what an open
 is placed beside do not change. The sidebar is the members view's list
 under its role headings, with the same order, filter and actions, and
-its accessibility IDs are `kyubi.panel.timeline.<p>.members…`. It does
-not give way in a narrow panel yet ([TODO.md](../TODO.md)).
+its accessibility IDs are `kyubi.panel.timeline.<p>.members…`. Since
+2026-12-23, in a panel too narrow for both, it lies over the right part
+of the messages, which keep their width, and covers neither a dialog nor
+the composer; the same keys and buttons hide it (`BESIDE_MEMBERS` in
+`workspace/timeline_view.rs`).
+
+*Built (2026-12-23):* a narrow room header. As the panel gets narrower
+the header leaves out, in this order, the words beside the lock (its
+tooltip keeps them), the split buttons, room info, pins and threads,
+keeping a preview, and search and members. The room's name and the
+button that closes the panel stay. In place of what is left out stands
+"More" (`.more`), which opens the panel's menu (`context_menu::Open`),
+the one of a right click on the header; every button of the header has
+its entry there. The widths are in `workspace/header_fit.rs`.
 
 *Built (2026-12-07):* the members view. `timeline::OpenMembers`
 (`space o m` in `Timeline && !Input`) opens the focused room's members
@@ -3234,7 +3285,8 @@ account in focus. In an open search both only narrow or widen it.
 - **A line under the field** says how many messages it looked through,
   how far back they go, and how many could not be decrypted. A search
   finds only what this computer holds, so a search of one room can load
-  older messages.
+  older messages, and a search of every room that finds nothing says
+  where to do that.
 - **Every word has to be in the message**, anywhere in it and in any
   case. `from:hana` finds one person's messages, and `has:image` those
   with an image; `has:` also takes `video`, `audio`, `file`, `link`,
@@ -3556,7 +3608,7 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `secondary-=`, `secondary-+` / `secondary--` / `secondary-0` | everywhere, text too | draw everything larger / smaller / at its usual size (`app::ZoomIn`, `ZoomOut`, `ResetZoom`; [Interface zoom](#interface-zoom)) |
 | `secondary-j` | everywhere, text too, and in hint mode, which starts again | hint mode over every element that can be pressed (`hint::Start`, [D122](architecture.md#decision-records)); a label finished with `shift` opens its target in a split where it can be |
 | `ctrl-tab` / `ctrl-shift-tab` | in a group | the next / previous tab |
-| `alt-left` / `alt-right` | outside text | back / forward through the panels that had focus (`workspace::JumpBack`, `JumpForward`) |
+| `alt-left` / `alt-right`; on macOS `cmd-[` / `cmd-]` | everywhere, text too, in every preset ([D494](architecture.md#decision-records)); on macOS the `alt` keys too, outside text | back / forward through the panels that had focus (`workspace::JumpBack`, `JumpForward`) |
 | `enter` | a selected message | reply |
 | `r`, `+` | a selected message | pick a reaction (`timeline::PickReaction`) |
 | `l`, `h`, `d` | a selected message | react with 👍, ❤️, 👎 at once; a pooled message asks first (D46, D80) |
@@ -3569,10 +3621,9 @@ kept free for resetting the zoom, which it does since 2026-12-21 (D170).
 `cmd-tab` is the system's application switcher. The dialogs' own `alt`
 keys (the attachment review's `alt-n`, the account form's `alt-h`, the
 removal dialog's `alt-r` and `alt-k`) are bound deeper and win inside
-their dialogs. `alt-left` and `alt-right` are kept outside text, where
-they do not move by word; D119 does not name them. The composer's
-planned `secondary-shift-a` for send as collides with the account
-manager's chord here ([Q395](open-questions.md#for-the-user)).
+their dialogs. The composer's planned `secondary-shift-a` for send as
+collides with the account manager's chord here
+([Q395](open-questions.md#for-the-user)).
 
 Never `ctrl` with `alt` on Windows or Linux, where `AltGr` is `ctrl-alt`
 (Windows) and such a chord takes a character (`@`, `{`, `ł`) from the
@@ -3711,9 +3762,10 @@ ms, a setting in [configuration.md](configuration.md)), the overlay
 appears at the bottom of the focused tab group:
 
 - Its entries come from `Window::possible_bindings_for_input(pending)`,
-  grouped by the next keystroke. An entry is labelled with the first
-  line of the action's documentation (`App::action_documentation()`,
-  built from doc comments), or, for a prefix, with the group name from
+  grouped by the next keystroke. An entry says what the command palette
+  says for its action, and the first sentence of the action's
+  documentation (`App::action_documentation()`, built from doc comments)
+  only where the palette has no words; a prefix says the group name from
   kyubi's key-group registry (`ctrl-w` → "Window", `space o` → "Open",
   `g` → "Go to"). GPUI bindings carry no description, so the group names
   are kyubi data that the default keymap, feature modules and user
@@ -3944,7 +3996,7 @@ mouse must reach by itself, is in
 | Click a link chip and pick a group | `space l t`, `space l f`, `space l c` |
 | Click a collapsed group | focus it (`ctrl-w h/j/k/l`, hint mode, `secondary-j`) to see it in full, or `ctrl-w shift-c` on it to expand it for good |
 | Single-click a room (opens a preview and focuses its composer, D200) | `i` in the navigator; `enter` for its messages, `p` to look without entering |
-| The mouse's back and forward buttons (D205) | `alt-left` and `alt-right`, `ctrl-o` and `ctrl-i` in the vim-like preset |
+| The title bar's back and forward buttons, or the mouse's own (D205, D494) | `alt-left` and `alt-right`, on macOS `cmd-[` and `cmd-]`; `ctrl-o` and `ctrl-i` too in the vim-like preset |
 | Click a subspace (folds or unfolds it) | `z`, or `h` and `l`, in the navigator |
 | Click a timeline's members button | `m` |
 | Click a timeline's search or info button | `/` or `secondary-f`; `space o i`, or the palette |
@@ -3997,6 +4049,11 @@ names the subject by its per-process key and `at` a place in the window.
 | A member | show profile, show it to the right; open direct chat, verify |
 | The composer of a room or a thread | insert an emoji, attach a file (in a room), send to several rooms |
 
+- **It points at its subject**
+  ([D492](architecture.md#decision-records)): a tip on the menu's edge
+  ends at the pointer, or on the selected thing when a key opened the
+  menu. The menu stands right of that place, else left, under or over
+  it, where it fits with its tip.
 - **An entry is a named action** with its key beside it, which a key or
   the palette also reaches. The menu decides nothing: what the action
   may do is decided where it always is. A feature module's entry
@@ -4038,7 +4095,12 @@ names the subject by its per-process key and `at` a place in the window.
   space browser, the source view, the new-tab view, the account manager
   and the longer dialogs each have a bar down the right edge
   (`kyubi-ui`'s `scroll.rs`). It shows as the system shows its own and
-  takes no width. The pinned list, the pickers and the menus have none.
+  takes no width, and so has the pinned list. The pickers and the menus
+  have none.
+- **Back to the newest message.** While a timeline is scrolled away from
+  its end, a round button over its lower edge leads back, as `shift-g`
+  and `end` do ([D265](architecture.md#decision-records), built on
+  2026-12-22). It leaves the keys where they are.
 - **How long a list is** is known only once each row was drawn. Until
   then a message is taken to be 44 pixels tall, so the bar spans the
   whole list, and its thumb settles as rows are drawn.
@@ -4700,27 +4762,40 @@ back to the panel it came from.
 
 | Keys (context `MediaViewer`) | Action |
 |---|---|
-| `left`, `h` / `right`, `l` | the image before / after it among those the panel has loaded; at either end it stays |
+| `left` / `right`, and `h` / `l` in the vim-like preset | the image before / after it among those the panel has loaded; at either end it stays |
+| `enter` (`kyubi`), `r` (vim-like) | reply to its message (`timeline::Reply`) |
+| `r` (`kyubi`), `shift-r` (vim-like) | pick a reaction to it (`timeline::PickReaction`) |
+| `l` / `h` / `d` (`kyubi`) | react with a thumb up / a heart / a thumb down, or take that back (`timeline::React`) |
 | `+`, `=`, `up`, `k` / `-`, `down`, `j` | closer / farther, by fixed steps |
 | `0`, `home` / `1`, `end` | the whole image / one pixel of the image for one of the screen |
-| `enter` | between those two |
+| `z`, and `enter` but for the `kyubi` preset | between those two |
 | `shift` with an arrow or `h`, `j`, `k`, `l` | move a larger image |
 | `s`, `secondary-s` | save the file |
-| `r`, `f5` | fetch it again, after it failed |
+| `f5` | fetch it again, after it failed |
 | `escape`, `q` | close |
 
 The `standard` preset has no bare letters. With the mouse, a click on
-the image does what `enter` does, a drag moves it, the wheel zooms round
-the pointer, the sides of the window step, and a click beside the image
+the image does what `z` does, a drag moves it, the wheel zooms round the
+pointer, the sides of the window step, and a click beside the image
 closes the viewer.
 
 - **What it draws.** The preview stands in, stretched to the image's
-  place, until the whole image is there. The actor fetches that up to 64
-  MiB, decodes it as it does a preview and hands over at most 4096
-  pixels a side. The scale in the head counts those pixels, so a larger
-  photo at 100 % is not drawn at its camera's pixels; saving it gives
-  the file as it was sent. An animation shows its first frame.
+  place, until the whole image is there and resized to the window, so no
+  frame is without either. The place is that of the size the sender
+  declares. Where they declare none, or one of another shape, a preview
+  that was shrunk is taken to be of an image that fills the window. The
+  actor fetches that up to 64 MiB, decodes it as it does a preview and
+  hands over at most 4096 pixels a side. The scale in the head counts
+  those pixels, so a larger photo at 100 % is not drawn at its camera's
+  pixels; saving it gives the file as it was sent. An animation shows
+  its first frame.
 - **What it fetches** is the image it shows and never its neighbours.
+- **Answering it** ([D303](architecture.md#decision-records)). Under the
+  image stand *Reply*, the message's reactions, the quick ones it does
+  not have, and *React* for the emoji picker, which opens over the
+  viewer. They act on the message shown, whichever is selected under the
+  viewer. A reply closes the viewer and goes to the composer; a reaction
+  leaves it open, unless it has to be confirmed.
 - **Who sent it,** when, the file's name, and which of how many images
   it is stand at the top, a caption at the bottom.
 - **When it closes by itself:** its message is deleted, its account is
@@ -4733,9 +4808,11 @@ closes the viewer.
   `workspace/view_place.rs`).
 - **Without pixels.** The viewer is a `Dialog` (`kyubi.media_viewer`)
   with the image (`.image`) and its buttons (`.previous`, `.next`,
-  `.zoom_out`, `.toggle_size`, `.zoom_in`, `.save`, `.retry`, `.close`).
-  The snapshot's `viewer` names the panel, the row, the image's state,
-  the scale and which of how many it is (automation protocol 40).
+  `.zoom_out`, `.toggle_size`, `.zoom_in`, `.save`, `.retry`, `.close`,
+  `.reply`, `.react`, `.reaction.<n>`, `.thumbs_up`, `.heart`,
+  `.thumbs_down`). The snapshot's `viewer` names the panel, the row, the
+  image's state, the scale and which of how many it is (automation
+  protocol 40).
 
 Not built: videos, sounds and animations, a room's media apart from its
 messages, and a strip of thumbnails.
@@ -4764,6 +4841,42 @@ messages, and a strip of thumbnails.
 - The selected row shows what hover shows elsewhere: full timestamp,
   read receipts, reaction senders, the shield explanation and the action
   hints.
+
+### Successive messages of one person
+
+**Decided** ([D264](architecture.md#decision-records)), built on
+2026-12-22 (`kyubi-ui` `workspace/runs.rs`), in a room's timeline, a
+thread panel and an event panel. A message that continues the one above
+it is drawn without its sender's avatar, name and user ID.
+
+- It continues the row above when both are messages of one sender whose
+  name, user ID and avatar are drawn the same, it shows no quote and is
+  no thread's reply among the room's messages, and at most five minutes
+  lie between them, in either order. The row above is the nearest one
+  the panel draws. A day divider between two messages ends the run, and
+  a row that is not drawn does not.
+- Nothing continues a thread's reply shown among the room's messages, or
+  a thread's root, whose row ends with the line about its thread: the
+  message below either has its head.
+- Every other row has its head, also a message whose time is not known.
+  A message that could not be decrypted, or was deleted, counts as
+  answering nothing, since its row shows no quote.
+- The row's notes stand at the right of its text. Its time shows where
+  the avatar would stand while the row is pointed at or selected, and
+  the row's height is the same either way. Its buttons (D206) stand over
+  the end of the row above, clear of its own words and of the notes and
+  readers of both rows (B216).
+- The rows of a run stand closer together than two people's messages,
+  and the background of one's own messages runs through.
+- The row's label and its snapshot name the sender and the time as
+  before (**proposed**).
+- Which rows have a head is asked for the whole list each time the panel
+  is drawn. A row whose answer changed is measured again
+  (`ListState::remeasure_items`), since its height changed.
+
+The rule, and that no message stands under another person's name, are
+`kyubi-core::message_heads`
+([verification.md](verification.md#94-message-heads), section 94).
 
 ### Read receipts
 
@@ -4864,6 +4977,15 @@ handling, and stable accessibility IDs.
   superscript, subscript, link, mention (user, room or event), colour,
   spoiler (with reason), image and line break.
 
+  *Built (2026-12-23):* a table is drawn as a grid
+  (`workspace/rich_rows.rs`): each column is as wide as its longest
+  text, the columns share the width where that does not fit, and a
+  header cell is bold. A cell holds blocks of its own; a table inside a
+  cell is lines of that cell's text. A row is copied, and read in the
+  message's label, as one line with ` │ ` between its cells. At most 16
+  columns and 500 rows are laid out so: what follows the last column
+  goes on in it, and later rows are lines of text.
+
 - **Links and mentions.** `matrix:` URIs and `https://matrix.to/#/…`
   links are parsed with `kyubi-core`'s verified Matrix URI parser and
   become in-app navigation through the panel's account. Other links show
@@ -4878,6 +5000,13 @@ handling, and stable accessibility IDs.
   the parsed scheme and host and the account's network policy (D15). The
   same policy covers the permalinks `shift-y` copies: they are text and
   contact nothing.
+
+  *Built (2026-12-23):* a `matrix:` URI, a user ID and a room alias
+  typed as text are links in a message as well
+  ([D269](architecture.md#decision-records)), found by the core
+  (`matrix_names`, MT-9 to MT-16) and read with its parsers in
+  `kyubi_matrix::typed_links`. The composer does not colour links while
+  they are written yet ([TODO.md](../TODO.md)).
 
   *Built (2026-12-07, M6 R11-B):* every link the sanitizer keeps is
   drawn clickable, and a click on it, or `o` on the selected message
@@ -4970,13 +5099,14 @@ handling, and stable accessibility IDs.
   (`timeline::ToggleSpoilers`, in the palette under `standard`) reveals
   the selected message's spoilers, or masks them again, and a click on
   masked text reveals that message's; a link inside a masked spoiler
-  takes no click until it is revealed. The panel keeps which rows are
-  revealed, and the snapshot's row says `rich.spoilers` (`masked` or
-  `revealed`). Since 2026-12-22 a thread panel and an event panel do the
-  same, each with its own revealed rows, and forget them when the thread
-  or the event is loaded again (D382). The spoiler's reason is not shown
-  yet. Since 2026-12-14 (M6 task 19D) `g h` also reveals the spoilers of
-  a row the generic fallback draws from a formatted `m.text`
+  takes no click until it is revealed. `o` refuses such a link too, and
+  says why (2026-12-23). The panel keeps which rows are revealed, and
+  the snapshot's row says `rich.spoilers` (`masked` or `revealed`).
+  Since 2026-12-22 a thread panel and an event panel do the same, each
+  with its own revealed rows, and forget them when the thread or the
+  event is loaded again (D382). The spoiler's reason is not shown yet.
+  Since 2026-12-14 (M6 task 19D) `g h` also reveals the spoilers of a
+  row the generic fallback draws from a formatted `m.text`
   ([features-and-mscs.md](features-and-mscs.md#the-generic-fallback-and-view-source)).
 
   A message's plain `body` holds a spoiler's text in the clear, so a
@@ -5105,7 +5235,10 @@ handling, and stable accessibility IDs.
   `[Spoiler]` in each hidden place. If the Markdown produces no
   formatting, only `body` is sent. Both composers colour the draft as it
   is typed, from the same parse. The setting `composer.markdown` turns
-  both off for a room.
+  both off for a room. A web address, a `matrix:` link, a room alias and
+  a user ID are coloured as links in either case
+  ([D269](architecture.md#decision-records), built 2026-12-23), since
+  the message will show them as links.
 - **A read-only room** (`composer.read_only`,
   [D350](architecture.md#decision-records), proposed; built 2026-12-22).
   A line stands in place of either composer, with the account's avatar,
@@ -5203,11 +5336,12 @@ handling, and stable accessibility IDs.
   with the reason. Snapshots carry it as the panel's `rooms`. The
   commands about people open the moderation question
   ([D470](architecture.md#decision-records)); with `--dry-run` that has
-  nothing to agree to, and its title says so. No question that comes
-  after an answer of the homeserver takes the keys from whoever writes
-  on meanwhile: the command is refused, or, where it is under way, the
-  status line says that it has a question, and `escape` in the composer
-  goes there.
+  nothing to agree to, and its title says so. A dry run leaves its
+  command in the composer, to be run without the flag (2026-12-23). No
+  question that comes after an answer of the homeserver takes the keys
+  from whoever writes on meanwhile: the command is refused, or, where it
+  is under way, the status line says that it has a question, and
+  `escape` in the composer goes there.
 - **Drafts** ([D412](architecture.md#decision-records), built
   2026-12-22) survive their panel and restarts, sealed in the account's
   own store. There is one draft per context: every composer of one
@@ -5234,8 +5368,7 @@ with a filter over names and short codes, over the panel that asked. It
 opens with `secondary-e`, the smiling face beside a composer's text
 field or the composer's menu, and with `+` on a selected message, its
 row button or its menu, for a reaction. In a panel too narrow for the
-text field and every button, the smiling face goes first and the button
-that attaches a file next; their keys and the menu stay.
+text field and every button, the buttons go under the field.
 
 Context `EmojiPicker > Input`; the filter has the keys while the picker
 is open.
@@ -5953,7 +6086,7 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   `.entry.<k>.under.<s>`, with `<s>` the subspace's key, since it may
   have a row elsewhere too. A timeline's header and composer buttons are
   `.encryption`, `.threads`, `.members`, `.split_right`, `.split_down`,
-  `.close`, `.attach` and `.send`, the selected row's `.reply`,
+  `.more`, `.close`, `.attach` and `.send`, the selected row's `.reply`,
   `.react`, `.open_thread` and `.source` under its `.row.<k>`, a
   reaction `.row.<k>.reaction.<n>`, and the member sidebar `.members`
   with the members view's suffixes. A new-tab panel (D112, 2026-12-18)

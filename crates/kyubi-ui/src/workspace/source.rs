@@ -44,7 +44,7 @@ use gpui::prelude::FluentBuilder as _;
 use std::ops::Range;
 
 use gpui::{
-    AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
     ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, point,
     px,
 };
@@ -54,13 +54,14 @@ use kyubi_matrix::account::rows::{RoomKey, RowKey, RowSource, Shield, TimelineRo
 use tokio::sync::oneshot;
 
 use super::status::StatusLine;
-use super::{PanelKind, Workspace};
+use super::{PanelKind, Workspace, trust_mark};
 use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
 use crate::clipboard;
 use crate::scroll::scrolled;
 use crate::snapshot::ModelSnap;
 use crate::syntax::{Syntax, pretty_json};
+use crate::theme::scaled;
 
 /// The source panel's view name, in snapshots and accessibility IDs.
 pub(super) const SOURCE_VIEW: &str = "source";
@@ -192,11 +193,13 @@ fn sent_text(sent: Option<&Sent>) -> Option<&'static str> {
     match sent {
         // A row that was not encrypted, or a local echo, when the panel
         // opened: nothing was asked.
-        None => Some("Not asked for: view this row's source again to ask the homeserver for it"),
+        None => {
+            Some("Not asked for: view this message's source again to ask the homeserver for it")
+        }
         Some(Sent::Asking) => Some("Asking the homeserver for the encrypted event"),
         Some(Sent::Answered(SentEvent::Fetched(_))) => None,
         Some(Sent::Answered(SentEvent::NotOpen | SentEvent::NoSuchRow)) => Some(
-            "The encrypted event could not be asked for: the room's timeline no longer holds the row",
+            "The encrypted event could not be asked for: the room's timeline no longer holds the message",
         ),
         Some(Sent::Answered(SentEvent::Failed)) => {
             Some("The homeserver did not give the encrypted event")
@@ -275,23 +278,25 @@ pub(super) fn source_text(source: &RowSource) -> String {
     sections_text(&shown)
 }
 
-/// How a row was encrypted, as the panel says it.
+/// How a row was encrypted, as the panel says it: with the words of its
+/// shield (D135) and the code the SDK gives, since this is the panel for
+/// looking closely.
 fn encryption_text(source: &RowSource) -> String {
-    let shield = match source.shield {
-        Shield::None => "no shield".to_owned(),
-        Shield::Grey(code) => format!("grey shield: {code}"),
-        Shield::Red(code) => format!("red shield: {code}"),
-    };
     let sent = if source.encrypted {
         "Encrypted"
     } else {
         "Not encrypted"
     };
-    format!("{sent}, {shield}")
+    match source.shield {
+        Shield::None => sent.to_owned(),
+        Shield::Grey(code) | Shield::Red(code) => {
+            format!("{sent}, {} ({code})", trust_mark::words(code))
+        }
+    }
 }
 
 /// What a source panel says when it holds no source for its row.
-const NOT_HELD: &str = "This row's source is not held by this account";
+const NOT_HELD: &str = "This account does not hold this message's source";
 
 impl Workspace {
     /// The context key of the source panel of (account, room, row),
@@ -427,7 +432,7 @@ impl Workspace {
             return;
         };
         let Some(row) = self.timeline_ui.get(&from.raw()).and_then(|u| u.selected) else {
-            self.refuse("Refused: no row selected", cx);
+            self.refuse("Refused: no message selected", cx);
             return;
         };
         let Ok(raw) = u32::try_from(account + 1) else {
@@ -581,6 +586,48 @@ impl Workspace {
         })
     }
 
+    /// The button of source panel `p` that copies what it shows, with its
+    /// key.
+    fn source_copy_button(&self, p: u64) -> AnyElement {
+        let t = &self.tokens;
+        let key = self.frame_keys.copy_source(p);
+        let press = |window: &mut Window, cx: &mut App| {
+            window.dispatch_action(Box::new(crate::accounts::CopySource), cx);
+        };
+        div()
+            .id(SharedString::from(format!("source-copy-{p}")))
+            .role(Role::Button)
+            .aria_label("Copy source")
+            .when_some(
+                key.clone(),
+                gpui::StatefulInteractiveElement::aria_keyshortcuts,
+            )
+            .on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
+                press(window, cx);
+            })
+            .flex_none()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(6.))
+            .px(scaled(9.))
+            .py(scaled(3.))
+            .rounded(crate::theme::RADIUS_CONTROL)
+            .border_1()
+            .border_color(t.border)
+            .bg(t.surface_raised)
+            .hover(|d| d.bg(t.hover))
+            .cursor_pointer()
+            .text_size(scaled(12.))
+            .pressable(
+                format!("kyubi.panel.{SOURCE_VIEW}.{p}.copy"),
+                move |_, window, cx| press(window, cx),
+            )
+            .child("Copy source")
+            .children(key.map(|key| self.key_cap(&key)))
+            .into_any_element()
+    }
+
     /// Draws source panel `p` of context `context`: how the row was
     /// encrypted, its JSON as text that carries no role or label, and the
     /// copy button.
@@ -604,34 +651,24 @@ impl Workspace {
             .overflow_hidden()
             .child(
                 div()
-                    .id(SharedString::from(format!("source-encryption-{p}")))
-                    .role(Role::Paragraph)
-                    .aria_label(encryption.clone())
-                    .accessibility_id(format!("kyubi.panel.{SOURCE_VIEW}.{p}.encryption"))
-                    .text_color(t.text_muted)
-                    .child(encryption),
-            )
-            .child(
-                div()
-                    .id(SharedString::from(format!("source-copy-{p}")))
-                    .role(Role::Button)
-                    .aria_label("Copy source")
-                    .when_some(
-                        self.frame_keys.copy_source(p),
-                        gpui::StatefulInteractiveElement::aria_keyshortcuts,
+                    .flex()
+                    .flex_row()
+                    .flex_none()
+                    .items_center()
+                    .gap(scaled(12.))
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("source-encryption-{p}")))
+                            .role(Role::Paragraph)
+                            .aria_label(encryption.clone())
+                            .accessibility_id(format!("kyubi.panel.{SOURCE_VIEW}.{p}.encryption"))
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(scaled(12.))
+                            .text_color(t.text_muted)
+                            .child(encryption),
                     )
-                    .on_a11y_action(gpui::AccessibleAction::Click, |_, window, cx| {
-                        window.dispatch_action(Box::new(crate::accounts::CopySource), cx);
-                    })
-                    .cursor_pointer()
-                    .text_color(t.accent)
-                    .pressable(
-                        format!("kyubi.panel.{SOURCE_VIEW}.{p}.copy"),
-                        |_, window, cx| {
-                            window.dispatch_action(Box::new(crate::accounts::CopySource), cx);
-                        },
-                    )
-                    .child("g c: copy source"),
+                    .child(self.source_copy_button(p)),
             )
             // The JSON itself: text with no role or label, so neither the
             // accessibility tree nor a snapshot holds it, in a column that

@@ -100,7 +100,9 @@ impl Account {
                 .await
                 .iter()
                 .map(|i| rows::row(&self.keys, self.room, 0, i, None))
-                .find(|r| matches!(&r.content, RowContent::Message { body } if body == "buy now"));
+                .find(
+                    |r| matches!(&r.content, RowContent::Message { body, .. } if body == "buy now"),
+                );
             if let Some(row) = found {
                 return row.key;
             }

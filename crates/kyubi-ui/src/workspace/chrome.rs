@@ -30,6 +30,7 @@ use crate::accounts::{self, Reader};
 use crate::actions::panel::What;
 use crate::actions::{self, Side};
 use crate::assets::{Icon, icon};
+use crate::scroll::strip;
 use crate::theme::{RADIUS_CONTROL, scaled};
 use crate::views::ViewKind;
 
@@ -40,6 +41,40 @@ const WINDOW_BAR: f32 = 36.;
 const BAR_ENDS: f32 = 240.;
 /// The width of the window bar's field, where the window has room for it.
 const BAR_FIELD: f32 = 360.;
+/// The least width of that field while it is centred: its words.
+const BAR_FIELD_LEAST: f32 = 210.;
+/// What the mark and the name take at the bar's left, their spaces included.
+const BAR_NAME: f32 = 90.;
+/// What the window's own three buttons take, where kyubi draws them.
+const BAR_WINDOW_BUTTONS: f32 = 102.;
+/// What the profile's button takes at most beside the name.
+const BAR_PROFILE: f32 = 148.;
+/// What the buttons that go back and forward take beside it.
+const BAR_JUMPS: f32 = 63.;
+/// The width below which the profile's button has little room for its name.
+const BAR_PROFILE_ROOMY: f32 = 480.;
+
+/// Whether the window bar is too narrow to centre its field: `room` wide,
+/// with a `profile` to switch and `jumps`, the buttons that go back and
+/// forward, at its left, `buttons` icon buttons at its right, and the
+/// window's own buttons at its `left` or its `right`. The field then stands
+/// between the ends, which it would cover, and the name gives way to it.
+fn bar_is_crowded(
+    room: f32,
+    (profile, jumps): (bool, bool),
+    buttons: usize,
+    (left, right): (bool, bool),
+) -> bool {
+    let own = |there: bool| if there { BAR_WINDOW_BUTTONS } else { 0. };
+    // The system's own buttons stand at the left on macOS.
+    let system = if cfg!(target_os = "macos") { 80. } else { 0. };
+    let buttons = u8::try_from(buttons).unwrap_or(u8::MAX);
+    let profile = if profile { BAR_PROFILE } else { 0. };
+    let jumps = if jumps { BAR_JUMPS } else { 0. };
+    let start = BAR_NAME + profile + jumps + system + own(left);
+    let end = 16. + f32::from(buttons) * 29. + own(right);
+    room < BAR_FIELD_LEAST + 2. * start.max(end)
+}
 /// The height of a tab bar.
 pub(super) const TAB_BAR: f32 = 32.;
 
@@ -140,7 +175,9 @@ impl Workspace {
     /// The window bar: the mark, the field that opens the command palette,
     /// and the buttons that show and hide the docks, and the window's own
     /// buttons ([`window_buttons`]) in gpui-component's `TitleBar`, which
-    /// moves the window. The field lies over the bar, centred on the window whatever stands at either end.
+    /// moves the window. The field lies over the bar, centred on the window
+    /// whatever stands at either end, while there is room for it there
+    /// ([`bar_is_crowded`]).
     pub(super) fn render_window_bar(&self, window: &Window, cx: &App) -> AnyElement {
         let resting = self.resting;
         let t = &self.tokens;
@@ -169,6 +206,30 @@ impl Workspace {
         // their words, and their tooltips say the keys.
         let room = window.viewport_size().width / window.rem_size() * 16.;
         let roomy = room >= BAR_ENDS * 2. + BAR_FIELD * 0.9;
+        let docks: Vec<_> = [
+            dock(Region::Left, Side::Left, Icon::Sidebar, "Left dock"),
+            dock(
+                Region::Bottom,
+                Side::Bottom,
+                Icon::BottomPanel,
+                "Bottom dock",
+            ),
+            dock(Region::Right, Side::Right, Icon::Expand, "Right dock"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let (own_left, own_right) = (
+            window_buttons(End::Left, window, cx),
+            window_buttons(End::Right, window, cx),
+        );
+        let chip = self.profile_chip(room >= BAR_PROFILE_ROOMY, cx);
+        let crowded = bar_is_crowded(
+            room,
+            (chip.is_some(), !resting),
+            docks.len() + 1,
+            (own_left.is_some(), own_right.is_some()),
+        );
         let half = |id: &'static str, label: &'static str, action: Box<dyn Action>| {
             let tip = self.key_tip(Words::say(label), None, action.boxed_clone());
             div()
@@ -190,11 +251,17 @@ impl Workspace {
         };
         let search = div()
             .occlude()
-            .w(scaled(BAR_FIELD))
-            // The field gives way before the bar's ends do, down to its
-            // words, and never past its edge.
-            .min_w(scaled(210.))
-            .flex_shrink(1000.)
+            .map(|d| {
+                if crowded {
+                    d.flex_1().min_w_0().mx(scaled(8.))
+                } else {
+                    // The field gives way before the bar's ends do, down to
+                    // its words, and never past its edge.
+                    d.w(scaled(BAR_FIELD))
+                        .min_w(scaled(BAR_FIELD_LEAST))
+                        .flex_shrink(1000.)
+                }
+            })
             .overflow_hidden()
             .debug_selector(|| "bar-search".to_owned())
             .h(scaled(25.))
@@ -237,33 +304,50 @@ impl Workspace {
                         .map(|k| self.key_cap(&k)),
                 ),
             );
+        let (between, over) = match (resting, crowded) {
+            (true, _) => (None, None),
+            (false, true) => (Some(search), None),
+            (false, false) => (None, Some(search)),
+        };
         let bar = TitleBar::new()
             .window_controls(false)
             .h(scaled(WINDOW_BAR))
             // On macOS the bar keeps room for the system's own buttons.
             .when(cfg!(not(target_os = "macos")), |bar| bar.pl(scaled(12.)))
-            .children(window_buttons(End::Left, window, cx))
+            .children(own_left)
             .bg(t.background)
             .text_color(t.text)
             .child(
                 div()
-                    .flex_1()
+                    .when(!crowded, gpui::Styled::flex_1)
                     .flex()
                     .flex_row()
                     .items_center()
                     .gap(scaled(8.))
-                    .child(icon(Icon::Kamon, 17.).text_color(t.accent))
                     .child(
                         div()
-                            .text_size(scaled(13.5))
-                            .font_weight(FontWeight::BOLD)
-                            .child("Kyubi"),
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .gap(scaled(8.))
+                            .debug_selector(|| "bar-mark".to_owned())
+                            .child(icon(Icon::Kamon, 17.).text_color(t.accent))
+                            .when(!crowded, |d| {
+                                d.child(
+                                    div()
+                                        .text_size(scaled(13.5))
+                                        .font_weight(FontWeight::BOLD)
+                                        .child("Kyubi"),
+                                )
+                            }),
                     )
-                    .children(self.profile_chip(cx)),
+                    .children(chip)
+                    .children((!resting).then(|| self.jump_buttons())),
             )
+            .children(between)
             .child(
                 div()
-                    .flex_1()
+                    .map(|d| if crowded { d.flex_none() } else { d.flex_1() })
                     .flex()
                     .flex_row()
                     .items_center()
@@ -285,24 +369,17 @@ impl Workspace {
                                     Box::new(actions::OpenSettings),
                                 )
                             }))
-                            .children(dock(Region::Left, Side::Left, Icon::Sidebar, "Left dock"))
-                            .children(dock(
-                                Region::Bottom,
-                                Side::Bottom,
-                                Icon::BottomPanel,
-                                "Bottom dock",
-                            ))
-                            .children(dock(Region::Right, Side::Right, Icon::Expand, "Right dock")),
+                            .children(docks),
                     ),
             )
-            .children(window_buttons(End::Right, window, cx));
+            .children(own_right);
         div()
             .relative()
             .flex_none()
             .w_full()
             .debug_selector(|| "window-bar".to_owned())
             .child(bar)
-            .child(
+            .children(over.map(|search| {
                 div()
                     .absolute()
                     .inset_0()
@@ -311,17 +388,43 @@ impl Workspace {
                     .items_center()
                     .justify_center()
                     .child(div().w(scaled(BAR_ENDS)).flex_shrink(1.))
-                    .children((!resting).then_some(search))
-                    .child(div().w(scaled(BAR_ENDS)).flex_shrink(1.)),
-            )
+                    .child(search)
+                    .child(div().w(scaled(BAR_ENDS)).flex_shrink(1.))
+            }))
             .into_any_element()
     }
 
-    /// The profile the window shows, by its square and its label: a click
-    /// opens the switcher under it. A dot on the square says that a profile
+    /// The buttons that go back and forward through what had the focus
+    /// (D494), as the mouse's side buttons do.
+    fn jump_buttons(&self) -> gpui::Div {
+        let jump = |id: &str, which: Icon, label: &'static str, action: Box<dyn Action>| {
+            self.icon_button(format!("kyubi.bar.{id}"), which, label, false, None, action)
+        };
+        div()
+            .occlude()
+            .flex()
+            .flex_none()
+            .flex_row()
+            .gap(scaled(3.))
+            .child(jump(
+                "back",
+                Icon::Back,
+                "Back",
+                Box::new(actions::JumpBack),
+            ))
+            .child(jump(
+                "forward",
+                Icon::Forward,
+                "Forward",
+                Box::new(actions::JumpForward),
+            ))
+    }
+
+    /// The profile the window shows, by its label in its colour: a click
+    /// opens the switcher under it. A dot on its corner says that a profile
     /// in the background has unread mentions. None in a window without a
     /// stage, or with no profile connected.
-    fn profile_chip(&self, cx: &App) -> Option<AnyElement> {
+    fn profile_chip(&self, roomy: bool, cx: &App) -> Option<AnyElement> {
         let stage = self.stage.clone().filter(|_| !self.resting)?;
         let t = self.tokens.clone();
         let name = self.window_profile().to_owned();
@@ -346,30 +449,15 @@ impl Workspace {
                 .tooltip(tip)
                 .occlude()
                 .cursor_pointer()
-                .h(scaled(25.))
-                .min_w_0()
-                .max_w(scaled(140.))
-                .px(scaled(5.))
+                .relative()
                 .flex()
-                .flex_row()
-                .items_center()
-                .gap(scaled(6.))
+                .flex_none()
+                // In a narrow window the label is cut sooner.
+                .max_w(scaled(if roomy { 140. } else { 64. }))
                 .rounded(RADIUS_CONTROL)
                 .hover(|d| d.bg(t.hover))
-                .child(
-                    div()
-                        .relative()
-                        .flex_none()
-                        .child(crate::stage::mark(&t, &name, &title, 18.))
-                        .child(ElsewhereDot { stage, tokens: t }),
-                )
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(scaled(12.5))
-                        .child(crate::emoji::text(title)),
-                )
+                .child(crate::stage::tag(&t, &name, &title))
+                .child(ElsewhereDot { stage, tokens: t })
                 .into_any_element(),
         )
     }
@@ -395,8 +483,9 @@ impl Workspace {
     }
 
     /// A panel's name on its tab: the room alone, since the avatars beside
-    /// it show the room and, where the tabs mix accounts, the account; or
-    /// the panel's title.
+    /// it show the room and, where the tabs mix accounts, the account; what
+    /// an account's view is, after the account's avatar; or the panel's
+    /// title.
     pub(super) fn tab_title(&self, panel: PanelId) -> String {
         let kind = self.panel_kind(panel);
         let room = |account: usize, room| {
@@ -417,36 +506,54 @@ impl Workspace {
             PanelKind::ThreadList(a, r) => format!("Threads · {}", room(a, r)),
             PanelKind::Event(a, r, _) => format!("Message · {}", room(a, r)),
             PanelKind::Source(a, r, _) => format!("Source · {}", room(a, r)),
+            PanelKind::SpaceBrowser(context) => self.browser_name(context),
             PanelKind::Settings(SettingsOf::Room(a, r)) => format!("Settings · {}", room(a, r)),
-            PanelKind::View(_)
-            | PanelKind::Settings(SettingsOf::Window | SettingsOf::Account(_))
-            | PanelKind::SpaceBrowser(_)
-            | PanelKind::Verification(_)
-            | PanelKind::Search(_, None)
-            | PanelKind::Kept(_) => self.title_for(Reader::Eye, panel),
+            // An account's: its avatar stands before the words.
+            PanelKind::Settings(SettingsOf::Account(_)) => "Settings".to_owned(),
+            PanelKind::Verification(_) => "Verification".to_owned(),
+            PanelKind::Search(_, None) => "Search every room".to_owned(),
+            PanelKind::View(_) | PanelKind::Settings(SettingsOf::Window) | PanelKind::Kept(_) => {
+                self.title_for(Reader::Eye, panel)
+            }
         }
     }
 
     /// What a room's tab leads with: the room's avatar, or its initials
     /// where it has none, and after it the account's where the group's tabs
     /// are of more than one account (design/README.md, the D92 section).
-    /// A panel that is no room's has none.
+    /// The tab of a view of an account leads with the account's, and that of
+    /// any other panel that is no room's has none.
     fn tab_avatars(&self, panel: PanelId, mixed: bool) -> Option<gpui::Div> {
-        let (account, room) = self.panel_room(panel)?;
         let p = panel.raw();
-        let model = self.accounts.get(account);
-        let face = model
-            .and_then(|m| Self::timeline_entry(m, room))
-            .map_or_default(|e| e.face);
-        let name = model.map_or_else(String::new, |m| m.room_name(room));
-        // A person's tab leads with the person, and the room is not named.
-        let shown = match self.panel_kind(panel) {
-            PanelKind::Person(_, person) => {
-                let face = self.person_face(account, person)?;
-                let name = self.person_name(account, person).unwrap_or_default();
-                self.person_avatar(account, room, face, &name, 16., Some(Element::TabAvatar))
+        // A space browser's leads with the space's.
+        let browsed = match self.panel_kind(panel) {
+            PanelKind::SpaceBrowser(context) => self
+                .browsers
+                .get(&context)
+                .and_then(|b| b.room.map(|r| (b.account, r, b.name.clone()))),
+            PanelKind::Settings(SettingsOf::Account(account))
+            | PanelKind::Verification(account)
+            | PanelKind::Search(account, None) => {
+                let avatar = self.account_avatar(account, 16., Element::TabAccountAvatar);
+                let avatar = avatar.debug_selector(|| format!("tab-{p}-account"));
+                return Some(div().flex_none().child(avatar));
             }
-            _ => self.room_avatar(account, room, face, &name, 16., Element::TabAvatar),
+            _ => None,
+        };
+        let (account, room, name) = browsed.or_else(|| {
+            let (account, room) = self.panel_room(panel)?;
+            let model = self.accounts.get(account);
+            let name = model.map_or_else(String::new, |m| m.room_name(room));
+            Some((account, room, name))
+        })?;
+        // A person's tab leads with the person, and the room is not named.
+        let shown = if let PanelKind::Person(_, person) = self.panel_kind(panel) {
+            let face = self.person_face(account, person)?;
+            let name = self.person_name(account, person).unwrap_or_default();
+            self.person_avatar(account, room, face, &name, 16., Some(Element::TabAvatar))
+        } else {
+            let face = self.child_face(account, room).unwrap_or_default();
+            self.room_avatar(account, room, face, &name, 16., Element::TabAvatar)
         };
         Some(
             div()
@@ -537,7 +644,7 @@ impl Workspace {
             .border_color(t.divider)
             .debug_selector(|| format!("header-{p}"))
             .child(grip)
-            .children(preview.then(|| button("keep", Icon::Pin, "Keep open", Box::new(keep))))
+            .children(preview.then(|| button("keep", Icon::Keep, "Keep open", Box::new(keep))))
             .child(button("close", Icon::Close, "Close", close))
             .into_any_element()
     }
@@ -585,7 +692,10 @@ impl Workspace {
         // so that each tab names its account too.
         let mut tab_accounts = panels
             .iter()
-            .filter_map(|panel| self.panel_room(*panel).map(|(account, _)| account));
+            .filter_map(|panel| match self.panel_kind(*panel) {
+                PanelKind::SpaceBrowser(context) => self.browsers.get(&context).map(|b| b.account),
+                _ => self.panel_room(*panel).map(|(account, _)| account),
+            });
         let first = tab_accounts.next();
         let mixed = tab_accounts.any(|account| Some(account) != first);
         let tabs = panels.iter().enumerate().map(|(i, panel)| {
@@ -708,7 +818,9 @@ impl Workspace {
                 .into_any_element()
         });
         let bar = div().id(SharedString::from(format!("tabs-{}", node_name(id))));
+        let shown = panels.get(active).map_or(0, PanelId::raw);
         let bar = Self::drop_bar(id, bar, cx)
+            .debug_selector(|| format!("tabs-of-{shown}"))
             .role(Role::TabList)
             .aria_label("Tabs")
             .aria_expanded(true)
@@ -730,7 +842,12 @@ impl Workspace {
             .bg(t.background)
             .border_b_1()
             .border_color(t.divider)
-            .child(bar.h_full().min_w_0().overflow_x_scroll())
+            .child(strip(
+                format!("tabs-{}-strip", node_name(id)),
+                bar.h_full().min_w_0(),
+                panels.get(active).map_or(0, PanelId::raw),
+                (active, count),
+            ))
             .map(|d| {
                 let rest = self.drop_rest(id, panels, active, cx);
                 match dock.and_then(|dock| Some((dock, side_of(dock)?))) {

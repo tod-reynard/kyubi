@@ -2122,7 +2122,7 @@ it.
 
 | Row | Code path |
 |---|---|
-| 1 | `kyubi_matrix::account::build_client` and the private `kyubi_matrix::account::build_client_telling` it shares with `login_password`, `kyubi_net::make_http_client`, `kyubi_matrix::account::actor::start`; and `kyubi_matrix::account::removal::sign_out` (since 2026-12-07: the actor's `SignOut` command calls the SDK's logout on the account's own client, which is the matrix-auth `/logout` or, for an OAuth session, token revocation at the account's OAuth issuer, row 1's account-management destination); and `kyubi_matrix::account::missed::ask` (since 2026-12-23: a room's older messages where a sync answer was cut short, one room at a time, without the user opening it, so the homeserver sees that the client was running and asked, D432) |
+| 1 | `kyubi_matrix::account::build_client` and the private `kyubi_matrix::account::build_client_telling` it shares with `login_password`, `kyubi_net::make_http_client`, `kyubi_matrix::account::actor::start`; and `kyubi_matrix::account::removal::sign_out` (since 2026-12-07: the actor's `SignOut` command calls the SDK's logout on the account's own client, which is the matrix-auth `/logout` or, for an OAuth session, token revocation at the account's OAuth issuer, row 1's account-management destination); and `kyubi_matrix::account::missed::ask` (since 2026-12-23: a room's older messages where a sync answer was cut short, one room at a time, without the user opening it, so the homeserver sees that the client was running and asked, D432); and `kyubi_matrix::account::identity_reset::ask_own_user` and `ask_and_sign` (since 2026-12-23: a `/keys/query` for the account's own user 5 seconds after it came online, and up to two for a device that reads as unverified and could sign itself, with the signature's upload if the server lacks it, D393, D396) |
 | 2 | `kyubi_matrix::account::adding::start` (every login of the app, since 2026-12-22) and `kyubi_matrix::account::login_password` (the tests' and probes'), through `kyubi_matrix::account::login::onboard`, `kyubi_matrix::account::login::password`, `kyubi_matrix::account::login::publish` and `kyubi_matrix::account::login::browser_page`; `kyubi_matrix::account::build_client` |
 | 3 | `kyubi_matrix::account::build_client` (media travels on the account's client); since 2026-12-22 also `kyubi_matrix::account::downloads::fetch` (a file the user saves, D300) and `kyubi_matrix::account::downloads::view` (the image the media viewer shows, D301) |
 | 5 | `kyubi_ui::workspace::link_opener::open_in_browser`, from the login form's button and its action `OpenPage`, where `login_page` allows it (AA-7); `kyubi_net::loopback::bind` (`LoopbackListener`, the listener the browser comes back to) |
@@ -3761,13 +3761,18 @@ hidden and says so in the status line. What a failed read and a missing
 settings store give is a core decision,
 `kyubi_core::capture::capture_exclusion`
 ([SC-1 to SC-4](verification.md#23-screen-capture-exclusion), verified
-2026-12-01). The first window hidden in a process shows the notice in
-the status line: "This window is hidden from screenshots, screen sharing
-and Windows Recall. To show it, set privacy.screen_capture.exclude to
-false." It is a notice, not a refusal: it shows while no refusal does,
-until the next successful edit, and the automation endpoint does not
-report it as a refused action (the first version did, and
-`kyubi-ctl fixture login` failed on it in T1b). Whether it was shown is
+2026-12-01). Which notice the status line shows after the call is one
+too, `capture_notices` (SC-5 to SC-8, verified 2026-12-23): a failed
+read or call says so and holds the first notice back, and a value that
+only stands in for one that could not be read is a failed read. The
+first window hidden in a process shows the notice in the status line:
+"This window is hidden from screenshots, screen sharing and Windows
+Recall. To show it, set privacy.screen_capture.exclude to false." It is
+a notice, not a refusal: it shows while no refusal does, until the next
+successful edit, and the automation endpoint does not report it as a
+refused action (the first version did, and `kyubi-ctl fixture login`
+failed on it in T1b). A notice that still stands when its profile leaves
+the window goes to the next hidden one (B471). Whether it was shown is
 kept for the process only, because the window state file of D32 does not
 exist yet, so the notice returns on every start (TODO.md). Evidence, on
 Windows 11: `GetWindowDisplayAffinity` on the running window returned

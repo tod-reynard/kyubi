@@ -26,13 +26,16 @@
 //! the actor finds by its event (`PinCommand::Locate`); an event the
 //! timeline has not loaded opens in an event panel beside it
 //! (`focused.rs`, D68), and the timeline keeps its place.
+//!
+//! How the list looks, and what a click on it does, is D262.
 
 use std::collections::HashMap;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div,
+    AnyElement, App, ClickEvent, Context, Div, FontWeight, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, Role, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled, Window, div,
 };
 use kyubi_core::navigator::Step;
 use kyubi_feature_api::host::HostError;
@@ -42,16 +45,28 @@ use kyubi_matrix::account::focused::FocusTarget;
 use kyubi_matrix::account::pins::{PinChange, PinCommand, PinEvent, locate_reply, pin_reply};
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, TimelineRow};
 
+use super::identity::Element;
+use super::key_tip::Words;
 use super::row_actions::Act;
 use super::staged::InPlace as _;
-use super::{PanelKind, Workspace, move_in};
-use crate::a11y::Pressable as _;
+use super::{PanelKind, Workspace, labels, move_in};
+use crate::a11y::{self, Pressable as _};
+use crate::assets::{Icon, MONO, icon};
 use crate::live_region;
+use crate::scroll::scrolled;
 use crate::snapshot::{PinnedEntrySnap, PinnedSnap};
-use crate::theme::scaled;
+use crate::theme::{RADIUS_CONTROL, scaled};
 
 /// The ID of the module whose resolution enables the list and the actions.
 const MODULE: &str = "pins";
+
+/// The module's action that takes a pin off, by name: its crate is no
+/// dependency of this one.
+const UNPIN: &str = "pins::Unpin";
+
+/// How tall the list grows before it scrolls, in design pixels: seven
+/// entries and a part of the eighth, which shows that there are more.
+const LIST_HEIGHT: f32 = 230.;
 
 /// The list's actions: core timeline actions, offered where the module is
 /// active for the panel's account.
@@ -64,7 +79,7 @@ pub mod actions {
     gpui::actions!(
         timeline,
         [
-            /// Show or hide the room's pinned events above the timeline.
+            /// Show or hide the room's pinned messages above the timeline.
             ShowPinned,
             /// Select the next pinned event of the shown list.
             NextPinned,
@@ -139,15 +154,17 @@ fn entry_label(row: &TimelineRow) -> String {
 /// What a pinned row shows, as one line.
 fn entry_text(row: &TimelineRow) -> String {
     match &row.content {
-        RowContent::Message { body } => super::rich_rows::plain_body(row, body),
+        RowContent::Message { body, .. } => {
+            super::rich_rows::as_said(row, super::rich_rows::plain_body(row, body))
+        }
         RowContent::Undecryptable => super::row_actions::undecryptable_text(row),
-        _ => "An event kyubi does not show here".to_owned(),
+        _ => "A message Kyubi does not show here".to_owned(),
     }
 }
 
 impl Workspace {
     /// Whether the pins module is active for account `account` as a whole.
-    fn pins_active(&self, account: usize) -> bool {
+    pub(super) fn pins_active(&self, account: usize) -> bool {
         self.features.account_active(account, MODULE) == Some(true)
     }
 
@@ -176,13 +193,13 @@ impl Workspace {
     pub(super) fn toggle_pinned(&mut self, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
         let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
-            self.status = Some("Refused: pinned events show in a timeline".into());
+            self.status = Some("Refused: pinned messages show in a room's timeline".into());
             cx.notify();
             return;
         };
         if self.pins.panels.remove(&panel.raw()).is_none() {
             if !self.pins_active(account) {
-                self.status = Some("Refused: pinned events are off for this account".into());
+                self.status = Some("Refused: pinned messages are off for this account".into());
                 cx.notify();
                 return;
             }
@@ -232,8 +249,8 @@ impl Workspace {
 
     /// `timeline::SelectPinned`: selects entry `entry` of the focused
     /// panel's shown list, if it lists one, as `]` and `[` move the
-    /// selection.
-    pub(super) fn select_pinned(&mut self, entry: u64, cx: &mut Context<'_, Self>) {
+    /// selection. Says whether it does.
+    pub(super) fn select_pinned(&mut self, entry: u64, cx: &mut Context<'_, Self>) -> bool {
         let panel = self.layout.focused_panel().raw();
         let listed = self.pins.panels.get(&panel).is_some_and(|shown| {
             self.pins
@@ -246,21 +263,30 @@ impl Workspace {
                 shown.selected = Some(RowKey(entry));
                 self.status = None;
             }
-            _ => self.status = Some("Refused: the pinned events list no such entry".into()),
+            _ => self.status = Some("Refused: that message is not among the pinned ones".into()),
         }
         self.data_revision += 1;
         cx.notify();
+        listed
+    }
+
+    /// Leaves no entry of panel `panel`'s shown list selected: a row of its
+    /// timeline was chosen instead, and what follows acts on that.
+    pub(super) fn leave_pinned(&mut self, panel: kyubi_core::layout::PanelId) {
+        if let Some(shown) = self.pins.panels.get_mut(&panel.raw()) {
+            shown.selected = None;
+        }
     }
 
     /// `timeline::GoToPinned`: selects, among the focused timeline's rows,
     /// the event of its shown list's selected entry. The actor says which
     /// row shows it; one the timeline has not loaded opens in an event
     /// panel from the timeline (D68), and the timeline's selection stays.
-    pub(super) fn go_to_pinned(&mut self, window: &mut gpui::Window, cx: &mut Context<'_, Self>) {
+    pub(super) fn go_to_pinned(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let from = self.layout.focused_panel();
         let panel = from.raw();
         let Some(shown) = self.pins.panels.get(&panel) else {
-            self.status = Some("Refused: show the pinned events first (space o p)".into());
+            self.status = Some("Refused: show the pinned messages first (space o p)".into());
             cx.notify();
             return;
         };
@@ -296,7 +322,7 @@ impl Workspace {
                     this.status = if this.select_key(from, row, cx) {
                         None
                     } else {
-                        Some("Refused: the timeline lists no such row".into())
+                        Some("Refused: that message is not here any more".into())
                     };
                 } else {
                     let target = FocusTarget::Pinned(entry);
@@ -465,81 +491,275 @@ impl Workspace {
         Ok(())
     }
 
-    /// The panel's pinned-events list, while it is shown: a `List` of
-    /// `ListItem`s, one per pinned event, the selected one marked.
-    pub(super) fn render_pinned(&self, p: u64, room_name: &str) -> Option<AnyElement> {
+    /// A press on entry `entry` of panel `panel`'s shown list: selects it
+    /// and goes to it, as `timeline::GoToPinned` does, or takes its pin off
+    /// with `unpin`. An entry the list no longer shows does nothing, since
+    /// the selection would be another event, which the press did not
+    /// choose.
+    fn press_pinned(
+        &mut self,
+        panel: u64,
+        entry: RowKey,
+        unpin: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.activate_panel(panel, window, cx);
+        if self.layout.focused_panel().raw() != panel || !self.select_pinned(entry.0, cx) {
+            return;
+        }
+        if unpin {
+            // By name, so that the module's gate holds for it.
+            if let Ok(action) = cx.build_action(UNPIN, None) {
+                window.dispatch_action(action, cx);
+            }
+        } else {
+            self.go_to_pinned(window, cx);
+        }
+    }
+
+    /// The button of a timeline's header that shows and hides its pinned
+    /// events, where the pins module is active for the account.
+    pub(super) fn pins_button(&self, p: u64, account: usize) -> Option<Stateful<Div>> {
+        self.pins_active(account).then(|| {
+            let shown = self.pins.panels.contains_key(&p);
+            self.icon_button(
+                format!("kyubi.panel.timeline.{p}.pins"),
+                Icon::Pin,
+                "Pinned messages",
+                shown,
+                Some(p),
+                Box::new(actions::ShowPinned),
+            )
+            .aria_toggled(shown.into())
+        })
+    }
+
+    /// The panel's pinned-events list, while it is shown: its title with a
+    /// button that hides it, over a `List` of `ListItem`s, one per pinned
+    /// event, the selected one marked.
+    pub(super) fn render_pinned(
+        &self,
+        p: u64,
+        room_name: &str,
+        cx: &Context<'_, Self>,
+    ) -> Option<AnyElement> {
         let shown = self.pins.panels.get(&p)?;
         let t = &self.tokens;
         let rows = self.pins.rows(shown.account, shown.room);
-        let count = rows.len();
+        let selected = shown
+            .selected
+            .and_then(|key| rows.iter().position(|r| r.key == key));
         let entries: Vec<AnyElement> = rows
             .iter()
             .enumerate()
-            .map(|(at, r)| {
-                let selected = shown.selected == Some(r.key);
-                let text = entry_text(r);
-                div()
-                    .id(SharedString::from(format!("pinned-{p}-{}", r.key.0)))
-                    .role(Role::ListItem)
-                    .aria_label(entry_label(r))
-                    .aria_selected(selected)
-                    .aria_position_in_set(at + 1)
-                    .aria_size_of_set(count)
-                    .selectable(
-                        format!("kyubi.panel.timeline.{p}.pinned.entry.{}", r.key.0),
-                        Some(p),
-                        Box::new(actions::SelectPinned { entry: r.key.0 }),
-                    )
-                    .flex()
-                    .flex_row()
-                    .gap_2()
-                    .when(selected, |d| d.bg(t.selection))
-                    .child(
-                        div()
-                            .text_color(t.hashed(r.face.seed))
-                            // A user ID for want of a name is drawn as one
-                            // (D123).
-                            .child(super::id_draw::name_or_id(&r.sender_name, r.named_by_id())),
-                    )
-                    .child(crate::emoji::text(text))
-                    .into_any_element()
-            })
+            .map(|(at, r)| self.pinned_entry(p, shown, r, (at, rows.len()), cx))
             .collect();
-        let label = format!("Pinned events in {room_name}");
+        let head = div()
+            .flex_none()
+            .h(scaled(34.))
+            .pl(scaled(14.))
+            .pr(scaled(8.))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(7.))
+            .child(icon(Icon::Pin, 13.).text_color(t.text_muted))
+            .child(
+                div()
+                    .text_size(scaled(12.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Pinned messages"),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .text_size(scaled(12.))
+                    .text_color(t.text_muted)
+                    .when(!rows.is_empty(), |d| d.child(rows.len().to_string())),
+            )
+            .child(self.icon_button(
+                format!("kyubi.panel.timeline.{p}.pinned.hide"),
+                Icon::Close,
+                "Hide the pinned messages",
+                false,
+                Some(p),
+                Box::new(actions::ShowPinned),
+            ));
+        let list = div()
+            .id(SharedString::from(format!("pinned-{p}")))
+            .role(Role::List)
+            .aria_label(format!("Pinned messages in {room_name}"))
+            .accessibility_id(format!("kyubi.panel.timeline.{p}.pinned"))
+            .flex()
+            .flex_col()
+            .pb(scaled(6.))
+            .when(rows.is_empty(), |d| {
+                d.child(
+                    div()
+                        .px(scaled(14.))
+                        .text_size(scaled(12.5))
+                        .text_color(t.text_muted)
+                        .child("Nothing is pinned here yet. Right-click a message to pin it."),
+                )
+            })
+            .children(entries);
         // The panel's focus stays on the messages while `]` and `[` go
         // through this list, so what they chose is spoken instead.
-        let chosen = rows.iter().position(|r| shown.selected == Some(r.key));
-        let chosen = chosen.filter(|_| self.layout.focused_panel().raw() == p);
-        let chosen = chosen.and_then(|at| Some((at, entry_label(rows.get(at)?))));
-        let chosen = chosen.and_then(|(at, name)| {
-            live_region::selection(
-                "kyubi.panel.timeline.pinned.selection",
-                Some(&name),
-                at,
-                count,
-            )
-        });
+        let chosen = rows
+            .iter()
+            .position(|r| shown.selected == Some(r.key))
+            .filter(|_| self.layout.focused_panel().raw() == p)
+            .and_then(|at| {
+                live_region::selection(
+                    "kyubi.panel.timeline.pinned.selection",
+                    Some(&entry_label(rows.get(at)?)),
+                    at,
+                    rows.len(),
+                )
+            });
         Some(
             div()
-                .id(SharedString::from(format!("pinned-{p}")))
-                .role(Role::List)
-                .aria_label(label.clone())
-                .accessibility_id(format!("kyubi.panel.timeline.{p}.pinned"))
-                .border_b_1()
-                .border_color(t.divider)
-                .px(scaled(14.))
-                .py(scaled(7.))
+                .flex_none()
                 .flex()
                 .flex_col()
-                .child(div().text_color(t.text_muted).child(if count == 0 {
-                    "No pinned events".to_owned()
-                } else {
-                    format!("Pinned ({count}) · ] / [: select · g p: go to · space p u: unpin")
-                }))
-                .children(entries)
+                .border_b_1()
+                .border_color(t.divider)
+                .child(head)
+                .child(
+                    scrolled(
+                        format!("pinned-{p}-scroll"),
+                        div().flex().flex_col().min_h_0().max_h(scaled(LIST_HEIGHT)),
+                        list,
+                    )
+                    .follow(selected),
+                )
                 .children(chosen)
                 .into_any_element(),
         )
+    }
+
+    /// One pinned event: who sent it, its text on one line, and when. A
+    /// click goes to it in the timeline; the accessibility tree's press
+    /// selects it, as every list's does. The button at its end, drawn while
+    /// the pointer is on the entry or it is selected, takes its pin off.
+    fn pinned_entry(
+        &self,
+        p: u64,
+        shown: &PinnedPanel,
+        r: &TimelineRow,
+        (at, count): (usize, usize),
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
+        let t = &self.tokens;
+        let key = r.key;
+        let selected = shown.selected == Some(key);
+        let text = entry_text(r);
+        let press = |unpin: bool| {
+            let me = cx.weak_entity();
+            // Hint mode presses from inside an update of the workspace, so
+            // the press waits for its end.
+            move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                cx.stop_propagation();
+                let me = me.clone();
+                window.defer(cx, move |window, cx| {
+                    let _gone = me.update(cx, |ws, cx| ws.press_pinned(p, key, unpin, window, cx));
+                });
+            }
+        };
+        let group = SharedString::from(format!("pinned-{p}-{}", key.0));
+        let unpin = div()
+            .id(SharedString::from(format!("pinned-{p}-{}-unpin", key.0)))
+            .role(Role::Button)
+            .aria_label("Unpin")
+            .debug_selector(|| format!("pinned-{p}-{}-unpin", key.0))
+            .tooltip(self.key_tip_for(Words::say("Unpin"), Some(p), |cx| {
+                cx.build_action(UNPIN, None).into_iter().collect()
+            }))
+            .pressable(
+                format!("kyubi.panel.timeline.{p}.pinned.entry.{}.unpin", key.0),
+                press(true),
+            )
+            .cursor_pointer()
+            .flex_none()
+            .size(scaled(22.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(RADIUS_CONTROL)
+            .hover(|d| d.bg(t.hover))
+            .when(!selected, |d| {
+                d.invisible().group_hover(group.clone(), Styled::visible)
+            })
+            .child(icon(Icon::Unpin, 13.).text_color(t.text_muted));
+        let name = self
+            .identity(Element::TimelineNames, r.face.seed)
+            .unwrap_or(t.text);
+        div()
+            .id(group.clone())
+            .group(group)
+            .role(Role::ListItem)
+            .aria_label(format!("{}, {text}", crate::accounts::sender_label(r)))
+            .aria_selected(selected)
+            .aria_position_in_set(at + 1)
+            .aria_size_of_set(count)
+            .on_a11y_action(
+                gpui::AccessibleAction::Click,
+                a11y::select_handler(Some(p), Box::new(actions::SelectPinned { entry: key.0 })),
+            )
+            .pressable(
+                format!("kyubi.panel.timeline.{p}.pinned.entry.{}", key.0),
+                press(false),
+            )
+            .debug_selector(|| format!("pinned-{p}-{}", key.0))
+            .cursor_pointer()
+            .flex_none()
+            .h(scaled(30.))
+            .mx(scaled(8.))
+            .px(scaled(6.))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(8.))
+            .text_size(scaled(12.5))
+            .rounded(RADIUS_CONTROL)
+            .when(selected, |d| d.bg(t.selection))
+            .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
+            .child(self.person_avatar(
+                shown.account,
+                shown.room,
+                r.face,
+                &r.sender_name,
+                20.,
+                Some(Element::TimelineAvatars),
+            ))
+            .child(
+                div()
+                    .flex_none()
+                    .max_w(scaled(160.))
+                    .truncate()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(name)
+                    // A user ID for want of a name is drawn as one (D123).
+                    .child(super::id_draw::name_or_id(&r.sender_name, r.named_by_id())),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(crate::emoji::text(text.replace('\n', " "))),
+            )
+            .children(r.time.and_then(labels::moment).map(|time| {
+                div()
+                    .flex_none()
+                    .font_family(MONO)
+                    .text_size(scaled(10.5))
+                    .text_color(t.text_muted)
+                    .child(time)
+            }))
+            .child(unpin)
+            .into_any_element()
     }
 
     /// The panel's shown list, for its snapshot.

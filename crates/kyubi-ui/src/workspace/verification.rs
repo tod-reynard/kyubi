@@ -617,6 +617,7 @@ impl Workspace {
             | PanelKind::Person(account, _)
             | PanelKind::Source(account, ..)
             | PanelKind::Verification(account) => Some(account),
+            PanelKind::SpaceBrowser(context) => self.browsed_space(context).map(|(a, _)| a),
             PanelKind::Kept(context) => self.kept_account(context),
             PanelKind::View(crate::views::ViewKind::Navigator) if !self.accounts.is_empty() => {
                 Some(self.nav.account)
