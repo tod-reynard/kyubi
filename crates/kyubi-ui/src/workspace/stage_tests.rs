@@ -21,7 +21,8 @@ use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Comma
 use kyubi_matrix::account::drafts::DraftCommand;
 use kyubi_matrix::account::manager::{Listing, WindowsRead};
 use kyubi_matrix::account::rows::RoomKey;
-use kyubi_matrix::storage::AcctId;
+use kyubi_matrix::storage::{AcctId, StoreError};
+use kyubi_settings::accounts::{AccountVault as _, Held, MemoryVault};
 use kyubi_settings::groups::KeymapPreset;
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{AccountInfo, Context, Options, Place, Settings};
@@ -37,14 +38,15 @@ use crate::capture::NOTICE;
 use crate::settings::SettingsGlobal;
 use crate::stage::{ProfileState, Stage};
 
-/// A configuration directory of a test's own, removed when it is dropped.
-pub(crate) struct Config(PathBuf);
+/// A configuration directory of a test's own, removed when it is dropped,
+/// and where the accounts' settings are kept.
+pub(crate) struct Config(PathBuf, Arc<MemoryVault>);
 
 impl Config {
     /// One with a settings file of each of `profiles`, by name and text.
     pub(crate) fn new(profiles: &[(&str, &str)]) -> Self {
         let name = format!("kyubi-stage-{}", AcctId::new_random());
-        let this = Self(std::env::temp_dir().join(name));
+        let this = Self(std::env::temp_dir().join(name), Arc::default());
         for (profile, text) in profiles {
             this.write(&format!("profiles/{profile}/settings.jsonc"), text);
         }
@@ -62,8 +64,17 @@ impl Config {
         std::fs::read_to_string(self.0.join(file)).unwrap_or_default()
     }
 
+    /// What is kept sealed of `account`'s settings, or nothing.
+    pub(super) fn sealed(&self, account: &str) -> String {
+        match self.1.read(account) {
+            Held::Missing => String::new(),
+            Held::Text(held) => held.document(),
+            Held::Unread => panic!("the settings of an account do not open"),
+        }
+    }
+
     fn load(&self) -> Settings {
-        Settings::load(Options {
+        let mut settings = Settings::load(Options {
             config: self.0.clone(),
             machine_policy: Some(self.0.join("machine")),
             env: kyubi_core::network::EnvFindings {
@@ -74,8 +85,11 @@ impl Config {
             },
             new_file_format: FileFormat::Jsonc,
         })
-        .expect("the settings load")
-        .with_memory_accounts()
+        .expect("the settings load");
+        settings
+            .open_accounts(Arc::<MemoryVault>::clone(&self.1))
+            .expect("the accounts' settings open");
+        settings
     }
 }
 
@@ -635,8 +649,8 @@ fn the_palette_switches_profiles(cx: &mut TestAppContext) {
 }
 
 /// Quitting with several profiles connected closes the window at once and
-/// stops each profile's accounts together, the profiles at different
-/// moments within the core's bound (PF-10); a second quit changes nothing.
+/// stops each profile's accounts together, each profile at the moment the
+/// core makes of its own draw (PF-10); a second quit changes nothing.
 #[gpui::test]
 fn a_quit_stops_each_profile_at_its_own_moment(cx: &mut TestAppContext) {
     let config = Config::new(&[("work", "{}")]);
@@ -646,6 +660,18 @@ fn a_quit_stops_each_profile_at_its_own_moment(cx: &mut TestAppContext) {
     let (default, _) = connected(&stage, cx, "default", &[&one[0], &one[1]]);
     let (work, _) = connected(&stage, cx, "work", &[&other]);
     no_saves(&[&default, &work], cx);
+    // Two draws of the OS can give the same delay, once in 10,001 quits, so
+    // the quit gets its draws from here; that the stage's own differ is
+    // asked of the whole numbers.
+    let mut draws = [5_000, 2_000].into_iter();
+    let mut own = stage.update(cx, |stage, _| {
+        let draws = move || draws.next().ok_or(StoreError::Random);
+        std::mem::replace(&mut stage.seeds, Box::new(draws))
+    });
+    let (Ok(first), Ok(second)) = (own(), own()) else {
+        panic!("the OS gives randomness");
+    };
+    assert_ne!(first, second, "each profile gets a draw of its own");
     cx.simulate_keystrokes("ctrl-q");
     let mut at = [None, None, None];
     let step = 5;
@@ -664,7 +690,7 @@ fn a_quit_stops_each_profile_at_its_own_moment(cx: &mut TestAppContext) {
         panic!("every account stops within the bound: {at:?}");
     };
     assert_eq!(a, b, "one profile's together");
-    assert_ne!(a, c, "the profiles apart");
+    assert_eq!((a, c), (3_000, 0), "the profiles as far apart as drawn");
     assert_eq!(
         [one[0].stops(), one[1].stops(), other.stops()],
         [1, 1, 1],

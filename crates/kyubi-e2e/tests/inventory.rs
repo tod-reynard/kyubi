@@ -265,6 +265,10 @@ const WRITERS: &[(&str, &str)] = &[
         "sealed files: the registry, sessions, keys and window layouts",
     ),
     (
+        "crates/kyubi-platform/src/instance.rs",
+        "the empty file whose lock the running kyubi holds",
+    ),
+    (
         "crates/kyubi-platform/src/received.rs",
         "a received file the user saves, and its mark",
     ),

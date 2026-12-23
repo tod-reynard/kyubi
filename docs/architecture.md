@@ -111,9 +111,8 @@ Four boundaries shape everything else:
    so no view can fetch a URL
    ([privacy-and-security.md](privacy-and-security.md)).
 4. **Tor runs in its own process.** `kyubi-tor` embeds arti behind a
-   local SOCKS5 bridge. It is a separate Cargo workspace because arti
-   0.48 and matrix-sdk 0.20 link incompatible `libsqlite3-sys` versions
-   (D5).
+   local SOCKS5 bridge. It is a separate Cargo workspace, because arti
+   and matrix-sdk each bring a SQLite of their own (D5, D761).
 
 ## Crate map
 
@@ -256,6 +255,7 @@ MXID, a room ID or a homeserver name.
   session/windows.enc            per profile, the layout restored at start and the
                                  layouts saved under a name (D480); sealed (D32)
   session/windows.enc.rejected-N a layout file that failed to load, kept for inspection
+  kyubi.lock                     empty; the running kyubi holds its lock (D790)
   tor/state/                     arti state (guard selection)
 <cache>/
   tor/                           arti directory cache
@@ -2713,7 +2713,7 @@ identifier itself.
 Reason: the owner's choice. One language lets the placeholder colours go
 and the views be drawn once.
 
-### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18; who frees the lock amended by D142 on 2026-12-21; one feature at a time amended by D220 for 2026-12-22 to 2026-12-24)
+### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18; who frees the lock amended by D142 on 2026-12-21; one feature at a time amended by D220 and D229 for 2026-12-22 to 2027-01-03)
 
 The owner chose it on 2026-12-17. It supersedes D76, and D83 where that
 said when and where the stages of `just quick` run; D83's choice of
@@ -6036,7 +6036,7 @@ Reason: the owner's choice, made from pictures at the sizes kyubi draws.
 COLRv1 and bitmap fonts would keep Noto's shading, but GPUI 0.3.0 draws
 neither on Windows.
 
-### D220. Features that wait land in one CI run (accepted)
+### D220. Features that wait land in one CI run (accepted; its last day amended by D229 on 2026-12-23)
 
 On 2026-12-22 about ten finished branches waited, landings went one at a
 time, and one took 25 to 43 minutes. The owner asked for as much work as
@@ -6249,6 +6249,22 @@ always beside the next landing, whose jobs wait for the same 20 runners.
 At 05:20 UTC eleven of the 17 jobs of a landing had waited for nine
 minutes, and master's second run held six runners, four of them for jobs
 that save nothing.
+
+### D229. Features share a CI run until 4 January 2027 (accepted)
+
+The owner extended [D220](#decision-records) on 2026-12-23, from
+2026-12-25 to 2027-01-04, 00:00 UTC. More than 20 finished features
+waited that day, and a run of its own for each would have held the queue
+up for days. Everything else in D220 stays as it is, its end included:
+from the new date on, `scripts/land.py` lands one feature a run by
+itself.
+
+A script that is already waiting keeps the date it started with, and so
+does one started from a branch without this change. From 2026-12-25 on
+such a script takes no other feature along when it starts a run, though
+others may still take its feature along. Merging `origin/master` and
+starting the landing again gives it the new date; the request keeps its
+place.
 
 ### D230. A flag that sends through another account than the composer's asks first (accepted)
 
@@ -11183,9 +11199,10 @@ program of the same user can read the keys from memory.
 
 ### D633. The data folders are the user's alone, and kyubi mends them (accepted; answers Q159; details of the at-rest plan)
 
-At its start, before it opens anything in them, kyubi looks at
-`<config>`, `<data>` and `<cache>`: whose they are, and what others may
-do there. The core decides (`folder_step`, ST-23).
+At its start, before it opens anything in them but the empty file of the
+lock on `<data>` (D790), kyubi looks at `<config>`, `<data>` and
+`<cache>`: whose they are, and what others may do there. The core
+decides (`folder_step`, ST-23).
 
 - **Kyubi mends before it complains.** Until now the folders were made
   with the system's defaults, so on most machines the check of
@@ -11471,6 +11488,224 @@ order, in place of the order in which the sets were built.
 
 Reason: a name is what a reader looks for in such a list.
 `named_sets_are_listed_by_name` in `kyubi-settings` checks both.
+
+### D660. The settings are the window's, with a tab for each account of its profile (accepted; the choices listed as proposed are proposed)
+
+The owner noted on 2026-12-23 that an editor headed with one account's
+name misleads: accounts share their profile's settings, and profiles
+share those of all profiles, so two of its three tabs were not about
+that account at all. They asked for settings that belong to no account,
+with a tab for each account of the profile in place of "This account",
+and for the panel's tab to carry no account's avatar. This replaces, for
+settings, the first sentence of D150's "an editor opens on the profile"
+as built, by which the focused panel's account chose the editor (D11).
+D150's other rules stand.
+
+- **One editor for the window.** It is called "Settings" whatever has
+  the focus. Its scope tabs are "All profiles", "Profile: " with the
+  profile's name, and one for each account signed in to the profile, in
+  the rail's order. Each profile has a workspace of its own (D240), so
+  its settings never show another profile's accounts. The editor of one
+  room or space (D146) stays apart and is named for its room and
+  account.
+- **What a tab lists.** An account's tab shows the values that account
+  uses. The other two show what holds where no account differs, and a
+  row there names each account of the profile whose own value is used
+  instead ("Overridden by"), or that sets one where the tab's file has
+  none ("Also set for"). Any other account, of another profile or
+  removed with its settings kept, is only "an account outside this
+  profile": neither which nor how many is said, since profiles keep
+  accounts apart (D134).
+- **An account is drawn by its avatar and its user ID**, as in the
+  titles of its other panels, and named by its label to a screen reader.
+  A display name would not do: two accounts may share one.
+- **Many accounts, or a narrow panel.** The tabs go on in further lines,
+  so that every account is in sight, and past four lines they scroll
+  with the tab shown in view (**proposed**).
+- **Straight to an account.** `account::OpenSettings` opens the settings
+  on one account's tab: "Settings" in the account's menu, `space o c`,
+  and an entry for each account in the palette. "Why?" beside a
+  notification leads to the tab of the account it is about.
+  `workspace::OpenSettings` opens them on the profile's, or leaves the
+  tab they show (**proposed**).
+- **A change goes to the tab it was made on, or nowhere.** Another tab
+  closes the open field or list, as D150 has it for another setting.
+  When the account of the tab shown is signed out or moved to another
+  profile, its tab goes and no other takes its place: the editor lists
+  nothing and asks for another tab, so that what is still typed for the
+  account is not taken for the profile. A removal takes the tab when it
+  closes the account's panels, before it deletes the settings, and a
+  removal that fails gives it back.
+- **The panel's tab has the settings icon** and no other mark: no
+  avatar, no account's badge and no account's colour, whichever scope
+  tab is shown.
+- **Automation.** `settings_editor::SetTarget` takes the account by its
+  place on the rail, and needs it where there are several. A snapshot
+  calls an account `acct:<n>`, never by its `acct-id`.
+- **A saved layout** with an account's editor from before opens the
+  window's settings instead, once.
+
+Which file a change is written to is still the core's (D150, SE-7), and
+so is which tab follows another. No new rule needed a proof.
+
+Reason: the owner's request. A tab for each account says whom a change
+applies to in the place where it is chosen, and nothing in the heading
+can contradict it.
+
+### D661. The settings' list of sections follows the scrolling (accepted; how the last sections are marked is proposed)
+
+The owner asked on 2026-12-23 that the list of sections beside the
+settings follow the settings as they are scrolled. Until then it marked
+the selected setting's section only.
+
+- **The last thing done decides.** A scroll by the wheel or the scroll
+  bar marks the section in view. A move by key, a press on a setting or
+  a section, and a search mark the selected setting's, at once and
+  without passing the sections between.
+- **The section in view** is the one at the top edge of the list. Over
+  the last screenful that line moves down to the bottom edge
+  (**proposed**), since the sections there are too short to reach the
+  top: each is marked on the way and the last one at the end. In a list
+  too short to scroll the selected setting's section stays marked.
+- **The marked entry stays in sight**: the list of sections scrolls to
+  it when it is another than before.
+- **The selected setting stays selected** through a scroll, as it was. A
+  step to the next section goes on from the marked one, and a step to
+  the next setting from the selected one.
+
+Where a heading lies against the line is pixel geometry and stays in the
+shell (EX-1).
+
+### D760. One list holds what kyubi waits for in other projects, and a script checks it (accepted)
+
+The owner asked on 2026-12-23 for one place for all that waits on
+something outside, and a way to check on it. Until then such waits stood
+in `TODO.md`, the questions, `deny.toml`, design documents and comments,
+and were seen again only by chance. The first check found two that had
+come unnoticed, one of them the way out of an ignored advisory.
+
+- **[docs/upstream.toml](upstream.toml) is the list.** Each entry says
+  what has to happen, what it holds up, what to do then, and how a
+  script can tell. The item or question that waits keeps its own text
+  and names the entry.
+- **A check reads the thing itself** where it can: the source or the
+  dependencies of a release on crates.io, a page of the project, or the
+  state of an issue or a proposal. For a crate, only a release that is
+  old enough counts.
+- **A workflow runs it weekly** and keeps one issue in this repository.
+  It says something only when something is new.
+- **It reads and does nothing else.** It bumps no dependency, and writes
+  nothing to another project. The requests do not name kyubi.
+- **`just lint` holds the list and the documents together**: an entry
+  that nothing names, a name without an entry, and a wait that says so
+  in the usual words without an entry all fail.
+
+Reason: a list that nobody must keep goes stale, so the lint makes it
+part of writing down a wait. GitHub's own notices tell of a comment on
+an issue, not of a release that has the fix, and would come from the
+owner's account. Dependabot's version updates open a pull request for
+each release, where nearly all of these waits are for one certain
+change.
+
+### D761. The Tor helper keeps its own workspace after arti 0.49 (accepted)
+
+D5 named arti's next range for rusqlite as the time to look at the two
+workspaces again. arti 0.49.0 (2026-12-01) has it: its `tor-dirmgr`
+takes rusqlite below 0.43, so one Cargo graph would resolve, with
+matrix-sdk 0.20 as with 0.21. `tor/` moves to arti 0.49 on 2026-12-23,
+and D5 stands, for these reasons in place of its first:
+
+- **The helper stays a process of its own**, because arti still ends the
+  process on an obsolete consensus (Q6), so a shared graph would save
+  build time alone.
+- **The two need different SQLites.** Since D630 the root workspace's is
+  patched to encrypt, and asks the core for a key at each new
+  connection. arti's directory cache has no key and needs none, since it
+  holds only what every Tor client downloads.
+
+`tor/` may hold whichever rusqlite arti takes. What stays forbidden is
+matrix-sdk in `tor/`, and arti in the root workspace.
+
+What the bump changes in Tor's behaviour, read in the sources of the
+crates at 0.48.0 and 0.49.0 on 2026-12-23. The TLS code is the same but
+for one lint. The list of directory authorities and of fallback
+directories is newer. An open channel to a relay is used again only
+where its address still fits what the consensus lists, so a relay that
+moved gets a new connection. A directory request may take 60 s without
+an answer, where it was 10 s. These are arti's own defaults, which kyubi
+does not change, so that it looks like other clients on arti.
+
+### D780. A view that belongs in a dock goes back there when it is closed elsewhere (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 that a tab moved out of the bottom dock
+returns to it when the tab is closed. Until then it was closed, and the
+dock was without it until it was opened again.
+
+- **Which views.** Each view that opens in the bottom dock belongs
+  there: the log (D108) and the inbox (D430), and any that follow them.
+  A view of another kind closes as before, also when it has been in a
+  dock (**proposed**): a room dragged through a dock is still closed
+  with one press.
+- **When.** Closing such a panel anywhere but in its dock moves it back,
+  by the X, a middle click, the menu, a key, or an action that closes
+  its group, the group's other tabs or the other groups. In its dock,
+  `panel::Close` closes it as D160 has it, so two closes remove it.
+- **By kind, not by history** (**proposed**). Whether the panel was ever
+  in the dock is not kept. So it holds after a restart, in a saved
+  layout, and for a log opened in the centre from a new tab.
+- **Quietly** (**proposed**). The tab comes after the dock's front tab,
+  which stays in front. A dock that is hidden stays hidden, also when
+  the panel had been its only tab, and the status line then says where
+  the panel went. The focus goes where a close would have left it.
+- **No second one.** While another panel shows the same view, the panel
+  closes.
+- **Not in the closed list.** Nothing was closed, so
+  `workspace::ReopenClosed` brings back what was closed before it.
+- **Where the rule lives.** `kyubi-core::layout` answers which panels go
+  back ([component 148](verification.md#148-where-a-closed-panel-goes));
+  the shell asks before it closes anything, and moves them with the
+  layout's own edits.
+
+Reason: the owner's request. The dock is the place these views are
+looked for, and closing a tab in the centre says that it is in the way
+there, not that the view is to be gone.
+
+### D790. One kyubi per data directory, by the system's lock on a file (accepted; the choices listed as proposed are proposed)
+
+Nothing kept a second kyubi off the data directory of a running one. It
+synced the same accounts, and wrote the account list from the copy it
+had read at its start, so an account added in one window was lost to the
+other's next save.
+
+- **The lock.** A running kyubi holds the operating system's lock on
+  `<data>/kyubi.lock` (`File::try_lock`: `LockFileEx` on Windows,
+  `flock` elsewhere). The system lets go of it when the process ends,
+  however it ends, so nothing is left to clean up after a crash. The
+  file is empty and is never deleted: a kyubi that made it anew would
+  lock another file.
+- **From before the keys until the accounts have ended.** It is taken
+  before anything of the data directory, the settings or the keyring is
+  read, and let go of when the accounts' runtimes are gone. It is held
+  while the passphrase window shows.
+- **A start waits eight seconds** *(proposed)* for one that is quitting,
+  whose accounts may take five, then says that kyubi is running and
+  ends. In a release build on Windows a dialog says it; on Linux only
+  the terminal does.
+- **A file system without locks refuses the start** *(proposed)*: kyubi
+  cannot tell then whether it is alone. `keys.enc` and the move of the
+  databases need such a lock already (D392, D630).
+- **`keys.lock` stays.** D392 notes that no single-instance lock exists;
+  now one does, and the writers of `keys.enc` keep the lock of their own
+  all the same.
+- **What takes no lock**: `kyubi config` and `kyubi logs`, which only
+  read files. `kyubi-ctl` tries the lock to tell whether an instance is
+  alive, and lets go of it at once.
+
+Reason: a process ID in a file outlives a crash and is given out again,
+a named mutex exists on Windows only, and a socket says who answers, not
+who may write. Zed and VS Code use such a socket besides, to hand a file
+to the window that is open; kyubi's own hand-over of links comes with
+their registration.
 
 ### D820. M6 ends with a usable, installable release, and the rest is M7 (accepted)
 

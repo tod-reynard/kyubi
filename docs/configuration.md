@@ -1991,12 +1991,15 @@ model belong to [ui-and-keyboard.md](ui-and-keyboard.md). What it shows:
 
 *As built (M3, 2026-12-01; rebuilt 2026-12-21,
 [D150](architecture.md#decision-records)):* `kyubi_ui::settings_editor`.
-The editor's context is the focused panel's: an account, account-wide,
-or a window and its profile. Its edit targets are the application file,
-shown as "All profiles", the profile's file and, for an account, the
-account's file. A setting the target may not hold is not refused: a
-change goes to the nearest scope that may hold it, and the row says whom
-it applies to.
+The editor is the window's, and its edit targets are its tabs
+([D660](architecture.md#decision-records), 2026-12-23): the application
+file, shown as "All profiles", the file of the window's profile, and the
+file of each account of the profile. An account's tab shows the values
+resolved for that account, account-wide, and the other two those of a
+window of the profile, where a row names each account of the profile
+whose own value is used in its place. A setting the target may not hold
+is not refused: a change goes to the nearest scope that may hold it, and
+the row says whom it applies to.
 
 The widget comes from the value type's own schema
 (`kyubi_settings::shape`): a checkbox for a boolean, a drop-down list

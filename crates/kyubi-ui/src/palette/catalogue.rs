@@ -341,6 +341,7 @@ pub(crate) const ROWS: &[Row] = &[
         "Go to the navigator",
     ),
     each(APP, ANYWHERE, "verification::Open", verify),
+    each(APP, ANYWHERE, "account::OpenSettings", account_settings),
     one(APP, ANYWHERE, "workspace::OpenLog", "Open the log"),
     one(
         APP,
@@ -1856,6 +1857,24 @@ fn removals(offer: &Offer) -> Vec<Filled> {
         "Remove from Kyubi and sign out",
         |account| Remove { account },
     )
+}
+
+/// One entry where the account is plain, else one for each account.
+fn account_settings(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::account_settings_actions::OpenSettings;
+    if offer.account_known || offer.accounts.len() == 1 {
+        return vec![filled(
+            OpenSettings::default(),
+            "Open this account's settings",
+        )];
+    }
+    let accounts = offer.accounts.iter();
+    accounts
+        .map(|(account, name)| {
+            let account = Some(*account);
+            naming(OpenSettings { account }, "Open the settings of", name)
+        })
+        .collect()
 }
 
 fn show_spaces(offer: &Offer) -> Vec<Filled> {

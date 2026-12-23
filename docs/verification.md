@@ -139,6 +139,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [132. Reactions of one meaning](#132-reactions-of-one-meaning)
   - [136. The lock](#136-the-lock)
   - [137. Log files](#137-log-files)
+  - [148. Where a closed panel goes](#148-where-a-closed-panel-goes)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -256,6 +257,7 @@ attempt, successful or not, is recorded in
 | 132 | Reactions of one meaning | `kyubi-core::reactions` | RX-1 to RX-7 | Keys that mean one emoji are shown as one reaction, where the first of them stands; whoever sent any of them is counted once; it is marked as the account's own exactly if the account sent one of its keys, and a press then takes back each that the account sent, and else sends the emoji ([D513](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 136 | The lock | `kyubi-core::lock` | LK-1 to LK-6 | Kyubi locks only where a passphrase opens its keys: always when the user asks, and by itself exactly as each setting says, after so many minutes without input, with the system's own lock, or when the machine goes to sleep; without a passphrase the user is told so, and the wait until the next look ends exactly when the lock is due ([D636](architecture.md#decision-records)); specified, frozen, audited and proved 2026-12-23 |
 | 137 | Log files | `kyubi-core::log_file` | LE-1 to LE-10 | The frames read from a log file are numbered from 0 without a gap, nothing is read after one that did not open or after the last, a file counts as closed only with its last frame, one that was cut is read up to the cut, and anything else that does not fit is refused; a run writes only where the setting wants a file and the key is there, and begins nothing once it is ending, a file ends at 8 MiB, and the newest ten are kept; by its first bytes a file is plain text, a log of this version, or one kyubi does not know ([D635](architecture.md#decision-records)); specified, audited, frozen again and proved 2026-12-23 |
+| 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); verified 2026-12-23 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -450,7 +452,7 @@ to write outside the core" is not a class.
 
 | ID | Class | Why it stays in the shell | Examples | How it is covered |
 |---|---|---|---|---|
-| EX-1 | Floating-point pixel geometry | The guide lists floating point as "Partially supported" ([features.md][features]), and kyubi's proofs use integers only | element bounds, a divider drag's pixel delta before it is rounded to integer weights, converting a dock's text-unit size to pixels, the device pixels a picture covers and a thumbnail's drawn size (`kyubi-ui`'s `device_px`, D143), and in the media viewer the scale that fits an image, the bounds of a moved one and the zoom round the pointer (D301; which scale comes next is component 97's) | GPUI tests with recorded layouts |
+| EX-1 | Floating-point pixel geometry | The guide lists floating point as "Partially supported" ([features.md][features]), and kyubi's proofs use integers only | element bounds, a divider drag's pixel delta before it is rounded to integer weights, converting a dock's text-unit size to pixels, the device pixels a picture covers and a thumbnail's drawn size (`kyubi-ui`'s `device_px`, D143), and in the media viewer the scale that fits an image, the bounds of a moved one and the zoom round the pointer (D301; which scale comes next is component 97's), and which section of the settings is in view (`kyubi-ui`'s `section_in_view`, D661) | GPUI tests with recorded layouts |
 | EX-2 | Text shaping | Done by GPUI's text system and the platform | line breaking, glyph widths, truncation with an ellipsis, the width of a text unit | GPUI tests; visual review |
 | EX-3 | Unicode tables and other work delegated to a library | The tables and algorithms are owned by a library; re-proving them would mean re-implementing it | case folding for palette matching, grapheme boundaries, the HTML parser behind the sanitizer, the log redactor's keyed hash, AEAD encryption of the settings-sync blob, resizing a picture for drawing and the crop of a cover fit (`image`'s `resize_to_fill`, in `kyubi-media`'s `sized`, D143), the limits an image is decoded under and the most pixels a side it is handed over with, 4096 (`kyubi-media`, for previews and the media viewer, D301) | the library's own tests; property tests at the boundary |
 | EX-4 | Async control flow | Verus does not support `async` ([features.md][features]) | account actors, draining diff streams, waiting for a delay the core computed, the Tor connect gate reading the state the core computed, spawning the helper | `#[tokio::test]` and GPUI test-dispatcher tests |
@@ -573,6 +575,7 @@ existing one:
 | How long a message stays in the status bar, whether the bar is drawn, how an account's state counts in it, whether the accounts' routes are said, which accounts are drawn, and what a press on a button that shows a view does | [109. The status bar](#109-the-status-bar) | [D420, D436](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-status-bar) |
 | Whether a log value holds a credential, so that the ring keeps no clear form of it | [6. Log redactor](#6-log-redactor), LR-13 | [D155](architecture.md#decision-records) |
 | Whether an edit meant for the centre's tab groups may run on a tab group, or which dock the group is in | [61. Docks and the centre's edits](#61-docks-and-the-centres-edits) | [D160](architecture.md#decision-records) |
+| Which panels go back to the dock their view belongs in when they would be closed | [148. Where a closed panel goes](#148-where-a-closed-panel-goes) | [D780](architecture.md#decision-records) |
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
 | Which file an image message's preview is made from, whether it waits for a click because of its size, how many bytes of it are accepted, and what it is when its body has more | [82. Image previews](#82-image-previews) | [plans/media.md](plans/media.md#1-image-previews), [Q355](open-questions.md#for-the-user) |
 | Whether the media viewer reads an image from the account's store, fetches it whole or finds it too large, and which body it accepts | [97. Received files](#97-received-files) | [D301](architecture.md#decision-records), [Q355](open-questions.md#for-the-user) |
@@ -21425,34 +21428,34 @@ out. That the scan covers every root under this worktree's fixture
 parent, reports a root as answered only when its endpoint answered
 `hello` to the file CT-2 chose, and names the candidates in the order of
 their paths. That an instance which answered is alive in any further
-sense: the single-instance lock is not designed yet
-([testing-and-automation.md](testing-and-automation.md#shape)). That
-`kyubi-ctl` collects every string value of the unredacted snapshot's
-JSON for CT-4, the keys left out, and nothing else; that the snapshot it
-reads is the app's current one. The parse of a ref (EX-5), and that the
-view passed for the focused panel is that of the panel with the focus's
-number in the same snapshot. The lower-casing of both texts before CT-8
-(EX-3), and that the text passed is the ARIA text of the layout part.
-That the action list is the one the app answered for the focused
-element. That the nodes passed for CT-10 are all of the tree's, in
-document order, each with whether a panel's node stands above it. The
-polling around a `wait`: its interval, its timeout and the order of the
-two, which are `kyubi-ctl`'s. For CT-12: that `kyubi-ctl` asks, which it
-does not yet; that it passes every panel of the snapshot's layout, in
-the order the snapshot lists its regions and their trees, each with the
-number and view the snapshot gives; the parse of the ref (EX-5); and
-that `do --panel` and `snapshot --panel` act on the panel at the place
-answered and on no other. For CT-13 and CT-14: that `fixture login`
-asks, which it does since 2026-12-14, and at the moments "When
-`fixture login` asks" gives; that it passes every account of the
-snapshot, in the snapshot's order, each with the `id` and `state` the
-snapshot gives; that the record it passes is the one written for this
-user in this root and for no other; that the app lists accounts in the
-order they were added and keeps a removed account listed in the state
-`removed` (as built on 2026-12-12 `kyubi-ui` numbers them by their place
-and does both); that one login runs at a time in an instance; that the
-snapshot read before the request is the newest one; and the record's
-file, its reading and its writing, which are I/O.
+sense; `kyubi-ctl` leaves out a discovery file whose root no kyubi holds
+([D790](architecture.md#decision-records)). That `kyubi-ctl` collects
+every string value of the unredacted snapshot's JSON for CT-4, the keys
+left out, and nothing else; that the snapshot it reads is the app's
+current one. The parse of a ref (EX-5), and that the view passed for the
+focused panel is that of the panel with the focus's number in the same
+snapshot. The lower-casing of both texts before CT-8 (EX-3), and that
+the text passed is the ARIA text of the layout part. That the action
+list is the one the app answered for the focused element. That the nodes
+passed for CT-10 are all of the tree's, in document order, each with
+whether a panel's node stands above it. The polling around a `wait`: its
+interval, its timeout and the order of the two, which are `kyubi-ctl`'s.
+For CT-12: that `kyubi-ctl` asks, which it does not yet; that it passes
+every panel of the snapshot's layout, in the order the snapshot lists
+its regions and their trees, each with the number and view the snapshot
+gives; the parse of the ref (EX-5); and that `do --panel` and
+`snapshot --panel` act on the panel at the place answered and on no
+other. For CT-13 and CT-14: that `fixture login` asks, which it does
+since 2026-12-14, and at the moments "When `fixture login` asks" gives;
+that it passes every account of the snapshot, in the snapshot's order,
+each with the `id` and `state` the snapshot gives; that the record it
+passes is the one written for this user in this root and for no other;
+that the app lists accounts in the order they were added and keeps a
+removed account listed in the state `removed` (as built on 2026-12-12
+`kyubi-ui` numbers them by their place and does both); that one login
+runs at a time in an instance; that the snapshot read before the request
+is the newest one; and the record's file, its reading and its writing,
+which are I/O.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -35687,6 +35690,109 @@ files; and that two kyubis on the same data do not delete each other's.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 148. Where a closed panel goes
+
+**Purpose.** The owner asked on 2026-12-23 that a tab moved out of the
+bottom dock goes back there when it is closed
+([D780](architecture.md#decision-records)). Some views belong in a dock.
+When the user closes a panel of such a view outside that dock, it goes
+back in place of closing. This component answers which of the panels
+that an edit would close go back, and whether the edit is still run
+after that. It is `kyubi-core::layout`'s `homes` module. As with
+components [43](#43-the-navigators-sidebar) and
+[61](#61-docks-and-the-centres-edits), no edit, invariant or proof of
+component 1 changes: `Layout` knows no homes, and the shell asks first.
+
+**Status.** Verified on 2026-12-23, HM-1 to HM-6, against the spec
+frozen the same day. The independent property test and mutation pass are
+open ([TODO.md](../TODO.md)).
+
+*Sketch:*
+
+```rust
+pub struct ViewHome { pub view: ContextKey, pub dock: Region }
+pub enum Closing { Panel(PanelId), Group(NodeId), OtherTabs(NodeId), OtherGroups(NodeId) }
+pub struct GoesBack { pub panel: PanelId, pub dock: Region }
+pub struct ClosePlan { pub back: Vec<GoesBack>, pub closes: bool }
+
+impl Layout {
+    pub fn close_plan(&self, what: Closing, homes: &[ViewHome]) -> (r: ClosePlan);
+}
+```
+
+**The caller** is `kyubi-ui`'s workspace, in the same feature. What it
+is to do:
+
+- It asks before each edit by which the user closes panels: `close`,
+  `close_group`, `close_other_tabs` and `close_others`. In a dock the
+  keys that close are refused first
+  ([component 61](#61-docks-and-the-centres-edits)). It does not ask
+  when kyubi itself closes a panel, as for a room that was left or an
+  account that was removed; no view that has a home shows either.
+- `homes` has one entry for each view that belongs in a dock, today the
+  log and the inbox, both with the bottom dock.
+- It moves each panel of `back` to its dock, and leaves that dock shown
+  or hidden, and its front tab in front, as they were; the focus goes
+  where a close would have left it. Then it runs the edit exactly when
+  `closes` says so.
+
+**Properties.**
+
+- HM-1. Only what would close goes back. A panel goes back only if the
+  edit would have closed it: the panel named, a panel of the group
+  named, a tab of that group other than its active one, or a panel of
+  the group's region outside the group. Each goes back once. Second
+  statements: the clauses of `close_plan` that speak of the group's
+  tabs, and the one for a single panel.
+- HM-2. The home. A view's home is the dock its first entry names; a
+  view without an entry has none, and without entries the edit runs as
+  ever. Second statements: `lemma_hm2_the_first_entry_counts`, and the
+  literal clause for no entries.
+- HM-3. Outside its home. A panel that would close goes back exactly
+  when its view has a home, that home is a dock, and the panel is not in
+  it, be it in the centre or in another dock; HM-4 has the two
+  exceptions. In its home it closes. Whether the home is shown, hidden,
+  set to auto-hide or empty makes no difference. Second statements: the
+  literal clause on each panel that goes back, and
+  `lemma_hm3_the_log_in_values`, which gives D780's example region by
+  region.
+- HM-4. The two exceptions. A panel closes while another panel shows the
+  same view, wherever that one is, so no dock gets a view twice. A start
+  panel closes. Second statements: the same literal clause, and
+  `lemma_hm4_a_second_panel_closes`.
+- HM-5. The edit still runs unless there is at least one panel that goes
+  back and every panel it would close goes back. So a stale ID, and an
+  edit with nothing to close, are the layout's to answer (LT-2, LT-10).
+  Second statement: the literal clause for a single panel: it goes back
+  or it closes.
+- HM-6. Totality. `close_plan` has no precondition, changes nothing and
+  does not panic. The signature states it.
+
+**Readings chosen**, where D780 is silent:
+
+1. A panel closed in a dock that is not its home goes back too. D780
+   speaks of a tab moved out of its dock, and says nothing of where to.
+2. What counts is the view, not whether this panel was ever in the dock.
+   So the answer is the same after a restart, and for a log that was
+   opened in the centre from a new tab.
+3. Where two panels of one view would be closed by one edit, both close.
+4. The order of `back`, which is the order the tabs arrive in, is left
+   open: the panels come in the order `Layout::panels` gives them.
+
+**Not proved.**
+
+- That the shell asks before each of the four edits, moves what goes
+  back, and leaves the dock and the focus as said above. View tests hold
+  it ([Property tests in the shell](#property-tests-in-the-shell)).
+- That the four edits close exactly the panels HM-1 names. That is
+  component 1's: LT-4 for `close`, LT-15 for `close_others`, and the
+  contracts of the other two.
+- That an edit which still runs is not refused because of what went
+  back. By the contracts of component 1 the group named is still there:
+  it keeps a tab that did not go back.
+
+**Effort.** Small; the ledger entry gives what was measured.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -35916,6 +36022,7 @@ island lands.
 | Folders and moves of the keys (ST-23 to ST-30) | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D633 and D634 and the prose of ST-23 to ST-30 without reading `storage`'s specification functions, each list built through a `match` with no wildcard: `mode_others` over all 512 permission modes; `acl_others` over every list of up to two entries; `folder_step` over its 36 inputs, and a start's two looks on real folders of several modes; `key_storage_at_start` with `choose_secret_store` and `passphrase_start` over every start; `key_move_admitted` and `forget_in_keyring` over every input; `old_keys_file_step` over every input with 0, 6, 7, 8 days and the greatest number, and with the functions of a start on a model of a root and of a keyring that keeps, forgets or does not open on some days, day after day from a move on, with accounts added in between and a second move to a passphrase, where no registry is ever set aside, no key is lost that an old file held while the place of the keys lacks it, an account added since the move is open whenever the keyring is and has not forgotten the state key, and once a new `keys.enc` has opened that holds a key for every account no file stays that opens with an earlier passphrase; and `passphrase_wait_secs` from 0 to 20 and at the greatest number, against a written list |
 | The lock | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D636 and the prose of LK-1 to LK-6 without reading `lock`'s specification functions: every store and cause under every setting, with times on either side of 0, 1 and 15 minutes and of the greatest number, against D636's sentences; and a run of inputs at random times against a clock kept by the test, where the lock must come at the first moment that nobody was there for long enough |
 | Log files | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D635, the format and the prose of LE-1 to LE-10 without reading `log_file`'s specification functions: files of random frames read back whole; each cut at every byte; each with one byte of a head changed, two frames swapped, one left out or doubled, and something behind the last; the writer's step over its sixteen inputs and random runs of the setting and the key that end at some moment, after which no file is begun; the kind of a file for a header cut at every byte and with each of its first eight bytes changed to every other value, for lines of JSON and for random bytes, against the standard library's `starts_with`; and the two limits on either side |
+| Where a closed panel goes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a closed panel goes"), by neither Verus role ([D77](architecture.md#decision-records)). `workspace/home_tests.rs` holds what the shell does with the answer |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 | Reactions of one meaning | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of merged reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D513 and the prose of RX-1 to RX-7 and not from the specification functions: random reactions of few meanings and few people, empty and repeated ones among them, with the account's user known, unknown and not among them, against a model that groups with the standard library's maps and sets; and random runs of presses and of other people's reactions on a message the test keeps itself, after each of which a press on a marked reaction leaves none of its keys from the account, and one on any other adds exactly one key |

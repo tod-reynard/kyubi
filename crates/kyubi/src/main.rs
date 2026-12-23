@@ -46,6 +46,7 @@ use std::process::ExitCode;
 use std::rc::Rc;
 use std::str::FromStr as _;
 use std::sync::Arc;
+use std::time::Duration;
 
 use kyubi_core::dirs::{BuildKind, RootChoice, RootSource};
 use kyubi_core::network::UrlParts;
@@ -58,6 +59,7 @@ use kyubi_matrix::storage::{
     AccountBook, OsKeyring, PassphraseStore, Registry, SecretStore, StateKey, StoreError, key_move,
 };
 use kyubi_net::tor::{HelperCommand, TorConfig, TorDirs};
+use kyubi_platform::{InstanceError, SoleInstance, hold_instance};
 use kyubi_settings::groups::KeymapPreset;
 use kyubi_settings::store::{AccountInfo, Context, Place, Settings};
 use kyubi_ui::at_rest::{Again, KeysGlobal};
@@ -70,6 +72,10 @@ use tracing_subscriber::util::SubscriberInitExt as _;
 use kyubi_media as _;
 use miette as _;
 use tracing as _;
+
+/// How long a start waits for a kyubi that is quitting, whose accounts may
+/// take five seconds to end.
+const QUITTING: Duration = Duration::from_secs(8);
 
 /// The setting `--log-filter` is the shorthand for (D34).
 const LOG_FILTER: &str = "log.filter";
@@ -896,6 +902,18 @@ fn fixture_store(
     Err("a release build has no fixture credential store".to_owned())
 }
 
+/// Makes this process the one kyubi of `data` (D790).
+fn hold(data: &Path) -> Result<SoleInstance, String> {
+    hold_instance(data, QUITTING).map_err(|e| match e {
+        InstanceError::Held => "Kyubi is already running. Use the window that is open, or quit \
+             it first."
+            .to_owned(),
+        InstanceError::Io(e) => {
+            format!("could not tell whether another Kyubi uses the data directory: {e}")
+        }
+    })
+}
+
 fn main() -> ExitCode {
     // Before anything is read (D632). A debugger has to reach a development
     // build.
@@ -931,26 +949,6 @@ fn main() -> ExitCode {
         Ok(harness) => harness.flatten(),
         Err(reason) => return refuse(&reason),
     };
-    // Before anything in them is opened (D633). A harness root holds test
-    // accounts, and is left as it is until the gate has let it in.
-    let findings = if harness.is_some() {
-        Vec::new()
-    } else {
-        match folders::check(&dirs) {
-            Ok(findings) => findings,
-            Err(reason) => return refuse(&reason),
-        }
-    };
-    // The settings, with the command line's values, before anything else:
-    // a bad `--set` refuses the start, and the log filter reads them.
-    let mut settings = match load_settings(&dirs.config) {
-        Ok(settings) => settings,
-        Err(reason) => return refuse(&reason),
-    };
-    if let Err(reason) = apply_sets(&mut settings, &args.sets) {
-        return refuse(&reason);
-    }
-
     // The gate as for a root with no account, before the accounts are
     // opened: a start it refuses whatever the root holds creates and moves
     // nothing there. It is asked again with the accounts below.
@@ -964,6 +962,32 @@ fn main() -> ExitCode {
     ) {
         return refuse(&reason);
     }
+    // From here on this is the one kyubi of the data directory, until it
+    // ends: nothing below may read or write there beside another (D790).
+    let instance = match hold(&dirs.data) {
+        Ok(instance) => instance,
+        Err(reason) => return refuse(&reason),
+    };
+    // Before anything in them is read (D633). A harness root holds test
+    // accounts, and is left as it is.
+    let findings = if harness.is_some() {
+        Vec::new()
+    } else {
+        match folders::check(&dirs) {
+            Ok(findings) => findings,
+            Err(reason) => return refuse(&reason),
+        }
+    };
+    // The settings, with the command line's values, before any account: a
+    // bad `--set` refuses the start, and the log filter reads them.
+    let mut settings = match load_settings(&dirs.config) {
+        Ok(settings) => settings,
+        Err(reason) => return refuse(&reason),
+    };
+    if let Err(reason) = apply_sets(&mut settings, &args.sets) {
+        return refuse(&reason);
+    }
+
     let secrets = key_storage(&settings).and_then(|wanted| {
         choose_secrets(build, source, &dirs, harness.as_deref(), wanted, For::Start)
     });
@@ -1149,8 +1173,10 @@ fn main() -> ExitCode {
         manager.end();
     }
     drop(runtime);
-    // Last, so that the file has what the end of the accounts logged.
+    // So that the file has what the end of the accounts logged.
     writing.borrow_mut().end();
+    // The accounts have ended, so the next kyubi may have the data.
+    drop(instance);
     if left.failed.get() {
         ExitCode::FAILURE
     } else {

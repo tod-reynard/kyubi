@@ -1,6 +1,6 @@
 # Kyubi's second workspace: the Tor helper and its verified SOCKS5 parser
-# (D5 in docs/architecture.md). arti-client and matrix-sdk link incompatible
-# libsqlite3-sys versions, so they never share a graph. The toolchain comes from
+# (D5 and D761 in docs/architecture.md). arti-client and matrix-sdk each bring a
+# SQLite of their own, so they never share a graph. The toolchain comes from
 # the repository root's rust-toolchain.toml; there is none here.
 
 [workspace]
@@ -25,7 +25,7 @@ kyubi-platform = { path = "../crates/kyubi-platform" }
 vstd = "=0.0.0-2026-11-22-0344"
 
 # rustls is the one TLS stack: no native-tls (docs/dependencies.md, tor/).
-arti-client = { version = "0.48.0", default-features = false, features = [
+arti-client = { version = "0.49.0", default-features = false, features = [
   "tokio",
   "rustls",
   "compression",
@@ -39,7 +39,7 @@ rustls = "0.23.46"
 tokio = "1.54.1"
 # Names arti's runtime type, `PreferredRuntime`, which arti-client does not
 # re-export. No features: arti-client's own choices (tokio, rustls) unify.
-tor-rtcompat = { version = "0.48.0", default-features = false }
+tor-rtcompat = { version = "0.49.0", default-features = false }
 futures = { version = "0.3.34", default-features = false, features = ["std"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
