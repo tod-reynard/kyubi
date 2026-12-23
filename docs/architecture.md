@@ -9058,3 +9058,111 @@ Reason: the owner's rule of D146, applied to the one other file that
 would have held room IDs. Nothing is lost with the plain file that
 anyone uses today, since nothing read it; a layout to share or to keep
 beside one's configuration can be an export of an arrangement later.
+
+### D580. Kyubi says that a file gives something away, and what only where that does no harm (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for a way to see the metadata in received
+media: friends can then warn each other of a leak, and a moderator can
+see what has to be deleted. The worry was that a client which calls
+itself private would lay open everyone who makes a mistake. Agreed that
+day: kyubi names the *kind* of what a file holds, and shows the value
+only where it does little harm or where the file is the user's own.
+
+- **The kinds.** A place, a time, a serial number, a person, the
+  software, a small copy of the picture, other data, the camera, the
+  lens and the exposure. What says nothing of anybody is not named:
+  orientation, resolution, colour profile, format versions
+  (**proposed**).
+- **Values.** Of somebody else's file the camera, the lens and the
+  exposure are shown, with a note that they can tell which phone or
+  camera was used and can link pictures of one person. Every other kind
+  is named without its value, and the panel says that kyubi holds it
+  back. Of the account's own messages every value is shown. "Own" is the
+  account of the panel: a message of another account in the same profile
+  counts as somebody else's, since showing more there would link the two
+  (D11).
+- **Where.** In the message, under its file, once the user asks for it
+  (`media::ShowDetails`). The timeline does not point at anyone's
+  mistake by itself; the one exception is D582's.
+- **What is read.** JPEG, PNG, WebP, HEIC and AVIF images by their EXIF
+  block, and MP4 and QuickTime videos by their track metadata, with the
+  parsers that already read what the user sends. XMP, IPTC, comments and
+  text chunks are named as other data and not read (**proposed**), and
+  the panel says that they may hold more. Audio, documents and archives
+  are not covered yet ([TODO.md](../TODO.md)).
+- **Others' files are never fetched for this.** Somebody else's file is
+  read only when it is on this computer whole: opened in the viewer,
+  saved, or previewed from the file itself. A thumbnail carries none of
+  this, and the panel then says that the picture has to be opened first.
+  The account's own pictures may be fetched to be checked (D581).
+- **Values stay in the window.** They are in no log, snapshot,
+  notification or `Debug` output, and nothing about them is written to
+  disk. The account's actor applies the rule, so a value that may not be
+  shown never reaches the UI.
+
+The core decides which value is shown (`kyubi_core::exposure`,
+[verification.md §125](verification.md#125-what-a-file-gives-away)).
+
+Reason: a friend or a moderator needs to know that a picture says where
+it was taken, not where that is. Naming the kind still tells an
+opportunist which file to save and look into. Asking for it one message
+at a time limits that and does not remove it; whoever wants every
+picture's metadata can write a bot without kyubi. Rejected: showing
+everything, since it turns a mistake into an address in two clicks; and
+showing nothing, since then nobody warns anybody.
+
+### D581. Kyubi warns of the user's own media, and helps to warn others (accepted; the choices listed as proposed are proposed)
+
+- **The user's own.** When a message of the account's own holds any of
+  D580's kinds, camera, lens and exposure included, a line under it says
+  so, with buttons for the details, for deleting the message and for
+  hiding the line until kyubi quits. It covers what was sent from other
+  clients too. Only the user sees it.
+- **The setting.** `privacy.media.check_own`, for a profile, an account
+  or a room: `never`; `downloaded`, which looks at files that are here
+  anyway; `fetch`, which also downloads the account's own pictures to
+  look at them. The default is `fetch` (**proposed**: a working choice
+  of 2026-12-23 that the owner has not confirmed,
+  [Q870](open-questions.md#for-the-user)): the timeline mostly gets a
+  thumbnail, which carries nothing, so without the download the warning
+  would miss most of the photos it is for.
+- **What the download shows.** The homeserver has the file already, but
+  it sees the whole of it fetched by a client that drew only a
+  thumbnail, and that is a habit by which kyubi can be recognised (D23).
+  To soften it, a picture is fetched once and kept in the account's
+  media cache, one at a time for each account, and each waits a random
+  time of half a minute to five minutes first (**proposed**), so that
+  neither the thumbnail's request nor a screenful of pictures is
+  followed by a burst. The pattern is weaker for it and not gone, and
+  the setting's description says so. A fetch follows the rules of a
+  preview: `media_loads`, and at most 8 MiB.
+- **Deleting** is the ordinary question before a deletion (D250). The
+  details say that whoever has saved the file keeps it.
+- **Telling the sender.** `media::TellSender` opens the direct chat with
+  them, asks first where there is none, and puts a draft into its
+  composer that names the kinds and none of the values. Nothing is sent
+  until the user sends it. A draft that waits there is kept, and the
+  text goes after it.
+- **A tally**, for the privacy dashboard: how many of an account's own
+  files were looked at since kyubi started, how many hold a place and
+  how many only something else. It is in memory alone, and never claims
+  that the rest are clean.
+
+Reason: this is the part that helps most and cannot be turned against
+anyone. A warning sent by kyubi itself would be a message the user did
+not write.
+
+### D582. Moderators may mark messages that give something away, where they turn it on (accepted; the choices listed as proposed are proposed)
+
+`privacy.media.mark_exposed`, off by default, for a profile, a space, an
+account or a room. In a room where it is on **and** the account may
+delete other people's messages, a message whose file holds one of the
+kinds D580 names without a value gets a note in its head, as an edited
+or a pinned message does. The camera, the lens and the exposure alone
+give no mark (**proposed**). The note names no value, says so to the
+moderator alone, and covers only files that are here whole (D580). Where
+the setting cannot be read, there is no mark.
+
+Reason: a room that cares about this needs to find such messages without
+opening each one. Without the power to delete them, a mark would only
+point at people.

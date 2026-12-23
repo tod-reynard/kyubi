@@ -4843,6 +4843,17 @@ document in brackets at the end of an entry is the one that raised it.
   its receipts. The default target avoids the navigator's own group for
   the same reason. [ui-and-keyboard.md, Preview panels]
 
+- **Q870. Should kyubi download the account's own pictures to check them
+  for metadata?** (Raised 2026-12-23 with
+  [D581](architecture.md#decision-records).) The timeline mostly has a
+  thumbnail, which carries none. (a) Yes, once each, slowly and up to 8
+  MiB, which is the default of `privacy.media.check_own` for now: the
+  warning then reaches photos sent from other clients, and the
+  homeserver sees whole files fetched that were only drawn small, which
+  can help it to recognise kyubi. (b) No, look only at files that are
+  here anyway: nothing more is seen, and most such photos are never
+  checked. Recommended: (a).
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
