@@ -130,6 +130,11 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         Class::DevNetwork,
     ),
     (
+        "crates/kyubi-matrix/tests/require_tor.rs",
+        "relayed",
+        Class::DevNetwork,
+    ),
+    (
         "crates/kyubi-ctl/src/main.rs",
         "sleep",
         Class::BlockingSleep,
@@ -186,6 +191,7 @@ const CONSTRUCTORS: &[(&str, &[&str])] = &[
             "crates/kyubi-e2e-peer/src/leak.rs",
             "crates/kyubi-e2e-peer/src/relay.rs",
             "crates/kyubi-matrix/tests/adding.rs",
+            "crates/kyubi-matrix/tests/require_tor.rs",
             "crates/kyubi-net/tests/loopback.rs",
         ],
     ),

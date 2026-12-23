@@ -263,25 +263,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       Done when each is built with a view test or refused by a decision,
       and one OAuth login has run against Synapse with MAS.
 
-- [ ] An account still starting at exit.
-      `kyubi_matrix::account::actor`'s start spawns the account's tasks
-      (the room list among them) and then the actor itself,
-      `tokio::spawn(serve(..))`, with no await between. When the runtime
-      is shutting down at that moment, tokio drops the actor inside the
-      spawn, while it holds its context; the client's SQLite store
-      enters the runtime from its `Drop` and the process aborts with
-      "RefCell already borrowed" (tokio 1.54.1
-      `runtime/context/current.rs`). Seen 2026-12-12 in CI, in
-      `restore::an_added_account_restores_offline_with_its_stored_rooms`,
-      which ended once the restored room list arrived, before the
-      restore had spawned the actor; the test now stops the actor first
-      (M6 R11-B). The same order can abort the app when it quits while a
-      restored account is still starting. Wanted: no client is dropped
-      inside a spawn on a runtime that is shutting down, for example by
-      building the actor inside its own task or by holding shutdown
-      until starts finish. Done when a test that shuts the runtime down
-      during a start passes.
-
 - [ ] GitHub's Dependabot security update for `rsa` fails on every push
       to `master` (runs 47499688773, 47544222174 and 47627560085, from
       2026-12-05). Alert 1 (GHSA-c38w-74pg-36hr, RUSTSEC-2023-0071) is
@@ -10057,19 +10038,28 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       a test lists the palette's labels and none uses a word the answer
       retired.
 
-- [ ] End an upload under way when its account is stopped
-      ([D322](docs/architecture.md#decision-records), B184 in
-      [bug-ledger.md](docs/bug-ledger.md)). *Problem:* the account actor
-      switches matrix-sdk's send queue off when it stops, which ends no
-      request that is being sent, so a large file goes on over a direct
-      route after "Require Tor" was turned on. Found by reading
-      matrix-sdk 0.20.1 on 2026-12-23, not reproduced.
-      *Intended outcome:* the connection ends in the same turn, and the
-      queue keeps the file for the next start. *Done when:* a test
-      against a server that takes its time with an upload stops the
-      account and sees the connection close.
-
 ## Done
+
+- [x] An account still starting at exit. Done 2026-12-23
+      ([D233](docs/architecture.md#decision-records)): tokio dropped the
+      actor inside the `tokio::spawn` that refused it on a runtime that
+      was shutting down, the client's store entered the runtime from its
+      `Drop`, and the process aborted. The actor is now spawned by
+      `account::runtime::spawn_owner`, which holds nothing of tokio's
+      meanwhile. Tested by
+      `an_owner_refused_by_an_ended_runtime_is_dropped`, and by
+      `restore::quitting_while_an_account_starts_does_not_abort`, which
+      quits at twelve moments of a start; that one passes without the
+      fix too, so it guards against hangs more than against the abort.
+
+- [x] End an upload under way when its account is stopped
+      ([D233](docs/architecture.md#decision-records), B184 in
+      [bug-ledger.md](docs/bug-ledger.md)). Done 2026-12-23: an account
+      runs on a tokio runtime of its own, which ends with its actor.
+      Tested in `kyubi-matrix`'s `require_tor`, against a homeserver
+      behind a relay that reads the beginning of an upload and then
+      waits: once "Require Tor" is on, every connection of the account
+      closes with the file part sent, and the next start sends the file.
 
 - [x] One draft per context, shared by every composer of that context
       ([ui-and-keyboard.md, The composer](docs/ui-and-keyboard.md#the-composer),

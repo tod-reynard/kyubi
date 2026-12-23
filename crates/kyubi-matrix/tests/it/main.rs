@@ -109,6 +109,8 @@ mod removal;
 mod removal_effects;
 #[path = "../reporting.rs"]
 mod reporting;
+#[path = "../require_tor.rs"]
+mod require_tor;
 #[path = "../restore.rs"]
 mod restore;
 #[path = "../room_list.rs"]

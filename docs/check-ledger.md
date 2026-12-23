@@ -5391,3 +5391,33 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test expects the room's draft now.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the relay test of a cut upload on Windows, test
+
+- **Check**: `kyubi-matrix`'s tests on Windows, through `on-ci.yml`.
+- **Change under test**: an account's own tokio runtime (D233).
+- **What failed**: `require_tor::requiring_tor_cuts_an_upload_under_way`
+  found the whole file read by the relay.
+- **Cause**: Windows takes a write of any size whole and goes on sending
+  it after the connection is closed (16 MiB at once, measured with a
+  socket nobody reads), and over plain HTTP the SDK writes a file in one
+  piece. A first guess, that the relay read too fast, was wrong: with a
+  paced relay the test failed again.
+- **Bug**: none for a real account, whose TLS hands over 64 KiB at a
+  time at most.
+- **Follow-up**: on Windows the test checks that every connection closes
+  and that the file is not said to be sent.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `every_lint_exception_is_a_sanctioned_site`, slip
+
+- **Check**: the `inventory` test, in the `lint` job of `check.yml`.
+- **Change under test**: a test's relay, which connects to the mock
+  homeserver (D233).
+- **What failed**: its `relayed` was no sanctioned site.
+- **Cause**: the site was added to the list of constructors and not to
+  the list of exceptions.
+- **Bug**: none.
+- **Follow-up**: both lists and
+  [rust.md](implementation/rust.md#sanctioned-sites) name it.
+- **Model**: `claude-opus-5-6`, in Claude Code.

@@ -1072,6 +1072,21 @@ impl KeyPool {
     /// those `rows_kept_at_stop` names; every result is checked with
     /// `keeps_result`; and it is asked for the waiting rows `retry_all`
     /// names for it.
+    /// Tells the pool that `acct`'s actor has stopped, as [`Seat::leave`]
+    /// does. For an actor that was ended before it could.
+    pub(crate) fn stopped(&self, acct: AcctId) {
+        let step = self.change_facts(|inner| {
+            inner.member_mut(acct).map(|m| {
+                m.running = None;
+                m.keys_live = false;
+                m.step(policy::ActorEvent::Stopped)
+            })
+        });
+        if let Some(step) = step {
+            self.carry_out(acct, step);
+        }
+    }
+
     fn carry_out(&self, acct: AcctId, step: policy::ActorStep) {
         if step.forget_own_rows {
             self.lock().forget_rows_of(acct);
@@ -1293,16 +1308,7 @@ impl Seat {
     /// The actor calls it once nothing of its own can report to the pool
     /// any more.
     pub(crate) fn leave(&self) {
-        let step = self.pool.change_facts(|inner| {
-            inner.member_mut(self.acct).map(|m| {
-                m.running = None;
-                m.keys_live = false;
-                m.step(policy::ActorEvent::Stopped)
-            })
-        });
-        if let Some(step) = step {
-            self.pool.carry_out(self.acct, step);
-        }
+        self.pool.stopped(self.acct);
     }
 }
 

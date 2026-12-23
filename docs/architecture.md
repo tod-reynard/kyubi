@@ -170,9 +170,13 @@ removable by deleting its crate and its line in `kyubi`'s feature list
   view's state. Views never block, and they never `.await` a tokio-only
   future directly.
 - **The tokio runtime** is one multi-thread runtime that `kyubi` creates
-  at startup and hands to `gpui_tokio::init_from_handle`. It hosts every
-  account actor, every matrix-sdk task, the Tor supervisor and file
-  watching.
+  at startup and hands to `gpui_tokio::init_from_handle`. It hosts the
+  Tor supervisor, file watching and what starts and ends accounts.
+- **Each account has a tokio runtime of its own** while it logs in and
+  while it runs, with two threads. It hosts the account's actor and
+  every task and connection of its `matrix_sdk::Client`, and ends with
+  the actor, so that nothing of a stopped account goes on
+  ([D233](#decision-records), proposed).
 - **Account actors.** Each local account is one actor task that owns its
   `matrix_sdk::Client`, its `SyncService`, its `RoomListService` and its
   open `Timeline`s. The UI sends it commands over an mpsc channel. It
@@ -6264,6 +6268,47 @@ goes. This record fixes what the plan left open.
 
 Reason: the review is where the user sees what would leave the machine,
 so the way to several rooms starts there and no file can go round it.
+
+### D233. Each account runs on a tokio runtime of its own, which ends with it (proposed)
+
+Chosen on 2026-12-23 for bug B184 ([bug-ledger.md](bug-ledger.md)). It
+replaces "one multi-thread runtime hosts every account actor and every
+matrix-sdk task", which this document said without a record.
+
+- **What runs there**: everything of the account from the building of
+  its client on: its actor, the tasks matrix-sdk starts by itself, and
+  its connections. A login has a runtime too, for its client and what
+  the SDK begins with it, which ends before the account starts on
+  another or anything of a failed login is deleted.
+- **When it ends**: once the actor has ended, or was not started. What
+  is left on the runtime is dropped where it stands and its connections
+  close, whatever they carry. An actor that is told to stop and has not
+  ended after two seconds, because a step of its end hangs, ends with
+  the runtime. Every stop of the account, one that comes late too, is
+  answered after that, so a removal deletes nothing that is still in
+  use.
+- **Writes that have begun are waited for**: work on the runtime's
+  blocking threads, such as a write to the account's stores or of its
+  session to a keyring, has 30 seconds to finish, or five when kyubi
+  quits. What the two-second limit can lose is a second refresh of the
+  account's tokens behind a write that hangs.
+- **What the send queue keeps stays in the store.** A file whose upload
+  was cut goes out at the account's next start.
+- **What the operating system already took is sent.** That is what fits
+  its buffers, a few MiB on Linux over loopback. Windows takes a write
+  of any size whole, but over TLS, which every account that connects
+  directly uses, the file is handed to it in pieces of 64 KiB at most.
+- **Cost**: two threads for each account that runs.
+
+Reason: D322 promises that "Require Tor" ends every connection it
+refuses, and matrix-sdk 0.20.1 gives no way to keep that promise. A
+room's sending task holds the client until its request has an answer,
+switching the queue off ends no request under way, and `reqwest` 0.13.5
+has no way to close a connection it holds. Taking the file out of the
+queue would end the upload and lose the file. The SDK also starts other
+tasks that a kyubi account cannot reach (key backup, the event cache),
+and the runtime ends those too, without a list that a new release would
+make incomplete.
 
 ### D231. How a broadcast's sends end, and what its picker leaves to the user (accepted)
 

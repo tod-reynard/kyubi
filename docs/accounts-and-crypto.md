@@ -90,7 +90,7 @@ source for this document. Claims marked *[inferred]* were not.
 A **local account** is one Matrix session on this machine: one user ID,
 one device, one `matrix_sdk::Client`, identified locally by its
 `acct-id`. Every account is live at the same time. Each is owned by its
-own **account actor** on kyubi's tokio runtime
+own **account actor** on a tokio runtime of its own
 ([architecture.md](architecture.md#runtimes-and-threads)). There is no
 "current account". The UI always names the account that a panel,
 composer, notification or action belongs to.

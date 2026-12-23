@@ -387,9 +387,12 @@ setting comes to resolve to `true` while kyubi runs, every account of
 the profile that the core's answer rules out is stopped at once, in the
 middle of a request if need be, a login under way ends, and the status
 line says so ([D322](architecture.md#decision-records), bug B266).
-Turning it off takes effect when the profile is activated again, or
-kyubi restarted, which is what the settings editor says. Since
-2026-12-22 the form for a new account offers `tor` and `tor-external`
+Whatever matrix-sdk was sending for the account by itself, such as a
+large file, ends with it, since 2026-12-23
+([D233](architecture.md#decision-records), bug B184). Turning it off
+takes effect when the profile is activated again, or kyubi restarted,
+which is what the settings editor says. Since 2026-12-22 the form for a
+new account offers `tor` and `tor-external`
 ([D310](architecture.md#decision-records)), and with the setting on it
 offers nothing else. On Tails and Whonix, where the derived value turns
 the setting on, it offers `tor-external` alone. Neither system has been

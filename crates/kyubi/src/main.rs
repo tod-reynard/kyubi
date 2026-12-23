@@ -995,6 +995,7 @@ fn main() -> ExitCode {
     let delivery = kyubi_ui::notify::Delivery::for_session(automation.is_some());
     let profile = args.profile;
     let app = gpui_platform::application().with_assets(kyubi_ui::assets::Assets);
+    let ending = Arc::clone(&manager);
     app.run(move |cx: &mut gpui::App| {
         kyubi_ui::init(cx, delivery, preset);
         gpui_tokio::init_from_handle(cx, handle.clone());
@@ -1032,6 +1033,7 @@ fn main() -> ExitCode {
         })
         .detach();
     });
+    ending.end();
     drop(runtime);
     if failed.get() {
         ExitCode::FAILURE

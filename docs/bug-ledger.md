@@ -3801,7 +3801,8 @@ found is answered under I or V, which would have come before it.
 ### B184. 2026-12-23, an upload under way outlives "Require Tor"
 
 - **Found by**: the `shell-reviewer`, on D232's shell, by reading
-  matrix-sdk 0.20.1. Not reproduced yet.
+  matrix-sdk 0.20.1. Reproduced on 2026-12-23: a file of 16 MiB left the
+  machine whole after the setting was turned on.
 - **Where**: `kyubi-matrix::account::actor` (`serve`) and matrix-sdk's
   send queue, unverified shell.
 - **What goes wrong**: when an account on a direct route is stopped
@@ -3813,8 +3814,31 @@ found is answered under I or V, which would have come before it.
   route change at random while accounts send
   ([N](#checks-the-entries-call-for)), judged at the relay by "no byte
   leaves over a route the settings refuse".
-- **Regression test**: none yet.
-- **Fixed by**: open, in [TODO.md](../TODO.md).
+- **Regression test**:
+  `require_tor::requiring_tor_cuts_an_upload_under_way` in
+  `kyubi-matrix`, which fails without the fix.
+- **Fixed by**: the commit that adds this line: each account runs on a
+  tokio runtime of its own, which ends with its actor and takes every
+  task and connection of the account with it
+  ([D233](architecture.md#decision-records)).
+
+### B185. 2026-12-23, what the SDK begins after a login outlives "Require Tor"
+
+- **Found by**: the `shell-reviewer`, on D233's shell, by reading
+  matrix-sdk 0.20.1.
+- **Where**: `kyubi-matrix::account::adding`, unverified shell.
+- **What goes wrong**: the SDK sets up encryption in a task of its own
+  after a login. "Require Tor" turned on during that setup ended the
+  wait for the task, not the task, which went on over the direct route.
+- **What would have found it**: the end-to-end run that turns settings
+  of the network route on at random while accounts log in and send
+  ([N](#checks-the-entries-call-for)), as for B184.
+- **Regression test**:
+  `adding::requiring_tor_ends_what_the_sdk_began_after_the_login` in
+  `kyubi-matrix`.
+- **Fixed by**: the commit that adds this line: a login's client lives
+  on a runtime of its own, which ends before the login does
+  ([D233](architecture.md#decision-records)).
 
 ### B230. 2026-12-22, a confirmation given before the findings are known counts
 

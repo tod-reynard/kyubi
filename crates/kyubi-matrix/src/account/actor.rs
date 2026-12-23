@@ -18,7 +18,7 @@
 //! session task and the shutdown each hand what happened to the account's
 //! [`StateCell`], which asks the core for the next state and publishes it.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -104,6 +104,7 @@ use super::room_settings::{
 use super::rows::{
     self, Keys, Person, RoomActivity, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey,
 };
+use super::runtime::spawn_owner;
 use super::search::{SearchCommand, SearchEvent, Searches};
 use super::send_as::{Asked, Confirms, SendAs, SendChecks, SendRefusal, Target, read_as};
 use super::services::ServiceStart;
@@ -141,7 +142,7 @@ pub(super) mod sync;
 use gate::GateInputs;
 pub use gate::{FactsTimer, SERVER_FACTS_PERIOD};
 pub use halt::Halt;
-use halt::Halts;
+pub(in crate::account) use halt::Halts;
 pub use kyubi_core::sync_restart::RestartBounds;
 use resend::Resend;
 use restart::{Restart, SyncSignal};
@@ -1359,24 +1360,83 @@ pub async fn start_with(
 pub struct Pending {
     acct: AcctId,
     events: mpsc::UnboundedSender<AccountEvent>,
-    commands: mpsc::UnboundedReceiver<Command>,
+    commands: Commands,
     busy: Busy,
     halt: Halt,
-    /// Commands taken out of the channel while the actor waited to start,
-    /// served first once it runs.
-    held: Vec<Command>,
-    /// The answer to the [`Command::Stop`] that ended the wait, given when
-    /// this is dropped: what the caller made for the start goes before it.
-    stopped: StopAnswer,
 }
 
-/// Answers a [`Command::Stop`] when it is dropped.
-#[derive(Default)]
-struct StopAnswer(Option<oneshot::Sender<()>>);
+/// An account's commands: its end of their channel, those taken out of it
+/// before the actor ran, and the stops still to be answered.
+///
+/// Dropped, it answers them, and so the caller first drops what it made of
+/// the account. When something is left of the account even then, the caller
+/// that ends it takes them over ([`Pending::leave_stops`]).
+struct Commands {
+    channel: mpsc::UnboundedReceiver<Command>,
+    /// Commands taken out of the channel while the actor waited to start,
+    /// served first once it runs.
+    held: VecDeque<Command>,
+    owed: Vec<oneshot::Sender<()>>,
+    left: Option<oneshot::Sender<Stops>>,
+}
 
-impl Drop for StopAnswer {
+impl Commands {
+    fn new(channel: mpsc::UnboundedReceiver<Command>) -> Self {
+        Self {
+            channel,
+            held: VecDeque::new(),
+            owed: Vec::new(),
+            left: None,
+        }
+    }
+
+    /// The commands of no account: none ever comes.
+    fn none() -> Self {
+        Self::new(mpsc::unbounded_channel().1)
+    }
+
+    /// The next command, in the order sent; none once every handle is gone.
+    async fn recv(&mut self) -> Option<Command> {
+        match self.held.pop_front() {
+            Some(command) => Some(command),
+            None => self.channel.recv().await,
+        }
+    }
+}
+
+impl Drop for Commands {
     fn drop(&mut self) {
-        if let Some(done) = self.0.take() {
+        let stops = Stops {
+            channel: std::mem::replace(&mut self.channel, mpsc::unbounded_channel().1),
+            owed: std::mem::take(&mut self.owed),
+        };
+        let stops = match self.left.take() {
+            Some(left) => left.send(stops).err(),
+            None => Some(stops),
+        };
+        if let Some(stops) = stops {
+            stops.answer();
+        }
+    }
+}
+
+/// The [`Command::Stop`]s of an account that has ended: those it took, and
+/// those that still arrive.
+pub(super) struct Stops {
+    channel: mpsc::UnboundedReceiver<Command>,
+    owed: Vec<oneshot::Sender<()>>,
+}
+
+impl Stops {
+    /// Answers them, and takes no further command.
+    pub(super) fn answer(mut self) {
+        self.channel.close();
+        while let Ok(command) = self.channel.try_recv() {
+            if let Command::Stop { done } = command {
+                self.owed.push(done);
+            }
+        }
+        for done in self.owed {
             let _answered = done.send(());
         }
     }
@@ -1386,7 +1446,7 @@ impl std::fmt::Debug for Pending {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Pending")
             .field("acct", &self.acct)
-            .field("held", &self.held.len())
+            .field("held", &self.commands.held.len())
             .finish_non_exhaustive()
     }
 }
@@ -1403,6 +1463,22 @@ pub enum Waited {
 }
 
 impl Pending {
+    /// Has the account's stops, those still to come too, left here once its
+    /// actor has ended or this is dropped, instead of answered.
+    pub(super) fn leave_stops(&mut self) -> oneshot::Receiver<Stops> {
+        let (last, left) = oneshot::channel();
+        self.commands.left = Some(last);
+        left
+    }
+
+    /// What the account's actor ends for: its handle's signal, and `shared`.
+    pub(super) fn halts(&self, shared: Option<Halt>) -> Halts {
+        Halts {
+            own: self.halt.clone(),
+            shared,
+        }
+    }
+
     /// Where the account's events go, for its [`StateCell`].
     #[must_use]
     pub fn events(&self) -> mpsc::UnboundedSender<AccountEvent> {
@@ -1426,14 +1502,14 @@ impl Pending {
             tokio::select! {
                 biased;
                 output = &mut until => return (Waited::Done, Some(output)),
-                command = self.commands.recv(), if open => match command {
+                command = self.commands.channel.recv(), if open => match command {
                     Some(Command::Stop { done }) => {
                         let _stepped = state.stopped();
-                        self.held.clear();
-                        self.stopped = StopAnswer(Some(done));
+                        self.commands.held.clear();
+                        self.commands.owed.push(done);
                         return (Waited::Stopped, None);
                     }
-                    Some(command) => self.held.push(command),
+                    Some(command) => self.commands.held.push_back(command),
                     // The handle is gone; nothing more arrives.
                     None => open = false,
                 },
@@ -1459,11 +1535,9 @@ pub fn prepare(acct: AcctId) -> (ActorHandle, Pending, mpsc::UnboundedReceiver<A
     let pending = Pending {
         acct,
         events,
-        commands: commands_rx,
+        commands: Commands::new(commands_rx),
         busy,
         halt,
-        held: Vec::new(),
-        stopped: StopAnswer::default(),
     };
     (handle, pending, events_rx)
 }
@@ -1485,33 +1559,13 @@ pub async fn start_prepared(
     let Pending {
         acct,
         events,
-        commands: waiting,
+        commands,
         busy,
         halt,
-        held,
-        stopped: _,
     } = pending;
     let halts = Halts {
         own: halt,
         shared: options.halt.clone(),
-    };
-    // The held commands go first, then the channel's, in the order sent.
-    let commands_rx = if held.is_empty() {
-        waiting
-    } else {
-        let (chained, chained_rx) = mpsc::unbounded_channel();
-        for command in held {
-            let _queued = chained.send(command);
-        }
-        let mut waiting = waiting;
-        tokio::spawn(async move {
-            while let Some(command) = waiting.recv().await {
-                if chained.send(command).is_err() {
-                    break;
-                }
-            }
-        });
-        chained_rx
     };
     // Presence offline before the first sync (privacy-and-security.md,
     // Defaults); `immediate: false` sends nothing, it sets what sync sends.
@@ -1952,7 +2006,7 @@ pub async fn start_prepared(
         options.room_settings.clone(),
     );
     tasks.push(tokio::spawn(avatars.own_profile().instrument(span.clone())));
-    tokio::spawn(
+    spawn_owner(
         serve(Actor {
             client,
             sync,
@@ -1970,7 +2024,7 @@ pub async fn start_prepared(
             halts,
             resend: Resend::new(options.restart_bounds, send_updates, switch_queue_rx),
             tabs,
-            commands: commands_rx,
+            commands,
             incoming,
             incoming_rx,
             handlers,
@@ -2079,7 +2133,7 @@ struct Actor {
     /// The account's seat in the key pool, if it is in one.
     seat: Option<Seat>,
     tabs: mpsc::UnboundedSender<Tab>,
-    commands: mpsc::UnboundedReceiver<Command>,
+    commands: Commands,
     /// The rooms' and spaces' own settings, sealed in the account's file.
     rooms: SealedRooms,
     /// What the feature-module gate reads, and the modules' services.
@@ -3056,18 +3110,26 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
 
 /// Runs the command loop until it ends or the actor is told to end at once
 /// ([`Halts`]), which drops the command being carried out and those that
-/// wait, but for the drafts given before the stop; then ends everything the actor started, and answers each [`Command::Stop`] last.
+/// wait, but for the drafts given before the stop; then ends everything the
+/// actor started, and answers each [`Command::Stop`] last.
 async fn serve(mut actor: Actor) {
     let halts = actor.halts.clone();
-    let mut stopped = tokio::select! {
+    let stopped = tokio::select! {
         biased;
         () = halts.wait() => None,
         stopped = run(&mut actor) => stopped,
     };
+    // Each stop goes back to the commands at once: they outlive this
+    // function when the account's runtime ends in the middle of it.
+    let mut found = stopped.is_some();
+    actor.commands.owed.extend(stopped);
     // The handle sends its `Stop` before it gives the signal.
-    while stopped.is_none() && halts.own.given() {
+    while !found && halts.own.given() {
         match actor.commands.recv().await {
-            Some(Command::Stop { done }) => stopped = Some(done),
+            Some(Command::Stop { done }) => {
+                actor.commands.owed.push(done);
+                found = true;
+            }
             Some(Command::Drafts(
                 command @ (DraftCommand::Store { .. } | DraftCommand::Settle { .. }),
             )) => actor.draft_command(command).await,
@@ -3123,19 +3185,11 @@ async fn serve(mut actor: Actor) {
     // connections themselves close on a background thread
     // (deadpool-sync 0.2.0's `SyncWrapper::drop`), which the deletions
     // wait out (`super::removal`).
-    let (_none, no_commands) = mpsc::unbounded_channel();
-    let mut commands = std::mem::replace(&mut actor.commands, no_commands);
+    let commands = std::mem::replace(&mut actor.commands, Commands::none());
     drop(actor);
-    if let Some(done) = stopped {
-        let _answered = done.send(());
-    }
-    // A `Stop` that came while the actor was ending.
-    commands.close();
-    while let Some(command) = commands.recv().await {
-        if let Command::Stop { done } = command {
-            let _answered = done.send(());
-        }
-    }
+    // Answers them, those that came while the actor was ending too, or
+    // leaves them to who ends the account's runtime.
+    drop(commands);
 }
 
 /// The page size of the actor's room-list views: every room. The UI needs
