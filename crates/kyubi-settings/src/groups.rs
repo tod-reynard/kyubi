@@ -585,6 +585,22 @@ pub enum ConfirmSend {
     Always,
 }
 
+/// Which pastes ask first (D351). Variants are listed from the safest to the
+/// least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum PasteCheck {
+    /// Text copied as any other account.
+    OtherAccount,
+    /// Text copied as an account of another profile.
+    #[default]
+    OtherProfile,
+    /// None.
+    Never,
+}
+
 /// # Composer
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "composer", order = 500)]
@@ -599,6 +615,17 @@ pub struct Composer {
     /// messages go out exactly as typed.
     #[setting(keywords = ["markdown", "formatting", "spoiler", "bold", "highlight"])]
     pub markdown: bool,
+    /// # Ask before pasting from another account
+    /// Ask first when text copied as one of your accounts is pasted into a
+    /// message of another. Only copies made in kyubi are known.
+    #[setting(safe = "variants", tags = ["privacy"], keywords = ["paste", "copy", "clipboard", "wrong account"])]
+    pub paste_check: PasteCheck,
+    /// # Read-only
+    /// Read here and send nothing the others would see: no messages,
+    /// reactions or votes, nor that you are writing, and read receipts stay
+    /// private. Joining, leaving and verifying still work.
+    #[setting(safe = true, tags = ["privacy"], keywords = ["read-only", "read only", "lurk", "watch", "wrong account"])]
+    pub read_only: bool,
     /// The key that sends the message you are writing.
     #[setting(keywords = ["enter", "send"])]
     pub send_key: SendKey,
@@ -610,6 +637,8 @@ impl Default for Composer {
         Self {
             confirm_send: ConfirmSend::default(),
             markdown: true,
+            paste_check: PasteCheck::default(),
+            read_only: false,
             send_key: SendKey::default(),
         }
     }

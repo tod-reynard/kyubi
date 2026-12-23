@@ -80,6 +80,9 @@ pub struct RoomLookup {
     /// The room; `None` asks for the account's values outside any room,
     /// and the facts and the graph then say nothing.
     pub room_id: Option<OwnedRoomId>,
+    /// Whether the room is asked about as a space: its own `spaces` table
+    /// then applies, which a room's lookup never reads for the room itself.
+    pub as_space: bool,
     /// Its condition facts.
     pub facts: Facts,
     /// The account's space facts; the store pins and the core selects the
@@ -419,9 +422,18 @@ impl RoomSettingsLookups {
         inputs: &RoomInputs,
         keys: &[String],
     ) -> Option<Vec<Option<Value>>> {
-        let room = Some(inputs.room_id.clone());
-        self.send(account, room, inputs.facts, inputs.graph(), keys)
-            .await
+        self.send(account, Some(inputs), false, keys).await
+    }
+
+    /// Asks for `keys` in the space `inputs` describe, whose own `spaces`
+    /// table counts. `None` when nothing serves the lookups any more.
+    pub(crate) async fn ask_space(
+        &self,
+        account: &str,
+        inputs: &RoomInputs,
+        keys: &[String],
+    ) -> Option<Vec<Option<Value>>> {
+        self.send(account, Some(inputs), true, keys).await
     }
 
     /// Asks for `keys` as they stand for `account` outside any room.
@@ -431,7 +443,17 @@ impl RoomSettingsLookups {
         account: &str,
         keys: &[String],
     ) -> Option<Vec<Option<Value>>> {
-        let facts = Facts {
+        self.send(account, None, false, keys).await
+    }
+
+    async fn send(
+        &self,
+        account: &str,
+        room: Option<&RoomInputs>,
+        as_space: bool,
+        keys: &[String],
+    ) -> Option<Vec<Option<Value>>> {
+        const NO_ROOM: Facts = Facts {
             direct: false,
             encrypted: false,
             join_rule: JoinRule::Other,
@@ -440,25 +462,14 @@ impl RoomSettingsLookups {
             favourite: false,
             thread: false,
         };
-        let graph = SpaceGraph { rooms: Vec::new() };
-        self.send(account, None, facts, graph, keys).await
-    }
-
-    async fn send(
-        &self,
-        account: &str,
-        room_id: Option<OwnedRoomId>,
-        facts: Facts,
-        graph: SpaceGraph,
-        keys: &[String],
-    ) -> Option<Vec<Option<Value>>> {
         let (reply, answer) = oneshot::channel();
         self.0
             .send(RoomRequest::Lookup(RoomLookup {
                 account: account.to_owned(),
-                room_id,
-                facts,
-                graph,
+                room_id: room.map(|r| r.room_id.clone()),
+                as_space,
+                facts: room.map_or(NO_ROOM, |r| r.facts),
+                graph: room.map_or_else(|| SpaceGraph { rooms: Vec::new() }, RoomInputs::graph),
                 keys: keys.to_vec(),
                 reply,
             }))

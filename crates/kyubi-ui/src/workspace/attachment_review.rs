@@ -291,6 +291,9 @@ impl Workspace {
         if !matches!(self.panel_kind(panel), PanelKind::Timeline(..)) {
             return;
         }
+        if self.refuse_read_only(panel, cx) {
+            return;
+        }
         let panel = panel.raw();
         if let Some(path) = path {
             Self::attach_path(panel, PathBuf::from(path), window, cx);

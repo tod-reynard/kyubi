@@ -417,7 +417,10 @@ impl Workspace {
             let outcome = answer.await;
             let _updated = this.update(cx, |this, cx| {
                 this.status = Some(match outcome {
-                    Ok(Ok(link)) => StatusLine::copied("Permalink", clipboard::copy(&link, cx)),
+                    Ok(Ok(link)) => {
+                        let from = this.origin(account);
+                        StatusLine::copied("Permalink", clipboard::copy(&link, from.as_ref(), cx))
+                    }
                     Ok(Err(e)) => format!("Refused: {e}").into(),
                     Err(_gone) => "Refused: the account has stopped".into(),
                 });
@@ -441,7 +444,9 @@ impl Workspace {
     /// Puts `href` on the clipboard, as `timeline::CopySource` puts a
     /// row's source, and says whether it got there.
     fn copy_link(&mut self, href: &str, cx: &mut Context<'_, Self>) {
-        self.status = Some(StatusLine::copied("Link", clipboard::copy(href, cx)));
+        let from = self.focused_origin();
+        let copied = clipboard::copy(href, from.as_ref(), cx);
+        self.status = Some(StatusLine::copied("Link", copied));
     }
 
     /// Whether panel `panel` waits for an answer to a link's question.

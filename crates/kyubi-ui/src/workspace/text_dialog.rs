@@ -114,7 +114,7 @@ impl Workspace {
         let state = field.read(cx);
         let part = state.selected_value();
         let text = if part.is_empty() { state.value() } else { part };
-        self.copied_selection(&text, cx);
+        self.copied_selection(panel, &text, cx);
         self.close_message_text(window, cx);
     }
 

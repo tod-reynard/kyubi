@@ -231,7 +231,8 @@ fn load(d: DefaultBinding, cx: &App) -> Result<KeyBinding, BindingError> {
 /// list beside the messages, while a question waits for its answer and while
 /// a dialog is open over them.
 const ROW: &str = "Timeline && !Input && !MembersSidebar && !confirming \
-                   && !send_confirming && !link_asking && !dialog_open";
+                   && !send_confirming && !link_asking && !dialog_open \
+                   && !paste_asking";
 
 /// Every row of every preset on `os`, in the order they are bound.
 fn rows(os: OperatingSystem) -> Vec<Row> {
@@ -259,6 +260,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const CONFIRM: &str = "Timeline && confirming && !Input";
     const SEND_AS: &str = "Timeline && send_confirming && !Input";
     const SEND_AS_THREAD: &str = "ThreadPanel && send_confirming && !Input";
+    const PASTE: &str = "(Timeline || ThreadPanel) && paste_asking && !Input";
     const SOURCE: &str = "EventSource && !Input";
     let mut rows = Vec::new();
     rows.extend([
@@ -599,6 +601,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("escape", accounts::send_as::Cancel, SEND_AS),
         all("enter", accounts::send_as::Confirm, SEND_AS_THREAD),
         all("escape", accounts::send_as::Cancel, SEND_AS_THREAD),
+        all("enter", accounts::paste::Confirm, PASTE),
+        all("escape", accounts::paste::Cancel, PASTE),
     ]);
     // Hint mode (ui-and-keyboard.md, Hint mode; D122): `secondary-j` in
     // every preset, from anywhere, text included, and from hint mode itself,
@@ -1183,7 +1187,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
 /// timelines (D101), so it opens in the others.
 fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
     use crate::workspace::{media_actions as media, media_viewer_actions as viewer};
-    const THREAD: &str = "ThreadPanel && !Input && !send_confirming && !link_asking";
+    const THREAD: &str =
+        "ThreadPanel && !Input && !send_confirming && !link_asking && !paste_asking";
     const VIEWER: &str = "MediaViewer";
     let mut rows = vec![
         all("left", viewer::Previous, VIEWER),

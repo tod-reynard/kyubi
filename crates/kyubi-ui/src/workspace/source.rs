@@ -534,7 +534,9 @@ impl Workspace {
             self.refuse("Refused: no source to copy", cx);
             return;
         };
-        self.status = Some(StatusLine::copied("Source", clipboard::copy(&text, cx)));
+        let from = self.focused_origin();
+        let copied = clipboard::copy(&text, from.as_ref(), cx);
+        self.status = Some(StatusLine::copied("Source", copied));
         cx.notify();
     }
 

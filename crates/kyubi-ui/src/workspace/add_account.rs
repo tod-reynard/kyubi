@@ -1119,7 +1119,7 @@ impl Workspace {
         let address = page.address.clone();
         self.status = Some(StatusLine::copied(
             "Login link",
-            crate::clipboard::copy(&address, cx),
+            crate::clipboard::copy(&address, None, cx),
         ));
     }
 

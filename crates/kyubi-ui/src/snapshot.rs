@@ -254,6 +254,12 @@ pub enum ModelSnap {
         /// The confirmation `composer.confirm_send` asks for, while a send
         /// waits for it.
         send_as: Option<SendAsSnap>,
+        /// Whether the room is read-only for the account, so that a notice
+        /// stands in place of the composer (D350).
+        read_only: bool,
+        /// The question before text copied as another account is pasted,
+        /// while it waits (D351).
+        paste: Option<String>,
         /// A link's question, while it waits (`link_opener.rs`).
         link: Option<LinkAskSnap>,
         /// The poll dialog, while it is open (polls module).
@@ -365,6 +371,12 @@ pub enum ModelSnap {
         /// The confirmation `composer.confirm_send` asks for, while a reply
         /// waits for it.
         send_as: Option<SendAsSnap>,
+        /// Whether the room is read-only for the account, so that a notice
+        /// stands in place of the composer (D350).
+        read_only: bool,
+        /// The question before text copied as another account is pasted,
+        /// while it waits (D351).
+        paste: Option<String>,
         /// The question a link asks before it opens, while it waits.
         link: Option<LinkAskSnap>,
     },

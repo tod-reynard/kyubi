@@ -1223,7 +1223,7 @@ impl Workspace {
         self.status = Some(if redacted {
             StatusLine::copied(
                 &format!("{count} redacted log {records}"),
-                crate::clipboard::copy(&text, cx),
+                crate::clipboard::copy(&text, None, cx),
             )
         } else {
             match secret_clipboard::current(cx).copy(&text) {

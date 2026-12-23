@@ -289,6 +289,9 @@ impl Workspace {
             .group(dropped.clone())
             .on_drop(cx.listener(move |this, files: &ExternalPaths, window, cx| {
                 this.activate_panel(p, window, cx);
+                if this.refuse_read_only(panel, cx) {
+                    return;
+                }
                 this.attach_paths(p, files.paths(), window, cx);
             }))
             .child(self.render_timeline_header(panel, account, room, model, &room_name))
@@ -349,14 +352,17 @@ impl Workspace {
                                     .children(self.render_poll_dialog(p))
                                     .children(self.render_message_text(p))
                                     .children(self.render_who_reacted(p, account, room))
-                                    .children(self.render_review(p, model, cx)),
+                                    .children(self.render_review(p, model, cx))
+                                    .children(self.render_paste_ask("timeline", panel)),
                             )
                             .child(self.render_typing(p, account, room))
-                            .children(
+                            .children(if self.reads_only(panel) {
+                                Some(self.render_read_only("timeline", p, account))
+                            } else {
                                 self.composers
                                     .get(&p)
-                                    .map(|state| self.render_composer(p, account, room, state, cx)),
-                            ),
+                                    .map(|state| self.render_composer(p, account, room, state, cx))
+                            }),
                     )
                     .children(sidebar),
             )

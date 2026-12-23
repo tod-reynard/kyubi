@@ -33,7 +33,7 @@ use kyubi_matrix::storage::{
 use tokio::sync::{mpsc, oneshot};
 
 /// A settings route that answers each of `values` the same for every room,
-/// and nothing for any other setting.
+/// and nothing for any other setting, but that no room is read-only.
 pub(crate) fn settings_route(
     values: Vec<(&'static str, serde_json::Value)>,
 ) -> RoomSettingsLookups {
@@ -45,7 +45,13 @@ pub(crate) fn settings_route(
             };
             let value = |key: &String| {
                 let found = values.iter().find(|(k, _)| k == key);
-                found.map(|(_, value)| value.clone())
+                match found {
+                    Some((_, value)) => Some(value.clone()),
+                    // Unread counts as read-only (D350), which would refuse
+                    // every test's writes.
+                    None if key == "composer.read_only" => Some(false.into()),
+                    None => None,
+                }
             };
             let answer = lookup.keys.iter().map(value).collect();
             let _answered = lookup.reply.send(answer);

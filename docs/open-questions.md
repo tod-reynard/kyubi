@@ -2505,8 +2505,8 @@ document in brackets at the end of an entry is the one that raised it.
   account the actor publishes every state in order, so a rule over the
   policy and the states before and after can decide it without a new
   event; a `tor-external` account never enters `WaitingForTor`, so it
-  may need a new source, and nothing reports a bridge down at run time
-  today. Choose:
+  may need a new source. (A running `tor` account hears of its bridge
+  from its connect gate since 2026-12-22, D312.) Choose:
   1. For a `tor` account: is it the change into `WaitingForTor` from
      `Syncing` alone, or also from `Offline` or `Error`; only for an
      account that has synced since it started; and once per outage?

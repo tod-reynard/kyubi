@@ -3591,6 +3591,63 @@ Backfilled on 2026-12-19 (issue 2).
   this entry. No token of the specification changed.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, `verusfmt` on `kyubi-core::wrong_account`, slip
+
+- **Check**: format check, the `verusfmt` step of `check.yml`, run
+  51114047226.
+- **Change under test**: `59123dc8`, the proofs of component 102 (D350,
+  D351).
+- **What failed**: `verusfmt` wanted a blank line before a comment in
+  the body of `allow`. The crate had verified.
+- **Cause**: the file was formatted before that comment was written.
+- **Bug**: none.
+- **Follow-up**: formatted in the next commit of the branch.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `settings::the_search_narrows_and_escape_clears_it`, slip
+
+- **Check**: view test, `cargo test -p kyubi-ui --lib` in the cloud
+  container.
+- **Change under test**: the read-only setting and the paste check (D350
+  and D351), before their commit.
+- **What failed**: a search for "typing" selected `composer.read_only`,
+  not `privacy.typing.send`.
+- **Cause**: the new setting's description named typing notices, and the
+  composer's settings are listed first, so the setting that is about
+  typing was no longer the first one found.
+- **Bug**: none; it never left the working tree.
+- **Follow-up**: the description says "nor that you are writing".
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `read_only`'s first run in `kyubi-matrix`, wrong check
+
+- **Check**: integration tests, `cargo test -p kyubi-matrix --test it`
+  in the cloud container.
+- **Change under test**: the actor's read-only gate (D350), before its
+  commit.
+- **What failed**: two of the new tests: one found writes where it
+  expected none, the other could not open its space.
+- **Cause**: the tests'. One counted the upload of the account's own
+  keys as a write to a room, and the other's space had neither a create
+  event nor a member.
+- **Bug**: none.
+- **Follow-up**: only requests to a room's address that change something
+  are counted, and the space has its state.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy on the read-only gate, slip
+
+- **Check**: clippy, `check.yml` run 51124489812.
+- **Change under test**: `26934319`, the gate and its tests (D350).
+- **What failed**: `unnested_or_patterns` on the `match` that names
+  every command, and `clone_on_ref_ptr` in a test.
+- **Cause**: the tests had been run in the container before the push,
+  and clippy had not.
+- **Bug**: none.
+- **Follow-up**: the test clones with `Arc::clone`; the patterns are
+  nested, one arm for each kind of command.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, the end-to-end test of SAS with a peer device timed out again, unknown
 
 - **Check**: the end-to-end test
@@ -3763,6 +3820,38 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test fills the form in, and the action has its row
   in both lists.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, rustdoc on the read-only gate, slip
+
+- **Check**: `cargo doc --workspace --no-deps` with warnings denied, in
+  the cloud container, before the landing.
+- **Change under test**: the branch of D350 and D351.
+- **What failed**: two public documentation texts linked to private
+  items (`room_setting_keys`, `asks`).
+- **Cause**: neither the tests nor clippy look at such links.
+- **Bug**: none.
+- **Follow-up**: both are plain code now.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, a second device's verification request timed out again, unknown
+
+- **Check**: the end-to-end test
+  `e2ee::a_second_device_verified_by_the_first_reads_old_messages`, in
+  the on-ci run 51135549201 on Linux.
+- **Change under test**: the branch of D350 and D351. Its gate sees
+  every command of an account, and lets each through at once in this
+  test, which serves no room settings.
+- **What failed**: "timed out waiting for the request at the first
+  device", as on 2026-12-21; the 37 others passed.
+- **Cause**: the request overtook kyubi's key query, and matrix-sdk
+  drops one whose device it has not stored
+  ([Q247](open-questions.md#waiting-on-upstream)), as another change
+  found the same day.
+- **Bug**: none known.
+- **Follow-up**: the whole tier was run four times more on the same
+  commit (on-ci run 51139064024) and passed each time. The test asks a
+  second time now.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, `message_search::hit_put` over its rlimit in copies that do not touch it, environment
@@ -4145,6 +4234,39 @@ Backfilled on 2026-12-19 (issue 2).
   not set it by a time.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, a thread's question before a paste after a merge, real bug
+
+- **Check**: the view test
+  `wrong_account::a_copied_message_asks_in_a_thread`, in the cloud
+  container, before the landing.
+- **Change under test**: the branch of D350 and D351, merged with the
+  opening and saving of received files (D300, D301).
+- **What failed**: `enter` did not answer the question; the draft stayed
+  empty.
+- **Cause**: D300 binds `enter` in a thread panel to opening the
+  selected message's file, in a context that did not know of the
+  question.
+- **Bug**: none that reached master; the two features had not met
+  before.
+- **Follow-up**: the thread's rows for opening and saving stand back
+  while a paste asks, as the timeline's rows do.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, two receipt tests of the read-only guard beside SA-16
+
+- **Check**: `a_read_only_room_shows_others_neither_receipt_nor_typing`
+  and `a_typing_notice_ends_when_the_room_becomes_read_only`, in a local
+  trial merge of features that wait to land.
+- **Change under test**: the branch of D350 and D351, merged with the
+  receipts that name their own account (SA-16).
+- **What failed**: both; the actor refused the permits as another
+  account's.
+- **Cause**: the tests gave the actor a random `acct-id` and the permit
+  the panel's. Nothing compared the two before SA-16.
+- **Bug**: none; the refusal is right and the tests were wrong.
+- **Follow-up**: both tests name one account.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, three view tests of the status bar on Windows, wrong check
 
 - **Check**: `kyubi-ui`'s view tests, `test (windows-2025)` of the
@@ -4311,6 +4433,23 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: B348 in [bug-ledger.md](bug-ledger.md).
 - **Follow-up**: fixed, and the tests were run on Windows before the
   next landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, a thread's receipt after a merge without a conflict, real bug
+
+- **Check**: reading the merge, and then
+  `a_threads_receipt_follows_the_rooms_setting`, written for WA-2.
+- **Change under test**: the branch of D350 and D351, merged with the
+  settings lookups of threads (B260, B261).
+- **What failed**: "mark thread read" no longer asked whether the room
+  is read-only, so it could have sent a public receipt there.
+- **Cause**: both sides had changed how `threads.rs` reads
+  `privacy.receipts.public`. The merge took the other side's lines whole
+  and reported no conflict there.
+- **Bug**: none that reached master.
+- **Follow-up**: threads ask `receipts::public_in` again, which now
+  takes the thread. The gate honours a `[thread]` block too, with a test
+  for a reply and a vote.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, the checks on following the system's contrast, slips

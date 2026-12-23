@@ -3780,6 +3780,16 @@ takes the default of 45 when the settings cannot be read.
 safety order and read by nothing yet: a message's source is still copied
 unmarked, and the setting's description says so (TODO.md).
 
+*Whose copy it is, built 2026-12-22 (D351, proposed).* Every plain copy
+names the account it is made as, and copies made in a text field of a
+timeline or thread panel count as the panel's account's. Kyubi keeps
+that name, the profile and a keyed hash of the text in memory until the
+next copy, never the text, so that pasting it as another account can ask
+first
+([accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account)).
+Nothing of it is written beside the text on the clipboard, where every
+other program could read it.
+
 *Plain copies, built 2026-12-15 (M6).* A message's source, a permalink
 and a link are no secrets and are copied unmarked through
 `kyubi_ui::clipboard`. GPUI's `write_to_clipboard` returns nothing, so

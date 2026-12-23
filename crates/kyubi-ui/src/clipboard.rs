@@ -42,6 +42,7 @@ use std::rc::Rc;
 
 use gpui::{App, SharedString};
 
+use crate::paste_check::{self, Origin};
 pub use crate::secret_clipboard::ClipboardError;
 
 /// What is known of a copy the clipboard did not refuse.
@@ -125,16 +126,25 @@ fn write_and_read_back(text: &str, cx: &mut App) -> Result<Copied, ClipboardErro
 }
 
 /// Copies `text` to the clipboard views use: the test's, if one is
-/// installed, else the platform's.
+/// installed, else the platform's. `from` is the account it is copied as,
+/// or `None` for text of no account, such as a log line: pasted as another
+/// account, it may ask first (`paste_check`, D351).
 ///
 /// # Errors
 ///
 /// As for [`Clipboard::copy`], and [`ClipboardError::Withheld`] while
 /// copies are withheld.
-pub fn copy(text: &str, cx: &mut App) -> Result<Copied, ClipboardError> {
+pub fn copy(text: &str, from: Option<&Origin>, cx: &mut App) -> Result<Copied, ClipboardError> {
     if withheld(cx) {
         return Err(ClipboardError::Withheld);
     }
+    let copied = place(text, cx)?;
+    paste_check::note(text, from, cx);
+    Ok(copied)
+}
+
+/// Puts `text` on that clipboard.
+fn place(text: &str, cx: &mut App) -> Result<Copied, ClipboardError> {
     let installed = cx
         .try_global::<ClipboardGlobal>()
         .map(|global| Rc::clone(&global.0));

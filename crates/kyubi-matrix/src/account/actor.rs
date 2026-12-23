@@ -78,6 +78,7 @@ use super::pins::{PinCommand, PinEvent, Pins};
 use super::polls::{PollCommand, PollWatch, Polls};
 use super::previews::{PreviewAnswer, PreviewKey, PreviewWant, Previews};
 use super::quiet::{self, Mutes, Quiet, QuietCommand, Shown};
+use super::read_only::{self, ReadOnly};
 use super::readers::{MemberChanges, ReadBy, next_members, person_in};
 use super::receipts::{ReceiptCommand, Receipts};
 use super::removal::KeyLossFacts;
@@ -1042,6 +1043,10 @@ pub enum SendError {
     /// send it came with.
     #[error("the attachment permit does not name this send")]
     PermitMismatch,
+    /// The room, or the account, is read-only (D350), or whether it is could
+    /// not be read; nothing was sent.
+    #[error(transparent)]
+    HeldBack(#[from] read_only::HeldBack),
     /// The actor has stopped.
     #[error("the account actor has stopped")]
     Gone,
@@ -1726,6 +1731,12 @@ pub async fn start_prepared(
         Focused::new(client.clone(), keys.clone(), events.clone()).with_seat(seat.clone());
     let receipts = Receipts::new(client.clone(), acct, options.room_settings.clone());
     let send_checks = SendChecks::new(acct, options.room_settings.clone());
+    let read_only = ReadOnly::new(
+        client.clone(),
+        keys.clone(),
+        acct,
+        options.room_settings.clone(),
+    );
     let avatars = Avatars::new(
         client.clone(),
         acct,
@@ -1793,6 +1804,7 @@ pub async fn start_prepared(
             receipts,
             quiet,
             send_checks,
+            read_only,
             avatars,
             previews,
             downloads,
@@ -1891,6 +1903,8 @@ struct Actor {
     quiet: Quiet,
     /// The send-as check's state.
     send_checks: SendChecks,
+    /// The gate of read-only rooms (D350).
+    read_only: ReadOnly,
     /// The avatars the UI asks for.
     avatars: Avatars,
     /// The image previews the UI asks for.
@@ -2111,6 +2125,18 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             command = actor.commands.recv() => command,
         };
         let command = command?;
+        // A read-only room or account refuses here what others would see
+        // (D350). Counted as busy until the command is carried out, so the
+        // idle signal does not fall in between.
+        let _asking = read_only::is_asked(&command).then(|| actor.busy.raise());
+        let invites = &actor.invites;
+        let Some(command) = actor
+            .read_only
+            .admit(command, |key| invites.get(key).map(|i| RoomKey(i.room)))
+            .await
+        else {
+            continue;
+        };
         match command {
             Command::OpenTimeline { room, claims } => {
                 let _busy = actor.busy.raise();
@@ -2730,6 +2756,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     &actor.client,
                     &actor.keys,
                     &mut actor.links,
+                    &actor.read_only,
                     |room| {
                         timelines
                             .get(&room)
@@ -2912,6 +2939,7 @@ fn sent_logged(result: Result<(), SendError>) -> Result<(), SendError> {
             SendError::Refused(SendRefusal::NotJoined) => "not_joined",
             SendError::Refused(SendRefusal::CrossContext) => "cross_context",
             SendError::SettingUnread => "setting_unread",
+            SendError::HeldBack(why) => why.name(),
             SendError::MarkdownUnread => "markdown_unread",
             SendError::SpoilerTooLong(_) => "spoiler_too_long",
             SendError::NoSuchAttachment => "no_such_attachment",

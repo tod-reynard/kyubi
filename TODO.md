@@ -1222,9 +1222,8 @@ What M6 built is under Done. What is left of the rules in
       [Q317](docs/open-questions.md#for-the-user)) and a lost Tor
       connection (AN-11, on a reading of
       [Q315](docs/open-questions.md#for-the-user)), and the same words
-      said twice are spoken twice (B340). Left: a source for a lost Tor
-      connection, since nothing reports a bridge down at run time
-      (Verified core, "Which timeline rows are newly failed sends"). The
+      said twice are spoken twice (B340). A running `tor` account hears
+      of its bridge from its connect gate (D312, 2026-12-22). Left: the
       text names a sender without a display name by what the row shows,
       the user ID, which the owner should confirm; the test runs in the
       T1b tier, which has a peer, not the `a11y` tier; and the owner's
@@ -1252,6 +1251,20 @@ What M6 built is under Done. What is left of the rules in
       flat review speaks timeline rows, with a pin that carries the fix.
 
 ## Verified core
+
+- [ ] The wrong-account guards' independent test (WA-1 to WA-7,
+      component 102;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::wrong_account`'s specification functions (D77),
+      written from
+      [D350 and D351](docs/architecture.md#decision-records) and
+      exhaustive: every act under every read of `composer.read_only` in
+      `kyubi-matrix`, and every paste between three accounts of two
+      profiles under every read of `composer.paste_check` in `kyubi-ui`.
+      Done when it passes on the proved bodies, fails on the frozen
+      spec's stubs, and the row "Wrong-account guards" of that table
+      says so.
 
 - [ ] The status bar's independent test (BA-1 to BA-8, component 109;
       [verification.md](docs/verification.md#property-tests-in-the-shell),
@@ -4373,27 +4386,25 @@ What M6 built is under Done. What is left of the rules in
       when it does and a view test shows the Tails preselection made
       with detection on and not with it off.
 
-- [ ] Which timeline rows are newly failed sends, and when a Tor
-      connection is lost, for the verus-specifier (from "The live-region
-      announcer" under Accessibility, M6 task 8A, 2026-12-13). The
-      announcer core (`kyubi_core::announce`, section 34) hears
-      `Heard::SendFailed` and `Heard::TorLost`, but nothing in the
-      window may decide when either happened: AN-9 made the like
-      decision for new messages a core function. Failed sends: inputs, a
-      timeline batch's diff kinds, the send states of the rows it
-      carries and the mirror's rows before it; wanted, each row whose
-      send state became failed in this batch, once, and no row that was
-      failed already or that a reply to a confirmation (`ConfirmSend`,
-      `NeedsConfirmation`) only redraws. Tor: inputs, an account's route
-      kind and its previous and new `AccountState`; wanted, a loss only
-      for a `tor` or `tor-external` account that was connected and now
-      waits for Tor, and not for one that restores or resumes into
-      waiting. Whether the actor can tell those apart from
-      `AccountEvent::State` alone, or needs a new event, is for its
-      owner (`kyubi-matrix` `actor.rs`). Until then the window feeds the
-      announcer neither. Done when both are specified and verified with
-      their ledger entries, and the window feeds the announcer from them
-      alone.
+- [ ] Which timeline rows are newly failed sends, and when a Tor connection
+  is lost, for the verus-specifier (from "The live-region announcer"
+  under Accessibility, M6 task 8A, 2026-12-13). The announcer core
+  (`kyubi_core::announce`, section 34) hears `Heard::SendFailed` and
+  `Heard::TorLost`, but nothing in the window may decide when either
+  happened: AN-9 made the like decision for new messages a core
+  function. Failed sends: inputs, a timeline batch's diff kinds, the
+  send states of the rows it carries and the mirror's rows before it;
+  wanted, each row whose send state became failed in this batch, once,
+  and no row that was failed already or that a reply to a confirmation
+  (`ConfirmSend`, `NeedsConfirmation`) only redraws. Tor: inputs, an
+  account's route kind and its previous and new `AccountState`; wanted,
+  a loss only for a `tor` or `tor-external` account that was connected
+  and now waits for Tor, and not for one that restores or resumes into
+  waiting. Whether the actor can tell those apart from
+  `AccountEvent::State` alone, or needs a new event, is for its owner
+  (`kyubi-matrix` `actor.rs`). Until then the window feeds the announcer
+  neither. Done when both are specified and verified with their ledger
+  entries, and the window feeds the announcer from them alone.
 
       Failed sends, specified 2026-12-14 by the verus-specifier and
       frozen, not proved (M6 task 18B):
@@ -4455,12 +4466,8 @@ What M6 built is under Done. What is left of the rules in
       watch for each account, stepped with the account's policy and every
       state its actor publishes, says when a state is a loss: a `tor`
       account that synced now waits for Tor, once for an outage. It is a
-      reading of [Q315](docs/open-questions.md#for-the-user), which stays
-      open for the owner to change it. Left:
+      reading of [Q315](docs/open-questions.md#for-the-user), which stays open for the owner to change it. A running account hears of its bridge from its connect gate (D312, 2026-12-22).
 
-      - a source: nothing reports a bridge down at run time, since the
-        restore is the one caller of `after_bridge` and the app does not
-        start the `kyubi-tor` helper, so no loss can be heard yet.
 
       Its independent test, by neither Verus role, is in the same file:
       every policy and every run of up to four account states, 64,420
@@ -4644,6 +4651,22 @@ What M6 built is under Done. What is left of the rules in
       (2026-12-21). For the verus-specifier, then the auditor and the
       prover. Done when the three are proved, the shell calls them, and
       the ledger has their entry.
+
+- [ ] A quick switch for read-only rooms.
+      [D350](docs/architecture.md#decision-records) is set in the
+      settings editor, for one room or space in the room's own
+      ([D146](docs/architecture.md#decision-records)), which the line in
+      place of the composer opens. Left: turning it on and off in one
+      step, and seeing it in the navigator. Done when a room's menu and
+      an action turn `composer.read_only` on and off for that room, and
+      the navigator marks a read-only room.
+
+- [ ] A draft that names its own account. Text typed as one account may
+      hold another own account's user ID, which links the two as a paste
+      does ([D351](docs/architecture.md#decision-records)). An idea, not
+      decided: whether a send should ask when the text holds the user ID
+      of an own account of another profile. Done when the owner has said
+      yes or no.
 
 - [ ] Markdown in a caption. An attachment's caption goes out as typed
       (`kyubi_matrix::account::attachments`), while a message is read as

@@ -1867,6 +1867,10 @@ mod identity;
 /// The link opener's tests (`view_tests/links.rs`).
 mod links;
 
+/// A read-only room's notice and the question before a paste as another
+/// account (`view_tests/wrong_account.rs`, D350, D351).
+mod wrong_account;
+
 /// Links, spoilers and `details` in thread and event panels
 /// (`view_tests/panel_links.rs`).
 mod panel_links;

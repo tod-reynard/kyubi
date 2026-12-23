@@ -81,6 +81,10 @@ pub enum CreateError {
     /// No usable answer came back: the homeserver may have created it.
     #[error("no answer came back, and the homeserver may have created it")]
     Unclear,
+    /// The room, or the account, is read-only (D350), or whether it is could
+    /// not be read; nothing was sent.
+    #[error(transparent)]
+    HeldBack(#[from] super::read_only::HeldBack),
 }
 
 impl CreateError {
@@ -94,6 +98,7 @@ impl CreateError {
             Self::TooManyTries => "too_many_tries",
             Self::Refused => "refused",
             Self::Unclear => "unclear",
+            Self::HeldBack(why) => why.name(),
         }
     }
 

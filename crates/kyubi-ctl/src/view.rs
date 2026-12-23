@@ -306,6 +306,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             reply_to,
             confirm,
             send_as,
+            read_only,
+            paste,
             link,
             poll,
             attachment,
@@ -319,6 +321,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("account", account.clone())
                 .attr("room", room.clone())
                 .attr("draft", format!("{draft_chars} chars"))
+                .flag("read-only", *read_only)
                 .attr_opt("typing", (*typing > 0).then(|| typing.to_string()))
                 .attr_opt("selected", selected.clone())
                 .flag("selection-shown", *selection_shown)
@@ -366,6 +369,10 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .attr("send", send_as.send.clone())
                         .attr("account", send_as.account.clone()),
                 );
+            }
+            if let Some(question) = paste {
+                panel =
+                    panel.child(Node::new("alertdialog", question.clone()).attr("asks", "paste"));
             }
             if let Some(link) = link {
                 panel = panel.child(link_node(link));
@@ -590,6 +597,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             count,
             mentions,
             send_as,
+            read_only,
+            paste,
             link,
         } => {
             let mut panel = panel
@@ -597,6 +606,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("room", room.clone())
                 .attr("thread", thread.clone())
                 .attr("draft", format!("{draft_chars} chars"))
+                .flag("read-only", *read_only)
                 .attr_opt("selected", selected.clone())
                 .attr("mark", mark.clone())
                 .attr("count", count.to_string())
@@ -622,6 +632,10 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .attr("send", send_as.send.clone())
                         .attr("account", send_as.account.clone()),
                 );
+            }
+            if let Some(question) = paste {
+                panel =
+                    panel.child(Node::new("alertdialog", question.clone()).attr("asks", "paste"));
             }
             panel
         }

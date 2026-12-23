@@ -559,6 +559,57 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "composer.paste_check": {
+      "description": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+      "type": "string",
+      "enum": [
+        "other-account",
+        "other-profile",
+        "never"
+      ],
+      "enumDescriptions": [
+        "Text copied as any other account.",
+        "Text copied as an account of another profile.",
+        "None."
+      ],
+      "markdownEnumDescriptions": [
+        "Text copied as any other account.",
+        "Text copied as an account of another profile.",
+        "None."
+      ],
+      "title": "Ask before pasting from another account",
+      "markdownDescription": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+      "default": "other-profile",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "other-account",
+          "other-profile",
+          "never"
+        ]
+      }
+    },
+    "composer.read_only": {
+      "type": "boolean",
+      "title": "Read-only",
+      "description": "Read here and send nothing the others would see: no messages,\nreactions or votes, nor that you are writing, and read receipts stay\nprivate. Joining, leaving and verifying still work.",
+      "markdownDescription": "Read here and send nothing the others would see: no messages,\nreactions or votes, nor that you are writing, and read receipts stay\nprivate. Joining, leaving and verifying still work.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": true
+      }
+    },
     "composer.send_key": {
       "description": "The key that sends the message you are writing.",
       "type": "string",
@@ -2557,6 +2608,57 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "paste_check": {
+          "description": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+          "type": "string",
+          "enum": [
+            "other-account",
+            "other-profile",
+            "never"
+          ],
+          "enumDescriptions": [
+            "Text copied as any other account.",
+            "Text copied as an account of another profile.",
+            "None."
+          ],
+          "markdownEnumDescriptions": [
+            "Text copied as any other account.",
+            "Text copied as an account of another profile.",
+            "None."
+          ],
+          "title": "Ask before pasting from another account",
+          "markdownDescription": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+          "default": "other-profile",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "other-account",
+              "other-profile",
+              "never"
+            ]
+          }
+        },
+        "read_only": {
+          "type": "boolean",
+          "title": "Read-only",
+          "description": "Read here and send nothing the others would see: no messages,\nreactions or votes, nor that you are writing, and read receipts stay\nprivate. Joining, leaving and verifying still work.",
+          "markdownDescription": "Read here and send nothing the others would see: no messages,\nreactions or votes, nor that you are writing, and read receipts stay\nprivate. Joining, leaving and verifying still work.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
+        },
         "send_key": {
           "description": "The key that sends the message you are writing.",
           "type": "string",
@@ -4223,6 +4325,57 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "composer.paste_check": {
+          "description": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+          "type": "string",
+          "enum": [
+            "other-account",
+            "other-profile",
+            "never"
+          ],
+          "enumDescriptions": [
+            "Text copied as any other account.",
+            "Text copied as an account of another profile.",
+            "None."
+          ],
+          "markdownEnumDescriptions": [
+            "Text copied as any other account.",
+            "Text copied as an account of another profile.",
+            "None."
+          ],
+          "title": "Ask before pasting from another account",
+          "markdownDescription": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+          "default": "other-profile",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "other-account",
+              "other-profile",
+              "never"
+            ]
+          }
+        },
+        "composer.read_only": {
+          "type": "boolean",
+          "title": "Read-only",
+          "description": "Read here and send nothing the others would see: no messages,\nreactions or votes, nor that you are writing, and read receipts stay\nprivate. Joining, leaving and verifying still work.",
+          "markdownDescription": "Read here and send nothing the others would see: no messages,\nreactions or votes, nor that you are writing, and read receipts stay\nprivate. Joining, leaving and verifying still work.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
+        },
         "composer.send_key": {
           "description": "The key that sends the message you are writing.",
           "type": "string",
@@ -4867,6 +5020,57 @@ expression: s
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
+            },
+            "paste_check": {
+              "description": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+              "type": "string",
+              "enum": [
+                "other-account",
+                "other-profile",
+                "never"
+              ],
+              "enumDescriptions": [
+                "Text copied as any other account.",
+                "Text copied as an account of another profile.",
+                "None."
+              ],
+              "markdownEnumDescriptions": [
+                "Text copied as any other account.",
+                "Text copied as an account of another profile.",
+                "None."
+              ],
+              "title": "Ask before pasting from another account",
+              "markdownDescription": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in kyubi are known.",
+              "default": "other-profile",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "other-account",
+                  "other-profile",
+                  "never"
+                ]
+              }
+            },
+            "read_only": {
+              "type": "boolean",
+              "title": "Read-only",
+              "description": "Read here and send nothing the others would see: no messages,\nreactions or votes, nor that you are writing, and read receipts stay\nprivate. Joining, leaving and verifying still work.",
+              "markdownDescription": "Read here and send nothing the others would see: no messages,\nreactions or votes, nor that you are writing, and read receipts stay\nprivate. Joining, leaving and verifying still work.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
+              }
             },
             "send_key": {
               "description": "The key that sends the message you are writing.",
