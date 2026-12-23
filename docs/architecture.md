@@ -9372,9 +9372,11 @@ one looked. So:
 The owner asked on 2026-12-23 for the panel to show the rooms shared
 with any account of the profile, each room once with badges for the
 accounts in it, and to read the names of a person's devices through an
-account on that person's homeserver, where there is one. It replaces
-D441's *One account asks* and the first sentence of its *Mutual rooms*.
-The rest of D441 stands.
+account on that person's homeserver, where there is one. They asked the
+same day for the shared spaces beside the rooms. The record replaces
+D441's *One account asks*, the first sentence of its *Mutual rooms* and
+its *A space is no mutual room*, and lets a key query for names go out
+as said below. The rest of D441 stands.
 
 - **The profile is the boundary** (D134). The panel looks through the
   accounts of its window's profile, and never uses, names or hints at an
@@ -9388,19 +9390,22 @@ The rest of D441 stands.
   action (message, verify, report) are that account's. Where the profile
   has more than one, the panel names it. Of the others it takes two
   things only: which rooms they share, and what the devices are called.
-- **Shared rooms** are those of every account of the profile, each room
-  once, with a badge for each account in it where the profile has more
-  than one. A room opens as the panel's account where that one is in it,
-  and otherwise as the first of the rail that is. A click on a badge, or
-  `a` on the selected room before `enter`, opens it as another
+- **Shared rooms and spaces** are those of every account of the profile,
+  each once, with a badge for each account in it where the profile has
+  more than one: an account that is joined has its badge also where only
+  another one knows that the person is there. The spaces stand in a
+  group of their own, and opening one goes to that space in the
+  navigator. A room opens as the panel's account where that one is in
+  it, and otherwise as the first of the rail that is. A click on a
+  badge, or `a` on the selected room before `enter`, opens it as another
   (**proposed**). Its name and picture are the ones that account sees.
 - **Each account asks its own homeserver** which rooms it shares, over
   its own route, when the user opens the panel or refreshes it, where
   that homeserver offers the request. So each of those homeservers
   learns that its account looked at the person. The panel's account asks
   at once and the others take turns in the queue of D332, one to five
-  seconds apart. An account that is not syncing is not asked: the panel
-  lists what its store has and says that it was offline.
+  seconds apart. Another account that is not syncing is not asked: the
+  panel lists what its store has and says that it was offline.
 - **Names of devices** come from the panel's account where it has them.
   A homeserver need not tell others what its users call their devices,
   and Synapse by default does not
@@ -9410,9 +9415,9 @@ The rest of D441 stands.
   account of the profile on the person's homeserver: the person's own
   account where that is one of the user's, then one that already keeps
   the person's device list, which asks nothing, then the first of the
-  rail. It is asked in its turn, for something the user did (opening,
-  refreshing, asking for the devices). The panel says which account the
-  names came through.
+  rail that is syncing. It is asked in its turn, for something the user
+  did (opening, refreshing, asking for the devices). The panel says
+  which account the names came through.
 - **Names carry no trust.** That account's request
   (`POST /_matrix/client/v3/keys/query`) goes past its crypto store: of
   the answer only the names are read, by device ID, and only those of
