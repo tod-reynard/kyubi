@@ -628,8 +628,8 @@ fn set_in_editor(ctl: &Ctl, key: &str, text: &str) -> Value {
     })
 }
 
-/// The settings editor, opened from account 1's timeline, edits through
-/// `Settings::write`: each edit changes the file on disk by exactly its
+/// The window's settings editor, opened from account 1's timeline, edits
+/// through `Settings::write`: each edit changes the file on disk by exactly its
 /// key, and the snapshot shows the resolved value and where it came from.
 fn edit_settings(ctl: &Ctl) {
     let config = ctl
@@ -637,20 +637,23 @@ fn edit_settings(ctl: &Ctl) {
         .as_ref()
         .expect("launch named the data root")
         .join(kyubi_core::dirs::CONFIG_DIR);
-    // Account 1's timeline is focused: its editor is for account 1 (D11),
-    // editing for the account's profile to begin with (D145).
+    // Whatever is focused, the settings are the window's (D660), editing
+    // for its profile to begin with (D145).
     ctl.act("workspace::OpenSettings", None);
     let editor = ctl.until("the settings editor", Duration::from_secs(10), |s| {
         model(s, "settings").cloned()
     });
-    assert_eq!(editor["account"], "acct:1");
+    assert!(editor["account"].is_null(), "{editor}");
     let targets: Vec<&str> = editor["targets"]
         .as_array()
         .expect("the targets")
         .iter()
         .filter_map(|t| t["name"].as_str())
         .collect();
-    assert_eq!(targets, ["application", "profile:default", "account"]);
+    assert_eq!(
+        targets,
+        ["application", "profile:default", "acct:1", "acct:2"]
+    );
     assert_eq!(editor["targets"][1]["selected"], true);
     assert_eq!(
         setting(&editor, "composer.send_key").expect("a row")["origin"],
@@ -698,10 +701,11 @@ fn edit_settings(ctl: &Ctl) {
     // In the account's file: the tag, which the rail's marker then shows.
     ctl.act(
         "settings_editor::SetTarget",
-        Some(json!({ "scope": "account" })),
+        Some(json!({ "scope": "account", "account": 1 })),
     );
     let editor = set_in_editor(ctl, "accounts.marker_tag", "A1");
     assert_eq!(editor["error"], false, "{editor}");
+    assert_eq!(editor["account"], "acct:1");
     let row = setting(&editor, "accounts.marker_tag").expect("a row");
     assert_eq!(row["value"], "\"A1\"");
     assert_eq!(row["origin"], "account");
@@ -811,14 +815,6 @@ fn timeline_in<'a>(snapshot: &'a Value, account: &str, room: &str) -> Option<&'a
         .into_iter()
         .filter_map(|p| p.get("model"))
         .find(|m| m["kind"] == "timeline" && m["account"] == account && m["room_name"] == room)
-}
-
-/// The settings editor model of `account`.
-fn editor_of<'a>(snapshot: &'a Value, account: &str) -> Option<&'a Value> {
-    panels(snapshot)
-        .into_iter()
-        .filter_map(|p| p.get("model"))
-        .find(|m| m["kind"] == "settings" && m["account"] == account)
 }
 
 /// The panel number of every timeline panel of `account`, with its room
@@ -1052,8 +1048,8 @@ fn key_pool(ctl: &Ctl, fixture: &Fixture) {
 
     // `key_pool.enabled` off in the profile: B's row reverts at once.
     ctl.act("workspace::OpenSettings", None);
-    ctl.until("B's settings editor", Duration::from_secs(10), |s| {
-        editor_of(s, "acct:2").map(|_| ())
+    ctl.until("the settings editor", Duration::from_secs(10), |s| {
+        model(s, "settings").map(|_| ())
     });
     ctl.act(
         "settings_editor::SetTarget",
@@ -1064,7 +1060,7 @@ fn key_pool(ctl: &Ctl, fixture: &Fixture) {
         Some(json!({ "key": "key_pool.enabled", "value": "false" })),
     );
     let editor = ctl.until("the write", Duration::from_secs(10), |s| {
-        let editor = editor_of(s, "acct:2")?;
+        let editor = model(s, "settings")?;
         (editor["editing"] == false && editor["message"].is_string()).then(|| editor.clone())
     });
     assert_eq!(editor["error"], false, "{editor}");
@@ -3669,11 +3665,9 @@ fn with_the_notifier_the_content_levels_and_do_not_disturb_hold_and_labels_read(
     let set_content = |level: &str| {
         focus_room(&ctl, 1, ROOM);
         ctl.act("workspace::OpenSettings", None);
-        ctl.until(
-            "account 1's settings editor",
-            Duration::from_secs(10),
-            |s| editor_of(s, ACCOUNT).map(|_| ()),
-        );
+        ctl.until("the settings editor", Duration::from_secs(10), |s| {
+            model(s, "settings").map(|_| ())
+        });
         ctl.act(
             "settings_editor::SetTarget",
             Some(json!({ "scope": "application" })),
@@ -3927,11 +3921,9 @@ fn with_the_threads_module_threads_open_as_tabs_and_next_unread_moves() {
     let ctl = launch_with_account_1(&fixture, "threads");
     focus_room(&ctl, 1, ROOM);
     ctl.act("workspace::OpenSettings", None);
-    ctl.until(
-        "account 1's settings editor",
-        Duration::from_secs(10),
-        |s| editor_of(s, ACCOUNT).map(|_| ()),
-    );
+    ctl.until("the settings editor", Duration::from_secs(10), |s| {
+        model(s, "settings").map(|_| ())
+    });
     ctl.act(
         "settings_editor::SetTarget",
         Some(json!({ "scope": "application" })),

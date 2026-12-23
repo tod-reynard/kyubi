@@ -90,6 +90,7 @@ fn photo(key: u64, own: bool) -> TimelineRow {
             name: Arc::from("fox.jpg"),
             bytes: Some(2_000_000),
             captioned: false,
+            text: kyubi_core::text_file::TextClaim::Nothing,
         });
         source.image = Some(RowImage {
             preview: PreviewKey(key),

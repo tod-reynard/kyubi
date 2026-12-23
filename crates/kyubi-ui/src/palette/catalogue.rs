@@ -75,6 +75,8 @@ pub(super) const LAYOUT: &str = "Layout";
 
 const ANYWHERE: &str = "";
 const IN_TIMELINE: &str = "Timeline";
+/// The panels whose messages take a reaction (D614).
+const REACTABLE: &str = "Timeline || ThreadPanel";
 /// Every panel that shows messages.
 const IN_MESSAGES: &str = "Timeline || ThreadPanel || EventPanel";
 const IN_MEMBERS: &str = "Members";
@@ -123,6 +125,16 @@ const fn on_message(name: &'static str, title: &'static str) -> Row {
         name,
         group: MESSAGE,
         when: IN_TIMELINE,
+        entry: Entry::OnMessage((title, "")),
+    }
+}
+
+/// An action on the selected message of a timeline or a thread panel.
+const fn on_reactable(name: &'static str, title: &'static str) -> Row {
+    Row {
+        name,
+        group: MESSAGE,
+        when: REACTABLE,
         entry: Entry::OnMessage((title, "")),
     }
 }
@@ -341,6 +353,7 @@ pub(crate) const ROWS: &[Row] = &[
         "Go to the navigator",
     ),
     each(APP, ANYWHERE, "verification::Open", verify),
+    each(APP, ANYWHERE, "account::OpenSettings", account_settings),
     one(APP, ANYWHERE, "workspace::OpenLog", "Open the log"),
     one(
         APP,
@@ -421,7 +434,7 @@ pub(crate) const ROWS: &[Row] = &[
         "broadcast dismiss failed",
     ),
     on_message("timeline::Reply", "Reply to the selected message"),
-    on_message("timeline::PickReaction", "React to the selected message"),
+    on_reactable("timeline::PickReaction", "React to the selected message"),
     found_by(
         MESSAGE,
         "Timeline || ThreadPanel",
@@ -431,7 +444,7 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     each(
         MESSAGE,
-        IN_TIMELINE,
+        REACTABLE,
         "timeline::ToggleNthReaction",
         toggle_reactions,
     ),
@@ -534,6 +547,13 @@ pub(crate) const ROWS: &[Row] = &[
         "Open the selected message's link",
     ),
     on_message("timeline::ShowImage", "Load the selected message's image"),
+    found_by(
+        MESSAGE,
+        IN_MESSAGES,
+        "timeline::LoadReplied",
+        "Load the message a reply answers",
+        "try again quote",
+    ),
     one(
         MESSAGE,
         IN_MESSAGES,
@@ -554,11 +574,11 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::ShowRowNotes",
         "Say what the selected message's icons mean",
     ),
-    on_message(
+    on_reactable(
         "timeline::ShowReactions",
         "Show who reacted to the selected message",
     ),
-    on_message(
+    on_reactable(
         "timeline::ShowEmoji",
         "Show the selected message's emoji large, with their names",
     ),
@@ -1486,6 +1506,7 @@ const BY_KEYS: &[(&str, &str)] = &[
     ("navigator::ToggleRows", "Show or hide the latest messages"),
     ("settings_editor::SelectFirst", "Go to the first setting"),
     ("source::ScrollToTop", "Go to the top"),
+    ("media_viewer::Top", "Go to the top"),
     ("tab_group::FocusDown", "Go to the group below"),
     ("tab_group::FocusLeft", "Go to the group on the left"),
     ("tab_group::FocusNext", "Go to the next group"),
@@ -1828,6 +1849,24 @@ fn removals(offer: &Offer) -> Vec<Filled> {
         "Remove from Kyubi and sign out",
         |account| Remove { account },
     )
+}
+
+/// One entry where the account is plain, else one for each account.
+fn account_settings(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::account_settings_actions::OpenSettings;
+    if offer.account_known || offer.accounts.len() == 1 {
+        return vec![filled(
+            OpenSettings::default(),
+            "Open this account's settings",
+        )];
+    }
+    let accounts = offer.accounts.iter();
+    accounts
+        .map(|(account, name)| {
+            let account = Some(*account);
+            naming(OpenSettings { account }, "Open the settings of", name)
+        })
+        .collect()
 }
 
 fn show_spaces(offer: &Offer) -> Vec<Filled> {

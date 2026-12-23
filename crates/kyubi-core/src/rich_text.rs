@@ -2130,7 +2130,15 @@ pub const RICH_TEXT_MAX_SPANS: usize = 4096;
 /// The most UTF-8 bytes of text one event's output holds (HS-5).
 pub const RICH_TEXT_MAX_TEXT: usize = 65536;
 
-/// The limits on one event's output (HS-4, HS-5).
+/// The most spans the output of a Markdown file holds (HS-5). A proposed value
+/// (D571).
+pub const DOCUMENT_MAX_SPANS: usize = 65536;
+
+/// The most UTF-8 bytes of text the output of a Markdown file holds (HS-5):
+/// 1 MiB. A proposed value (D571).
+pub const DOCUMENT_MAX_TEXT: usize = 1024 * 1024;
+
+/// The limits on the output of one event or one Markdown file (HS-4, HS-5).
 #[derive(Clone, Copy)]
 pub struct Limits {
     /// The deepest nesting of the output.
@@ -2154,6 +2162,21 @@ impl Limits {
             max_depth: RICH_TEXT_MAX_DEPTH,
             max_spans: RICH_TEXT_MAX_SPANS,
             max_text: RICH_TEXT_MAX_TEXT,
+        }
+    }
+
+    /// The limits kyubi sanitizes a Markdown file under (D571): a message's 32
+    /// levels, 65,536 spans and 1,048,576 bytes of text.
+    pub fn document() -> (limits: Limits)
+        ensures
+            limits.max_depth == 32,
+            limits.max_spans == 65_536,
+            limits.max_text == 1_048_576,
+    {
+        Limits {
+            max_depth: RICH_TEXT_MAX_DEPTH,
+            max_spans: DOCUMENT_MAX_SPANS,
+            max_text: DOCUMENT_MAX_TEXT,
         }
     }
 }

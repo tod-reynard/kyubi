@@ -135,6 +135,9 @@ pub(super) struct RemovalUi {
     dialogs: HashMap<u64, RemovalDialog>,
     /// Reads and runs in flight, for the idle signal.
     pub(super) pending: usize,
+    /// The accounts whose panels a run has closed, by index: from then on
+    /// their settings have no tab. A run that failed gives it back.
+    pub(super) leaving: Vec<usize>,
 }
 
 /// One of the dialog's actions, as [`Workspace::removal_step`] takes it.
@@ -429,6 +432,9 @@ impl Workspace {
         let closed = self.layout.close_account(AcctRef::new(raw)).is_ok();
         if closed {
             self.layout_changed(cx);
+            // The window's settings stay open, without the account's tab.
+            self.removal.leaving.push(index);
+            self.settle_tabs(cx);
         }
         // The user may be typing elsewhere meanwhile.
         if self.layout.focused_panel() != focused {
@@ -476,6 +482,9 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         self.removal.pending = self.removal.pending.saturating_sub(1);
+        let accounts = &self.accounts;
+        let others = |a: &usize| accounts.get(*a).is_some_and(|a| a.acct != acct);
+        self.removal.leaving.retain(others);
         match next {
             RemovalNext::Finished => {
                 let focused = self.layout.focused_panel();
@@ -584,6 +593,7 @@ impl Workspace {
         self.acting.forget_account(index);
         self.avatars.forget_account(index);
         self.previews.forget_account(index);
+        self.texts.forget_account(index);
         self.file_facts.forget_account(index);
         self.packs.forget_account(index);
         self.drafts.forget_account(index);
@@ -613,6 +623,7 @@ impl Workspace {
         }
         self.features.account_removed(index, acct, cx);
         self.forget_previous_account(index);
+        self.settle_tabs(cx);
         self.refresh_markers(cx);
     }
 

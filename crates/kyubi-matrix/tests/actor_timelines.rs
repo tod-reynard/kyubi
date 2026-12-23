@@ -1468,6 +1468,7 @@ async fn a_read_only_account_s_actor_sends_nothing() {
         account.command(Command::React {
             send_as,
             room,
+            thread: None,
             row,
             target: Target { acct, room },
             key: "+".to_owned(),

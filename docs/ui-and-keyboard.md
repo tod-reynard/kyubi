@@ -244,6 +244,12 @@ flowchart LR
   tab bar ends in a button that hides the dock. One of its panels is
   closed by name (`panel::Close { panel }`): from its tab's
   [menu](#context-menus) or by a middle click on the tab.
+- **A view that belongs in a dock goes back there**
+  ([D780](architecture.md#decision-records)). The log and the inbox
+  belong in the bottom dock. Closed anywhere else, by any key, button or
+  menu that closes tabs, they go back to it in place of closing. The
+  dock stays shown or hidden as it was, with the same tab in front; when
+  it is hidden, the status line says where the view went.
 - **Zoom** makes one tab group fill the window and hides every other
   group, docks included, until unzoom. Focus stays on the zoomed group:
   an edit that focuses any other group clears the zoom first
@@ -1640,7 +1646,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Room info | `RoomInfo` | (account, room) | the account's own store, followed through its actor; built 2026-12-22 ([Room info](#room-info), D362) | `kyubi-ui` | yes; opens the members and the search |
 | Profile | `Person` | (account, room, person) | the account's own store, followed through its actor, and the homeserver when the user opens it; built 2026-12-22 ([Profile](#profile), D440, D441) | `kyubi-ui` | yes; opens a room both are in, and the direct chat |
 | Search | `MessageSearch` | (account, room) or one account; all accounts at once is not built | the messages the account's event cache holds, read by its actor; built 2026-12-22 ([Search](#search), D360, D361) | `kyubi-ui` | yes; opens a message in its room |
-| Settings editor | `SettingsEditor` | A scope: application, profile, account, space or room (space and room through an account) | `kyubi-settings` registry ([configuration.md](configuration.md)) | `kyubi-ui` | |
+| Settings editor | `SettingsEditor` | The window, with a tab for all profiles, its profile and each of the profile's accounts (D660); or one room or space through an account | `kyubi-settings` registry ([configuration.md](configuration.md)) | `kyubi-ui` | |
 | Verification | `Verification` | One account | the account actor's verification flows and its device, recovery and backup states; built 2026-12-07 ([accounts-and-crypto.md](accounts-and-crypto.md#verification)) | `kyubi-ui` | |
 | Keymap editor | `KeymapEditor` | none | the loaded keymap layers ([below](#keymap-files-feature-bindings-and-conflicts)) | `kyubi-ui` | |
 | Log viewer | `LogViewer` | none; optional filter by `acct-id` | the in-memory log, unredacted (D155) | `kyubi-ui` | |
@@ -2132,7 +2138,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `secondary-j` | `hint::Start`: label every element on screen that can be pressed and every tab group; a label does what a click on its target does, and one finished with `shift` opens its target in a split where it can be ([Hint mode](#hint-mode), D122) | |
 | `f` / `shift-f` | the vim-like preset alone: `hint::Start` / `hint::StartSplit` (every label opens its target in a split where it can be); `standard` and `kyubi` reach `hint::StartSplit` from the palette | yes |
 | `?` | `help::Bindings` (all bindings for the focused context) | yes |
-| `secondary-,` | `workspace::OpenSettings`, the settings editor for the focused panel's context ([SettingsEditor](#settingseditor)) | |
+| `secondary-,` | `workspace::OpenSettings`, the window's settings ([SettingsEditor](#settingseditor)) | |
 | `space o r` / `o s` / `o k` / `o a` | open the navigator (D38; the room list before M3) / settings / keymap editor / account manager; an open one is focused, so `space o r` is the way to reach the navigator wherever it is | yes |
 | `space o n` | open the inbox in the bottom dock, or focus it where it is (`notifications::OpenInbox`, D430) | yes |
 | `space n n` | open the next unread room of any account, mentions first (`notifications::OpenNextUnread`, D430) | yes |
@@ -2146,6 +2152,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `space o m` / `o i` / `o h` / `o b` | open members / room info / thread list / space browser for the focused room | yes |
 | `space o /` | search every room of the focused account (`search::InAccount`); `/` in a timeline searches that room ([Search](#search)) | yes |
 | `space o v` | `verification::Open`: the verification panel of the focused panel's account, of the one selected in the account manager, or of the only account (built 2026-12-07; [Verification](#verification-panel)) | yes |
+| `space o c` | `account::OpenSettings`: the settings on the tab of the focused panel's account, of the one selected in the account manager, or of the only account; with `account`, of that one by its place on the rail (built 2026-12-23, D660). The other presets reach it through the account's menu and the palette | yes |
 | `space o f` | `features::Open`: the Features view, each account's feature modules and why each is active or not (built 2026-12-13; [Features view](#features-view)); the `standard` preset reaches it through the palette | yes |
 | `space d h` / `d l` / `d j` | `workspace::FocusDock(side)`: focus the left / right / bottom dock, showing it if hidden | yes |
 | `space d shift-h` / `d shift-l` / `d shift-j` | `workspace::ToggleDock(side)`: show or hide that dock | yes |
@@ -2531,23 +2538,31 @@ Context `SettingsEditor`
 *Built, 2026-12-01 (M3); rebuilt 2026-12-21
 ([D150](architecture.md#decision-records)):* `workspace::OpenSettings`
 (`secondary-,`, `space o s`, and the settings button in the window bar,
-`kyubi.bar.settings`) opens the editor for the focused panel's context
-(D11): its account for a timeline or an account's editor, the browsed
-account for the navigator, and the window, with its profile, otherwise.
-Each context is a panel of its own, kept for life, and opening it again
-focuses it.
+`kyubi.bar.settings`) opens the window's settings, called "Settings"
+whatever has the focus, and opening them again focuses them as they are.
+Since 2026-12-23 they belong to no account
+([D660](architecture.md#decision-records)): `account::OpenSettings`
+(`space o c`, "Settings" in an account's menu, and the palette) opens
+the same panel on that account's tab. The panel's tab has the settings
+icon and no account's avatar or colour.
 
 From the top: the heading and how many settings are listed, the search
-field, and the scope tabs ("All profiles", "Profile: <name>" and, for an
-account, the account). An editor opens on the profile. Below them is one
+field, and the scope tabs: "All profiles", "Profile: <name>" and one for
+each account of the profile, with its avatar and its user ID, in the
+rail's order. The tabs go on in further lines where they need to, and
+scroll past four. The editor opens on the profile. Below them is one
 scrolling list of every registered setting under a heading for each
 section, and at its left, where the panel is at least 640 px wide, the
-sections. The list keeps the selected setting in view. A row has the
-setting's title, description, widget and key, and notes in plain words:
-whom a change applies to where that is not the tab's scope, the default,
-and what overrides, limits or manages it, from `inspect`, `occurrences`
-and the core's `permits`. A bar at its left edge and a reset button mark
-a setting the edited file sets. The widget follows the value's type
+sections. The one in view is marked there as the settings are scrolled,
+and the selected setting's after a move or a press
+([D661](architecture.md#decision-records)). The list keeps the selected
+setting in view. A row has the setting's title, description, widget and
+key, and notes in plain words: whom a change applies to where that is
+not the tab's scope, the default, and what overrides, limits or manages
+it, on the first two tabs each account of the profile that has a value
+of its own among them, from `inspect`, `occurrences` and the core's
+`permits`. A bar at its left edge and a reset button mark a setting the
+edited file sets. The widget follows the value's type
 ([configuration.md](configuration.md#the-settings-ui)). The search's
 words and filters are D150's, and the core decides which settings it
 lists (SE-1 to SE-8).
@@ -2555,24 +2570,27 @@ lists (SE-1 to SE-8).
 A write goes through `Settings::write`, and a refusal shows the
 `WriteError`'s text, which names the step and never the value. A YAML
 file being edited shows D40's style notice. A move closes the value
-field and the list of choices, so what was typed for one setting is
-never applied to another. A feature module's settings name it; an
+field and the list of choices, and so does another scope tab, so what
+was typed for one setting or account is never applied to another. When
+the account of the tab shown leaves the profile, the editor lists
+nothing and says to choose another tab, and until then no key or press
+changes a setting. A feature module's settings name it; an
 `Experimental` module's come last, under "Experimental"
 (`kyubi.panel.settings.<p>.heading.experimental`); a setting read when
 an account's client is built says that it takes effect at the account's
 next start; `network.direct.ipv4_only`, read when kyubi starts, that it
 takes effect when kyubi is restarted; and `network.require_tor`, which
 stops the accounts it rules out as soon as it is on, that turning it off
-waits for a restart. In an account's editor a module whose gate is
-closed for the account marks its settings "inactive here"
+waits for a restart. On an account's tab a module whose gate is closed
+for the account marks its settings "inactive here"
 ([features-and-mscs.md](features-and-mscs.md#settings-contributions)).
 
 | Keys | Action | Not in text |
 |---|---|---|
 | `j` / `down`, `k` / `up` | next / previous setting, or choice while a list of choices is open (`settings_editor::SelectNext`, `SelectPrev`); `settings_editor::Select {key}` selects one by key | letters only |
 | `g g` / `home`, `shift-g` / `end` | first / last (`settings_editor::SelectFirst`, `SelectLast`) | letters only |
-| `}` / `pagedown`, `{` / `pageup` | the first setting of the next / previous section (`settings_editor::NextSection`, `PrevSection`); `settings_editor::SelectSection {section}` goes to one by name, as a click in the list of sections does | brackets only |
-| `]` / `[` | the next, narrower / previous, broader scope tab (`settings_editor::NextTarget`, `PrevTarget`); `settings_editor::SetTarget {scope}` picks `application`, `profile` or `account` | yes |
+| `}` / `pagedown`, `{` / `pageup` | the first setting of the section after / before the marked one (`settings_editor::NextSection`, `PrevSection`); `settings_editor::SelectSection {section}` goes to one by name, as a click in the list of sections does | brackets only |
+| `]` / `right`, `[` / `left` | the next / previous scope tab (`settings_editor::NextTarget`, `PrevTarget`; the arrow keys since 2026-12-23, B661); `settings_editor::SetTarget {scope, account}` picks `application`, `profile`, or `account` with the account's place on the rail, which may be left out where there is only one | brackets only |
 | `enter`, `e` | change the selected setting (`settings_editor::Edit`): turn a checkbox over, open a list of choices, or open the value field; `settings_editor::Set {key, value}` gives a setting a value by its text | `e` only |
 | `x` / `delete` | remove the setting from the edited file, so that broader scopes show through (`settings_editor::Reset`) | `x` only |
 | `/` / `secondary-f` | search (`settings_editor::FocusSearch`) | `/` only |
@@ -2812,7 +2830,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `+` | open the [emoji picker](#the-emoji-picker) for a reaction (`timeline::PickReaction`) | yes |
 | `1` … `9` | toggle the nth existing reaction | yes |
 | `y` / `shift-y` | copy the plain text, or the part of it that is selected (`timeline::CopyText`, D207) / copy a permalink | yes |
-| `o`; `enter` in the vim-like and standard presets | open what the message holds (`media::Open`, D301): an image in the [media viewer](#media-viewer), another file in the save dialog, else the message's first link. In the `kyubi` preset `enter` replies (D101) | yes |
+| `o`; `enter` in the vim-like and standard presets | open what the message holds (`media::Open`, D301): an image or a text file in the [media viewer](#media-viewer), another file in the save dialog, else the message's first link. In the `kyubi` preset `enter` replies (D101) | yes |
 | `s`, `secondary-s` | save the message's file, or give up fetching it (`media::Save`, D300; [Files in messages](#files-in-messages)); the `standard` preset has `secondary-s` alone. In a thread panel and an event panel too, as `o` is | yes |
 | `shift-v` | open the event's text read-only, to select a part of it by key (`timeline::SelectText`, D207): there `y` or `enter` copies the part, or all of it, and closes it, and `escape` closes it | yes |
 | `ctrl-c` (`cmd-c`) | copy the text selected in the window, from anywhere, or the selected message where none is (`input::Copy`; in a field, the field's own selection first) | no |
@@ -2824,6 +2842,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `g e` | show the emoji of the event large, each once with its name and short codes, or close that: a card like that of who reacted, in its place (`timeline::ShowEmoji`, D514) | yes |
 | `g h` | reveal the message's spoilers, or mask them again (`timeline::ToggleSpoilers`; also a click on the masked text) | yes |
 | `g d` | open the message's collapsed `details`, or close them again (`timeline::ToggleDetails`, D139; also a click on a summary) | yes |
+| `g l` | load the message the selected reply answers, after that failed (`timeline::LoadReplied`, D691; also *Try again* on the quote) | yes |
 | `g i` | load the message's image where it waits for a click or did not load (`timeline::ShowImage`, D190; also a click on the tile in its place) | yes |
 | `g m` | show what the message's file gives away, such as where a picture was taken, or hide it again (`media::ShowDetails`, D580; [Metadata of files](#metadata-of-files)). This key and the next two hold in a thread panel and an event panel too | yes |
 | `g shift-m` | hide the warning about a file of the user's own until kyubi quits (`media::HideWarning`, D581) | yes |
@@ -2937,9 +2956,10 @@ asks the same way (2026-12-05): its `AlertDialog` is
 `kyubi.panel.thread.<p>.send_confirm`, the keys are bound in
 `ThreadPanel && send_confirming && !Input`, its draft stays until the
 reply is queued, and its snapshot's `send_as` names `thread_reply`. A
-reply the actor refuses because the thread's root is one the key pool
-shows from another account's keys (KS-24), from a thread panel opened
-other than from the root's row, waits behind the same dialog
+reaction to a thread's message waits there too, as `react` (2026-12-23,
+D614). A reply the actor refuses because the thread's root is one the
+key pool shows from another account's keys (KS-24), from a thread panel
+opened other than from the root's row, waits behind the same dialog
 (2026-12-13): its text names the account whose keys decrypted the root
 and the one replying (D46), `send_as::Confirm` sends that reply again
 confirmed, the next reply asks again, and the snapshot's `send_as` names
@@ -3125,8 +3145,10 @@ hosted by `kyubi-ui`.
 | `e`; `shift-d`, `delete` | edit, delete the selected message, as in a [timeline](#timelineevent) (D250) | yes |
 | `g a` / `g x` | send again / give up what was not sent, as in a [timeline](#timelineevent) (D251) | yes |
 | `g f` | forward the selected message, as in a [timeline](#timelineevent) (D252) | yes |
+| `g l` | load the message the selected reply answers, after that failed, as in a [timeline](#timelineevent) (D691) | yes |
 | `y` | copy the selected message's text (`timeline::CopyText`) | yes |
 | `.` | the menu of the selected message | yes |
+| `+`; `1` … `9`; `g +` | pick a reaction to the selected message, toggle its nth reaction, show who reacted, as in a [timeline](#timelineevent); the `kyubi` preset's quick reactions `l`, `h` and `d` too (built 2026-12-23, D614). `r` writes in the thread here | yes |
 | `o`, `g h`, `g d` | on the selected message, as in a timeline panel: open what it holds, an image, another file or its first link (`media::Open`, D301), reveal or mask its spoilers, open or close its `details` (`timeline::ToggleSpoilers`, `ToggleDetails`; built 2026-12-22, D382; also a click). The link's question waits in this panel and is answered with the timeline's keys | yes |
 
 *Built (2026-12-03):* the thread panel (view `thread`, key context
@@ -3672,6 +3694,7 @@ as a timeline panel's does (D25), in context `EventPanel && !Input`:
 | `shift-g`, `end` | select the newest loaded row (`event::SelectNewestRow`) | yes |
 | `o`, `g h`, `g d` | open what the selected message holds, an image, another file or its first link (`media::Open`, D301), reveal or mask its spoilers, open or close its `details`, as in a timeline panel (`timeline::ToggleSpoilers`, `ToggleDetails`; built 2026-12-22, D382; also a click) | yes |
 | `g f` | forward the selected message, as in a [timeline](#timelineevent) (D252) | yes |
+| `g l` | load the message the selected reply answers, after that failed, as in a [timeline](#timelineevent) (D691) | yes |
 
 Each goes where the core's `move_selection` says (TL-4 to TL-7) over the
 rows as the panel draws them: the selection rests where it would on a
@@ -4074,13 +4097,15 @@ and `shift-f` outside text.
   link or spoiler records the bounds of its first run of text. A test
   (`a11y.rs`) fails on a click handler outside `Pressable` that it does
   not list. Only what the last frame drew registers, so a virtualized
-  list's hidden rows do not. A group's label stands at its middle, a
-  line high, so that the group's extent does not join the rows beside it
-  into one row of reading order. The bounds are rounded to integer
-  pixels before they leave `kyubi-ui`. The snapshot names each target by
-  its `accessibility_id`, `kyubi.group.<index.generation>` for a group
-  (automation protocol 31). Not yet targets: the other text fields, and
-  what an overlay covers is still labelled
+  list's hidden rows do not. Over the [media viewer](#media-viewer) only
+  what it shows itself is labelled (2026-12-23). A group's label stands
+  at its middle, a line high, so that the group's extent does not join
+  the rows beside it into one row of reading order. The bounds are
+  rounded to integer pixels before they leave `kyubi-ui`. The snapshot
+  names each target by its `accessibility_id`,
+  `kyubi.group.<index.generation>` for a group (automation protocol 31).
+  Not yet targets: the other text fields, and what an overlay covers is
+  still labelled
   ([TODO.md](../TODO.md#planned-features-and-exploratory-plans), "Hint
   mode in the shell").
 - **Labels.** Drawn from `keyboard.hint_alphabet` (default
@@ -4190,7 +4215,7 @@ names the subject by its per-process key and `at` a place in the window.
 | A subspace | fold or unfold; notifications; settings, reset settings; leave |
 | A space's tab | show its rooms, use the usual order (a space with an order of its own), browse space; notifications; space settings, reset space settings; leave space |
 | The button for the order of the rooms | the orders the list is not in, use the usual order (D450) |
-| An account of the rail | show its rooms, mute or take the mute off, verification and recovery, manage accounts, move to another profile |
+| An account of the rail | show its rooms, verification and recovery, settings, mute or take the mute off, manage accounts, move to another profile |
 | The profile's chip in the window bar | switch profile, rename profile, new profile, disconnect |
 | A panel, by its tab, a room's header or its row under *On screen* | keep open (a preview); for a room, go to the first unread message, search messages, room info; close, close other tabs, close the group; move to a split right or below; zoom; collapse to a strip, or keep expanded, beside other groups; move to the centre, the right or the bottom dock |
 | The same in a dock | close; move to the centre or the other dock; hide and auto-hide the dock |
@@ -4892,9 +4917,14 @@ timeline, a thread panel and an event panel.
 
 - **What a message shows.** A message with a file other than an image
   shows a card: a symbol, the file's name, its declared size and *Save*.
-  An image shows its preview, with *Save* among the message's buttons
-  and in its menu. The name and the size are the sender's words and
-  decide nothing.
+  The card of a text file has its first ten lines under that,
+  highlighted, and how many follow
+  ([D570](architecture.md#decision-records)). They load as an image's
+  preview does, by `privacy.media.autoload`, where the event names a
+  size of at most 256 KiB. A click on the card, `o` and *Open file* in
+  the menu open it in the [media viewer](#media-viewer). An image shows
+  its preview, with *Save* among the message's buttons and in its menu.
+  The name and the size are the sender's words and decide nothing.
 - **Saving.** `media::Save` (`s`, `secondary-s`, the button, *Save file*
   in the menu and in the palette, and the same in the media viewer). The
   account's actor fetches the file whole and decrypts it. Then the
@@ -5016,8 +5046,10 @@ say.
 
 ### Media viewer
 
-*Built for images (2026-12-22,
-[D301](architecture.md#decision-records)).* `media::Open` on a message
+*Built for images (2026-12-22, [D301](architecture.md#decision-records))
+and for text files (2026-12-23,
+[D570, D571](architecture.md#decision-records);
+[Text files](#text-files-in-the-viewer)).* `media::Open` on a message
 with an image, by a click on its preview, `o`, or `enter` in the
 vim-like and standard presets, covers the window with the image. It is
 an overlay: no tab opens, nothing under it moves, and the focus goes
@@ -5025,7 +5057,7 @@ back to the panel it came from.
 
 | Keys (context `MediaViewer`) | Action |
 |---|---|
-| `left` / `right`, and `h` / `l` in the vim-like preset | the image before / after it among those the panel has loaded; at either end it stays |
+| `left` / `right`, and `h` / `l` in the vim-like preset | the image or text file before / after it among those the panel has loaded; at either end it stays |
 | `enter` (`kyubi`), `r` (vim-like) | reply to its message (`timeline::Reply`) |
 | `r` (`kyubi`), `shift-r` (vim-like) | pick a reaction to it (`timeline::PickReaction`) |
 | `l` / `h` / `d` (`kyubi`) | react with a thumb up / a heart / a thumb down, or take that back (`timeline::React`) |
@@ -5064,8 +5096,11 @@ closes the viewer.
   it is stand at the top, a caption at the bottom.
 - **When it closes by itself:** its message is deleted, its account is
   removed, the palette opens, or something it covers takes the focus. A
-  message that only left the loaded rows is still shown. Hint mode and a
-  menu's key are refused while it is open.
+  message that only left the loaded rows is still shown. A menu's key is
+  refused while it is open.
+- **Hint mode** labels the viewer's own buttons, a document's links and
+  the question about a link, and nothing under the viewer. It is refused
+  while the emoji picker is open over it.
 - **Which scale comes next** and what a message opens are the core's
   ([verification.md §97](verification.md#97-received-files)). Where the
   image is drawn is pixel geometry (`kyubi-ui`
@@ -5076,10 +5111,51 @@ closes the viewer.
   `.reply`, `.react`, `.reaction.<n>`, `.thumbs_up`, `.heart`,
   `.thumbs_down`). The snapshot's `viewer` names the panel, the row, the
   image's state, the scale and which of how many it is (automation
-  protocol 40).
+  protocol 40). For a text file `text` says whether it is shown as
+  `text`, `document` or `source`, and `line` is the first line in sight;
+  a row's `rich.text` is the state of its card (automation protocol 62).
+  None holds a word of the file.
 
-Not built: videos, sounds and animations, a room's media apart from its
-messages, and a strip of thumbnails.
+#### Text files in the viewer
+
+*Built 2026-12-23 ([D570, D571](architecture.md#decision-records);
+`kyubi-ui` `workspace/text_page.rs`,
+`workspace/rich_rows/document.rs`).* A text file fills the window's
+width, with its lines numbered, wrapped and highlighted by the file's
+name. A Markdown file opens rendered, in a column of 760 design pixels,
+and *Show the source* goes to its text and back.
+
+| Keys (a text file in the viewer) | Action |
+|---|---|
+| `j` / `k`, `down` / `up` | three lines on / back |
+| `pagedown` / `pageup`, `ctrl-d` / `ctrl-u` | a page / half a page on / back |
+| `g g`, `home` / `shift-g`, `end` | the beginning / the end |
+| `y`, `secondary-shift-c` in the `standard` preset | copy the whole file (`media_viewer::CopyText`) |
+| `m`, `secondary-shift-v` in the `standard` preset | a Markdown file's source or its document (`media_viewer::ToggleSource`) |
+
+The other keys are the viewer's, but those of the zoom.
+
+- **Selecting.** A drag selects, and `secondary-c` copies the file's own
+  characters, without the numbers and the breaks at the window's width.
+- **What cannot be seen is named:** `[U+202E]`, in the colour of an
+  error, stands for a control character, one that turns the direction of
+  the text and one without a width. A copy of the file or its source
+  holds the character. A document names them too, in the colour of its
+  text.
+- **Links** of a document do what a message's do, with the same question
+  before a browser opens, drawn over the viewer. A link to a room closes
+  the viewer first. A relative link is text. Nothing is fetched for a
+  document: an image is its description.
+- **What it says instead of a file:** that it is loading, that it is not
+  text, that it is over 4 MiB, or that fetching it failed, with *Save*
+  in reach. A document cut short, and a Markdown file shown as its
+  source for its size, its depth or its HTML, has a line that says so.
+
+Not built: a search in the file, text in other encodings than UTF-8 and
+UTF-16, and selecting by key.
+
+Not built for the viewer as a whole: videos, sounds and animations, a
+room's media apart from its messages, and a strip of thumbnails.
 
 ### Keyboard selection and focusable rows
 
@@ -5180,14 +5256,17 @@ people who sent it ([D267](architecture.md#decision-records)); `g +`
 (`timeline::ShowReactions`) shows the same of every reaction to the
 selected message, in a card between the rows and the composer. Both name
 the emoji and give its short codes above the people
-([D514](architecture.md#decision-records)).
+([D514](architecture.md#decision-records)). A thread panel's messages
+have both, and the card of a message's emoji (`g e`) too (built
+2026-12-23, [D614](architecture.md#decision-records)).
 
 - The names come from the account's stored member list, as those of the
   readers do, and a name that changes is drawn at once.
 - A reaction's label is its key, its count and the display names, such
   as "👍 3: you, Mika and Ren". The card is
-  `kyubi.panel.timeline.<p>.reacted`, a `Group`, with a `List` of the
-  same labels.
+  `kyubi.panel.timeline.<p>.reacted`, in a thread panel
+  `kyubi.panel.thread.<p>.reacted`, a `Group`, with a `List` of the same
+  labels.
 - While the card is open the panel's key context has `reactions_open`,
   and the rows keep their keys.
 
@@ -5604,6 +5683,13 @@ handling, and stable accessibility IDs.
   uses matrix-sdk-ui's `Timeline::send_reply`. Reply fallbacks are not
   added
   ([spec, rich replies](https://spec.matrix.org/v1.19/client-server-api/#rich-replies)).
+  Over a reply stands the message it answers, its sender and its text on
+  one line. Where the timeline has not loaded that message, it is looked
+  for on the device and then asked of the homeserver, when the reply is
+  on screen, and the quote says what came of it: deleted, not
+  decryptable, from someone the account ignores, refused, or failed with
+  a *Try again* button (`kyubi.panel.<view>.<p>.row.<row>.quote.retry`;
+  D690, D691, built 2026-12-23).
 - **Edits** (built 2026-12-22,
   [D250](architecture.md#decision-records)). `e` on an own event, or
   `up` in an empty composer, loads the event's text into the draft in
@@ -5665,9 +5751,10 @@ handling, and stable accessibility IDs.
   cannot be drawn by two panels (it holds one layout and one IME
   anchor), and what is typed in one is written to the others at once. A
   second window does not exist yet. While the message a stored draft
-  answers is not loaded, the composer says so and does not send;
-  `escape` drops the reply. What that keeps of IME composition and undo
-  in gpui-base's textarea is
+  answers is looked for, or where it cannot be answered, the composer
+  says so and does not send; after a failure *Try again* is there, and
+  `escape` drops the reply ([D692](architecture.md#decision-records)).
+  What that keeps of IME composition and undo in gpui-base's textarea is
   [Q108](open-questions.md#settled-by-a-test-or-prototype), answered by
   a prototype on 2026-12-14: a composition stays in its own composer,
   but a composer's undo history is cleared once another composer has
@@ -6388,8 +6475,9 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   editor (built M3, 2026-12-01) names its rows
   `kyubi.panel.settings.<p>.setting.<key>`, with `<key>` the setting's
   registered key, which is a public name and no identifier; its scope
-  tabs `.target.application`, `.target.profile` and `.target.account`;
-  and its value field, YAML notice and message `.value`, `.notice` and
+  tabs `.target.application`, `.target.profile` and
+  `.target.account.<n>`, with `<n>` the account's place on the rail; and
+  its value field, YAML notice and message `.value`, `.notice` and
   `.message`. Timeline rows append a per-process interned integer too
   (`.row.<k>`), not the `TimelineRow` stable ID their element IDs use,
   because the in-process element ID never leaves the process and this
@@ -6520,12 +6608,12 @@ above, with the gaps listed below. The roles in use:
   (`outside`, `direct` or the space's key),
   `navigator::Select { entry }`, `timeline::SelectRow { row }`,
   `settings_editor::Select { key }` or
-  `settings_editor::SetTarget { scope }`. Their arguments are the keys
-  the elements' IDs carry. The new ones have no default binding, as
-  `settings_editor::Select` has none; `kyubi-ctl do` and the OS tree
-  reach them. A timeline row is an `Article`, on which UIA offers
-  neither SelectionItem nor Invoke, so on Windows the OS tree cannot
-  select one; AT-SPI's `click` can
+  `settings_editor::SetTarget { scope, account }`. Their arguments are
+  the keys the elements' IDs carry. The new ones have no default
+  binding, as `settings_editor::Select` has none; `kyubi-ctl do` and the
+  OS tree reach them. A timeline row is an `Article`, on which UIA
+  offers neither SelectionItem nor Invoke, so on Windows the OS tree
+  cannot select one; AT-SPI's `click` can
   ([Q165](open-questions.md#for-the-user)). Selecting an element inside
   a panel that is already its group's active tab only focuses the group.
   Since 2026-12-13 (M6 task 8A) the other elements with a selected state
@@ -6540,8 +6628,10 @@ above, with the gaps listed below. The roles in use:
   (`event::SelectRow { row }`). The spaces and threads modules' actions
   carry no arguments, so the selects of their views are the host's. Each
   selects what its view lists, as `j` and `k` move the selection, and
-  refuses in the status line what it does not list; a space browser's
-  row is not selected while the leave question waits. The drift test's
+  refuses in the status line what it does not list (since 2026-12-23 a
+  timeline or thread panel then has no message selected, so that what
+  follows never acts on the one selected before); a space browser's row
+  is not selected while the leave question waits. The drift test's
   exception lines name the relative moves the keyboard reaches the same
   selection through for the members view, the pinned list and the event
   panel (`event::SelectNextRow` and `SelectPrevRow`, since 2026-12-13):

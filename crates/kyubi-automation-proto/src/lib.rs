@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 64;
+pub const PROTOCOL_VERSION: u32 = 69;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -480,20 +480,31 @@ pub struct SwitcherSnapshot {
 /// The open media viewer (D301).
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ViewerSnapshot {
-    /// The panel whose image it shows.
+    /// The panel whose image or text file it shows.
     pub panel: u64,
-    /// The row the image is in, as `msg:<k>`; none for the picture of a
+    /// The row the file is in, as `msg:<k>`; none for the picture of a
     /// person view (protocol 51).
     pub row: Option<String>,
-    /// `loading`, `shown`, `too_large`, `held` or `failed`.
+    /// `loading`, `shown`, `too_large`, `held`, `not_text` (protocol 61) or
+    /// `failed`.
     pub image: String,
+    /// What a text file is shown as (D570, protocol 61): `text`, or for a
+    /// Markdown file `document` or `source`
+    /// (`media_viewer::ToggleSource`); none for an image, and until it is
+    /// there.
+    #[serde(default)]
+    pub text: Option<String>,
+    /// The number of the line at the top of a text file (protocol 61); none
+    /// while a document is shown.
+    #[serde(default)]
+    pub line: Option<u32>,
     /// The scale in thousandths of a device pixel for each image pixel; none
     /// while the image is fitted to the window.
     pub scale: Option<u32>,
-    /// The image's place among the panel's, from 1; none once its row has
+    /// Its place among the panel's images and text files, from 1; none once its row has
     /// left the loaded ones.
     pub nth: Option<usize>,
-    /// How many images the panel has loaded.
+    /// How many images and text files the panel has loaded.
     pub count: usize,
 }
 
@@ -776,9 +787,10 @@ pub enum PanelModel {
         #[serde(default)]
         threads: Option<Box<PanelModel>>,
     },
-    /// A settings editor, for one account or for the window.
+    /// A settings editor: the window's, or one of a room or a space.
     Settings {
-        /// `acct:<n>` for an account's editor; none for the window's.
+        /// `acct:<n>` for the account whose tab is shown (protocol 65), or
+        /// whose room or space it is; none for the other tabs.
         account: Option<String>,
         /// `room:<k>` for the editor of a room or a space, where a list or a
         /// panel names it too (protocol 44).
@@ -788,8 +800,9 @@ pub enum PanelModel {
         /// own (protocol 44).
         #[serde(default)]
         resetting: bool,
-        /// The scopes it can edit: `application`, `profile:<name>` and
-        /// `account`, or `room` or `space` alone (protocol 44).
+        /// Its scope tabs: `application`, `profile:<name>` and `acct:<n>`
+        /// for each account of the profile (protocol 65), or `room` or
+        /// `space` alone (protocol 44).
         targets: Vec<SettingsTargetSnapshot>,
         /// The edited file's format: `jsonc`, `toml` or `yaml`.
         format: String,
@@ -1882,13 +1895,17 @@ pub struct SettingRowSnapshot {
     pub set_in: Option<String>,
     /// Why no scope of the editor may hold it, as the core's reason code.
     pub refusal: Option<String>,
-    /// Later layers that win over the edited scope's value.
+    /// Later layers that win over the edited scope's value; on the tabs of
+    /// all profiles and of the profile, also `acct:<n>` for each account
+    /// of the profile whose own value does (protocol 65).
     pub overridden_by: Vec<String>,
     /// Layers that made the value safer or clamped it.
     pub limited_by: Vec<String>,
     /// The policy layer that pins the value, when one does.
     pub managed_by: Option<String>,
-    /// Other file sections that set it.
+    /// Other file sections that set it: `acct:<n>` for another account of
+    /// the profile, and `elsewhere`, once, for all accounts outside it
+    /// (protocol 65).
     pub also_set_in: Vec<String>,
     /// Whether it is selected.
     pub selected: bool,
@@ -2058,6 +2075,12 @@ pub struct RichSnapshot {
     /// is `kyubi.panel.timeline.<p>.row.<k>.details.<n>`.
     #[serde(default)]
     pub details: Vec<String>,
+    /// What the quote over a reply shows of the message it answers (D691):
+    /// `loading`, `own`, `pooled`, `undecryptable`, `deleted`, `ignored`,
+    /// `refused`, or `failed` until `timeline::LoadReplied` asks again; none
+    /// for a row that is no reply.
+    #[serde(default)]
+    pub quote: Option<String>,
     /// What stands for an image message's image (D190): `loading`,
     /// `shown`, `held` until `timeline::ShowImage` asks for it, `too_large`
     /// or `failed`; none for any other row. It is
@@ -2069,6 +2092,11 @@ pub struct RichSnapshot {
     /// open, or `writing`; none for a row without a file.
     #[serde(default)]
     pub file: Option<String>,
+    /// What the card of a file that claims to be text shows of it (D570,
+    /// protocol 61): `loading`, `shown`, `not_loaded`, `held`, `too_large`,
+    /// `not_text` or `failed`; none for any other row.
+    #[serde(default)]
+    pub text: Option<String>,
     /// What the message's file gives away (D580, protocol 64); none for a
     /// row without a file that was sent.
     #[serde(default)]

@@ -821,7 +821,8 @@ summarises them for tests. In code:
   outside the overdraw are not in the tree. How NVDA, Orca and VoiceOver
   cope is [Q11](../open-questions.md#settled-by-a-test-or-prototype).
 - **No `.cached(..)` views** for anything a test or assistive technology
-  must see, while zed issue #66690 drops their nodes.
+  must see, while zed issue #66690 drops their nodes (upstream wait
+  `gpui-cached-views`).
 - **Inputs carry their own semantics.** gpui-base's `Input` and
   `Textarea` take role, label, placeholder and `accessibility_id` from
   `InputBaseState::set_accessibility(InputAccessibility)`, which also

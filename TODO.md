@@ -235,11 +235,12 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       and its citation updated. - **gpui-component 1.1.0**
       (2026-12-21) resolves under the seven-day cooldown from
       2026-12-28; bump `gpui-component` and `gpui-base` then, with the
-      GPUI it pins. - **On screen.** A bundled COLRv0 face drawn in
-      colour on macOS and Linux (D133's condition) is read in the
-      sources, not seen; an automation screenshot on each settles it.
-      Done when the citations name 0.3.0 or a dated earlier read, the
-      1.1.0 bump has landed, and the screenshots are recorded.
+      GPUI it pins (upstream wait `gpui-component-1-1`). -
+      **On screen.** A bundled COLRv0 face drawn in colour on macOS
+      and Linux (D133's condition) is read in the sources, not seen;
+      an automation screenshot on each settles it. Done when the
+      citations name 0.3.0 or a dated earlier read, the 1.1.0 bump has
+      landed, and the screenshots are recorded.
 
 - [ ] What the login form still lacks
       ([accounts-and-crypto.md](docs/accounts-and-crypto.md#adding-an-account),
@@ -276,7 +277,8 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       ([dependencies.md](docs/dependencies.md#the-first-lockfiles)). The
       owner may dismiss the alert as a tolerable risk with the same
       reason, which stops the failing job, or leave it. Done when arti
-      takes `rsa` 0.10 and the alert closes, or the alert is dismissed.
+      takes `rsa` 0.10 (upstream wait `arti-rsa`; 0.49.0 does not, read
+      2026-12-23) and the alert closes, or the alert is dismissed.
 
 - [ ] A `deny.toml` skip list for duplicate crate versions, one entry
       per duplicate with its reason. The first lockfiles have about 110
@@ -470,16 +472,8 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     (`toggle_reaction_with_extra_content`) but whose timeline does not
     give it out.
 
-  Done when each is built with its view test or turned down.
-
-- [ ] Late answers that move the focus (B301 in
-      [docs/bug-ledger.md](docs/bug-ledger.md)). Going to a pinned
-      message (`go_to_pinned`) and following a link to a message ask the
-      account where it is and go there when the answer comes, wherever
-      the user is by then. Done when both give up once the panel they
-      were asked from has lost the focus, as `search::Open` and
-      `timeline::GoToUnread` do, each with a view test whose account
-      answers late.
+  Done when each is built with its view test or turned down. The
+  proposal is the upstream wait `sdk-custom-reactions`.
 
 - [ ] What the message search and the room info view leave out
       ([D360 to D362](docs/architecture.md#decision-records), built
@@ -505,6 +499,18 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     ([Q470](docs/open-questions.md#for-the-user));
   - changing a room's avatar, where the account may. Its name and topic
     are in the Manage view (D471), which room info has a button to.
+
+- [ ] A slow read receipt holds an account's other commands back.
+      *Problem:* the actor (`kyubi-matrix`'s `account/actor.rs`) waits
+      for the homeserver's answer to a read receipt or typing notice
+      before it takes the next command, so with a homeserver that hangs,
+      opening a room holds up the next click for as long as the request
+      may take (seen in the running app on 2026-12-23; B706 fixed it for
+      replied-to messages alone). *Intended outcome:* no command waits
+      for the answer to one it does not depend on, and receipts keep
+      their order. *Done when* a test leaves each such request
+      unanswered and the next command still acts, and a stop still ends
+      the request (D322).
 
 - [ ] A mute waits behind what its account is doing. The account's actor
       takes one command at a time, and opening a room, joining one or
@@ -542,7 +548,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       ([D212](docs/architecture.md#decision-records)). It lists the
       characters of Emoji 17.0 and 18.0, which `unicode-properties`
       0.1.3 does not know; 0.1.5 does, but `gpui_platform_web` 0.3.0
-      requires `=0.1.3`. Done when the crate is at 0.1.5 or later and
+      requires `=0.1.3` (upstream wait `gpui-unicode-properties`; GPUI's
+      main branch no longer does, read 2026-12-23). Done when the crate
+      is at 0.1.5 or later and
       `emoji::tests::the_newest_emoji_are_emoji` passes without the
       list.
 
@@ -845,10 +853,11 @@ What M6 built is under Done. What is left of the rules in
       refused `kyubi-ctl a11y increment` on the centre's divider
       (`UIA_E_INVALIDOPERATION`, CI run 49297622598), because AccessKit
       reports a `Splitter`'s RangeValue read-only (AccessKit issue 866,
-      [Q314](docs/open-questions.md#waiting-on-upstream)). Since
-      2026-12-14 the contract test expects that refusal on Windows (both
-      steps refused with that HRESULT, the weights unchanged) and fails
-      once a step goes through; Linux still asserts the move. In CI run
+      [Q314](docs/open-questions.md#waiting-on-upstream), upstream wait
+      `accesskit-splitter`). Since 2026-12-14 the contract test expects
+      that refusal on Windows (both steps refused with that HRESULT, the
+      weights unchanged) and fails once a step goes through; Linux still
+      asserts the move. In CI run
       49316517539 the whole contract test passed in `gui-windows`'s
       `a11y` tier (`RAN tier=a11y`), dividers in GPUI's tree included,
       and on Linux in a11y-linux run 49316517518. Left: changing a weight
@@ -935,10 +944,11 @@ What M6 built is under Done. What is left of the rules in
       node the window's content area as its bounds
       ([`begin_frame`](https://github.com/zed-industries/gpui/blob/main/crates/gpui/src/window/a11y.rs),
       read 2026-12-22, still versioned 0.3.0), so there is nothing to
-      report to GPUI and this waits for its next release. That Orca
-      clips by an unhelpful rectangle could still be reported to Orca;
-      that is the owner's to send. Done when the `orca-linux` workflow's
-      flat review speaks timeline rows, with a pin that carries the fix.
+      report to GPUI and this waits for its next release (upstream wait
+      `gpui-root-bounds`). That Orca clips by an unhelpful rectangle
+      could still be reported to Orca; that is the owner's to send. Done
+      when the `orca-linux` workflow's flat review speaks timeline rows,
+      with a pin that carries the fix.
 
 ## Verified core
 
@@ -1087,11 +1097,12 @@ What M6 built is under Done. What is left of the rules in
       on its way, which the SDK redacts afterwards under the room's
       lock: until that ends, a command for the room waits, and the
       account's actor with it. Ways out: an upstream change that gives
-      `Room::redact` a request setting; a limit for all of the client's
-      requests, which would change how soon sync gives up (D107); or a
-      bar once the first request has waited for some seconds, which
-      needs a case in ME-10. Done when a room held back this way says so
-      within half a minute, with a test whose `/redact/` answers 503.
+      `Room::redact` a request setting (upstream wait
+      `sdk-redaction-retry`); a limit for all of the client's requests,
+      which would change how soon sync gives up (D107); or a bar once
+      the first request has waited for some seconds, which needs a case
+      in ME-10. Done when a room held back this way says so within half
+      a minute, with a test whose `/redact/` answers 503.
 
 - [ ] The second check of the log table's selection
       ([D77](docs/architecture.md#decision-records),
@@ -1252,8 +1263,9 @@ What M6 built is under Done. What is left of the rules in
       ([D281](docs/architecture.md#decision-records), B220). The report
       is the owner's to send, to the project's security contact first.
       Done when it is reported and the answer is recorded; once the SDK
-      checks, `ThisRoomOnly` is needed only where the client holds no
-      create event.
+      checks (upstream wait `sdk-leave-room`; 0.21.0 does not, read
+      2026-12-23), `ThisRoomOnly` is needed only where the client holds
+      no create event.
 
 - [ ] The tests of joining and leaving a room, and of an invitation to a
       space (JL-1 to JL-5, JL-7, RL-24;
@@ -1563,7 +1575,8 @@ What M6 built is under Done. What is left of the rules in
       checked), but the event is not sent again after a restart, so what
       it saw would have to be kept. Done when a value of a wrong type
       holds media back, also after a restart, or upstream stores the raw
-      event; with the test
+      event (upstream wait `sdk-raw-account-data`; kyubi can close this
+      leak without it); with the test
       `a_media_setting_is_read_from_the_room_then_the_account` covering
       `false`.
 
@@ -1746,7 +1759,8 @@ What M6 built is under Done. What is left of the rules in
       none. Kyubi asks for its own user's keys once more (D396); another
       user's new device stays missed until that user's devices change
       again. The owner sends reports. Done when the report is out, or
-      the locked SDK asks after the answer.
+      the locked SDK asks after the answer (upstream wait
+      `sdk-first-key-query`).
 
 - [ ] The backup fetch for an event-focused panel's row whose session
       the account holds from a later index, with the pool off (KS-42,
@@ -1763,9 +1777,9 @@ What M6 built is under Done. What is left of the rules in
       in matrix-sdk 0.20.0: `Caches::all_events_of_type`, which sees
       event-focused caches, is `pub(super)`; the timeline item's
       `UtdCause` folds the reasons together), an upstream request for a
-      public lookup across event-focused caches, or the owner's
-      acceptance of the gap. Done when one of these is in place and
-      reading 14 says so.
+      public lookup across event-focused caches (upstream wait
+      `sdk-event-focused-lookup`), or the owner's acceptance of the gap.
+      Done when one of these is in place and reading 14 says so.
 
 - [ ] The account state's test for AS-6 as changed and for the audit's runs
   V-1 and V-3, for neither Verus role (D77). What `kyubi-matrix`'s tests
@@ -2232,7 +2246,9 @@ What M6 built is under Done. What is left of the rules in
   - every notification in the snapshot rather than the latest.
 
   Done when each is built and tested, or recorded as waiting on upstream
-  or declined by the owner.
+  or declined by the owner. GPUI's part is the upstream wait
+  `gpui-notification-dismissed`, `gpui-notification-image`,
+  `gpui-notification-reboot` or `gpui-taskbar-badge`.
 
 - [ ] Network decisions not yet made
   ([verification.md](docs/verification.md#account-policy-and-accepted-urls)):
@@ -2967,6 +2983,28 @@ What M6 built is under Done. What is left of the rules in
       Done when the test exists, fails on the frozen spec's stubs and
       passes on the proved bodies.
 
+- [ ] The property test of the message a reply answers
+      ([verification.md](docs/verification.md#139-the-message-a-reply-answers),
+      RP-1 to RP-12, D690 to D692), by neither Verus role and by an
+      agent that has not read `replied`'s specification functions (D77).
+      What it covers is in verification.md,
+      *Property tests in the shell*, "The message a reply answers". Done
+      when it stands in `kyubi-matrix`, fails on the frozen spec's stubs
+      and passes on the proved bodies, and the shell's part stands
+      beside the callers.
+
+- [ ] Mutate the spec of the message a reply answers, component 139
+      ([verification.md](docs/verification.md#139-the-message-a-reply-answers),
+      RP-1 to RP-12). It was audited
+      ([D89](docs/architecture.md#decision-records)) and proved on
+      2026-12-23, ledger entry "The message a reply answers, verified";
+      the entry before it, "not verified", holds the plan of mutants.
+      What remains is the independent mutation pass (D84), and the
+      property test, the item above. Done when the pass has run with
+      each survivor fixed or explained, and the owner has read the
+      component's top-level statements, since it is on the high-stakes
+      list of [the companion](docs/implementation/verus.md).
+
 - [ ] What the account's page leaves out
       ([D540](docs/architecture.md#decision-records),
       [ui-and-keyboard.md, Editing an account](docs/ui-and-keyboard.md#views)).
@@ -3069,6 +3107,22 @@ What M6 built is under Done. What is left of the rules in
       the limits the rest of a message has. Done when a message with a
       reason shows it in the timeline and HS-9 still holds.
 
+- [ ] Text files, component 124 (TF-1 to TF-21;
+      [verification.md §124](docs/verification.md#124-text-files)), and
+      RF-7 as amended for them. `kyubi-core::text_file` was specified on
+      2026-12-23 for
+      [D570 and D571](docs/architecture.md#decision-records); its spec
+      was audited ([D89](docs/architecture.md#decision-records)) and
+      frozen again that day. The verus-prover wrote the bodies and
+      proved every property the same day, `Limits::document()` and RF-7
+      with them (ledger entry "Text files, and opening one, verified").
+      Left: the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). Done when it has
+      run with each survivor fixed or explained. The limits wait for
+      [Q860](docs/open-questions.md#for-the-user), and the joiners and
+      variation selectors for
+      [Q861](docs/open-questions.md#for-the-user).
+
 - [ ] **Turning off what notifications show leaves what was shown.** On
       Windows, with `notifications.content` at `full`, turning off
       `notifications.show_encrypted_text`, choosing a lower content or
@@ -3153,6 +3207,25 @@ What M6 built is under Done. What is left of the rules in
       with the account's name still in a tooltip. Done when a view test
       finds the badge on the room's avatar.
 
+- [ ] The property test of where a closed panel goes, component 148
+      (HM-1 to HM-6;
+      [verification.md §148](docs/verification.md#148-where-a-closed-panel-goes),
+      [D780](docs/architecture.md#decision-records)), and its
+      independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). The view tests in
+      `workspace/home_tests.rs` hold D780's cases, not random layouts.
+      Left: random runs of the shell's edits, with each answer of
+      `Layout::close_plan` against D780's sentences, written by neither
+      Verus role (D77), and the mutants the ledger entry "Where a closed
+      panel goes, not verified" plans. Done when both have run with each
+      survivor fixed or explained.
+
+- [ ] One layout edit for a panel that goes back to its dock
+      ([D780](docs/architecture.md#decision-records)). The shell moves
+      it with several of the layout's edits, so the undo stack gets
+      several entries for one close. No action undoes a layout edit yet.
+      Done when an action does and one undo takes such a close back.
+
 - [ ] A dock that is empty and stored as shown takes room from the right
       dock (found 2026-12-23 while D491's specification was read). LT-23
       gives the left dock its place first, and does not ask whether it
@@ -3190,13 +3263,14 @@ What M6 built is under Done. What is left of the rules in
       Done when the cause is named, and either the actor or the tests
       are repaired and 60 such runs pass.
 
-- [ ] Take out the shared CI runs once their days are over (D220,
+- [ ] Take out the shared CI runs once their days are over (D220, D229,
       [architecture.md](docs/architecture.md#decision-records)). The
-      owner allowed them until 2026-12-25, when `scripts/land.py` goes
-      back to one feature a run by itself. Intended outcome: nothing of
-      them is left. Done when `scripts/land_together.py`, its tests, the
-      `--withdraw` option, the `land/**` exceptions in `check.yml` and
-      `check-verus.yml`, and what AGENTS.md and
+      owner allows them until 2027-01-04, 00:00 UTC, when
+      `scripts/land.py` goes back to one feature a run by itself.
+      Intended outcome: nothing of them is left. Done when
+      `scripts/land_together.py`, its tests, the `--withdraw` option,
+      the `land/**` exceptions in `check.yml` and `check-verus.yml`, and
+      what AGENTS.md and
       [testing-and-automation.md](docs/testing-and-automation.md) say of
       them are gone, and no `land/*` branch is left on origin. If the
       owner would rather keep them, a D-record says so instead.
@@ -3324,8 +3398,9 @@ What M6 built is under Done. What is left of the rules in
       leaves, until something else draws. Intended outcome: the bug
       reported upstream with a minimal reproduction (after reading the
       project's AI policy), or fixed in a patch under a D-record; then
-      the workspace walk's `pointer_rests` workaround removed. Done when
-      the walk passes without the workaround.
+      the workspace walk's `pointer_rests` workaround removed (upstream
+      wait `gpui-hover-style`). Done when the walk passes without the
+      workaround.
 
 - [ ] Random faults and peer orders in end-to-end runs (families N and P
       of
@@ -3430,9 +3505,10 @@ What M6 built is under Done. What is left of the rules in
       cause found (reproduce with the restore tests under
       `cargo nextest --stress-count` on Linux or Windows, and log the
       stop's steps by name), fixed or worked around, and reported
-      upstream with the first race if it is the SDK's. Done when a
-      stress run of the restore tests passes with no stop over the step
-      limit. Seen again at the same step on 2026-12-17, in
+      upstream with the first race if it is the SDK's (upstream wait
+      `sdk-sync-stop`). Done when a stress run of the restore tests
+      passes with no stop over the step limit. Seen again at the same
+      step on 2026-12-17, in
       `a_restored_account_builds_its_client_with_its_own_threading`
       (CI's Linux `test` job on `ci/landing`, job 154164429361, commit
       83b400ef), under a change to CI workflows alone.
@@ -3582,23 +3658,6 @@ What M6 built is under Done. What is left of the rules in
       taken, the release check fails on a binary holding the builder's
       home path.
 
-- [ ] kyubi's single-instance lock on `<data>` (from "The automation
-      endpoint and `kyubi-ctl`", now under Done).
-      [accounts-and-crypto.md](docs/accounts-and-crypto.md#store-configuration-with-many-accounts)
-      has kyubi take a single-instance lock on `<data>` at startup, so
-      two processes never sync one account, and `kyubi-ctl` is to judge
-      an instance alive from it
-      ([testing-and-automation.md](docs/testing-and-automation.md#shape),
-      Liveness). The lock is neither designed nor built (no code takes
-      it, 2026-12-12), so the bare scan counts an instance alive when
-      its endpoint answers `hello`
-      ([verification.md §35](docs/verification.md#35-kyubi-ctls-decisions)).
-      `keys.enc` does without it (D392): its writers hold a lock of
-      their own. The registry `accounts.enc` does not: a second process
-      writes it from the copy it read at its start. Done when kyubi
-      takes the lock, a test shows a second process on the same `<data>`
-      refused, and `kyubi-ctl`'s liveness reads the lock.
-
 - [ ] verify-heavy's Windows workaround rests on a private cargo
       variable. `just verify-heavy` sets
       `__CARGO_TEMPORARY_BUILD_DIR_NEW_LAYOUT_OPT_OUT=1` on Windows
@@ -3613,7 +3672,8 @@ What M6 built is under Done. What is left of the rules in
       is not filed. The owner decides whether to file it, and whether
       the recipe may keep depending on the variable, which would take a
       D-record. Done when a pinned Verus release reads the argument file
-      and the recipe drops the variable, or when a D-record accepts it.
+      (upstream wait `verus-argument-file`) and the recipe drops the
+      variable, or when a D-record accepts it.
 
 - [ ] Find why `leak::direct_account_ignores_the_hostile_environment`
       failed once on Windows. Run 48982864250 (`ci/answers-d80`, a
@@ -3727,17 +3787,21 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] Deal with the unmaintained transitive crates. Ten carry RustSec
       `unmaintained` advisories that `just deny` does not report
-      (cargo-deny's default `unmaintained = "workspace"`): `rustybuzz`
-      and `ttf-parser` (GPUI's text stack), `instant` and
-      `rustls-pemfile` (gpui-component), `zvariant`, `zvariant_derive`
-      and `zbus_names` (zbus 5), `chrono` (GPUI, matrix-sdk,
-      `nom-exif`), `paste` (GPUI, `image`, `lofty`, arti) and
-      `humantime` (arti). *Intended outcome:* each tracked through its
-      parent (an upstream issue, or a parent bump that drops it), and
-      `deny.toml` set to `unmaintained = "all"` with a dated `ignore`
-      entry per advisory ([Q363](docs/open-questions.md#for-the-user)).
-      *Done when* each has a recorded route out and `just deny` passes
-      with the setting.
+      (cargo-deny's default `unmaintained = "workspace"`). Three have
+      left the lockfiles since (read 2026-12-23): `rustybuzz`, `instant`
+      and `rustls-pemfile`. Left, each with its upstream wait:
+      `ttf-parser` (GPUI; upstream wait `unmaintained-ttf-parser`),
+      `zvariant`, `zvariant_derive` and `zbus_names` (zbus 5, through
+      AccessKit; upstream wait `unmaintained-zvariant`), `chrono`
+      (`nom-exif`, and matrix-sdk through `oauth2`; upstream wait
+      `unmaintained-chrono`), `paste` (gpui-component, `lofty`, `rav1e`,
+      arti; upstream wait `unmaintained-paste`) and `humantime` (arti;
+      upstream wait `unmaintained-humantime`). *Intended outcome:* each
+      tracked through its parent (an upstream issue, or a parent bump
+      that drops it), and `deny.toml` set to `unmaintained = "all"` with
+      a dated `ignore` entry per advisory
+      ([Q363](docs/open-questions.md#for-the-user)). *Done when* each
+      has a recorded route out and `just deny` passes with the setting.
 
 - [ ] Judge the crates deep in the tree one by one
       ([D842](docs/architecture.md#decision-records)). *Problem:* the
@@ -4275,11 +4339,12 @@ What is left:
 - [ ] The settings editor beyond its second form. Built (M3, 2026-12-01;
       rebuilt 2026-12-21, D150): `kyubi_ui::settings_editor`, opened by
       `workspace::OpenSettings` or the window bar's settings button for
-      the focused panel's context, editing the application, profile and
-      account files through `Settings::write`, with a scrolling list
-      under section headings, search with `@modified`, `@tag:`,
-      `@scope:`, `@id:` and `@feature:`, and a checkbox, drop-down list
-      or text field by the value's type
+      the window, with a tab for each account of its profile since
+      2026-12-23 (D660), editing the application, profile and account
+      files through `Settings::write`, with a scrolling list under
+      section headings, search with `@modified`, `@tag:`, `@scope:`,
+      `@id:` and `@feature:`, and a checkbox, drop-down list or text
+      field by the value's type
       ([ui-and-keyboard.md](docs/ui-and-keyboard.md#settingseditor)).
       Left, from
       [configuration.md](docs/configuration.md#the-settings-ui): the
@@ -4806,16 +4871,17 @@ What is left:
       newest event did not decrypt, so the SDK sees the request again
       once the key has come *[inferred, untested]*; it touches
       `actor.rs`. Done when a matrix-sdk release that kyubi uses
-      fixes #7490 and #5007, or kyubi narrows the loss, and a T1a test
-      has a peer ask in a room where it has not written before and kyubi
-      is still shown the request. *2026-12-23:* kyubi narrows the loss:
-      when a key opens a request that is already there, the room is read
-      again from it on ([D395](docs/architecture.md#decision-records));
-      the T1a test `e2ee::a_request_that_comes_before_its_key_is_shown`
-      holds the key back and expects the request. *Left:* a request that
-      decrypts in time but comes from a device kyubi does not know yet,
-      for which no key follows; a test that refuses a reading once and
-      expects the next one (B453).
+      fixes #7490 and #5007 (upstream wait `sdk-late-verification`), or
+      kyubi narrows the loss, and a T1a test has a peer ask in a room
+      where it has not written before and kyubi is still shown the
+      request. *2026-12-23:* kyubi narrows the loss: when a key opens a
+      request that is already there, the room is read again from it on
+      ([D395](docs/architecture.md#decision-records)); the T1a test
+      `e2ee::a_request_that_comes_before_its_key_is_shown` holds the key
+      back and expects the request. *Left:* a request that decrypts in
+      time but comes from a device kyubi does not know yet, for which no
+      key follows; a test that refuses a reading once and expects the
+      next one (B453).
 
 - [ ] The test of from where a room's last messages are read again for a
       verification, which does not come from the specification
@@ -4841,9 +4907,10 @@ What is left:
 - [ ] MSC4268 history to an invitee that has not fetched the inviter's
       identity ([Q123](docs/open-questions.md#waiting-on-upstream)).
       Under `cross-signed-or-legacy` the invitee drops the bundle; the
-      T1a tests first give the two accounts a shared encrypted room.
-      Left: ask upstream, or design an invitee-side fetch. Done when
-      Q123 is answered and a T1a test invites with no shared room.
+      T1a tests first give the two accounts a shared encrypted room
+      (upstream wait `sdk-history-bundle`). Left: ask upstream, or
+      design an invitee-side fetch. Done when Q123 is answered and a T1a
+      test invites with no shared room.
 
 - [ ] The composer's overrides of gpui-base `Input`
       ([Q44](docs/open-questions.md#settled-by-a-test-or-prototype)): do
@@ -4904,6 +4971,15 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       D410, while the picker still warns that `@room` may notify a room.
       Done when the owner has chosen, a record says so, and the picker's
       words and the sends agree, with a test of each.
+
+- [ ] Move to matrix-sdk 0.21 ([plan](docs/plans/matrix-sdk-0.21.md)).
+      *Problem:* 0.21.0 of 2026-12-17 has the login with a code that Q64
+      waits for, and fixes events shown twice; the bump touches files
+      that many unlanded features change. *Intended outcome:* kyubi is
+      on 0.21, sends the HTTP/2 pings a plain SDK client sends (D23), or
+      a D-record says why not, and has lost the workarounds the plan
+      lists. *Done* when the plan's table is worked off, its checks pass
+      and Q64 is answered. Start once the landing queue is short.
 
 - [ ] Forward messages the key pool opened. A message this account shows
       with another local account's key is refused
@@ -5070,11 +5146,12 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `threads::OpenParentRoom`; add a cross-room `ThreadInbox` panel
       (`Following`, `Mentions`, `Other`) and `t:` quick-switcher prefix;
       add local-only thread nicknames now and track MSC4360 and MSC4558
-      upstream. *Done when:* the D53 revision is recorded, updated
-      `thread_rules`/`notify` proofs pass, unopened-room sliding-sync
-      delivery is measured against Tuwunel and Synapse, and sidebar
-      threads, standalone thread panels and `ThreadInbox` pass view and
-      `kyubi-ctl` tests.
+      upstream (upstream wait `matrix-threads-in-sync` and upstream wait
+      `matrix-thread-names`). *Done when:* the D53 revision is recorded,
+      updated `thread_rules`/`notify` proofs pass, unopened-room
+      sliding-sync delivery is measured against Tuwunel and Synapse, and
+      sidebar threads, standalone thread panels and `ThreadInbox` pass
+      view and `kyubi-ctl` tests.
 
 - [ ] Internationalisation (i18n) and localisation (l10n)
       ([plan](docs/plans/i18n-and-l10n.md),
@@ -5386,28 +5463,29 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       while matrix-sdk compacts a large media database, which SQLite now
       does in memory; and `on_connect` in matrix-sdk-sqlite and a
       SQLite3MultipleCiphers feature in `libsqlite3-sys`, offered
-      upstream, which would replace the vendored crate. The rest is
-      open. *Problem:* Windows Credential Manager and unsandboxed Linux
-      Secret Service do not isolate keys per app; macOS uses the legacy
-      Login Keychain instead of Data Protection Keychain; the passphrase
-      is asked for only where no keyring opens (D392, 2026-12-23), so it
-      cannot be chosen, changed or moved to or from a keyring, has no
-      key files, no pause after wrong tries and no way to start afresh
-      once it is forgotten but deleting the data by hand; there is no
-      lock or auto-lock; process dump/attach hardening
-      (`PR_SET_DUMPABLE`, WER no-heap, process DACL) and locked secret
-      buffers are unwired; `privacy.logs.to_file` is unbuilt and must
-      write encrypted logs rather than plain JSON Lines (D74), while
-      `Redactor.key` and pre-redaction scratch buffers in
-      `crates/kyubi/src/logs.rs` are not locked or zeroized; and locked
-      `matrix-sdk-sqlite` 0.20.0 value-level encryption leaves plaintext
-      millisecond event timestamps (`events.timestamp`), media access
-      times (`media.last_access`), thread subscription statuses, row
-      counts, value sizes and unencrypted `set_custom_value` rows on
-      disk without `PRAGMA secure_delete = ON`. *Intended outcome:*
-      upgrade macOS signed bundles to Data Protection Keychain
-      (`protected`), move Linux to `oo7` 0.7.3 (Secret Portal isolation
-      in Flatpak/Snap), and add optional Windows CNG TPM wrapping; build
+      upstream, which would replace the vendored crate (upstream wait
+      `sdk-sqlite-page-key`). The rest is open. *Problem:* Windows
+      Credential Manager and unsandboxed Linux Secret Service do not
+      isolate keys per app; macOS uses the legacy Login Keychain instead
+      of Data Protection Keychain; the passphrase is asked for only
+      where no keyring opens (D392, 2026-12-23), so it cannot be chosen,
+      changed or moved to or from a keyring, has no key files, no pause
+      after wrong tries and no way to start afresh once it is forgotten
+      but deleting the data by hand; there is no lock or auto-lock;
+      process dump/attach hardening (`PR_SET_DUMPABLE`, WER no-heap,
+      process DACL) and locked secret buffers are unwired;
+      `privacy.logs.to_file` is unbuilt and must write encrypted logs
+      rather than plain JSON Lines (D74), while `Redactor.key` and
+      pre-redaction scratch buffers in `crates/kyubi/src/logs.rs` are
+      not locked or zeroized; and locked `matrix-sdk-sqlite` 0.20.0
+      value-level encryption leaves plaintext millisecond event
+      timestamps (`events.timestamp`), media access times
+      (`media.last_access`), thread subscription statuses, row counts,
+      value sizes and unencrypted `set_custom_value` rows on disk
+      without `PRAGMA secure_delete = ON`. *Intended outcome:* upgrade
+      macOS signed bundles to Data Protection Keychain (`protected`),
+      move Linux to `oo7` 0.7.3 (Secret Portal isolation in
+      Flatpak/Snap), and add optional Windows CNG TPM wrapping; build
       first-class passphrase mode (`KYK1` `<data>/keys.enc`, RFC 9106
       Argon2id, optional keyfiles, zero-re-encrypt rotation and
       `keyring <-> passphrase` migration); write opt-in `<cache>/logs/`
@@ -5511,6 +5589,27 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       *Done when* it has run on Windows and macOS and one Linux desktop,
       and each difference is ruled out in the core or named in
       [verification.md §17](docs/verification.md#17-attachment-decisions).
+
+- [ ] A fuzzer over Markdown files
+      ([D571](docs/architecture.md#decision-records), B570, B573).
+      *Problem:* the bounds on a hostile file are tested with files
+      written by hand, and two ways round them were found by reading.
+      *Intended outcome:* a target beside `formatted_body` that gives
+      `markdown_file::file_tokens` files of up to 256 KiB and judges by
+      the time and the memory of each input. *Done when* it runs
+      nightly.
+
+- [ ] What the view of text files leaves out
+      ([D570](docs/architecture.md#decision-records), 2026-12-23).
+      *Problem:* a file in the viewer cannot be searched, its text
+      cannot be selected without the mouse, a file in another encoding
+      than UTF-8 or UTF-16 is refused, and the columns of a table in a
+      document are not aligned as its Markdown says, since the
+      sanitizer's model has no alignment, and the rows of a table past
+      the 500th are lines of text, as in a message, though a document
+      draws a table in parts. *Intended outcome:* each built, or ruled
+      out with a reason. *Done when* each of the five is one or the
+      other.
 
 - [ ] What the media viewer and saving leave out
       ([D300, D301](docs/architecture.md#decision-records), 2026-12-22;
@@ -5901,6 +6000,21 @@ to a verified rule begins with the verus-specifier.
       Linux in each of the 25 landing runs completed from 2026-12-22 to
       2026-12-23.
 
+- [x] kyubi's single-instance lock on `<data>` (from "The automation
+      endpoint and `kyubi-ctl`"). Built 2026-12-23
+      ([D790](docs/architecture.md#decision-records), B800): kyubi takes
+      the operating system's lock on `<data>/kyubi.lock` before it reads
+      the settings or a key and holds it until its accounts have ended
+      (`kyubi_platform::hold_instance`), and a second start waits eight
+      seconds, says that kyubi is running and ends with code 2. Tested:
+      `a_second_kyubi_is_refused_and_touches_nothing` runs the binary on
+      a data directory another process holds, and `instance` in
+      `kyubi-platform` kills the holding process. `kyubi-ctl` judges an
+      instance alive from the lock and removes the file a crash left
+      (`a_file_a_crash_left_is_no_instance`). Left: on Linux, a kyubi
+      started from the desktop says why it ends on standard error only,
+      until a second start hands over to the open window.
+
 - [x] Emoji in the composer and the other input fields (2026-12-23,
       [D640](docs/architecture.md#decision-records), B641). They are
       drawn in the face `appearance.emoji` names, with the caret, the
@@ -5910,6 +6024,17 @@ to a verified rule begins with the verus-specifier.
       and `emoji::faces::tests`, and on Windows
       `a_typed_emoji_is_drawn_from_the_setting_s_face` in
       `crates/kyubi/tests/faces.rs`.
+
+- [x] Late answers that move the focus (2026-12-23, B301 and B801 in
+      [docs/bug-ledger.md](docs/bug-ledger.md)). An answer opens a room,
+      a message or a thread only where the user still is where they
+      asked: the same panel has the focus, shows the same, and nothing
+      over it has the keys (`Workspace::still_asking`). It holds for a
+      pinned message, a followed link, the thread of a message and a
+      direct chat from the member list. What the user agreed to, a room
+      joined or a chat made, is done all the same, and the status line
+      says so. `view_tests/late_answers.rs` and
+      `a_chat_that_comes_late_moves_no_focus` answer late.
 
 - [x] One order for every list that searches names (B551, built
       2026-12-23, [D551](docs/architecture.md#decision-records)). The
@@ -6894,6 +7019,19 @@ to a verified rule begins with the verus-specifier.
       and 300 walks of another seed in the cloud container. What the
       dump does not carry, the `accessibility_id`s, stays with the
       live-window test.
+
+- [x] Text files on their cards and in the media viewer
+      ([D570, D571](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#text-files-in-the-viewer)),
+      and the property test of component 124 (TF-1 to TF-21). Done
+      2026-12-23: a text file's card has its first lines, and the viewer
+      shows the whole of it with numbers and highlighting, or a Markdown
+      file rendered through the messages' sanitizer, with nothing
+      fetched. Proved: TF-1 to TF-21. Tested: `kyubi-ui`'s
+      `view_tests/text_files.rs` and `tests/core/text_file.rs`, which
+      fails in all 15 tests on the frozen spec's stub bodies and passes
+      on the proved ones; `kyubi-matrix`'s `it::texts` and
+      `markdown_file`. Seen in the running app on Linux, light and dark.
 
 - [x] Saving received files, and the media viewer
       ([D300, D301](docs/architecture.md#decision-records),
@@ -10384,7 +10522,7 @@ to a verified rule begins with the verus-specifier.
       the release binary lacks the sentinel, and the automation
       binary, the positive control, has it. The bare scan's liveness
       asks the
-      endpoint for `hello`, until the single-instance lock is designed.
+      endpoint for `hello` (and, since D790, the single-instance lock).
       The decisions `kyubi-ctl` makes over plain data are the core's by
       D15. Specified 2026-12-07 as `kyubi-core::ctl`
       ([verification.md §35](docs/verification.md#35-kyubi-ctls-decisions),

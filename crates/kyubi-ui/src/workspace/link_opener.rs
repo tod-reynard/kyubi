@@ -118,6 +118,10 @@ pub mod actions {
 /// in its panel.
 pub(super) const LINK_WAITS: &str = "Refused: a question waits for an answer in this panel";
 
+/// What the status line says of a join or a chat the user agreed to, done
+/// when they were elsewhere.
+pub(super) const LINK_DONE: &str = "What the link asked for is done: it is in the room list";
+
 /// A question a panel asks before it acts on a link, with the link
 /// it shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -486,8 +490,12 @@ impl Workspace {
 
     /// Panel `p`'s question, while one waits: an `AlertDialog`
     /// labelled with the question, the full link as text with no role or
-    /// label, and a button for each answer.
-    pub(super) fn render_link_ask(&self, p: u64) -> Option<AnyElement> {
+    /// label, and a button for each answer. It is drawn in the panel, or over
+    /// the media viewer while that is open, which asks for it `in_viewer`.
+    pub(super) fn render_link_ask(&self, p: u64, in_viewer: bool) -> Option<AnyElement> {
+        if self.viewer.is_some() != in_viewer {
+            return None;
+        }
         let ask = self.timeline_ui.get(&p)?.link.as_ref()?;
         let t = &self.tokens;
         let text = ask.text();

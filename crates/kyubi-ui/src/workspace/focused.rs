@@ -810,7 +810,7 @@ impl Workspace {
                     // A selection stays in its list (D207).
                     .contain_text_selection("text"),
             )
-            .children(self.render_link_ask(p))
+            .children(self.render_link_ask(p, false))
             .into_any_element()
     }
 

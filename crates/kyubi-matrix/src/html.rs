@@ -22,25 +22,53 @@
 
 use std::borrow::Cow;
 use std::cell::RefCell;
+use std::time::Instant;
 
 use html5ever::tendril::{StrTendril, TendrilSink};
 use html5ever::tree_builder::{ElementFlags, NodeOrText, QuirksMode, TreeSink};
-use html5ever::{Attribute, ExpandedName, LocalName, ParseOpts, QualName, local_name, ns};
+use html5ever::{Attribute, ExpandedName, LocalName, ParseOpts, Parser, QualName, local_name, ns};
 use kyubi_core::rich_text::{HtmlAttr, HtmlToken};
 
 /// Parses `html` as the content of a `div`, as a message body is, and writes
 /// the tree out as tokens. Never fails: what the parser cannot read it
 /// repairs as browsers do.
 pub fn tokens(html: &str) -> Vec<HtmlToken> {
-    let sink = Arena::new();
-    let parser = html5ever::parse_fragment(
-        sink,
+    parser().one(StrTendril::from(html)).write_out()
+}
+
+/// How much [`tokens_within`] gives the parser at a time: so little that what
+/// one piece can cost is small whatever stands before it.
+const PIECE: usize = 256;
+
+/// As [`tokens`], or nothing once the tree has more than `most` nodes or it
+/// is `until`. What HTML costs is not to be read off it beforehand: a tag
+/// left open is made anew in every paragraph after it, and an attribute is
+/// compared with all before it in its tag, so a small file can ask for far
+/// more than its size.
+pub fn tokens_within(html: &str, most: usize, until: Instant) -> Option<Vec<HtmlToken>> {
+    let mut parser = parser();
+    let mut rest = html;
+    while !rest.is_empty() {
+        let (piece, after) = rest.split_at(rest.ceil_char_boundary(PIECE));
+        parser.process(StrTendril::from(piece));
+        rest = after;
+        let nodes = parser.tokenizer.sink.sink.nodes.borrow().len();
+        if nodes > most || Instant::now() >= until {
+            return None;
+        }
+    }
+    Some(parser.finish().write_out())
+}
+
+/// The parser of the content of a `div`, at its beginning.
+fn parser() -> Parser<Arena> {
+    html5ever::parse_fragment(
+        Arena::new(),
         ParseOpts::default(),
         QualName::new(None, ns!(html), local_name!("div")),
         Vec::new(),
         false,
-    );
-    parser.one(StrTendril::from(html)).write_out()
+    )
 }
 
 /// What a node of the tree is.
@@ -420,14 +448,19 @@ pub(crate) mod corpus;
 #[cfg(test)]
 mod tests {
     use std::fmt::Write as _;
+    use std::time::{Duration, Instant};
 
     use kyubi_core::rich_text::{HtmlToken, Kind, Limits, Rgb, RichToken, Theme, sanitize};
 
-    use super::tokens;
+    use super::{tokens, tokens_within};
 
     fn shape(html: &str) -> String {
+        shape_of(tokens(html))
+    }
+
+    fn shape_of(tokens: Vec<HtmlToken>) -> String {
         let mut out = String::new();
-        for token in tokens(html) {
+        for token in tokens {
             match token {
                 HtmlToken::Open { tag, attrs } => {
                     out.push('<');
@@ -470,6 +503,32 @@ mod tests {
             }
         }
         out
+    }
+
+    /// Read in pieces, HTML is what it is read at once, whatever a piece ends
+    /// in, and what outgrows its bound is given up.
+    #[test]
+    fn a_bound_changes_nothing_or_gives_up() {
+        let until = Instant::now() + Duration::from_secs(600);
+        let html =
+            "<p title=\"狐 &amp; fox\">a &lt; é <!-- no --> 狐</p>\r\n<pre>x\r\ny</pre>".repeat(40);
+        for start in 0..80 {
+            let html = format!("{}{html}", "x".repeat(start));
+            let whole = tokens(&html);
+            let pieces = tokens_within(&html, usize::MAX, until).expect("in time");
+            assert_eq!(pieces.len(), whole.len());
+            assert_eq!(shape_of(pieces), shape_of(whole));
+        }
+        assert!(tokens_within(&html, 1_000, until).is_some());
+        assert!(tokens_within(&html, 100, until).is_none());
+        // Each paragraph opens every `b` before it anew.
+        let mut open = "<p>".to_owned();
+        for n in 0..50 {
+            write!(open, "<b id={n}>").expect("a String takes any text");
+        }
+        open.push_str(&"<p>x".repeat(50));
+        assert!(tokens_within(&open, 10_000, until).is_some());
+        assert!(tokens_within(&open, 2_000, until).is_none());
     }
 
     #[test]

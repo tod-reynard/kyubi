@@ -5106,6 +5106,43 @@ document in brackets at the end of an entry is the one that raised it.
   outside ASCII and not followed by `U+FE0E` is drawn as emoji, decided
   in the verified core (EP-8).
 
+- **Q860. How large may a text file be to be shown?** (Raised 2026-12-23
+  with [D570](architecture.md#decision-records), as
+  [Q355](#for-the-user) asks it for images.) The card in the timeline
+  loads by itself a file whose event declares at most 256 KiB, and never
+  one whose event declares no size; the viewer fetches up to 4 MiB, and
+  a larger file is only saved. The sizes are the sender's statements,
+  and a download cannot be stopped at a limit yet, so a sender who
+  declares a small size can make kyubi download a large file without a
+  click, where `privacy.media.autoload` allows the preview; kyubi
+  refuses the body before it decodes it.
+  *Built so, and changed if answered otherwise:* another value changes
+  the two constants of `kyubi-core::text_file` and its lemma in values.
+  Are these the values? [verification.md, §124]
+
+- **Q861. Are the joiners and the variation selectors named in a text
+  file?** (Raised 2026-12-23 with the specification of
+  [D570](architecture.md#decision-records).) A text file names what
+  cannot be seen, `[U+202E]`, so that it cannot read otherwise than it
+  is. Left out are ZWNJ and ZWJ (U+200C, U+200D), which Persian and many
+  emoji are written with, and the variation selectors (U+180B to U+180D,
+  U+180F, U+FE00 to U+FE0F, U+E0100 to U+E01EF), which emoji and the
+  characters of some Japanese names are. The worm GlassWorm hid its code
+  in published VS Code extensions that way in October 2025, in runs of
+  U+E0100 to U+E01EF, which editors drew as nothing
+  ([Snyk](https://snyk.io/articles/defending-against-glassworm/), read
+  2026-12-23). *Built as (b), and changed if answered otherwise* (the
+  choice of the session that builds D570, after the audit of the
+  specification, 2026-12-23): (a) none of them is named. Or (b) each is
+  drawn only where writing uses it, and named elsewhere. A joiner is
+  drawn after a character from U+0600 on that is no joiner, so not
+  between Latin letters. A variation selector is drawn after a character
+  outside ASCII that is neither a selector nor a joiner, and U+FE0F in
+  the keycaps too (`1`, U+FE0F, U+20E3). A hidden run is seen, and
+  Persian, emoji and names stay as they are; a single selector after
+  each of many Chinese characters or emoji stays hidden. Or (c) all are
+  named. Recommended: (b). [verification.md, §124]
+
 - **Q420. How are one room's settings stored?** (Raised 2026-12-21,
   [plans/settings-scopes.md](plans/settings-scopes.md#options).) Sealed
   values with presets added later, sealed values only, presets only with
@@ -5318,6 +5355,17 @@ document in brackets at the end of an entry is the one that raised it.
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): (a): the image is shown
   with a mark that says it is not encrypted.
+
+- **Q980. A setting not to ask for replied-to messages.** Since D690
+  Kyubi asks the account's own homeserver for the message that a reply
+  on screen answers, when this device does not have it. That tells the
+  homeserver, and nobody else, that the reply was on screen at about
+  that time. Loading a page of messages does not say which of them were
+  looked at; the read receipt says it for a room's newest message, also
+  when it is private. Should there be a setting that leaves such a quote
+  at "not loaded" until one presses a button? Recommended: no setting
+  until somebody asks for one, since the homeserver already learns which
+  rooms are open and what is read to the end. Built without it.
 
 - **Q470. A line above the unread messages.** matrix-sdk-ui can put a
   read marker among a timeline's rows, and since D185 it does, because
@@ -5734,9 +5782,10 @@ document in brackets at the end of an entry is the one that raised it.
   property test on this in seven of eight runs of 256 cases. The pinned
   inputs and outputs, what the spike covered and what it did not are in
   [research/yaml-lossless-editing.md](research/yaml-lossless-editing.md).
-  The reader is serde-saphyr with YAML 1.2 Core booleans: bare `on`,
-  `off`, `yes` and `no` are strings. Reader and editor agreement no
-  longer matters and was not tested systematically. What follows for the
+  A later yaml-edit is the upstream wait `yaml-edit-indentation`. The
+  reader is serde-saphyr with YAML 1.2 Core booleans: bare `on`, `off`,
+  `yes` and `no` are strings. Reader and editor agreement no longer
+  matters and was not tested systematically. What follows for the
   manifest and for `settings.new_file_format` is Q118.
   *Revised by the owner, 2026-12-01 (D40):* the failures change
   formatting, not meaning, so YAML is editable after all, under a weaker
@@ -6722,7 +6771,9 @@ document in brackets at the end of an entry is the one that raised it.
   only: `set-value` cannot write text, because `accesskit_atspi_common`
   0.19.1 implements no AT-SPI `EditableText`, which xa11y-linux 0.16.2
   writes through (both read in the locked source, 2026-12-03); the Linux
-  tier types the value through the keymap instead.
+  tier types the value through the keymap instead. GPUI's main branch is
+  on accesskit_unix 0.24, whose `accesskit_atspi_common` has it (read
+  2026-12-23; upstream wait `accesskit-editable-text`).
 
 - **Q90.** Do GitHub's Windows runners allow `auditpol` and firewall
   changes, and do Filtering Platform events 5156 and 5157 record
@@ -6945,7 +6996,9 @@ document in brackets at the end of an entry is the one that raised it.
   L874–892). How long does it take, and does it complete, for a backup
   of realistic size against tuwunel; and how does kyubi notice a failed
   download through the public API, to retry it room by room with
-  `download_room_keys_for_room`? [accounts-and-crypto.md]
+  `download_room_keys_for_room`? 0.21.0 has the same comment (read
+  2026-12-23; upstream wait `sdk-backup-download`).
+  [accounts-and-crypto.md]
 
 - **Q125. Late in-room verification events.** In the T1a test
   `sas_verification_between_two_users_verifies_both_identities` (tuwunel
@@ -7076,9 +7129,9 @@ document in brackets at the end of an entry is the one that raised it.
     calling `a11y_update_window_bounds` (or bounding its root node), or
     an Orca that does not clip by an unhelpful rectangle. GPUI's main
     branch bounds its root node since (read 2026-12-22), and the pin,
-    0.3.0, does not, so this waits for the next release
-    ([TODO.md](../TODO.md#accessibility)). No code depends on this
-    answer, so it has no D-record.
+    0.3.0, does not, so this waits for the next release, upstream wait
+    `gpui-root-bounds` ([TODO.md](../TODO.md#accessibility)). No code
+    depends on this answer, so it has no D-record.
 
 - **Q371. Does matrix-sdk 0.20.0 keep a stale reason for an event the
   account's own client later refuses, and does `Room::decrypt_event`
@@ -7141,11 +7194,13 @@ document in brackets at the end of an entry is the one that raised it.
 
 ## Waiting on upstream
 
-- **Q6. arti in process.** arti main widened its `rusqlite` range on
-  2026-11-26. Once that is released, kyubi *could* embed arti in the GUI
-  process. D5 keeps the helper anyway, because of arti's `exit(1)` on an
-  obsolete consensus (arti issue #1932). Revisit when that issue is
-  closed.
+- **Q6. arti in process.** arti 0.49.0 of 2026-12-01 takes `rusqlite`
+  below 0.43, so kyubi *could* embed arti in the GUI process, also with
+  the rusqlite 0.43 of matrix-sdk 0.21 (both are on libsqlite3-sys
+  0.40). The helper stays, because of arti's `exit(1)` on an obsolete
+  consensus (arti issue #1932;
+  [D761](architecture.md#decision-records)). Revisit when that issue is
+  closed (upstream wait `arti-exit`).
 
 - **Q15. An in-memory room-key export and import API.** matrix-sdk
   exposes only file-based `export_room_keys` and `import_room_keys` on
@@ -7175,28 +7230,35 @@ document in brackets at the end of an entry is the one that raised it.
   `org.matrix.msc3381.poll.*`; stable `m.poll.start` becomes
   `MsgLikeKind::Other`. Until it aggregates stable polls, the polls
   module sends unstable identifiers and aggregates stable responses
-  itself. [features-and-mscs.md]
+  itself (upstream wait `sdk-stable-polls`). 0.21.0 is the same (read
+  2026-12-23). [features-and-mscs.md]
 
 - **Q64. Device authorization grant.** matrix-sdk 0.20 has no public API
   to log in with the OAuth device authorization grant (MSC4341, spec
   v1.18); `request_device_authorization` is private and used only by QR
-  login. [features-and-mscs.md]
+  login. matrix-sdk 0.21.0 of 2026-12-17 has one,
+  `OAuth::login_with_device_code` (read 2026-12-23), so this waits only
+  for the bump (upstream wait `sdk-device-code`). [features-and-mscs.md]
 
 - **Q65. MatrixRTC event types in ruma.** ruma-events 0.36 has only
   `m.rtc.notification` and `m.rtc.decline`, so a calls module defines
   its own `EventContent` types until ruma adds `m.rtc.member`,
-  `m.rtc.slot` and `m.rtc.encryption_key`. [features-and-mscs.md]
+  `m.rtc.slot` and `m.rtc.encryption_key` (upstream wait
+  `ruma-rtc-events`). [features-and-mscs.md]
 
 - **Q66. `LiveRegion` in a pinned gpui-component.** It exists on
   gpui-kit main but not in gpui-component 0.11.0 or gpui-base 0.11.0.
   Until a pinned release has it, kyubi carries its own announcer built
-  on `Element::a11y_role` and `write_a11y_info`. [ui-and-keyboard.md,
-  gpui skill]
+  on `Element::a11y_role` and `write_a11y_info`. The pinned
+  gpui-component 1.0.0 has it (`src/live_region.rs`, read 2026-12-23),
+  so what is left is to try it in place of the announcer (upstream wait
+  `gpui-component-live-region`). [ui-and-keyboard.md, gpui skill]
 
 - **Q80. LiveKit's client fields.** LiveKit's signalling sends the OS,
   OS version and device model. Will upstream accept a way to suppress
-  them, or must kyubi fork its signalling crate?
-  [research/privacy-third-party-egress.md]
+  them, or must kyubi fork its signalling crate? `livekit-signaling`
+  0.4.3 still sends them (read 2026-12-23; upstream wait
+  `livekit-client-fields`). [research/privacy-third-party-egress.md]
 
 - **Q123. MSC4268 bundles under exclude-insecure-devices.** With
   `encryption.receive_from` at its default `cross-signed-or-legacy`, an
@@ -7222,8 +7284,10 @@ document in brackets at the end of an entry is the one that raised it.
   promise history. *Since D135 (2026-12-21)* `encryption.receive_from`
   defaults to `any-device`, under which the check above lets the bundle
   in (read in `olm/account.rs`, not tested); the question stands for an
-  account set to `cross-signed-or-legacy` or `cross-signed`.
-  [accounts-and-crypto.md, Route 1]
+  account set to `cross-signed-or-legacy` or `cross-signed` (upstream
+  wait `sdk-history-bundle`; matrix-sdk-crypto 0.21.0 is the same, and
+  matrix-rust-sdk's issue 5770 describes it, open since 2025-10-10, read
+  2026-12-23). [accounts-and-crypto.md, Route 1]
 
 - **Q124. A verification request in a new DM room.**
   `UserIdentity::request_verification` sends its request into the DM
@@ -7346,7 +7410,8 @@ document in brackets at the end of an entry is the one that raised it.
   room without a subscription loses verification messages, and the
   member reload after a `limited` response rotates the key. Adding
   kyubi's trace to #7490 would be an outward post and waits for the
-  owner. [accounts-and-crypto.md, Verification]
+  owner. They are the upstream wait `sdk-late-verification`.
+  [accounts-and-crypto.md, Verification]
 
 - **Q314. Split dividers through UI Automation.** AccessKit reports a
   `Splitter`'s RangeValue as read-only, so on Windows no UIA client can
@@ -7368,12 +7433,13 @@ document in brackets at the end of an entry is the one that raised it.
   both ways. Upstream has it as
   [AccessKit #866](https://github.com/AccessKit/accesskit/issues/866)
   (open, filed 2026-11-18, a one-line fix proposed with tests, no pull
-  request as of 2026-12-14). Until it is fixed and reaches `gpui-pre`,
-  the keyboard (`ctrl-w <`, `>`, `-`, `+`) and AT-SPI move a divider,
-  and a UIA automation client cannot (Narrator, which goes through the
-  same pattern, presumably neither *[inferred, untested]*); the `a11y`
-  tier's contract test expects the refusal on Windows
-  (`UIA_E_INVALIDOPERATION`, weights unchanged) and fails once a step
-  goes through. Wait for the release, patch `accesskit_consumer`
-  meanwhile (a `[patch.crates-io]` entry, which needs a D-record), or
-  something else? [ui-and-keyboard.md, testing-and-automation.md]
+  request as of 2026-12-14; upstream wait `accesskit-splitter`). Until
+  it is fixed and reaches `gpui-pre`, the keyboard (`ctrl-w <`, `>`,
+  `-`, `+`) and AT-SPI move a divider, and a UIA automation client
+  cannot (Narrator, which goes through the same pattern, presumably
+  neither *[inferred, untested]*); the `a11y` tier's contract test
+  expects the refusal on Windows (`UIA_E_INVALIDOPERATION`, weights
+  unchanged) and fails once a step goes through. Wait for the release,
+  patch `accesskit_consumer` meanwhile (a `[patch.crates-io]` entry,
+  which needs a D-record), or something else? [ui-and-keyboard.md,
+  testing-and-automation.md]

@@ -383,7 +383,9 @@ impl Kyubi {
                 | AccountEvent::Levels(_)
                 | AccountEvent::Profile(_)
                 | AccountEvent::Avatar { .. }
+                | AccountEvent::Quotes { .. }
                 | AccountEvent::Preview { .. }
+                | AccountEvent::TextPreview { .. }
                 | AccountEvent::FileFacts { .. }
                 | AccountEvent::ImagePacks { .. }
                 | AccountEvent::Mutes(_)
