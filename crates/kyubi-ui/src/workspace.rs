@@ -228,6 +228,7 @@ mod session_plan;
 #[cfg(test)]
 mod session_tests;
 mod settings;
+mod shared_rooms;
 #[cfg(test)]
 mod sidebar_tests;
 mod slash;
@@ -613,6 +614,8 @@ pub struct Workspace {
     room_info: room_info::RoomInfoUi,
     /// The person views (`person.rs`).
     person: person::PersonUi,
+    /// What the person views take from the profile's other accounts.
+    through: shared_rooms::ThroughUi,
     /// The source panels (`source.rs`).
     source: source::SourceUi,
     /// The log panels (`log_view.rs`, D108).
@@ -837,6 +840,7 @@ impl Workspace {
             search: search::SearchUi::default(),
             room_info: room_info::RoomInfoUi::default(),
             person: person::PersonUi::default(),
+            through: shared_rooms::ThroughUi::default(),
             source: source::SourceUi::default(),
             log: log_view::LogUi::default(),
             verification: verification::VerificationUi::default(),
@@ -4815,8 +4819,13 @@ impl Render for Workspace {
                     this.step_mutual(Step::Prev, cx);
                 }),
             )
+            .on_action(
+                cx.listener(|this, _: &person::actions::NextAccount, _, cx| {
+                    this.next_mutual_account(cx);
+                }),
+            )
             .on_action(cx.listener(|this, a: &person::actions::OpenRoom, w, cx| {
-                this.open_mutual(a.room, w, cx);
+                this.open_mutual((a.room, a.account), w, cx);
             }))
             .on_action(cx.listener(|this, _: &person::actions::Message, w, cx| {
                 this.message_person(w, cx);

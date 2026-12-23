@@ -13,9 +13,10 @@ use gpui::{
     Role, SharedString, StatefulInteractiveElement as _, Styled as _, div, uniform_list,
 };
 use kyubi_core::moderation::{Act, Lasting};
+use kyubi_matrix::account::members::Power;
 use kyubi_matrix::account::moderation::Answer;
 
-use super::acting::{Acting, Stage, Target, actions, answer_text, counted};
+use super::acting::{Acting, Stage, Target, actions, answer_text, counted, role_words};
 use super::navigator_view::id_text;
 use super::questions::Answer as Button;
 use super::{Workspace, id_draw};
@@ -373,13 +374,31 @@ impl Workspace {
             return None;
         }
         let t = &self.tokens;
-        let roles = question.roles().into_iter().map(|(name, given)| {
+        // What everybody asked about has now, where that is one role.
+        let mut had = question.listed.iter().map(|listed| {
+            let target = &listed.target;
+            self.role_now(question.account, target.room, target.user)
+        });
+        let now = had
+            .next()
+            .flatten()
+            .filter(|now| had.all(|other| other == Some(*now)));
+        let named = question.roles();
+        // A level that is no choice here is said beside them.
+        let other = now
+            .filter(|(_, power)| !named.iter().any(|(_, of)| *power == Power::Level(*of)))
+            .map(|(role, power)| {
+                format!("Now: {}", role_words(role, power, question.everyone).exact)
+            });
+        let roles = named.into_iter().map(|(name, given)| {
             let chosen = given == level;
+            let held = now.is_some_and(|(_, power)| power == Power::Level(given));
+            let said = if held { ", the role now" } else { "" };
             let id = format!("{base}.role.{}", name.to_lowercase());
             div()
                 .id(SharedString::from(id.clone()))
                 .role(Role::RadioButton)
-                .aria_label(format!("{name}, power level {given}"))
+                .aria_label(format!("{name}, power level {given}{said}"))
                 .aria_toggled(chosen.into())
                 .pressable(
                     id,
@@ -393,7 +412,11 @@ impl Workspace {
                 .text_color(if chosen { t.text } else { t.text_muted })
                 .when(chosen, |d| d.bg(t.selection))
                 .when(!chosen, |d| d.hover(|d| d.bg(t.hover)))
-                .child(name)
+                .child(if held {
+                    format!("{name} (now)")
+                } else {
+                    name.to_owned()
+                })
         });
         Some(
             div()
@@ -413,6 +436,17 @@ impl Workspace {
                         .gap(scaled(3.))
                         .children(roles),
                 )
+                .children(other.map(|text| {
+                    div()
+                        .id(SharedString::from(format!("acting-{p}-now")))
+                        .role(Role::Paragraph)
+                        .aria_label(text.clone())
+                        .accessibility_id(format!("{base}.now"))
+                        .py(scaled(4.))
+                        .text_size(scaled(12.5))
+                        .text_color(t.text_muted)
+                        .child(text)
+                }))
                 .child(
                     self.add_field("Or a power level", "ActingField", &question.level)
                         .w(scaled(110.)),

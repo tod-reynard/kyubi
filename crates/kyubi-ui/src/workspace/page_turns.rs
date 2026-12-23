@@ -20,6 +20,9 @@
 //!
 //! A request whose watch is gone when its turn comes (the timeline closed,
 //! or built again) is dropped.
+//!
+//! The accounts a person view looks through take their turns here too (D442,
+//! `shared_rooms.rs`).
 
 use std::time::{Duration, Instant};
 
@@ -97,6 +100,15 @@ impl Workspace {
         self.send_ask(ask, cx);
     }
 
+    /// Notes that `account` sends something at once, for a key press or a
+    /// click, that is no request of this queue.
+    pub(super) fn note_turn(&mut self, account: usize, cx: &Context<'_, Self>) {
+        if let Some(name) = self.turn_name(account) {
+            let now = self.page_turns.clock(cx.background_executor().now());
+            self.page_turns.queue.sent(now, name);
+        }
+    }
+
     /// Sends one request for older rows, if its watch is still there. Only
     /// this module calls it, so that no request passes the queue by.
     fn send_ask(&mut self, ask: Ask, cx: &mut Context<'_, Self>) {
@@ -111,6 +123,17 @@ impl Workspace {
                 focus,
                 watch,
             } => self.paginate_focused(focus, account, watch, cx),
+            Ask::Person {
+                account,
+                whom,
+                cause,
+                act,
+            } => {
+                if let Some(act) = act.upgrade() {
+                    act.ends(account, false);
+                }
+                self.person_turn(account, whom, cause, cx);
+            }
         }
     }
 
@@ -128,7 +151,7 @@ impl Workspace {
             let Ok(seed) = (self.page_turns.seed)() else {
                 ask.fail();
                 self.status = Some(StatusLine::failed(
-                    "No randomness to space the accounts' requests for older rows",
+                    "No randomness to space the accounts' requests",
                 ));
                 cx.notify();
                 continue;

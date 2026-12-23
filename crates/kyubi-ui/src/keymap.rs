@@ -923,6 +923,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("shift-k", person::SelectPreviousRoom, PERSON),
             all("shift-up", person::SelectPreviousRoom, PERSON),
             all("enter", person::OpenRoom::default(), PERSON),
+            bare("a", person::NextAccount, PERSON),
             bare("j", source::ScrollDown, PERSON),
             all("down", source::ScrollDown, PERSON),
             bare("k", source::ScrollUp, PERSON),

@@ -352,6 +352,7 @@ impl Workspace {
             &["person::SelectNextRoom", "person::SelectPreviousRoom"],
         );
         needs(self.mutual_selected(), &["person::OpenRoom"]);
+        needs(self.mutual_has_others(), &["person::NextAccount"]);
         let offered = self.membership_offers();
         needs(offered.accept, &["room::AcceptInvitation"]);
         needs(offered.decline, &["room::DeclineInvitation"]);

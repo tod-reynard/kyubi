@@ -407,6 +407,8 @@ impl std::fmt::Debug for PersonDetails {
 /// What another account of the profile knows of a person (D442).
 #[derive(Clone, PartialEq, Eq)]
 pub struct Seen {
+    /// Whether the person is this account's own user.
+    pub own: bool,
     /// The rooms and spaces it is joined to, with what it knows of the person
     /// there.
     pub rooms: Arc<Vec<SeenRoom>>,
@@ -425,6 +427,7 @@ impl std::fmt::Debug for Seen {
     /// Without what names the person, their rooms or their devices.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Seen")
+            .field("own", &self.own)
             .field("rooms", &self.rooms.len())
             .field("rooms_asked", &self.rooms_asked)
             .field("follows", &self.follows)
@@ -1093,6 +1096,7 @@ impl Looker {
             }
         }
         Seen {
+            own: self.own == self.who.0,
             rooms: Arc::new(
                 seen_rooms(&self.client, &self.keys, &self.who.0, &self.learnt.said).await,
             ),

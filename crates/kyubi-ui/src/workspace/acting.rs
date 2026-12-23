@@ -32,6 +32,7 @@ use gpui_base::input::{InputAccessibility, InputEvent, InputState};
 use kyubi_core::moderation::{Act, ActQuestion, Lasting};
 use kyubi_core::navigator::Step;
 use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::members::{Power, Role as MemberRole};
 use kyubi_matrix::account::moderation::{
     Answer, Batch, Failure, ModerationCommand, Pair, Rights, Stopper, act_name, stopper,
 };
@@ -125,6 +126,45 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &mut Context<'_, Wo
 /// The power levels that have a name, highest first. The room's own level
 /// for everyone comes after them.
 pub(super) const ROLES: [(&str, i64); 2] = [("Admin", 100), ("Moderator", 50)];
+
+/// A role in a room as a list of rooms or a menu says it (D443).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct RoleWords {
+    /// The role's name, or the power level where that has none.
+    pub(super) short: String,
+    /// The same with the exact power level.
+    pub(super) exact: String,
+    /// Whether it is more than an ordinary member's.
+    pub(super) leads: bool,
+}
+
+/// What to call `role` with `power`, in a room where whoever has no level of
+/// their own has `everyone`. A power level that is none of the named
+/// ones is said as the number it is: rounded to a name, it would claim
+/// another level.
+pub(super) fn role_words(role: MemberRole, power: Power, everyone: i64) -> RoleWords {
+    let leads = role != MemberRole::User;
+    let Power::Level(level) = power else {
+        return RoleWords {
+            short: "Creator".to_owned(),
+            exact: "Creator".to_owned(),
+            leads,
+        };
+    };
+    let mut named = ROLES.into_iter().chain([("Member", everyone)]);
+    match named.find(|(_, of)| *of == level) {
+        Some((name, _)) => RoleWords {
+            short: name.to_owned(),
+            exact: format!("{name}, power level {level}"),
+            leads,
+        },
+        None => RoleWords {
+            short: format!("Power {level}"),
+            exact: format!("Power level {level}"),
+            leads,
+        },
+    }
+}
 
 /// Someone to act on, in one room.
 #[derive(Clone, PartialEq, Eq)]

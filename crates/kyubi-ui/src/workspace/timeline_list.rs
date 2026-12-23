@@ -82,6 +82,7 @@ use gpui::{
     AnyElement, Bounds, Context, FollowMode, IntoElement as _, ListAlignment, ListOffset,
     ListState, ParentElement as _, Pixels, Styled as _, canvas, div, px,
 };
+use kyubi_core::person::Cause;
 use kyubi_core::timeline_list::{
     ListCall, ListRow, Move, PageMove, PageOutcome, PageSeen, PageWatch, Screen, Selected,
     move_selection, page_selection, selection_after, selection_place,
@@ -91,9 +92,11 @@ use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::page_turns::AskedBy;
+use super::person::Whom;
 use super::row_actions::{Dispatched, modules_or_none, row_kind};
 use super::runs::{LastRuns, Run};
 use super::send_as::PendingSend;
+use super::shared_rooms::Act;
 use super::{PanelId, PanelKind, Workspace};
 use crate::accounts::TimelineBatch;
 
@@ -315,27 +318,48 @@ pub(super) enum Ask {
         focus: u64,
         watch: Weak<RefCell<PageWatch>>,
     },
+    /// An account's, about the person a view of another account shows (D442),
+    /// for the user's act.
+    Person {
+        account: usize,
+        whom: Whom,
+        cause: Cause,
+        act: Weak<Act>,
+    },
 }
 
 impl Ask {
     pub(super) fn account(&self) -> usize {
         match self {
-            Self::Timeline { account, .. } | Self::Event { account, .. } => *account,
+            Self::Timeline { account, .. }
+            | Self::Event { account, .. }
+            | Self::Person { account, .. } => *account,
         }
     }
 
     /// Whether the watch that asked is still there: its timeline was neither
-    /// closed nor built again.
+    /// closed nor built again. A person's, whether the view is still there and
+    /// the user did not ask again since.
     pub(super) fn is_wanted(&self) -> bool {
-        let (Self::Timeline { watch, .. } | Self::Event { watch, .. }) = self;
-        watch.strong_count() > 0
+        match self {
+            Self::Timeline { watch, .. } | Self::Event { watch, .. } => watch.strong_count() > 0,
+            Self::Person { act, .. } => act.strong_count() > 0,
+        }
     }
 
     /// Ends the request unsent, as a failure (TL-12): no step follows.
     pub(super) fn fail(&self) {
-        let (Self::Timeline { watch, .. } | Self::Event { watch, .. }) = self;
-        if let Some(watch) = watch.upgrade() {
-            let _again = watch.borrow_mut().answered(PageOutcome::Failed);
+        match self {
+            Self::Timeline { watch, .. } | Self::Event { watch, .. } => {
+                if let Some(watch) = watch.upgrade() {
+                    let _again = watch.borrow_mut().answered(PageOutcome::Failed);
+                }
+            }
+            Self::Person { account, act, .. } => {
+                if let Some(act) = act.upgrade() {
+                    act.ends(*account, true);
+                }
+            }
         }
     }
 }

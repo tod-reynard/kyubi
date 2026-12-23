@@ -23,7 +23,7 @@
 use std::collections::HashMap;
 
 use gpui::{
-    Action, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement as _,
+    Action, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
     Styled as _, Window, div,
 };
@@ -559,16 +559,28 @@ impl Workspace {
     /// One thing panel `p`, a `view`, says: what, and the answer beside it.
     pub(super) fn info_line(
         &self,
-        (view, p): (&str, u64),
+        at: (&str, u64),
         part: &str,
         label: &'static str,
         value: String,
+    ) -> AnyElement {
+        self.info_line_of(at, part, (label, &value.clone()), value)
+    }
+
+    /// The same with an answer that is drawn as `value`, and of which a
+    /// screen reader hears `said`.
+    pub(super) fn info_line_of(
+        &self,
+        (view, p): (&str, u64),
+        part: &str,
+        (label, said): (&'static str, &str),
+        value: impl IntoElement,
     ) -> AnyElement {
         let t = &self.tokens;
         div()
             .id(SharedString::from(format!("{view}-{p}-fact-{part}")))
             .role(Role::Paragraph)
-            .aria_label(format!("{label}: {value}"))
+            .aria_label(format!("{label}: {said}"))
             .accessibility_id(format!("kyubi.panel.{view}.{p}.fact.{part}"))
             .py(scaled(7.))
             .flex()
