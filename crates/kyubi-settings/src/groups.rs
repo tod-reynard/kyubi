@@ -300,6 +300,10 @@ pub struct StatusBar {
     /// A few keys that lead on from where the keyboard is.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "keys", "shortcuts", "hints"])]
     pub keys: bool,
+    /// # Show the log button
+    /// A button that shows the log and hides it again.
+    #[setting(max_scope = "profile", keywords = ["status", "bar", "log", "viewer", "button"])]
+    pub log: bool,
     /// # Show accounts
     /// Each account, with its state when it is not connected.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "accounts", "connection"])]
@@ -317,6 +321,7 @@ impl Default for StatusBar {
         Self {
             shown: true,
             keys: true,
+            log: true,
             accounts: true,
             keep_messages: false,
         }

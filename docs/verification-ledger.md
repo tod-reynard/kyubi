@@ -55137,6 +55137,59 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: until the proof lands the stub always opens the view, so a
   build on the frozen spec never puts one away.
 
+### 2026-12-23, The status bar (a press on a view's button), verified
+
+- **Component and properties**:
+  [109. The status bar](verification.md#109-the-status-bar), BA-10,
+  BA-11 and BA-9 for the sixth function, in `kyubi-core::status_bar`,
+  against the spec frozen in the entry above. Proved: the whole contract
+  of `view_press`. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the body, `claude-opus-5-6`, by the session that
+  wrote D436 and the shell, at a reasoning-effort setting of 8. It wrote
+  no part of the spec. The verus-prover was not started for a body of
+  one `match` that needs no proof (D71 names it for the role).
+
+- **Size**: 12 lines of exec code for the stub's 2; no proof line.
+
+- **Effort**: one Verus run, the whole crate with the command of the
+  entry above: 7,636 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run (D84).
+
+- **Second check**: a `TODO.md` item, as in the entry above.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited on `c8d4ea02` by the verus-auditor,
+  `claude-fable-5-2` at `high`, before the proof. No WRONG. Two WEAK:
+  the shell and not the core puts a `ViewPlace` together, so nothing
+  proved says that `on_screen` asks for the active tab (kept: the shell
+  passes `Workspace::on_screen`, which the view tests hold to the case,
+  and section 109 lists it under *Not proved*); and `Leave` was carried
+  out by `toggle_dock_focus`, which from an inconsistent place could
+  enter a dock (changed: `focus_dock(Centre)`, in section 109 and the
+  shell). One DOUBT, a shown dock the window is too small for, stays as
+  the readings of section 109 have it.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell supplies and does with the answer
+  (section 109, *Not proved*).
+
 ### 2026-12-22, The passphrase fallback, and asking for the own keys again, not verified
 
 - **Component and properties**: two additions decided the same day.

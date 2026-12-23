@@ -334,6 +334,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             actions::ToggleDock { side: Side::Bottom },
             WS,
         ),
+        vim("space d g", actions::ToggleLog, WS),
         vim(
             "space d a h",
             actions::ToggleDockAutoHide { side: Side::Left },
@@ -1447,6 +1448,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         const ASKING: &str = "MarkingAllRead && !Input";
         rows.extend([
             vim("space o n", inbox::OpenInbox, WS),
+            vim("space d n", inbox::ToggleInbox, WS),
             vim("space n n", inbox::OpenNextUnread, WS),
             vim("space n d", inbox::DoNotDisturb::default(), WS),
             bare("j", inbox::SelectNext, IN),
