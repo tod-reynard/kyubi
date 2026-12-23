@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 51,
+  "protocol_version": 60,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -953,6 +953,30 @@ expression: schema
                 ],
                 "default": null
               },
+              "command": {
+                "description": "The slash command the composer holds, while it holds one\n(protocol 60).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CommandSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "rooms": {
+                "description": "The question before rooms are joined or left by a command\n(protocol 60).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/RoomsSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "emoji_picker": {
                 "description": "The emoji picker, while it is open over this panel (protocol 51).",
                 "anyOf": [
@@ -1442,6 +1466,30 @@ expression: schema
                 "anyOf": [
                   {
                     "$ref": "#/$defs/CompletionSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "command": {
+                "description": "The slash command the composer holds, while it holds one\n(protocol 60).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CommandSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "rooms": {
+                "description": "The question before rooms are joined or left by a command\n(protocol 60).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/RoomsSnapshot"
                   },
                   {
                     "type": "null"
@@ -3233,7 +3281,7 @@ expression: schema
         "type": "object",
         "properties": {
           "kind": {
-            "description": "`people`, `rooms`, `emoji` or `commands`.",
+            "description": "`people`, `rooms`, `emoji`, `commands`, `flags` or `values`.",
             "type": "string"
           },
           "entries": {
@@ -3254,6 +3302,64 @@ expression: schema
           "kind",
           "entries",
           "selected"
+        ]
+      },
+      "CommandSnapshot": {
+        "description": "The slash command a composer holds (protocol 60).",
+        "type": "object",
+        "properties": {
+          "usage": {
+            "description": "How the command is written.",
+            "type": "string"
+          },
+          "here": {
+            "description": "The piece of the usage line the caret stands in, if any.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "problem": {
+            "description": "What is wrong with it so far, if anything.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "usage"
+        ]
+      },
+      "RoomsSnapshot": {
+        "description": "The question before rooms are joined or left (protocol 60).",
+        "type": "object",
+        "properties": {
+          "act": {
+            "description": "`join`, `leave`, `name` or `topic`.",
+            "type": "string"
+          },
+          "stage": {
+            "description": "`checking`, `asked`, `acting` or `finished`.",
+            "type": "string"
+          },
+          "dry_run": {
+            "description": "Whether it only shows what would happen.",
+            "type": "boolean"
+          },
+          "rooms": {
+            "description": "How each room fares: `listed`, `warned`, `sent`, `done` or `failed`.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "act",
+          "stage",
+          "dry_run",
+          "rooms"
         ]
       },
       "EmojiPickerSnapshot": {
@@ -5099,6 +5205,11 @@ expression: schema
             "type": "integer",
             "format": "uint",
             "minimum": 0
+          },
+          "dry_run": {
+            "description": "Whether it only shows what would happen, as `--dry-run` asks for\n(protocol 60).",
+            "type": "boolean",
+            "default": false
           },
           "space_rooms": {
             "description": "Whether the rooms of the space are taken in; none where the question\nis not about a space.",

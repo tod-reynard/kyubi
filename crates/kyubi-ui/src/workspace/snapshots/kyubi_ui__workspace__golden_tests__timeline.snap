@@ -74,6 +74,8 @@ PanelSnap {
             deletion: None,
             unsent: None,
             completion: None,
+            command: None,
+            rooms: None,
             emoji_picker: None,
             pinned: None,
             report: None,

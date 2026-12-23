@@ -324,12 +324,12 @@ impl Workspace {
     /// Whether a text can go behind the draft of `room` now: the room's
     /// settings are read, and so is the draft the account's store has for it
     /// (D412), which the text would take the place of.
-    fn may_place(&self, account: usize, room: RoomKey) -> bool {
+    pub(super) fn may_place(&self, account: usize, room: RoomKey) -> bool {
         self.features.knows_room_settings(account, room) && self.drafts.answered(account)
     }
 
     /// Whether the panel of `at` still shows the same.
-    fn still_at(&self, at: MessagePanel) -> bool {
+    pub(super) fn still_at(&self, at: MessagePanel) -> bool {
         let panel = self.panel_numbered(at.panel);
         panel.and_then(|panel| self.message_panel(panel)) == Some(at)
     }

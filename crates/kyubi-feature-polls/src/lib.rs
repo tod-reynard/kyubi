@@ -42,11 +42,15 @@ pub mod convert;
 pub mod render;
 
 use gpui::{Action, App, Window};
+use kyubi_core::command::{Arguments, Follows};
 use kyubi_core::egress::Transport;
 use kyubi_core::gate::{NameSet, Resolution, identifier_use};
 use kyubi_core::poll::check_poll_draft;
 use kyubi_feature_api::actions::{ActionCx, ActionRegistry, PaletteEntry};
-use kyubi_feature_api::composer::{ArgError, SlashCommand};
+use kyubi_feature_api::command_line::Parsed;
+use kyubi_feature_api::composer::{
+    ArgError, CommandSpec, FlagSpec, FlagTakes, SlashCommand, ValueKind,
+};
 use kyubi_feature_api::events::{EventKind, EventRole, EventTypeSpec};
 use kyubi_feature_api::gate::{
     DestinationClass, EgressNeed, Gate, Maturity, ServerRequirement, TransportNeeds,
@@ -375,45 +379,79 @@ pub fn create_send(
     Some((command, reply))
 }
 
-/// `/poll <question> | <answer> | ...`: the text after the name, split at
-/// each `|` with the spaces around each part trimmed, is the question and
-/// then the answers, in order, for a poll of one selection with its
-/// results shown. With nothing after the name it is `polls::Create` with
-/// no question, which opens the dialog that drafts one.
+/// How many answers one person may choose where `/poll` does not say.
+const ONE: u64 = 1;
+
+/// `/poll [--undisclosed] [--select <number>] <question> | <answer> | ...`:
+/// the text behind the flags, split at each `|` with the spaces around each
+/// part trimmed, is the question and then the answers, in order. Without
+/// flags the poll takes one selection and shows its results as they come.
+/// With nothing behind the flags it is `polls::Create` with no question,
+/// which opens the dialog that drafts one.
 ///
 /// # Errors
 ///
 /// A draft the core's `check_poll_draft` refuses (PL-17), with the
 /// actor's sentence for the fault, so the composer keeps it: the check is
 /// asked here, before the action is dispatched, as the dialog asks it.
-fn parse_poll(rest: &str) -> Result<Box<dyn Action>, ArgError> {
-    let rest = rest.trim();
+fn parse_poll(given: &Parsed) -> Result<Box<dyn Action>, ArgError> {
+    let undisclosed = given.has(UNDISCLOSED);
+    let max_selections = match given.text(SELECT) {
+        None => ONE,
+        Some(number) => number
+            .parse()
+            .map_err(|_none| ArgError("--select needs a whole number"))?,
+    };
+    let rest = given.rest.text.trim();
     if rest.is_empty() {
         return Ok(Box::new(Create {
             question: String::new(),
             answers: Vec::new(),
-            undisclosed: false,
-            max_selections: 1,
+            undisclosed,
+            max_selections,
         }));
     }
     let mut parts = rest.split('|').map(str::trim);
     let question = parts.next().unwrap_or_default().to_owned();
     let answers: Vec<String> = parts.map(str::to_owned).collect();
-    check_poll_draft(&question, &answers, 1)
+    check_poll_draft(&question, &answers, max_selections)
         .map_err(|fault| ArgError(polls::draft_text(&fault)))?;
     Ok(Box::new(Create {
         question,
         answers,
-        undisclosed: false,
-        max_selections: 1,
+        undisclosed,
+        max_selections,
     }))
 }
 
+const UNDISCLOSED: &str = "undisclosed";
+const SELECT: &str = "select";
+
 /// The module's composer commands.
 static COMMANDS: [SlashCommand; 1] = [SlashCommand {
-    name: "poll",
-    usage: "/poll <question> | <answer> | ...",
-    summary: "Start a poll; with nothing after it, open the poll dialog",
+    spec: CommandSpec {
+        name: "poll",
+        aliases: &[],
+        summary: "Start a poll; with nothing after it, open the poll dialog",
+        flags: &[
+            FlagSpec {
+                long: UNDISCLOSED,
+                short: Some('u'),
+                takes: FlagTakes::Nothing,
+                help: "Hide the results until the poll ends",
+            },
+            FlagSpec {
+                long: SELECT,
+                short: Some('s'),
+                takes: FlagTakes::One(ValueKind::Text, "number"),
+                help: "How many answers one person may choose",
+            },
+        ],
+        arguments: Arguments::None,
+        patterns: false,
+        follows: Follows::Message { needed: false },
+        rest: "<question> | <answer> | ...",
+    },
     keeps_draft: false,
     parse: parse_poll,
 }];

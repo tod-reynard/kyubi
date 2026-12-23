@@ -104,11 +104,16 @@ impl Workspace {
             _ => counted(rooms, "room", "rooms"),
         };
         let mut title = title(question.act, &who, &place);
-        if question.stage == Stage::Finished {
+        if question.dry {
+            title = format!("{}: a dry run", title.trim_end_matches('?'));
+        } else if question.stage == Stage::Finished {
             title = format!("{}: not all done", title.trim_end_matches('?'));
         }
         let mut lines: Vec<String> = Vec::new();
         if question.stage == Stage::Asked {
+            if question.dry {
+                lines.push("Nothing is done: this only shows what would happen.".to_owned());
+            }
             lines.extend(about(question.act).map(str::to_owned));
             if question.unshared {
                 lines.push(
@@ -210,7 +215,8 @@ impl Workspace {
                 }))
                 .children(self.render_space_rooms(p, &base, question))
                 .children(
-                    (matches!(question.act, Act::Remove | Act::Ban | Act::Unban)
+                    (!question.dry
+                        && matches!(question.act, Act::Remove | Act::Ban | Act::Unban)
                         && match question.stage {
                             Stage::Checking | Stage::Asked => true,
                             Stage::Acting => false,
@@ -508,7 +514,9 @@ impl Workspace {
         };
         let row = match question.stage {
             Stage::Checking => row.child(status("Checking…".to_owned())),
-            Stage::Asked if question.going() > 0 => row.child(confirm(verb(question.act))),
+            Stage::Asked if question.going() > 0 && !question.dry => {
+                row.child(confirm(verb(question.act)))
+            }
             Stage::Acting => {
                 let told = question.listed.iter().filter(|l| l.answer.is_some());
                 row.child(status(format!(
@@ -521,6 +529,7 @@ impl Workspace {
             Stage::Asked | Stage::Finished => row,
         };
         let cancel = match question.stage {
+            Stage::Asked if question.dry => "Close",
             Stage::Checking | Stage::Asked => "Cancel",
             Stage::Acting => "Stop",
             Stage::Finished => "Close",

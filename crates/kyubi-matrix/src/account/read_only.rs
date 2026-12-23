@@ -278,6 +278,7 @@ fn asks(command: &Command) -> Asks<'_> {
             | MembersCommand::Refresh { .. }
             | MembersCommand::Close { .. }
             | MembersCommand::Mentionable { .. }
+            | MembersCommand::Everybody { .. }
             | MembersCommand::OpenChat { .. },
         )
         // A draft is sealed in the account's own store.

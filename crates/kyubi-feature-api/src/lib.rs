@@ -35,6 +35,7 @@
 #![warn(clippy::iter_over_hash_type)]
 
 pub mod actions;
+pub mod command_line;
 pub mod composer;
 pub mod declaration;
 pub mod dispatch;

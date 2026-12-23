@@ -6,8 +6,8 @@
 use proptest::prelude::*;
 
 use super::{
-    MAX_FORMATTED, Mark, Named, Outgoing, SpoilerTooLong, marks, marks_with, render, render_with,
-    typed_with,
+    MAX_FORMATTED, Mark, Named, Outgoing, SpoilerTooLong, hidden_with, marks, marks_with, render,
+    render_with, typed_with,
 };
 
 fn sent(draft: &str) -> Outgoing {
@@ -756,5 +756,33 @@ proptest! {
         for (range, _) in marks_with(&text, &named) {
             prop_assert!(text.get(range).is_some_and(|t| !t.is_empty()));
         }
+    }
+}
+
+/// `/spoiler` hides the whole message, which is no Markdown: with what it is
+/// about in the HTML and in the plain text, where nothing hidden stands.
+#[test]
+fn a_hidden_message_tells_its_reason_alone() {
+    let sent = hidden_with("the *butler*\ndid <it>", &[], "a \"book\"").expect("short");
+    assert_eq!(sent.body, "[Spoiler for a \"book\"]");
+    let html = sent.html.expect("formatted");
+    assert_eq!(
+        html,
+        "<span data-mx-spoiler=\"a &quot;book&quot;\">the *butler*<br>did &lt;it&gt;</span>"
+    );
+    let sent = hidden_with("the end", &[], "").expect("short");
+    assert_eq!(sent.body, "[Spoiler]");
+    assert_eq!(
+        sent.html.as_deref(),
+        Some("<span data-mx-spoiler>the end</span>")
+    );
+    // Its mention is hidden with it.
+    let (text, named) = mentioning("by {@Carol}");
+    let sent = hidden_with(&text, &named, "").expect("short");
+    assert_eq!(sent.body, "[Spoiler]");
+    assert!(sent.html.expect("formatted").contains("@Carol</a>"));
+    // What cannot go out hidden does not go out.
+    for text in ["a".repeat(80_000), " \n ".to_owned()] {
+        assert_eq!(hidden_with(&text, &[], ""), Err(SpoilerTooLong));
     }
 }

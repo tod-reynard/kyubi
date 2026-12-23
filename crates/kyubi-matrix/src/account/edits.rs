@@ -29,9 +29,9 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::actor::{AccountEvent, SendError};
 use super::held::drop_edits;
-use super::mentions::{self, DraftText};
+use super::mentions::{self, DraftText, SentAs};
 use super::rows::{RoomKey, RowKey, SendFailure};
-use super::send_as::{Message, SendAs, Target};
+use super::send_as::{Message, SendAs, Target, content};
 use super::threads::ThreadKey;
 use crate::markdown::Outgoing;
 
@@ -92,8 +92,7 @@ impl Replaces {
         match self {
             Self::Nothing => None,
             Self::Text => {
-                let mut message =
-                    RoomMessageEventContentWithoutRelation::from(Outgoing { body, html });
+                let mut message = content(Outgoing { body, html }, SentAs::Text);
                 message.mentions = mentions;
                 Some(EditedContent::RoomMessage(message))
             }

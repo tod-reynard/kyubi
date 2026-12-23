@@ -5543,6 +5543,58 @@ What M6 built is under Done. What is left of the rules in
       account". Done when it stands in `kyubi-matrix` and passes on the
       proved bodies.
 
+- [ ] Check the command language, component 114, once more
+      ([verification.md](docs/verification.md#114-the-command-language),
+      D460 to D462). `kyubi-core::command` is proved, and the composers
+      of `kyubi-ui` read every command with it (2026-12-23); a unit test
+      there holds each table to `well_formed`, since one lemma of CL-8
+      is false for a long name with white space of CL-8's list. Intended
+      outcome: the owner has read the top-level statements of CL-8,
+      CL-18 and CL-22. Done then, and when the mutants of the
+      component's ledger entry are rejected.
+
+- [ ] Offer nothing at a flag given twice (B400,
+      [bug-ledger.md](docs/bug-ledger.md)). `place_at` says that the
+      second `-rb` of `/ban -ra -rb` is a flag being typed. Intended
+      outcome: CL-13 says that nothing completes there, as for `-r=b`.
+      Done when the specifier has changed the clause, it is proved, and
+      `command_rules_tests` takes that answer alone.
+
+- [ ] Decide in the core when a command about rooms asks (D15, D461).
+      `kyubi-ui`'s `workspace/room_commands.rs` decides itself that
+      `/join`, `/topic` and `/roomname` ask where they name several
+      rooms, that `/leave` always does, and what `--yes` and `--dry-run`
+      change, over plain data. The review of 2026-12-23 found no wrong
+      answer. Intended outcome: one function of `kyubi-core::command`
+      gives the answer from the command, the number of rooms and the
+      flags, with the sentences of D461 as its `ensures`. Done when the
+      shell asks it and decides nothing.
+
+- [ ] Take slash commands into the workspace walk (B401, B402, B406 and
+      B408, [bug-ledger.md](docs/bug-ledger.md)): commands run from the
+      composer, over a fake account that holds its answers back for a
+      random number of steps. Intended outcome: a key goes where the
+      caret was drawn, and what was agreed to is done or named as not
+      done. Done when the walk has these steps and fails on each of the
+      four bugs put back.
+
+- [ ] Retire BR-13. `/broadcast` reads its flags with the command
+      language since 2026-12-23, so only `kyubi-ui`'s
+      `broadcast_rules_tests` still calls
+      `kyubi-core::broadcast::read_flags`. Done when the function, its
+      specification functions and lemmas and its tests are gone, and
+      [verification.md §49](docs/verification.md#49-sending-to-several-rooms)
+      marks the property retired.
+
+- [ ] Show what a spoiler is about. `/spoiler --reason` sends a reason
+      (`data-mx-spoiler="<reason>"`,
+      [spec](https://spec.matrix.org/v1.19/client-server-api/#spoiler-messages)),
+      and `kyubi-core::rich_text` drops it, so a spoiler's reason is
+      seen in other clients and in the plain body alone. Intended
+      outcome: the reason stands before the covered text, as text, with
+      the limits the rest of a message has. Done when a message with a
+      reason shows it in the timeline and HS-9 still holds.
+
 ## Testing and automation
 
 - [ ] Take out the shared CI runs once their days are over (D220,
@@ -10060,6 +10112,23 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       behind a relay that reads the beginning of an upload and then
       waits: once "Require Tor" is on, every connection of the account
       closes with the file part sent, and the next start sends the file.
+
+- [x] The property test of the command language
+      ([verification.md](docs/verification.md#114-the-command-language)),
+      by neither Verus role and by an agent that has not read
+      `command`'s specification functions (D77). What it covers is in
+      verification.md, *Property tests in the shell*, "The command
+      language". Done when it stands in `kyubi-ui` and passes on the
+      proved bodies.
+
+      Built 2026-12-23 as `crates/kyubi-ui/src/command_rules_tests.rs`:
+      17 tests, which pass on the proved bodies in about four seconds in
+      a debug build and all fail on the stubs of the frozen spec
+      (`d8401f73`). Each of 20 deliberate slips in its models made it
+      fail. `getopt_long` is compared by its recorded answers alone,
+      since calling it needs unsafe code. The test looks past two
+      answers of `place_at` that the prose does not give, which
+      verification.md names.
 
 - [x] One draft per context, shared by every composer of that context
       ([ui-and-keyboard.md, The composer](docs/ui-and-keyboard.md#the-composer),

@@ -342,6 +342,8 @@ impl DraftStore {
                 MentionTo::Room(key) => SavedTo::Room(self.keys.room_id(key)?),
                 MentionTo::Everyone => SavedTo::Everyone,
                 MentionTo::Link(href) => SavedTo::Link(href),
+                // No composer holds one: a command makes it as it is sent.
+                MentionTo::Nobody => return None,
             };
             Some(SavedMention {
                 start: mention.range.start,
@@ -371,6 +373,7 @@ impl DraftStore {
             text: DraftText {
                 mentions: mentions.collect(),
                 text: saved.text.clone(),
+                ..DraftText::default()
             },
             answers: saved
                 .answers
@@ -503,6 +506,7 @@ mod tests {
                 mention(MentionTo::Room(keys.room(room)), 15..19),
                 mention(MentionTo::Everyone, 24..29),
             ],
+            ..DraftText::default()
         };
         store
             .store(whole, Some((written.clone(), Some(answered.clone()))))

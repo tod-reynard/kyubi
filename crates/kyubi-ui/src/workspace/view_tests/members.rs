@@ -64,6 +64,7 @@ impl AccountHandle for Following {
                     format!("start {}", member.0)
                 }
                 MembersCommand::Mentionable { room, .. } => format!("mentionable {}", room.0),
+                MembersCommand::Everybody { room, .. } => format!("everybody {}", room.0),
             };
             if let Ok(mut heard) = self.heard.lock() {
                 heard.push(said);

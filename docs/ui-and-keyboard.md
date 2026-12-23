@@ -2937,7 +2937,7 @@ answered by a test on 2026-12-14;
 | `up` | `(Composer && empty) > Input` | edit the last message this account sent that can be edited (`composer::EditLast`, D250) |
 | `up` / `down`, `ctrl-p` / `ctrl-n`, `shift-tab` | `(Composer && completing) > Input` | previous / next entry of the completion menu (`composer::PrevCompletion`, `NextCompletion`), wrapping |
 | `tab` | `(Composer && completing) > Input` | accept the selected completion (`composer::Accept`) |
-| `tab` | `Composer > Input` | with no menu open, complete the word before the caret as a person's name (`composer::Complete`) |
+| `tab` | `Composer > Input` | with no menu open, complete the word before the caret as a person's name, or what may stand at the caret of a slash command (`composer::Complete`) |
 | `secondary-e` | `Composer` | the emoji picker (`composer::PickEmoji`, [The emoji picker](#the-emoji-picker)) |
 | `secondary-b` / `secondary-i` / `` secondary-` `` | `Composer > Input` | bold / italic / inline code (Markdown markers around the selection) |
 | `secondary-shift-enter` | `Composer` | send the draft to several rooms (`broadcast::Open`; broadcast module): opens the [picker](#sending-to-several-rooms) |
@@ -3972,7 +3972,7 @@ names the subject by its per-process key and `at` a place in the window.
 | A dock, by its button in the window bar or the free part of its tab bar; the navigator | show or hide, auto-hide or stop |
 | The status bar | hide or show the keys, the accounts; keep messages; hide the bar |
 | A member | show profile, show it to the right; open direct chat, verify |
-| The composer of a room or a thread | attach a file (in a room), send to several rooms |
+| The composer of a room or a thread | insert an emoji, attach a file (in a room), send to several rooms |
 
 - **An entry is a named action** with its key beside it, which a key or
   the palette also reaches. The menu decides nothing: what the action
@@ -5111,11 +5111,11 @@ handling, and stable accessibility IDs.
   account sees them, `#` over the rooms it has joined, `:` over the
   emoji by short code and `/` at the start over the room's slash
   commands. The menu lies over the composer and shows up to eight
-  entries, the best match selected; the keys above move in it, `enter`,
-  `tab` or a click takes an entry, and a closing colon takes the emoji
-  whose whole short code was typed (`:tada:`). What the menu completes,
-  which bytes an entry replaces and whether a space follows it are the
-  core's `completion` module's.
+  entries at once, the best match selected; the keys above move in it,
+  `enter`, `tab` or a click takes an entry, and a closing colon takes
+  the emoji whose whole short code was typed (`:tada:`). What the menu
+  completes, which bytes an entry replaces and whether a space follows
+  it are the core's `completion` module's.
 - **Mentions** ([D410](architecture.md#decision-records), built
   2026-12-22). A chosen person, room or `@room` is one inline token of
   the text field, drawn as a pill, deleted as a unit and kept in place
@@ -5154,9 +5154,37 @@ handling, and stable accessibility IDs.
   ([Q176](open-questions.md#for-the-user)).
 - **Typing notices** follow D11 (focused panel only) and the user's
   typing-notice setting.
-- **Slash commands** come from feature modules' composer commands and
-  complete like mentions while the module is active in the room
-  ([features-and-mscs.md](features-and-mscs.md)).
+- **Slash commands** ([D460 to D462](architecture.md#decision-records),
+  built 2026-12-23; which there are is in
+  [features-and-mscs.md](features-and-mscs.md#composer-slash-commands)).
+  The composer's own and those of the feature modules active in the room
+  complete like mentions. In a command the menu offers its flags at a
+  `-`, the words a flag takes, people at `@` and rooms at `#`; an empty
+  place opens it on `tab` alone, so `enter` behind a finished command
+  runs it. Commands and flags are all listed, and the menu scrolls. A
+  line under the menu (`kyubi.panel.<view>.<p>.command`) says how the
+  command is written, with the part at the caret marked, and what is
+  wrong with it once the caret has left the mistake. Snapshots carry it
+  as the panel's `command`. `composer::StartCommand` ("Run a slash
+  command" in the palette) puts the `/` in an empty composer, and
+  `composer::RunCommand` runs a line given to it, for a key of one's own
+  or `kyubi-ctl do composer::RunCommand '{"line":"/me waves"}'`; the
+  draft stays as it is.
+- **The question of `/join`, `/leave`, `/topic` and `/roomname`** stands
+  in the panel, takes the focus and lists every room with what leaving
+  it loses (`kyubi.panel.<view>.<p>.rooms`, context `RoomsQuestion`).
+  `y` or `secondary-enter` agrees (`rooms::Confirm`), and `n` or
+  `escape` closes it or stops the rest (`rooms::Cancel`); `enter` alone
+  does nothing, since it was just pressed to run the command. The rooms
+  are asked for one after the other, and one that fails stays listed
+  with the reason. Snapshots carry it as the panel's `rooms`. The
+  commands about people open the moderation question
+  ([D470](architecture.md#decision-records)); with `--dry-run` that has
+  nothing to agree to, and its title says so. No question that comes
+  after an answer of the homeserver takes the keys from whoever writes
+  on meanwhile: the command is refused, or, where it is under way, the
+  status line says that it has a question, and `escape` in the composer
+  goes there.
 - **Drafts** ([D412](architecture.md#decision-records), built
   2026-12-22) survive their panel and restarts, sealed in the account's
   own store. There is one draft per context: every composer of one
@@ -5180,9 +5208,11 @@ handling, and stable accessibility IDs.
 Built 2026-12-22 ([D411](architecture.md#decision-records)). One picker
 serves the composers and reactions: a grid of every emoji by category,
 with a filter over names and short codes, over the panel that asked. It
-opens with `secondary-e` or the smiling face beside a composer's text
-field, and with `+` on a selected message, its row button or its menu,
-for a reaction.
+opens with `secondary-e`, the smiling face beside a composer's text
+field or the composer's menu, and with `+` on a selected message, its
+row button or its menu, for a reaction. In a panel too narrow for the
+text field and every button, the smiling face goes first and the button
+that attaches a file next; their keys and the menu stay.
 
 Context `EmojiPicker > Input`; the filter has the keys while the picker
 is open.

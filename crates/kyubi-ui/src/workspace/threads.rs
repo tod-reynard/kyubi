@@ -2475,7 +2475,7 @@ impl Workspace {
                             Box::new(composer::PickEmoji),
                         )),
                 )
-                .children(self.render_completion(p, THREAD_VIEW))
+                .children(self.render_completion(p, THREAD_VIEW, cx))
         });
         div()
             .flex()
@@ -2540,6 +2540,7 @@ impl Workspace {
             .children(self.render_deletion(p))
             .children(self.render_emoji_picker(p))
             .children(self.render_link_ask(p))
+            .children(self.render_rooms_question(p, THREAD_VIEW))
             .children(self.render_paste_ask(THREAD_VIEW, panel))
             .children(if self.reads_only(panel) {
                 Some(self.render_read_only(THREAD_VIEW, p, account))
@@ -2918,6 +2919,8 @@ impl Workspace {
                     deletion: self.deletion_snap(panel.raw(), cx),
                     unsent: self.held_snap(panel.raw()),
                     completion: self.completion_snap(panel.raw()).map(Box::new),
+                    command: self.command_snap(panel, cx).map(Box::new),
+                    rooms: self.rooms_snap(panel.raw()).map(Box::new),
                     emoji_picker: self.emoji_picker_snap(panel.raw(), cx).map(Box::new),
                     link: self.link_snap(panel.raw()),
                     send_as: self

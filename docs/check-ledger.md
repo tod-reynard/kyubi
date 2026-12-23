@@ -5503,3 +5503,48 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: a unit test drops the write at each point where it
   waits, so it does not depend on the machine's speed.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels`, bug
+
+- **Check**: the `gui` tier in CI's `gui-windows`, on a landing (run
+  51268412995); `gui-linux`, on a wider screen, passed.
+- **Change under test**: the composer's emoji button (D411).
+- **What failed**: "the composer is labelled": hint mode had no label
+  for the composer of a narrow panel.
+- **Cause**: the text field had no width left. Read from the code and
+  measured in a view test, not on the runner.
+- **Bug**: B359.
+- **Follow-up**: a view test draws the composer at every width from 200
+  pixels up, so that the next button is caught before a landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the composer's fuzz target after `/spoiler`, slip
+
+- **Check**: `check.yml` on the branch (run 51273976818), before any
+  landing.
+- **Change under test**: the slash commands (D461), whose `/spoiler`
+  added `hidden_with` to `kyubi-matrix`'s `markdown.rs`.
+- **What failed**: `fuzz/` compiles that file by itself with warnings
+  denied, and nothing there called the new function.
+- **Cause**: `fuzz/` is a workspace of its own, which clippy over the
+  root workspace does not see, as with the session file above.
+- **Bug**: none.
+- **Follow-up**: `composer_markdown` runs `hidden_with` too, and asserts
+  that what plain clients show tells nothing of the hidden text. The
+  same claims held for 20,000 random drafts in a property test run once.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `a_result_never_gives_a_spoiler` beside `/spoiler`, slip
+
+- **Check**: `kyubi-matrix`'s unit tests on a trial merge of the slash
+  commands with a feature that also waited to land, before either did.
+- **Change under test**: `/spoiler --reason` (D461), which had the plain
+  text of every spoiler name its reason.
+- **What failed**: search, which masks received messages with the same
+  function, gave "[Spoiler for film]" where its test wants "[Spoiler]".
+- **Cause**: one function served the message being sent and, on the
+  other branch, those received. The two merged without a conflict.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: `hidden_with` alone writes the reason, into the message
+  it makes.
+- **Model**: `claude-opus-5-6`, in Claude Code.

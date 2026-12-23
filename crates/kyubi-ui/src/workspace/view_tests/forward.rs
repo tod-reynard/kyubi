@@ -471,6 +471,7 @@ fn a_text_goes_behind_a_stored_draft(cx: &mut TestAppContext) {
             range: 4..10,
             to: MentionTo::User(UserKey(7)),
         }],
+        ..DraftText::default()
     };
     let place = DraftPlace {
         room: RoomKey(4),

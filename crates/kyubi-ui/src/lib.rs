@@ -20,6 +20,8 @@ mod broadcast_rules_tests;
 pub mod capture;
 pub mod clipboard;
 #[cfg(test)]
+mod command_rules_tests;
+#[cfg(test)]
 mod completion_property_tests;
 #[cfg(test)]
 mod composer_tests;

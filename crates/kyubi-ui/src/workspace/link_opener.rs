@@ -348,18 +348,20 @@ impl Workspace {
     }
 
     /// `link::Copy`: copies the link the focused panel's question shows.
-    pub(super) fn link_copy(&mut self, cx: &mut Context<'_, Self>) {
-        let Some((_, _, ask)) = self.take_link() else {
+    pub(super) fn link_copy(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some((panel, _, ask)) = self.take_link() else {
             return;
         };
+        self.chat_declined(panel, window, cx);
         self.copy_link(ask.href(), cx);
         self.data_revision += 1;
         cx.notify();
     }
 
     /// `link::Cancel`: drops the focused panel's question.
-    pub(super) fn link_cancel(&mut self, cx: &mut Context<'_, Self>) {
-        if self.take_link().is_some() {
+    pub(super) fn link_cancel(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some((panel, ..)) = self.take_link() {
+            self.chat_declined(panel, window, cx);
             self.status = None;
             self.data_revision += 1;
             cx.notify();

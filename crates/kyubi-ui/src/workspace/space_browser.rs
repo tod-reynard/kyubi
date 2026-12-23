@@ -794,7 +794,7 @@ impl Workspace {
         self.browsers.contains_key(&context).then_some(context)
     }
 
-    pub(super) fn refuse(&mut self, why: &'static str, cx: &mut Context<'_, Self>) {
+    pub(super) fn refuse(&mut self, why: impl Into<StatusLine>, cx: &mut Context<'_, Self>) {
         self.status = Some(why.into());
         cx.notify();
     }
