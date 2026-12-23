@@ -603,7 +603,6 @@ impl Workspace {
         self.forget_room_info_account(index);
         self.forget_person_account(index);
         self.readers.forget_account(index);
-        self.unread.forget_account(index);
         self.reroutes.forget_account(index);
         self.tor_told.remove(&acct);
         if self.nav.account == index
