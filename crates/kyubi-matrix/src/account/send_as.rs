@@ -27,10 +27,12 @@
 use kyubi_core::send::{
     ConfirmRead, ConfirmSend, Refusal, SendAnswer, SendContext, SendFacts, SendPermit, SendSession,
 };
+use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation;
 use matrix_sdk::{Client, RoomState};
 
 use super::actor::SendError;
+use super::mentions::{self, DraftText};
 use super::room_settings::{self, LookupFor, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
 use crate::markdown::{self, Outgoing};
@@ -121,17 +123,44 @@ pub struct Asked {
     pub target: LookupFor,
 }
 
-/// What `text` is sent as, read as Markdown or as typed.
+/// A message as it is sent: its text, and whom it mentions.
+#[derive(Clone, Debug)]
+pub struct Message {
+    /// Its `body` and its `formatted_body`.
+    pub text: Outgoing,
+    /// Its `m.mentions`, which every message has (D410).
+    pub mentions: Mentions,
+}
+
+impl From<Message> for RoomMessageEventContentWithoutRelation {
+    fn from(message: Message) -> Self {
+        let mut content = Self::from(message.text);
+        content.mentions = Some(message.mentions);
+        content
+    }
+}
+
+/// What `draft` is sent as, read as Markdown or as typed.
 ///
 /// # Errors
 ///
 /// [`SendError::SpoilerTooLong`] as [`markdown::render`] says.
-pub(crate) fn read_as(markdown: bool, text: &str) -> Result<Outgoing, SendError> {
-    if markdown {
-        Ok(markdown::render(text)?)
+pub(crate) async fn read_as(
+    markdown: bool,
+    client: &Client,
+    keys: &Keys,
+    draft: &DraftText,
+) -> Result<Message, SendError> {
+    let resolved = mentions::resolve(client, keys, draft).await;
+    let text = if markdown {
+        markdown::render_with(&draft.text, &resolved.named)?
     } else {
-        Ok(Outgoing::plain(text))
-    }
+        markdown::typed_with(&draft.text, &resolved.named)
+    };
+    Ok(Message {
+        text,
+        mentions: resolved.mentions,
+    })
 }
 
 /// The actor's side of the send-as check: its own account, its settings
@@ -258,8 +287,8 @@ impl SendChecks {
         permit.account().raw() == core_acct(self.acct).raw()
     }
 
-    /// What the message `text` is sent to `room`, or to a thread of it, as:
-    /// read as Markdown when
+    /// What the message `draft` is sent to `room`, or to a thread of it, as,
+    /// with its mentions: read as Markdown when
     /// the room's `composer.markdown` is on, and as typed when it is off
     /// (D180).
     ///
@@ -274,9 +303,10 @@ impl SendChecks {
         keys: &Keys,
         room: RoomKey,
         target: LookupFor,
-        text: &str,
-    ) -> Result<Outgoing, SendError> {
-        read_as(self.markdown(client, keys, room, target).await?, text)
+        draft: &DraftText,
+    ) -> Result<Message, SendError> {
+        let markdown = self.markdown(client, keys, room, target).await?;
+        read_as(markdown, client, keys, draft).await
     }
 
     /// The `composer.markdown` of the room, or of a thread of it. An actor started without a settings

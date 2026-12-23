@@ -527,7 +527,7 @@ impl Account {
             .command(Command::SendText {
                 send_as: SendAs::new(self.acct),
                 room,
-                body: body.to_owned(),
+                body: body.to_owned().into(),
                 done,
             })
             .expect("the actor takes commands");

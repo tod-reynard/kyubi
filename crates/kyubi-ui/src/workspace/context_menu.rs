@@ -737,6 +737,9 @@ impl Workspace {
         }
         // A thread panel's rows take only these of the rest.
         if at.thread.is_some() {
+            if super::completion::may_mention(row) {
+                items.on_chosen("mention", "Mention the sender", accounts::MentionSender);
+            }
             if edit {
                 items.on_chosen("edit", "Edit", edits::EditMessage);
             }
@@ -754,6 +757,9 @@ impl Workspace {
         items.on_chosen("reply", "Reply", accounts::Reply);
         items.module("thread", "Reply in thread", THREAD, window, cx);
         items.on_chosen("react", "React", accounts::PickReaction);
+        if super::completion::may_mention(row) {
+            items.on_chosen("mention", "Mention the sender", accounts::MentionSender);
+        }
         if !row.reactions.is_empty() {
             items.on_chosen("reacted", "Who reacted", accounts::ShowReactions);
         }

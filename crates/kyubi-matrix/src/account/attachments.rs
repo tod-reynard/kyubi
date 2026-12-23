@@ -67,6 +67,7 @@ use matrix_sdk::attachment::{
 };
 use matrix_sdk::room::reply::Reply;
 use matrix_sdk::ruma::UInt;
+use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::events::room::message::TextMessageEventContent;
 use matrix_sdk::send_queue::SendHandle;
 use matrix_sdk::{Client, Room};
@@ -667,6 +668,8 @@ pub async fn upload(
     let config = AttachmentConfig {
         info: Some(declared(item)),
         caption,
+        // Said even of nobody, as a text message says it (D410).
+        mentions: Some(Mentions::new()),
         reply,
         ..AttachmentConfig::default()
     };

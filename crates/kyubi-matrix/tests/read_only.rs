@@ -20,6 +20,7 @@ use kyubi_matrix::account::crypto::{InviteKey, Invitee, OtherUser};
 use kyubi_matrix::account::edits::{Change, ChangeMessage, Place};
 use kyubi_matrix::account::links::LinkCommand;
 use kyubi_matrix::account::members::MembersCommand;
+use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::new_room::{CreateRoom, NewRoomKind};
 use kyubi_matrix::account::pins::PinCommand;
 use kyubi_matrix::account::poll_start::AnswerRef;
@@ -214,7 +215,7 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
     let row = RowKey(1);
     let thread = ThreadKey(1);
     let names = PollNames::Unstable;
-    let body = || "hello".to_owned();
+    let body = || DraftText::from("hello");
     vec![
         (
             "text",
@@ -279,7 +280,7 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
                     send_as,
                     room,
                     thread: None,
-                    body: body(),
+                    body: body().text,
                     again: false,
                     file: None,
                     done
@@ -293,7 +294,7 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
                     send_as,
                     room,
                     thread: Some(thread),
-                    body: body(),
+                    body: body().text,
                     again: false,
                     file: None,
                     done
@@ -318,8 +319,8 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
                 send_as,
                 room,
                 names,
-                question: body(),
-                answers: vec![body()],
+                question: body().text,
+                answers: vec![body().text],
                 kind: NewPollKind::Disclosed,
                 max_selections: 1,
                 done
@@ -456,7 +457,7 @@ async fn a_thread_block_refuses_in_threads_alone() {
 
 fn edit() -> Change {
     Change::Edit {
-        text: "hello".to_owned(),
+        text: "hello".into(),
         markdown: true,
     }
 }

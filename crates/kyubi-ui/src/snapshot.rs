@@ -259,6 +259,10 @@ pub enum ModelSnap {
         deletion: Option<Box<DeletionSnap>>,
         /// What holds back the sends of the room, while something does.
         unsent: Option<UnsentSnap>,
+        /// The composer's completion menu, while it is open.
+        completion: Option<Box<CompletionSnap>>,
+        /// The emoji picker, while it is open over this panel.
+        emoji_picker: Option<Box<EmojiPickerSnap>>,
         /// The pinned-events list above the rows, while it is shown.
         pinned: Option<PinnedSnap>,
         /// The report dialog, while it is open.
@@ -388,6 +392,10 @@ pub enum ModelSnap {
         deletion: Option<Box<DeletionSnap>>,
         /// What holds back the sends of the room, while something does.
         unsent: Option<UnsentSnap>,
+        /// The composer's completion menu, while it is open.
+        completion: Option<Box<CompletionSnap>>,
+        /// The emoji picker, while it is open over this panel.
+        emoji_picker: Option<Box<EmojiPickerSnap>>,
         /// The confirmation `composer.confirm_send` asks for, while a reply
         /// waits for it.
         send_as: Option<SendAsSnap>,
@@ -1176,6 +1184,32 @@ pub struct DeletionSnap {
     /// How long the reason typed so far is, where one can be given. The
     /// reason itself is the user's text.
     pub reason_chars: Option<usize>,
+}
+
+/// The open emoji picker (`emoji_picker.rs`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EmojiPickerSnap {
+    /// What it picks for: `composer` or `reaction`.
+    pub of: &'static str,
+    /// How many characters the filter holds.
+    pub query_chars: usize,
+    /// How many emoji it lists.
+    pub listed: usize,
+    /// The selected emoji's category, while the filter is empty.
+    pub category: Option<&'static str>,
+    /// The selected emoji.
+    pub selected: Option<&'static str>,
+}
+
+/// The composer's open completion menu (`completion.rs`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompletionSnap {
+    /// `people`, `rooms`, `emoji` or `commands`.
+    pub kind: &'static str,
+    /// The entries' labels, which hold no user ID.
+    pub entries: Vec<String>,
+    /// The selected entry's place, from 1.
+    pub selected: usize,
 }
 
 /// What holds back the sends of a panel's room (`unsent.rs`).

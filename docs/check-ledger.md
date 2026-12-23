@@ -3718,6 +3718,21 @@ Backfilled on 2026-12-19 (issue 2).
   `TODO.md`, "A malformed media preview setting never reaches kyubi".
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, `on-ci.yml` on `kyubi-core::completion`, wrong check
+
+- **Check**: CI job, on demand: `cargo verus focus` on the module,
+  `on-ci.yml` run 51138116075, on `aaaee7de`.
+- **Change under test**: the bodies and proofs of component 108.
+- **What failed**: Verus reported 71 verified and 0 errors, and the job
+  then stopped with exit 101, "warnings are denied by `build.warnings`
+  configuration".
+- **Cause**: the command left `CARGO_BUILD_WARNINGS=deny`, which
+  `on-ci.yml` sets, as in earlier entries here.
+- **Bug**: none.
+- **Follow-up**: none needed: `check-verus` 51138120958 passed on the
+  same commit. Later runs called the `verus` binary.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, `chunks_exact_to_as_chunks` in `kyubi-media`'s tests, slip
 
 - **Check**: `cargo clippy --workspace --all-targets -- -D warnings` in
@@ -4093,6 +4108,33 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: laid out as verusfmt asks in `e260ee83` and `c0f3e155`;
   the type expects the lint, with its reason.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, seven view tests at the completion menu's new actions, slip
+
+- **Check**: view tests (drift of the documented keys, a golden
+  snapshot, the module guard, the palette), in a cloud container.
+- **Change under test**: the completion menu and the emoji picker (D410,
+  D411).
+- **What failed**: the new actions were not named where every action has
+  to be, and two snapshot fields were not in the golden file.
+- **Cause**: written after the actions, before those lists.
+- **Bug**: none.
+- **Follow-up**: the lists name them.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `check` on a branch, clippy in `kyubi-ui`, slip
+
+- **Check**: CI job `check`, run 51152622645.
+- **Change under test**: drafts, mentions and the emoji picker (D410 to
+  D412).
+- **What failed**: fifteen pedantic and restriction lints, nine of them
+  in tests: strings cut by index, `expect` in a function that returns a
+  `Result`, one function with eight arguments.
+- **Cause**: the crate had been checked and tested before the push, and
+  not run through clippy.
+- **Bug**: none.
+- **Follow-up**: the same branch; clippy now runs before each push.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, clippy on `kyubi-e2e` after a new account event, slip
@@ -5026,6 +5068,24 @@ Backfilled on 2026-12-19 (issue 2).
   rows, `THREAD_ROW`, which excludes the question.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, rustdoc and clippy after a merge, slip
+
+- **Check**: `cargo doc` with warnings denied and clippy over the
+  workspace, run in the cloud container.
+- **Change under test**: the merge of drafts, mentions and the emoji
+  picker (D410 to D412) with the quick switcher (D370) and received
+  files (D300, D301).
+- **What failed**: a doc link in `kyubi-core::completion` named a target
+  its label resolves to; `large_enum_variant` on the panels' snapshot
+  model; a wildcard in the palette that stood for one variant.
+- **Cause**: the link was written before the module imported the type.
+  The other two needed both sides: the timeline's snapshot grew by
+  fields of each, and the palette lost its third list on one side.
+- **Bug**: none.
+- **Follow-up**: the commit that adds this entry; the snapshot's menu
+  and picker are boxed.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, forwarding a message with a spoiler to a room not opened yet
 
 - **Check**: `kyubi-ui`'s
@@ -5084,6 +5144,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none; it was never on `master`.
 - **Follow-up**: a deletion asks the key pool first
   (`check_and_change`), and again under the permit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `check` on a branch, one line of the emoji picker twice, slip
+
+- **Check**: CI job `check`, runs 51218736938 and 51219691751.
+- **Change under test**: the emoji picker's choice spoken to a screen
+  reader (D411).
+- **What failed**: clippy's `redundant_closure_for_method_calls`, and
+  then rustc's `unused_qualifications` on the line that mended it.
+- **Cause**: clippy ran locally without `CARGO_BUILD_WARNINGS=deny`, so
+  it ended with 0, and the second time its last lines were read for an
+  error and not for a warning.
+- **Bug**: none.
+- **Follow-up**: the local run denies warnings as CI does.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-23, `message_edits::a_thread_s_row_is_changed`
@@ -5149,6 +5223,22 @@ Backfilled on 2026-12-19 (issue 2).
   of the sequence.
 - **Follow-up**: the tests of every crate that depends on `kyubi-ui` run
   before the landing is asked for again.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the build of the fuzz targets, slip
+
+- **Check**: `cargo check --locked --bins` in `fuzz/` with warnings
+  denied, run by another feature's session on a merge of the waiting
+  landings.
+- **Change under test**: mentions in the composer's Markdown (D410).
+- **What failed**: `typed_with` is never used, in the target
+  `composer_markdown`, which includes the source of `markdown.rs`.
+- **Cause**: the function was added for the actor alone. Neither
+  `just clippy` nor `check.yml` builds the fuzz targets.
+- **Bug**: none.
+- **Follow-up**: this entry's commit. The target now reads each draft
+  with its `@` and `#` words as mentions too, with and without Markdown;
+  183,820 inputs in 150 s found nothing.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-23, the pinned list of log events without three of them, slip
@@ -5228,4 +5318,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none; the two deepest calls of a broadcast are boxed.
 - **Follow-up**: a change that adds a level under the actor boxes the
   call. The compiler's own hint, a higher limit, was not needed.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `message_edit::an_edit_left_behind_ends`, wrong check
+
+- **Check**: `kyubi-ui`'s view tests, on the merge of drafts by room
+  (D412) with saved layouts (D480).
+- **Change under test**: a draft belongs to its room, so a layout keeps
+  none of its own.
+- **What failed**: after another layout was opened over an edit, the
+  test expected the same room's composer there to be empty; it held the
+  draft that the edit had put aside.
+- **Cause**: the test stated the earlier rule, a draft for each panel.
+- **Bug**: none.
+- **Follow-up**: the test expects the room's draft now.
 - **Model**: `claude-opus-5-6`, in Claude Code.

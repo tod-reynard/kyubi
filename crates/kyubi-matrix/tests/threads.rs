@@ -403,7 +403,7 @@ async fn an_unknown_thread_is_refused() {
         target: Target { acct, room },
         room,
         thread: ThreadKey(999),
-        body: "hello".to_owned(),
+        body: "hello".into(),
         confirmed: false,
         done,
     };

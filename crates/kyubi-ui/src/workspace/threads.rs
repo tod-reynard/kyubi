@@ -44,6 +44,8 @@ use kyubi_feature_api::host::{
     Broadcast, HeldSend, HostError, HostRequest, PanelPlace, ViewHost, ViewHostGlobal,
 };
 use kyubi_matrix::account::actor::{Command, SendError};
+use kyubi_matrix::account::drafts::DraftPlace;
+use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
     RoomKey, RowContent, RowKey, RowPool, RowThread, SendState, TimelineRow,
@@ -63,7 +65,8 @@ use super::status::StatusLine;
 use super::timeline_view::{ROW_ABOUT, RowFrame};
 use super::{PanelKind, Workspace, move_in, row_readers};
 use crate::a11y::Pressable as _;
-use crate::accounts::Reader;
+use crate::accounts::{Reader, composer};
+use crate::assets::Icon;
 use crate::scroll::{list_scroll_bar, scrolled};
 use crate::settings::SettingsGlobal;
 use crate::snapshot::{ModelSnap, RowSnap, SendAsSnap, ThreadEntrySnap};
@@ -160,7 +163,7 @@ enum ThreadWaiting {
     Send(PendingSend),
     /// What `composer.confirm_send` asks about once the user has confirmed
     /// this reply to a pooled root, which it carries again.
-    PooledSend(String),
+    PooledSend(DraftText),
     /// A reply the actor refused because the thread's root is one the key
     /// pool shows from another account's keys and the user has not
     /// confirmed replying to it (the core's `needs_confirmation`, KS-24;
@@ -168,7 +171,7 @@ enum ThreadWaiting {
     /// next reply asks again.
     PooledRoot {
         /// The reply.
-        body: String,
+        body: DraftText,
         /// Whether it already carried the user's confirmation that
         /// `composer.confirm_send` asked for, which it carries again.
         send_confirmed: bool,
@@ -177,7 +180,9 @@ enum ThreadWaiting {
 
 /// A thread reply as it was sent to the actor, for its answer.
 struct SentReply {
-    body: String,
+    /// The thread it goes to, whose draft it was.
+    place: DraftPlace,
+    body: DraftText,
     /// Whether it carried the user's confirmation that
     /// `composer.confirm_send` asked for.
     send_confirmed: bool,
@@ -210,9 +215,6 @@ const NO_UNREAD_THREAD: &str = "No other unread thread";
 struct PanelUi {
     /// A thread panel's selected row.
     row: Option<RowKey>,
-    /// A thread panel's draft, sent and waiting for the actor's answer;
-    /// the draft stays in the composer until it is queued.
-    sending: bool,
     /// A thread panel's one send that waits for the user (SA-15),
     /// answered by `send_as::Confirm` or `send_as::Cancel`.
     send_confirm: Option<ThreadWaiting>,
@@ -231,13 +233,26 @@ impl Default for PanelUi {
     fn default() -> Self {
         Self {
             row: None,
-            sending: false,
             send_confirm: None,
             sends: Vec::new(),
             thread: None,
             filter: ThreadFilter::All,
             unread: UnreadWait::none(),
         }
+    }
+}
+
+impl PanelUi {
+    /// Whether it asks about sending its reply.
+    const fn asks_to_reply(&self) -> bool {
+        matches!(
+            self.send_confirm,
+            Some(
+                ThreadWaiting::PooledRoot { .. }
+                    | ThreadWaiting::PooledSend(_)
+                    | ThreadWaiting::Send(PendingSend::Text { .. })
+            )
+        )
     }
 }
 
@@ -256,9 +271,9 @@ impl ThreadState {
         self.composers.retain(|raw, _| live.contains(raw));
     }
 
-    /// The composer of thread panel `panel`.
-    pub(super) fn composer(&self, panel: u64) -> Option<&Entity<TextareaState>> {
-        self.composers.get(&panel)
+    /// Whether panel `panel` asks about sending its reply.
+    pub(super) fn asks_to_reply(&self, panel: u64) -> bool {
+        self.panels.get(&panel).is_some_and(PanelUi::asks_to_reply)
     }
 
     /// Whether nothing in panel `panel` waits for the user or an answer.
@@ -533,9 +548,14 @@ impl ThreadsUi {
         self.data.get(&account)?.timelines.get(&(room, thread))
     }
 
-    /// Whether thread panel `panel`'s draft waits for the actor's answer.
-    pub(super) fn sending(&self, panel: u64) -> bool {
-        self.panels.get(&panel).is_some_and(|u| u.sending)
+    /// Whether thread panel `panel` asks about sending its reply.
+    pub(super) fn asks_to_reply(&self, panel: u64) -> bool {
+        self.panels.get(&panel).is_some_and(PanelUi::asks_to_reply)
+    }
+
+    /// Thread panel `panel`'s composer.
+    pub(super) fn composer(&self, panel: u64) -> Option<&Entity<TextareaState>> {
+        self.composers.get(&panel)
     }
 
     /// Whether a send waits for the user in thread panel `panel`.
@@ -1899,16 +1919,15 @@ impl Workspace {
         let Some(composer) = self.thread_composer(panel) else {
             return true;
         };
-        if self
-            .threads
-            .panels
-            .get(&panel.raw())
-            .is_some_and(|u| u.sending)
-        {
+        let Some(at) = self.messages_at(panel).filter(|at| !self.sending_at(*at)) else {
+            return true;
+        };
+        let body = self.draft_in(&composer, account, cx);
+        if body.text.trim().is_empty() {
             return true;
         }
-        let body = composer.read(cx).value().to_string();
-        if body.trim().is_empty() {
+        if let Some(why) = self.asks_elsewhere(at) {
+            self.refuse(why, cx);
             return true;
         }
         let body = match self.compose(account, room, &body, window, cx) {
@@ -1931,7 +1950,7 @@ impl Workspace {
     pub(super) fn dispatch_thread_send(
         &mut self,
         panel: PanelId,
-        body: String,
+        body: DraftText,
         confirmed: bool,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -1947,7 +1966,7 @@ impl Workspace {
     fn send_thread_reply(
         &mut self,
         panel: PanelId,
-        body: String,
+        body: DraftText,
         confirmed: bool,
         root_confirmed: bool,
         window: &mut Window,
@@ -1987,19 +2006,24 @@ impl Workspace {
             cx.notify();
             return;
         }
+        let place = DraftPlace {
+            room,
+            thread: Some(thread),
+        };
+        self.drafts.begin_send(account, place, None);
         let number = self.next_send();
         let ui = self.threads.panels.entry(panel.raw()).or_default();
-        ui.sending = true;
         ui.sends.push(number);
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await.unwrap_or(Err(ThreadError::Gone));
             let _updated = this.in_place(cx, |this, window, cx| {
                 let sent = SentReply {
+                    place,
                     body,
                     send_confirmed: confirmed,
                     root_confirmed: asked_root,
                 };
-                this.thread_sent(number, sent, outcome, window, cx);
+                this.thread_sent(number, account, sent, outcome, window, cx);
             });
         })
         .detach();
@@ -2013,48 +2037,46 @@ impl Workspace {
     fn thread_sent(
         &mut self,
         number: SendNumber,
+        account: usize,
         sent: SentReply,
         outcome: Result<(), ThreadError>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
         let SentReply {
+            place,
             body,
             send_confirmed,
             root_confirmed,
         } = sent;
+        let _none = self.drafts.end_send(account, place);
+        if outcome.is_ok() {
+            self.draft_sent(account, place, &body, None, cx);
+        }
         let from = |panels: &HashMap<u64, PanelUi>| {
             let mut all = panels.iter();
             all.find(|(_, ui)| ui.sends.contains(&number))
                 .map(|(panel, _)| *panel)
         };
         let shown = from(&self.threads.panels);
-        let (panel, panels, composers) = match (shown, &mut self.session.previous) {
-            (Some(panel), _) => (
-                Some(panel),
-                &mut self.threads.panels,
-                &self.threads.composers,
-            ),
+        let (panel, panels) = match (shown, &mut self.session.previous) {
             (None, Some(previous)) => {
-                let threads = &mut previous.timelines.threads;
-                (
-                    from(&threads.panels),
-                    &mut threads.panels,
-                    &threads.composers,
-                )
+                let panels = &mut previous.timelines.threads.panels;
+                (from(panels), panels)
             }
-            (None, None) => (None, &mut self.threads.panels, &self.threads.composers),
+            _ => (shown, &mut self.threads.panels),
         };
-        let at = panel.and_then(|panel| Some((panels.get_mut(&panel)?, composers.get(&panel))));
-        // What waits for the user where the reply came from, if it does.
-        let waits = match &outcome {
+        let mut ui = panel.and_then(|panel| panels.get_mut(&panel));
+        if let Some(ui) = &mut ui {
+            ui.sends.retain(|n| *n != number);
+        }
+        // What waits for the user where the reply came from.
+        let arriving = match outcome {
+            Ok(()) => None,
             Err(ThreadError::SendAs(SendError::ConfirmSend)) => Some(if root_confirmed {
-                ThreadWaiting::PooledSend(body.clone())
+                ThreadWaiting::PooledSend(body)
             } else {
-                ThreadWaiting::Send(PendingSend::Text {
-                    body: body.clone(),
-                    reply: None,
-                })
+                ThreadWaiting::Send(PendingSend::Text { body, reply: None })
             }),
             // A thread panel opened other than from its root's row (the
             // thread list, a move to the next unread thread) carries no
@@ -2064,45 +2086,30 @@ impl Workspace {
             // confirms or cancels it (KS-24, D46). It waits as any other
             // send waits (SA-15).
             Err(ThreadError::NeedsConfirmation) => Some(ThreadWaiting::PooledRoot {
-                body: body.clone(),
+                body,
                 send_confirmed,
             }),
-            _ => None,
-        };
-        match (at, waits) {
-            (Some((ui, composer)), waits) => {
-                ui.sending = false;
-                ui.sends.retain(|n| *n != number);
-                let confirms = waits.is_some();
-                if let Some(arriving) = waits
-                    && hold_thread(&mut ui.send_confirm, arriving).is_some()
-                {
-                    self.status = Some(SEND_WAITS.into());
-                }
-                if outcome.is_ok()
-                    && let Some(composer) = composer
-                    && super::slash::sent_from(composer.read(cx).value().as_ref(), &body)
-                {
-                    composer.update(cx, |state, cx| state.set_value("", window, cx));
-                }
-                if confirms {
-                    match shown {
-                        // The dialog takes the keys: focus leaves the
-                        // composer for the panel.
-                        Some(panel) => self.sync_focus_from(panel, window, cx),
-                        None => self.status = Some(StatusLine::failed(UNCONFIRMED)),
-                    }
-                }
-            }
-            (None, Some(_)) => self.status = Some(StatusLine::failed(super::send_as::PANEL_GONE)),
-            (None, None) => {}
-        }
-        match outcome {
-            Ok(())
-            | Err(ThreadError::SendAs(SendError::ConfirmSend) | ThreadError::NeedsConfirmation) => {
-            }
             Err(e) => {
                 self.status = Some(StatusLine::failed(format!("Send failed: {e}")));
+                None
+            }
+        };
+        match (arriving, ui) {
+            (None, _) => {}
+            (Some(_), None) => {
+                self.status = Some(StatusLine::failed(super::send_as::PANEL_GONE));
+            }
+            (Some(arriving), Some(ui)) => {
+                if hold_thread(&mut ui.send_confirm, arriving).is_some() {
+                    self.status = Some(SEND_WAITS.into());
+                } else if shown.is_none() {
+                    self.status = Some(StatusLine::failed(UNCONFIRMED));
+                }
+                // The dialog takes the keys: focus leaves the composer for
+                // the panel.
+                if let Some(panel) = shown {
+                    self.sync_focus_from(panel, window, cx);
+                }
             }
         }
         self.data_revision += 1;
@@ -2420,6 +2427,7 @@ impl Workspace {
                 .border_t_1()
                 .border_color(t.divider)
                 .pt_1()
+                .relative()
                 .flex()
                 .flex_col()
                 .gap_1()
@@ -2438,12 +2446,36 @@ impl Workspace {
                         )),
                 )
                 .children(self.render_edit_bar(p))
-                .child(self.hinted_input(
-                    model,
-                    (room, format!("kyubi.panel.{THREAD_VIEW}.{p}.composer")),
-                    state,
-                    cx,
-                ))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            self.hinted_input(
+                                model,
+                                (
+                                    account,
+                                    room,
+                                    format!("kyubi.panel.{THREAD_VIEW}.{p}.composer"),
+                                ),
+                                state,
+                                cx,
+                            )
+                            .flex_1()
+                            .min_w_0(),
+                        )
+                        .child(self.icon_button(
+                            format!("kyubi.panel.{THREAD_VIEW}.{p}.emoji"),
+                            Icon::React,
+                            "Insert an emoji",
+                            false,
+                            Some(p),
+                            Box::new(composer::PickEmoji),
+                        )),
+                )
+                .children(self.render_completion(p, THREAD_VIEW))
         });
         div()
             .flex()
@@ -2506,6 +2538,7 @@ impl Workspace {
             .children(send_confirm)
             .children(self.render_held(p))
             .children(self.render_deletion(p))
+            .children(self.render_emoji_picker(p))
             .children(self.render_link_ask(p))
             .children(self.render_paste_ask(THREAD_VIEW, panel))
             .children(if self.reads_only(panel) {
@@ -2884,6 +2917,8 @@ impl Workspace {
                     editing: self.edits.editing(panel.raw()).map(|k| k.0),
                     deletion: self.deletion_snap(panel.raw(), cx),
                     unsent: self.held_snap(panel.raw()),
+                    completion: self.completion_snap(panel.raw()).map(Box::new),
+                    emoji_picker: self.emoji_picker_snap(panel.raw(), cx).map(Box::new),
                     link: self.link_snap(panel.raw()),
                     send_as: self
                         .thread_send_waiting(Reader::Tree, panel)

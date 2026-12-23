@@ -33,7 +33,6 @@ use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 use crate::accounts::Reader;
 use crate::clipboard;
-use crate::palette::Listing;
 
 /// A timeline panel's own state beside its composer.
 #[derive(Default)]
@@ -45,14 +44,10 @@ pub(super) struct TimelineUi {
     /// The row the composer's next message replies to, whether the user
     /// confirmed acting on it, and the context of the panel it was selected
     /// in (the send-as check's relation, SA-5).
-    pub(super) reply_to: Option<(RowKey, bool, Target)>,
+    pub(super) reply_to: Option<super::drafts::ReplyTo>,
     /// A send that waits for the confirmation `composer.confirm_send` asks
     /// for (`send_as.rs`).
     pub(super) send_confirm: Option<PendingSend>,
-    /// Whether a message from the composer waits for the actor's answer:
-    /// the draft is cleared only once it is queued, so a second send
-    /// waits for the first (`send_as.rs`).
-    pub(super) sending: bool,
     /// The sends from the panel whose answer has not come (`send_as.rs`).
     pub(super) sends: Vec<SendNumber>,
     /// An action on a pooled row that waits for the user's confirmation.
@@ -71,13 +66,18 @@ pub(super) struct TimelineUi {
 
 impl TimelineUi {
     /// Whether nothing in it waits for the user or for an answer, so that
-    /// nothing is lost with it but a selection.
+    /// nothing is lost with it but a selection. The draft and the message it
+    /// answers are the room's (D412).
     pub(super) const fn is_idle(&self) -> bool {
-        self.reply_to.is_none()
-            && self.send_confirm.is_none()
+        self.send_confirm.is_none()
             && self.confirm.is_none()
             && self.link.is_none()
             && self.sends.is_empty()
+    }
+
+    /// Whether it asks about sending the draft.
+    pub(super) const fn asks_to_send(&self) -> bool {
+        matches!(self.send_confirm, Some(PendingSend::Text { .. }))
     }
 }
 
@@ -329,7 +329,7 @@ impl Workspace {
     }
 
     /// Carries out `act` on `row` of the focused timeline, or asks first.
-    fn act_on(
+    pub(super) fn act_on(
         &mut self,
         (panel, account, room): (u64, usize, RoomKey),
         act: Act,
@@ -353,29 +353,9 @@ impl Workspace {
         self.carry_out(panel, account, room, act, row, false, window, cx);
     }
 
-    /// `timeline::React`: reacts with `key` to the message the reaction
-    /// picker was opened for, when it was chosen there, and otherwise to
-    /// the selected one. The picker's message is never another: where the
-    /// focus has gone to another panel or the message is gone, nothing is
-    /// sent.
+    /// `timeline::React`: reacts with `key` to the selected message.
     pub(super) fn react(&mut self, key: String, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let act = Act::React(key);
-        // While the picker is still open the reaction came from elsewhere.
-        let picked = self.palette.is_none().then(|| self.picking.take());
-        let Some((panel, picked)) = picked.flatten() else {
-            return self.row_action(act, window, cx);
-        };
-        let here = self.focused_timeline().filter(|(p, ..)| *p == panel);
-        let row = here.and_then(|(_, account, room)| {
-            let rows = self.accounts.get(account)?.timelines.get(&room)?;
-            rows.iter().find(|r| r.key == picked).cloned()
-        });
-        if let (Some(here), Some(row)) = (here, row) {
-            self.act_on(here, act, &row, window, cx);
-        } else {
-            self.status = Some("Refused: the message picked for is not here any more".into());
-            cx.notify();
-        }
+        self.row_action(Act::React(key), window, cx);
     }
 
     /// The focused timeline's selected row.
@@ -423,19 +403,6 @@ impl Workspace {
             _ => "Refused: the selected row has no text to copy".into(),
         });
         cx.notify();
-    }
-
-    /// `timeline::PickReaction`: lists the common reactions in the palette.
-    /// The one chosen goes to the row that is selected now
-    /// ([`Self::react`]), wherever the selection moves meanwhile.
-    pub(super) fn pick_reaction(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let panel = self.layout.focused_panel().raw();
-        if self.palette.is_none()
-            && let Some(row) = self.chosen_row(cx)
-        {
-            self.picking = Some((panel, row.key));
-            self.open_palette_with(Listing::Reactions, window, cx);
-        }
     }
 
     /// `timeline::ToggleNthReaction`: adds or takes back the selected row's
@@ -606,10 +573,9 @@ impl Workspace {
                     q
                 });
                 if let Some(composer) = self.composers.get(&panel).cloned() {
-                    let draft = composer.read(cx).value().to_string();
-                    composer.update(cx, |state, cx| {
-                        state.set_value(format!("{quoted}\n{draft}"), window, cx);
-                    });
+                    let draft = self.draft_in(&composer, account, cx);
+                    let draft = super::draft_text::behind(&format!("{quoted}\n"), draft);
+                    self.put_draft(&composer, account, &draft, window, cx);
                     // A draft keeps the panel, and this one was not typed.
                     self.keep_preview(panel, cx);
                 }

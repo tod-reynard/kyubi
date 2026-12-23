@@ -17,6 +17,7 @@ use kyubi_core::action_answer::DoAnswer;
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command};
+use kyubi_matrix::account::drafts::DraftCommand;
 use kyubi_matrix::account::manager::{Listing, WindowsRead};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::storage::AcctId;
@@ -154,6 +155,8 @@ struct Actor {
     /// Kept until the test ends it, when `slow`.
     waiting: Mutex<Vec<tokio::sync::oneshot::Sender<()>>>,
     slow: bool,
+    /// The drafts it was given to store before a `Stop`.
+    drafts: Mutex<Vec<String>>,
 }
 
 impl Actor {
@@ -171,6 +174,10 @@ impl Actor {
 
     fn keep(&self, done: tokio::sync::oneshot::Sender<()>) {
         self.waiting.lock().expect("one thread").push(done);
+    }
+
+    fn take(&self, draft: String) {
+        self.drafts.lock().expect("one thread").push(draft);
     }
 
     fn end(&self) {
@@ -193,6 +200,15 @@ impl AccountHandle for Actor {
             } else {
                 let _gone = done.send(());
             }
+        } else if let Command::Drafts(DraftCommand::Store {
+            draft: Some(draft),
+            done,
+            ..
+        }) = command
+            && self.stops() == 0
+        {
+            self.take(draft.text.text);
+            let _gone = done.send(true);
         }
         Ok(())
     }
@@ -404,6 +420,52 @@ fn a_disconnect_stops_one_profile(cx: &mut TestAppContext) {
     assert_ne!(again, work, "a workspace of its own again");
     assert_eq!(in_window(&stage, cx).as_deref(), Some("work"));
     no_saves(&[&default, &work, &again], cx);
+}
+
+/// What is typed is given to its account before the account is stopped,
+/// however soon that is: when its profile is disconnected, when it moves to
+/// another profile, and when kyubi quits with several profiles connected
+/// (D412).
+#[gpui::test]
+fn drafts_are_given_before_an_account_stops(cx: &mut TestAppContext) {
+    let config = Config::new(&[("work", "{}"), ("club", "{}")]);
+    let (stage, cx) = staged(cx, &config, None);
+    let [stays, moves, work, club] = std::array::from_fn(|_| Actor::new(false));
+    let write = |ws: &Entity<Workspace>, cx: &mut VisualTestContext, account, text: &str| {
+        ws.update_in(cx, |ws, window, cx| {
+            ws.open_room(account, RoomKey(1), OpenKind::Target, window, cx);
+        });
+        cx.run_until_parked();
+        ws.update_in(cx, |ws, window, cx| {
+            let panel = ws.layout.focused_panel().raw();
+            let composer = ws.composers[&panel].clone();
+            composer.update(cx, |state, cx| state.set_value(text, window, cx));
+        });
+    };
+    let drafts = |actor: &Actor| actor.drafts.lock().expect("one thread").clone();
+
+    let (ws, _) = connected(&stage, cx, "work", &[&work]);
+    write(&ws, cx, 0, "at work");
+    dispatch(cx, profile::Unload { name: None });
+    assert_eq!((drafts(&work), work.stops()), (vec!["at work".into()], 1));
+
+    let (ws, _) = connected(&stage, cx, "default", &[&stays, &moves]);
+    write(&ws, cx, 1, "on its way");
+    let to_work = profile::MoveAccount {
+        account: Some(2),
+        to: Some("work".into()),
+        ..profile::MoveAccount::default()
+    };
+    dispatch(cx, to_work);
+    assert_eq!(drafts(&moves), ["on its way"]);
+    assert_eq!(moves.stops(), 1);
+
+    write(&ws, cx, 0, "at home");
+    let (ws, _) = connected(&stage, cx, "club", &[&club]);
+    write(&ws, cx, 0, "at the club");
+    cx.simulate_keystrokes("ctrl-q");
+    assert_eq!(drafts(&stays), ["at home"]);
+    assert_eq!(drafts(&club), ["at the club"]);
 }
 
 /// While something is still being sent, the first disconnect asks and the

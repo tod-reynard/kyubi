@@ -145,6 +145,7 @@ impl Workspace {
         self.palette = None;
         self.menu = None;
         self.room_picker = None;
+        self.emoji_picker = None;
         self.layout_list = None;
         self.layout_list_back = None;
         drop(self.save_now(cx));
@@ -157,6 +158,7 @@ impl Workspace {
     /// accounts are handed over to be stopped.
     pub(crate) fn retire(&mut self, cx: &mut Context<'_, Self>) -> Vec<Arc<dyn AccountHandle>> {
         drop(self.save_now(cx));
+        drop(self.save_drafts_now(cx));
         // Nothing of it is saved after this: its accounts stop, and what
         // they no longer answer must not read as gone from the layout.
         self.session.saving = super::session_plan::Saving::Off;
@@ -202,6 +204,8 @@ impl Workspace {
         let raw = u32::try_from(index.checked_add(1)?).ok()?;
         let model = self.accounts.get(index).filter(|a| !a.removed)?;
         let parted = (Arc::clone(&model.handle), model.policy);
+        // The other profile's workspace reads them from the account.
+        drop(self.save_drafts_now(cx));
         self.layout
             .close_account(kyubi_core::layout::AcctRef::new(raw))
             .ok()?;

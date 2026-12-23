@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The composer's key bindings over gpui-base 0.11.0's input, and what
+//! The composer's key bindings over gpui-base 1.0.0's input, and what
 //! GPUI (gpui 0.3.0) does with a pending sequence in a text input.
 //!
 //! Q44 (docs/open-questions.md) asks whether the composer's overrides of
@@ -12,10 +12,9 @@
 //! nothing into a focused text input. Both are answered here as far as
 //! GPUI's test window can answer them: through the real keymap in a
 //! whole workspace, and through bindings these tests make in a small
-//! field of their own, since the default keymap binds neither `up` nor
-//! `tab` in the composer yet and binds no sequence in a context that
-//! holds a text input (ui-and-keyboard.md, rule 3 of Multi-stroke
-//! sequences).
+//! field of their own, since the default keymap binds no sequence in a
+//! context that holds a text input (ui-and-keyboard.md, rule 3 of
+//! Multi-stroke sequences).
 //!
 //! A test window has no platform IME. It dispatches every keystroke to
 //! the bindings first (`Window::dispatch_keystroke`), so what a binding

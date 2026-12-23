@@ -340,7 +340,7 @@ async fn an_unreadable_setting_refuses_and_no_store_means_never() {
 /// The content `text` goes out as in the joined room.
 async fn content(checks: &SendChecks, r: &Rooms, text: &str) -> Result<Value, SendError> {
     let message = checks
-        .outgoing(&r.client, &r.keys, r.joined, LookupFor::Room, text)
+        .outgoing(&r.client, &r.keys, r.joined, LookupFor::Room, &text.into())
         .await?;
     let message = RoomMessageEventContentWithoutRelation::from(message);
     Ok(serde_json::to_value(message).expect("a content serializes"))
@@ -360,6 +360,7 @@ async fn markdown_follows_the_rooms_setting() {
         "format": "org.matrix.custom.html",
         "formatted_body": "<p><strong>hi</strong> <span data-mx-spoiler>there</span></p>\
                            <p><sub>small</sub></p>",
+        "m.mentions": {},
     });
     let on = SendChecks::new(own, Some(settings("composer.markdown", Some(json!(true)))));
     let default = SendChecks::new(own, None);
@@ -369,7 +370,7 @@ async fn markdown_follows_the_rooms_setting() {
     let off = SendChecks::new(own, Some(settings("composer.markdown", Some(json!(false)))));
     assert_eq!(
         content(&off, &r, text).await.expect("sent"),
-        json!({ "msgtype": "m.text", "body": text }),
+        json!({ "msgtype": "m.text", "body": text, "m.mentions": {} }),
     );
 }
 
@@ -390,7 +391,13 @@ async fn a_message_that_cannot_go_out_as_meant_is_refused() {
     }
     let on = SendChecks::new(own, Some(settings("composer.markdown", Some(json!(true)))));
     let unknown = on
-        .outgoing(&r.client, &r.keys, RoomKey(999), LookupFor::Room, "hello")
+        .outgoing(
+            &r.client,
+            &r.keys,
+            RoomKey(999),
+            LookupFor::Room,
+            &"hello".into(),
+        )
         .await;
     assert!(matches!(unknown, Err(SendError::MarkdownUnread)));
     let long = format!("||a|| {}", "word ".repeat(20_000));

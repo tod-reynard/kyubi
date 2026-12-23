@@ -586,6 +586,8 @@ impl Workspace {
         self.acting.forget_account(index);
         self.avatars.forget_account(index);
         self.previews.forget_account(index);
+        self.drafts.forget_account(index);
+        self.completion.forget_account(index);
         self.joined.forget_account(index);
         self.media.forget_account(index);
         self.forwards.forget_account(index);

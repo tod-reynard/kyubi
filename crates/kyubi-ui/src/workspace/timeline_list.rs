@@ -741,6 +741,7 @@ impl Workspace {
                 .collect();
         }
         self.edits.carry(account, room, carried);
+        self.drafts.carry(account, room, carried);
         self.carry_viewer((account, room), &moved, cx);
         self.source.carry(account, room, carried);
         self.reports.carry(account, room, carried);

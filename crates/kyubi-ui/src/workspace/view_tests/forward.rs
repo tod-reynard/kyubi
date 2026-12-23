@@ -15,10 +15,13 @@ use kyubi_core::layout::{OpenKind, PanelId};
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command, SendError};
 use kyubi_matrix::account::downloads::{FileKey, NotFetched, ReceivedFile};
+use kyubi_matrix::account::drafts::{Draft, DraftCommand, DraftPlace, Drafts};
 use kyubi_matrix::account::focused::FocusTarget;
+use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo};
 use kyubi_matrix::account::room_settings::{LookupFor, RoomSettingValues};
 use kyubi_matrix::account::rows::{
     FileKind, Membership, RoomKey, RowContent, RowFile, RowKey, RowPool, Shield, TimelineRow,
+    UserKey,
 };
 use kyubi_matrix::account::threads::{ThreadEvent, ThreadKey};
 use kyubi_matrix::storage::AcctId;
@@ -45,6 +48,10 @@ struct Asked {
     files: Vec<Fetch>,
     /// The sizes of the files it was to prepare, with their names and room.
     prepared: Vec<(RoomKey, usize, String)>,
+    /// Whether it holds back what its store has for the drafts, and who
+    /// waits for that.
+    holds_drafts: bool,
+    drafts: Option<oneshot::Sender<Option<Drafts>>>,
     /// The texts it was to send.
     texts: Vec<String>,
     /// How often it was to send something.
@@ -76,8 +83,11 @@ impl AccountHandle for Recording {
                 .push((room, attachment.bytes.len(), attachment.name)),
             Command::SendText { body, done, .. } => {
                 asked.sends += 1;
-                asked.texts.push(body);
+                asked.texts.push(body.text);
                 asked.owed.push(done);
+            }
+            Command::Drafts(DraftCommand::Load { done }) if asked.holds_drafts => {
+                asked.drafts = Some(done);
             }
             Command::SendReply { .. } | Command::SendAttachment { .. } => asked.sends += 1,
             _ => {}
@@ -443,6 +453,63 @@ fn a_spoiler_is_not_shown_by_forwarding_it(cx: &mut TestAppContext) {
     assert_eq!(two.draft(), "");
 }
 
+/// A text waits for the stored draft of the room it goes to, and goes behind
+/// it: neither takes the other's place, and whom the draft mentions stays
+/// mentioned (D412).
+#[gpui::test]
+fn a_text_goes_behind_a_stored_draft(cx: &mut TestAppContext) {
+    let mut two = two(cx, vec![text(5, "see you at six")]);
+    two.log(1, |a| a.holds_drafts = true);
+    two.keys("g f");
+    two.cx.simulate_input("lake house");
+    two.keys("enter");
+    two.markdown(1, 4, true);
+    assert_eq!(two.draft(), "", "the store has not answered");
+    let stored = DraftText {
+        text: "ask @Carol ".to_owned(),
+        mentions: vec![DraftMention {
+            range: 4..10,
+            to: MentionTo::User(UserKey(7)),
+        }],
+    };
+    let place = DraftPlace {
+        room: RoomKey(4),
+        thread: None,
+    };
+    let draft = Draft {
+        text: stored.clone(),
+        answers: None,
+    };
+    let done = two.log(1, |a| a.drafts.take());
+    let done = done.expect("the store is asked");
+    done.send(Some(vec![(place, draft)])).expect("it waits");
+    two.settle();
+    assert_eq!(two.draft(), "ask @Carol\n\nsee you at six");
+    let panel = two.focused().raw();
+    let now = two.workspace.read_with(two.cx, |ws, cx| {
+        ws.draft_in(&ws.composers[&panel], 1, cx).mentions
+    });
+    assert_eq!(now, stored.mentions);
+}
+
+/// Whom the message mentioned is a link in the copy and no mention, so that
+/// forwarding calls nobody.
+#[gpui::test]
+fn a_forwarded_mention_calls_nobody(cx: &mut TestAppContext) {
+    let html = "ask <a href=\"https://matrix.to/#/@carol:example.org\">Carol</a>";
+    let mut two = two(cx, vec![html_row(5, "ask Carol", html)]);
+    two.forward("lake house");
+    assert_eq!(
+        two.draft(),
+        "ask [Carol](https://matrix.to/#/@carol:example.org)"
+    );
+    let panel = two.focused().raw();
+    let now = two.workspace.read_with(two.cx, |ws, cx| {
+        ws.draft_in(&ws.composers[&panel], 1, cx).mentions
+    });
+    assert_eq!(now, []);
+}
+
 /// What another account of the profile read for this one, and what nobody
 /// could read, is refused before a room is asked for. So is a message whose
 /// text may be a file's name.
@@ -537,7 +604,7 @@ fn a_text_does_not_join_an_edit_or_a_message_on_its_way(cx: &mut TestAppContext)
     for (pending, taken) in [
         (
             PendingSend::Text {
-                body: "asked".to_owned(),
+                body: "asked".into(),
                 reply: None,
             },
             false,

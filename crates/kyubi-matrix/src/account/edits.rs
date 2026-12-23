@@ -9,14 +9,14 @@
 //! timeline's own item and the room's power levels as they are when the
 //! command arrives, whatever the UI showed. An edit replaces the whole
 //! message, so it is made to keep what the user did not touch: an emote
-//! stays one, a file keeps its file, and the mentions stay. Both take the
+//! stays one, a file keeps its file, and those its text did not show stay
+//! mentioned (D410). Both take the
 //! send-as check's permit by value (SA-7).
 
 use kyubi_core::message_edit::{Deletion, MessageKind, Standing, deletion, may_edit};
 use matrix_sdk::Room;
 use matrix_sdk::event_handler::EventHandlerDropGuard;
 use matrix_sdk::room::edit::EditedContent;
-use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::events::room::message::{
     EmoteMessageEventContent, FormattedBody, MessageType, RoomMessageEventContentWithoutRelation,
 };
@@ -29,8 +29,9 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::actor::{AccountEvent, SendError};
 use super::held::drop_edits;
+use super::mentions::{self, DraftText};
 use super::rows::{RoomKey, RowKey, SendFailure};
-use super::send_as::{SendAs, Target};
+use super::send_as::{Message, SendAs, Target};
 use super::threads::ThreadKey;
 use crate::markdown::Outgoing;
 
@@ -85,8 +86,9 @@ impl Replaces {
     }
 
     /// The message that takes the place of one of this kind.
-    fn content(self, text: Outgoing, mentions: Option<Mentions>) -> Option<EditedContent> {
-        let Outgoing { body, html } = text;
+    fn content(self, message: Message) -> Option<EditedContent> {
+        let Outgoing { body, html } = message.text;
+        let mentions = Some(message.mentions);
         match self {
             Self::Nothing => None,
             Self::Text => {
@@ -214,8 +216,8 @@ pub struct Place {
 pub enum Change {
     /// It is replaced by this text, or its caption is.
     Edit {
-        /// The text, as the composer has it.
-        text: String,
+        /// The text, as the composer has it, and whom it mentions.
+        text: DraftText,
         /// Whether the room's composer read Markdown when the edit began,
         /// which the text was written for: read the other way it would show
         /// the marks, and what they hide.
@@ -316,7 +318,21 @@ fn deletable(event: &EventTimelineItem) -> bool {
     }
 }
 
-/// Replaces `event` of `timeline` by `text`.
+/// The HTML of a message's text or caption.
+fn formatted(message: &MessageType) -> Option<&str> {
+    let formatted = match message {
+        MessageType::Text(content) => content.formatted.as_ref(),
+        MessageType::Emote(content) => content.formatted.as_ref(),
+        MessageType::Audio(content) => content.formatted_caption(),
+        MessageType::File(content) => content.formatted_caption(),
+        MessageType::Image(content) => content.formatted_caption(),
+        MessageType::Video(content) => content.formatted_caption(),
+        _ => None,
+    };
+    formatted.map(|formatted| formatted.body.as_str())
+}
+
+/// Replaces `event` of `timeline` by `message`.
 ///
 /// # Errors
 ///
@@ -325,16 +341,20 @@ fn deletable(event: &EventTimelineItem) -> bool {
 pub(crate) async fn edit(
     timeline: &Timeline,
     event: &EventTimelineItem,
-    text: Outgoing,
+    mut message: Message,
 ) -> Result<(), SendError> {
     let replaces = Replaces::of(event);
     let readable = !event.content().is_unable_to_decrypt();
-    let mentions = event
-        .content()
-        .as_message()
-        .and_then(|message| message.mentions().cloned());
+    if let Some(before) = event.content().as_message() {
+        message.mentions = mentions::of_edit(
+            message.mentions,
+            before.mentions(),
+            formatted(before.msgtype()),
+            &message.text.body,
+        );
+    }
     let content = replaces
-        .content(text, mentions)
+        .content(message)
         .filter(|_| may_edit(event.is_own(), readable, replaces.kind(), standing(event)))
         .ok_or(SendError::NotEditable)?;
     timeline

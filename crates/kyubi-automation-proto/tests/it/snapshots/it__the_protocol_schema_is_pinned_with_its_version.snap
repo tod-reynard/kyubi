@@ -941,6 +941,30 @@ expression: schema
                 ],
                 "default": null
               },
+              "completion": {
+                "description": "The composer's completion menu, while it is open (protocol 51).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CompletionSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "emoji_picker": {
+                "description": "The emoji picker, while it is open over this panel (protocol 51).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/EmojiPickerSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "pinned": {
                 "description": "The pinned-events list above the rows, while it is shown.",
                 "anyOf": [
@@ -1406,6 +1430,30 @@ expression: schema
                 "anyOf": [
                   {
                     "$ref": "#/$defs/UnsentSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "completion": {
+                "description": "The composer's completion menu, while it is open (protocol 51).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CompletionSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "emoji_picker": {
+                "description": "The emoji picker, while it is open over this panel (protocol 51).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/EmojiPickerSnapshot"
                   },
                   {
                     "type": "null"
@@ -3178,6 +3226,75 @@ expression: schema
           "what",
           "failure",
           "retried"
+        ]
+      },
+      "CompletionSnapshot": {
+        "description": "The composer's open completion menu (protocol 51).",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "`people`, `rooms`, `emoji` or `commands`.",
+            "type": "string"
+          },
+          "entries": {
+            "description": "The entries' labels, or length markers. None holds a user ID.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "selected": {
+            "description": "The selected entry's place, from 1.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "kind",
+          "entries",
+          "selected"
+        ]
+      },
+      "EmojiPickerSnapshot": {
+        "description": "The open emoji picker (protocol 51).",
+        "type": "object",
+        "properties": {
+          "of": {
+            "description": "What it picks for: `composer` or `reaction`.",
+            "type": "string"
+          },
+          "query_chars": {
+            "description": "How many characters the filter holds.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "listed": {
+            "description": "How many emoji it lists.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "category": {
+            "description": "The selected emoji's category, while the filter is empty.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "selected": {
+            "description": "The selected emoji.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "of",
+          "query_chars",
+          "listed"
         ]
       },
       "PinnedSnapshot": {

@@ -341,7 +341,7 @@ async fn a_thread_is_listed_read_replied_to_and_marked_read() {
             },
             room,
             thread,
-            body: own_body.clone(),
+            body: own_body.clone().into(),
             confirmed: false,
             done,
         }))

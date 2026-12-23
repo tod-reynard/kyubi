@@ -180,6 +180,8 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
             editing: None,
             deletion: None,
             unsent: None,
+            completion: None,
+            emoji_picker: None,
             confirm: None,
             send_as: dialog.then(|| SendAsSnapshot {
                 send: "message".to_owned(),

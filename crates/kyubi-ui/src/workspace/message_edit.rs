@@ -34,12 +34,14 @@ use kyubi_core::message_edit::{
 };
 use kyubi_matrix::account::actor::{Command, SendError};
 use kyubi_matrix::account::edits::{Change, ChangeMessage, Place, Replaces};
+use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, SendState, TimelineRow};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::storage::AcctId;
 
 use super::Workspace;
+use super::drafts::ReplyTo;
 use super::messages_at::MessagesAt;
 use super::read_only::REFUSED;
 use super::row_actions::provenance;
@@ -87,8 +89,8 @@ pub mod actions {
 /// What an edit puts aside: the composer's draft and its reply target.
 #[derive(Clone, Debug, Default)]
 struct Held {
-    text: String,
-    reply: Option<(RowKey, bool, Target)>,
+    text: DraftText,
+    reply: Option<ReplyTo>,
 }
 
 /// An edit in a panel's composer.
@@ -99,14 +101,14 @@ struct Open {
     at: MessagesAt,
     /// What of the message it replaces.
     kind: MessageKind,
-    /// The text it started from.
-    start: String,
+    /// What it started from.
+    start: DraftText,
     /// Whether the room's composer read Markdown when the edit began.
     markdown: bool,
-    /// The edit on its way to the actor: its number and its text. The
+    /// The edit on its way to the actor: its number and what it says. The
     /// answer finds it by the number, since a sync may give the row another
     /// key meanwhile and a loaded layout the panel another number.
-    sending: Option<(u64, String)>,
+    sending: Option<(u64, DraftText)>,
 }
 
 /// The message a question is about.
@@ -214,6 +216,31 @@ impl EditsUi {
         match self.edits.get(&panel)?.mode {
             Mode::Edit { row, .. } => Some(RowKey(row)),
             Mode::Message => None,
+        }
+    }
+
+    /// The draft that waits behind panel `panel`'s edit, and the message it
+    /// answers.
+    pub(super) fn held(&self, panel: u64) -> Option<(&DraftText, Option<ReplyTo>)> {
+        match &self.edits.get(&panel)?.mode {
+            Mode::Edit { held, .. } => Some((&held.text, held.reply)),
+            Mode::Message => None,
+        }
+    }
+
+    /// Has the draft that waits behind panel `panel`'s edit be `text`,
+    /// answering `reply`.
+    pub(super) fn hold(&mut self, panel: u64, text: &DraftText, reply: Option<ReplyTo>) {
+        if let Some(Open {
+            mode: Mode::Edit { held, .. },
+            ..
+        }) = self.edits.get_mut(&panel)
+            && (&held.text, held.reply) != (text, reply)
+        {
+            *held = Held {
+                text: text.clone(),
+                reply,
+            };
         }
     }
 
@@ -329,12 +356,12 @@ fn question(asked: &Asked, account: &str, by: Option<&str>) -> String {
 /// The text an edit of `row` starts from (ME-4) where the room's composer
 /// reads Markdown or not, or `None` where it would show what the message
 /// hides.
-fn edit_draft_of(row: &TimelineRow, markdown: bool) -> Option<String> {
+fn edit_draft_of(row: &TimelineRow, markdown: bool) -> Option<DraftText> {
     let RowContent::Message { body } = &row.content else {
         return None;
     };
     if replaces(row) == (Replaces::Caption { given: false }) {
-        return Some(String::new());
+        return Some(DraftText::default());
     }
     let html = row.source.as_deref().and_then(super::rich_rows::rich_html);
     let hides = html.is_some_and(|html| super::rich_rows::may_hold_spoiler(html));
@@ -454,7 +481,7 @@ impl Workspace {
                 .timeline_ui
                 .get_mut(&panel)
                 .and_then(|u| u.reply_to.take());
-            let text = composer.read(cx).value().to_string();
+            let text = self.draft_in(&composer, at.account, cx);
             begin_edit(Mode::Message, row.key.0, Held { text, reply })
         };
         self.edits.asked.remove(&panel);
@@ -469,11 +496,7 @@ impl Workspace {
                 sending: None,
             },
         );
-        let end = start.len();
-        composer.update(cx, |state, cx| {
-            state.set_value(start, window, cx);
-            state.set_selected_range(end..end, cx);
-        });
+        self.put_draft(&composer, at.account, &start, window, cx);
         // An edit keeps the panel, as a draft does (D99).
         self.keep_preview(panel, cx);
         self.focus_composer_at(at, window, cx);
@@ -534,11 +557,7 @@ impl Workspace {
         }
         if let (_, Some(held)) = end_edit(open.mode) {
             if let Some(composer) = self.composer_at(open.at) {
-                let end = held.text.len();
-                composer.update(cx, |state, cx| {
-                    state.set_value(held.text, window, cx);
-                    state.set_selected_range(end..end, cx);
-                });
+                self.put_draft(&composer, open.at.account, &held.text, window, cx);
             }
             if held.reply.is_some() {
                 self.timeline_ui.entry(panel).or_default().reply_to = held.reply;
@@ -569,8 +588,8 @@ impl Workspace {
         let Some(composer) = self.composer_at(at) else {
             return true;
         };
-        let text = composer.read(cx).value().to_string();
-        match submit_edit(open.kind, text.trim().is_empty(), text == open.start) {
+        let text = self.draft_in(&composer, at.account, cx);
+        match submit_edit(open.kind, text.text.trim().is_empty(), text == open.start) {
             Submit::Leave => self.end_edit(panel, window, cx),
             Submit::AskDelete => self.ask_deletion(at, row, true, window, cx),
             Submit::Send => {
@@ -803,7 +822,7 @@ impl Workspace {
             (Ok(()), Some((at, _, text))) => {
                 let now = self
                     .composer_at(at)
-                    .map(|composer| composer.read(cx).value().to_string());
+                    .map(|composer| self.draft_in(&composer, at.account, cx));
                 if now == Some(text) {
                     self.end_edit(at.panel.raw(), window, cx);
                 }
@@ -894,7 +913,9 @@ impl Workspace {
         composer: &Entity<TextareaState>,
         cx: &App,
     ) -> &'static str {
-        if composer.read(cx).value().is_empty() && !self.is_editing(panel) {
+        if self.completion.open_in(panel).is_some() {
+            "Composer completing"
+        } else if composer.read(cx).value().is_empty() && !self.is_editing(panel) {
             "Composer empty"
         } else {
             "Composer"

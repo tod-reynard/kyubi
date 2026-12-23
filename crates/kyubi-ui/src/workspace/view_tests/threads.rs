@@ -106,7 +106,7 @@ impl AccountHandle for Recording {
             }) => {
                 let send_confirmed = send_as.confirmed_for == Some(self.acct);
                 if let Ok(mut replies) = self.replies.lock() {
-                    replies.push((body, send_confirmed, confirmed));
+                    replies.push((body.text, send_confirmed, confirmed));
                 }
                 let answer = if self.pooled_root && !confirmed {
                     Err(ThreadError::NeedsConfirmation)
@@ -829,7 +829,7 @@ fn pooled_root(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
 fn reply(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, panel: PanelId, body: &str) {
     let body = body.to_owned();
     workspace.update_in(cx, |ws, window, cx| {
-        ws.dispatch_thread_send(panel, body, false, window, cx);
+        ws.dispatch_thread_send(panel, body.into(), false, window, cx);
     });
     cx.run_until_parked();
 }

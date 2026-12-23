@@ -70,6 +70,7 @@ use super::crypto::{
 };
 use super::device::{self, RenameCommand};
 use super::downloads::{Downloads, FileKey, NotFetched, ReceivedFile};
+use super::drafts::{Answers, Draft, DraftCommand, DraftStore};
 use super::edits::{self, Change, ChangeMessage, RedactRights, RightsWatch};
 use super::facts::{RoomFactsData, SendType, ServerFactsData};
 use super::filter::{self, TimelineClaims};
@@ -80,6 +81,7 @@ use super::links::{self, LinkCommand};
 use super::mark_read::{MarkRead, MarkReader};
 use super::members::{Members, MembersCommand, MembersEvent};
 use super::membership::{self as room_membership, ChangeMembership, Invitation};
+use super::mentions::DraftText;
 use super::moderation::{Moderation, ModerationCommand, ModerationEvent};
 use super::new_room::{self, CreateRoom};
 use super::notify::{self, NotifyFacts, ProfileIds, ReadPart, ThreadsActive};
@@ -206,8 +208,8 @@ pub enum Command {
         send_as: SendAs,
         /// The room; its timeline must be open.
         room: RoomKey,
-        /// The text.
-        body: String,
+        /// The text, and whom it mentions.
+        body: DraftText,
         /// Answered when queued.
         done: oneshot::Sender<Result<(), SendError>>,
     },
@@ -455,8 +457,8 @@ pub enum Command {
         row: RowKey,
         /// The context of the panel the row was selected in.
         target: Target,
-        /// The text.
-        body: String,
+        /// The text, and whom it mentions.
+        body: DraftText,
         /// Whether the user confirmed acting on a pooled row.
         confirmed: bool,
         /// Answered when queued.
@@ -757,6 +759,8 @@ pub enum Command {
     /// Name rooms and threads for a saved layout, or find a saved layout's
     /// again, from local state alone (`super::saved`, D110).
     Saved(super::saved::SavedCommand),
+    /// Read or store the account's drafts (`super::drafts`, D412).
+    Drafts(DraftCommand),
     /// Stop syncing and end every task.
     Shutdown,
     /// Read what the key-loss check of "Remove account" needs
@@ -1548,7 +1552,8 @@ pub async fn start_prepared(
     if let Some(own) = client.user_id() {
         keys.set_own(own);
     }
-    // The store key also seals the thread memory (`threads`).
+    // The store key also seals the thread memory (`threads`) and the
+    // drafts (`drafts`).
     let thread_key = Arc::clone(&sessions.key);
 
     let mut tasks: Vec<JoinHandle<()>> = Vec::new();
@@ -1881,6 +1886,12 @@ pub async fn start_prepared(
     .with_seat(seat.clone())
     .with_numbers(options.notify.clone())
     .with_settings(acct, options.room_settings.clone());
+    let drafts = DraftStore::new(
+        client.clone(),
+        keys.clone(),
+        threads.ids().clone(),
+        Arc::clone(&thread_key),
+    );
     let pins = Pins::new(client.clone(), keys.clone(), events.clone());
     let members = Members::new(client.clone(), keys.clone(), events.clone(), busy.clone());
     let room_infos = RoomInfos::new(client.clone(), keys.clone(), events.clone(), busy.clone());
@@ -2000,6 +2011,7 @@ pub async fn start_prepared(
             items: Items::default(),
             own_users: options.own_users.clone(),
             finds: super::saved::Finds::default(),
+            drafts,
             list_loaded,
             bridge: bridge::Bridge::new(options.tor),
         })
@@ -2121,6 +2133,8 @@ struct Actor {
     own_users: Option<ProfileUsers>,
     /// A restore's questions, held until the room list is complete (D110).
     finds: super::saved::Finds,
+    /// The account's stored drafts.
+    drafts: DraftStore,
     /// Told once, when the room list is complete for this run.
     list_loaded: mpsc::UnboundedReceiver<()>,
     /// The account's connect gate, for a `tor` account.
@@ -2739,6 +2753,10 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::JoinedRooms { done } => {
                 let _answered = done.send(spaces::joined_rooms(&actor.client, &actor.keys));
             }
+            Command::Drafts(command) => {
+                let _busy = actor.busy.raise();
+                actor.draft_command(command).await;
+            }
             Command::Saved(super::saved::SavedCommand::Name {
                 rooms,
                 threads,
@@ -2832,7 +2850,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                         .outgoing(
                             RoomKey(permit.room()),
                             LookupFor::Thread,
-                            command.text().unwrap_or_default(),
+                            command.text().unwrap_or(&DraftText::default()),
                         )
                         .await
                         .map(|message| Some((permit, message))),
@@ -3037,8 +3055,8 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
 }
 
 /// Runs the command loop until it ends or the actor is told to end at once
-/// ([`Halts`]), which drops the command being carried out; then ends
-/// everything the actor started, and answers each [`Command::Stop`] last.
+/// ([`Halts`]), which drops the command being carried out and those that
+/// wait, but for the drafts given before the stop; then ends everything the actor started, and answers each [`Command::Stop`] last.
 async fn serve(mut actor: Actor) {
     let halts = actor.halts.clone();
     let mut stopped = tokio::select! {
@@ -3050,10 +3068,14 @@ async fn serve(mut actor: Actor) {
     while stopped.is_none() && halts.own.given() {
         match actor.commands.recv().await {
             Some(Command::Stop { done }) => stopped = Some(done),
+            Some(Command::Drafts(
+                command @ (DraftCommand::Store { .. } | DraftCommand::Settle { .. }),
+            )) => actor.draft_command(command).await,
             Some(_dropped) => {}
             None => break,
         }
     }
+    actor.drafts.finish().await;
     // What the send queue keeps stays in the store, and a room's sending
     // task takes no further request.
     actor.client.send_queue().set_enabled(false).await;
@@ -3222,7 +3244,7 @@ pub fn prepare_reply() -> (
 /// What the user does with a row, as the actor carries it out.
 enum RowAction {
     /// Reply with this text.
-    Reply(String),
+    Reply(DraftText),
     /// Toggle this reaction.
     React(String),
 }
@@ -4118,16 +4140,17 @@ impl Actor {
         self.tasks.push(task);
     }
 
-    /// The message `text` goes to `room`, or to a thread of it, as ([`SendChecks::outgoing`]).
+    /// The message `draft` goes to `room`, or to a thread of it, as
+    /// ([`SendChecks::outgoing`]).
     async fn outgoing(
         &self,
         room: RoomKey,
         target: LookupFor,
-        text: &str,
+        draft: &DraftText,
     ) -> Result<RoomMessageEventContentWithoutRelation, SendError> {
         let message = self
             .send_checks
-            .outgoing(&self.client, &self.keys, room, target, text)
+            .outgoing(&self.client, &self.keys, room, target, draft)
             .await?;
         Ok(message.into())
     }
@@ -4135,7 +4158,7 @@ impl Actor {
     /// Sends a message under `permit`, which names the room: one of the
     /// send functions that are the only callers of the timeline's sends,
     /// and take the send-as check's permit by value (SA-7).
-    async fn send_text(&self, permit: SendPermit, body: String) -> Result<(), SendError> {
+    async fn send_text(&self, permit: SendPermit, body: DraftText) -> Result<(), SendError> {
         let room = self.permitted_room(&permit)?;
         let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
         let message = self.outgoing(room, LookupFor::Room, &body).await?;
@@ -4243,7 +4266,7 @@ impl Actor {
         let sdk_room = self
             .known_room(room)
             .ok_or(SendError::Refused(SendRefusal::NotJoined))?;
-        let message = self.outgoing(room, target, body).await?;
+        let message = self.outgoing(room, target, &body.into()).await?;
         let Some(thread) = thread else {
             return broadcasts::queue(permit, &sdk_room, message, again).await;
         };
@@ -4501,6 +4524,52 @@ impl Actor {
 }
 
 impl Actor {
+    /// Carries out a draft command, one at a time, so that the store holds
+    /// what was given last.
+    async fn draft_command(&mut self, command: DraftCommand) {
+        match command {
+            DraftCommand::Load { done } => {
+                let _gone = done.send(self.drafts.load().await);
+            }
+            DraftCommand::Store { place, draft, done } => {
+                // A row the homeserver does not have yet is not one a later
+                // process could find.
+                let mut whole = true;
+                let draft = draft.map(|Draft { text, answers }| {
+                    let event = answers.and_then(|answers| match answers {
+                        Answers::Stored(reply) => Some(reply.event().to_owned()),
+                        Answers::Row(row) => {
+                            let event = self.keys.event_of(place.room, row);
+                            whole = event.is_some();
+                            event
+                        }
+                    });
+                    (text, event)
+                });
+                let _gone = done.send(self.drafts.store(place, draft).await && whole);
+            }
+            // Commands are carried out one after another.
+            DraftCommand::Settle { done } => {
+                let _gone = done.send(true);
+            }
+            DraftCommand::FindReply { room, reply, done } => {
+                let row = match self.timelines.get(&room) {
+                    Some(open) => open
+                        .timeline
+                        .items()
+                        .await
+                        .iter()
+                        .find(|item| {
+                            item.as_event().and_then(|e| e.event_id()) == Some(reply.event())
+                        })
+                        .map(|item| self.keys.row(room, open.generation, &item.unique_id().0)),
+                    None => None,
+                };
+                let _gone = done.send(row);
+            }
+        }
+    }
+
     /// Checks and carries out a change of a message. The key pool's
     /// question comes before the send-as check, as in
     /// [`Self::check_and_act`] and for the same reason;
@@ -4616,7 +4685,7 @@ impl Actor {
                 if read != markdown {
                     return Err(SendError::MarkdownChanged);
                 }
-                let text = read_as(read, &text)?;
+                let text = read_as(read, &self.client, &self.keys, &text).await?;
                 edits::edit(&timeline, &item, text).await
             }
             Change::Delete {

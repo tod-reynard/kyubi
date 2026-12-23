@@ -12,12 +12,17 @@
 //! lone paragraph with and without its `p`, counts as the same. Which draft
 //! is taken, and when a message that hides text is not opened at all, is the
 //! core's `edit_draft` (ME-4).
+//!
+//! A link to a person, a room or a message is a mention in the draft again,
+//! by its link (D410).
 
 use std::fmt::Write as _;
 
+use kyubi_core::ids::MatrixUri;
 use kyubi_core::message_edit::{EditDraft, edit_draft};
 use kyubi_core::rich_text::{HtmlToken, Kind, Limits, Rgb, RichToken, Theme, sanitize};
-use kyubi_matrix::markdown::{Outgoing, render};
+use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo};
+use kyubi_matrix::markdown::{Named, Outgoing, render_with, typed_with};
 
 /// The draft an edit of a message starts from, or `None` where every draft
 /// would show what the message hides. `body` and `html` are the message's,
@@ -28,9 +33,24 @@ pub(crate) fn starting_draft(
     html: Option<&str>,
     hides: bool,
     markdown: bool,
-) -> Option<String> {
+) -> Option<DraftText> {
+    // Escaped only where the plain writing does not do, and a link to a
+    // person as Markdown only where a mention does not do.
+    let ways = [(true, false), (true, true), (false, false), (false, true)];
+    draft_by(&ways, body, html, hides, markdown)
+}
+
+/// [`starting_draft`] in the first of `ways` that gives the message: whether
+/// a person is a mention, and whether everything is escaped.
+fn draft_by(
+    ways: &[(bool, bool)],
+    body: &str,
+    html: Option<&str>,
+    hides: bool,
+    markdown: bool,
+) -> Option<DraftText> {
     let message = Laid::of(body, html);
-    let body_same = gives(body, &message, markdown);
+    let body_same = gives(&body.into(), &message, markdown);
     let rebuilt = if body_same {
         None
     } else {
@@ -38,46 +58,79 @@ pub(crate) fn starting_draft(
             Some(html) => tree(html),
             None => plain_tree(body),
         };
-        // Escaped only where the plain writing does not do.
-        [false, true]
-            .into_iter()
-            .map(|escaped| written(&tree, escaped))
+        ways.iter()
+            .map(|&(mentions, escaped)| written(&tree, Way { mentions, escaped }))
             .find(|draft| gives(draft, &message, markdown))
     };
     match edit_draft(hides, body_same, rebuilt.is_some()) {
-        EditDraft::Body => Some(body.to_owned()),
+        EditDraft::Body => Some(body.into()),
         EditDraft::Rebuilt => rebuilt,
         EditDraft::Refused => None,
     }
+}
+
+/// The text a composer gives a message again from, with nothing in it a
+/// mention: a person it names is a Markdown link, or their name. Whoever
+/// forwards a message calls nobody it mentioned (D252).
+pub(crate) fn unnamed_draft(
+    body: &str,
+    html: Option<&str>,
+    hides: bool,
+    markdown: bool,
+) -> Option<String> {
+    draft_by(
+        &[(false, false), (false, true)],
+        body,
+        html,
+        hides,
+        markdown,
+    )
+    .map(|draft| draft.text)
 }
 
 /// Whether a text put behind a draft, the two together being `joined`,
 /// hides there what it hides by itself, and the draft what it hid: an
 /// unclosed code block of the draft's, say, would take the text into it and
 /// show its spoiler in clear.
-pub(crate) fn hides_behind(draft: &str, text: &str, joined: &str, markdown: bool) -> bool {
-    let hidden = |sent: &str| {
-        let sent = as_sent(sent, markdown)?;
+pub(crate) fn hides_behind(
+    draft: &DraftText,
+    text: &str,
+    joined: &DraftText,
+    markdown: bool,
+) -> bool {
+    let hidden = |draft: &DraftText| {
+        let sent = as_sent(draft, markdown)?;
         let laid = Laid::of(&sent.body, sent.html.as_deref());
         (!laid.shortened).then_some(laid.hidden)
     };
-    match (hidden(draft), hidden(text), hidden(joined)) {
+    match (hidden(draft), hidden(&text.into()), hidden(joined)) {
         (Some(before), Some(own), Some(both)) => both == format!("{before}{own}"),
         _ => false,
     }
 }
 
 /// What a composer sends for `draft`, or `None` where it sends nothing.
-fn as_sent(draft: &str, markdown: bool) -> Option<Outgoing> {
+fn as_sent(draft: &DraftText, markdown: bool) -> Option<Outgoing> {
+    let named: Vec<Named> = draft
+        .mentions
+        .iter()
+        .map(|mention| Named {
+            range: mention.range.clone(),
+            href: match &mention.to {
+                MentionTo::Link(href) => Some(href.clone()),
+                MentionTo::User(_) | MentionTo::Room(_) | MentionTo::Everyone => None,
+            },
+        })
+        .collect();
     if markdown {
-        render(draft).ok()
+        render_with(&draft.text, &named).ok()
     } else {
-        Some(Outgoing::plain(draft))
+        Some(typed_with(&draft.text, &named))
     }
 }
 
 /// Whether sending `draft` gives `message` again.
-fn gives(draft: &str, message: &Laid, markdown: bool) -> bool {
+fn gives(draft: &DraftText, message: &Laid, markdown: bool) -> bool {
     // A message past a limit is known only in part.
     as_sent(draft, markdown).is_some_and(|sent| {
         let sent = Laid::of(&sent.body, sent.html.as_deref());
@@ -524,23 +577,83 @@ fn plain_tree(body: &str) -> Vec<Node> {
     paragraphs
 }
 
-/// `nodes` as Markdown, with every character that Markdown reads marked as
-/// text when `escaped`. What Markdown has no way to write is left out of it,
-/// which the comparison then finds.
-fn written(nodes: &[Node], escaped: bool) -> String {
-    blocks(nodes, escaped, false)
+/// How a message is written as a draft.
+#[derive(Clone, Copy)]
+struct Way {
+    /// Whether a Matrix link is a mention, and not Markdown.
+    mentions: bool,
+    /// Whether every character that Markdown reads is marked as text.
+    escaped: bool,
+}
+
+/// What stands around a mention while a draft is written: its text, the
+/// link, and the end. They are private to this file, and a message that holds
+/// one of them gets no mentions.
+const MARKS: [char; 3] = ['\u{F0100}', '\u{F0101}', '\u{F0102}'];
+
+/// `nodes` as Markdown and mentions, as `way` says. What Markdown has no way
+/// to write is left out of it, which the comparison then finds.
+fn written(nodes: &[Node], way: Way) -> DraftText {
+    let marked = |node: &Node| text_of(std::slice::from_ref(node)).contains(MARKS);
+    let mentions = way.mentions && !nodes.iter().any(marked);
+    let text = blocks(nodes, Way { mentions, ..way }, false);
+    if !mentions {
+        return text.into();
+    }
+    let mut draft = DraftText::default();
+    let mut rest = text.as_str();
+    while let Some((before, mention, after)) = next_mention(rest) {
+        draft.text.push_str(before);
+        let start = draft.text.len();
+        draft.text.push_str(mention.0);
+        draft.mentions.push(DraftMention {
+            range: start..draft.text.len(),
+            to: MentionTo::Link(mention.1.to_owned()),
+        });
+        rest = after;
+    }
+    draft.text.push_str(rest);
+    draft
+}
+
+/// What stands before the first mention that [`mention`] wrote in `text`,
+/// its text and link, and what stands behind it.
+fn next_mention(text: &str) -> Option<(&str, (&str, &str), &str)> {
+    let [start, link, end] = MARKS;
+    let (before, rest) = text.split_once(start)?;
+    let (name, rest) = rest.split_once(link)?;
+    let (href, after) = rest.split_once(end)?;
+    Some((before, (name, href), after))
+}
+
+/// Writes a link to `href` with `children` in it as a mention, if it is a
+/// Matrix link with nothing but a name in it. Whether it did.
+fn mention(href: &str, children: &[Node], out: &mut String) -> bool {
+    let name = text_of(children);
+    let plain = children.iter().all(|child| matches!(child, Node::Text(_)));
+    if !plain
+        || name.trim().is_empty()
+        || name.contains(char::is_control)
+        || href.contains(MARKS)
+        || MatrixUri::parse_link(href).is_none()
+    {
+        return false;
+    }
+    let [start, link, end] = MARKS;
+    let _ok = write!(out, "{start}{name}{link}{href}{end}");
+    true
 }
 
 /// Blocks one under another, with an empty line between them, or only a line
 /// end in a `tight` list item.
-fn blocks(nodes: &[Node], escaped: bool, tight: bool) -> String {
+fn blocks(nodes: &[Node], way: Way, tight: bool) -> String {
     let mut parts: Vec<String> = Vec::new();
     let mut line = String::new();
     let end = |line: &mut String, parts: &mut Vec<String>| {
         let text = std::mem::take(line);
         let text = text.trim();
         if !text.is_empty() {
-            parts.push(if escaped {
+            parts.push(if way.escaped {
                 escape_starts(text)
             } else {
                 text.to_owned()
@@ -555,31 +668,29 @@ fn blocks(nodes: &[Node], escaped: bool, tight: bool) -> String {
             }
             Node::Inside(shape, children) if shape.is_block() => {
                 end(&mut line, &mut parts);
-                parts.push(block(shape, children, escaped));
+                parts.push(block(shape, children, way));
             }
-            _ => inline(node, escaped, &mut line),
+            _ => inline(node, way, &mut line),
         }
     }
     end(&mut line, &mut parts);
     parts.join(if tight { "\n" } else { "\n\n" })
 }
 
-fn block(shape: &Shape, children: &[Node], escaped: bool) -> String {
+fn block(shape: &Shape, children: &[Node], way: Way) -> String {
     match shape {
         Shape::Paragraph => match children {
-            [Node::Inside(Shape::Small, small)] => format!("-# {}", inlines(small, escaped)),
-            _ => blocks(children, escaped, false),
+            [Node::Inside(Shape::Small, small)] => format!("-# {}", inlines(small, way)),
+            _ => blocks(children, way, false),
         },
         Shape::Heading(level) => format!(
             "{} {}",
             "#".repeat(usize::from(*level)),
-            inlines(children, escaped)
+            inlines(children, way)
         ),
-        Shape::Quote => prefixed(&blocks(children, escaped, false), "> ", "> "),
-        Shape::Bullets => list(children, escaped, |_| "- ".to_owned()),
-        Shape::Numbers(start) => list(children, escaped, |n| {
-            format!("{}. ", start.saturating_add(n))
-        }),
+        Shape::Quote => prefixed(&blocks(children, way, false), "> ", "> "),
+        Shape::Bullets => list(children, way, |_| "- ".to_owned()),
+        Shape::Numbers(start) => list(children, way, |n| format!("{}. ", start.saturating_add(n))),
         Shape::CodeBlock(language) => {
             let code = text_of(children);
             let fence = fence(&code, 3);
@@ -589,19 +700,19 @@ fn block(shape: &Shape, children: &[Node], escaped: bool) -> String {
                 code.strip_suffix('\n').unwrap_or(&code)
             )
         }
-        Shape::Table => table(children, escaped),
-        _ => blocks(children, escaped, false),
+        Shape::Table => table(children, way),
+        _ => blocks(children, way, false),
     }
 }
 
-fn list(items: &[Node], escaped: bool, marker: impl Fn(u64) -> String) -> String {
+fn list(items: &[Node], way: Way, marker: impl Fn(u64) -> String) -> String {
     let mut out: Vec<String> = Vec::new();
     for (n, item) in (0..).zip(items) {
         let Node::Inside(Shape::Item, children) = item else {
             continue;
         };
         let marker = marker(n);
-        let text = blocks(children, escaped, true);
+        let text = blocks(children, way, true);
         out.push(prefixed(&text, &marker, &" ".repeat(marker.len())));
     }
     out.join("\n")
@@ -624,14 +735,14 @@ fn prefixed(text: &str, first: &str, rest: &str) -> String {
     out
 }
 
-fn table(rows: &[Node], escaped: bool) -> String {
+fn table(rows: &[Node], way: Way) -> String {
     let mut out = String::new();
     for (n, row) in rows.iter().enumerate() {
         let Node::Inside(Shape::Row, cells) = row else {
             continue;
         };
         let texts = cells.iter().map(|cell| match cell {
-            Node::Inside(_, children) => inlines(children, escaped),
+            Node::Inside(_, children) => inlines(children, way),
             _ => String::new(),
         });
         // Writing to a `String` cannot fail.
@@ -648,26 +759,33 @@ fn table(rows: &[Node], escaped: bool) -> String {
 }
 
 /// Inlines on one line, as a heading and a table's cell hold them.
-fn inlines(nodes: &[Node], escaped: bool) -> String {
+fn inlines(nodes: &[Node], way: Way) -> String {
     let mut out = String::new();
     for node in nodes {
-        inline(node, escaped, &mut out);
+        inline(node, way, &mut out);
     }
     out.trim().replace('\n', " ")
 }
 
-fn inline(node: &Node, escaped: bool, out: &mut String) {
+fn inline(node: &Node, way: Way, out: &mut String) {
     let (shape, children) = match node {
-        Node::Text(text) if escaped => return escape(text, out),
+        Node::Text(text) if way.escaped => return escape(text, out),
         Node::Text(text) => return out.push_str(text),
         Node::Break => return out.push('\n'),
         Node::Rule | Node::Image(..) => return,
         Node::Inside(shape, children) => (shape, children),
     };
+    if let Shape::Link(href) = shape
+        && way.mentions
+        && !is_bare(href, children)
+        && mention(href, children, out)
+    {
+        return;
+    }
     let mut around = |mark: &str| {
         out.push_str(mark);
         for child in children {
-            inline(child, escaped, out);
+            inline(child, way, out);
         }
         out.push_str(mark);
     };
@@ -690,7 +808,7 @@ fn inline(node: &Node, escaped: bool, out: &mut String) {
         Shape::Link(href) => {
             out.push('[');
             for child in children {
-                inline(child, escaped, out);
+                inline(child, way, out);
             }
             if href.contains(['(', ')', ' ']) {
                 let _ok = write!(out, "](<{href}>)");
@@ -746,12 +864,21 @@ fn escape_starts(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use kyubi_matrix::markdown::render;
+
     use super::*;
 
     /// What the edit of a message from another client starts from.
-    fn from(body: &str, html: Option<&str>) -> Option<String> {
+    fn from(body: &str, html: Option<&str>) -> Option<DraftText> {
         let hides = html.is_some_and(|h| h.contains("data-mx-spoiler"));
         starting_draft(body, html, hides, true)
+    }
+
+    /// The text it starts from, where nothing of it is a mention.
+    fn text_from(body: &str, html: Option<&str>) -> Option<String> {
+        let draft = from(body, html)?;
+        assert_eq!(draft.mentions, [], "{body:?}");
+        Some(draft.text)
     }
 
     /// A text behind a draft hides what it hides by itself, unless the draft
@@ -760,7 +887,8 @@ mod tests {
     fn a_draft_may_undo_what_a_text_hides() {
         let text = "the end: ||rain||";
         let still = |draft: &str, markdown| {
-            hides_behind(draft, text, &format!("{draft}\n\n{text}"), markdown)
+            let joined = format!("{draft}\n\n{text}");
+            hides_behind(&draft.into(), text, &joined.as_str().into(), markdown)
         };
         for draft in ["look:", "- item", "> q", "||also|| hidden", "    code", ""] {
             assert!(still(draft, true), "{draft}");
@@ -816,14 +944,19 @@ mod tests {
             let again = |body: &str| {
                 let start = starting_draft(body, sent.html.as_deref(), hides, true)
                     .unwrap_or_else(|| panic!("{draft:?} is refused"));
-                let resent = render(&start).expect("short");
+                let resent = as_sent(&start, true).expect("short");
                 let laid = |m: &Outgoing| Laid::of(&m.body, m.html.as_deref()).items;
-                assert_eq!(laid(&resent), laid(&sent), "{draft:?} came as {start:?}");
+                assert_eq!(
+                    laid(&resent),
+                    laid(&sent),
+                    "{draft:?} came as {:?}",
+                    start.text
+                );
                 start
             };
             let start = again(&sent.body);
             if !hides {
-                assert_eq!(start, draft);
+                assert_eq!(start, draft.into());
             }
             if sent.html.is_some() {
                 let _start = again("another client's plain text");
@@ -845,11 +978,6 @@ mod tests {
             ("it is *not* bold", None, "it is \\*not\\* bold"),
             ("- no list", None, "\\- no list"),
             (
-                "Carol: hi",
-                Some("<a href=\"https://matrix.to/#/@carol:example.org\">Carol</a>: hi"),
-                "[Carol](https://matrix.to/#/@carol:example.org): hi",
-            ),
-            (
                 "a\nb",
                 Some("<ul>\n<li><p>a</p></li>\n<li>b</li>\n</ul>"),
                 "- a\n- b",
@@ -861,8 +989,58 @@ mod tests {
             ),
         ];
         for (body, html, start) in cases {
-            assert_eq!(from(body, html).as_deref(), Some(start), "{body:?}");
+            assert_eq!(text_from(body, html).as_deref(), Some(start), "{body:?}");
         }
+    }
+
+    /// A Matrix link comes back as a mention, wherever it stands and
+    /// whatever its name holds, and sends the same message with Markdown and
+    /// without. A link around formatting, and one to another place, is
+    /// Markdown.
+    #[test]
+    fn a_link_to_a_person_is_a_mention_again() {
+        let carol = "https://matrix.to/#/@carol:example.org";
+        let link = |name: &str| format!("<a href=\"{carol}\">{name}</a>");
+        let mentions = |body: &str, html: &str, markdown| {
+            let draft = starting_draft(body, Some(html), html.contains("spoiler"), markdown);
+            let draft = draft.unwrap_or_else(|| panic!("{html} is refused"));
+            let names: Vec<String> = draft
+                .mentions
+                .iter()
+                .map(|mention| {
+                    assert_eq!(mention.to, MentionTo::Link(carol.to_owned()));
+                    draft
+                        .text
+                        .get(mention.range.clone())
+                        .expect("a part of the text")
+                        .to_owned()
+                })
+                .collect();
+            (draft.text, names)
+        };
+        let named = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+        for markdown in [true, false] {
+            let html = format!("{}: hi, {}", link("@Ca*r*ol"), link("Carol"));
+            let expected = (
+                "@Ca*r*ol: hi, Carol".to_owned(),
+                named(&["@Ca*r*ol", "Carol"]),
+            );
+            assert_eq!(mentions("x", &html, markdown), expected);
+        }
+        let html = format!(
+            "<ul><li><strong>hi {}</strong></li></ul><blockquote>{}</blockquote>\
+             <span data-mx-spoiler>{}</span>",
+            link("a|b"),
+            link("Carol"),
+            link("C [x]"),
+        );
+        let (text, names) = mentions("x", &html, true);
+        assert_eq!(text, "- **hi a|b**\n\n> Carol\n\n||C [x]||");
+        assert_eq!(names, named(&["a|b", "Carol", "C [x]"]));
+        let (text, names) = mentions("x", &link("<em>Carol</em>"), true);
+        assert_eq!((text, names), (format!("[*Carol*]({carol})"), named(&[])));
+        let marked = format!("{} \u{F0101}", link("Carol"));
+        assert_eq!(mentions("x", &marked, true).1, named(&[]));
     }
 
     /// Formatting no Markdown makes is lost, and only a message that hides
@@ -870,7 +1048,7 @@ mod tests {
     #[test]
     fn what_cannot_be_written_starts_from_the_body_unless_it_hides_text() {
         let coloured = "<span data-mx-color=\"#ff0000\">red</span>";
-        assert_eq!(from("red", Some(coloured)).as_deref(), Some("red"));
+        assert_eq!(text_from("red", Some(coloured)).as_deref(), Some("red"));
         let reason = "<span data-mx-spoiler=\"the end\">secret</span>";
         assert_eq!(from("secret", Some(reason)), None);
         // With Markdown off every draft goes out as it is typed.
@@ -878,12 +1056,12 @@ mod tests {
         assert_eq!(starting_draft("secret", Some(hidden), true, false), None);
         let bold = "<strong>loud</strong>";
         assert_eq!(
-            starting_draft("**loud**", Some(bold), false, false).as_deref(),
-            Some("**loud**")
+            starting_draft("**loud**", Some(bold), false, false),
+            Some("**loud**".into())
         );
         assert_eq!(
-            starting_draft("it is *not*", None, false, false).as_deref(),
-            Some("it is *not*")
+            starting_draft("it is *not*", None, false, false),
+            Some("it is *not*".into())
         );
     }
 
@@ -931,19 +1109,21 @@ mod tests {
                                     continue;
                                 };
                                 opened += 1;
-                                let sent = render(&draft).expect("short");
+                                let sent = as_sent(&draft, true).expect("short");
                                 // A link's address is no hidden text: the
                                 // message shows it already.
                                 assert!(
                                     html.contains("<a ") || !sent.body.contains(secret),
-                                    "{html} opens as {draft:?}, sent as {:?}",
+                                    "{html} opens as {:?}, sent as {:?}",
+                                    draft.text,
                                     sent.body
                                 );
                                 let formatted = sent.html.expect("a spoiler is formatted");
                                 assert_eq!(
                                     hidden(&tree(&formatted), false),
                                     hidden(&tree(&html), false),
-                                    "{html} opens as {draft:?}"
+                                    "{html} opens as {:?}",
+                                    draft.text
                                 );
                             }
                         }
@@ -961,7 +1141,7 @@ mod tests {
         let address = "https://example.org/secret";
         let sent = render(&format!("[||{address}||]({address})")).expect("short");
         let draft = starting_draft(&sent.body, sent.html.as_deref(), true, true);
-        assert!(draft.is_none_or(|draft| draft.contains("||")));
+        assert!(draft.is_none_or(|draft| draft.text.contains("||")));
         let block = "<pre><code><span data-mx-spoiler>secret</span></code></pre>";
         assert_eq!(from("secret", Some(block)), None);
     }

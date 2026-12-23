@@ -1324,7 +1324,9 @@ document in brackets at the end of an entry is the one that raised it.
   mention with its text, and an insertion inside one is made directly
   behind it, which is what gpui-base 0.11.0's textarea does to its
   inline tokens. Confirm both, or name other rules. [verification.md,
-  ui-and-keyboard.md]
+  ui-and-keyboard.md] Built as specified on 2026-12-22
+  ([D410](architecture.md#decision-records)): the edit first, then the
+  reply, and a mention goes whole.
 
 - **Q177. Which pairs of theme tokens does the contrast check hold to
   which ratio?** The design says the validator "checks text tokens
@@ -2080,6 +2082,9 @@ document in brackets at the end of an entry is the one that raised it.
   sends nothing: it does nothing, or closes the menu. It matters if the
   menu opens with nothing selected, which the design does not say.
   Confirm, or name the other. [verification.md, ui-and-keyboard.md]
+  Since 2026-12-22 the menu always has a selected entry
+  ([D410](architecture.md#decision-records)), so the case does not arise
+  in kyubi today.
 
 - **Q272. What do the timeline's paging keys do (`ctrl-d`, `ctrl-u`,
   `pagedown`, `pageup`)?** The design's whole text is the key table's
@@ -2969,17 +2974,21 @@ document in brackets at the end of an entry is the one that raised it.
   [RT](audits/2026-12-16-core-specs/RT.md),
   [G](audits/2026-12-16-core-specs/G.md),
   [P](audits/2026-12-16-core-specs/P.md)). (a) Does an undo, or a paste,
-  bring a mention back? The draft model cannot say so (C-6). (b) While a
-  message is edited, is text that begins with `/` a command? (C-7) (c)
-  Who moves a mention when `//` loses its first slash on sending? (C-9)
-  (d) Does an event panel left open at the end of the timeline show
-  messages sent later? (C-10) (e) Is a message's own colour held to the
-  contrast rule against kyubi's fills for a selected row, code and a
-  revealed spoiler too? (RT-3) (f) Does a list keep a negative `start`?
-  (RT-7) (g) Does the core hide an edit of a module's event before the
-  module is asked to draw it? Today the selection can rest on such a row
-  unseen (G-5). (h) Does an invalid latest vote cancel a user's earlier
-  one, as MSC3381 says? Today the earlier one counts (P-13).
+  bring a mention back? The draft model cannot say so (C-6). As built on
+  2026-12-22 ([D410](architecture.md#decision-records)) the text field's
+  undo does, and a paste is plain text. (b) While a message is edited,
+  is text that begins with `/` a command? (C-7) No, since
+  [D250](architecture.md#decision-records). (c) Who moves a mention when
+  `//` loses its first slash on sending? (C-9) The shell's `slash.rs`,
+  since 2026-12-22. (d) Does an event panel left open at the end of the
+  timeline show messages sent later? (C-10) (e) Is a message's own
+  colour held to the contrast rule against kyubi's fills for a selected
+  row, code and a revealed spoiler too? (RT-3) (f) Does a list keep a
+  negative `start`? (RT-7) (g) Does the core hide an edit of a module's
+  event before the module is asked to draw it? Today the selection can
+  rest on such a row unseen (G-5). (h) Does an invalid latest vote
+  cancel a user's earlier one, as MSC3381 says? Today the earlier one
+  counts (P-13).
 
   [TODO.md, specifications that say the wrong thing]
 
@@ -6031,10 +6040,8 @@ document in brackets at the end of an entry is the one that raised it.
     between two inputs, or after its preedit was dropped, is untested. A
     test window also sends `Focus` and `Blur` only once it is active and
     drawn (gpui-pre 0.3.14, `Window::draw`).
-  - **Not built.** kyubi's composers are still one per panel with no
-    shared draft; building the shared draft model on this answer is in
-    [TODO.md](../TODO.md#workspace). No code depends on it yet, so it
-    has no D-record.
+  - **Built** on 2026-12-22 as [D412](architecture.md#decision-records),
+    with one window only.
 
 - **Q109. Unmatched pending sequences.** When a multi-stroke sequence
   matches nothing, does GPUI type the pending keystrokes into a focused

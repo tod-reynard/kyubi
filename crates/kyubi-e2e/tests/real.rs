@@ -442,7 +442,7 @@ async fn kyubi_actor_logs_in_sends_and_a_peer_reads_it() {
         .command(Command::SendText {
             send_as: kyubi_matrix::account::send_as::SendAs::new(kyubi.handle.acct()),
             room,
-            body: body.clone(),
+            body: body.clone().into(),
             done,
         })
         .expect("the actor takes commands");

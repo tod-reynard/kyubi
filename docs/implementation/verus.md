@@ -77,7 +77,7 @@ components 8 to 18 are **proposed**. A new decision gets its own module,
 or a fold into an existing one as verification.md proposes, never a
 helper in the shell crate that needed it. Kept sends (component 99) are
 `send_queue`'s. Message edits and forwarding (component 93) are
-`message_edit`'s.
+`message_edit`'s, and completion (component 108) is `completion`'s.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -227,8 +227,9 @@ From
   leaving a room), `QS-` (the quick switcher's order), `SO-` (a space's
   own room order), `MO-` (moderation), `IB-` (the inbox, in `inbox`),
   `PF-` (profiles), `RF-` (received files), `WR-` (what a re-encoded
-  picture is written with, in `attachment`), `SV-` (names of saved
-  layouts), `WA-` (wrong-account guards). The ranges are in the
+  picture is written with, in `attachment`), `CM-` (completion, the
+  emoji grid and stored drafts), `SV-` (names of saved layouts), `WA-`
+  (wrong-account guards). The ranges are in the
   [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID

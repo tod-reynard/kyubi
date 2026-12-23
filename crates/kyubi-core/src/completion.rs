@@ -17,7 +17,7 @@
 //!   composer of the context when the draft changed.
 //!
 //! Every offset is in UTF-8 bytes of the draft, as a
-//! [`Mention`](crate::composer::Mention)'s are. What `enter` does on an open
+//! [`Mention`]'s are. What `enter` does on an open
 //! menu is [`enter_step`](crate::composer::enter_step)'s. The draft's text is
 //! the user's: nothing here is written to a log.
 use vstd::prelude::*;
@@ -482,6 +482,278 @@ pub enum MirrorStep {
     Write,
 }
 
+/// CM-2. Whether the bytes from `from` up to `caret` may all stand in a short
+/// code, told byte by byte.
+closed spec fn spec_codes(text: Seq<u8>, from: int, caret: int) -> bool
+    decreases caret - from,
+{
+    from >= caret || spec_code(text[from]) && spec_codes(text, from + 1, caret)
+}
+
+/// CM-1 and CM-5. Whether `floor` is where the last mention before the caret
+/// ends, or 0 when there is none.
+closed spec fn spec_floor(caret: int, mentions: Seq<Mention>, floor: int) -> bool {
+    &&& 0 <= floor <= caret
+    &&& floor == 0 || spec_mention_ends(mentions, floor)
+    &&& forall|i: int|
+        0 <= i < mentions.len() ==> (#[trigger] mentions[i]).end <= floor || caret
+            <= mentions[i].start
+}
+
+/// CM-1 and CM-2. What the byte at `at` completes, when no white space stands
+/// from there to the caret and `floor` is not behind it.
+closed spec fn spec_sign(text: Seq<u8>, caret: int, floor: int, editing: bool, at: int) -> Option<
+    Completes,
+> {
+    if caret - at > 128 || !(at == floor || spec_leads(text[at - 1])) {
+        None
+    } else if text[at] == b'@' {
+        Some(Completes::People)
+    } else if text[at] == b'#' {
+        Some(Completes::Rooms)
+    } else if text[at] == b':' {
+        if caret - at >= 3 && (text[at + 1] == b'+' || text[at + 1] == b'-' ==> b'0' <= text[at + 2]
+            <= b'9') && spec_codes(text, at + 1, caret) {
+            Some(Completes::Emoji)
+        } else {
+            None
+        }
+    } else if text[at] == b'/' && at == 0 && !editing && !(text.len() >= 2 && text[1] == b'/') {
+        Some(Completes::Command)
+    } else {
+        None
+    }
+}
+
+/// CM-4. What `tab` completes of the word that starts at `from`.
+closed spec fn spec_word(text: Seq<u8>, caret: int, asked: bool, from: int) -> Option<Trigger> {
+    let word = spec_past_marks(text, from, caret);
+    if asked && word < caret && caret - word <= 128 {
+        Some(Trigger { kind: Completes::People, start: word as usize, query: word as usize })
+    } else {
+        None
+    }
+}
+
+/// CM-1 to CM-4. What [`completion_at`] answers in one walk from `at` back to
+/// the word's start: the first sign it meets, or else the word. Written
+/// without a quantifier, so that `compute` can decide it.
+closed spec fn spec_walk(
+    text: Seq<u8>,
+    caret: int,
+    floor: int,
+    editing: bool,
+    asked: bool,
+    at: int,
+) -> Option<Trigger>
+    decreases at,
+{
+    if at <= 0 || at <= floor || spec_space(text[at - 1]) {
+        spec_word(text, caret, asked, at)
+    } else {
+        match spec_sign(text, caret, floor, editing, at - 1) {
+            Some(kind) => Some(Trigger { kind, start: (at - 1) as usize, query: at as usize }),
+            None => spec_walk(text, caret, floor, editing, asked, at - 1),
+        }
+    }
+}
+
+/// CM-1 to CM-4. The walk over a draft without mentions, for the values.
+closed spec fn spec_plain(text: Seq<u8>, caret: int, editing: bool, asked: bool) -> Option<
+    Trigger,
+> {
+    if 0 <= caret <= text.len() {
+        spec_walk(text, caret, 0, editing, asked, caret)
+    } else {
+        None
+    }
+}
+
+/// Whether a byte is ASCII white space.
+fn space(byte: u8) -> (r: bool)
+    ensures
+        r == spec_space(byte),
+{
+    matches!(byte, 0x20 | 0x09 | 0x0a | 0x0d)
+}
+
+/// Whether a word may start behind a byte.
+fn leads(byte: u8) -> (r: bool)
+    ensures
+        r == spec_leads(byte),
+{
+    space(byte) || marks(byte) || byte >= 0x80
+}
+
+/// Whether a byte is an opening bracket, a quotation mark or one of
+/// Markdown's marks.
+fn marks(byte: u8) -> (r: bool)
+    ensures
+        r == (spec_leads(byte) && byte < 0x80 && !spec_space(byte)),
+{
+    matches!(
+        byte,
+        b'(' | b'[' | b'{' | b'<' | b'"' | b'\'' | b'*' | b'_' | b'~' | b'|' | b'>'
+    )
+}
+
+/// Whether a byte may stand in an emoji's short code.
+fn code(byte: u8) -> (r: bool)
+    ensures
+        r == spec_code(byte),
+{
+    matches!(byte, b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'+' | b'-')
+}
+
+/// Whether a short code may begin with these two bytes: behind a `+` or `-`
+/// comes a digit.
+fn begins_code(first: u8, second: u8) -> (r: bool)
+    ensures
+        r == (first == b'+' || first == b'-' ==> b'0' <= second <= b'9'),
+{
+    first != b'+' && first != b'-' || matches!(second, 0x30..=0x39)
+}
+
+/// Where the last mention before the caret ends, or 0; `None` when the caret
+/// or the mentions do not fit a draft of `len` bytes.
+fn floor_of(len: usize, caret: usize, mentions: &[Mention]) -> (r: Option<usize>)
+    ensures
+        r is Some <==> spec_fits(len as int, caret as int, mentions@),
+        r matches Some(floor) ==> spec_floor(caret as int, mentions@, floor as int),
+{
+    if caret > len {
+        return None;
+    }
+    let mut floor: usize = 0;
+    let mut last: usize = 0;
+    let mut i: usize = 0;
+    while i < mentions.len()
+        invariant
+            i <= mentions@.len(),
+            floor <= caret <= len,
+            i == 0 ==> last == 0,
+            i > 0 ==> last == mentions@[i - 1].end,
+            forall|j: int|
+                0 <= j < i ==> (#[trigger] mentions@[j]).start < mentions@[j].end
+                    && mentions@[j].end <= len && mentions@[j].end <= last,
+            forall|j: int, k: int|
+                0 <= j < k < i ==> (#[trigger] mentions@[j]).end <= (#[trigger] mentions@[k]).start,
+            floor == 0 || spec_mention_ends(mentions@, floor as int),
+            forall|j: int|
+                0 <= j < i ==> (#[trigger] mentions@[j]).end <= floor || caret
+                    <= mentions@[j].start,
+        decreases mentions.len() - i,
+    {
+        let mention = mentions[i];
+        if mention.start < last || mention.start >= mention.end || mention.end > len {
+            return None;
+        }
+        if mention.end <= caret {
+            floor = mention.end;
+        } else if mention.start < caret {
+            return None;
+        }
+        last = mention.end;
+        i += 1;
+    }
+    Some(floor)
+}
+
+/// What the byte at `at` completes; `codes` says whether all that follows it
+/// up to the caret may stand in a short code.
+fn sign_at(text: &[u8], caret: usize, floor: usize, editing: bool, at: usize, codes: bool) -> (r:
+    Option<Completes>)
+    requires
+        floor <= at < caret <= text@.len(),
+        codes == spec_codes(text@, at + 1, caret as int),
+    ensures
+        r == spec_sign(text@, caret as int, floor as int, editing, at as int),
+{
+    if caret - at > 128 || !(at == floor || leads(text[at - 1])) {
+        return None;
+    }
+    match text[at] {
+        b'@' => Some(Completes::People),
+        b'#' => Some(Completes::Rooms),
+        b':' => {
+            if codes && caret - at >= 3 && begins_code(text[at + 1], text[at + 2]) {
+                Some(Completes::Emoji)
+            } else {
+                None
+            }
+        },
+        b'/' => {
+            if at == 0 && !editing && (text.len() < 2 || text[1] != b'/') {
+                Some(Completes::Command)
+            } else {
+                None
+            }
+        },
+        _ => None,
+    }
+}
+
+/// What `tab` completes of the word that starts at `from`.
+fn word_at(text: &[u8], caret: usize, asked: bool, from: usize) -> (r: Option<Trigger>)
+    requires
+        from <= caret <= text@.len(),
+    ensures
+        r == spec_word(text@, caret as int, asked, from as int),
+{
+    let mut word = from;
+    while word < caret && text[word] < 0x80 && leads(text[word])
+        invariant
+            word <= caret <= text@.len(),
+            spec_past_marks(text@, word as int, caret as int) == spec_past_marks(
+                text@,
+                from as int,
+                caret as int,
+            ),
+        decreases caret - word,
+    {
+        word += 1;
+    }
+    if asked && word < caret && caret - word <= 128 {
+        Some(Trigger { kind: Completes::People, start: word, query: word })
+    } else {
+        None
+    }
+}
+
+/// Walks from the caret back to the word's start, and answers for the first
+/// sign that opens there, or else for the word.
+fn walk(text: &[u8], caret: usize, floor: usize, editing: bool, asked: bool) -> (r: Option<Trigger>)
+    requires
+        floor <= caret <= text@.len(),
+    ensures
+        r == spec_walk(text@, caret as int, floor as int, editing, asked, caret as int),
+{
+    let mut at = caret;
+    let mut codes = true;
+    while at > floor && !space(text[at - 1])
+        invariant
+            floor <= at <= caret <= text@.len(),
+            codes == spec_codes(text@, at as int, caret as int),
+            spec_walk(text@, caret as int, floor as int, editing, asked, at as int) == spec_walk(
+                text@,
+                caret as int,
+                floor as int,
+                editing,
+                asked,
+                caret as int,
+            ),
+        decreases at,
+    {
+        let sign = at - 1;
+        if let Some(kind) = sign_at(text, caret, floor, editing, sign, codes) {
+            return Some(Trigger { kind, start: sign, query: at });
+        }
+        codes = codes && code(text[sign]);
+        at = sign;
+    }
+    word_at(text, caret, asked, at)
+}
+
 /// Decides what the completion menu completes, and which bytes of the draft
 /// an entry replaces; `None` where no menu opens.
 ///
@@ -542,9 +814,18 @@ pub fn completion_at(
         // CM-4. Without a sign: only when asked, and only a person.
         r matches Some(t) ==> (t.query == t.start ==> asked && t.kind is People),
 {
-    // A stub (D71): the verus-prover writes the body. No menu opens.
-    let _ = (text, caret, mentions, editing, asked);
-    None
+    let floor = floor_of(text.len(), caret, mentions);
+    proof {
+        lemma_answer(text@, caret as int, mentions@, editing, asked);
+        if let Some(floor) = floor {
+            lemma_walk(text@, caret as int, mentions@, floor as int, editing, asked);
+        }
+    }
+    if let Some(floor) = floor {
+        walk(text, caret, floor, editing, asked)
+    } else {
+        None
+    }
 }
 
 /// Says which entry of the completion menu is selected after a step. The menu
@@ -567,9 +848,38 @@ pub fn menu_move(entries: usize, selected: usize, step: MenuStep) -> (r: usize)
         step is Previous && entries > 0 && (selected == 0 || selected >= entries) ==> r == entries
             - 1,
 {
-    // A stub (D71): the verus-prover writes the body. The selection stays.
-    let _ = (entries, step);
-    selected
+    if entries == 0 {
+        return 0;
+    }
+    proof {
+        if selected < entries {
+            lemma_menu_move(entries as int, selected as int);
+        }
+    }
+    match step {
+        MenuStep::Next => if selected < entries - 1 {
+            selected + 1
+        } else {
+            0
+        },
+        MenuStep::Previous => if 0 < selected && selected < entries {
+            selected - 1
+        } else {
+            entries - 1
+        },
+    }
+}
+
+/// Whether a byte stands directly behind a word.
+fn closes(byte: u8) -> (r: bool)
+    ensures
+        r == spec_closes(byte),
+{
+    matches!(
+        byte,
+        0x20 | 0x09 | 0x0a | 0x0d | b')' | b']' | b'}' | b'>' | b'"' | b'\'' | b',' | b'.' | b';'
+        | b':' | b'!' | b'?' | b'*' | b'_' | b'~' | b'|' | b'`' | b'-' | b'/'
+    )
 }
 
 /// Decides whether taking a completion puts a space behind it. `text` is the
@@ -595,9 +905,73 @@ pub fn space_after(text: &[u8], caret: usize) -> (r: bool)
                 == 0x3bu8 || byte == 0x3eu8 || byte == 0x3fu8 || byte == 0x5du8 || byte == 0x7du8
         },
 {
-    // A stub (D71): the verus-prover writes the body. No space is put in.
-    let _ = (text, caret);
-    false
+    caret >= text.len() || !closes(text[caret])
+}
+
+/// The first row from `from` on that has a cell.
+fn row_from(rows: &[usize], from: usize) -> (r: Option<usize>)
+    requires
+        from <= rows@.len(),
+    ensures
+        match r {
+            Some(row) => spec_row_from(rows@, from as int) == Some(row as int),
+            None => spec_row_from(rows@, from as int) is None,
+        },
+{
+    let mut row = from;
+    while row < rows.len()
+        invariant
+            row <= rows@.len(),
+            spec_row_from(rows@, row as int) == spec_row_from(rows@, from as int),
+        decreases rows.len() - row,
+    {
+        if rows[row] > 0 {
+            return Some(row);
+        }
+        row += 1;
+    }
+    None
+}
+
+/// The last row before `upto` that has a cell.
+fn row_before(rows: &[usize], upto: usize) -> (r: Option<usize>)
+    requires
+        upto <= rows@.len(),
+    ensures
+        match r {
+            Some(row) => spec_row_before(rows@, upto as int) == Some(row as int),
+            None => spec_row_before(rows@, upto as int) is None,
+        },
+{
+    let mut row = upto;
+    while row > 0
+        invariant
+            row <= rows@.len(),
+            spec_row_before(rows@, row as int) == spec_row_before(rows@, upto as int),
+        decreases row,
+    {
+        row -= 1;
+        if rows[row] > 0 {
+            return Some(row);
+        }
+    }
+    None
+}
+
+/// The cell of row `row` in column `column`, or the row's last where it is
+/// shorter.
+fn cell_near(rows: &[usize], row: usize, column: usize) -> (r: GridPlace)
+    requires
+        row < rows@.len(),
+        rows@[row as int] > 0,
+    ensures
+        r == spec_cell_near(rows@, row as int, column),
+{
+    if column < rows[row] {
+        GridPlace { row, column }
+    } else {
+        GridPlace { row, column: rows[row] - 1 }
+    }
 }
 
 /// Says which cell of the emoji grid is selected after a step. `rows` holds
@@ -661,9 +1035,42 @@ pub fn grid_move(rows: &[usize], at: GridPlace, step: GridStep) -> (r: GridPlace
             },
         },
 {
-    // A stub (D71): the verus-prover writes the body. The place stays.
-    let _ = (rows, step);
-    at
+    proof {
+        lemma_row_from(rows@, 0);
+        if at.row < rows@.len() {
+            lemma_row_from(rows@, at.row + 1);
+            lemma_row_before(rows@, at.row as int);
+        }
+    }
+    if at.row >= rows.len() || at.column >= rows[at.row] {
+        return GridPlace { row: row_from(rows, 0).unwrap_or(0), column: 0 };
+    }
+    match step {
+        GridStep::Left => if at.column > 0 {
+            GridPlace { row: at.row, column: at.column - 1 }
+        } else if let Some(row) = row_before(rows, at.row) {
+            GridPlace { row, column: rows[row] - 1 }
+        } else {
+            at
+        },
+        GridStep::Right => if at.column + 1 < rows[at.row] {
+            GridPlace { row: at.row, column: at.column + 1 }
+        } else if let Some(row) = row_from(rows, at.row + 1) {
+            GridPlace { row, column: 0 }
+        } else {
+            at
+        },
+        GridStep::Up => if let Some(row) = row_before(rows, at.row) {
+            cell_near(rows, row, at.column)
+        } else {
+            at
+        },
+        GridStep::Down => if let Some(row) = row_from(rows, at.row + 1) {
+            cell_near(rows, row, at.column)
+        } else {
+            at
+        },
+    }
 }
 
 /// Decides what becomes of a context's stored draft once it was looked for.
@@ -678,9 +1085,11 @@ pub fn load_step(typed: bool, found: bool) -> (r: LoadStep)
         // CM-10. What was typed stands.
         r is Show <==> found && !typed,
 {
-    // A stub (D71): the verus-prover writes the body. Nothing is shown.
-    let _ = (typed, found);
-    LoadStep::Keep
+    if found && !typed {
+        LoadStep::Show
+    } else {
+        LoadStep::Keep
+    }
 }
 
 /// Decides what is done to a context's stored draft.
@@ -711,9 +1120,15 @@ pub fn store_step(settled: bool, empty: bool, stored_same: bool, stored: bool, u
         r is WriteNow <==> settled && !stored_same && !empty && urgent,
         r is Later <==> settled && !stored_same && !empty && !urgent,
 {
-    // A stub (D71): the verus-prover writes the body. Nothing is stored.
-    let _ = (settled, empty, stored_same, stored, urgent);
-    StoreStep::Nothing
+    if !settled || stored_same || empty && !stored {
+        StoreStep::Nothing
+    } else if empty {
+        StoreStep::ClearNow
+    } else if urgent {
+        StoreStep::WriteNow
+    } else {
+        StoreStep::Later
+    }
 }
 
 /// Decides what a changed draft does to another composer of its context.
@@ -733,9 +1148,340 @@ pub fn mirror_step(editing: bool, composing: bool, same: bool) -> (r: MirrorStep
         r is Wait <==> !editing && !same && composing,
         r is Write <==> !editing && !same && !composing,
 {
-    // A stub (D71): the verus-prover writes the body. Every composer is left.
-    let _ = (editing, composing, same);
-    MirrorStep::Leave
+    if editing {
+        MirrorStep::Held
+    } else if same {
+        MirrorStep::Leave
+    } else if composing {
+        MirrorStep::Wait
+    } else {
+        MirrorStep::Write
+    }
+}
+
+/// CM-3. The nearest open sign is one, and none lies between it and `upto`.
+proof fn lemma_nearest(text: Seq<u8>, caret: int, mentions: Seq<Mention>, editing: bool, upto: int)
+    ensures
+        match spec_nearest(text, caret, mentions, editing, upto) {
+            Some(at) => {
+                &&& 0 <= at < upto
+                &&& spec_opens(text, caret, mentions, editing, at) is Some
+                &&& forall|i: int|
+                    at < i < upto ==> (#[trigger] spec_opens(
+                        text,
+                        caret,
+                        mentions,
+                        editing,
+                        i,
+                    )) is None
+            },
+            None => forall|i: int|
+                0 <= i < upto ==> (#[trigger] spec_opens(
+                    text,
+                    caret,
+                    mentions,
+                    editing,
+                    i,
+                )) is None,
+        },
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_nearest(text, caret, mentions, editing, upto - 1);
+    }
+}
+
+/// CM-4. The word that ends at `at` holds no white space and no mention's
+/// end, and starts behind one or at the draft's start.
+proof fn lemma_word_start(text: Seq<u8>, mentions: Seq<Mention>, at: int)
+    requires
+        0 <= at,
+    ensures
+        ({
+            let start = spec_word_start(text, mentions, at);
+            &&& 0 <= start <= at
+            &&& forall|i: int| start <= i < at ==> !spec_space(#[trigger] text[i])
+            &&& forall|i: int| start < i <= at ==> !(#[trigger] spec_mention_ends(mentions, i))
+            &&& start == 0 || spec_space(text[start - 1]) || spec_mention_ends(mentions, start)
+        }),
+    decreases at,
+{
+    if !(at <= 0 || spec_space(text[at - 1]) || spec_mention_ends(mentions, at)) {
+        lemma_word_start(text, mentions, at - 1);
+    }
+}
+
+/// CM-4. Only marks are passed, and what is left does not start with one.
+proof fn lemma_past_marks(text: Seq<u8>, from: int, caret: int)
+    requires
+        0 <= from <= caret,
+    ensures
+        ({
+            let word = spec_past_marks(text, from, caret);
+            &&& from <= word <= caret
+            &&& forall|i: int|
+                from <= i < word ==> spec_leads(#[trigger] text[i]) && text[i] < 0x80u8
+            &&& word < caret ==> !(spec_leads(text[word]) && text[word] < 0x80u8)
+        }),
+    decreases caret - from,
+{
+    if from < caret && spec_leads(text[from]) && text[from] < 0x80u8 {
+        lemma_past_marks(text, from + 1, caret);
+    }
+}
+
+/// CM-2. What `spec_codes` tells byte by byte.
+proof fn lemma_codes(text: Seq<u8>, from: int, caret: int)
+    ensures
+        spec_codes(text, from, caret) <==> forall|i: int|
+            from <= i < caret ==> spec_code(#[trigger] text[i]),
+    decreases caret - from,
+{
+    if from < caret {
+        lemma_codes(text, from + 1, caret);
+    }
+}
+
+/// CM-1 and CM-2. In the word and not before the last mention's end, a sign
+/// opens exactly when the walk says so.
+proof fn lemma_sign(
+    text: Seq<u8>,
+    caret: int,
+    mentions: Seq<Mention>,
+    floor: int,
+    editing: bool,
+    at: int,
+)
+    requires
+        spec_fits(text.len() as int, caret, mentions),
+        spec_floor(caret, mentions, floor),
+        floor <= at < caret,
+        forall|i: int| at <= i < caret ==> !spec_space(#[trigger] text[i]),
+    ensures
+        spec_opens(text, caret, mentions, editing, at) == spec_sign(
+            text,
+            caret,
+            floor,
+            editing,
+            at,
+        ),
+{
+    lemma_codes(text, at + 1, caret);
+}
+
+/// CM-3 and CM-4. The walk from `at` back finds the nearest open sign, or the
+/// word's start.
+proof fn lemma_walk_from(
+    text: Seq<u8>,
+    caret: int,
+    mentions: Seq<Mention>,
+    floor: int,
+    editing: bool,
+    asked: bool,
+    at: int,
+)
+    requires
+        spec_fits(text.len() as int, caret, mentions),
+        spec_floor(caret, mentions, floor),
+        floor <= at <= caret,
+        forall|i: int| at <= i < caret ==> !spec_space(#[trigger] text[i]),
+    ensures
+        spec_walk(text, caret, floor, editing, asked, at) == match spec_nearest(
+            text,
+            caret,
+            mentions,
+            editing,
+            at,
+        ) {
+            Some(sign) => Some(
+                Trigger {
+                    kind: spec_opens(text, caret, mentions, editing, sign)->0,
+                    start: sign as usize,
+                    query: (sign + 1) as usize,
+                },
+            ),
+            None => spec_word(text, caret, asked, spec_word_start(text, mentions, at)),
+        },
+    decreases at,
+{
+    if at <= 0 || at <= floor || spec_space(text[at - 1]) {
+        lemma_nearest(text, caret, mentions, editing, at);
+    } else {
+        lemma_sign(text, caret, mentions, floor, editing, at - 1);
+        if spec_sign(text, caret, floor, editing, at - 1) is None {
+            lemma_walk_from(text, caret, mentions, floor, editing, asked, at - 1);
+        }
+    }
+}
+
+/// CM-1 to CM-5. Where the caret and the mentions fit the draft, the walk from
+/// the caret answers.
+proof fn lemma_walk(
+    text: Seq<u8>,
+    caret: int,
+    mentions: Seq<Mention>,
+    floor: int,
+    editing: bool,
+    asked: bool,
+)
+    requires
+        spec_fits(text.len() as int, caret, mentions),
+        spec_floor(caret, mentions, floor),
+    ensures
+        spec_completion_at(text, caret, mentions, editing, asked) == spec_walk(
+            text,
+            caret,
+            floor,
+            editing,
+            asked,
+            caret,
+        ),
+{
+    lemma_walk_from(text, caret, mentions, floor, editing, asked, caret);
+}
+
+/// CM-1 to CM-4. The same for every draft without mentions.
+proof fn lemma_plain()
+    ensures
+        forall|text: Seq<u8>, caret: int, editing: bool, asked: bool| #[trigger]
+            spec_completion_at(text, caret, Seq::empty(), editing, asked) == spec_plain(
+                text,
+                caret,
+                editing,
+                asked,
+            ),
+{
+    assert forall|text: Seq<u8>, caret: int, editing: bool, asked: bool| #[trigger]
+        spec_completion_at(text, caret, Seq::empty(), editing, asked) == spec_plain(
+            text,
+            caret,
+            editing,
+            asked,
+        ) by {
+        if 0 <= caret <= text.len() {
+            lemma_walk(text, caret, Seq::empty(), 0, editing, asked);
+        }
+    }
+}
+
+/// CM-1 to CM-4. What an answer says of the bytes it replaces.
+proof fn lemma_answer(text: Seq<u8>, caret: int, mentions: Seq<Mention>, editing: bool, asked: bool)
+    requires
+        text.len() <= usize::MAX,
+    ensures
+        spec_completion_at(text, caret, mentions, editing, asked) matches Some(t) ==> {
+            &&& t.start < caret <= text.len() && caret - t.start <= 128
+            &&& forall|i: int| t.start <= i < caret ==> !spec_space(#[trigger] text[i])
+            &&& forall|i: int|
+                0 <= i < mentions.len() ==> (#[trigger] mentions[i]).end <= t.start || caret
+                    <= mentions[i].start
+            &&& t.query != t.start ==> t.query == t.start + 1 && spec_completes(
+                text,
+                caret,
+                editing,
+                t.start as int,
+            ) == Some(t.kind)
+            &&& t.query == t.start ==> asked && t.kind is People
+        },
+{
+    if spec_fits(text.len() as int, caret, mentions) {
+        lemma_nearest(text, caret, mentions, editing, caret);
+        if spec_nearest(text, caret, mentions, editing, caret) is None {
+            let start = spec_word_start(text, mentions, caret);
+            lemma_word_start(text, mentions, caret);
+            lemma_past_marks(text, start, caret);
+            assert forall|i: int| 0 <= i < mentions.len() implies (#[trigger] mentions[i]).end
+                <= start || caret <= mentions[i].start by {
+                assert(spec_mention_ends(mentions, mentions[i].end as int));
+            }
+        }
+    }
+}
+
+/// CM-6. A step in terms of the entry beside.
+proof fn lemma_menu_move(entries: int, selected: int)
+    requires
+        0 <= selected < entries,
+    ensures
+        spec_menu_move(entries, selected, MenuStep::Next) == if selected + 1 < entries {
+            selected + 1
+        } else {
+            0
+        },
+        spec_menu_move(entries, selected, MenuStep::Previous) == if selected > 0 {
+            selected - 1
+        } else {
+            entries - 1
+        },
+{
+    if selected + 1 < entries {
+        vstd::arithmetic::div_mod::lemma_small_mod((selected + 1) as nat, entries as nat);
+    } else {
+        vstd::arithmetic::div_mod::lemma_mod_self_0(entries);
+    }
+    if selected > 0 {
+        vstd::arithmetic::div_mod::lemma_mod_add_multiples_vanish(selected - 1, entries);
+        vstd::arithmetic::div_mod::lemma_small_mod((selected - 1) as nat, entries as nat);
+    } else {
+        vstd::arithmetic::div_mod::lemma_small_mod((entries - 1) as nat, entries as nat);
+    }
+}
+
+/// CM-8 and CM-9. The first row from `from` on with a cell has one, and those
+/// passed over have none.
+proof fn lemma_row_from(rows: Seq<usize>, from: int)
+    requires
+        0 <= from,
+    ensures
+        match spec_row_from(rows, from) {
+            Some(row) => {
+                &&& from <= row < rows.len() && rows[row] > 0
+                &&& forall|k: int| from <= k < row ==> (#[trigger] rows[k]) == 0
+            },
+            None => forall|k: int| from <= k < rows.len() ==> (#[trigger] rows[k]) == 0,
+        },
+    decreases rows.len() - from,
+{
+    if from < rows.len() && rows[from] == 0 {
+        lemma_row_from(rows, from + 1);
+    }
+}
+
+/// CM-8 and CM-9. The last row before `upto` with a cell has one, and those
+/// passed over have none.
+proof fn lemma_row_before(rows: Seq<usize>, upto: int)
+    requires
+        0 <= upto <= rows.len(),
+    ensures
+        match spec_row_before(rows, upto) {
+            Some(row) => {
+                &&& 0 <= row < upto && rows[row] > 0
+                &&& forall|k: int| row < k < upto ==> (#[trigger] rows[k]) == 0
+            },
+            None => forall|k: int| 0 <= k < upto ==> (#[trigger] rows[k]) == 0,
+        },
+    decreases upto,
+{
+    if upto > 0 && rows[upto - 1] == 0 {
+        lemma_row_before(rows, upto - 1);
+    }
+}
+
+/// CM-8. More rows have no fewer cells, and rows without a cell add none.
+proof fn lemma_cells(rows: Seq<usize>, from: int, upto: int)
+    requires
+        0 <= from <= upto <= rows.len(),
+    ensures
+        0 <= spec_cells(rows, from) <= spec_cells(rows, upto),
+        (forall|k: int| from <= k < upto ==> (#[trigger] rows[k]) == 0) ==> spec_cells(rows, from)
+            == spec_cells(rows, upto),
+    decreases upto,
+{
+    if from < upto {
+        lemma_cells(rows, from, upto - 1);
+    } else if upto > 0 {
+        lemma_cells(rows, from - 1, upto - 1);
+    }
 }
 
 /// What opens by itself in a new message without mentions, for the values
@@ -790,6 +1536,45 @@ pub proof fn lemma_cm1_in_values()
             &&& spec_typed(text, 3) == Some(Trigger { kind: Completes::Rooms, start: 0, query: 1 })
         }),
 {
+    lemma_plain();
+    assert(spec_plain(seq![b'h', b'i', b' ', b'@', b'c', b'a'], 6, false, false) == Some(
+        Trigger { kind: Completes::People, start: 3, query: 4 },
+    )) by (compute);
+    assert(spec_plain(seq![b'h', b'i', b' ', b'@', b'c', b'a'], 4, false, false) == Some(
+        Trigger { kind: Completes::People, start: 3, query: 4 },
+    )) by (compute);
+    assert(spec_plain(seq![b'h', b'i', b' ', b'@', b'c', b'a'], 3, false, false) is None)
+        by (compute);
+    assert(spec_plain(seq![b'h', b'i', b' ', b'@', b'c', b'a'], 2, false, false) is None)
+        by (compute);
+    assert(spec_plain(seq![b'h', b'i', b' ', b'@', b'c', b'a'], 0, false, false) is None)
+        by (compute);
+    assert(spec_plain(seq![b'@', b'c', b'a', b' ', b'x'], 3, false, false) == Some(
+        Trigger { kind: Completes::People, start: 0, query: 1 },
+    )) by (compute);
+    assert(spec_plain(seq![b'@', b'c', b'a', b' ', b'x'], 4, false, false) is None) by (compute);
+    assert(spec_plain(seq![b'@', b'c', b'a', b' ', b'x'], 5, false, false) is None) by (compute);
+    assert(spec_plain(
+        seq![b'n', b'a', b'm', b'e', b'@', b'h', b'o', b's', b't'],
+        9,
+        false,
+        false,
+    ) is None) by (compute);
+    assert(spec_plain(seq![b'(', b'@', b'c', b'a'], 4, false, false) == Some(
+        Trigger { kind: Completes::People, start: 1, query: 2 },
+    )) by (compute);
+    assert(spec_plain(seq![b'*', b'#', b'r', b'o'], 4, false, false) == Some(
+        Trigger { kind: Completes::Rooms, start: 1, query: 2 },
+    )) by (compute);
+    assert(spec_plain(seq![0xe3u8, 0x81u8, 0x82u8, b'@', b'c'], 5, false, false) == Some(
+        Trigger { kind: Completes::People, start: 3, query: 4 },
+    )) by (compute);
+    assert(spec_plain(seq![b'#', b'a', b'(', b'@', b'b'], 5, false, false) == Some(
+        Trigger { kind: Completes::People, start: 3, query: 4 },
+    )) by (compute);
+    assert(spec_plain(seq![b'#', b'a', b'(', b'@', b'b'], 3, false, false) == Some(
+        Trigger { kind: Completes::Rooms, start: 0, query: 1 },
+    )) by (compute);
 }
 
 /// CM-1, in values: behind which bytes a word starts, each by its code. In a
@@ -808,6 +1593,8 @@ pub proof fn lemma_cm1_what_a_word_starts_behind(lead: u8)
             3,
         ) is None,
 {
+    lemma_plain();
+    reveal_with_fuel(spec_walk, 4);
 }
 
 /// CM-1 and CM-4. A word is completed up to 128 bytes, its sign counted, and
@@ -827,6 +1614,13 @@ pub proof fn lemma_cm1_a_word_of_128_bytes_is_the_longest(text: Seq<u8>)
         text.len() > 128 ==> spec_typed(text, text.len() as int) is None,
         text.len() > 128 ==> spec_tabbed(text, text.len() as int) is None,
 {
+    let caret = text.len() as int;
+    let none = Seq::<Mention>::empty();
+    lemma_nearest(text, caret, none, false, caret);
+    lemma_word_start(text, none, caret);
+    if caret <= 128 {
+        assert(spec_opens(text, caret, none, false, 0) == spec_completes(text, caret, false, 0));
+    }
 }
 
 /// CM-1 and CM-5, in values: a mention before the caret. `carol@ca`, with
@@ -876,6 +1670,41 @@ pub proof fn lemma_cm1_beside_a_mention()
             true,
         ) is None,
 {
+    let text = seq![b'c', b'a', b'r', b'o', b'l', b'@', b'c', b'a'];
+    let carol = Mention { start: 0, end: 5 };
+    let one = seq![carol];
+    lemma_plain();
+    assert(one.len() == 1 && one[0] == carol);
+    lemma_walk(text, 8, one, 5, false, false);
+    assert(spec_walk(seq![b'c', b'a', b'r', b'o', b'l', b'@', b'c', b'a'], 8, 5, false, false, 8)
+        == Some(Trigger { kind: Completes::People, start: 5, query: 6 })) by (compute);
+    assert(spec_plain(
+        seq![b'c', b'a', b'r', b'o', b'l', b'@', b'c', b'a'],
+        8,
+        false,
+        false,
+    ) is None) by (compute);
+    lemma_walk(text, 5, one, 5, false, true);
+    assert(spec_walk(
+        seq![b'c', b'a', b'r', b'o', b'l', b'@', b'c', b'a'],
+        5,
+        5,
+        false,
+        true,
+        5,
+    ) is None) by (compute);
+    assert(spec_plain(seq![b'c', b'a', b'r', b'o', b'l', b'@', b'c', b'a'], 3, false, true) == Some(
+        Trigger { kind: Completes::People, start: 0, query: 0 },
+    )) by (compute);
+    let empty = seq![Mention { start: 2, end: 2 }];
+    assert(empty[0].start == empty[0].end);
+    let past = seq![Mention { start: 0, end: 9 }];
+    assert(past[0].end == 9);
+    let whole = seq![Mention { start: 0, end: 3 }];
+    let sign = seq![b'@', b'c', b'a'];
+    assert(sign.len() == 3 && whole.len() == 1 && whole[0].start == 0 && whole[0].end == 3);
+    lemma_walk(sign, 3, whole, 3, false, true);
+    assert(spec_walk(seq![b'@', b'c', b'a'], 3, 3, false, true, 3) is None) by (compute);
 }
 
 /// CM-2, in values: what each sign needs. `:)` and `10:30` stay text, `:`
@@ -923,6 +1752,46 @@ pub proof fn lemma_cm2_in_values()
         // The same `/me` in an edit.
         spec_completion_at(seq![b'/', b'm', b'e'], 3, Seq::empty(), true, false) is None,
 {
+    lemma_plain();
+    assert(spec_plain(seq![b':', b')'], 2, false, false) is None) by (compute);
+    assert(spec_plain(seq![b':', b's', b')'], 3, false, false) is None) by (compute);
+    assert(spec_plain(seq![b'1', b'0', b':', b'3', b'0'], 5, false, false) is None) by (compute);
+    assert(spec_plain(seq![b':', b's'], 2, false, false) is None) by (compute);
+    assert(spec_plain(seq![b':', b's', b'm'], 3, false, false) == Some(
+        Trigger { kind: Completes::Emoji, start: 0, query: 1 },
+    )) by (compute);
+    assert(spec_plain(seq![b':', b'+', b'1'], 3, false, false) == Some(
+        Trigger { kind: Completes::Emoji, start: 0, query: 1 },
+    )) by (compute);
+    assert(spec_plain(seq![b':', b'-', b'1'], 3, false, false) == Some(
+        Trigger { kind: Completes::Emoji, start: 0, query: 1 },
+    )) by (compute);
+    assert(spec_plain(seq![b':', b'-', b'D'], 3, false, false) is None) by (compute);
+    assert(spec_plain(seq![b':', b'+', b'x'], 3, false, false) is None) by (compute);
+    assert(spec_plain(seq![b':', b'a', b'_', b'1'], 4, false, false) is Some) by (compute);
+    assert(spec_plain(seq![b':', b'A', b'B'], 3, false, false) is Some) by (compute);
+    assert(spec_plain(seq![b':', b'1', b'0'], 3, false, false) is Some) by (compute);
+    assert(spec_plain(seq![b':', b'e', b'-', b'm'], 4, false, false) is Some) by (compute);
+    assert(spec_plain(seq![b':', b'z', b'z'], 3, false, false) is Some) by (compute);
+    assert(spec_plain(seq![b':', b'a', b'.'], 3, false, false) is None) by (compute);
+    assert(spec_plain(seq![b':', b's', b'm'], 2, false, false) is None) by (compute);
+    assert(spec_plain(seq![b'@'], 1, false, false) == Some(
+        Trigger { kind: Completes::People, start: 0, query: 1 },
+    )) by (compute);
+    assert(spec_plain(seq![b'#'], 1, false, false) == Some(
+        Trigger { kind: Completes::Rooms, start: 0, query: 1 },
+    )) by (compute);
+    assert(spec_plain(seq![b'/', b'm', b'e'], 3, false, false) == Some(
+        Trigger { kind: Completes::Command, start: 0, query: 1 },
+    )) by (compute);
+    assert(spec_plain(seq![b'/'], 1, false, false) == Some(
+        Trigger { kind: Completes::Command, start: 0, query: 1 },
+    )) by (compute);
+    assert(spec_plain(seq![b'/', b'm', b'e', b' ', b'x'], 5, false, false) is None) by (compute);
+    assert(spec_plain(seq![b'/', b'/', b'x'], 3, false, false) is None) by (compute);
+    assert(spec_plain(seq![b'/', b'/', b'x'], 1, false, false) is None) by (compute);
+    assert(spec_plain(seq![b' ', b'/', b'm', b'e'], 4, false, false) is None) by (compute);
+    assert(spec_plain(seq![b'/', b'm', b'e'], 3, true, false) is None) by (compute);
 }
 
 /// CM-2. An edit differs from a new message in its commands alone: what opens
@@ -947,6 +1816,25 @@ pub proof fn lemma_cm2_an_edit_has_all_but_the_commands(
                 crate::composer::spec_name_end(text, end) ==> caret <= end
         }),
 {
+    assert forall|i: int|
+        #![trigger spec_opens(text, caret, mentions, true, i)]
+        #![trigger spec_opens(text, caret, mentions, false, i)]
+        spec_opens(text, caret, mentions, true, i) == if spec_opens(text, caret, mentions, false, i)
+            == Some(Completes::Command) {
+            None
+        } else {
+            spec_opens(text, caret, mentions, false, i)
+        } by {}
+    lemma_nearest(text, caret, mentions, false, caret);
+    lemma_nearest(text, caret, mentions, true, caret);
+    if spec_completion_at(text, caret, mentions, false, false) matches Some(t)
+        && t.kind is Command {
+        crate::composer::lemma_sl4_every_draft_is_one_of_three(text);
+        assert forall|end: int| #[trigger] crate::composer::spec_name_end(text, end) implies caret
+            <= end by {
+            crate::composer::lemma_sl3_a_commands_name_ends_in_one_place(text, end, end, text[end]);
+        }
+    }
 }
 
 /// CM-3. A sign opens whatever else the word holds: with an `@` or a `#`
@@ -978,6 +1866,13 @@ pub proof fn lemma_cm3_a_sign_that_starts_a_word_opens(
         spec_completion_at(text, caret, mentions, editing, asked) matches Some(t) && at <= t.start
             && t.query == t.start + 1,
 {
+    crate::composer::lemma_sl6_an_edit_leaves_a_mention_list(
+        text.len() as int,
+        mentions,
+        crate::composer::DraftEdit { start: 0, end: 0, inserted: 0, mention: false },
+    );
+    assert(spec_opens(text, caret, mentions, editing, at) is Some);
+    lemma_nearest(text, caret, mentions, editing, caret);
 }
 
 /// CM-4, in values: `tab` completes the word before the caret as a person's
@@ -1015,6 +1910,28 @@ pub proof fn lemma_cm4_in_values()
             true,
         ) == Some(Trigger { kind: Completes::People, start: 5, query: 5 }),
 {
+    lemma_plain();
+    assert(spec_plain(seq![b'h', b'i', b' ', b'c', b'a'], 5, false, true) == Some(
+        Trigger { kind: Completes::People, start: 3, query: 3 },
+    )) by (compute);
+    assert(spec_plain(seq![b'h', b'i', b' ', b'c', b'a'], 1, false, true) == Some(
+        Trigger { kind: Completes::People, start: 0, query: 0 },
+    )) by (compute);
+    assert(spec_plain(seq![b'h', b'i', b' ', b'c', b'a'], 3, false, true) is None) by (compute);
+    assert(spec_plain(seq![b'h', b'i', b' ', b'c', b'a'], 0, false, true) is None) by (compute);
+    assert(spec_plain(seq![b'n', b'a', b'm', b'e', b'@', b'h', b'o', b's', b't'], 9, false, true)
+        == Some(Trigger { kind: Completes::People, start: 0, query: 0 })) by (compute);
+    assert(spec_plain(seq![b'(', b'*', b'c', b'a'], 4, false, true) == Some(
+        Trigger { kind: Completes::People, start: 2, query: 2 },
+    )) by (compute);
+    assert(spec_plain(seq![b'('], 1, false, true) is None) by (compute);
+    let text = seq![b'c', b'a', b'r', b'o', b'l', b'c', b'a'];
+    let one = seq![Mention { start: 0, end: 5 }];
+    assert(text.len() == 7 && one.len() == 1 && one[0].start == 0 && one[0].end == 5);
+    lemma_walk(text, 7, one, 5, false, true);
+    assert(spec_walk(seq![b'c', b'a', b'r', b'o', b'l', b'c', b'a'], 7, 5, false, true, 7) == Some(
+        Trigger { kind: Completes::People, start: 5, query: 5 },
+    )) by (compute);
 }
 
 /// CM-4. Asking only adds: what opens by itself is what `tab` completes too,
@@ -1045,6 +1962,10 @@ pub proof fn lemma_cm4_asking_only_adds(
             })
         }),
 {
+    if spec_fits(text.len() as int, caret, mentions) {
+        lemma_word_start(text, mentions, caret);
+        lemma_past_marks(text, spec_word_start(text, mentions, caret), caret);
+    }
 }
 
 /// CM-5. A menu opens only over a mention list as
@@ -1065,6 +1986,11 @@ pub proof fn lemma_cm5_only_over_a_mention_list(
             asked,
         ) is None,
 {
+    crate::composer::lemma_sl6_an_edit_leaves_a_mention_list(
+        text.len() as int,
+        mentions,
+        crate::composer::DraftEdit { start: 0, end: 0, inserted: 0, mention: false },
+    );
 }
 
 /// CM-6. A step and the opposite one lead back, and every step stays in the
@@ -1093,6 +2019,9 @@ pub proof fn lemma_cm6_a_step_and_back(entries: int, selected: int)
         spec_menu_move(1, 0, MenuStep::Next) == 0,
         spec_menu_move(1, 0, MenuStep::Previous) == 0,
 {
+    lemma_menu_move(entries, selected);
+    lemma_menu_move(entries, spec_menu_move(entries, selected, MenuStep::Next));
+    lemma_menu_move(entries, spec_menu_move(entries, selected, MenuStep::Previous));
 }
 
 /// CM-7, in values: `@ca` at the draft's end, before a space, before a line
@@ -1138,6 +2067,27 @@ pub proof fn lemma_cm8_left_and_right_step_through_every_cell(rows: Seq<usize>, 
             }
         }),
 {
+    let row = at.row as int;
+    let len = rows.len() as int;
+    lemma_cells(rows, row + 1, len);
+    lemma_row_from(rows, row + 1);
+    match spec_row_from(rows, row + 1) {
+        Some(next) => {
+            lemma_cells(rows, row + 1, next);
+            lemma_cells(rows, next + 1, len);
+        },
+        None => {},
+    }
+    lemma_row_before(rows, row);
+    match spec_row_before(rows, row) {
+        Some(before) => {
+            lemma_cells(rows, before, before);
+            lemma_cells(rows, before + 1, row);
+        },
+        None => {
+            lemma_cells(rows, 0, row);
+        },
+    }
 }
 
 /// CM-8 and CM-9, in values, on a grid of rows of four, two, no and four
@@ -1183,6 +2133,8 @@ pub proof fn lemma_cm9_in_values()
         spec_grid_move(seq![0usize, 0usize], GridPlace { row: 1, column: 5 }, GridStep::Down) == (
         GridPlace { row: 0, column: 0 }),
 {
+    reveal_with_fuel(spec_row_from, 5);
+    reveal_with_fuel(spec_row_before, 5);
 }
 
 /// CM-10, in values: all four inputs.

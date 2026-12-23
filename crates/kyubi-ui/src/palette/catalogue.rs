@@ -363,6 +363,13 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     found_by(
         ROOM,
+        "Composer",
+        "composer::PickEmoji",
+        "Insert an emoji",
+        "smiley symbol",
+    ),
+    found_by(
+        ROOM,
         ANYWHERE,
         "broadcast::Stop",
         "Stop sending to several rooms",
@@ -384,6 +391,13 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     on_message("timeline::Reply", "Reply to the selected message"),
     on_message("timeline::PickReaction", "React to the selected message"),
+    found_by(
+        MESSAGE,
+        "Timeline || ThreadPanel",
+        "timeline::MentionSender",
+        "Mention the selected message's sender",
+        "ping @",
+    ),
     each(
         MESSAGE,
         IN_TIMELINE,

@@ -26,6 +26,7 @@ use matrix_sdk::{Client, Room};
 use super::actor::{Command, SendError};
 use super::broadcast::{BroadcastCommand, BroadcastError, BroadcastRoom, BroadcastSend};
 use super::crypto::CryptoError;
+use super::drafts::DraftCommand;
 use super::edits::{Change, ChangeMessage};
 use super::links::LinkCommand;
 use super::members::{ChatError, MembersCommand};
@@ -276,7 +277,15 @@ fn asks(command: &Command) -> Asks<'_> {
             MembersCommand::Open { .. }
             | MembersCommand::Refresh { .. }
             | MembersCommand::Close { .. }
+            | MembersCommand::Mentionable { .. }
             | MembersCommand::OpenChat { .. },
+        )
+        // A draft is sealed in the account's own store.
+        | Command::Drafts(
+            DraftCommand::Load { .. }
+            | DraftCommand::Store { .. }
+            | DraftCommand::Settle { .. }
+            | DraftCommand::FindReply { .. },
         )
         | Command::Saved(_)
         | Command::ReadKeyLoss { .. }

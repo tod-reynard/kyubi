@@ -85,7 +85,7 @@ impl AccountHandle for Asking {
             _ => return Ok(()),
         };
         if let Ok(mut sent) = self.sent.lock() {
-            sent.push((body, send_as.confirmed_for));
+            sent.push((body.text, send_as.confirmed_for));
         }
         let confirmed = send_as.confirmed_for == Some(self.acct);
         if let Some(done) = done {
@@ -259,7 +259,7 @@ fn the_send_as_dialog_holds_a_message_until_it_is_answered(cx: &mut TestAppConte
 
     workspace.update_in(cx, |ws, window, cx| {
         let pending = PendingSend::Text {
-            body: "hello".to_owned(),
+            body: "hello".into(),
             reply: None,
         };
         ws.dispatch_send(panel, 0, RoomKey(1), pending, false, window, cx);
@@ -275,7 +275,7 @@ fn the_send_as_dialog_holds_a_message_until_it_is_answered(cx: &mut TestAppConte
 
     workspace.update_in(cx, |ws, window, cx| {
         let pending = PendingSend::Text {
-            body: "second".to_owned(),
+            body: "second".into(),
             reply: None,
         };
         ws.dispatch_send(panel, 0, RoomKey(1), pending, false, window, cx);
@@ -1058,7 +1058,7 @@ fn opening_a_thread_on_a_pooled_row_asks_first(cx: &mut TestAppContext) {
     });
     let thread_panel = thread_panel.expect("the thread panel opened and is focused");
     workspace.update_in(cx, |ws, window, cx| {
-        ws.dispatch_thread_send(thread_panel, "a reply".to_owned(), false, window, cx);
+        ws.dispatch_thread_send(thread_panel, "a reply".into(), false, window, cx);
     });
     cx.run_until_parked();
     assert_eq!(
@@ -1551,7 +1551,7 @@ fn thread_waiting(
 /// While a reply waits behind a timeline panel's confirmation, a second
 /// send that has to wait is refused (SA-15, D70): the status line says
 /// why, the reply and its target stay behind the dialog, and the refused
-/// reply's own target is set again. `send_as::Confirm` then sends the reply
+/// reply keeps its own target. `send_as::Confirm` then sends the reply
 /// that waited.
 #[gpui::test]
 fn a_send_while_a_reply_waits_is_refused_and_the_reply_stays(cx: &mut TestAppContext) {
@@ -1575,7 +1575,7 @@ fn a_send_while_a_reply_waits_is_refused_and_the_reply_stays(cx: &mut TestAppCon
         room: RoomKey(1),
     };
     let reply = |body: &str, row: u64| PendingSend::Text {
-        body: body.to_owned(),
+        body: body.into(),
         reply: Some((RowKey(row), false, target)),
     };
     let send = |cx: &mut VisualTestContext, pending: PendingSend| {
@@ -1589,6 +1589,11 @@ fn a_send_while_a_reply_waits_is_refused_and_the_reply_stays(cx: &mut TestAppCon
     let (what, _) = waiting(&workspace, cx).expect("the reply waits");
     assert_eq!(what, "reply");
 
+    // As the composer sends it: its target stays there meanwhile.
+    workspace.update(cx, |ws, _| {
+        let ui = ws.timeline_ui.entry(panel).or_default();
+        ui.reply_to = Some((RowKey(6), false, target));
+    });
     send(cx, reply("second", 6));
     let (status, waits, reply_to) = cx.update(|_, cx| {
         let ws = workspace.read(cx);
@@ -1606,13 +1611,13 @@ fn a_send_while_a_reply_waits_is_refused_and_the_reply_stays(cx: &mut TestAppCon
     assert_eq!(status.as_deref(), Some(SEND_WAITS), "the reason");
     assert_eq!(
         waits,
-        Some(("first".to_owned(), RowKey(5))),
+        Some(("first".into(), RowKey(5))),
         "the reply that waited stays, with its target"
     );
     assert_eq!(
         reply_to,
         Some(RowKey(6)),
-        "the refused reply's target is set again"
+        "the refused reply keeps its target"
     );
     assert!(waiting(&workspace, cx).is_some(), "the dialog stays");
 
@@ -1661,7 +1666,7 @@ fn a_send_while_a_thread_reply_waits_is_refused(cx: &mut TestAppContext) {
     let send = |cx: &mut VisualTestContext, body: &str| {
         let body = body.to_owned();
         workspace.update_in(cx, |ws, window, cx| {
-            ws.dispatch_thread_send(thread, body, false, window, cx);
+            ws.dispatch_thread_send(thread, body.into(), false, window, cx);
         });
         cx.run_until_parked();
     };
@@ -1988,6 +1993,14 @@ mod forward;
 /// (`view_tests/message_edit.rs`).
 mod message_edit;
 
+/// One draft per room or thread, in every panel and across restarts (D412)
+/// (`view_tests/drafts.rs`).
+mod drafts;
+
+/// The completion menu and the emoji picker, with a fake account that says
+/// whom it may mention (`view_tests/completion.rs`).
+mod completion;
+
 /// The people who have read up to a row, under its time (D185), and those
 /// who type, above the composer (D186) (`view_tests/readers.rs`).
 mod readers;
@@ -2157,7 +2170,7 @@ impl AccountHandle for Queuing {
         match command {
             Command::SendText { body, done, .. } => {
                 if let Ok(mut bodies) = self.bodies.lock() {
-                    bodies.push((body, None));
+                    bodies.push((body.text, None));
                 }
                 let _answered = done.send(Ok(()));
             }
@@ -2165,7 +2178,7 @@ impl AccountHandle for Queuing {
                 body, thread, done, ..
             }) => {
                 if let Ok(mut bodies) = self.bodies.lock() {
-                    bodies.push((body, Some(thread)));
+                    bodies.push((body.text, Some(thread)));
                 }
                 let _answered = done.send(Ok(()));
             }
@@ -2635,7 +2648,7 @@ fn the_send_as_dialog_keeps_the_draft_and_the_reply_target(cx: &mut TestAppConte
         "hello",
         "the draft stays"
     );
-    assert_eq!(reply_to(cx), None, "the target waits with the reply");
+    assert_eq!(reply_to(cx), Some(RowKey(5)), "with what it answers");
 
     cx.dispatch_action(send_as::Cancel);
     cx.run_until_parked();
@@ -2645,11 +2658,7 @@ fn the_send_as_dialog_keeps_the_draft_and_the_reply_target(cx: &mut TestAppConte
         "hello",
         "the draft stays"
     );
-    assert_eq!(
-        reply_to(cx),
-        Some(RowKey(5)),
-        "the reply's target is set again"
-    );
+    assert_eq!(reply_to(cx), Some(RowKey(5)), "the reply's target stays");
 
     type_and_send(&workspace, cx, timeline, false, "hello");
     assert!(waiting(&workspace, cx).is_some(), "asked again");

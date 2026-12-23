@@ -47,6 +47,9 @@ account.thread_subscription info subscribed:boolean
 account.thread_failed warn command:string,reason:string
 account.threads_paged info ok:boolean,end:boolean
 account.thread_memory info written:boolean
+account.drafts_read info read:boolean
+account.drafts_written info written:boolean
+account.mentionable_read info ok:boolean,full:boolean
 account.mutes_kept info written:boolean
 account.mutes_unreadable warn reason:string
 account.pin_changed info pin:boolean,changed:boolean

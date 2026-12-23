@@ -629,10 +629,11 @@ dock alive (invariant 9). The centre is never an empty tree
 saved layouts and the built-in presets, and opening one replaces the
 window's workspace: its regions, trees, dock sizes and visibility, and
 links. Panels it has no place for are closed. The workspace it replaced
-is kept for the session as "previous", with its unsent drafts, so trying
-a layout and going back is two keystrokes in the same list. A layout
-that fails to load is refused with the reason, and the current workspace
-is kept ([D480](architecture.md#decision-records)).
+is kept for the session as "previous", so trying a layout and going back
+is two keystrokes in the same list. A room's unsent draft shows in
+whichever layout is open (D412). A layout that fails to load is refused
+with the reason, and the current workspace is kept
+([D480](architecture.md#decision-records)).
 
 | Preset | Left dock | Centre | Right and bottom docks |
 |---|---|---|---|
@@ -2656,7 +2657,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `g a` | send again what failed and holds back the room's sends, whichever message it is of (`timeline::SendAgain`, D251) | yes |
 | `g x` | give that up: drop the edit, the deletion, the reaction or the vote, or take the message back after a question (`timeline::GiveUp`, D251) | yes |
 | `g f` | forward the message: choose a room of any account, where it waits in the composer, or its file in the attachment review, to be sent (`timeline::Forward`, D252; [Forwarding a message](#forwarding-a-message)) | yes |
-| `+` | open the reaction picker | yes |
+| `+` | open the [emoji picker](#the-emoji-picker) for a reaction (`timeline::PickReaction`) | yes |
 | `1` … `9` | toggle the nth existing reaction | yes |
 | `y` / `shift-y` | copy the plain text, or the part of it that is selected (`timeline::CopyText`, D207) / copy a permalink | yes |
 | `o`; `enter` in the vim-like and standard presets | open what the message holds (`media::Open`, D301): an image in the [media viewer](#media-viewer), another file in the save dialog, else the message's first link. In the `kyubi` preset `enter` replies (D101) | yes |
@@ -2930,18 +2931,21 @@ answered by a test on 2026-12-14;
 | `enter` | `Composer > Input` | send; with `completing`, accept the completion |
 | `shift-enter` | `Input` (gpui-base default) | new line |
 | `secondary-enter` | `Composer > Input` | send |
-| `escape` | `Composer > Input` | in order: close the completion menu, cancel the pending reply or edit, leave the composer (focus the selected event) |
+| `escape` | `Composer > Input` | in order: close the completion menu, cancel the edit, cancel the reply, leave the composer (focus the selected event) |
 | `up` | `(Composer && empty) > Input` | edit the last message this account sent that can be edited (`composer::EditLast`, D250) |
-| `tab` / `shift-tab` | `Composer > Input` | next / previous completion; with no menu open, complete the word before the caret |
+| `up` / `down`, `ctrl-p` / `ctrl-n`, `shift-tab` | `(Composer && completing) > Input` | previous / next entry of the completion menu (`composer::PrevCompletion`, `NextCompletion`), wrapping |
+| `tab` | `(Composer && completing) > Input` | accept the selected completion (`composer::Accept`) |
+| `tab` | `Composer > Input` | with no menu open, complete the word before the caret as a person's name (`composer::Complete`) |
+| `secondary-e` | `Composer` | the emoji picker (`composer::PickEmoji`, [The emoji picker](#the-emoji-picker)) |
 | `secondary-b` / `secondary-i` / `` secondary-` `` | `Composer > Input` | bold / italic / inline code (Markdown markers around the selection) |
 | `secondary-shift-enter` | `Composer` | send the draft to several rooms (`broadcast::Open`; broadcast module): opens the [picker](#sending-to-several-rooms) |
 | `secondary-u` | `Composer` | attach a file through the platform's file dialog (`composer::Attach`), then review it before it is sent |
 | `secondary-shift-a` | `Composer` | send as (`composer::SwitchAccount`): replace this panel, in place, with the same room seen through the next local account that has joined it, or focus that account's panel if one is open ([accounts-and-crypto.md](accounts-and-crypto.md#choosing-send-as)); the layout edit is `replace_context` |
 | `ctrl-w` | `Input` | delete the word before the caret (`input::DeleteToPreviousWordStart`), as in vim's insert mode; in every text input, not only the composer |
 
-`tab` completes instead of moving focus, so `escape` is the documented
-way out of the composer. That keeps the composer from being a keyboard
-trap (WCAG 2.2 SC 2.1.2,
+`tab` opens the menu or takes from it instead of moving focus, so
+`escape` is the documented way out of the composer. That keeps the
+composer from being a keyboard trap (WCAG 2.2 SC 2.1.2,
 <https://www.w3.org/TR/WCAG22/#no-keyboard-trap>).
 
 #### ThreadPanel
@@ -3753,14 +3757,6 @@ opened. It does not list every action: `kyubi-ctl actions` does.
 Not built: recently run actions first ([TODO.md](../TODO.md), KT-4),
 unavailable actions greyed with the reason, and editing an action's
 binding from its entry.
-
-**The reaction picker, built 2026-12-17.** `timeline::PickReaction`
-opens the palette over a short fixed list of emoji, found by name, in
-place of the actions. Choosing one runs `timeline::React` on the message
-the picker was opened for, with its questions, though the selection has
-moved since. It is refused where the focus has gone to another panel or
-the message is gone. Any other emoji is `kyubi-ctl do`'s, until the
-picker holds them all (TODO.md).
 
 ### Quick switcher
 
@@ -5037,9 +5033,7 @@ handling, and stable accessibility IDs.
   composition, marked text and candidate-window placement work without
   kyubi code (UTF-16 ranges; [research/gpui.md](research/gpui.md) §6).
   `Textarea` also renders atomic inline tokens (`Textarea::token`, over
-  `src/input/base/inline_tokens.rs`), which are the first candidate for
-  mention pills. kyubi implements its own `EntityInputHandler` only if
-  mention pills turn out to need an element the textarea cannot host.
+  `src/input/base/inline_tokens.rs`), which are the mentions (D410).
   Whether kyubi's `Composer > Input` overrides of `enter`, `escape`,
   `up` and `tab` interfere with an active IME composition or the input's
   own menus is [Q44](open-questions.md#settled-by-a-test-or-prototype),
@@ -5065,9 +5059,9 @@ handling, and stable accessibility IDs.
   accepting a completion, a choice the core makes
   ([What kyubi-core decides](#what-kyubi-core-decides)), specified since
   2026-12-12 as SL-12 and SL-13 of
-  [verification.md](verification.md#32-the-composers-draft); what
-  `enter` does on a menu with no selected entry is
-  [Q271](open-questions.md#for-the-user). The test for
+  [verification.md](verification.md#32-the-composers-draft); an open
+  menu always has a selected entry, so
+  [Q271](open-questions.md#for-the-user) does not arise. The test for
   [Q44](open-questions.md#settled-by-a-test-or-prototype) found nothing
   that moves the composer to the event route (`submit_on_enter(true)`
   and a `PressEnter` subscription), which would not protect a
@@ -5108,15 +5102,26 @@ handling, and stable accessibility IDs.
 - **Height** (built 2026-12-21). Both composers are one line tall and
   grow with the draft, wrapped lines counted, up to ten lines; a longer
   draft scrolls.
-- **Mentions.** `@` opens a completion menu over the room's members as
-  seen by the panel's account; `#` completes rooms. A chosen mention is
-  an atomic range in the draft model (deleted as a unit, kept in place
-  by edits around it). How an edit moves or removes the ranges is a
-  `kyubi-core` function over the edit and the range list (D15),
-  specified since 2026-12-07 as SL-6 to SL-9 of
-  [verification.md](verification.md#32-the-composers-draft); what an
-  edit that reaches into a mention does is
-  [Q176](open-questions.md#for-the-user). On send it becomes a
+- **Completion** ([D410](architecture.md#decision-records), built
+  2026-12-22). `@` opens a menu over the room's members as the panel's
+  account sees them, `#` over the rooms it has joined, `:` over the
+  emoji by short code and `/` at the start over the room's slash
+  commands. The menu lies over the composer and shows up to eight
+  entries, the best match selected; the keys above move in it, `enter`,
+  `tab` or a click takes an entry, and a closing colon takes the emoji
+  whose whole short code was typed (`:tada:`). What the menu completes,
+  which bytes an entry replaces and whether a space follows it are the
+  core's `completion` module's.
+- **Mentions** ([D410](architecture.md#decision-records), built
+  2026-12-22). A chosen person, room or `@room` is one inline token of
+  the text field, drawn as a pill, deleted as a unit and kept in place
+  by edits around it. What an edit does to the tokens is said by SL-6 to
+  SL-9 of [verification.md](verification.md#32-the-composers-draft), and
+  the field does the same: a view test holds the two to one answer over
+  every edit of a draft with two mentions. What an edit that reaches
+  into a mention should do is [Q176](open-questions.md#for-the-user).
+  `@` on a selected message (`timeline::MentionSender`, also in its
+  menu) mentions its sender. On send a mention becomes a
   `https://matrix.to/#/@user:server` link in `formatted_body`, the
   display name in `body`, and an entry in `m.mentions`
   ([spec, user and room mentions](https://spec.matrix.org/v1.19/client-server-api/#user-and-room-mentions)).
@@ -5146,24 +5151,58 @@ handling, and stable accessibility IDs.
 - **Typing notices** follow D11 (focused panel only) and the user's
   typing-notice setting.
 - **Slash commands** come from feature modules' composer commands and
-  complete like mentions ([features-and-mscs.md](features-and-mscs.md)).
-- **Drafts** survive panel moves (the entity is kept) and restarts
-  (stored encrypted with the account, not in the layout file). There is
-  one draft per context, held in one draft model that every composer of
-  that context shares, in every window (**proposed**). `ctrl-w v` and a
-  second window can each show a composer for the same (account, room),
-  and both show the same text, reply target and mention ranges, as two
-  vim windows show one buffer. An edit in one appears in the other, so
-  neither can silently overwrite the other's draft when it is stored.
-  Each composer keeps its own `TextareaState`, since one state cannot be
-  drawn by two panels (it holds one layout and one IME anchor). It loads
-  the shared draft when it gains focus and writes every change back to
-  it. What that keeps of IME composition and undo in gpui-base's
-  textarea is [Q108](open-questions.md#settled-by-a-test-or-prototype),
-  answered by a prototype on 2026-12-14: a composition stays in its own
-  composer, but a composer's undo history is cleared once another
-  composer has changed the draft, and a write into a composing input
-  drops its composition.
+  complete like mentions while the module is active in the room
+  ([features-and-mscs.md](features-and-mscs.md)).
+- **Drafts** ([D412](architecture.md#decision-records), built
+  2026-12-22) survive their panel and restarts, sealed in the account's
+  own store. There is one draft per context: every composer of one
+  (account, room) or (account, room, thread) in the window shows the
+  same text, mentions and reply target, as two vim windows show one
+  buffer. Each composer keeps its own `TextareaState`, since one state
+  cannot be drawn by two panels (it holds one layout and one IME
+  anchor), and what is typed in one is written to the others at once. A
+  second window does not exist yet. While the message a stored draft
+  answers is not loaded, the composer says so and does not send;
+  `escape` drops the reply. What that keeps of IME composition and undo
+  in gpui-base's textarea is
+  [Q108](open-questions.md#settled-by-a-test-or-prototype), answered by
+  a prototype on 2026-12-14: a composition stays in its own composer,
+  but a composer's undo history is cleared once another composer has
+  changed the draft, and a write into a composing input drops its
+  composition.
+
+### The emoji picker
+
+Built 2026-12-22 ([D411](architecture.md#decision-records)). One picker
+serves the composers and reactions: a grid of every emoji by category,
+with a filter over names and short codes, over the panel that asked. It
+opens with `secondary-e` or the smiling face beside a composer's text
+field, and with `+` on a selected message, its row button or its menu,
+for a reaction.
+
+Context `EmojiPicker > Input`; the filter has the keys while the picker
+is open.
+
+| Keys | Action |
+|---|---|
+| typing | filter; a name or short code matches where it holds what was typed |
+| the four arrows | move in the grid (`emoji_picker::SelectLeft`, `SelectRight`, `SelectUp`, `SelectDown`; the core's `grid_move`) |
+| `alt-t` | the next of the six skin tones (`emoji_picker::NextTone`) |
+| `enter` | take the emoji and close (`emoji_picker::Take`) |
+| `shift-enter` | take it and leave the picker open, over a composer (`emoji_picker::Take {keep_open}`) |
+| `ctrl-pagedown` / `ctrl-pageup` | next / previous category (`emoji_picker::NextCategory`, `PrevCategory`; `emoji_picker::ShowCategory {nth}` names one) |
+| `escape` | close (`emoji_picker::Close`) |
+
+By mouse, a click takes an emoji, one with `shift` leaves the picker
+open, moving the pointer names the emoji under it at the bottom, the
+categories are buttons, the hand beside the filter goes to the next skin
+tone, and a press outside closes. Every emoji that has skin tones is
+shown and taken in the one in use, and so are those a short code
+completes. What was picked last since the window opened stands first,
+and common emoji fill the two rows behind it. A reaction goes to the
+message the picker was opened for, though another is selected since,
+with the questions a reaction asks; when the focus goes to another panel
+the picker closes.
 
 ### Sending to several rooms
 

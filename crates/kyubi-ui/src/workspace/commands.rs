@@ -19,6 +19,7 @@ use kyubi_settings::edit::EditOp;
 use kyubi_settings::write::{Edit as SettingsEdit, Target};
 
 use super::Workspace;
+use super::completion;
 use super::rich_rows::actions::{OpenLink, ToggleDetails, ToggleSpoilers};
 use super::status::StatusLine;
 use super::switcher::Places;
@@ -102,7 +103,7 @@ impl Workspace {
             places: match listing {
                 Listing::Places => self.places(),
                 Listing::Forward => self.rooms_to_forward_to(),
-                Listing::Actions | Listing::Reactions => Places::default(),
+                Listing::Actions => Places::default(),
             },
             accounts,
             browsed: self.nav.account + 1,
@@ -380,6 +381,11 @@ impl Workspace {
         );
         let (edit, delete) = self.message_changes_offered();
         needs(self.focused_message().is_some(), &["timeline::CopyText"]);
+        needs(
+            self.focused_message()
+                .is_some_and(|(_, row)| completion::may_mention(row)),
+            &["timeline::MentionSender"],
+        );
         needs(edit, &["timeline::EditMessage"]);
         needs(delete, &["timeline::DeleteMessage"]);
         needs(self.has_editable(), &["composer::EditLast"]);

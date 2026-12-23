@@ -13,7 +13,8 @@
 use std::fmt::Write as _;
 
 use kyubi_automation_proto::{
-    LinkAskSnapshot, NodeSnapshot, PanelModel, PanelSnapshot, RowSnapshot, Snapshot, UnsentSnapshot,
+    CompletionSnapshot, EmojiPickerSnapshot, LinkAskSnapshot, NodeSnapshot, PanelModel,
+    PanelSnapshot, RowSnapshot, Snapshot, UnsentSnapshot,
 };
 use kyubi_core::ctl::{FocusRef, NodeSeen, PanelSeen};
 use serde_json::{Value, json};
@@ -329,6 +330,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             editing,
             deletion,
             unsent,
+            completion,
+            emoji_picker,
             send_as,
             read_only,
             paste,
@@ -401,6 +404,12 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             if let Some(unsent) = unsent {
                 panel = panel.child(unsent_node(unsent));
+            }
+            if let Some(completion) = completion {
+                panel = panel.child(completion_node(completion));
+            }
+            if let Some(picker) = emoji_picker {
+                panel = panel.child(emoji_picker_node(picker));
             }
             if let Some(send_as) = send_as {
                 panel = panel.child(
@@ -638,6 +647,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             editing,
             deletion,
             unsent,
+            completion,
+            emoji_picker,
             send_as,
             read_only,
             paste,
@@ -682,6 +693,12 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             if let Some(unsent) = unsent {
                 panel = panel.child(unsent_node(unsent));
+            }
+            if let Some(completion) = completion {
+                panel = panel.child(completion_node(completion));
+            }
+            if let Some(picker) = emoji_picker {
+                panel = panel.child(emoji_picker_node(picker));
             }
             if let Some(send_as) = send_as {
                 panel = panel.child(
@@ -1627,6 +1644,26 @@ pub(crate) fn snapshot(
         return Ok(out);
     }
     serde_json::to_value(&snap).map_err(failed)
+}
+
+/// The open emoji picker.
+fn emoji_picker_node(picker: &EmojiPickerSnapshot) -> Node {
+    Node::new("dialog", "emoji".to_owned())
+        .attr("for", picker.of.clone())
+        .attr("query", format!("{} chars", picker.query_chars))
+        .attr("listed", picker.listed.to_string())
+        .attr_opt("category", picker.category.clone())
+        .attr_opt("selected", picker.selected.clone())
+}
+
+/// The composer's open completion menu.
+fn completion_node(menu: &CompletionSnapshot) -> Node {
+    let mut list = Node::new("listbox", menu.kind.clone());
+    for (n, entry) in menu.entries.iter().enumerate() {
+        list =
+            list.child(Node::new("option", entry.clone()).flag("selected", n + 1 == menu.selected));
+    }
+    list
 }
 
 /// What holds back the sends of a panel's room.

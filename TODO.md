@@ -588,26 +588,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       M0 ran them by hand on 2026-11-29 (Q52). Done when `just audit`
       fails on an unexpected answer for each check in that table.
 
-- [ ] One draft per context, shared by every composer of that context
-      ([ui-and-keyboard.md, The composer](docs/ui-and-keyboard.md#the-composer),
-      proposed). Today each timeline panel has its own `TextareaState`
-      and its own draft (`Workspace::composers`, by `PanelId`), so `ctrl-w
-      v` on a room gives two drafts that do not share text.
-      [Q108](docs/open-questions.md#settled-by-a-test-or-prototype)'s
-      prototype (`crates/kyubi-ui/tests/shared_draft.rs`, 2026-12-14)
-      fixes what the model must do: keep one input per panel; write
-      committed text into the draft and the context's other composers on
-      every change; commit an open composition on `Blur`; and never
-      write into an input that is composing, which across two windows
-      needs a rule the prototype does not give. Its load of the draft on
-      focus never ran with a differing draft, so whether a composer needs
-      one is for the build to show. The draft also carries the reply
-      target and mention ranges, and is stored encrypted with the
-      account; mention ranges go through `kyubi_core::composer::edit_mentions`. Done when two
-      panels, and two windows, of one room show one draft in a view test
-      and a live session, with what a platform IME does on a focus move
-      checked by hand or recorded as untested.
-
 - [ ] The timeline's hover background lags: the live check and a measure
       (the owner, 2026-12-18). Fixed and tested on 2026-12-18 (bug B3 in
       [bug-ledger.md](docs/bug-ledger.md)): the row's inner frame in
@@ -765,9 +745,16 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `has_color_glyphs` in `gpui_renderer_wgpu` 0.3.0's
       `cosmic_text_system.rs` and `COLR`/`sbix` in `gpui_platform_apple`
       0.3.0's `text_system.rs` (read in the registry source, 2026-12-21;
-      untried). Done when `platform()` says the bundled faces are drawn
-      in colour on every system and a screenshot on each shows the four
-      bundled faces in colour.
+      untried). On Linux neither face can be asked for by name:
+      `load_family` in the same file skips a face without a glyph for
+      `m`, which Noto Color Emoji and all four bundled faces lack, so an
+      emoji that another installed face such as DejaVu Sans has is drawn
+      from that one, as a black outline (seen in messages and in the
+      emoji picker, 2026-12-22, B350). An empty `m` added by
+      `scripts/fit-emoji-font.py` would let the bundled faces through.
+      Done when `platform()` says the bundled faces are drawn in colour
+      on every system and a screenshot on each shows the four bundled
+      faces in colour.
 
 - [ ] Drop `kyubi_ui::emoji::NEWER`
       ([D212](docs/architecture.md#decision-records)). It lists the
@@ -3316,13 +3303,9 @@ What M6 built is under Done. What is left of the rules in
     `workspace::view_tests::links::the_selected_rows_permalink_is_copied`;
     compiled under `just check`, first run in CI. A permalink from a
     thread panel or an event panel is not built (`shift-y` is bound in
-    the timeline only). Left: mentions. No shell path writes one: the
-    composer has the core's mention edits (SL-7, its rules
-    [Q176](docs/open-questions.md#for-the-user)) and no way to insert a
-    mention, and `@` ("mention the sender in the composer") is not
-    bound. When it is built, the mention's link is made in the account's
-    actor from the member's `UserKey`, as the permalink is, since no
-    user ID reaches the view;
+    the timeline only). Mentions are built since 2026-12-22
+    ([D410](docs/architecture.md#decision-records)): the account's actor
+    writes the link from the member's `UserKey`, as the permalink is;
   - `MatrixUri::format` encoded more bytes of an identifier than ruma's
     `MatrixUri` does (`=`, `+`, `!` and the like). Specified 2026-12-07
     as ID-15
@@ -4689,60 +4672,6 @@ What M6 built is under Done. What is left of the rules in
       waiting, a pause and a resume, a state told twice, and two outages
       with a sync between them.
 
-- [ ] The draft's mentions and the order of `escape`, for the
-      verus-prover and then a shell task. Specified 2026-12-07 by the
-      verus-specifier in `kyubi_core::composer`
-      ([verification.md §32](docs/verification.md#32-the-composers-draft),
-      SL-6 to SL-11), in the frozen-spec commit "Freeze the spec of the
-      draft's mentions and of escape (SL-6 to SL-11)". `edit_mentions`
-      takes the draft's length, its mention list and one edit, in UTF-8
-      bytes, and answers the edit to carry out on the text (the given
-      one with each end moved out of any mention), the length after it
-      and the mentions after it, or the first fault. `escape_step` takes
-      whether a completion menu is open, whether the draft is in edit
-      mode and whether it has a reply target, and answers the one thing
-      a press does: close the menu, cancel the edit, clear the reply
-      target, leave.
-
-      Proved by the verus-prover on 2026-12-07, without a change to the
-      specification (ledger entry "The composer's draft (mention ranges
-      and the order of `escape`)"): the private `mentions_ok`,
-      `snap_start`, `snap_end`, `mentions_after` and `carry`,
-      `edit_mentions`, and the five lemmas of SL-6 to SL-9, so the whole
-      of SL-6 to SL-11 verifies in the gate.
-
-      Left for the shell, once the proofs have landed: `kyubi-ui`'s
-      handler of `composer::Leave` (`workspace.rs`) asks `escape_step`
-      on every press, with the state as it is then, and carries out the
-      one step answered, in place of its own "reply first, then leave";
-      the draft model, when the composer gets mentions, asks
-      `edit_mentions` for every edit and keeps what it answers. Also
-      left: a view test that the answer agrees with what gpui-base's
-      textarea does to its inline tokens, which the specification
-      follows from the source alone; and the owner's answer to
-      [Q176](docs/open-questions.md#for-the-user). The composer's
-      `enter` (accept a completion or send,
-      [ui-and-keyboard.md](docs/ui-and-keyboard.md#what-kyubi-core-decides))
-      is specified since 2026-12-12 and has the item after this one.
-      Done when the gate passes with these functions in it and the
-      composer calls both.
-
-      `escape_step` asked since 2026-12-14 (plan task 18D): the handler
-      of `composer::Leave` (`Workspace::escape_from`) asks it on every
-      press with `completing` false, since the composer has no
-      completion menu, `editing` from the panel's edit since 2026-12-22
-      ([D250](docs/architecture.md#decision-records)), and `replying`
-      from the panel's reply target, and carries out the one step
-      answered (clear
-      the reply target, or leave), in place of its own "reply first,
-      then leave". View test:
-      `view_tests::composer::escape_clears_the_reply_target_first_and_then_leaves`.
-      Left: the menu's step once the composer has one, the
-      `edit_mentions` call once it has mentions (both halves of
-      [Q176](docs/open-questions.md#for-the-user): the order of an edit
-      and a reply, and text typed inside a mention), and the textarea
-      view test above.
-
 - [ ] The timeline's paging keys, for the verus-prover, then a shell
       task, and a test by neither Verus role. Specified 2026-12-12 by
       the verus-specifier in `kyubi_core::timeline_list`
@@ -4849,9 +4778,11 @@ What M6 built is under Done. What is left of the rules in
       on `Send`; nothing calls it with a menu, so nothing rests on Q271.
       View test: `view_tests::composer::enter_and_secondary_enter_send_from_either_composer`,
       both keys and the argless action from a timeline panel's composer
-      and from a thread panel's. Left: passing the menu and carrying out
-      `Accept` once the composer has a completion menu, and the twelve
-      menus above once [Q271](docs/open-questions.md#for-the-user) is
+      and from a thread panel's. Since 2026-12-22 the open menu is
+      passed and `Accept` carried out
+      ([D410](docs/architecture.md#decision-records)); a menu always has
+      a selected entry, so Q271 does not arise. Left: the twelve menus
+      above once [Q271](docs/open-questions.md#for-the-user) is
       answered.
 
 - [ ] The composer's send decisions in the verified core. Three
@@ -10293,12 +10224,11 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       forward, moving a panel, the n-th group, copying a message, the
       n-th reaction and a picker over a short list. Left of the table,
       each with the action it names: the quick switcher, the help sheet,
-      multi-select, a sender's details, mentioning, the first unread
-      message, search, the composer's bold, italic and code chords, and
-      the picker's full emoji list. Left of the plan: everything else
-      above. `ctrl-w`'s functions without a chord in `kyubi` (zoom,
-      merge, swap, rotate, equal sizes, collapse, resize) are in the
-      palette alone. *Rebuilt (2026-12-20,
+      multi-select, a sender's details, the first unread message,
+      search, and the composer's bold, italic and code chords. Left of
+      the plan: everything else above. `ctrl-w`'s functions without a
+      chord in `kyubi` (zoom, merge, swap, rotate, equal sizes,
+      collapse, resize) are in the palette alone. *Rebuilt (2026-12-20,
       [D119](docs/architecture.md#decision-records)):* the `kyubi`
       preset has no `space` leader. Its panel chords take the panel
       modifier (`alt` on Windows and Linux, `ctrl-alt` on macOS), and
@@ -10574,6 +10504,129 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       account and sees the connection close.
 
 ## Done
+
+- [x] One draft per context, shared by every composer of that context
+      ([ui-and-keyboard.md, The composer](docs/ui-and-keyboard.md#the-composer),
+      proposed). Today each timeline panel has its own `TextareaState`
+      and its own draft (`Workspace::composers`, by `PanelId`), so `ctrl-w
+      v` on a room gives two drafts that do not share text.
+      [Q108](docs/open-questions.md#settled-by-a-test-or-prototype)'s
+      prototype (`crates/kyubi-ui/tests/shared_draft.rs`, 2026-12-14)
+      fixes what the model must do: keep one input per panel; write
+      committed text into the draft and the context's other composers on
+      every change; commit an open composition on `Blur`; and never
+      write into an input that is composing, which across two windows
+      needs a rule the prototype does not give. Its load of the draft on
+      focus never ran with a differing draft, so whether a composer needs
+      one is for the build to show. The draft also carries the reply
+      target and mention ranges, and is stored encrypted with the
+      account; mention ranges go through `kyubi_core::composer::edit_mentions`. Done when two
+      panels, and two windows, of one room show one draft in a view test
+      and a live session, with what a platform IME does on a focus move
+      checked by hand or recorded as untested.
+
+      Built 2026-12-22 ([D412](docs/architecture.md#decision-records),
+      `crates/kyubi-ui/src/workspace/drafts.rs` over the core's
+      `mirror_step`, `load_step` and `store_step`): every composer of a
+      room or a thread shows one draft with its mentions and reply
+      target, it outlives its panel, and it is stored sealed in the
+      account's own store (`kyubi_matrix::account::drafts`). Checked by
+      the eleven tests of `view_tests/drafts.rs`, 50 seeds each. Not
+      checked: what a platform IME does on a focus move, and two
+      windows, which kyubi does not have.
+
+- [x] The draft's mentions and the order of `escape`, for the
+      verus-prover and then a shell task. Specified 2026-12-07 by the
+      verus-specifier in `kyubi_core::composer`
+      ([verification.md §32](docs/verification.md#32-the-composers-draft),
+      SL-6 to SL-11), in the frozen-spec commit "Freeze the spec of the
+      draft's mentions and of escape (SL-6 to SL-11)". `edit_mentions`
+      takes the draft's length, its mention list and one edit, in UTF-8
+      bytes, and answers the edit to carry out on the text (the given
+      one with each end moved out of any mention), the length after it
+      and the mentions after it, or the first fault. `escape_step` takes
+      whether a completion menu is open, whether the draft is in edit
+      mode and whether it has a reply target, and answers the one thing
+      a press does: close the menu, cancel the edit, clear the reply
+      target, leave.
+
+      Proved by the verus-prover on 2026-12-07, without a change to the
+      specification (ledger entry "The composer's draft (mention ranges
+      and the order of `escape`)"): the private `mentions_ok`,
+      `snap_start`, `snap_end`, `mentions_after` and `carry`,
+      `edit_mentions`, and the five lemmas of SL-6 to SL-9, so the whole
+      of SL-6 to SL-11 verifies in the gate.
+
+      Left for the shell, once the proofs have landed: `kyubi-ui`'s
+      handler of `composer::Leave` (`workspace.rs`) asks `escape_step`
+      on every press, with the state as it is then, and carries out the
+      one step answered, in place of its own "reply first, then leave";
+      the draft model, when the composer gets mentions, asks
+      `edit_mentions` for every edit and keeps what it answers. Also
+      left: a view test that the answer agrees with what gpui-base's
+      textarea does to its inline tokens, which the specification
+      follows from the source alone; and the owner's answer to
+      [Q176](docs/open-questions.md#for-the-user). The composer's
+      `enter` (accept a completion or send,
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#what-kyubi-core-decides))
+      is specified since 2026-12-12 and has the item after this one.
+      Done when the gate passes with these functions in it and the
+      composer calls both.
+
+      `escape_step` asked since 2026-12-14 (plan task 18D): the handler
+      of `composer::Leave` (`Workspace::escape_from`) asks it on every
+      press with `completing` false, since the composer has no
+      completion menu, `editing` from the panel's edit since 2026-12-22
+      ([D250](docs/architecture.md#decision-records)), and `replying`
+      from the panel's reply target, and carries out the one step
+      answered (clear
+      the reply target, or leave), in place of its own "reply first,
+      then leave". View test:
+      `view_tests::composer::escape_clears_the_reply_target_first_and_then_leaves`.
+      Left: the menu's step once the composer has one, the
+      `edit_mentions` call once it has mentions (both halves of
+      [Q176](docs/open-questions.md#for-the-user): the order of an edit
+      and a reply, and text typed inside a mention), and the textarea
+      view test above.
+
+      Built 2026-12-22 ([D410](docs/architecture.md#decision-records)):
+      mentions are the text field's inline tokens, the menu's step of
+      `escape` is carried out, and
+      `view_tests::completion::the_core_and_the_field_edit_mentions_alike`
+      holds the field to `edit_mentions` over every edit of a draft with
+      two mentions. The composer does not call `edit_mentions`: the
+      field makes the edit itself, and the test says the two agree.
+      [Q176](docs/open-questions.md#for-the-user) still waits for the
+      owner; another answer would change both.
+
+- [x] Skin tones in the emoji picker
+      ([D411](docs/architecture.md#decision-records)), 2026-12-22:
+      `alt-t` and the hand beside the filter go through the six, for the
+      grid, the recent emoji and those a short code completes. Kept in
+      memory only. Tested by
+      `view_tests::completion::a_skin_tone_by_key_and_by_mouse`.
+
+- [x] The property test of completion, the emoji grid and stored drafts
+      (CM-1 to CM-13, component 108), 2026-12-22, by neither Verus role
+      and from the prose alone (D77): `kyubi-ui`'s
+      `completion_property_tests.rs`, 17 tests. All pass on the proved
+      bodies and all fail on the frozen spec's stubs (`a3d4707e`, a
+      scratch crate on `kyubi-core` alone).
+
+- [x] Completion, the emoji grid and stored drafts, component 108 (CM-1
+      to CM-13;
+      [verification.md §108](docs/verification.md#108-completion-the-emoji-grid-and-stored-drafts),
+      [D410, D411, D412](docs/architecture.md#decision-records)). Done
+      2026-12-22: `kyubi-core::completion` says what the composer's menu
+      completes and which bytes an entry replaces, how the menu and the
+      emoji grid are moved through, and when a draft is shown, stored
+      and mirrored. The spec was frozen, audited (D89) and amended in
+      `a3d4707e`; the seven bodies and the thirteen open lemmas are
+      proved (ledger entry "Completion, the emoji grid and stored
+      drafts, verified"). Checked: `check-verus` 51142893326 on
+      `1b513fe9`, `kyubi-core` with `--no-cheating`, 5,605 verified, 0
+      errors, and the erasure build. The independent test is open under
+      *Verified core*.
 
 - [x] The test of a space's own room order (SO-1 to SO-8,
       [verification.md](docs/verification.md#property-tests-in-the-shell)).

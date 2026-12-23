@@ -17,6 +17,7 @@
 
 use gpui::{Context, Window};
 use kyubi_core::composer::{Draft, split_draft};
+use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::rows::RoomKey;
 
 use super::Workspace;
@@ -25,8 +26,8 @@ use crate::features::ModulesGlobal;
 
 /// What became of a draft.
 pub(super) enum Composed {
-    /// Send this text as the message.
-    Send(String),
+    /// Send this as the message.
+    Send(DraftText),
     /// It was a command, which nothing sends: `true` when its draft goes,
     /// `false` when it was refused, or when the command keeps the draft
     /// (`SlashCommand::keeps_draft`).
@@ -48,13 +49,23 @@ pub(super) enum CommandOutcome {
     Arguments(&'static str),
 }
 
-/// Splits `body` as the core says. The offsets the core gives stand at the
+/// Splits `draft` as the core says. The offsets the core gives stand at the
 /// first byte or at a separator, which are ASCII, so every slice is at a
-/// character boundary.
-pub(super) fn split(body: &str) -> Result<String, (&str, &str)> {
+/// character boundary. The mentions of an escaped message move with its
+/// text.
+pub(super) fn split(draft: &DraftText) -> Result<DraftText, (&str, &str)> {
+    let body = draft.text.as_str();
     match split_draft(body.as_bytes()) {
-        Draft::Message => Ok(body.to_owned()),
-        Draft::Escaped => Ok(body.get(1..).unwrap_or_default().to_owned()),
+        Draft::Message => Ok(draft.clone()),
+        Draft::Escaped => {
+            let mut message = draft.clone();
+            message.text.remove(0);
+            for mention in &mut message.mentions {
+                mention.range.start -= 1;
+                mention.range.end -= 1;
+            }
+            Ok(message)
+        }
         Draft::Command { name_end, rest } => Err((
             body.get(1..name_end).unwrap_or_default(),
             body.get(rest..).unwrap_or_default(),
@@ -62,12 +73,12 @@ pub(super) fn split(body: &str) -> Result<String, (&str, &str)> {
     }
 }
 
-/// Whether `draft`, a composer's text, is the draft the message `sent` was
-/// made from: the same text, or its escaped form (`//x` sent as `/x`). A
+/// Whether `draft` is the one the message `sent` was made from: the same
+/// text and mentions, or its escaped form (`//x` sent as `/x`). A
 /// composer is cleared once its message is queued only if it still holds
 /// that draft.
-pub(super) fn sent_from(draft: &str, sent: &str) -> bool {
-    split(draft).is_ok_and(|text| text == sent)
+pub(super) fn sent_from(draft: &DraftText, sent: &DraftText) -> bool {
+    split(draft).is_ok_and(|message| message == *sent)
 }
 
 impl Workspace {
@@ -78,12 +89,12 @@ impl Workspace {
         &mut self,
         account: usize,
         room: RoomKey,
-        body: &str,
+        body: &DraftText,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Composed {
         let (name, args) = match split(body) {
-            Ok(text) => return Composed::Send(text),
+            Ok(message) => return Composed::Send(message),
             Err(command) => command,
         };
         let outcome = self.run_command(account, room, name, args, window, cx);
@@ -148,12 +159,15 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
+    use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo};
+
     use super::{sent_from, split};
 
     /// A queued message clears the draft it came from, escaped or not, and
     /// no other.
     #[test]
     fn a_draft_is_matched_to_the_message_sent_from_it() {
+        let sent_from = |draft: &str, sent: &str| sent_from(&draft.into(), &sent.into());
         assert!(sent_from("hello", "hello"));
         assert!(sent_from("//hi", "/hi"));
         assert!(!sent_from("//hi", "//hi"));
@@ -163,11 +177,27 @@ mod tests {
 
     #[test]
     fn a_draft_is_split_as_the_core_says() {
-        assert_eq!(split("hello"), Ok("hello".to_owned()));
-        assert_eq!(split("//not a command"), Ok("/not a command".to_owned()));
-        assert_eq!(split("/poll Lunch? | yes"), Err(("poll", "Lunch? | yes")));
-        assert_eq!(split("/me"), Err(("me", "")));
-        assert_eq!(split("/"), Err(("", "")));
-        assert_eq!(split("/échec ü"), Err(("échec", "ü")));
+        assert_eq!(split(&"hello".into()), Ok("hello".into()));
+        assert_eq!(split(&"//not one".into()), Ok("/not one".into()));
+        let command = |draft: &str, name: &str, args: &str| {
+            assert_eq!(split(&draft.into()), Err((name, args)));
+        };
+        command("/poll Lunch? | yes", "poll", "Lunch? | yes");
+        command("/me", "me", "");
+        command("/", "", "");
+        command("/échec ü", "échec", "ü");
+        // A mention moves with the text of an escaped message.
+        let room = |range| DraftMention {
+            range,
+            to: MentionTo::Everyone,
+        };
+        let draft = |text: &str, range| DraftText {
+            text: text.to_owned(),
+            mentions: vec![room(range)],
+        };
+        assert_eq!(
+            split(&draft("//me @room", 5..10)),
+            Ok(draft("/me @room", 4..9))
+        );
     }
 }

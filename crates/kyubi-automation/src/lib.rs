@@ -28,24 +28,26 @@ use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOpt
 use kyubi_automation_proto::{
     AccountSnapshot, ActedOnSnapshot, ActingSnapshot, ActionInfo, AddAccountSnapshot,
     AttachmentReviewSnapshot, BroadcastFlowSnapshot, BroadcastRowSnapshot, BroadcastRunSnapshot,
-    BroadcastShareSnapshot, BroadcastSnapshot, ChatAskSnapshot, ConfirmSnapshot,
-    CreateJoinSnapshot, DISCOVERY_DIR, DeletionSnapshot, Discovery, EmojiSnapshot, EntrySnapshot,
-    ErrorCode, FailedInviteSnapshot, FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot,
-    HintSnapshot, InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot,
-    LinkAskSnapshot, LogOutline, LogRowSnapshot, ManageLineSnapshot, MemberSnapshot,
-    NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel,
-    PanelSnapshot, PersonDeviceSnapshot, PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
-    PollDraftSnapshot, PoolRowSnapshot, ProfileSnapshot, QuietDialogSnapshot, RailSnapshot,
-    RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot,
-    Response, RichSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot,
-    ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
-    SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot,
-    ViewerSnapshot,
+    BroadcastShareSnapshot, BroadcastSnapshot, ChatAskSnapshot, CompletionSnapshot,
+    ConfirmSnapshot, CreateJoinSnapshot, DISCOVERY_DIR, DeletionSnapshot, Discovery,
+    EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
+    FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InboxRowSnapshot,
+    InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot, LogOutline,
+    LogRowSnapshot, ManageLineSnapshot, MemberSnapshot, NewTabEntrySnapshot, NodeSnapshot,
+    NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PersonDeviceSnapshot,
+    PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
+    ProfileSnapshot, QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot,
+    RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot, Response, RichSnapshot,
+    RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
+    SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp,
+    SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
 use kyubi_core::network::UrlParts;
-use kyubi_ui::snapshot::{ModelSnap, NodeSnap, UnsentSnap, WorkspaceSnap};
+use kyubi_ui::snapshot::{
+    CompletionSnap, EmojiPickerSnap, ModelSnap, NodeSnap, UnsentSnap, WorkspaceSnap,
+};
 use kyubi_ui::{ActionAnswer, Stage};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot};
@@ -1106,6 +1108,26 @@ fn rich(r: &kyubi_ui::snapshot::RichSnap) -> RichSnapshot {
     }
 }
 
+/// The open emoji picker.
+fn emoji_snapshot(picker: &EmojiPickerSnap) -> EmojiPickerSnapshot {
+    EmojiPickerSnapshot {
+        of: picker.of.to_owned(),
+        query_chars: picker.query_chars,
+        listed: picker.listed,
+        category: picker.category.map(str::to_owned),
+        selected: picker.selected.map(str::to_owned),
+    }
+}
+
+/// The composer's open completion menu, its names as `clear` allows.
+fn completion_snapshot(menu: &CompletionSnap, clear: Option<&RevealPermit>) -> CompletionSnapshot {
+    CompletionSnapshot {
+        kind: menu.kind.to_owned(),
+        entries: menu.entries.iter().map(|e| shown(e, clear)).collect(),
+        selected: menu.selected,
+    }
+}
+
 /// What holds back the sends of a panel's room, for the wire.
 fn unsent_snapshot(unsent: &UnsentSnap) -> UnsentSnapshot {
     UnsentSnapshot {
@@ -1400,6 +1422,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             editing,
             deletion,
             unsent,
+            completion,
+            emoji_picker,
             send_as,
             read_only,
             paste,
@@ -1479,6 +1503,10 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 })
             }),
             unsent: unsent.as_ref().map(|u| Box::new(unsent_snapshot(u))),
+            completion: completion
+                .as_ref()
+                .map(|c| Box::new(completion_snapshot(c, clear))),
+            emoji_picker: emoji_picker.as_ref().map(|e| Box::new(emoji_snapshot(e))),
             send_as: send_as.as_ref().map(|s| SendAsSnapshot {
                 send: s.send.to_owned(),
                 account: format!("acct:{account}"),
@@ -1697,6 +1725,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             editing,
             deletion,
             unsent,
+            completion,
+            emoji_picker,
             send_as,
             read_only,
             paste,
@@ -1749,6 +1779,10 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 })
             }),
             unsent: unsent.as_ref().map(|u| Box::new(unsent_snapshot(u))),
+            completion: completion
+                .as_ref()
+                .map(|c| Box::new(completion_snapshot(c, clear))),
+            emoji_picker: emoji_picker.as_ref().map(|e| Box::new(emoji_snapshot(e))),
             link: link.as_ref().map(|l| Box::new(link_ask(l, clear))),
             send_as: send_as.as_ref().map(|s| SendAsSnapshot {
                 send: s.send.to_owned(),
