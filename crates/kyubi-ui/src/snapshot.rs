@@ -209,8 +209,11 @@ pub enum ModelSnap {
         tabs: Vec<TabSnap>,
         /// The text in the filter field.
         filter: String,
-        /// The value of `navigator.sort` for the browsed account.
+        /// The order the rooms are listed in: the value of `navigator.sort`
+        /// for the browsed account, or for the space shown (D450).
         sort: &'static str,
+        /// Whether that order is the shown space's own.
+        sort_own: bool,
         /// The value of `navigator.rows` for the browsed account.
         rows: &'static str,
         /// The dialog that creates or joins, while it is open in place of

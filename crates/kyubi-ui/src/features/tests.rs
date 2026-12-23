@@ -739,7 +739,10 @@ fn feature_lines_follow_the_resolution_and_service_statuses(cx: &mut TestAppCont
             "inactive: features.kyubi_test is off"
         );
     });
-    assert_eq!(account.take(), vec!["stop_services"]);
+    assert_eq!(
+        account.take(),
+        vec!["stop_services", "refresh_room_settings"]
+    );
 }
 
 /// What a module's services do under an account-level resolution, from the
@@ -952,12 +955,18 @@ fn a_status_word_after_its_services_stopped_is_dropped(cx: &mut TestAppContext) 
         assert_eq!(shown(&state, cx), vec![("idle", "waiting")]);
 
         flag(&mut state, false, cx);
-        assert_eq!(account.take(), vec!["stop_services"]);
+        assert_eq!(
+            account.take(),
+            vec!["stop_services", "refresh_room_settings"]
+        );
         report(&mut state, "late", cx);
         assert_eq!(shown(&state, cx), Vec::new(), "the services stopped");
 
         flag(&mut state, true, cx);
-        assert_eq!(account.take(), vec!["start_services"]);
+        assert_eq!(
+            account.take(),
+            vec!["start_services", "refresh_room_settings"]
+        );
         assert_eq!(shown(&state, cx), Vec::new(), "the new run said nothing");
         report(&mut state, "running", cx);
         assert_eq!(shown(&state, cx), vec![("idle", "running")]);
@@ -1564,6 +1573,8 @@ impl AccountHandle for RoomAccount {
         let noted = match command {
             Command::UnwatchRoomFacts { room } => ("unwatch_room_facts", room),
             Command::CloseTimeline { room } => ("close_timeline", room),
+            // It names no room: the account's spaces are read again too.
+            Command::RefreshRoomSettings => return Ok(()),
             _ => ("other", RoomKey(u64::MAX)),
         };
         self.sent

@@ -8,10 +8,20 @@
 //!
 //! What each order means, which comes after which and which file a change
 //! is written to are the core's (`kyubi_core::room_order`, RO-1 to RO-8).
+//!
+//! A space may have an order of its own ([D450](../../../../docs/architecture.md#decision-records)),
+//! which its account keeps sealed and reports by the space's key
+//! (`Command::WatchSpaceSetting`). While a space's tab is shown a change of
+//! the order is that space's, and otherwise it is the usual order, which
+//! spaces without their own follow. What is shown while an account carries
+//! changes out is the core's too (`kyubi_core::space_order`, SO-1 to SO-8).
 
 use gpui::{BorrowAppContext as _, Context};
 use kyubi_core::room_order::{RoomOrder, WriteScope, next_order, write_scope};
+use kyubi_core::space_order::{ChangePlace, OrderNotice, SpaceOrder, change_place, offers_usual};
+use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::latest::{Latest, LatestKind};
+use kyubi_matrix::account::room_settings::{RoomChange, SpaceSetting};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::groups::{Navigator, RoomRows, RoomSort};
@@ -19,8 +29,10 @@ use kyubi_settings::read::Section;
 use kyubi_settings::store::FileId;
 use kyubi_settings::write::{Edit, Target};
 use serde_json::Value;
+use tokio::sync::oneshot;
 
 use super::Workspace;
+use super::navigator::Place;
 use super::rich_rows::spoiler_free;
 use super::status::StatusLine;
 use crate::settings::SettingsGlobal;
@@ -65,12 +77,46 @@ pub(super) fn rows_name(rows: RoomRows) -> &'static str {
     }
 }
 
+/// The key of the setting for the order.
+pub(super) const SORT: &str = "navigator.sort";
+
+/// Said when a change of the order or the rows is saved and does not show.
+const OVERRULED: &str = "is saved, but a policy or a narrower setting still decides it";
+
+/// What the list of the browsed account shows of a space's order.
+struct ShownOrder {
+    sort: RoomSort,
+    own: bool,
+    /// The selected entry.
+    place: Option<Place>,
+}
+
 /// What the sort button says: the order now, and the one it goes on to.
-pub(super) fn sort_label(sort: RoomSort) -> &'static str {
-    match sort {
-        RoomSort::Recent => "Sorted by latest activity. Sort by name",
-        RoomSort::Name => "Sorted by name. Sort as the space does",
-        RoomSort::SpaceOrder => "Sorted as the space does. Sort by latest activity",
+/// While a space is shown the press is for that space alone, and an order
+/// it has of its own is called so (D450).
+fn sort_label(sort: RoomSort, on_space: bool, own: bool) -> &'static str {
+    match (sort, on_space, own) {
+        (RoomSort::Recent, false, _) => "Sorted by latest activity. Sort by name",
+        (RoomSort::Name, false, _) => "Sorted by name. Sort as the space does",
+        (RoomSort::SpaceOrder, false, _) => "Sorted as the space does. Sort by latest activity",
+        (RoomSort::Recent, true, false) => {
+            "Sorted by latest activity, the usual order. Sort this space by name"
+        }
+        (RoomSort::Name, true, false) => {
+            "Sorted by name, the usual order. Sort this space as it orders its rooms"
+        }
+        (RoomSort::SpaceOrder, true, false) => {
+            "Sorted as the space does, the usual order. Sort this space by latest activity"
+        }
+        (RoomSort::Recent, true, true) => {
+            "This space is sorted by latest activity. Sort it by name"
+        }
+        (RoomSort::Name, true, true) => {
+            "This space is sorted by name. Sort it as it orders its rooms"
+        }
+        (RoomSort::SpaceOrder, true, true) => {
+            "This space is sorted as it orders its rooms. Sort it by latest activity"
+        }
     }
 }
 
@@ -117,11 +163,49 @@ pub(super) fn latest_line(latest: &Latest) -> String {
 }
 
 impl Workspace {
-    /// How the browsed account's navigator lists its rooms.
+    /// How the browsed account's navigator lists the rooms of the tab it
+    /// shows: a space may have an order of its own (D450, SO-3).
     pub(super) fn nav_style(&self) -> Navigator {
+        let Some(model) = self.accounts.get(self.nav.account) else {
+            return Navigator::default();
+        };
+        let mut style = model.navigator.clone();
+        if let Some(space) = self.space_order(self.nav.tab) {
+            style.sort = room_sort(space.shown(room_order(style.sort)));
+        }
+        style
+    }
+
+    /// What is known of the own order of the browsed account's space whose
+    /// tab is `tab`.
+    fn space_order(&self, tab: Tab) -> Option<&SpaceOrder> {
+        let Tab::Space(space) = tab else {
+            return None;
+        };
         self.accounts
-            .get(self.nav.account)
-            .map_or_else(Navigator::default, |m| m.navigator.clone())
+            .get(self.nav.account)?
+            .space_orders
+            .get(&space)
+    }
+
+    /// Whether the way back to the usual order is offered on `tab` of the
+    /// browsed account (SO-2).
+    pub(super) fn usual_order_offered(&self, tab: Tab) -> bool {
+        offers_usual(self.space_order(tab))
+    }
+
+    /// Whether the order on screen is the shown space's own: it has one, and
+    /// nothing else decides over it.
+    pub(super) fn nav_order_is_own(&self) -> bool {
+        let shown = room_order(self.nav_style().sort);
+        self.space_order(self.nav.tab)
+            .is_some_and(|space| space.own() == Some(shown))
+    }
+
+    /// What the button that changes the order says.
+    pub(super) fn sort_label(&self) -> &'static str {
+        let on_space = matches!(self.nav.tab, Tab::Space(_));
+        sort_label(self.nav_style().sort, on_space, self.nav_order_is_own())
     }
 
     /// The line under a room's name: its latest message, while the rows
@@ -141,10 +225,196 @@ impl Workspace {
         self.set_nav_sort(next, cx);
     }
 
-    /// `navigator::SetSort`.
+    /// `navigator::SetSort`: for the space shown, or else the usual order
+    /// (SO-1).
     pub(super) fn set_nav_sort(&mut self, sort: RoomSort, cx: &mut Context<'_, Self>) {
-        let wanted = |style: &Navigator| style.sort == sort;
-        self.write_nav_style("navigator.sort", sort_name(sort), &wanted, cx);
+        let on_space = matches!(self.nav.tab, Tab::Space(_));
+        let (in_account, in_profile) = self.nav_style_set_in(SORT, cx);
+        match change_place(on_space, in_account, in_profile) {
+            ChangePlace::Space => self.change_space_order(Some(sort), cx),
+            ChangePlace::File(scope) => {
+                let wanted = |style: &Navigator| style.sort == sort;
+                self.write_nav_style((SORT, sort_name(sort)), scope, &wanted, cx);
+            }
+        }
+    }
+
+    /// `navigator::UseUsualOrder`: takes the shown space's own order away.
+    pub(super) fn use_usual_order(&mut self, cx: &mut Context<'_, Self>) {
+        if self.usual_order_offered(self.nav.tab) {
+            self.change_space_order(None, cx);
+        } else {
+            self.refuse_style("Refused: no space with an order of its own is shown", cx);
+        }
+    }
+
+    /// Gives the shown space an order of its own, or takes it away, through
+    /// its account, which keeps it sealed (D146). The list changes at once;
+    /// the answer is the core's to weigh (SO-4, SO-5).
+    fn change_space_order(&mut self, wanted: Option<RoomSort>, cx: &mut Context<'_, Self>) {
+        let (index, tab) = (self.nav.account, self.nav.tab);
+        let Tab::Space(space) = tab else {
+            return;
+        };
+        if self.accounts.get(index).is_none_or(|m| m.removed) {
+            self.refuse_style("Refused: there is no account to browse", cx);
+            return;
+        }
+        self.status = None;
+        let shown = self.shown_order(index);
+        let ticket = self.step_order(index, space, |order| order.press(wanted.map(room_order)));
+        self.order_changed(shown, cx);
+        self.scroll_to_selected();
+        let (done, answer) = oneshot::channel();
+        if let Some(model) = self.accounts.get(index) {
+            // An account that stopped drops `done`, which the answer says.
+            let _stopped = model.handle.command(Command::ChangeRoomSettings {
+                room: space,
+                changes: vec![RoomChange {
+                    key: SORT.to_owned(),
+                    value: wanted.map(|sort| Value::from(sort_name(sort))),
+                }],
+                done,
+            });
+        }
+        cx.spawn(async move |this, cx| {
+            let answer = answer.await;
+            let _gone = this.update(cx, |ws, cx| {
+                let shown = ws.shown_order(index);
+                let notice = ws.step_order(index, space, |order| {
+                    order.answer(ticket, matches!(answer, Ok(Ok(()))))
+                });
+                ws.order_changed(shown, cx);
+                match notice {
+                    OrderNotice::Nothing => {}
+                    OrderNotice::Refused => {
+                        let why = match answer {
+                            Ok(Err(why)) => why.to_string(),
+                            _ => "the account has stopped".to_owned(),
+                        };
+                        let said = format!("The order of this space was not saved: {why}");
+                        ws.refuse_style(StatusLine::failed(said), cx);
+                    }
+                    OrderNotice::Overruled => {
+                        ws.refuse_style(format!("The order of this space {OVERRULED}"), cx);
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Takes what an account reports its spaces' own orders to be (SO-6). A
+    /// space it does not name has none any more.
+    pub(super) fn space_orders_reported(
+        &mut self,
+        index: usize,
+        key: &str,
+        values: &[(RoomKey, SpaceSetting)],
+        cx: &mut Context<'_, Self>,
+    ) {
+        if key != SORT {
+            return;
+        }
+        let Some(model) = self.accounts.get(index) else {
+            return;
+        };
+        let order = |value: &Option<Value>| {
+            let value = value.clone()?;
+            serde_json::from_value(value).ok().map(room_order)
+        };
+        let mut reports: Vec<_> = model
+            .space_orders
+            .keys()
+            .filter(|space| values.iter().all(|(named, _)| named != *space))
+            .map(|space| (*space, None, None))
+            .collect();
+        for (space, found) in values {
+            reports.push((*space, order(&found.own), order(&found.applies)));
+        }
+        let shown = self.shown_order(index);
+        let mut overruled = false;
+        for (space, own, applies) in reports {
+            overruled |= self.step_order(index, space, |order| order.report(own, applies));
+        }
+        self.order_changed(shown, cx);
+        if overruled {
+            self.refuse_style(format!("The order of this space {OVERRULED}"), cx);
+        }
+    }
+
+    /// Steps what is known of a space's own order.
+    fn step_order<T>(
+        &mut self,
+        index: usize,
+        space: RoomKey,
+        step: impl FnOnce(&mut SpaceOrder) -> T,
+    ) -> T {
+        match self.accounts.get_mut(index) {
+            Some(model) => step(
+                model
+                    .space_orders
+                    .entry(space)
+                    .or_insert_with(SpaceOrder::unknown),
+            ),
+            None => step(&mut SpaceOrder::unknown()),
+        }
+    }
+
+    /// The order on screen, whether it is the space's own, and the selected
+    /// entry, for [`Self::order_changed`]. `None` where a step of account
+    /// `index`'s orders cannot change what is shown.
+    fn shown_order(&self, index: usize) -> Option<ShownOrder> {
+        let on_space = matches!(self.nav.tab, Tab::Space(_));
+        (index == self.nav.account && on_space).then(|| ShownOrder {
+            sort: self.nav_style().sort,
+            own: self.nav_order_is_own(),
+            place: self.nav_selected().map(|row| (row.room, row.parent)),
+        })
+    }
+
+    /// Draws the list again if its order is not `before` any more, with the
+    /// selection still on its entry.
+    fn order_changed(&mut self, before: Option<ShownOrder>, cx: &mut Context<'_, Self>) {
+        let Some(before) = before else {
+            return;
+        };
+        let sort = self.nav_style().sort;
+        if sort == before.sort && self.nav_order_is_own() == before.own {
+            return;
+        }
+        if sort != before.sort
+            && let Some(place) = before.place
+        {
+            self.keep_selected(place);
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Where the list has the entry at a place, or else its room.
+    fn nav_row_of(&self, (room, parent): Place) -> Option<usize> {
+        let rows = self.nav_rows();
+        rows.iter()
+            .position(|row| row.room == room && row.parent == parent)
+            .or_else(|| rows.iter().position(|row| row.room == room))
+    }
+
+    /// Keeps the entry at `place` selected where the list now has it. This is
+    /// no choice of an entry: whether another one had moved under the
+    /// selection stays as it was noted, so that an answer to an invitation
+    /// is still refused once (`membership.rs`).
+    fn keep_selected(&mut self, place: Place) {
+        if let Some(at) = self.nav_row_of(place) {
+            self.nav.selection = at;
+        }
+        self.note_strayed(Some(place));
+    }
+
+    fn scroll_to_selected(&self) {
+        self.navigator
+            .scroll
+            .scroll_to_item(self.nav.selection, gpui::ScrollStrategy::Nearest);
     }
 
     /// `navigator::ToggleRows`.
@@ -159,17 +429,41 @@ impl Workspace {
     /// `navigator::SetRows`.
     pub(super) fn set_nav_row_style(&mut self, rows: RoomRows, cx: &mut Context<'_, Self>) {
         let wanted = |style: &Navigator| style.rows == rows;
-        self.write_nav_style("navigator.rows", rows_name(rows), &wanted, cx);
+        let (in_account, in_profile) = self.nav_style_set_in("navigator.rows", cx);
+        let scope = write_scope(in_account, in_profile);
+        self.write_nav_style(("navigator.rows", rows_name(rows)), scope, &wanted, cx);
     }
 
-    /// Writes one of the two settings to the file the core names (RO-8),
+    /// Whether the browsed account's file sets `key`, and whether its
+    /// profile's does.
+    fn nav_style_set_in(&self, key: &str, cx: &Context<'_, Self>) -> (bool, bool) {
+        let (Some(model), Some(settings)) = (
+            self.accounts.get(self.nav.account),
+            cx.try_global::<SettingsGlobal>(),
+        ) else {
+            return (false, false);
+        };
+        let set_in = |file: &FileId| {
+            settings
+                .0
+                .occurrences(key)
+                .iter()
+                .any(|(id, section)| id == file && *section == Section::top())
+        };
+        (
+            set_in(&FileId::Account(model.acct.to_string())),
+            set_in(&FileId::Profile(model.profile.clone())),
+        )
+    }
+
+    /// Writes one of the two settings to the file `scope` names (RO-8),
     /// reads them again and keeps the selected room selected. `wanted` says
     /// whether what was read is what was written: where something else
     /// still decides the setting, the status line says so.
     fn write_nav_style(
         &mut self,
-        key: &'static str,
-        value: &'static str,
+        (key, value): (&'static str, &'static str),
+        scope: WriteScope,
         wanted: &dyn Fn(&Navigator) -> bool,
         cx: &mut Context<'_, Self>,
     ) {
@@ -191,17 +485,6 @@ impl Workspace {
             .get(self.nav.selection)
             .map(|row| (row.room, row.parent));
         let written = cx.update_global::<SettingsGlobal, _>(|settings, _| {
-            let set_in = |file: &FileId| {
-                settings
-                    .0
-                    .occurrences(key)
-                    .iter()
-                    .any(|(id, section)| id == file && *section == Section::top())
-            };
-            let scope = write_scope(
-                set_in(&FileId::Account(acct.clone())),
-                set_in(&FileId::Profile(profile.clone())),
-            );
             settings.0.write(&Edit {
                 target: match scope {
                     WriteScope::Account => Target::Account(acct.clone()),
@@ -222,18 +505,17 @@ impl Workspace {
         self.status = None;
         self.refresh_markers(cx);
         if !wanted(&self.nav_style()) {
-            self.status = Some(
-                format!("{key} is saved, but a policy or a narrower setting still decides it")
-                    .into(),
-            );
+            self.status = Some(format!("{key} {OVERRULED}").into());
         }
-        let rows = self.nav_rows();
-        let at = selected.and_then(|(room, parent)| {
-            rows.iter()
-                .position(|row| row.room == room && row.parent == parent)
-                .or_else(|| rows.iter().position(|row| row.room == room))
-        });
-        self.select_nav_row(at.unwrap_or(0), cx);
+        match selected {
+            Some(place) => {
+                self.keep_selected(place);
+                self.scroll_to_selected();
+                self.data_revision += 1;
+                cx.notify();
+            }
+            None => self.select_nav_row(0, cx),
+        }
     }
 
     fn refuse_style(&mut self, why: impl Into<StatusLine>, cx: &mut Context<'_, Self>) {

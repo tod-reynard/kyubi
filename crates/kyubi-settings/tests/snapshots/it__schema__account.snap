@@ -333,7 +333,7 @@ expression: s
       "x-kyubi-sync": "never"
     },
     "navigator.sort": {
-      "description": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it.",
+      "description": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it, for\nthe space shown alone while a space is.",
       "type": "string",
       "enum": [
         "recent",
@@ -351,9 +351,9 @@ expression: s
         "As each space orders its rooms. Rooms outside spaces and direct\nmessages keep the latest activity first."
       ],
       "title": "Room order",
-      "markdownDescription": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it.",
+      "markdownDescription": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it, for\nthe space shown alone while a space is.",
       "default": "recent",
-      "x-kyubi-max-scope": "account",
+      "x-kyubi-max-scope": "space",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -1372,7 +1372,7 @@ expression: s
           "x-kyubi-sync": "never"
         },
         "sort": {
-          "description": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it.",
+          "description": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it, for\nthe space shown alone while a space is.",
           "type": "string",
           "enum": [
             "recent",
@@ -1390,9 +1390,9 @@ expression: s
             "As each space orders its rooms. Rooms outside spaces and direct\nmessages keep the latest activity first."
           ],
           "title": "Room order",
-          "markdownDescription": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it.",
+          "markdownDescription": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it, for\nthe space shown alone while a space is.",
           "default": "recent",
-          "x-kyubi-max-scope": "account",
+          "x-kyubi-max-scope": "space",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         }
@@ -7806,6 +7806,31 @@ expression: s
           ],
           "x-kyubi-safe-order": "subset"
         },
+        "navigator.sort": {
+          "description": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it, for\nthe space shown alone while a space is.",
+          "type": "string",
+          "enum": [
+            "recent",
+            "name",
+            "space-order"
+          ],
+          "enumDescriptions": [
+            "The rooms with the latest activity first.",
+            "By name.",
+            "As each space orders its rooms. Rooms outside spaces and direct\nmessages keep the latest activity first."
+          ],
+          "markdownEnumDescriptions": [
+            "The rooms with the latest activity first.",
+            "By name.",
+            "As each space orders its rooms. Rooms outside spaces and direct\nmessages keep the latest activity first."
+          ],
+          "title": "Room order",
+          "markdownDescription": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it, for\nthe space shown alone while a space is.",
+          "default": "recent",
+          "x-kyubi-max-scope": "space",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "notifications.content": {
           "description": "What a notification shows: generic (\"New message\" and the account's\nlabel), sender (the sender's name as well) or full (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
           "type": "string",
@@ -8557,6 +8582,37 @@ expression: s
                 "privacy"
               ],
               "x-kyubi-safe-order": "subset"
+            }
+          },
+          "additionalProperties": false
+        },
+        "navigator": {
+          "type": "object",
+          "properties": {
+            "sort": {
+              "description": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it, for\nthe space shown alone while a space is.",
+              "type": "string",
+              "enum": [
+                "recent",
+                "name",
+                "space-order"
+              ],
+              "enumDescriptions": [
+                "The rooms with the latest activity first.",
+                "By name.",
+                "As each space orders its rooms. Rooms outside spaces and direct\nmessages keep the latest activity first."
+              ],
+              "markdownEnumDescriptions": [
+                "The rooms with the latest activity first.",
+                "By name.",
+                "As each space orders its rooms. Rooms outside spaces and direct\nmessages keep the latest activity first."
+              ],
+              "title": "Room order",
+              "markdownDescription": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it, for\nthe space shown alone while a space is.",
+              "default": "recent",
+              "x-kyubi-max-scope": "space",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
             }
           },
           "additionalProperties": false

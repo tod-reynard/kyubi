@@ -8034,11 +8034,17 @@ rule for the file a button writes where that button is the order's.
   list goes back to what the account last reported, and the status line
   says why. Before the account has reported anything, a space shows the
   usual order. Where something else decides the order over the space's
-  own value (a policy, the command line, a condition), the report says
-  so, the list shows what applies, and the status line says so once.
+  own value (a policy or the command line), the report says so, the list
+  shows what applies, and the status line says so once.
 - **The tab's order is the whole tree's.** A subspace under the shown
   space is listed in the tab's order, not in one of its own: one list
   has one order, and one button.
+- **An own value is the space's alone.** The settings let a space inside
+  another take the outer one's value. The navigator does not show that:
+  such a space has no value of its own, so its tab keeps the usual
+  order. An own value may also stand in a plain `spaces` table of the
+  account's file, from before D146; the way back removes only a sealed
+  one, and is refused, with where the value is, when there is none.
 - **Sealed settings that could not be read** ([D147](#decision-records))
   leave every space with the usual order, and a change is refused with
   the reason until they are discarded.
@@ -8057,3 +8063,29 @@ Reason: spaces differ in what order suits them, a small one read in full
 and a large one looked things up in, while asking the user to choose
 between "here" and "everywhere" at every press would cost more than the
 rare change of the usual order from another tab.
+
+### D451. A room's activity dot takes its colour, and the marks at a row's end line up (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-22 for the activity dot of a room in the room
+list to take a colour as a space's does ([D128](#decision-records)), and
+reported that this dot and the open lock, which marks a room that is not
+encrypted, do not line up from row to row.
+
+- **The dot** of an unread room takes the room's identity colour behind
+  its own switch, `appearance.identity_colours.room_list_unread`, on by
+  default as `space_rail_unread` is. The dot on a folded subspace that
+  hides an unread room takes the subspace's, by the same switch. Off, it
+  is the muted grey. A mention's dot keeps the highlight colour and is 9
+  px across against 7, as on the space rail. A count keeps its colours:
+  they say whether it counts mentions.
+- **One column of marks.** The dot, a count and the open lock stand in
+  the middle of a column 18 px wide at the end of the row, the width of
+  a count of one digit, in both kinds of row. A longer count grows to
+  the left.
+- **Both at once** (**proposed**). In an unread room that is not
+  encrypted, the dot or the count keeps the column and the lock stands
+  in a column of its own before it. So unread rooms are found by looking
+  down one line. The lock moves by one column when such a room becomes
+  unread; keeping an empty column for it in every row would cost each
+  room's name that width. The bell of a room muted for a while
+  ([D340](#decision-records)) stands in the same way before the lock.

@@ -221,9 +221,9 @@ pub mod settle;
 
 pub mod space;
 
-pub mod status_bar;
-
 pub mod space_order;
+
+pub mod status_bar;
 
 pub mod storage;
 

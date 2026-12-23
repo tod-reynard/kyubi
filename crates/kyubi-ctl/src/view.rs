@@ -218,6 +218,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             tabs,
             filter,
             sort,
+            sort_own,
             rows,
             create,
             leaving,
@@ -268,6 +269,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr_opt("account", account.clone())
                 .attr_opt("filter", filter.clone())
                 .attr_opt("sort", sort.clone())
+                .flag("sort_own", *sort_own)
                 .attr_opt("rows", rows.clone())
                 .child(accounts)
                 .child(spaces)

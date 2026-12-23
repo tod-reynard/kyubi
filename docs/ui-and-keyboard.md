@@ -2184,12 +2184,23 @@ rooms are a tree.
   store (`AccountEvent::SpaceChildren`): nothing is asked of the server.
 - **The order** of the rooms is `navigator.sort`: by latest activity, by
   name, or as each space orders them (D175, built 2026-12-21). The
-  button in the tree's head goes on to the next one.
+  button in the tree's head goes on to the next one, and its right-click
+  menu names them. While a space is shown, a change is for that space
+  alone, which keeps it, and the button's label says whose the order is.
+  On the other tabs it changes the usual order, which every space
+  without its own follows. "Use the usual order" in the menu of the
+  button or of the space's tab is the way back (D450, built 2026-12-22).
 - **The rows** are `navigator.rows` (D175, built 2026-12-21): one line
   for each room, or a larger picture with the room's latest message, cut
   to fit, under its name. The button beside the last one changes them.
   The snapshot's entries carry the line as `latest`, redacted like any
   message.
+- **The marks** at the end of a row are a count or a dot for an unread
+  room, an open lock for one that is not encrypted, and a crossed-out
+  bell for one that is muted here for a while (D340). They stand in one
+  column, and where a row has several, the bell stands first and what is
+  unread last (D451). The dot takes the room's colour
+  (`room_list_unread`).
 - **Folds** are the user's, per account, and last until kyubi quits.
 - **The filter** field above the tree lists the tab's matching rooms
   flat, each once and from folded subspaces too, in the palette's order
@@ -2230,8 +2241,9 @@ rooms are a tree.
 and `space n r` reveals the room in view in it, from any panel
 (`navigator::RevealFocused`). From any panel too, `space n m` shows the
 direct messages (`navigator::ShowDirect`), `space n s` lists the rooms
-in the next order (`navigator::NextSort`), `space n v` changes the rows
-(`navigator::ToggleRows`) and `space n c` creates or joins
+in the next order (`navigator::NextSort`), `space n u` takes the shown
+space's own order away (`navigator::UseUsualOrder`), `space n v` changes
+the rows (`navigator::ToggleRows`) and `space n c` creates or joins
 (`navigator::OpenCreateJoin`). `navigator::SetSort {sort}` and
 `navigator::SetRows {rows}` name an order and the rows for a keymap.
 `navigator::Select {entry, under}` selects a row by its room's key, and
@@ -3775,7 +3787,8 @@ names the subject by its per-process key and `at` a place in the window.
 | A room | open, open in a new tab, to the right, below; search messages, room info; mute or take the mute off, "Does this room notify?"; settings, reset settings; leave |
 | An invitation or a request to join | open and its places; room info; accept and decline, or withdraw |
 | A subspace | fold or unfold; settings, reset settings; leave |
-| A space's tab | show its rooms, browse space; space settings, reset space settings; leave space |
+| A space's tab | show its rooms, use the usual order (a space with an order of its own), browse space; space settings, reset space settings; leave space |
+| The button for the order of the rooms | the orders the list is not in, use the usual order (D450) |
 | An account of the rail | show its rooms, mute or take the mute off, verification and recovery, manage accounts, move to another profile |
 | The profile's chip in the window bar | switch profile, rename profile, new profile, disconnect |
 | A panel, by its tab, a room's header or its row under *On screen* | keep open (a preview); for a room, go to the first unread message, search messages, room info; close, close other tabs, close the group; move to a split right or below; zoom; move to the centre, the right or the bottom dock |
@@ -5435,13 +5448,14 @@ take their colour. The head of the room tree shows the space's avatar.
 Since 2026-12-21 (D127) neither rail rings its chosen account or space;
 the account's presence dot takes its identity colour too, and a space's
 unread dot its space's, where a mention's dot keeps the highlight colour
-and is larger (D128). While the centre is split, the focused group's
-frame, one solid pixel (D141), takes the colour of the room its active
-tab shows, or the accent where it shows none (`appearance.focus_border`,
-`room` by default; `accent` or a neutral grey instead, D117), mixed 40%
-into the theme's `border` (D141). Round avatars, a person's, carry no
-ring. The semantic snapshot lists the switches that are on
-(`identity_colours`) and `focus_border`.
+and is larger (D128); since 2026-12-22 a room's dot in the room list
+follows the same rule (D451). While the centre is split, the focused
+group's frame, one solid pixel (D141), takes the colour of the room its
+active tab shows, or the accent where it shows none
+(`appearance.focus_border`, `room` by default; `accent` or a neutral
+grey instead, D117), mixed 40% into the theme's `border` (D141). Round
+avatars, a person's, carry no ring. The semantic snapshot lists the
+switches that are on (`identity_colours`) and `focus_border`.
 
 *Built (2026-12-20, the core's part)*, by
 [D116, D117 and D120](architecture.md#decision-records), verified

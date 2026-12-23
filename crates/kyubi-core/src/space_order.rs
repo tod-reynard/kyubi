@@ -15,7 +15,7 @@
 //! No space is named here: the shell keeps one [`SpaceOrder`] for each.
 #[cfg(verus_only)]
 use crate::room_order::spec_write_scope;
-use crate::room_order::{RoomOrder, WriteScope};
+use crate::room_order::{RoomOrder, WriteScope, write_scope};
 use vstd::prelude::*;
 
 verus! {
@@ -217,10 +217,24 @@ pub closed spec fn spec_reported(
     (SpaceOrderModel { own, applies, unsaid, ..m }, judged && applies != own)
 }
 
+/// Whether two values are the same order, or both none.
+fn same_value(a: Option<RoomOrder>, b: Option<RoomOrder>) -> (same: bool)
+    ensures
+        same == (a == b),
+{
+    matches!(
+        (a, b),
+        (None, None)
+            | (Some(RoomOrder::Recent), Some(RoomOrder::Recent))
+            | (Some(RoomOrder::Name), Some(RoomOrder::Name))
+            | (Some(RoomOrder::Space), Some(RoomOrder::Space))
+    )
+}
+
 /// Decides where a change of the navigator's order goes, by its button or by
 /// `navigator::SetSort`. `on_space` says whether the navigator shows a
 /// space's tab; the other two are the arguments of
-/// [`write_scope`](crate::room_order::write_scope).
+/// [`write_scope`].
 ///
 /// SO-1: to the space exactly when its tab is shown, whatever the files set;
 /// on every other tab to the account's file when it sets the usual order and
@@ -234,8 +248,11 @@ pub fn change_place(on_space: bool, set_in_account: bool, set_in_profile: bool) 
         !on_space && set_in_account ==> place == ChangePlace::File(WriteScope::Account),
         !on_space && !set_in_account ==> place == ChangePlace::File(WriteScope::Profile),
 {
-    let _ = (on_space, set_in_account, set_in_profile);
-    ChangePlace::File(WriteScope::Profile)
+    if on_space {
+        ChangePlace::Space
+    } else {
+        ChangePlace::File(write_scope(set_in_account, set_in_profile))
+    }
 }
 
 /// Decides whether the way back (`navigator::UseUsualOrder`) is offered.
@@ -260,8 +277,10 @@ pub fn offers_usual(space: Option<&SpaceOrder>) -> (offered: bool)
         space matches Some(state) ==> (state@.waiting is None ==> (offered
             <==> state@.own is Some)),
 {
-    let _ = space;
-    false
+    match space {
+        Some(state) => state.own().is_some(),
+        None => false,
+    }
 }
 
 impl SpaceOrder {
@@ -299,8 +318,15 @@ impl SpaceOrder {
                 ==> order == decided),
             self@.waiting is None && self@.applies is None ==> order == usual,
     {
-        let _ = (self.own, self.applies, self.waiting, self.unsaid, self.last);
-        usual
+        let order = match self.waiting {
+            Some((_, wanted)) => wanted,
+            None => if self.own.is_some() {
+                self.applies
+            } else {
+                None
+            },
+        };
+        order.unwrap_or(usual)
     }
 
     /// The space's own value as shown, `None` where it has none.
@@ -315,8 +341,10 @@ impl SpaceOrder {
             self@.waiting matches Some(newest) ==> own == newest.1,
             self@.waiting is None ==> own == self@.own,
     {
-        let _ = self.own;
-        None
+        match self.waiting {
+            Some((_, wanted)) => wanted,
+            None => self.own,
+        }
     }
 
     /// Notes a change the user asks for: an order for the space to have as
@@ -340,8 +368,14 @@ impl SpaceOrder {
             final(self)@.own == old(self)@.own && final(self)@.applies == old(self)@.applies
                 && final(self)@.unsaid == old(self)@.unsaid,
     {
-        let _ = (self.last, wanted);
-        0
+        let ticket = if self.last == u64::MAX {
+            0
+        } else {
+            self.last + 1
+        };
+        self.waiting = Some((ticket, wanted));
+        self.last = ticket;
+        ticket
     }
 
     /// Notes the account's answer to the change of `ticket`, and decides what
@@ -392,7 +426,33 @@ impl SpaceOrder {
             notice is Overruled ==> final(self)@.unsaid is None,
             final(self)@.last == old(self)@.last,
     {
-        let _ = (self.last, ticket, accepted);
+        let Some((newest, wanted)) = self.waiting else {
+            return OrderNotice::Nothing;
+        };
+        if newest != ticket {
+            return OrderNotice::Nothing;
+        }
+        self.waiting = None;
+        if !accepted {
+            return OrderNotice::Refused;
+        }
+        if !same_value(self.own, wanted) {
+            // No report has the change yet: the space is taken to have it.
+            self.own = wanted;
+            self.applies = wanted;
+            self.unsaid = wanted;
+            return OrderNotice::Nothing;
+        }
+        if self.own.is_some() && self.applies.is_some() && !same_value(self.applies, self.own) {
+            self.unsaid = None;
+            return OrderNotice::Overruled;
+        }
+        let open = self.applies.is_none() || same_value(self.unsaid, self.own);
+        self.unsaid = if open {
+            self.own
+        } else {
+            None
+        };
         OrderNotice::Nothing
     }
 
@@ -426,8 +486,13 @@ impl SpaceOrder {
             own != old(self)@.unsaid || applies is None ==> !overruled && final(self)@.unsaid
                 == old(self)@.unsaid,
     {
-        let _ = (self.last, own, applies);
-        false
+        let judged = self.unsaid.is_some() && same_value(own, self.unsaid) && applies.is_some();
+        self.own = own;
+        self.applies = applies;
+        if judged {
+            self.unsaid = None;
+        }
+        judged && !same_value(applies, own)
     }
 }
 

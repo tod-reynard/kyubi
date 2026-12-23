@@ -66,6 +66,7 @@ expression: regions
                                 ],
                                 filter: "",
                                 sort: "recent",
+                                sort_own: false,
                                 rows: "compact",
                                 create: None,
                                 leaving: None,

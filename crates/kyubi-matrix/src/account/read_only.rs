@@ -203,6 +203,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::RefreshServerFacts { .. }
         | Command::WatchRoomFacts { .. }
         | Command::RefreshRoomSettings
+        | Command::WatchSpaceSetting { .. }
         // The room's own settings, this one among them, are kept here.
         | Command::ChangeRoomSettings { .. }
         | Command::DiscardRoomSettings { .. }

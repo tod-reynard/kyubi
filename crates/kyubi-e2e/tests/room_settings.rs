@@ -16,7 +16,7 @@ use kyubi_core::egress::NetworkPolicy;
 use kyubi_e2e_peer::Peer;
 use kyubi_matrix::account::actor::{AccountHandle as _, Command};
 use kyubi_matrix::account::room_settings::{
-    RoomChange, RoomEditKind, RoomRequest, RoomSettingsLookups,
+    RoomChange, RoomEditKind, RoomRequest, RoomSettingsLookups, SpaceSetting,
 };
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::storage::rooms::RoomsRead;
@@ -109,9 +109,16 @@ fn serve(settings: &mut Settings, request: RoomRequest) {
             let edits: Vec<Edit> = changes
                 .iter()
                 .map(|change| Edit {
-                    target: Target::Room {
-                        account: edit.account.clone(),
-                        room: edit.room_id.to_string(),
+                    target: if edit.space {
+                        Target::Space {
+                            account: edit.account.clone(),
+                            space: edit.room_id.to_string(),
+                        }
+                    } else {
+                        Target::Room {
+                            account: edit.account.clone(),
+                            room: edit.room_id.to_string(),
+                        }
                     },
                     condition: None,
                     key: change.key.clone(),
@@ -123,6 +130,18 @@ fn serve(settings: &mut Settings, request: RoomRequest) {
                 .map(Into::into)
                 .map_err(|refused| refused.to_string());
             let _gone = edit.reply.send(text);
+        }
+        RoomRequest::Spaces(lookup) => {
+            let spaces: Vec<_> = lookup
+                .spaces
+                .iter()
+                .map(|(space, facts)| (space.as_str(), *facts))
+                .collect();
+            let values = settings
+                .in_spaces(&lookup.account, &spaces, &lookup.graph, &lookup.key)
+                .into_iter()
+                .map(|(own, applies)| SpaceSetting { own, applies });
+            let _gone = lookup.reply.send(values.collect());
         }
     }
 }

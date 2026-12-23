@@ -27,7 +27,9 @@ use gpui::{
 };
 use gpui_base::ElementExt as _;
 use kyubi_core::layout::{NodeView, Region, Visibility};
+use kyubi_matrix::account::actor::Tab;
 use kyubi_matrix::account::rows::{FileKind, RoomKey, RowContent, RowKey};
+use kyubi_settings::groups::RoomSort;
 
 use self::actions::{At, Subject};
 use super::forward::actions::Forward;
@@ -89,6 +91,11 @@ pub mod actions {
             /// `outside`, `direct` or the space's interned key, as in its
             /// `.tab.<k>` ID.
             tab: String,
+        },
+        /// The navigator's button for the order of its rooms.
+        RoomOrder {
+            /// The navigator's panel number.
+            panel: u64,
         },
         /// An account of the navigator's rail.
         Account {
@@ -193,6 +200,9 @@ const REPORT_EVENT: &str = "reporting::ReportEvent";
 const REPORT_USER: &str = "reporting::ReportUser";
 const BROWSE_SPACE: &str = "spaces::OpenBrowser";
 const BROADCAST: &str = "broadcast::Open";
+
+/// The way back from a space's own order (D450).
+const USUAL_ORDER: &str = "Use the usual order";
 
 /// One entry of a menu.
 struct Item {
@@ -517,7 +527,8 @@ impl Workspace {
                 }
             }
             // Their actions name them.
-            Subject::Account { .. }
+            Subject::RoomOrder { .. }
+            | Subject::Account { .. }
             | Subject::Dock { .. }
             | Subject::Profile { .. }
             | Subject::StatusBar => {}
@@ -571,13 +582,20 @@ impl Workspace {
                 let show = navigator::ShowTab { tab: tab.clone() };
                 items.on_chosen("show", "Show its rooms", show);
                 // The pinned tabs are no space, and a space's is its key.
-                if tab.parse::<u64>().is_ok() {
+                if let Ok(space) = tab.parse::<u64>() {
+                    if self.usual_order_offered(Tab::Space(RoomKey(space))) {
+                        items.on_chosen("usual", USUAL_ORDER, navigator::UseUsualOrder);
+                    }
                     items.module("browse", "Browse space", BROWSE_SPACE, window, cx);
                     Self::settings_items(&mut items, true);
                     items.line();
                     items.on_chosen("leave", "Leave space", membership::LeaveSpace);
                 }
                 "Space"
+            }
+            Subject::RoomOrder { .. } => {
+                self.order_items(&mut items);
+                "Room order"
             }
             Subject::Account { account } => {
                 self.account_items(&mut items, *account);
@@ -876,6 +894,32 @@ impl Workspace {
         }
     }
 
+    /// The entries of the order button: the orders the list is not in, and
+    /// the way back from a space's own (D450).
+    fn order_items(&self, items: &mut Items) {
+        if !self.browses_an_account() {
+            return;
+        }
+        let now = self.nav_style().sort;
+        for (sort, id, label) in [
+            (RoomSort::Recent, "recent", "Sort by latest activity"),
+            (RoomSort::Name, "name", "Sort by name"),
+            (
+                RoomSort::SpaceOrder,
+                "space_order",
+                "Sort as the space does",
+            ),
+        ] {
+            if sort != now {
+                items.named(id, label, navigator::SetSort { sort });
+            }
+        }
+        if self.usual_order_offered(self.nav.tab) {
+            items.line();
+            items.named("usual", USUAL_ORDER, navigator::UseUsualOrder);
+        }
+    }
+
     /// The entries of the account at `account` on the rail, from 1.
     fn account_items(&self, items: &mut Items, account: usize) {
         let signed_in = account
@@ -1047,6 +1091,7 @@ impl Workspace {
                 (NAVIGATOR, format!(".entry.{entry}{under}"))
             }
             Subject::Space { tab, .. } => (NAVIGATOR, format!(".tab.{tab}")),
+            Subject::RoomOrder { panel } => (NAVIGATOR, format!(".{panel}.sort")),
             Subject::Account { account } => (NAVIGATOR, format!(".account.{account}")),
             Subject::Panel { panel } => {
                 of(*panel);

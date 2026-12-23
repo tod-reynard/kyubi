@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 49,
+  "protocol_version": 50,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -775,12 +775,17 @@ expression: schema
                 "default": null
               },
               "sort": {
-                "description": "The order of the rooms: `recent`, `name` or `space-order`, the\nbrowsed account's `navigator.sort` (protocol 36).",
+                "description": "The order of the rooms: `recent`, `name` or `space-order`, the\n`navigator.sort` of the browsed account (protocol 36) or of the\nspace shown (protocol 50).",
                 "type": [
                   "string",
                   "null"
                 ],
                 "default": null
+              },
+              "sort_own": {
+                "description": "Whether that order is the shown space's own (D450, protocol 50).",
+                "type": "boolean",
+                "default": false
               },
               "rows": {
                 "description": "`compact` or `preview`, the browsed account's `navigator.rows`\n(protocol 36).",

@@ -1293,6 +1293,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             tabs,
             filter,
             sort,
+            sort_own,
             rows,
             create,
             leaving,
@@ -1309,6 +1310,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 problem: c.problem.map(str::to_owned),
             }),
             sort: Some((*sort).to_owned()),
+            sort_own: *sort_own,
             rows: Some((*rows).to_owned()),
             account: account.map(|a| format!("acct:{a}")),
             rail: rail
@@ -2998,6 +3000,7 @@ mod reveal {
             tabs: Vec::new(),
             filter: String::new(),
             sort: "recent",
+            sort_own: false,
             rows: "preview",
             create: None,
             leaving: None,

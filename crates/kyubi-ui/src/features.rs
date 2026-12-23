@@ -634,9 +634,9 @@ impl FeatureState {
         }
     }
 
-    /// A setting changed: every account is evaluated again, and every
-    /// account with watched rooms asks its actor for their room-scope
-    /// values again; each room is evaluated when its answer arrives, and
+    /// A setting changed: every account is evaluated again, and asks its
+    /// actor for the values of its watched rooms and its spaces again; each
+    /// room is evaluated when its answer arrives, and
     /// keeps its resolutions until then. `accounts` gives each account's
     /// `acct-id`, handle and state, by index.
     pub fn settings_changed(
@@ -646,13 +646,7 @@ impl FeatureState {
     ) {
         for (index, (acct, handle, state)) in accounts.iter().enumerate() {
             self.resolve_account(index, acct, handle, *state, cx);
-            if self
-                .accounts
-                .get(index)
-                .is_some_and(|g| !g.watched.is_empty())
-            {
-                let _sent = handle.command(Command::RefreshRoomSettings);
-            }
+            let _sent = handle.command(Command::RefreshRoomSettings);
         }
     }
 

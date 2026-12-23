@@ -149,6 +149,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         marker: Marker::default(),
         muted: false,
         navigator: kyubi_settings::groups::Navigator::default(),
+        space_orders: std::collections::HashMap::new(),
         homeserver: "https://hs.invalid".to_owned(),
         state: kyubi_matrix::account::actor::AccountState::Syncing,
         rooms: eyeball_im::Vector::new(),
@@ -1936,6 +1937,9 @@ mod new_tab;
 mod settings;
 /// The status bar (`view_tests/status_bar.rs`, D420).
 mod status_bar;
+
+/// A space's own room order (`view_tests/space_order.rs`, D450).
+mod space_order;
 
 /// The search view and the room info view.
 mod search;

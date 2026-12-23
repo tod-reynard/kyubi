@@ -376,6 +376,7 @@ impl Kyubi {
                 | AccountEvent::RedactRights { .. }
                 | AccountEvent::Held { .. }
                 | AccountEvent::SpaceChildren(_)
+                | AccountEvent::SpaceSettings { .. }
                 | AccountEvent::Profile(_)
                 | AccountEvent::Avatar { .. }
                 | AccountEvent::Preview { .. }
