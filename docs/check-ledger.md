@@ -4450,3 +4450,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: [B178](bug-ledger.md) for the tab, none for the rest.
 - **Follow-up**: fixed before the commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the read-only gate's tests hang when their server goes
+
+- **Check**: `kyubi-matrix`'s `it` tests, run by two other threads on a
+  merge with this branch; then 60 runs of `read_only::`, four at a time.
+- **Change under test**: the branch of D350 and D351.
+- **What failed**: a test of `tests/read_only.rs` spun on one core and
+  never ended, in 1 of the 60 runs.
+- **Cause**: wiremock's `MockServer` waits for a lock in its drop,
+  inside one poll, and tokio no longer serves a poll that has used up
+  its budget. The unpin test hung the same way.
+- **Bug**: none in kyubi.
+- **Follow-up**: each of these tests drops its server in a fresh poll
+  (`Rooms::end`): 0 of 400 runs hung.
+- **Model**: `claude-opus-5-6`, in Claude Code.
