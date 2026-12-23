@@ -1671,9 +1671,171 @@ pub fn looked_through(view: usize, unnamed: bool, accounts: &[Local]) -> (throug
                 && (accounts@[i].online ==> accounts@[k as int].itself
                 || accounts@[k as int].follows),
 {
-    // The frozen spec's stub.
-    let _ = (view, unnamed, accounts);
-    Through { rooms: Vec::new(), names: None }
+    let mut rooms: Vec<usize> = Vec::new();
+    let mut names: Option<usize> = None;
+    proof {
+        lemma_others(view as int, accounts@);
+        lemma_best_source(view as int, accounts@);
+    }
+    if !looks(view, accounts) {
+        return Through { rooms, names };
+    }
+    let elsewhere = unnamed && !accounts[view].same_server;
+    let mut next: usize = 0;
+    while next < accounts.len()
+        invariant
+            next <= accounts@.len(),
+            rooms@.map_values(|place: usize| place as int) == spec_others(
+                view as int,
+                accounts@.subrange(0, next as int),
+            ),
+            spec_as_place(names) == if elsewhere {
+                spec_best_source(view as int, accounts@.subrange(0, next as int))
+            } else {
+                None
+            },
+        decreases accounts@.len() - next,
+    {
+        let account = accounts[next];
+        proof {
+            let read = accounts@.subrange(0, next as int);
+            assert(accounts@.subrange(0, next + 1).drop_last() =~= read);
+            lemma_best_source(view as int, read);
+        }
+        if next != view {
+            if !account.gone && !account.itself {
+                rooms.push(next);
+            }
+            let least = match names {
+                Some(best) => name_worth(accounts[best]),
+                None => 0,
+            };
+            if elsewhere && name_worth(account) > least {
+                names = Some(next);
+            }
+        }
+        next += 1;
+    }
+    proof {
+        assert(accounts@.subrange(0, next as int) =~= accounts@);
+        let places = spec_others(view as int, accounts@);
+        assert forall|k: int| 0 <= k < rooms@.len() implies (#[trigger] rooms@[k]) as int
+            == places[k] by {}
+        assert forall|i: int|
+            0 <= i < accounts@.len() && i != view && !(#[trigger] accounts@[i]).gone
+                && !accounts@[i].itself implies exists|k: int|
+            0 <= k < rooms@.len() && (#[trigger] rooms@[k]) as int == i by {
+            assert(places.contains(i));
+        }
+    }
+    Through { rooms, names }
+}
+
+/// PV-18 and PV-19. Whether the panel looks through other accounts at all.
+fn looks(view: usize, accounts: &[Local]) -> (looks: bool)
+    ensures
+        looks == spec_looks(view as int, accounts@),
+{
+    stays(accounts, view)
+}
+
+/// PV-28. Whether an account stands in the profile and is not the person.
+fn stays(accounts: &[Local], account: usize) -> (stays: bool)
+    ensures
+        stays == spec_stays(accounts@, account),
+{
+    account < accounts.len() && !accounts[account].gone && !accounts[account].itself
+}
+
+/// PV-20. How good a source of the devices' names an account is.
+fn name_worth(account: Local) -> (worth: u8)
+    ensures
+        worth as int == spec_name_worth(account),
+{
+    if account.gone || !account.same_server {
+        0
+    } else if account.itself {
+        3
+    } else {
+        match (account.follows, account.online) {
+            (true, _) => 2,
+            (false, true) => 1,
+            (false, false) => 0,
+        }
+    }
+}
+
+/// PV-18. The others are the accounts that are neither the panel's, gone nor
+/// the person, all of them, and they rise.
+proof fn lemma_others(view: int, accounts: Seq<Local>)
+    ensures
+        forall|i: int| #[trigger]
+            spec_others(view, accounts).contains(i) <==> 0 <= i < accounts.len() && i != view
+                && !accounts[i].gone && !accounts[i].itself,
+        forall|k: int|
+            0 <= k < spec_others(view, accounts).len() ==> 0 <= (#[trigger] spec_others(
+                view,
+                accounts,
+            )[k]) < accounts.len() && spec_others(view, accounts)[k] != view
+                && !accounts[spec_others(view, accounts)[k]].gone && !accounts[spec_others(
+                view,
+                accounts,
+            )[k]].itself,
+        forall|j: int, k: int|
+            0 <= j < k < spec_others(view, accounts).len() ==> (#[trigger] spec_others(
+                view,
+                accounts,
+            )[j]) < (#[trigger] spec_others(view, accounts)[k]),
+    decreases accounts.len(),
+{
+    if accounts.len() > 0 {
+        let fewer = accounts.drop_last();
+        let before = spec_others(view, fewer);
+        let places = spec_others(view, accounts);
+        lemma_others(view, fewer);
+        assert forall|i: int| #[trigger]
+            places.contains(i) <==> 0 <= i < accounts.len() && i != view && !accounts[i].gone
+                && !accounts[i].itself by {
+            if places.len() > before.len() {
+                assert(places[before.len() as int] == accounts.len() - 1);
+            }
+            if before.contains(i) {
+                let k = choose|k: int| 0 <= k < before.len() && before[k] == i;
+                assert(places[k] == i);
+            }
+        }
+    }
+}
+
+/// PV-20. The best source is an account other than the panel's that has names
+/// to give, none is better and none before it as good; and there is none only
+/// where no account has any.
+proof fn lemma_best_source(view: int, accounts: Seq<Local>)
+    ensures
+        match spec_best_source(view, accounts) {
+            Some(best) => {
+                &&& 0 <= best < accounts.len()
+                &&& best != view
+                &&& spec_name_worth(accounts[best]) > 0
+                &&& forall|i: int|
+                    0 <= i < accounts.len() && i != view ==> spec_name_worth(#[trigger] accounts[i])
+                        <= spec_name_worth(accounts[best])
+                &&& forall|i: int|
+                    0 <= i < best && i != view ==> spec_name_worth(#[trigger] accounts[i])
+                        < spec_name_worth(accounts[best])
+            },
+            None => forall|i: int|
+                0 <= i < accounts.len() && i != view ==> spec_name_worth(#[trigger] accounts[i])
+                    == 0,
+        },
+    decreases accounts.len(),
+{
+    if accounts.len() > 0 {
+        let fewer = accounts.drop_last();
+        lemma_best_source(view, fewer);
+        assert forall|i: int| 0 <= i < accounts.len() - 1 implies #[trigger] accounts[i]
+            == fewer[i] by {}
+    }
 }
 
 /// PV-21 and PV-22. What an account other than the panel's asks.
@@ -1724,9 +1886,16 @@ pub fn look_asks(cause: Cause, facts: LookFacts) -> (ask: LookAsk)
         cause != Cause::Restored && facts.online && !facts.own && facts.names && !facts.follows
             ==> ask.names,
 {
-    // The frozen spec's stub.
-    let _ = (cause, facts);
-    LookAsk { mutual: false, names: false }
+    let may = facts.online && !facts.own;
+    let names = may && facts.names && !facts.follows;
+    match cause {
+        Cause::Opened | Cause::Refreshed => LookAsk {
+            mutual: may && facts.mutual_offered && facts.rooms,
+            names,
+        },
+        Cause::KeysAsked => LookAsk { mutual: false, names },
+        Cause::Restored => LookAsk { mutual: false, names: false },
+    }
 }
 
 /// PV-28. Whether an entry counts: the panel looks through others at all, and
@@ -1932,9 +2101,384 @@ pub fn shared_rooms(view: usize, accounts: &[Local], seen: &[In]) -> (shared: Ve
             0 <= k < shared@.len() && 0 <= m < shared@[k].accounts@.len() ==> shared@[k].opens
                 == view || shared@[k].opens <= #[trigger] shared@[k].accounts@[m],
 {
-    // The frozen spec's stub.
-    let _ = (view, accounts, seen);
-    Vec::new()
+    let mut shared: Vec<SharedRoom> = Vec::new();
+    if !looks(view, accounts) {
+        proof {
+            lemma_nothing_seen(view as int, accounts@, seen@);
+        }
+        return shared;
+    }
+    let mut next: usize = 0;
+    while next < seen.len()
+        invariant
+            next <= seen@.len(),
+            spec_looks(view as int, accounts@),
+            shared@.map_values(|shared: SharedRoom| shared.room) == spec_rooms_seen(
+                view as int,
+                accounts@,
+                seen@.subrange(0, next as int),
+            ),
+            forall|k: int|
+                0 <= k < shared@.len() ==> spec_is_shared(
+                    view,
+                    accounts@,
+                    seen@,
+                    (#[trigger] shared@[k]).room,
+                    shared@[k].opens,
+                    shared@[k].accounts@,
+                ),
+        decreases seen@.len() - next,
+    {
+        let entry = seen[next];
+        proof {
+            assert(seen@.subrange(0, next + 1).drop_last() =~= seen@.subrange(0, next as int));
+            lemma_pv28_counts_in_facts(view, accounts@, entry);
+        }
+        if entry.person && stays(accounts, entry.account) && !lists(&shared, entry.room) {
+            let within = accounts_in(accounts, seen, entry.room);
+            proof {
+                lemma_is_in_in_facts(view, accounts@, seen@, entry.room);
+            }
+            assert(within@.contains(entry.account));
+            let opens = if has(&within, view) {
+                view
+            } else {
+                within[0]
+            };
+            shared.push(SharedRoom { room: entry.room, opens, accounts: within });
+        }
+        next += 1;
+    }
+    proof {
+        assert(seen@.subrange(0, next as int) =~= seen@);
+        lemma_rooms_seen(view, accounts@, seen@);
+        lemma_shared_in_facts(view, accounts@, seen@, shared@);
+    }
+    shared
+}
+
+/// PV-23. Whether a room is listed already.
+fn lists(shared: &[SharedRoom], room: u64) -> (listed: bool)
+    ensures
+        listed == shared@.map_values(|shared: SharedRoom| shared.room).contains(room),
+{
+    let ghost rooms = shared@.map_values(|shared: SharedRoom| shared.room);
+    let mut next: usize = 0;
+    while next < shared.len()
+        invariant
+            next <= shared@.len(),
+            rooms == shared@.map_values(|shared: SharedRoom| shared.room),
+            forall|k: int| 0 <= k < next ==> (#[trigger] rooms[k]) != room,
+        decreases shared@.len() - next,
+    {
+        if shared[next].room == room {
+            assert(rooms[next as int] == room);
+            return true;
+        }
+        next += 1;
+    }
+    false
+}
+
+/// PV-25 and PV-29. Whether an account is one of a list.
+fn has(accounts: &[usize], account: usize) -> (has: bool)
+    ensures
+        has == accounts@.contains(account),
+{
+    let mut next: usize = 0;
+    while next < accounts.len()
+        invariant
+            next <= accounts@.len(),
+            forall|k: int| 0 <= k < next ==> (#[trigger] accounts@[k]) != account,
+        decreases accounts@.len() - next,
+    {
+        if accounts[next] == account {
+            return true;
+        }
+        next += 1;
+    }
+    false
+}
+
+/// PV-24. The accounts that stay and have an entry of a room, rising: each
+/// entry of the room marks its account, and the marked ones are the answer.
+fn accounts_in(accounts: &[Local], seen: &[In], room: u64) -> (within: Vec<usize>)
+    ensures
+        forall|m: int, n: int|
+            0 <= m < n < within@.len() ==> (#[trigger] within@[m]) < (#[trigger] within@[n]),
+        forall|account: usize| #[trigger]
+            within@.contains(account) <==> spec_stays(accounts@, account) && spec_has_entry(
+                seen@,
+                room,
+                account,
+            ),
+{
+    let mut marked: Vec<bool> = Vec::new();
+    while marked.len() < accounts.len()
+        invariant
+            marked@.len() <= accounts@.len(),
+            forall|a: int| 0 <= a < marked@.len() ==> !(#[trigger] marked@[a]),
+        decreases accounts@.len() - marked@.len(),
+    {
+        marked.push(false);
+    }
+    let mut next: usize = 0;
+    while next < seen.len()
+        invariant
+            next <= seen@.len(),
+            marked@.len() == accounts@.len(),
+            forall|a: usize|
+                a < marked@.len() ==> (#[trigger] marked@[a as int] <==> spec_stays(accounts@, a)
+                    && spec_has_entry(seen@.subrange(0, next as int), room, a)),
+        decreases seen@.len() - next,
+    {
+        let entry = seen[next];
+        proof {
+            let read = seen@.subrange(0, next as int);
+            assert(seen@.subrange(0, next + 1) =~= read.push(entry));
+            lemma_one_entry_more(read, entry, room);
+        }
+        if entry.room == room && stays(accounts, entry.account) {
+            marked.set(entry.account, true);
+        }
+        next += 1;
+    }
+    proof {
+        assert(seen@.subrange(0, next as int) =~= seen@);
+    }
+    let mut within: Vec<usize> = Vec::new();
+    let mut account: usize = 0;
+    while account < marked.len()
+        invariant
+            account <= marked@.len(),
+            forall|m: int| 0 <= m < within@.len() ==> (#[trigger] within@[m]) < account,
+            forall|m: int, n: int|
+                0 <= m < n < within@.len() ==> (#[trigger] within@[m]) < (#[trigger] within@[n]),
+            forall|a: usize| #[trigger] within@.contains(a) <==> a < account && marked@[a as int],
+        decreases marked@.len() - account,
+    {
+        let ghost before = within@;
+        if marked[account] {
+            proof {
+                assert forall|a: usize| #[trigger]
+                    before.push(account).contains(a) <==> before.contains(a) || a == account by {
+                    lemma_one_account_more(before, account, a);
+                }
+            }
+            within.push(account);
+        }
+        account += 1;
+    }
+    within
+}
+
+/// An account added at the end is in the list with those before it.
+proof fn lemma_one_account_more(before: Seq<usize>, added: usize, account: usize)
+    ensures
+        before.push(added).contains(account) <==> before.contains(account) || account == added,
+{
+    let after = before.push(added);
+    assert(after[before.len() as int] == added);
+    if before.contains(account) {
+        let k = choose|k: int| 0 <= k < before.len() && before[k] == account;
+        assert(after[k] == account);
+    }
+}
+
+/// PV-24. An entry added at the end puts its account in its room, and nothing
+/// else.
+proof fn lemma_one_entry_more(read: Seq<In>, entry: In, room: u64)
+    ensures
+        forall|account: usize| #[trigger]
+            spec_has_entry(read.push(entry), room, account) <==> spec_has_entry(read, room, account)
+                || (entry.room == room && entry.account == account),
+{
+    let more = read.push(entry);
+    assert forall|account: usize| #[trigger]
+        spec_has_entry(more, room, account) <==> spec_has_entry(read, room, account) || (entry.room
+            == room && entry.account == account) by {
+        assert(more[read.len() as int] == entry);
+        if spec_has_entry(read, room, account) {
+            let i = choose|i: int|
+                0 <= i < read.len() && (#[trigger] read[i]).room == room && read[i].account
+                    == account;
+            assert(more[i] == read[i]);
+        }
+    }
+}
+
+/// PV-24 and PV-28. Where the panel looks through others, an account is in a
+/// room exactly when it stays and has an entry of it.
+proof fn lemma_is_in_in_facts(view: usize, accounts: Seq<Local>, seen: Seq<In>, room: u64)
+    requires
+        spec_looks(view as int, accounts),
+    ensures
+        forall|account: usize| #[trigger]
+            spec_is_in(view as int, accounts, seen, room, account) <==> spec_stays(
+                accounts,
+                account,
+            ) && spec_has_entry(seen, room, account),
+{
+    assert forall|i: int| 0 <= i < seen.len() implies (spec_counts(
+        view as int,
+        accounts,
+        #[trigger] seen[i],
+    ) <==> spec_stays(accounts, seen[i].account)) by {
+        lemma_pv28_counts_in_facts(view, accounts, seen[i]);
+    }
+}
+
+/// PV-28. A panel that looks through nobody lists nothing.
+proof fn lemma_nothing_seen(view: int, accounts: Seq<Local>, seen: Seq<In>)
+    requires
+        !spec_looks(view, accounts),
+    ensures
+        spec_rooms_seen(view, accounts, seen) =~= Seq::<u64>::empty(),
+    decreases seen.len(),
+{
+    if seen.len() > 0 {
+        lemma_nothing_seen(view, accounts, seen.drop_last());
+    }
+}
+
+/// PV-23. The rooms seen are those that an account that stays tells of, all of
+/// them, each once and in the order in which they are first told of.
+proof fn lemma_rooms_seen(view: usize, accounts: Seq<Local>, seen: Seq<In>)
+    requires
+        spec_looks(view as int, accounts),
+    ensures
+        ({
+            let rooms = spec_rooms_seen(view as int, accounts, seen);
+            &&& forall|k: int|
+                0 <= k < rooms.len() ==> spec_is_told(accounts, seen, #[trigger] rooms[k])
+            &&& forall|i: int|
+                0 <= i < seen.len() && (#[trigger] seen[i]).person && spec_stays(
+                    accounts,
+                    seen[i].account,
+                ) ==> rooms.contains(seen[i].room)
+            &&& forall|j: int, k: int|
+                0 <= j < k < rooms.len() ==> (#[trigger] rooms[j]) != (#[trigger] rooms[k])
+                    && spec_first_before(accounts, seen, rooms[j], rooms[k])
+        }),
+    decreases seen.len(),
+{
+    if seen.len() > 0 {
+        let fewer = seen.drop_last();
+        let last = seen.last();
+        let before = spec_rooms_seen(view as int, accounts, fewer);
+        let rooms = spec_rooms_seen(view as int, accounts, seen);
+        lemma_rooms_seen(view, accounts, fewer);
+        lemma_pv28_counts_in_facts(view, accounts, last);
+        assert forall|i: int|
+            0 <= i < seen.len() && (#[trigger] seen[i]).person && spec_stays(
+                accounts,
+                seen[i].account,
+            ) implies rooms.contains(seen[i].room) by {
+            let room = seen[i].room;
+            if i < fewer.len() {
+                assert(fewer[i] == seen[i]);
+            }
+            if before.contains(room) {
+                let k = choose|k: int| 0 <= k < before.len() && before[k] == room;
+                assert(rooms[k] == room);
+            } else {
+                assert(rooms[before.len() as int] == room);
+            }
+        }
+        assert forall|j: int, k: int| 0 <= j < k < rooms.len() implies (#[trigger] rooms[j]) != (
+        #[trigger] rooms[k]) && spec_first_before(accounts, seen, rooms[j], rooms[k]) by {
+            let one = rooms[j];
+            let other = rooms[k];
+            let i = if k < before.len() {
+                choose|i: int|
+                    0 <= i < fewer.len() && (#[trigger] fewer[i]).room == one && fewer[i].person
+                        && spec_stays(accounts, fewer[i].account) && forall|h: int|
+                        0 <= h <= i && (#[trigger] fewer[h]).person && spec_stays(
+                            accounts,
+                            fewer[h].account,
+                        ) ==> fewer[h].room != other
+            } else {
+                choose|i: int|
+                    0 <= i < fewer.len() && (#[trigger] fewer[i]).room == one && fewer[i].person
+                        && spec_stays(accounts, fewer[i].account)
+            };
+            assert forall|h: int|
+                0 <= h <= i && (#[trigger] seen[h]).person && spec_stays(
+                    accounts,
+                    seen[h].account,
+                ) implies seen[h].room != other by {
+                assert(seen[h] == fewer[h]);
+            }
+        }
+    }
+}
+
+/// PV-23 to PV-25 and PV-28. What the literal clauses of [`shared_rooms`] say,
+/// from its answer in the terms of the specification.
+proof fn lemma_shared_in_facts(
+    view: usize,
+    accounts: Seq<Local>,
+    seen: Seq<In>,
+    shared: Seq<SharedRoom>,
+)
+    requires
+        spec_looks(view as int, accounts),
+        shared.map_values(|shared: SharedRoom| shared.room) == spec_rooms_seen(
+            view as int,
+            accounts,
+            seen,
+        ),
+        forall|k: int|
+            0 <= k < shared.len() ==> spec_is_shared(
+                view,
+                accounts,
+                seen,
+                (#[trigger] shared[k]).room,
+                shared[k].opens,
+                shared[k].accounts@,
+            ),
+    ensures
+        forall|k: int|
+            0 <= k < shared.len() ==> (#[trigger] shared[k]).room == spec_rooms_seen(
+                view as int,
+                accounts,
+                seen,
+            )[k],
+        forall|room: u64|
+            spec_rooms_seen(view as int, accounts, seen).contains(room) ==> #[trigger] spec_lists(
+                shared,
+                room,
+            ),
+        forall|k: int, m: int|
+            0 <= k < shared.len() && 0 <= m < shared[k].accounts@.len() ==> spec_stays(
+                accounts,
+                #[trigger] shared[k].accounts@[m],
+            ) && spec_has_entry(seen, shared[k].room, shared[k].accounts@[m]),
+        forall|k: int|
+            0 <= k < shared.len() ==> (#[trigger] shared[k]).accounts@.contains(shared[k].opens)
+                && spec_stays(accounts, shared[k].opens),
+        forall|k: int, i: int|
+            0 <= k < shared.len() && 0 <= i < seen.len() && (#[trigger] seen[i]).room == (
+            #[trigger] shared[k]).room && spec_stays(accounts, seen[i].account)
+                ==> shared[k].accounts@.contains(seen[i].account),
+{
+    assert forall|k: int, m: int|
+        0 <= k < shared.len() && 0 <= m < shared[k].accounts@.len() implies spec_stays(
+        accounts,
+        #[trigger] shared[k].accounts@[m],
+    ) && spec_has_entry(seen, shared[k].room, shared[k].accounts@[m]) by {
+        lemma_is_in_in_facts(view, accounts, seen, shared[k].room);
+        assert(shared[k].accounts@.contains(shared[k].accounts@[m]));
+    }
+    assert forall|k: int, i: int|
+        0 <= k < shared.len() && 0 <= i < seen.len() && (#[trigger] seen[i]).room == (
+        #[trigger] shared[k]).room && spec_stays(
+            accounts,
+            seen[i].account,
+        ) implies shared[k].accounts@.contains(seen[i].account) by {
+        lemma_is_in_in_facts(view, accounts, seen, shared[k].room);
+        assert(spec_has_entry(seen, shared[k].room, seen[i].account));
+    }
 }
 
 /// PV-29. The account a room opens as: the one chosen where it is in the room,
@@ -1975,9 +2519,10 @@ pub fn opens_as(accounts: &[usize], opens: usize, chosen: Option<usize>) -> (as_
         (forall|k: int| 0 <= k < accounts@.len() ==> chosen != Some(#[trigger] accounts@[k]))
             ==> as_account == opens,
 {
-    // The frozen spec's stub.
-    let _ = (accounts, chosen);
-    opens
+    match chosen {
+        Some(account) if has(accounts, account) => account,
+        _ => opens,
+    }
 }
 
 /// PV-26. The first place an account stands at among those of a room.
@@ -2036,9 +2581,44 @@ pub fn next_account(accounts: &[usize], at: usize) -> (next: Option<usize>)
             accounts@[0],
         ),
 {
-    // The frozen spec's stub.
-    let _ = (accounts, at);
-    None
+    if accounts.is_empty() {
+        return None;
+    }
+    let mut place: usize = 0;
+    while place < accounts.len() && accounts[place] != at
+        invariant
+            place <= accounts@.len(),
+            forall|j: int| 0 <= j < place ==> (#[trigger] accounts@[j]) != at,
+        decreases accounts@.len() - place,
+    {
+        place += 1;
+    }
+    proof {
+        lemma_place_of(accounts@, at);
+    }
+    if place < accounts.len() - 1 {
+        Some(accounts[place + 1])
+    } else {
+        Some(accounts[0])
+    }
+}
+
+/// PV-26. The place found is the first one the account stands at, and there is
+/// none only where it is not in the list.
+proof fn lemma_place_of(accounts: Seq<usize>, at: usize)
+    ensures
+        match spec_place_of(accounts, at) {
+            Some(place) => 0 <= place < accounts.len() && accounts[place] == at && forall|j: int|
+                0 <= j < place ==> (#[trigger] accounts[j]) != at,
+            None => forall|j: int| 0 <= j < accounts.len() ==> (#[trigger] accounts[j]) != at,
+        },
+    decreases accounts.len(),
+{
+    if accounts.len() > 0 {
+        let fewer = accounts.drop_last();
+        lemma_place_of(fewer, at);
+        assert forall|j: int| 0 <= j < fewer.len() implies #[trigger] accounts[j] == fewer[j] by {}
+    }
 }
 
 /// PV-18 to PV-20. An account that is gone gives nothing more, neither rooms
@@ -2069,6 +2649,13 @@ pub proof fn lemma_pv18_a_gone_account_takes_only_its_own(
             &&& left != view && names != Some(left) ==> names_after == names
         }),
 {
+    let after = accounts.update(left, Local { gone: true, ..accounts[left] });
+    lemma_others(view, accounts);
+    lemma_others(view, after);
+    lemma_best_source(view, accounts);
+    lemma_best_source(view, after);
+    assert forall|i: int| 0 <= i < accounts.len() && i != left implies #[trigger] accounts[i]
+        == after[i] by {}
 }
 
 /// PV-20 and PV-22. Whatever the user did, the names of the account chosen are
@@ -2097,6 +2684,7 @@ pub proof fn lemma_pv22_names_are_read_or_asked_for(
                 && !source.follows)
         }),
 {
+    lemma_best_source(view, accounts);
 }
 
 /// PV-18, PV-21 and PV-28. Of a profile's accounts, exactly those ask for
@@ -2133,6 +2721,7 @@ pub proof fn lemma_pv21_only_what_would_be_listed_is_asked_for(
             &&& asks ==> spec_counts(view as int, accounts, entry)
         }),
 {
+    lemma_others(view as int, accounts);
 }
 
 /// PV-21. An account that is online, and whose rooms are listed, asks for them
@@ -2222,6 +2811,8 @@ pub proof fn lemma_pv18_to_pv20_in_values()
             )
         }),
 {
+    reveal_with_fuel(spec_others, 9);
+    reveal_with_fuel(spec_best_source, 9);
 }
 
 /// PV-28. Whether an entry counts, in the facts of the two accounts alone: the
@@ -2234,6 +2825,7 @@ pub proof fn lemma_pv28_counts_in_facts(view: usize, accounts: Seq<Local>, entry
             < accounts.len() && !accounts[entry.account as int].gone
             && !accounts[entry.account as int].itself,
 {
+    lemma_others(view as int, accounts);
 }
 
 /// PV-28. An account that leaves takes its entries with it, at once and
@@ -2261,7 +2853,37 @@ pub proof fn lemma_pv28_an_account_that_leaves_takes_its_entries(
                 spec_is_in(view as int, after, seen, room, account) <==> account != left
                     && spec_is_in(view as int, accounts, seen, room, account)
         }),
+    decreases seen.len(),
 {
+    let gone = Local { gone: true, ..accounts[left as int] };
+    let after = accounts.update(left as int, gone);
+    let stays = |entry: In| entry.account != left;
+    reveal(Seq::filter);
+    if seen.len() > 0 {
+        let fewer = seen.drop_last();
+        let last = seen.last();
+        lemma_pv28_an_account_that_leaves_takes_its_entries(view, accounts, fewer, left);
+        lemma_pv28_counts_in_facts(view, accounts, last);
+        lemma_pv28_counts_in_facts(view, after, last);
+        assert(fewer.filter(stays).push(last).drop_last() =~= fewer.filter(stays));
+    }
+    assert forall|room: u64, account: usize| #[trigger]
+        spec_is_in(view as int, after, seen, room, account) <==> account != left && spec_is_in(
+            view as int,
+            accounts,
+            seen,
+            room,
+            account,
+        ) by {
+        assert forall|i: int| 0 <= i < seen.len() implies (spec_counts(
+            view as int,
+            after,
+            #[trigger] seen[i],
+        ) <==> seen[i].account != left && spec_counts(view as int, accounts, seen[i])) by {
+            lemma_pv28_counts_in_facts(view, accounts, seen[i]);
+            lemma_pv28_counts_in_facts(view, after, seen[i]);
+        }
+    }
 }
 
 /// PV-24 and PV-25. A room's accounts and the one it opens as are the only
@@ -2283,6 +2905,38 @@ pub proof fn lemma_pv24_only_one_answer(
         within == other_within,
         opens == other_opens,
 {
+    lemma_rising_lists_are_equal(within, other_within);
+}
+
+/// Two rising lists of the same accounts are one list.
+proof fn lemma_rising_lists_are_equal(one: Seq<usize>, other: Seq<usize>)
+    requires
+        forall|m: int, n: int| 0 <= m < n < one.len() ==> (#[trigger] one[m]) < (#[trigger] one[n]),
+        forall|m: int, n: int|
+            0 <= m < n < other.len() ==> (#[trigger] other[m]) < (#[trigger] other[n]),
+        forall|account: usize| #[trigger] one.contains(account) <==> other.contains(account),
+    ensures
+        one == other,
+    decreases one.len(),
+{
+    if one.len() == 0 {
+        if other.len() > 0 {
+            assert(one.contains(other[0]));
+        }
+    } else {
+        assert(one.contains(one.last()));
+        assert(one.contains(other.last()));
+        let fewer = one.drop_last();
+        let other_fewer = other.drop_last();
+        assert forall|account: usize| #[trigger]
+            fewer.contains(account) <==> other_fewer.contains(account) by {
+            assert(one =~= fewer.push(one.last()));
+            assert(other =~= other_fewer.push(other.last()));
+            assert(one.contains(account) <==> other.contains(account));
+        }
+        lemma_rising_lists_are_equal(fewer, other_fewer);
+        assert(other =~= other_fewer.push(other.last()));
+    }
 }
 
 /// PV-23 to PV-25 and PV-28 in a list written out. The profile is three plain
@@ -2345,6 +2999,125 @@ pub proof fn lemma_pv23_to_pv25_in_values()
             &&& spec_rooms_seen(0, accounts, Seq::empty()) == Seq::<u64>::empty()
         }),
 {
+    let accounts = spec_example_accounts();
+    let seen = spec_example_seen();
+    lemma_example_through(0);
+    lemma_example_through(2);
+    lemma_nothing_seen(3, accounts, seen);
+    lemma_nothing_seen(4, accounts, seen);
+    lemma_nothing_seen(5, accounts, seen);
+}
+
+/// The profile of [`lemma_pv23_to_pv25_in_values`].
+spec fn spec_example_accounts() -> Seq<Local> {
+    let plain = spec_plain_local();
+    seq![
+        plain,
+        plain,
+        Local { online: false, ..plain },
+        Local { gone: true, ..plain },
+        Local { itself: true, same_server: true, ..plain },
+    ]
+}
+
+/// The entries of [`lemma_pv23_to_pv25_in_values`].
+spec fn spec_example_seen() -> Seq<In> {
+    seq![
+        In { room: 3, account: 2, person: false },
+        In { room: 7, account: 2, person: true },
+        In { room: 5, account: 0, person: false },
+        In { room: 8, account: 3, person: true },
+        In { room: 7, account: 0, person: false },
+        In { room: 7, account: 2, person: true },
+        In { room: 9, account: 1, person: true },
+        In { room: 6, account: 4, person: true },
+        In { room: 3, account: 1, person: true },
+        In { room: 3, account: 3, person: true },
+        In { room: 3, account: 4, person: true },
+        In { room: 7, account: 5, person: true },
+    ]
+}
+
+/// PV-23. The rooms of the entries up to one, from those of the entries before
+/// it.
+proof fn lemma_one_entry_read(view: int, accounts: Seq<Local>, seen: Seq<In>, next: int)
+    requires
+        0 <= next < seen.len(),
+    ensures
+        ({
+            let before = spec_rooms_seen(view, accounts, seen.take(next));
+            let entry = seen[next];
+            spec_rooms_seen(view, accounts, seen.take(next + 1)) == if spec_counts(
+                view,
+                accounts,
+                entry,
+            ) && entry.person && !before.contains(entry.room) {
+                before.push(entry.room)
+            } else {
+                before
+            }
+        }),
+{
+    assert(seen.take(next + 1).drop_last() =~= seen.take(next));
+}
+
+/// PV-23 to PV-25. The example's answer through one of its accounts that
+/// stays, which all have the same rooms.
+proof fn lemma_example_through(view: usize)
+    requires
+        view == 0 || view == 2,
+    ensures
+        ({
+            let accounts = spec_example_accounts();
+            let seen = spec_example_seen();
+            &&& spec_rooms_seen(view as int, accounts, seen) == seq![7u64, 9, 3]
+            &&& spec_is_shared(view, accounts, seen, 7, view, seq![0usize, 2])
+            &&& spec_is_shared(view, accounts, seen, 9, 1, seq![1usize])
+            &&& spec_is_shared(
+                view,
+                accounts,
+                seen,
+                3,
+                if view == 2 {
+                    2
+                } else {
+                    1
+                },
+                seq![1usize, 2],
+            )
+        }),
+{
+    let accounts = spec_example_accounts();
+    let seen = spec_example_seen();
+    assert forall|i: int| 0 <= i < seen.len() implies (spec_counts(
+        view as int,
+        accounts,
+        #[trigger] seen[i],
+    ) <==> seen[i].account < 3) by {
+        lemma_pv28_counts_in_facts(view, accounts, seen[i]);
+    }
+    let two = seq![0usize, 2];
+    let alone = seq![1usize];
+    let both = seq![1usize, 2];
+    assert(two[0] == 0 && two[1] == 2 && alone[0] == 1 && both[0] == 1 && both[1] == 2);
+    // The rooms, entry by entry.
+    let none = Seq::<u64>::empty();
+    let one = none.push(7);
+    let more = one.push(9);
+    let all = more.push(3);
+    assert(one[0] == 7 && more[0] == 7 && all[0] == 7 && all[2] == 3);
+    lemma_one_entry_read(view as int, accounts, seen, 0);
+    lemma_one_entry_read(view as int, accounts, seen, 1);
+    lemma_one_entry_read(view as int, accounts, seen, 2);
+    lemma_one_entry_read(view as int, accounts, seen, 3);
+    lemma_one_entry_read(view as int, accounts, seen, 4);
+    lemma_one_entry_read(view as int, accounts, seen, 5);
+    lemma_one_entry_read(view as int, accounts, seen, 6);
+    lemma_one_entry_read(view as int, accounts, seen, 7);
+    lemma_one_entry_read(view as int, accounts, seen, 8);
+    lemma_one_entry_read(view as int, accounts, seen, 9);
+    lemma_one_entry_read(view as int, accounts, seen, 10);
+    lemma_one_entry_read(view as int, accounts, seen, 11);
 }
 
 /// PV-26 and PV-29. What a press answers is what the room then opens as: the
@@ -2365,6 +3138,8 @@ pub proof fn lemma_pv29_a_press_takes_effect(
             ) == next
         }),
 {
+    let now = spec_opens_as(accounts, opens, chosen);
+    lemma_place_of(accounts, now);
 }
 
 /// PV-25 and PV-29. A room of the answer always opens as one of its accounts,
@@ -2427,6 +3202,25 @@ pub proof fn lemma_pv26_every_account_comes_round(accounts: Seq<usize>, times: n
         spec_after_presses(accounts, accounts[0], times) == Some(accounts[times as int]),
         spec_after_presses(accounts, accounts[0], accounts.len()) == Some(accounts[0]),
 {
+    lemma_after_presses(accounts, times);
+    lemma_after_presses(accounts, (accounts.len() - 1) as nat);
+    lemma_place_of(accounts, accounts.last());
+}
+
+/// PV-26. From the first account, so many presses reach the one at that place.
+proof fn lemma_after_presses(accounts: Seq<usize>, times: nat)
+    requires
+        times < accounts.len(),
+        forall|j: int, k: int|
+            0 <= j < k < accounts.len() ==> (#[trigger] accounts[j]) != (#[trigger] accounts[k]),
+    ensures
+        spec_after_presses(accounts, accounts[0], times) == Some(accounts[times as int]),
+    decreases times,
+{
+    if times > 0 {
+        lemma_after_presses(accounts, (times - 1) as nat);
+        lemma_place_of(accounts, accounts[times - 1]);
+    }
 }
 
 /// PV-26 in lists written out.
@@ -2440,6 +3234,7 @@ pub proof fn lemma_pv26_next_in_values()
         spec_next_account(seq![5usize], 5) == Some(5usize),
         spec_next_account(Seq::empty(), 5) == None::<usize>,
 {
+    reveal_with_fuel(spec_place_of, 4);
 }
 
 } // verus!

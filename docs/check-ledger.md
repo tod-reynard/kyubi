@@ -5842,3 +5842,43 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test asks for the new rule, in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, Verus rlimit on `merged` of `room_order::sorting`, flaky check
+
+- **Check**: the Verus gate on `kyubi-core`, whole, run in a cloud
+  container with the pinned Linux release.
+- **Change under test**: the bodies and proofs of component 111's PV-18
+  to PV-29, which touch nothing of `room_order`.
+- **What failed**: "while loop: resource limit (rlimit) exceeded" in
+  `merged`, the merge of the navigator's sort by name; every other
+  function of the crate verified.
+- **Cause**: the same function took 11.8 million rlimit units before
+  D442's specification was frozen, and 32.0 million on the frozen
+  specification, stubs and all, as with the proof: unrelated types and
+  specification functions of another module moved it past the default's
+  30 million. Another solver seed did not help. Its loop unfolded the
+  merge and the reversed list in one query.
+- **Bug**: none.
+- **Follow-up**: this entry's commit: a private lemma,
+  `lemma_merge_from_behind`, says one step of the loop. `merged` takes
+  0.6 million units now, 0.9 million in the crate as it was before D442,
+  and its contract and its code, proof hints aside, are unchanged.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, clippy on the proof of the person panel's other accounts, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets`, after the
+  module had verified.
+- **Change under test**: the bodies of PV-18 to PV-29 in `person.rs`
+  (component 111).
+- **What failed**: `bool_to_int_with_if`,
+  `semicolon_if_nothing_returned` on a `proof` block that ended a
+  branch, `len_zero`, an `expect` in `room_order/sorting.rs` that a
+  removed `proof` block had fulfilled, and an argument that only the
+  proof read (`unused_variables`).
+- **Cause**: the prover ran clippy once, at the end.
+- **Bug**: none.
+- **Follow-up**: written as clippy asks, in this entry's commit; the
+  private function without the argument has a contract that does not
+  need it. The module verified again.
+- **Model**: `claude-opus-5-6`, as the verus-prover, in Claude Code.

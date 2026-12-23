@@ -57564,3 +57564,98 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: until the proof lands the stubs look through nobody, ask
   nothing, list no room, pass the user's choice over and give no next
   account.
+
+### 2026-12-23, Person panel (the profile's other accounts), verified
+
+- **Component and properties**:
+  [111. Person panel](verification.md#111-person-panel), PV-18 to PV-29,
+  all proved: the five functions (`looked_through`, `look_asks`,
+  `shared_rooms`, `opens_as`, `next_account`) with every `ensures`, and
+  the 14 lemmas, against the spec frozen at `a41d9fd4`, unchanged. PV-1
+  to PV-17 verify as they were. The specification's entry is
+  ["Person panel (the profile's other accounts), not verified"](#2026-12-23-person-panel-the-profiles-other-accounts-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification and audit: as in the specification's entry.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that writes the shell's side (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8, not the
+    definition's. No switch of model, no subagent, no escalation to the
+    specifier.
+
+- **Size**: `person.rs` grew from 2,445 to 3,240 lines, from 1,834 to
+  2,580 neither blank nor comment, counted by a script. Six private exec
+  functions (`looks`, `stays`, `name_worth`, `lists`, `has`,
+  `accounts_in`), 13 private lemmas and two private specification
+  functions, the profile and the entries of
+  `lemma_pv23_to_pv25_in_values` by name. Exec and proof lines were not
+  counted apart.
+
+- **Effort**: one session, the wall-clock time not measured. All runs
+  with the pinned release in the container, the module alone about 9 s:
+  - the first whole text: 98 verified, 3 errors, all hints or
+    limitations. `u8::from` of a `bool` is not specified by `vstd`; the
+    induction that two rising lists of the same accounts are one did not
+    name an item of the one list in the other; the values of PV-23 to
+    PV-25 had no proof yet;
+  - the second and third: those values. Unfolding the rooms twelve deep
+    does not go through; one lemma call for each entry
+    (`lemma_one_entry_read`) does;
+  - the fourth: 103 verified, 0 errors.
+
+  A script then took out each hint in turn, and all together in halves,
+  where the module still verified: 55 of 160 were removable alone, and
+  about 50 went. After clippy, `accounts_in` was restated without the
+  panel's account, and verified at once: 104 verified, 0 errors, also
+  under four other seeds (the text before it under eight). The dearest
+  functions, before that last change: `lemma_pv18_to_pv20_in_values`,
+  7.6 million rlimit units of the default's 30, `looked_through` 1.9
+  million, `shared_rooms` 0.9 million.
+
+  The crate whole, `just verus`'s command with `--no-cheating`, about 11
+  minutes: one error in each of the first two runs. The second's was a
+  resource limit in `merged` of `room_order/sorting.rs`; the first's log
+  was cut before its name was read. `merged` fails alike on the frozen
+  specification without this proof, and did not before D442. A private
+  lemma, `lemma_merge_from_behind`, took its loop from 32 million units
+  to 0.6 million; nothing of its contract or its code changed (check
+  ledger, the same day). The final text: 8,080 verified, 0 errors, 11
+  min 39 s. `scripts/verus-api-check.py` has 0 findings, and clippy on
+  `kyubi-core` with its test targets is clean.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the specification's entry; all proved.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: missing, as in the specification's entry.
+
+- **Human help**: none.
+
+- **Unsupported features met**: `u8::from(bool)` has no specification; a
+  `match` over the two facts stands in its place, since clippy refuses
+  the `if`.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the specification's entry; the owner has not
+  read the top-level statements. The prover found no gap.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: what section 111 lists under "Not proved".
+
+- **Notes**: `shared_rooms` reads the entries once, and for each entry
+  that counts and tells of the person looks its room up among those
+  listed so far; for each room it lists it reads the entries once more
+  (`accounts_in`), which marks the accounts in a list of `bool`s, so
+  that they come out rising without a sort. `lemma_others` and
+  `lemma_best_source` carry PV-18 and PV-20 everywhere, and
+  `lemma_pv28_counts_in_facts`, a statement of the specification, is the
+  step from "counts" to the facts of an account in every other proof.

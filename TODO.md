@@ -1660,15 +1660,16 @@ What M6 built is under Done. What is left of the rules in
       verus-auditor ([D89](docs/architecture.md#decision-records)) and
       frozen again the same day with the audit's eight findings answered
       (ledger entry "Person panel (the profile's other accounts), not
-      verified"). The callers are `kyubi-matrix`'s `account/person.rs`
-      and `kyubi-ui`'s `workspace/person.rs`, in the same feature. Left,
-      in order: the proof by the verus-prover, the owner's reading of
-      the top-level statements (the component is on the high-stakes
-      list), and the independent mutation pass
+      verified"); the verus-prover proved the five bodies and every
+      lemma that day (ledger entry "Person panel (the profile's other
+      accounts), verified"). The callers are `kyubi-matrix`'s
+      `account/person.rs` and `kyubi-ui`'s `workspace/person.rs`, in the
+      same feature. Left: the owner's reading of the top-level
+      statements (the component is on the high-stakes list), and the
+      independent mutation pass
       ([D84](docs/architecture.md#decision-records)). Done when the
-      module verifies whole, the ledger says whether the owner has read
-      the statements, and the mutation pass has run with each survivor
-      fixed or explained.
+      ledger says whether the owner has read the statements, and the
+      mutation pass has run with each survivor fixed or explained.
 
 - [ ] What the profile view leaves out
       ([D440, D441](docs/architecture.md#decision-records), built
