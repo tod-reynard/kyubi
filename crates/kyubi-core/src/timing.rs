@@ -786,7 +786,8 @@ impl TurnQueue {
     /// for its turn has ended. With no wait they go now, and the send is
     /// noted. Otherwise another account sent less than the least gap ago, as
     /// after a stall that ended several timers late: nothing is noted, and
-    /// the shell calls this again after the wait.
+    /// the shell waits and then asks for a new turn, which keeps the others
+    /// off again.
     ///
     /// It does not ask whether the account has a turn, nor whether that has
     /// come: waiting for the turn is the shell's.

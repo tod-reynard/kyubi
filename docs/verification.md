@@ -10169,10 +10169,10 @@ task gave it is silent:
     can hold it back again and again, until its last page. On a model of
     a stall with a page every 300 ms, 1927 of 2000 runs held the other
     account for forty pages. On time nothing of this arises: the turns
-    alternate (TM-13). Asking `ask` for a new turn after a refused `due`
-    has waited, in place of `due` again, ends it on the same model (all
-    2000 runs sent within six seconds, after four pages at most), and
-    needs no change here; [TODO.md](../TODO.md) has it for the caller.
+    alternate (TM-13). So after a refused `due` the caller calls `ask`
+    for a new turn, which holds the others off again: on the same model
+    all 2000 runs then sent within six seconds, after four pages at
+    most.
 
 *What the shell is to do.* One queue for all the accounts that can ask
 together: a workspace's, which holds one profile's accounts (D134,
@@ -10184,7 +10184,7 @@ For each request for older rows:
 |---|---|
 | a layout step, or a move that waited for the layout | `ask`, with one reading of the clock for all of the frame's requests (the audit's finding 4) and a fresh seed for each; then waits as told |
 | a step after an answer (the next page, TL-19) | `ask`, with the time of the answer and a fresh seed; then waits as told |
-| any of these, when its wait has ended | `due` with a new reading of the clock (after a wait of none, the ask's own reading); on no wait it sends, otherwise it waits as told and calls `due` again |
+| any of these, when its wait has ended | `due` with a new reading of the clock (after a wait of none, the ask's own reading); on no wait it sends; otherwise it waits as told and calls `ask` again with a fresh seed, for a new turn (reading 13) |
 | a key press or a click, at that moment, in one account's panel | `sent`, and sends at once; no seed is drawn |
 
 An account no seed can be drawn for is refused and `ask` is not called.

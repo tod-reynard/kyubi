@@ -7449,9 +7449,10 @@ frames asked at once (bug B55).
   closer than the least gap, and a turn given does not move.
 - **When the wait ends**, the queue is asked again whether to send. It
   says to wait on only when another account sent less than the least gap
-  ago, as when a stall ends several timers together. So the requests
-  that took a turn keep the least gap from every other account's before
-  them, however late the timers are.
+  ago, as when a stall ends several timers together, and the account
+  then takes a new turn. So the requests that took a turn keep the least
+  gap from every other account's before them, however late the timers
+  are.
 - **What takes a turn**: every request for older rows a workspace makes,
   the page after an answer included. The one exception is the request a
   key press or a click asks for in one account at that moment: it goes

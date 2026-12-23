@@ -2284,13 +2284,9 @@ What M6 built is under Done. What is left of the rules in
       `move_now` and `move_event_now`, at once, and it has to take its
       turn with the frame's others; the page after an answer
       (`step_after_answer`, `paginate_focused`) takes a turn too; and
-      the moves and selections taken at the press call `sent`. To settle
-      before the caller is written: after a refused `due` has waited, §11
-      has it call `due` again; an account can then be held back for as
-      long as another's pages follow each other faster than the least
-      gap (§11, reading 13). Asking `ask` for a new turn there ends that
-      and needs no change of the core. The other two decisions named
-      above (`waits`, and when `laid_out` steps) are not specified yet.
+      the moves and selections taken at the press call `sent`. After a
+      refused `due` has waited, the caller asks for a new turn (§11,
+      reading 13). The other two decisions named above (`waits`, and when `laid_out` steps) are not specified yet.
 
 - [ ] The property test of the queue of turns
       ([verification.md §11](docs/verification.md#11-timing-schedule),
