@@ -108,13 +108,14 @@ has shipped this model for live multi-account since v26.10.0
 `acct-id` (`acct-` followed by a random UUID) to the fields below:
 identity (the label), homeserver, network policy, order and `enabled`,
 and nothing else. Everything else about an account that the user can
-change, such as its marker tag, is an account-scope setting in
-`<config>/accounts/<acct-id>/settings.*`
-([configuration.md](configuration.md#account)). Those settings stay on
-the machine: settings sync, which would carry them in account data under
-a kyubi namespace ([Q18](open-questions.md#for-the-user)), is off by
-default, and turning it on says in the UI that the homeserver will learn
-the client's name ([D23][dr],
+change, such as its marker tag, is an account-scope setting in its
+sealed `<data>/accounts/<acct-id>/settings.enc`
+([configuration.md](configuration.md#sealed-account-settings)). Those
+settings stay on the machine: settings sync, which would carry them in
+account data under a kyubi namespace
+([Q18](open-questions.md#for-the-user)), is off by default, and turning
+it on says in the UI that the homeserver will learn the client's name
+([D23][dr],
 [configuration.md](configuration.md#optional-settings-sync-one-encrypted-blob)).
 Nothing on disk is named with an MXID, room ID or homeserver name
 ([D23][dr]). The registry holds no client or device name either, because
@@ -182,7 +183,7 @@ startup yet
 | `reqwest::Client` | built by `kyubi-net::make_http_client(EgressPermit)` | One per account, so connection pools and TLS session caches are never shared. For Tor accounts it also has its own SOCKS credentials and so its own isolated arti client ([D6][dr], [research/tor-privacy.md §5](research/tor-privacy.md)). |
 | `SyncService`, `RoomListService`, open `Timeline`s, `SpaceService`, `ThreadListService` | account actor | One of each per account ([D4][dr]). |
 | kyubi's own encrypted caches | `<data>/accounts/<acct-id>/media/` | Keyed by (account, mxc). No GPUI image-cache entry is shared between accounts ([research/tor-privacy.md §5](research/tor-privacy.md)). How the media fetcher keys its caches and never falls back to unauthenticated media is [Q73](open-questions.md#settled-by-a-test-or-prototype). |
-| Account-scope settings | `<config>/accounts/<acct-id>/settings.*` | Includes the account's space and room tables ([configuration.md](configuration.md#scopes)). |
+| Account-scope settings | `<data>/accounts/<acct-id>/settings.enc`, and `rooms.enc` beside it for its rooms and spaces | Sealed ([configuration.md](configuration.md#sealed-account-settings), [D620, D146][dr]). |
 | Log span | every tracing span of the actor carries `acct-id`, never the MXID | |
 
 ### Building an account's Client
@@ -699,10 +700,10 @@ everything kyubi holds for the account.
 5. Delete `<data>/accounts/<acct-id>/` (stores, caches and
    `session.enc`), `<cache>/accounts/<acct-id>/`, and the account's
    keyring entries or its keys in `<data>/keys.enc`.
-6. Ask whether to keep or delete `<config>/accounts/<acct-id>/`.
-   Deleting is the default. Keeping lets the user re-add the account
-   later with the same settings, by moving the folder to the new
-   `acct-id`.
+6. Delete `<config>/accounts/<acct-id>/`, if an old plain settings file
+   is still there. The account's settings went with its data in step 5.
+   Until 2026-12-23 the dialog offered to keep them; a sealed file bound
+   to the old `acct-id` is of no use to a new one ([D620][dr]).
 7. Rows that the removed account decrypted for other accounts through
    the key pool revert to undecryptable, because their plaintext lived
    only in memory

@@ -55,6 +55,7 @@ fn load(dir: &Path) -> Settings {
         new_file_format: FileFormat::Jsonc,
     })
     .expect("the settings load")
+    .with_memory_accounts()
 }
 
 /// A workspace under gpui-component's `Root`, which sets the text size each

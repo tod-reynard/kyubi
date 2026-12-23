@@ -1495,8 +1495,6 @@ pub struct RemovalSnapshot {
     pub account: String,
     /// `remove` (sign the device out, then delete) or `forget_locally`.
     pub kind: String,
-    /// Whether the account's settings are kept.
-    pub keep_settings: bool,
     /// `confirm`, `reading` (the key-loss facts), `key_loss` (the warning
     /// waits for `account_removal::ConfirmKeyLoss`), `running` or `failed`.
     pub stage: String,

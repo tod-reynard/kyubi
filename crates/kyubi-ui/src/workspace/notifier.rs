@@ -657,7 +657,8 @@ mod tests {
             },
             new_file_format: FileFormat::Jsonc,
         })
-        .expect("the settings load");
+        .expect("the settings load")
+        .with_memory_accounts();
         for acct in [MUTED, LOUD] {
             settings.set_account(
                 acct,

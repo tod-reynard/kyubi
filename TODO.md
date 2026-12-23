@@ -1259,14 +1259,16 @@ What M6 built is under Done. What is left of the rules in
       spec's stubs, and the row "Wrong-account guards" of that table
       says so.
 
-- [ ] The status bar's independent test (BA-1 to BA-8, component 109;
+- [ ] The status bar's independent test (BA-1 to BA-8, BA-10 and BA-11,
+      component 109;
       [verification.md](docs/verification.md#property-tests-in-the-shell),
-      D77). `kyubi-core::status_bar` is proved (2026-12-22) and has no
-      test that does not come from its specification. Written by neither
-      Verus role, from [D420](docs/architecture.md#decision-records) and
+      D77). `kyubi-core::status_bar` is proved (2026-12-22, and
+      `view_press` 2026-12-23), and has no test that does not come from
+      its specification. Written by neither Verus role, from
+      [D420 and D436](docs/architecture.md#decision-records) and
       [The status bar](docs/ui-and-keyboard.md#the-status-bar), without
       reading the module's specification functions. Done when a test in
-      `kyubi-ui` holds the five functions to the cases in the row "The
+      `kyubi-ui` holds the six functions to the cases in the row "The
       status bar" of that table, and the row says so.
 
 - [ ] The independent test of quiet and its reasons (QT-1 to QT-9, QT-11
@@ -1283,6 +1285,19 @@ What M6 built is under Done. What is left of the rules in
 - [ ] The mutation pass of component 96 (verification.md section 96,
       [D84](docs/architecture.md#decision-records)): mutants 14 to 22
       have not been run. Done when each is killed or explained.
+
+- [ ] The independent test of sealed settings (SD-1 to SD-7, component
+      129;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::sealed_settings`'s specification functions (D77),
+      written from
+      [D620 and D622](docs/architecture.md#decision-records) and the
+      prose of [section 129](docs/verification.md#129-sealed-settings):
+      the account's files in `kyubi-settings`, the editing session in
+      `kyubi-ui`. What it compares is in the row "Sealed settings" of
+      that table. Done when it passes on the proved bodies, fails on the
+      frozen spec's stubs, and the row says so.
 
 - [ ] Message text, component 112 (MT-1 to MT-8;
       [verification.md §112](docs/verification.md#112-message-text),
@@ -8861,10 +8876,35 @@ What is left:
       plan's order: the move of old plain tables into the sealed file,
       and dropping a room's values when the user forgets it, once the
       app can forget a room; presets; the two-window theme test (Q424).
-      Q422 and Q423 are open. Done when a view test sets a setting on
-      two profiles and one room and each context reads its own value,
-      and a test shows that no file under `<config>` holds a room ID
-      after a room edit.
+      Q423 is open. Done when a view test sets a setting on two profiles
+      and one room and each context reads its own value, and a test
+      shows that no file under `<config>` holds a room ID after a room
+      edit.
+
+- [ ] Sealed settings edited as text, and from a terminal
+      ([D620 to D622](docs/architecture.md#decision-records),
+      [configuration.md](docs/configuration.md#editing-sealed-settings-as-text)).
+      Built 2026-12-23: an account's own settings are sealed, and the
+      settings store gives out, checks and takes back the text of one
+      account, room or space. To do: the temporary file and its session
+      in the settings editor, by `kyubi_core::sealed_settings`'s
+      `text_edit_step`; a `kyubi config` subcommand that edits the same
+      texts, authenticated as `kyubi logs` is (D74); the move of old
+      room tables from an account's text into `rooms.enc`
+      (`Settings::fold_rooms`); and a change to `rooms.enc` that starts
+      from the file, under a lock, as one to `settings.enc` does. Done
+      when a test edits each scope through a file and finds every
+      comment again, none is left after an end or a crash, and the
+      command and the app keep each other's changes.
+
+- [ ] Kyubi's data on Windows in the folder that does not roam (B621,
+      [bug-ledger.md](docs/bug-ledger.md)). `<data>` should be
+      `ProjectDirs::data_local_dir`
+      ([privacy-and-security.md](docs/privacy-and-security.md#saved-files))
+      and is `data_dir`. Existing data has to move whole, before
+      anything opens it, or stay usable where it is. Done when a new
+      start on Windows writes nothing under the roaming folder but
+      `<config>`, and an old one's accounts are still there.
 
 - [ ] A lint for settings read in too broad a place (B98,
       [bug-ledger.md](docs/bug-ledger.md)). A setting whose max scope is
