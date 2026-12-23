@@ -560,11 +560,13 @@ through `ClientBuilder::http_client`.
 |---|---|---|---|---|---|---|---|
 | `reqwest` | `0.13.5` | 2026-09-08 | MIT OR Apache-2.0 | 1.85 | `kyubi-net` | `default-features = false`, then `rustls`, `socks`, `http2`, `gzip`, `stream` | API |
 | `hyper-util` | `0.1.21`, transitive | 2026-09-24 | MIT | 1.85 | through reqwest | none added | API; parses SOCKS credentials from the proxy URL ([research/tor-privacy.md](research/tor-privacy.md#1-three-findings-that-block-the-design), R) |
-| `rustls-platform-verifier` | `0.7.1` (reqwest allows `>=0.6.0, <0.8.0`), transitive | 2026-09-24 | MIT OR Apache-2.0 | 1.85 | through reqwest's `rustls` feature. Used only by clients that do not call `tls_certs_only` (below, [Q76](open-questions.md#settled-by-a-test-or-prototype)) | none | API; src for the revocation note below |
+| `rustls` | `0.23.49` | 2026-12-11 | Apache-2.0 OR ISC OR MIT | 1.71 | `kyubi-net` (since 2026-12-23, D720): the TLS configuration it hands to reqwest, for the order of the key exchange groups | `default-features = false`, then `aws_lc_rs`, `std`, `tls12`, all of which reqwest's dependencies turn on anyway | API; src. Moved from 0.23.46, past the cooldown: 0.23.48 puts X25519MLKEM768 and P-384 first by default, 0.23.49 adds the second key share and `ClientConfig::kx_selector`. The source diff from 0.23.46 was read 2026-12-23; the rest is a stricter limit on writes under one TLS 1.2 key, deprecations and the server side |
+| `aws-lc-rs` | `1.19.0` | 2026-10-28 | ISC AND (Apache-2.0 OR ISC) | 1.71 | `kyubi-net`, dev-dependency (since 2026-12-23): a fresh key pair for the test servers of its TLS tests | `default-features = false`, then `aws-lc-sys`, `prebuilt-nasm`, as rustls asks | already in the lockfile through rustls |
+| `rustls-platform-verifier` | `0.7.1` (reqwest allows `>=0.6.0, <0.8.0`) | 2026-09-24 | MIT OR Apache-2.0 | 1.85 | `kyubi-net`, directly since 2026-12-23 (D720), and through reqwest's `rustls` feature. Used only by clients with the core's revocation permit (below, [Q76](open-questions.md#settled-by-a-test-or-prototype)) | none | API; src for the revocation note below |
 | `serde`, `serde_json` | as below | | MIT OR Apache-2.0 | | `kyubi-net` (M4, 2026-12-01): reading the helper's protocol-v1 lines and writing its own | `serde/derive` | API; already in the lockfile |
 | `tokio` | `1.54.1` | 2026-10-21 | MIT | 1.85 | `kyubi-net`: `rt-multi-thread`, `sync`, `time`, `macros`, and since M4 `process` and `io-util` (the supervisor spawns the helper and reads its pipes) | as listed | API |
 | `tower-layer`, `tower-service` | `0.3.3`, `0.3.3` | 2024-08-13, 2024-08-13 | MIT | not declared | `kyubi-net` (M4, 2026-12-01): the connect gate is a reqwest `connector_layer`, written against tower's `Layer` and `Service` traits | default | API; already in the lockfile through reqwest |
-| `webpki-root-certs` | `1.0.12` | 2026-11-10 | CDLA-Permissive-2.0 (cargo-deny exception for this crate alone) | 1.71 | `kyubi-net`: the bundled Mozilla roots that clients without the core's revocation permit (every `tor`, `tor-external` and `proxy` client) pass to `tls_certs_only` ([Q76](open-questions.md#settled-by-a-test-or-prototype)) | defaults | API (crates.io, read 2026-12-01); already in the lockfile through rustls-platform-verifier (M4, 2026-12-01) |
+| `webpki-root-certs` | `1.0.12` | 2026-11-10 | CDLA-Permissive-2.0 (cargo-deny exception for this crate alone) | 1.71 | `kyubi-net`: the bundled Mozilla roots that clients without the core's revocation permit (every `tor`, `tor-external` and `proxy` client) verify against ([Q76](open-questions.md#settled-by-a-test-or-prototype)) | defaults | API (crates.io, read 2026-12-01); already in the lockfile through rustls-platform-verifier (M4, 2026-12-01) |
 
 Why each reqwest feature, from reqwest 0.13.5's feature table (API):
 
@@ -637,22 +639,21 @@ a fetch). What rustls-platform-verifier 0.7.1 asks for per platform
 For a `tor` account, a fetch made by the OS reaches the CA from the real
 address, and an OCSP request names the certificate and so the
 homeserver. [privacy-and-security.md](privacy-and-security.md) proposes
-that `tor`, `tor-external` and `proxy` clients call `tls_certs_only(..)`
-with locally loaded roots, which selects rustls's WebPKI verifier
-instead of the platform one. The root source and its crate are chosen
-with Q76. If Q76 picks bundled Mozilla roots, the candidates are
-`webpki-roots` 1.0.12 and `webpki-root-certs` 1.0.12 (both 2026-11-10,
-MSRV 1.71; webpki-roots describes itself as "Mozilla's CA root
-certificates for use with webpki"; API, read 2026-11-29), whose licence
-`CDLA-Permissive-2.0` is then added to the allow-list with the crate
-named ([cargo-deny](#cargo-deny)). *Built, 2026-12-01 (M4):* `kyubi-net`
-takes `webpki-root-certs` 1.0.12, already in the lockfile and already
-under a cargo-deny exception for that licence. It gives DER
-certificates, which `reqwest::Certificate::from_der` takes as they are.
-A client gets the platform verifier only with the core's permit for the
-operating system's revocation fetches, which the core gives under
-`direct` alone, so every `tor` and `tor-external` client verifies
-against these roots.
+that `tor`, `tor-external` and `proxy` clients verify against locally
+loaded roots with rustls's WebPKI verifier instead of the platform one.
+The root source and its crate are chosen with Q76. If Q76 picks bundled
+Mozilla roots, the candidates are `webpki-roots` 1.0.12 and
+`webpki-root-certs` 1.0.12 (both 2026-11-10, MSRV 1.71; webpki-roots
+describes itself as "Mozilla's CA root certificates for use with
+webpki"; API, read 2026-11-29), whose licence `CDLA-Permissive-2.0` is
+then added to the allow-list with the crate named
+([cargo-deny](#cargo-deny)). *Built, 2026-12-01 (M4):* `kyubi-net` takes
+`webpki-root-certs` 1.0.12, already in the lockfile and already under a
+cargo-deny exception for that licence. It gives DER certificates, which
+rustls's `RootCertStore::add` takes as they are. A client gets the
+platform verifier only with the core's permit for the operating system's
+revocation fetches, which the core gives under `direct` alone, so every
+`tor` and `tor-external` client verifies against these roots.
 
 Feature unification is graph-wide. One dependency that enables reqwest's
 defaults would bring `system-proxy` back for every client. matrix-sdk
@@ -1051,8 +1052,8 @@ What the arti-client features do, from its feature table (API, read at
 workspaces use rustls with the **aws-lc-rs** provider, and nothing else
 provides TLS. In the root workspace D23 fixes the result rather than the
 mechanism: kyubi's HTTP and TLS behaviour is what matrix-sdk's default
-feature set produces, with no post-quantum or cipher change of its own
-([Q105](open-questions.md#for-the-user)), and
+feature set produces, with no cipher change of its own. The key exchange
+is a setting ([D720](architecture.md#decision-records)), and
 [testing-and-automation.md](testing-and-automation.md#12-what-kyubi-presents-on-the-wire)
 checks the ClientHello against a golden fingerprint. `tor/` has no
 D-record yet.
@@ -1061,7 +1062,7 @@ How the provider gets into each graph:
 
 | Workspace | Who brings the provider | Mechanism | Evidence |
 |---|---|---|---|
-| root | `kyubi-net`, through reqwest's `rustls` feature | `rustls` = `__rustls-aws-lc-rs` + platform verifier. matrix-sdk's own reqwest dependency uses `rustls-no-provider`, and matrix-sdk's default `rustls-aws-lc-rs` adds `reqwest/rustls`. matrix-sdk-ui's default turns the same feature on in matrix-sdk | API; src (matrix-sdk 0.20.0 `Cargo.toml`) |
+| root | `kyubi-net`, through its own `rustls` dependency (`aws_lc_rs`, since 2026-12-23) and reqwest's `rustls` feature | `kyubi-net` builds the `ClientConfig` with rustls's `aws_lc_rs::default_provider()` and hands it to reqwest (D720). `rustls` = `__rustls-aws-lc-rs` + platform verifier. matrix-sdk's own reqwest dependency uses `rustls-no-provider`, and matrix-sdk's default `rustls-aws-lc-rs` adds `reqwest/rustls`. matrix-sdk-ui's default turns the same feature on in matrix-sdk | API; src (matrix-sdk 0.20.0 `Cargo.toml`) |
 | `tor/` | `kyubi-tor`, through its direct `rustls` dependency (default features, which include `aws_lc_rs`) | tor-rtcompat's rustls backend does not choose a provider. Its docs say "The application is responsible for calling `CryptoProvider::install_default()` … If they do not, rustls will fail, and arti will not run". `kyubi-tor`'s `main` calls it with the aws-lc-rs provider before building the `TorClient` | src: [tor-rtcompat 0.48.0 `src/impls/rustls.rs`](https://docs.rs/crate/tor-rtcompat/0.48.0/source/src/impls/rustls.rs) |
 
 Reasons for aws-lc-rs:
@@ -1074,8 +1075,8 @@ Reasons for aws-lc-rs:
    hybrid post-quantum handshakes. It also says aws-lc's licence problem
    "has been fixed … since March 2026" (src, the same file).
 3. jsonschema would also pull aws-lc-rs through `tls-aws-lc-rs`, but
-   kyubi turns that off. kyubi's main graph then has exactly one path to
-   a provider: reqwest's `rustls` feature.
+   kyubi turns that off. kyubi's main graph then has exactly one
+   provider, whichever of the paths above enables it.
 
 The cost is the Windows native build: a C compiler, plus NASM or
 prebuilt objects ([Windows](#windows-msvc-build-tools-and-native-code)).
@@ -1177,7 +1178,7 @@ What the two workspaces share, and how drift is prevented
 |---|---|
 | Rust toolchain | root `rust-toolchain.toml` only; `tor/` has none ([verification.md](verification.md#pins)) |
 | `vstd` | same exact pin in both; bumped in one commit (D1) |
-| `tokio`, `rustls`, `tracing`, `secrecy`, `zeroize` | same versions in both lockfiles where semver allows; CI compares the two lockfiles and warns on a difference |
+| `tokio`, `rustls`, `tracing`, `secrecy`, `zeroize` | same versions in both lockfiles where semver allows; CI compares the two lockfiles and warns on a difference. `rustls` differs since 2026-12-23: 0.23.49 in the root, 0.23.46 in `tor/`, where a newer one changes how arti's connections to relays start ([TODO.md](../TODO.md)) |
 | `cargo-deny` config | one `deny.toml` at the root, run against each workspace's manifest |
 
 ## Supply-chain policy
@@ -1605,7 +1606,7 @@ job.
 | No system proxy code | `cargo tree -e features -i reqwest` | no `system-proxy` feature node |
 | One TLS provider | `cargo tree -i aws-lc-sys`, `cargo tree -i ring` | aws-lc-sys present; ring absent, or present only through a path listed in `deny.toml` with a reason |
 | No native-tls | `cargo tree -i native-tls`, in both workspaces | not found |
-| rustls as matrix-sdk's defaults leave it ([D23](architecture.md#decision-records), [Q105](open-questions.md#for-the-user)) | `cargo tree -e features -i rustls`, root workspace only | no `prefer-post-quantum` feature node and no rustls feature matrix-sdk's default graph lacks. `tor/` is exempt: `kyubi-tor` uses rustls's defaults, which include `prefer-post-quantum`, for arti's connections to Tor relays, not to homeservers |
+| rustls new enough for its default to start with X25519MLKEM768 ([D720](architecture.md#decision-records)) | `cargo tree -i rustls`, root workspace | one rustls, 0.23.49 or later. Up to 0.23.47 the feature `prefer-post-quantum` decided the order, and this row asked that nothing turn it on. The golden ClientHello test ([testing-and-automation.md](testing-and-automation.md#12-what-kyubi-presents-on-the-wire)) checks the result |
 | One moxcms | `cargo tree -i moxcms` | one version, the 0.8.x line image requires |
 | No HTTP client in `tor/` | `cargo tree -i reqwest` in `tor/` | not found |
 | One GPUI | `cargo tree -i gpui`; `cargo tree -i gpui-pre` | one `gpui`, 0.3.0; no `gpui-pre` (`gpui-pre-macros` alone is expected) |

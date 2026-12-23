@@ -318,6 +318,8 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q105. Post-quantum key exchange.**
   *Answered by the user, 2026-11-29:* no. Kyubi keeps exactly the TLS
   behaviour of matrix-sdk's default feature set (D23).
+  *Answered anew by the user, 2026-12-23:* yes, first by default, with a
+  setting. Recorded as D720.
 
 - **Q106. HEIC and AVIF attachments.** Which decoder, if any:
   `libheif-rs` (C, LGPL), dav1d through `image`'s `avif-native`, the

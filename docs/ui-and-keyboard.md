@@ -2646,6 +2646,8 @@ waits for a restart. On an account's tab a module whose gate is closed
 for the account marks its settings "inactive here"
 ([features-and-mscs.md](features-and-mscs.md#settings-contributions)).
 
+`network.key_exchange` has the same note as `network.direct.ipv4_only`.
+
 | Keys | Action | Not in text |
 |---|---|---|
 | `j` / `down`, `k` / `up` | next / previous setting, or choice while a list of choices is open (`settings_editor::SelectNext`, `SelectPrev`); `settings_editor::Select {key}` selects one by key | letters only |

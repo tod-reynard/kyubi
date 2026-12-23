@@ -13,7 +13,8 @@ use kyubi_core::egress::{
     Transport,
 };
 use kyubi_net::{
-    ClientError, ClientInputs, SocksEndpoint, SocksSlots, TorAccess, Verifier, make_http_client,
+    ClientError, ClientInputs, KeyExchange, SocksEndpoint, SocksSlots, TorAccess, Verifier,
+    make_http_client,
 };
 use secrecy::ExposeSecret;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -68,6 +69,7 @@ fn the_os_checks_revocation_only_with_the_cores_permit() {
             os_revocation: Some(revocation(NetworkPolicy::Direct).expect("allowed")),
             gate: None,
             proxy: None,
+            key_exchange: KeyExchange::default(),
         },
     )
     .expect("a direct client builds");
@@ -103,6 +105,7 @@ fn a_mismatched_revocation_permit_is_refused() {
             os_revocation: Some(revocation(NetworkPolicy::Direct).expect("allowed")),
             gate: None,
             proxy: None,
+            key_exchange: KeyExchange::default(),
         },
     );
     assert!(matches!(result, Err(ClientError::MismatchedPermit)));
@@ -113,6 +116,7 @@ fn a_mismatched_revocation_permit_is_refused() {
             os_revocation: Some(permit(NetworkPolicy::Direct)),
             gate: None,
             proxy: None,
+            key_exchange: KeyExchange::default(),
         },
     );
     assert!(matches!(result, Err(ClientError::MismatchedPermit)));
@@ -159,6 +163,7 @@ fn unwired_and_incomplete_routes_are_refused() {
             os_revocation: None,
             gate: None,
             proxy: None,
+            key_exchange: KeyExchange::default(),
         },
     );
     assert!(matches!(
@@ -253,6 +258,7 @@ async fn tor_clients_send_names_to_the_proxy_with_their_slots_credentials() {
                 os_revocation: None,
                 gate: None,
                 proxy: None,
+                key_exchange: KeyExchange::default(),
             },
         )
         .expect("a Tor client builds");

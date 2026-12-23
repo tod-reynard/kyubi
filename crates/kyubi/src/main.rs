@@ -53,7 +53,7 @@ use kyubi_core::network::UrlParts;
 use kyubi_core::storage::{KeyStorage, OldFileStep, PassphraseStart};
 use kyubi_matrix::account::manager::{ClientSettings, Manager, RestoreInputs};
 use kyubi_matrix::account::tor_service::{LINGER, TorService, TorSetup};
-use kyubi_matrix::account::{BackupDownload, ReceiveFrom, SendTo, Threading};
+use kyubi_matrix::account::{BackupDownload, KeyExchange, ReceiveFrom, SendTo, Threading};
 use kyubi_matrix::log_events;
 use kyubi_matrix::storage::{
     AccountBook, OsKeyring, PassphraseStore, Registry, SecretStore, StateKey, StoreError, key_move,
@@ -82,6 +82,9 @@ const LOG_FILTER: &str = "log.filter";
 
 /// The D43 setting the account manager passes to the egress decision.
 const IPV4_ONLY: &str = "network.direct.ipv4_only";
+
+/// The D720 setting each account's TLS connections are made with.
+const KEY_EXCHANGE: &str = "network.key_exchange";
 
 /// The NP-4 setting the account manager passes to the core's account policy.
 const REQUIRE_TOR: &str = "network.require_tor";
@@ -343,6 +346,24 @@ fn resolved_ipv4_only(settings: &Settings, context: &Context<'_>) -> Result<bool
         .ok_or_else(|| "network.direct.ipv4_only is not a boolean".to_owned())
 }
 
+/// `network.key_exchange` as the store resolves it in `context`, converted
+/// to the type `build_client` takes (D720). A value that does not resolve
+/// stops the start, as for `network.direct.ipv4_only`.
+fn resolved_key_exchange(
+    settings: &Settings,
+    context: &Context<'_>,
+) -> Result<KeyExchange, String> {
+    let resolved = settings
+        .stack(context)
+        .and_then(|stack| stack.get(KEY_EXCHANGE))
+        .map_err(|e| format!("{KEY_EXCHANGE} did not resolve: {e}"))?;
+    match resolved.value.as_str() {
+        Some("post-quantum") => Ok(KeyExchange::PostQuantum),
+        Some("classical") => Ok(KeyExchange::Classical),
+        _ => Err(format!("{KEY_EXCHANGE} is not one of its values")),
+    }
+}
+
 /// `network.require_tor` as the store resolves it in `context`, the derived
 /// policy value of Tails and Whonix included. A profile may require Tor for
 /// its own accounts (D145), so each account's own context is asked, never
@@ -501,6 +522,7 @@ fn client_settings(settings: &Settings, context: &Context<'_>) -> Result<ClientS
     Ok(ClientSettings {
         require_tor: resolved_require_tor(settings, context)?,
         ipv4_only: resolved_ipv4_only(settings, context)?,
+        key_exchange: resolved_key_exchange(settings, context)?,
         backup_download: resolved_backup_download(settings, context)?,
         receive_from: resolved_receive_from(settings, context)?,
         send_to: resolved_send_to(settings, context)?,
@@ -2027,6 +2049,70 @@ mod tests {
         apply_sets(&mut settings, &[(IPV4_ONLY.to_owned(), "true".to_owned())])
             .expect("the set applies");
         assert_eq!(resolved_ipv4_only(&settings, &window_context()), Ok(true));
+    }
+
+    /// D720: post-quantum key exchange comes first unless a profile or an
+    /// account says otherwise, for the accounts that are restored and for a
+    /// login into each profile alike.
+    #[test]
+    fn the_key_exchange_is_each_profiles_and_accounts_own() {
+        use kyubi_settings::edit::EditOp;
+        use kyubi_settings::write::{Edit, Target};
+
+        let dir = std::env::temp_dir().join(format!("kyubi-key-exchange-{}", std::process::id()));
+        let _clean = std::fs::remove_dir_all(&dir);
+        let mut settings = load_settings(&dir)
+            .expect("an empty config loads")
+            .with_memory_accounts();
+        let ids = [(); 3].map(|()| kyubi_matrix::storage::AcctId::new_random().to_string());
+        let [untouched, in_old, own] = &ids;
+        let default = kyubi_core::settings::DEFAULT_PROFILE;
+        for (acct, profile) in [(untouched, default), (in_old, "old"), (own, default)] {
+            settings.set_account(
+                acct,
+                AccountInfo {
+                    profile: profile.to_owned(),
+                    network: kyubi_core::egress::NetworkPolicy::Direct,
+                },
+            );
+        }
+        for target in [
+            Target::Profile("old".to_owned()),
+            Target::Account(own.clone()),
+        ] {
+            settings
+                .write(&Edit {
+                    target,
+                    condition: None,
+                    key: KEY_EXCHANGE.to_owned(),
+                    op: EditOp::Set("classical".into()),
+                })
+                .expect("the layer is written");
+        }
+
+        let inputs = restore_inputs(&settings, &ids).expect("the accounts restore");
+        for (acct, expected) in [
+            (untouched, KeyExchange::PostQuantum),
+            (in_old, KeyExchange::Classical),
+            (own, KeyExchange::Classical),
+        ] {
+            let id = kyubi_matrix::storage::AcctId::parse(acct).expect("an acct-id");
+            let account = inputs.accounts.get(&id).expect("the account's settings");
+            assert_eq!(account.key_exchange, expected);
+        }
+        let logins = profile_settings(&settings)
+            .expect("the profiles resolve")
+            .into_iter()
+            .map(|(name, own)| (name, own.key_exchange))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            logins,
+            [
+                (default.to_owned(), KeyExchange::PostQuantum),
+                ("old".to_owned(), KeyExchange::Classical),
+            ]
+        );
+        let _removed = std::fs::remove_dir_all(&dir);
     }
 
     /// NP-4: `network.require_tor` resolves to what the settings file says,
