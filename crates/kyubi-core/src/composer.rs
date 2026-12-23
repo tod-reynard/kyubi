@@ -197,6 +197,17 @@ pub proof fn lemma_sl3_a_commands_name_ends_in_one_place(text: Seq<u8>, a: int, 
     }
 }
 
+/// SL-3. Where a command's name ends, for another module's proofs.
+pub(crate) proof fn lemma_sl3_where_a_name_ends(text: Seq<u8>, end: int)
+    requires
+        1 <= end <= text.len(),
+        forall|i: int| 1 <= i < end ==> !spec_separator(#[trigger] text[i]),
+        end < text.len() ==> spec_separator(text[end]),
+    ensures
+        spec_name_end(text, end),
+{
+}
+
 /// SL-6. Whether `mentions` is the mention list of a draft of `len` bytes:
 /// no mention is empty, none ends past the draft's end, and each ends where
 /// the next one starts or before it, so no two share a byte and the list is
@@ -543,7 +554,7 @@ pub enum EnterStep {
 }
 
 /// Whether `mentions` is the mention list of a draft of `len` bytes.
-fn mentions_ok(len: usize, mentions: &[Mention]) -> (ok: bool)
+pub(crate) fn mentions_ok(len: usize, mentions: &[Mention]) -> (ok: bool)
     ensures
         ok == spec_mentions_ok(len as int, mentions@),
 {

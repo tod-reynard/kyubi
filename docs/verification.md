@@ -121,6 +121,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [110. The inbox](#110-the-inbox)
   - [111. Person panel](#111-person-panel)
   - [113. A space's own room order](#113-a-spaces-own-room-order)
+  - [114. The command language](#114-the-command-language)
   - [115. Moderation](#115-moderation)
   - [116. Names of saved layouts](#116-names-of-saved-layouts)
 - [Order of work](#order-of-work)
@@ -222,6 +223,7 @@ attempt, successful or not, is recorded in
 | 110 | The inbox | `kyubi-core::inbox` | IB-1 to IB-14 | The inbox lists what the notification decision would show with notifications on and do-not-disturb off, one event once, under the account that received it first, or the first that it mentions; an (account, room) has at most one group, a muted one none, with the newest five messages the filter wants; invitations stand first, then rooms with an unread mention, the other unread rooms and the rest, the latest first in each; the next unread room is the first of these that is not focused; when rows leave, the selection goes to the next row still there ([D430, D431](architecture.md#decision-records)); specified and verified on 2026-12-22, IB-2 changed and verified again the same day |
 | 111 | Person panel | `kyubi-core::person` | PV-1 to PV-17 | A panel that came back with a saved window asks the homeserver nothing; the profile is asked only when the user opened the panel or asked again, the mutual rooms only with it, where the server offers it and never of oneself, and a key query only on its own button and for a person whose device list matrix-sdk does not follow; a server's word adds no mutual room the account is not joined to; whether a device reads what the account sends, and if not why, is what matrix-sdk-crypto 0.20.1 does under each value of `encryption.send_to`, a block that it passes over included, and of the account's own user's other devices that one held as verified gets any key it asks for; a long text is cut to the longest beginning within its limits of characters and lines, a biography at 4,000 and 60, any other field at 256 and one ([D440, D441](architecture.md#decision-records)); specified, audited and amended 2026-12-22, proved 2026-12-22 |
 | 113 | A space's own room order | `kyubi-core::space_order` | SO-1 to SO-8 | A change of the navigator's order goes to the space while its tab is shown, else to the file component 70 names; the way back to the usual order is offered exactly on the tab of a space that has an own value; a change shows at once and only the answer to the newest one counts, a refusal going back to what the account last said; a space without an own value shows the usual order, and one with an own value the order the account reports to apply; that something else decides over an own value is said at most once for each accepted change ([D450](architecture.md#decision-records)); specified and proved 2026-12-22 |
+| 114 | The command language | `kyubi-core::command` | CL-1 to CL-22, but for CL-19, retired | What stands behind a slash command's name is read by one reader and the command's own table of flags and arguments, and the first mistake refuses the whole command, as does what is missing; no flag becomes part of a reason or of another flag's value, whatever dash or white space it is typed with, and a mention is one word whatever its name holds and no part of a flag; any text can be given as a value and comes back as it was; what completes at the caret is what running takes the word for; a word is told for a whole ID, a pattern or a bare name, and a pattern that names everybody is found however it is written ([D460, D461, D462](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23, one lemma of CL-8 only for tables whose flags' names hold none of the white space it lists |
 | 115 | Moderation | `kyubi-core::moderation` | MO-1 to MO-23 | A person is invited, removed, banned, unbanned or given a power level only as the authorization rules of room version 12 allow it, never by an account outside the room, and a creator is never acted on but by an invitation; a removal, a ban, many acts, a list from a pattern and what the account could not take back ask first, `--yes` never answers the last two, and what became lasting after the user agreed is asked again; an agreement to an act answers only for the room, person, act and membership it was given for, and one to opened permissions or shut out servers only for its room; an act, an edit of a setting, of the permissions and of the server access list each take a permit that holds what may be sent; encryption, a room opened to anyone or read by anyone, a permission for everyone, a fall of the account's own level and servers shut out are each asked about, exactly; no permit exists for a server access list that does not let the account's own server in; an entry has a fault exactly when no server's name could match it ([D470](architecture.md#decision-records), [D471](architecture.md#decision-records), [D472](architecture.md#decision-records), [D473](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 116 | Names of saved layouts | `kyubi-core::saved_layouts` | SV-1 to SV-6 | A layout is saved or renamed only under a name of 1 to 40 characters, with single spaces and none at the ends, that is neither a preset's nor `previous`; a name that is taken is asked about before its layout is replaced, and a rename never takes another layout's name; a profile that keeps 100 layouts gets no new one; what was saved opens by its name ([D480](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23 |
 
@@ -543,6 +545,7 @@ existing one:
 | What `enter` or `o` does on a message: the viewer, the save dialog, its first link or nothing | [97. Received files](#97-received-files), RF-7 | [D301](architecture.md#decision-records) |
 | The media viewer's zoom after a step or a click, from the scale on screen and the one that fits | [97. Received files](#97-received-files), RF-8 to RF-11 | [D301](architecture.md#decision-records) |
 | Which row a reader stands at, the order of a row's readers and how many of them are avatars | [78. Row readers](#78-row-readers) | [ui-and-keyboard.md](ui-and-keyboard.md#read-receipts), [D185](architecture.md#decision-records) |
+| What the text behind a slash command's name gives it, or what is wrong with it; what the word at the caret is and which flags are offered; what a quoted value stands for; whether a draft is a command behind white space; whether two names are one slip apart; what an argument names: a user, a room, a pattern or nothing certain; whom a pattern of user IDs matches and whether it names everybody | [114. The command language](#114-the-command-language) | [D460, D461, D462](architecture.md#decision-records) |
 | Which profile launch activates; which profile is shown after another is shown or disconnected; when an account starts or stops within its profile and when each profile stops at a quit; whether two profiles share an address; a new profile's name; whether the window is hidden from capture during a switch | [92. Profiles](#92-profiles) | [D134, D240, D241](architecture.md#decision-records) |
 | Whether an identity reset starts, which call it makes next, what a cancel, a failed step and a retry do to it, how it ends, whether one is running, which safer ways the dialog names, whether the server took the new keys and how it wants the user to authenticate, what else may touch the account's recovery meanwhile, which of the user's moves a stage takes, and when the reset's button is shown | [106. Identity reset](#106-identity-reset) | [accounts-and-crypto.md](accounts-and-crypto.md#resetting-the-identity), [D390](architecture.md#decision-records) |
 | Which targets a relation of the window names, why a target cannot receive, what a checkbox of the picker does, through which account a room goes, whether a broadcast asks first, the order and pace of its sends and its flags | [49. Sending to several rooms](#49-sending-to-several-rooms) | [D132, D230](architecture.md#decision-records), [plans/multi-room-send.md](plans/multi-room-send.md) |
@@ -30017,6 +30020,410 @@ test is to check it.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 114. The command language
+
+**Purpose.** What stands behind a slash command's name is read by one
+reader and each command's own table: flags as GNU's `getopt_long` has
+them, people or rooms, and a message or a reason
+([D460, D461 and D462](architecture.md#decision-records)). The same
+rules say what completes at the caret. A command may remove or ban
+people, which nothing takes back, so a flag that ends up in a reason or
+a name read as another's does harm. These choices are over plain data,
+so under D15 they are the core's, in `kyubi-core::command`.
+[Component 32](#32-the-composers-draft) still separates the name from
+the rest (SL-3), and
+[component 108](#108-completion-the-emoji-grid-and-stored-drafts) still
+completes the name. When a command asks before it acts is not decided
+here but by the moderation rules, for a command as for a button (D461).
+Specified on 2026-12-22 (ledger entry "The command language, verified"),
+audited, and amended and frozen again the same day. Proved on
+2026-12-23. The proof found one frozen lemma of CL-8 false for a table
+that names a flag with white space that parts no words, and the lemma
+was amended the same day to leave such tables out.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum Takes { Nothing, One, Many }
+pub struct Flag<'a> { pub long: &'a [u8], pub short: Option<u8>, pub takes: Takes }
+pub enum Arguments { None, People { least: usize, most: Option<usize> },
+    Rooms { least: usize, most: Option<usize> } }
+pub enum Follows { Nothing, Message { needed: bool },
+    Reason { needed: bool, flag: Option<usize> } }
+pub struct Table<'a> { pub flags: &'a [Flag<'a>], pub arguments: Arguments, pub follows: Follows }
+pub enum Holds { Text, Mention(usize), Mixed }
+pub struct Span { pub start: usize, pub end: usize, pub holds: Holds }
+pub struct Given { pub flag: usize, pub value: Option<Span> }
+pub struct Reading { pub flags: Vec<Given>, pub args: Vec<Span>, pub rest: Option<usize> }
+pub enum MistakeKind { UnknownFlag, AmbiguousFlag, MissingValue { flag: usize },
+    UnwantedValue { flag: usize }, RepeatedFlag { flag: usize }, DashValue { flag: usize },
+    UnclosedQuote { flag: usize }, TextBehindQuote { flag: usize },
+    FlagInReason, ReasonTwice { flag: usize }, TooMany, NoPlace,
+    MissingArguments, MissingMessage, MissingReason, Malformed }
+pub struct Mistake { pub kind: MistakeKind, pub span: Span }
+pub enum Place { Nothing, Flag { start: usize }, Value { flag: usize, start: usize },
+    Argument { start: usize }, Between { argument: bool }, Rest { start: usize } }
+pub struct Spot { pub place: Place, pub open: Vec<usize> }
+pub struct Name { pub start: usize, pub end: usize }
+pub enum Target { User, Room, Pattern, Bare }
+pub fn read(table: &Table<'_>, text: &[u8], from: usize, mentions: &[Mention])
+    -> Result<Reading, Mistake>;
+pub fn unquote(text: &[u8], mentions: &[Mention], span: Span) -> Vec<u8>;
+pub fn place_at(table: &Table<'_>, text: &[u8], from: usize, mentions: &[Mention],
+    caret: usize) -> Spot;
+pub fn behind_space(text: &[u8]) -> Option<Name>;
+pub fn near(a: &[u8], b: &[u8]) -> bool;
+pub fn matches_pattern(pattern: &[u8], id: &[u8]) -> bool;
+pub fn names_everybody(pattern: &[u8]) -> bool;
+pub fn target(word: &str) -> Target;
+```
+
+`Mention` is component 32's. Every offset is in bytes of the whole
+draft.
+
+**What the shell supplies**, and what is assumed of it:
+
+- `table`: the command's own, a constant of the program or a module's.
+  Any table is taken. A long name that is empty, starts with `-`, or
+  holds `=` or white space can never be typed: no long flag finds it,
+  and the flag is given by its letter alone. A short letter that is no
+  letter of ASCII is never read. A flag with neither is never given and
+  never offered. Of two flags with one name or one letter the first
+  counts. `Follows::Reason`'s `flag` is the flag that gives the reason
+  too, by its place in the table; a place past its end names none. One
+  statement of CL-8 is made only for tables whose long names hold none
+  of the white space that CL-8 lists; what the shell owes for it is
+  below.
+- `text`, `mentions` and `caret` of one moment, as component 108 has
+  them from the text field.
+- `from`: the `rest` of `Draft::Command` for the same text.
+- `word`, for `target`: the text of an argument, or what `unquote` gives
+  for a value that names a person or a room.
+
+**What the shell owes.**
+
+- The long names in its tables are letters, digits and `-` of ASCII, as
+  all of D461's are, so they hold none of the white space of CL-8's
+  list. The tables are constants, so a unit test over all of them says
+  so (an open item of [TODO.md](../TODO.md), "Use the command
+  language").
+- An argument or a value that names a person or a room is taken from the
+  mention where `holds` is `Mention`, and from `target` only where it is
+  `Text`. `Mixed` is refused: a mention's text is a name its owner
+  chose, which can look like another's ID, and `@Carol,` is no name. A
+  mention of `@room` is nobody.
+- `Bare` is refused. A pattern is refused where `names_everybody` holds,
+  and never stands for the account itself (D461). Where a command wants
+  people, a `Room` is refused, and the other way round.
+- When a command asks, and rights and requests, are the moderation
+  rules' (D461).
+- `completion_at` is asked before `place_at`, since the command's name
+  is its to complete.
+
+**Properties.**
+
+- CL-1. Words. The text behind the name splits at the four bytes of
+  white space of SL-3, and at no other white space. White space in a
+  mention does not part a word, so a mention is never cut, whatever its
+  name holds, and what touches a mention belongs to its word. Second
+  statements: `lemma_cl1_words_in_values` and
+  `lemma_cl1_mentions_in_values`; the clauses on a word's ends and its
+  white space in `lemma_cl6_the_arguments_in_plain_terms`; and
+  `lemma_cl1_every_word_moves_on`, that each word is read once.
+
+- CL-2. Long flags. `--name`, up to a `=` or the word's end, is the flag
+  with that name, or else the only one whose name begins so, among the
+  names that can be typed. With none it is unknown and with more it is
+  ambiguous. No byte of a mention is part of a name: a name that one
+  stands in or touches is unknown. Second statements:
+  `lemma_cl2_what_a_long_name_finds`, letter by letter, and
+  `lemma_cl2_whole_and_cut_names_in_values`,
+  `lemma_cl2_wrong_names_in_values` and
+  `lemma_cl2_mentions_are_no_names_in_values`.
+
+- CL-3. Short flags. Where a flag may stand, a `-` with a second byte
+  that is neither white space nor a digit starts one, so `-?` and `-_-`
+  are unknown flags, and `-5` and a `-` alone are none. Behind it stand
+  letters, each a flag, up to the first whose flag takes a value. A
+  mention is no letter. Second statements:
+  `lemma_cl3_letters_together_are_letters_apart` (`-ab` is `-a -b`),
+  `lemma_cl3_letters_together_in_values`,
+  `lemma_cl3_letters_no_flag_has_in_values`,
+  `lemma_cl3_what_is_no_flag_in_values` and
+  `lemma_cl2_mentions_are_no_names_in_values`.
+
+- CL-4. Values. A flag that takes a value has it behind `=`, right
+  behind its letter, or as the next word; one that takes none has none.
+  A mention there is the whole value. Second statements:
+  `lemma_cl4_four_ways_to_give_a_value`, the clause on values in
+  `lemma_cl8_the_flags_in_plain_terms`, and
+  `lemma_cl4_places_of_a_value_in_values`,
+  `lemma_cl4_no_value_in_values` and `lemma_cl4_mentions_in_values`.
+
+- CL-5. Quotations. A value that starts with `"` or `'` goes on to the
+  same mark, white space included; `\` before that mark or before
+  another `\` stands for it; white space or the draft's end follows the
+  closing mark. A mark anywhere else, and one in a mention, is an
+  ordinary character. Second statements:
+  `lemma_cl12_any_text_can_be_a_value`, `lemma_cl5_marks_in_values`,
+  `lemma_cl5_marks_as_text_in_values` and
+  `lemma_cl5_broken_marks_in_values`.
+
+- CL-6. Arguments. A word that starts with the sign of the command's
+  arguments, `@` for people and `#` or `!` for rooms, is one. Flags
+  stand anywhere among them, and `--` ends the flags and the arguments.
+  One argument more than the table allows is refused. Second statements:
+  `lemma_cl6_the_arguments_in_plain_terms`,
+  `lemma_cl6_two_dashes_end_flags_and_arguments`, and
+  `lemma_cl6_arguments_in_values`, `lemma_cl6_too_many_in_values` and
+  `lemma_cl6_two_dashes_in_values`.
+
+- CL-7. The message or the reason starts at the first byte of the first
+  word that is no flag and no argument, or at the first byte behind `--`
+  that is not white space, and runs to the draft's end. A message is not
+  looked at, and neither is what stands behind `--`. A command that
+  takes neither refuses the word. A command without flags and arguments
+  that takes a message reads nothing else, `--` included. Second
+  statements: `lemma_cl7_the_rest_in_plain_terms`,
+  `lemma_cl7_a_message_alone_is_taken_as_it_is`,
+  `lemma_cl6_two_dashes_end_flags_and_arguments`, and
+  `lemma_cl7_messages_in_values`, `lemma_cl7_messages_alone_in_values`
+  `lemma_cl7_reasons_in_values` and
+  `lemma_cl7_reasons_not_looked_at_in_values`.
+
+- CL-8. What a shell allows and this reader refuses, so that no flag is
+  lost:
+  - a value in a word of its own that starts with `-`;
+  - in a reason, what looks like a flag: `--`, a `-` and a letter, or a
+    dash made longer (U+2010 to U+2015, U+2212) with a letter of ASCII,
+    a `-` or another such dash right behind it. It counts at the start
+    of a word and right behind white space that parts no words: a
+    vertical tab, a form feed, U+00A0, U+1680, U+2000 to U+200B, U+2028,
+    U+2029, U+202F, U+205F, U+3000 and U+FEFF. In quotation marks, and
+    in a reason behind `--`, it is text;
+  - the same in a value without quotation marks: a longer dash at the
+    start of a word of its own, and either kind behind such white space;
+  - a flag that takes one value given twice;
+  - a reason where the flag that gives it too was given.
+
+  So where no quotation mark and no `--` alone stand in the way, a
+  `--dry-run` in a command that takes no message is given, or the
+  command is refused. What a longer dash or other white space hides is
+  refused too, or stands in an argument that is no mention. That last
+  sentence is stated for a table whose own long names hold no white
+  space of that list (`spec_plain_names`). Without the condition it is
+  false: where a flag is named `a`, a vertical tab, `-n`, the text `--`
+  and that name is this flag, and the `-n` in it is only a part of the
+  name. No name in D461 is like that. The functions take such a table
+  all the same, and nothing else here has the condition. Second
+  statements: `lemma_cl8_no_flag_is_lost`,
+  `lemma_cl8_no_other_dash_or_space_hides_a_flag`,
+  `lemma_cl8_the_flags_in_plain_terms`, and the eleven lemmas in values
+  named `lemma_cl8_…_in_values`, with D460's `--reason --dry-run` and a
+  reason that ends in `--dry-run`.
+
+- CL-9. The first mistake from the left is the answer, with its kind,
+  its flag and its span. Second statements:
+  `lemma_cl9_what_a_mistake_says`, one clause for each kind, and
+  `lemma_cl9_the_first_mistake_in_values`.
+
+- CL-10. Spans. Each says whether it is exactly one mention and which,
+  holds no byte of any, or holds one beside something else. In a UTF-8
+  text no offset stands inside a character. Second statements:
+  `lemma_cl10_what_a_span_holds` and `lemma_cl10_no_character_is_cut`.
+
+- CL-11. Malformed input. A `from` past the draft's end and mentions
+  that are no mention list of the draft (SL-6) are refused as
+  `Malformed`, and nothing completes over them. Second statements: the
+  literal clause of `read`, and `lemma_cl11_only_over_a_mention_list`,
+  against SL-6's own definition.
+
+- CL-12. What a value stands for: of a quotation the bytes between its
+  marks with its escapes resolved, and of anything else the bytes as
+  they are. A span outside the draft stands for no bytes. Second
+  statements: the literal clause of `unquote`,
+  `lemma_cl12_any_text_can_be_a_value` (quoting any text and reading it
+  gives the text back) and `lemma_cl12_unquoted_in_values`.
+
+- CL-13. The place at the caret, by the text before the caret alone: a
+  flag whose value has not begun, the value of a flag, an argument, the
+  place between two words, the message or the reason, or nothing. Behind
+  a mistake nothing completes; a flag's name still being typed, a
+  quotation still open and a value still to come are no mistakes yet,
+  and neither is what the command still needs. The flags offered are
+  those not given before the caret's word, and those that may be given
+  any number of times, as far as they can be typed. Behind `--` none is,
+  and no argument may follow. Second statements: the literal clauses of
+  `place_at`, `lemma_cl13_which_flags_are_offered`, and the ten lemmas
+  in values named `lemma_cl13_…_in_values`.
+
+- CL-14. Completion and running agree, for every table. At a caret, the
+  place is what `read` makes of the draft cut there, but for what is
+  missing; and of a command that is read without a mistake, every caret
+  in an argument, a value, the message or the reason, or at its end, is
+  at that argument, value, message or reason, from the same first byte.
+  The one exception is a caret behind a `-` with nothing after it, which
+  may become a flag. Second statements:
+  `lemma_cl14_completion_says_what_the_cut_draft_says` and
+  `lemma_cl14_what_runs_is_what_completed`; both are relations between
+  the two functions.
+
+- CL-15. A name behind white space: where white space and then one slash
+  that no second follows start the draft, what stands from behind the
+  slash up to the next white space; else none. White space is of any
+  kind here, CL-1's and CL-8's. Second statements: the literal clause,
+  `lemma_cl15_the_name_a_command_would_have`, against SL-1 and SL-3, and
+  `lemma_cl15_names_in_values` and `lemma_cl15_no_names_in_values`.
+
+- CL-16. Near names: one byte changed, left out or added, or two unlike
+  neighbours swapped. Second statements:
+  `lemma_cl16_every_slip_is_near`, `lemma_cl16_near_is_mutual` and
+  `lemma_cl16_in_values`.
+
+- CL-17. Patterns: `*` stands for any run of bytes, none included, and
+  any other byte for itself, `?` too, over the whole ID. Second
+  statements: `lemma_cl17_without_a_star`, `lemma_cl17_around_a_star`,
+  `lemma_cl17_servers_in_values` and `lemma_cl17_bytes_in_values`.
+
+- CL-18. A pattern names everybody exactly where it matches every user
+  ID of the specification's grammar (ID-6), however it is written.
+  Second statements: the literal clause, that this is so exactly where
+  it matches `@x:y` and `@z:w`, and `lemma_cl18_everybody_in_values` and
+  `lemma_cl18_some_in_values`.
+
+- CL-19. Retired on 2026-12-22, before it was proved: it said when a
+  command asks, which the moderation rules decide (D461). The number is
+  not used again.
+
+- CL-20. Totality. The eight functions have no precondition and never
+  panic.
+
+- CL-21. What is missing. The table says how many arguments a command
+  cannot do without, and whether it needs a message or a reason, which
+  its flag may give too. Where a command would else be read, too few
+  arguments are a mistake, and else a missing message or reason is, each
+  of its own kind, at the draft's end. Every other mistake comes before
+  them, and nothing that completes depends on them. Second statements:
+  the literal clauses of `read`,
+  `lemma_cl21_what_is_missing_counts_last`, a relation between a table
+  and the same table that needs nothing, and
+  `lemma_cl21_arguments_in_values` and
+  `lemma_cl21_messages_and_reasons_in_values`.
+
+- CL-22. Whom a word names. A word that starts with `@` and holds a `*`
+  is a pattern; else a whole user ID is a user, and a whole room address
+  or room ID a room; and anything else is a bare name, which names
+  nobody for certain. What is whole is what `UserId::parse`,
+  `RoomAlias::parse` and `RoomId::parse` take (component 4, ID-1 and
+  ID-2). Second statements: the literal clauses of `target`, and
+  `lemma_cl22_people_in_values` and `lemma_cl22_rooms_in_values`.
+
+Each contract determines its answer. Each stub of the frozen spec fails
+it: everything is refused as malformed, nothing completes, no name is
+found, near or matched, and every word is a bare name.
+
+**What CL-18 counts.** The two IDs share nothing but `@` and `:`, so a
+pattern that matches both has no other byte beside its `*`, and has a
+`*` wherever they differ. It is `*` alone, `*@*`, `@*`, `*:*`, `@*:*` or
+`*@*:*`, with any number of `*` where one stands. Each matches every ID
+that has a name and a server.
+
+**What `target` rests on.** The contracts of the three `parse` functions
+of `kyubi-core::ids` are exact, `Ok` exactly where the text's bytes are
+such an ID, so the body can call them. They take a `&str`, and so does
+`target`; the shell slices the draft at a span, which cuts no character
+(CL-10).
+
+**Readings chosen**, where D460 to D462 are silent:
+
+- What touches a mention belongs to its word, so `@Carol,` and
+  `@Carol@Bob` are one argument each, whose `holds` is `Mixed` and which
+  the shell refuses. Ending the word with the mention would remove Carol
+  alone, with `, @Bob` as the reason.
+- A mention is never a flag and starts no quotation, by its name. A `-`
+  right before one, where a flag may stand, is an unknown flag, whatever
+  the mention's text is, a digit included.
+- In a reason the look of a flag is judged by the bytes, those of a
+  mention behind the dash included, so a `-` right before a mention
+  whose text starts with a letter is refused there.
+- A word in quotation marks is no argument, whatever stands inside, as
+  its first byte is the mark. It starts the message or the reason, or
+  has no place.
+- `-5` and a `-` alone are no flags, in every position. As a value in a
+  word of its own each is refused, since D460 refuses there whatever
+  starts with a `-`.
+- `-_-` and `-?` before a message or a reason are unknown flags; in a
+  reason that has begun they are text, as D460 has it.
+- `--` in a reason that has begun is refused, as D460 has it for every
+  word that starts with `--`. Before the reason it ends the flags and
+  the arguments; a second one behind it is text.
+- **A value given by a flag is held to what a reason is**, in what a
+  longer dash or other white space hides: `--reason —dry-run` and
+  `--reason spam` with a wide space and `--dry-run` behind it are
+  refused. D460 names both ways only for the reason behind the
+  arguments, but a ban would run for real all the same. The mistake is
+  `DashValue`. Behind `=` and right behind a letter a longer dash that
+  starts the value is taken, as a `-` is, and quotation marks take
+  everything.
+- Between the arguments, a flag behind other white space makes the
+  argument one that names nobody, and at the start of a word it starts
+  the reason, which is then refused, or the message. In a flag's name it
+  makes the flag unknown. An argument of `@carol`, a wide space and
+  `--in=#a:b` is an old user ID by its grammar, which allows any byte in
+  a name; `target` takes it for a user, whom no server has.
+- A `-` followed by a longer dash is no flag in a reason, as D460's
+  words there are a `-` and a letter, or `--`.
+- The white space that is looked at is CL-8's list. U+0085, which
+  Unicode counts as white space, and U+180E and U+2060 are not in it.
+- An empty value behind `=` is a value, as `getopt_long` has it, and
+  counts as a reason given. `-r=text` gives the value `=text`, as there.
+- A flag that takes nothing may be given twice, since D460 refuses only
+  one that takes a value.
+- `/msg @carol @bob hello` is refused where one argument is allowed: it
+  would send Carol what was meant for two. `/msg @carol -- @bob hello`
+  says it.
+- In a reason a quotation shields flags only where it is closed and
+  white space or the draft's end follows. An open mark there is an
+  ordinary character and no mistake, so `'tis enough` is a reason, and
+  the flags behind such a mark are still found.
+- A reason given twice is refused as `ReasonTwice`, from the reason's
+  first byte on, before a flag that stands in it is.
+- Of two things missing the arguments are named first. A needed message
+  is there as soon as it has a byte that is not white space of ASCII.
+- The message and the reason are taken with their quotation marks.
+  `unquote` is for values.
+- A flag's name ends at the first `=`. `--=text` names nothing, also for
+  a command with one flag.
+- Names and letters are told apart by case, as `getopt_long` does.
+- A place in the reason is the reason's even where the command is
+  refused for the reason: behind a flag in it, and for a reason given
+  twice.
+- Behind a mistake nothing completes, though the words behind it might
+  be told apart, since running stops there too. In a flag's name that a
+  mention touches nothing completes either.
+- The name behind white space ends at white space of any kind, where
+  SL-3 ends a command's name at the four of ASCII alone. So a draft of a
+  space, `/ban`, a wide space and `@carol` is not sent to the room.
+- `near` counts bytes: `é` for `e` is two slips. Command names and flags
+  are ASCII.
+- A pattern is compared by bytes and by case.
+- `@*:*.*` misses servers without a dot, so it does not name everybody,
+  though it may match every member of a room. The question lists whom it
+  matches (D461).
+- An old user ID that holds a `*` can only be named by a mention: typed,
+  it is a pattern, which asks. A room address that holds one is that
+  room's; there are no patterns of rooms.
+
+**Not proved.** That the long names in the shell's tables are plain, as
+CL-8 has it; that the shell takes its facts at one moment, resolves
+patterns, spaces and mentions as said, and refuses what `target` calls
+bare; what the menu lists and how an entry is written into the draft;
+the usage line; that the result of `unquote` is UTF-8, which follows for
+UTF-8 text from the bytes left out being ASCII; and the time the
+functions take, which the prover keeps by passing over the text once.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 115. Moderation
 
 **Purpose.** What an account does to other people in a room, or to the
@@ -30786,6 +31193,7 @@ island lands.
 | Message search | `kyubi-matrix` | Built 2026-12-22 (`tests/message_search_rules.rs`, and `account/search_tests.rs` for the shell's obligations), by the implementer of the search, neither Verus role ([D77](architecture.md#decision-records)), from D360 and D361 without reading the specification functions: random queries of words, `from:` and `has:` over random messages with small alphabets, against a reference with the standard library (`split`, `str::contains`, `str::starts_with`), and the places highlighted against the same reference's; random hits put in one by one, against a stable sort cut to the limit; every part of a text of up to thirteen code points; every list of up to four edits, against the standard library's greatest by time and place; and every input of `loads_on` with `left` at 0, 1, 2 and the greatest, against the sentence of MS-10. It also checks the shell's three obligations of section 103: every Unicode white space reaches the core as U+0020, in query and text; the parts of one message are joined with U+0020, so no word matches across two; and the places answered, which are places in the folded text, are mapped back to the text drawn |
 | Person panel | `kyubi-matrix` | Not built: `kyubi-core::person` is specified and proved (2026-12-22). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The person panel's property test"), for neither Verus role ([D77](architecture.md#decision-records)), written from D440, D441 and matrix-sdk-crypto's source without reading the specification functions: `person_asks` over every cause and the three facts, the list built through a `match` with no wildcard, against D441's sentences; `mutual_rooms` over random lists against the standard library's `filter`; `text_cut` over random texts with line breaks, wide characters and both limits from 0, against `split`, and `field_cut` over texts about D440's limits, the numbers written out; and `device_reads` against the library itself: with an `OlmMachine` or a mock homeserver, each value of `send_to`, own identity missing, unverified and verified, the person's identity missing, unverified, verified and changed, and devices signed, unsigned, blocked, ignored, marked as verified and dehydrated, another person's and the account's own user's, comparing the answer from the shell's own conversion with the devices the room key was sent to, or with the error, and `OnRequest` with whether the library answers an `m.room_key_request` of a device it sent nothing to |
 | Copied text | `kyubi-ui` | Built 2026-12-22 (`copied_tests.rs`), by the implementer of the text selection, neither Verus role (D77), from D207 without reading the specification functions: texts of characters of one to four bytes with random spoilers, rising and apart and also in any order, overlapping, empty or reversed, and every stretch of them, against a reference that paints the text character by character. Every piece is sliced out of the text. View tests (`workspace/mouse_tests.rs`) copy a masked spoiler, a part of one, and a revealed one |
+| The command language | `kyubi-ui` | Built 2026-12-23 by neither Verus role ([D77](architecture.md#decision-records)), in `src/command_rules_tests.rs`, from D460 to D462, the prose of CL-1 to CL-22, the comments of the public types and the signatures, by an author who had not read the specification functions, contracts or bodies of `read` and its siblings. `read` against a second reader that goes over the draft's characters, each of which knows its mention: D460's examples and the readings chosen, every line of up to three of 21 words for nine commands, and 12,000 random drafts of flags, values, quotations, mentions, dashes and white space of every kind, for tables of every kind with needed arguments, messages and reasons, each kind of mistake seen; `place_at` at every caret of 3,000 such drafts against the second reader on the draft cut there, and against `read` (CL-14); 31 command lines against what util-linux's `getopt`, which calls glibc's `getopt_long`, answered on 2026-12-23, written down in the test; `unquote` over every stretch of short texts and any text quoted and read back; a `--dry-run` that is never lost (CL-8); `near` over all pairs of names of up to four of three letters and every slip of three names; `matches_pattern` against regular expressions, and long patterns of `*`; `names_everybody` over all patterns of up to six of five characters; `target` against ruma's parsers; `behind_space` with every character up to U+FFFF before the slash and behind the name; and arbitrary bytes, offsets and mention lists for the absence of a panic and for `Malformed`. All 17 fail on the frozen spec's stubs and pass on the proved bodies, and 20 deliberate slips in its models, tried one at a time, each made it fail. It looks past two answers of `place_at` that the prose does not give: a flag offered though flags before it have its name and its letter, which the shell's `well_formed` refuses in a table, and the `-rb` of `-ra -rb` called a flag being typed, where `-ra -r=b` completes nothing. Left out: a live `getopt_long`, which needs unsafe code, and the time the functions take, but that long patterns end. Apart from it, a unit test beside the shell's tables (`workspace/slash.rs`) holds every long name in them to letters, digits and `-` of ASCII, which CL-8 rests on |
 | The inbox | `kyubi-ui` | Not built: `kyubi-core::inbox` is specified and proved (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D430, D431, ui-and-keyboard.md and the prose of IB-1 to IB-14 without reading the specification functions: `listed` over every combination of flags, thread modes and subscriptions, built through a `match` with no wildcard, against `decide_notification` with both switches set; random rooms and messages of few accounts and room numbers, with invited, muted, direct and repeated rooms, against a reference that hands each room's unread count out to its messages from the newest and sorts with the standard library, under every filter and with and without the read messages; `next_unread` against the groups; `note_added` over one event that several accounts receive, in every order and with every choice of whom it mentions, where a mention must be shown as one of an account it mentions; and `reselect` over every pair of short lists |
 | Profiles | `kyubi-ui` | Built 2026-12-22 (`profiles_tests.rs`), by a subagent of the implementer that played neither Verus role (D77) and read no specification function: every launch of three profiles against the numbered list of configuration.md; random runs of the table's steps against a history of showings kept by the test, with the neighbours and the moves after each step; quits over many seeds; every pair of short lists of exits; names of labels against a model written by hand and what is taken; the four cases of capture |
 | Identity reset | `kyubi-matrix` | Not built: `kyubi-core::identity_reset` is specified and proved (2026-12-22). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The identity reset's property test"), for neither Verus role ([D77](architecture.md#decision-records)): every stage under every input, built through a `match` with no wildcard, against the table of [accounts-and-crypto.md](accounts-and-crypto.md#resetting-the-identity); every run of up to four inputs and random longer ones against a history the test keeps itself, for the order of the calls and of the deletion above all; the nine pairs of reads behind the safer ways; every end of a call with every pair of reads of the master key; the flows of a server; and the gate, the moves and the button over every stage and state |
