@@ -73,7 +73,7 @@ found is answered under I or V, which would have come before it.
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 5: B16, B93, B126, B269, B350 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 4: B24, B25, B26, B551 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 8: B40, B41, B44, B45, B48, B142, B271, B326 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
-| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 14: B49, B109, B110, B173, B177, B197, B238, B354, B355, B405, B437, B438, B439, B550 | yes, with every change |
+| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 15: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B405, B437, B438, B439, B550 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 6: B58, B81, B211, B407, B474, B475 | in part, since 2026-12-23: `planted_tests` in `kyubi-automation`, over the endpoint's replies in sessions the core refuses and in fixture sessions; not over log lines on disk, notifications or the tree handed to the OS |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 1: B65 | yes, since 2026-12-23: `start_rules_tests` in `kyubi`, over every root as plain data and, for a development build, on disk |
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background; an overlay stays inside the window | 7: B56, B71, B111, B116, B120, B216, B217 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace"); overlays inside the window: the palette alone, by its own test |
@@ -3484,6 +3484,29 @@ found is answered under I or V, which would have come before it.
   sides added at one place and that share a name become one import. An
   import that one of them has at another place of the file is still
   found only by CI.
+
+### B174. 2026-12-23, a landing puts one entry into the check ledger several times
+
+- **Found by**: another agent, whose shared runs failed the Markdown
+  lint.
+- **Where**: `merged_tree` in `scripts/land.py` and `merge` in
+  `scripts/merge_records.py`, both scripts.
+- **What goes wrong**: several features carried the same entry of
+  [check-ledger.md](check-ledger.md), word for word, because the same
+  check had failed for each. The merge of the records keeps what both
+  sides added, and git sees no conflict where the copies stand at
+  different places, so the shared runs 51409558722 and 51409876918 held
+  the entry three times and twice. rumdl refuses a heading that is there
+  twice, so such a run fails though no feature in it is at fault.
+- **Since**: 2026-12-22, with [D221](architecture.md#decision-records).
+- **Would have caught it first**: the change's own tests
+  ([E](#checks-the-entries-call-for)), with the case of one entry that
+  two features bring.
+- **Regression test**: `test_shared_entry` in `scripts/land-test.py`.
+- **Fixed by**: this entry's commit. In the records an entry with a
+  heading that both sides brought stands once. If the two texts under
+  one heading differ, the features conflict, and the later one waits for
+  the next run instead of failing this one.
 
 ### B200. 2026-12-22, an edit opens with the text a spoiler in a link hides
 

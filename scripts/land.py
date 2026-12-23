@@ -175,14 +175,21 @@ def merged_tree(base: str, rev: str) -> str:
     # Git may put two declarations at one place in the wrong order without a
     # conflict, which the format check would find only on CI.
     fork = out("merge-base", base, rev)
-    changed = [set(git("diff", "--name-only", "--no-renames", "--diff-filter=M", "-z", fork, side, "--", "*.rs").stdout.split("\0"))
-               for side in (base, rev)]
+    changed = [set(git("diff", "--name-only", "--no-renames", "--diff-filter=M", "-z", fork, side, "--", "*.rs",
+                       *merge_records.RECORDS).stdout.split("\0")) for side in (base, rev)]
     for path in sorted((changed[0] & changed[1]) - {""} - settled.keys()):
         info, oid = out("ls-tree", tree, "--", path).split("\t")[0].rsplit(" ", 1)
         before = blob(oid)
         try:
-            after = merge_records.tidy(before, ".rs")
+            if path in merge_records.RECORDS:
+                # Nor does it see an entry that both sides brought (B174).
+                sides = (blob(out("rev-parse", f"{side}:{path}")).decode() for side in (base, rev))
+                after = merge_records.once(*sides, before.decode()).encode()
+            else:
+                after = merge_records.tidy(before, ".rs")
         except merge_records.Unsettled:
+            if path in merge_records.RECORDS:
+                raise Conflict(path) from None
             continue
         if after != before:
             settled[path], modes[path] = after, info.split()[0]
