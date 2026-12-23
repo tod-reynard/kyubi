@@ -3387,15 +3387,18 @@ pub closed spec fn spec_is_us(accounts: Seq<Local>) -> bool {
         0 <= i < accounts.len() && !(#[trigger] accounts[i]).gone && accounts[i].itself
 }
 
-/// PV-30. What the button of a device does: nothing for one of the user's own,
-/// and otherwise the reverse of what the device is now.
+/// PV-30. What the button of a device does. One of the account's own user has
+/// none. On any other it lifts the block the account has set, whoever the
+/// person is, and sets one only where the person is no user of the profile's.
 pub closed spec fn spec_block_button(accounts: Seq<Local>, device: PersonDevice) -> Option<
     BlockAct,
 > {
-    if device.this || device.own_user || spec_is_us(accounts) {
+    if device.this || device.own_user {
         None
     } else if device.trust == Trust::Blocked {
         Some(BlockAct::Lift)
+    } else if spec_is_us(accounts) {
+        None
     } else {
         Some(BlockAct::Set)
     }
@@ -3405,21 +3408,27 @@ pub closed spec fn spec_block_button(accounts: Seq<Local>, device: PersonDevice)
 /// what a press does, from what the panel's account knows of the device.
 /// `accounts` is the profile's, as [`looked_through`] takes it.
 ///
-/// - PV-30: a device of the user's own has none: one of the account's own
-///   user, the one it runs on among them, or of the user of another account
-///   that stands in the profile. Any other has one, a dehydrated device
-///   included, and whatever else is true of it: it lifts the block where this
-///   account blocks the device and sets one where it does not.
+/// - PV-30: a device of the account's own user has none, the one it runs on
+///   among them. Any other that this account blocks has one that lifts the
+///   block, whoever the person is: an account may say only after the block was
+///   set that the person is its user. One that is not blocked has a button that
+///   sets a block, unless the person is the user of an account that stands in
+///   the profile; then it has none. A dehydrated device is like any other, and
+///   nothing else that is true of a device counts.
+/// - So asked with the trust [`Trust::Unset`] it says whether a block may be
+///   set on the device at all: exactly where the answer is [`BlockAct::Set`].
 /// - PV-37: the function has no precondition and never panics.
 pub fn block_button(accounts: &[Local], device: PersonDevice) -> (button: Option<BlockAct>)
     ensures
         button == spec_block_button(accounts@, device),
-        // PV-30. Whose device has none.
-        button is None <==> device.own_user || device.this || exists|i: int|
-            0 <= i < accounts@.len() && !(#[trigger] accounts@[i]).gone && accounts@[i].itself,
-        // PV-30. And which way it goes.
-        button == Some(BlockAct::Lift) ==> device.trust == Trust::Blocked,
-        button == Some(BlockAct::Set) ==> device.trust != Trust::Blocked,
+        // PV-30. When it lifts a block: the profile has no say in it.
+        button == Some(BlockAct::Lift) <==> device.trust == Trust::Blocked && !device.own_user
+            && !device.this,
+        // PV-30. When it sets one: on nobody's device who is the user of an
+        // account that stands in the profile. In every other case there is none.
+        button == Some(BlockAct::Set) <==> device.trust != Trust::Blocked && !device.own_user
+            && !device.this && forall|i: int|
+            0 <= i < accounts@.len() ==> (#[trigger] accounts@[i]).gone || !accounts@[i].itself,
 {
     if device.this || device.own_user || is_us(accounts) {
         None
@@ -3452,15 +3461,20 @@ fn is_us(accounts: &[Local]) -> (us: bool)
     false
 }
 
-/// PV-30 with PV-9. A button does what it says: once it set a block the device
-/// gets no key, whatever `send_to` says, and the button lifts it; once it
-/// lifted one the device is not said to be blocked, and the button sets one. A
-/// device it is not offered for stays without it.
+/// PV-30 with PV-9. A button does what it says. Once it set a block the device
+/// gets no key, whatever `send_to` says, and the button lifts it, whatever the
+/// profile has become by then (`later`): so no block it set is without a way
+/// back (B388). Once it lifted one the device is not said to be blocked, and the
+/// button sets one again, or is gone where the person is the user of an account
+/// that stands in the profile. A device it is not offered for has none after a
+/// lift either, and has one that lifts, should it be blocked all the same,
+/// unless it is the account's own user's.
 pub proof fn lemma_pv30_a_button_does_what_it_says(
     send_to: SendTo,
     own: OwnIdentity,
     owner: OwnerIdentity,
     accounts: Seq<Local>,
+    later: Seq<Local>,
     device: PersonDevice,
 )
     ensures
@@ -3471,13 +3485,23 @@ pub proof fn lemma_pv30_a_button_does_what_it_says(
                 Some(BlockAct::Set) => {
                     let reads = spec_device_reads(send_to, own, owner, blocked);
                     &&& reads == DeviceReads::Blocked || reads is NothingSent
-                    &&& spec_block_button(accounts, blocked) == Some(BlockAct::Lift)
-                },
-                Some(BlockAct::Lift) => {
-                    &&& spec_device_reads(send_to, own, owner, lifted) != DeviceReads::Blocked
+                    &&& spec_block_button(later, blocked) == Some(BlockAct::Lift)
                     &&& spec_block_button(accounts, lifted) == Some(BlockAct::Set)
                 },
-                None => spec_block_button(accounts, blocked) is None && spec_block_button(accounts, lifted) is None,
+                Some(BlockAct::Lift) => {
+                    let us = exists|i: int|
+                        0 <= i < accounts.len() && !(#[trigger] accounts[i]).gone
+                            && accounts[i].itself;
+                    &&& spec_device_reads(send_to, own, owner, lifted) != DeviceReads::Blocked
+                    &&& us ==> spec_block_button(accounts, lifted) is None
+                    &&& !us ==> spec_block_button(accounts, lifted) == Some(BlockAct::Set)
+                },
+                None => {
+                    let own_user = device.this || device.own_user;
+                    &&& spec_block_button(accounts, lifted) is None
+                    &&& own_user ==> spec_block_button(later, blocked) is None
+                    &&& !own_user ==> spec_block_button(later, blocked) == Some(BlockAct::Lift)
+                },
             }
         }),
 {
@@ -3511,13 +3535,21 @@ pub proof fn lemma_pv30_buttons_in_values()
             >
         }),
         // The person is the user of another account of the profile, and then of
-        // one that has left it.
+        // one that has left it. A block that was set before that was known can
+        // be lifted, and is not set again.
         ({
             let device = spec_plain_device();
+            let blocked = PersonDevice { trust: Trust::Blocked, ..device };
             let us = Local { itself: true, ..spec_plain_local() };
             let left = Local { gone: true, ..us };
             &&& spec_block_button(seq![spec_plain_local(), us], device) == None::<BlockAct>
+            &&& spec_block_button(
+                seq![spec_plain_local(), us],
+                PersonDevice { trust: Trust::Verified, ..device },
+            ) == None::<BlockAct>
+            &&& spec_block_button(seq![spec_plain_local(), us], blocked) == Some(BlockAct::Lift)
             &&& spec_block_button(seq![spec_plain_local(), left], device) == Some(BlockAct::Set)
+            &&& spec_block_button(seq![spec_plain_local(), left], blocked) == Some(BlockAct::Lift)
         }),
 {
 }
