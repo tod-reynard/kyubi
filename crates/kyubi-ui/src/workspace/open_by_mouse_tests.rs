@@ -434,8 +434,8 @@ fn the_side_buttons_leave_the_keys_where_a_layer_has_them(cx: &mut TestAppContex
 
     workspace.update_in(cx, |ws, window, cx| {
         let (weak, name) = (cx.entity().downgrade(), Text::from("first".to_owned()));
-        let mode = ws.mode;
-        let picker = cx.new(|cx| RoomPicker::new(weak, 0, Vec::new(), name, mode, window, cx));
+        let tokens = ws.tokens.clone();
+        let picker = cx.new(|cx| RoomPicker::new(weak, 0, Vec::new(), name, tokens, window, cx));
         picker.update(cx, |p, cx| p.focus(window, cx));
         ws.room_picker = Some(picker);
         cx.notify();

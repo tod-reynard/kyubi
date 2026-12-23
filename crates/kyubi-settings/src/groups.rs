@@ -55,6 +55,19 @@ pub enum AppearanceMode {
     Dark,
 }
 
+/// How strongly the theme's colours stand apart (D400, D401).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Contrast {
+    /// Follow the operating system's high-contrast setting.
+    #[default]
+    System,
+    /// The ordinary light and dark themes.
+    Normal,
+    /// The high-contrast light and dark themes.
+    High,
+}
+
 /// The colour of the focused panel's border, while the centre is split.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -152,6 +165,13 @@ pub struct Appearance {
     #[setting(max_scope = "profile", keywords = ["theme", "dark", "light"])]
     pub mode: AppearanceMode,
 
+    /// # Contrast
+    /// Whether the light and dark themes are the high-contrast ones: text at
+    /// 7:1 or more against what it is on, stronger borders, nothing drawn
+    /// faint, no colours a sender chose, and hidden spoilers with a label.
+    #[setting(max_scope = "profile", keywords = ["high contrast", "accessibility", "theme", "vision", "legible"])]
+    pub contrast: Contrast,
+
     /// How large everything in the window is drawn, in percent of its usual
     /// size: text, icons, pictures and the space between them.
     #[setting(max_scope = "profile", keywords = ["zoom", "scale", "size", "font", "text", "larger", "smaller"])]
@@ -183,6 +203,7 @@ impl Default for Appearance {
     fn default() -> Self {
         Self {
             mode: AppearanceMode::default(),
+            contrast: Contrast::default(),
             zoom: Zoom::default(),
             focus_border: FocusBorder::default(),
             expand_palette: true,

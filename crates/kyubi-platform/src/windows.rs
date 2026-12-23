@@ -41,7 +41,11 @@ use windows::Win32::System::Threading::{
     STARTUPINFOEXW, UpdateProcThreadAttribute, WaitForSingleObject,
 };
 use windows::Win32::System::WindowsProgramming::GetUserNameW;
-use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MessageBoxW};
+use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+use windows::Win32::UI::WindowsAndMessaging::{
+    MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MessageBoxW, SPI_GETHIGHCONTRAST,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+};
 use windows::core::{PCWSTR, PWSTR};
 
 use crate::{AceFact, AceKind, AclFacts, Trustee};
@@ -87,6 +91,28 @@ pub(crate) fn error_dialog(title: &str, text: &str) {
             MB_OK | MB_ICONERROR | MB_SETFOREGROUND,
         );
     }
+}
+
+/// Whether a contrast theme is on, or `None` when Windows does not say.
+#[expect(unsafe_code, reason = "Win32 system parameter (D35, D401)")]
+pub(crate) fn high_contrast() -> Option<bool> {
+    let size = u32::try_from(size_of::<HIGHCONTRASTW>()).ok()?;
+    let mut answer = HIGHCONTRASTW {
+        cbSize: size,
+        ..Default::default()
+    };
+    // SAFETY: `answer` is a HIGHCONTRASTW with its size set, which the call
+    // fills before it returns. The scheme's name it points to is not read.
+    unsafe {
+        SystemParametersInfoW(
+            SPI_GETHIGHCONTRAST,
+            size,
+            Some((&raw mut answer).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    }
+    .ok()?;
+    Some(answer.dwFlags.contains(HCF_HIGHCONTRASTON))
 }
 
 // --- SIDs --------------------------------------------------------------------

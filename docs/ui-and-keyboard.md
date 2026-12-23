@@ -4755,36 +4755,53 @@ Built-in themes: `kyubi-light`, `kyubi-dark`,
 `kyubi-high-contrast-light` and `kyubi-high-contrast-dark` (canonical
 TOMLs in [design/themes/](design/themes/)). The first two are built
 (2026-12-16), in `crates/kyubi-ui/src/theme.rs`, with the values of
-[Suzuri](design-language.md#colour-and-type) (D91, D98); the
-high-contrast two and theme files are not. A theme validator, run on
-load and in CI for the built-ins, checks text tokens against their
-surfaces for 4.5:1 contrast and `focus_ring`, `border` and `accent` for
-3:1 (WCAG 2.2 SC 1.4.3 and 1.4.11). There are no account colours to
-check: an account is in its identity colour or neutral (D140), and the
-built-in themes' identity colours are checked by a test (Hashed colours,
-below). Failures are diagnostics; the theme still loads. The contrast
-check is a `kyubi-core` function over 8-bit colour channels (D15). It
-uses an integer table for sRGB linearization, so it needs no floating
-point. It is specified since 2026-12-07 as component 37 of
-[verification.md](verification.md#37-theme-contrast), and a test runs it
-over the two built-in themes since 2026-12-16: the only pairs it finds
-are those of `text_disabled`, which WCAG asks nothing of and the design
-keeps faint. The same test file holds every identity colour, grown or
-not, to 4.5:1 on each background a message can have. Which pairs of
-tokens it holds to which ratio, where the sentence above leaves that
-open, is
+[Suzuri](design-language.md#colour-and-type) (D91, D98), and the
+high-contrast two since 2026-12-22 (D400); theme files are not. A theme
+validator, run on load and in CI for the built-ins, checks text tokens
+against their surfaces for 4.5:1 contrast and `focus_ring`, `border` and
+`accent` for 3:1 (WCAG 2.2 SC 1.4.3 and 1.4.11). There are no account
+colours to check: an account is in its identity colour or neutral
+(D140), and the built-in themes' identity colours are checked by a test
+(Hashed colours, below). Failures are diagnostics; the theme still
+loads. The contrast check is a `kyubi-core` function over 8-bit colour
+channels (D15). It uses an integer table for sRGB linearization, so it
+needs no floating point. It is specified since 2026-12-07 as component
+37 of [verification.md](verification.md#37-theme-contrast), and a test
+runs it over the built-in themes since 2026-12-16 (all four since
+2026-12-22): the only pairs it finds are those of `text_disabled`, which
+WCAG asks nothing of and the design keeps faint. The same test file
+holds every identity colour, grown or not, to 4.5:1 on each background a
+message can have, and to 7:1 in the high-contrast themes, whose text
+tokens it holds to 7:1 too. Which pairs of tokens it holds to which
+ratio, where the sentence above leaves that open, is
 [Q177](open-questions.md#for-the-user).
 
 ### High contrast
 
-None of `gpui-pre` 0.3.14, `gpui-pre-windows` 0.3.14, `gpui-component`
-0.11.0 or `gpui-base` 0.11.0 reads the operating system's high-contrast
-or increased-contrast setting (a search of all four for those settings
-found nothing). **Proposed:** high contrast is a user choice of the two
-high-contrast themes, made in settings or the palette. Whether to read
-the OS setting as well is [Q62](open-questions.md#waiting-on-upstream).
-Under a high-contrast theme, message colours from `data-mx-color` are
-ignored and spoilers render as labelled blocks.
+*Built (2026-12-22, [D400 and D401](architecture.md#decision-records)):*
+`appearance.contrast` is `system`, `normal` or `high`. `system`, the
+default, follows the operating system: a contrast theme on Windows,
+"Increase contrast" on macOS, the settings portal's `contrast` on Linux.
+None of `gpui` 0.3.0, its platform crates, `gpui-component` 1.0.0 and
+`gpui-base` 1.0.0 reads that setting (a search of all of them on
+2026-12-22 found nothing), so kyubi asks for it: on Linux the portal
+tells of each change, and elsewhere kyubi asks again when a window
+becomes active or turns light or dark. The settings offer all three, and
+the palette the contrast that is not in use and the system's
+(`appearance::SetContrast`). `appearance.mode` still chooses light or
+dark. Under a high-contrast theme:
+
+- text has 7:1 or more against what it is on, and a control's outline
+  4.5:1;
+- people, rooms and spaces keep their identity colours, all of which
+  have 7:1 ([Hashed colours](#hashed-colours));
+- nothing is drawn fainter than its token: the composer's hint, an
+  account that is not syncing, the scroll bars and the focused panel's
+  frame, which is mixed into the border otherwise (D141); a superscript
+  or a subscript takes the muted colour instead;
+- message colours from `data-mx-color` are ignored;
+- a masked spoiler is a block that says "Spoiler", in place of its text,
+  so neither the text nor its length shows.
 
 Reduced motion is followed already: `gpui-base` 0.11.0's `init` reads
 the platform's reduced-motion preference into `App::reduce_motion` on
@@ -4916,8 +4933,8 @@ D106).
 whole degree from a `blake3` digest of the Matrix ID
 (`kyubi_matrix::account::avatars`), and the core's
 `kyubi_core::theme::user_colour` picks the palette entry whose hue is
-nearest. Not built: the rule for high-contrast themes, which do not
-exist yet. Each Matrix sender gets a deterministic colour chosen from
+nearest. Under the high-contrast themes every colour has 7:1, so names
+keep theirs. Each Matrix sender gets a deterministic colour chosen from
 the active theme's `hashed_colors` list and used for both their display
 name and their fallback avatar (initials when no avatar is set or
 `privacy.media.autoload` holds it back) in the timeline and member list.
@@ -4973,7 +4990,8 @@ anchors, every third of its former 24 `hashed_colors`, and bounds its
 palette's growth (`kyubi_ui::theme::EXPANSION`: lightness within 0.07
 and chroma within 0.05 of the anchors' at a colour's hue, 0.04 apart in
 OKLab); `kyubi_core::palette::expand_palette` grows it once per theme
-and switch, to 76 colours in `kyubi-light` and 80 in `kyubi-dark`, where
+and switch, to 76 colours in `kyubi-light`, 80 in `kyubi-dark` and 57
+and 64 in the high-contrast light and dark themes, where
 `appearance.expand_palette` is on (the default); off, the anchors are
 the palette. `kyubi_core::identity::identity_colour` picks a seed's
 colour: the nearest point, hue counting most, in a grown palette, and
@@ -5022,9 +5040,11 @@ diagnostic naming the new key (open in `TODO.md`, Design language).
   contrast against each background a message can have (WCAG 2.2 SC
   1.4.3). Fallback avatar initials are drawn in `background`. Under
   high-contrast themes, sender names fall back to `text` unless every
-  entry meets 7:1. Colour is never the only identity cue (WCAG 2.2 SC
-  1.4.1). (The advice to keep `hashed_colors` apart from `account_1` …
-  `account_8` went with those tokens, D140.)
+  entry meets 7:1, which every entry of the built-in two does, grown or
+  not (tested, 2026-12-22); the fallback comes with theme files. Colour
+  is never the only identity cue (WCAG 2.2 SC 1.4.1). (The advice to
+  keep `hashed_colors` apart from `account_1` … `account_8` went with
+  those tokens, D140.)
 
 ## Accessibility
 

@@ -16,7 +16,9 @@ use gpui::{
     relative, rems,
 };
 use gpui_base::input::{InputAccessibility, TextareaState};
-use kyubi_core::appearance::{self, AppearanceMode, OsAppearance, ThemeMode, ZoomStep};
+use kyubi_core::appearance::{
+    self, AppearanceMode, ContrastSetting, OsAppearance, ThemeMode, ZoomStep,
+};
 use kyubi_core::capture::CaptureRead;
 use kyubi_core::composer::{
     ComposerState, EnterKey, EnterStep, EscapeStep, enter_step, escape_step,
@@ -45,6 +47,7 @@ use crate::actions::{self, RegionArg};
 use crate::capture::{self, Capture};
 use crate::features::FeatureState;
 use crate::module_rows;
+use crate::os_contrast::{self, SystemContrast};
 use crate::palette::{Listing, Palette};
 use crate::scroll::scrolled;
 use crate::settings::SettingsGlobal;
@@ -53,7 +56,7 @@ use crate::snapshot::{
     AccountSnap, ConfirmSnap, ModelSnap, NodeSnap, PanelSnap, PoolSnap, RailSnap, RegionSnap,
     RowSnap, SendAsSnap, TabSnap, WorkspaceSnap,
 };
-use crate::theme::{Tokens, scaled};
+use crate::theme::{Look, Tokens, scaled};
 use crate::views::ViewKind;
 use crate::which_key::WhichKey;
 
@@ -527,10 +530,13 @@ impl Workspace {
                 ))),
             ),
         };
-        let which_key = cx.new(|cx| WhichKey::new(window, cx));
+        let which_key = cx.new(|cx| WhichKey::new(Tokens::for_look(ThemeMode::Light), window, cx));
         let appearance = cx.observe_window_appearance(window, |this: &mut Self, window, cx| {
+            os_contrast::refresh(cx);
             this.apply_appearance(window, cx);
         });
+        let activation = cx.observe_window_activation(window, |_, _, cx| os_contrast::refresh(cx));
+        let contrast = cx.observe_global_in::<SystemContrast>(window, Self::apply_appearance);
         let dnd_end = notifier::observe_dnd_end(cx);
         let tor = require_tor::observe(cx);
         let held_keys = std::rc::Rc::default();
@@ -561,7 +567,7 @@ impl Workspace {
             frames: 0,
             head_baseline: head_line::HeadBaseline::default(),
             mode: ThemeMode::Light,
-            tokens: Tokens::for_mode(ThemeMode::Light),
+            tokens: Tokens::for_look(ThemeMode::Light),
             identity_colours: kyubi_settings::groups::IdentityColours::default(),
             focus_border: kyubi_settings::groups::FocusBorder::default(),
             zoom: kyubi_settings::groups::Zoom::default(),
@@ -636,7 +642,9 @@ impl Workspace {
             window: window.window_handle().window_id(),
             session: session::SessionUi::default(),
             lost_rooms: std::collections::BTreeSet::new(),
-            _subscriptions: vec![appearance, dnd_end, tor, keystrokes, quit, moved, settings],
+            _subscriptions: vec![
+                appearance, activation, contrast, dnd_end, tor, keystrokes, quit, moved, settings,
+            ],
         };
         threads::register_host(window, cx.entity().downgrade(), cx);
         this.apply_appearance(window, cx);
@@ -764,13 +772,24 @@ impl Workspace {
         crate::emoji::set_style(setting.emoji);
         let expand = setting.expand_palette;
         let zoom = setting.zoom;
+        let contrast = match setting.contrast {
+            kyubi_settings::groups::Contrast::System => ContrastSetting::System,
+            kyubi_settings::groups::Contrast::Normal => ContrastSetting::Normal,
+            kyubi_settings::groups::Contrast::High => ContrastSetting::High,
+        };
         let setting = match setting.mode {
             kyubi_settings::groups::AppearanceMode::System => AppearanceMode::System,
             kyubi_settings::groups::AppearanceMode::Light => AppearanceMode::Light,
             kyubi_settings::groups::AppearanceMode::Dark => AppearanceMode::Dark,
         };
         self.mode = appearance::resolve(setting, os);
-        self.tokens = Tokens::with_expansion(self.mode, expand);
+        let look = Look {
+            mode: self.mode,
+            high_contrast: appearance::use_high_contrast(contrast, os_contrast::now(cx)),
+        };
+        self.tokens = Tokens::with_expansion(look, expand);
+        self.which_key
+            .update(cx, |keys, cx| keys.draw_in(self.tokens.clone(), cx));
         if self.zoom != zoom {
             self.zoom = zoom;
             // The lists keep each row's height, and every height changed.
@@ -781,7 +800,7 @@ impl Workspace {
                 editor.remeasure();
             }
         }
-        crate::theme::apply_to_components(self.mode, zoom, window, cx);
+        crate::theme::apply_to_components(look, zoom, window, cx);
         cx.notify();
     }
 
@@ -2238,9 +2257,11 @@ impl Workspace {
             })
             .collect();
         WorkspaceSnap {
-            appearance: match self.mode {
-                ThemeMode::Light => "light",
-                ThemeMode::Dark => "dark",
+            appearance: match (self.mode, self.tokens.high_contrast) {
+                (ThemeMode::Light, false) => "light",
+                (ThemeMode::Dark, false) => "dark",
+                (ThemeMode::Light, true) => "high-contrast-light",
+                (ThemeMode::Dark, true) => "high-contrast-dark",
             },
             identity_colours: identity::Element::ALL
                 .into_iter()
@@ -3855,6 +3876,11 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, a: &actions::appearance::SetMode, w, cx| {
                     this.set_theme_mode(a.mode, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &actions::appearance::SetContrast, w, cx| {
+                    this.set_contrast(a.contrast, w, cx);
                 }),
             )
             .on_action(cx.listener(|this, _: &nav_actions::FindRoom, w, cx| {

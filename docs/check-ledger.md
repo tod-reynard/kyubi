@@ -3893,6 +3893,47 @@ Backfilled on 2026-12-19 (issue 2).
   (`covers`).
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, the workspace walk with another seed, a stale frame
+
+- **Check**: `kyubi-ui`'s `the_workspace_holds_under_a_random_walk` with
+  `SEED=77 WALK_CASES=300`, in the cloud container, and on master by
+  `on-ci` run 51145651366.
+- **Change under test**: the accessibility contract, which the walk now
+  judges too. Master fails the same way without it.
+- **What failed**: "stale frame", 45 quads drawn that a full redraw does
+  not draw.
+- **Cause**: B315, the palette's key hints; with that fixed, the same
+  seed found B347, a hover the space rail did not repaint.
+- **Bug**: B315 and B347 in [bug-ledger.md](bug-ledger.md).
+- **Follow-up**: both fixed; the steps of each are a test of their own.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy on the high-contrast themes, slip
+
+- **Check**: `cargo clippy --all-targets --locked` over `kyubi-ui`, in
+  the cloud container.
+- **Change under test**: the high-contrast themes (D400).
+- **What failed**: `string_slice`, in the test of labelled spoilers.
+- **Cause**: a style slip.
+- **Bug**: none.
+- **Follow-up**: fixed before the landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the workspace walk with seed 5, a tooltip
+
+- **Check**: `kyubi-ui`'s `the_workspace_holds_under_a_random_walk` with
+  `SEED=5 WALK_CASES=200`, in the cloud container.
+- **Change under test**: the fixes of B315 and B347.
+- **What failed**: "paint order", the border of a tooltip that reaches
+  over two panels; with that corrected, the accessibility contract,
+  which asked the tooltip for a name.
+- **Cause**: both checks. A tooltip was not marked as an overlay, and
+  its words name or describe the element it is of, so it needs no name.
+- **Bug**: none.
+- **Follow-up**: `Tip` carries the overlay mark, the contract leaves the
+  tooltip's own name out, and the steps are a test.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, the switcher's first test run, slip
 
 - **Check**: `cargo test -p kyubi-ui --lib`, 674 of 679 passed.
@@ -4178,4 +4219,16 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: B348 in [bug-ledger.md](bug-ledger.md).
 - **Follow-up**: fixed, and the tests were run on Windows before the
   next landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the checks on following the system's contrast, slips
+
+- **Check**: `check.yml`'s rustdoc (run 51162423075), and clippy on
+  `kyubi-platform` for macOS, in the cloud container.
+- **Change under test**: `appearance.contrast` at `system` (D401).
+- **What failed**: a public item's documentation linked a private one;
+  `unnecessary_wraps` on a function that only macOS always answers.
+- **Cause**: slips of style.
+- **Bug**: none.
+- **Follow-up**: both fixed before the landing.
 - **Model**: `claude-opus-5-6`, in Claude Code.

@@ -47609,3 +47609,36 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   it, a failed read to `Unknown` included, in the shell.
 - **Notes**: the two enums have no `Debug` yet; it belongs in `fmt.rs`
   (D30), which the brief left out, and a test that prints them needs it.
+
+### 2026-12-22, Appearance resolution (the system's contrast), verified
+
+- **Component and properties**:
+  [12. Appearance resolution](verification.md#12-appearance-resolution),
+  AP-3 to AP-6, against the spec frozen in the entry above, unchanged.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6` in Claude Code, the session
+  that wrote D401 and not the specifier. The verus-prover was not
+  started, as the body is one `match` in another.
+- **Size**: 8 exec lines, no proof lines.
+- **Effort**: one Verus run, `check-verus` 51162423307: 5,784 verified,
+  0 errors.
+- **Exec bugs a failed proof exposed**: none.
+- **Second check**: `kyubi-ui`'s `contrast_setting_tests.rs`, all nine
+  inputs against D401's sentences, by an agent that read D401 and not
+  the specification functions (D77). It passes.
+- **Mutants**: none run (D84).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the verus-auditor (D89) found nothing wrong or weak
+  in the function. Its two doubts were about what surrounds it, and D401
+  answers both: when a change of the system's is noticed, and that the
+  palette leads back to `system`.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the platform calls, their conversion and when
+  they are made again. The Linux side was tried on 2026-12-22 against a
+  stand-in for the settings portal: the running app started in the
+  high-contrast theme, followed each change of the portal's, kept
+  `normal` once chosen and went back with `system`.

@@ -515,9 +515,9 @@ impl Workspace {
                 let space = this.browsers.get(&context).and_then(|b| b.handle.clone());
                 rooms.retain(|r| Some(&r.handle) != space.as_ref());
                 let workspace = cx.entity().downgrade();
-                let mode = this.mode;
-                let picker =
-                    cx.new(|cx| RoomPicker::new(workspace, context, rooms, name, mode, window, cx));
+                let tokens = this.tokens.clone();
+                let picker = cx
+                    .new(|cx| RoomPicker::new(workspace, context, rooms, name, tokens, window, cx));
                 picker.update(cx, |p, cx| p.focus(window, cx));
                 this.room_picker = Some(picker);
                 if let Some(edit) = this

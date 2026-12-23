@@ -158,8 +158,14 @@ pub fn use_high_contrast(contrast: ContrastSetting, os: OsContrast) -> (high: bo
         contrast is System && os is Normal ==> !high,
         contrast is System && os is Unknown ==> !high,
 {
-    let _ = (contrast, os);
-    false
+    match contrast {
+        ContrastSetting::Normal => false,
+        ContrastSetting::High => true,
+        ContrastSetting::System => match os {
+            OsContrast::High => true,
+            OsContrast::Normal | OsContrast::Unknown => false,
+        },
+    }
 }
 
 /// ZM-1. The zoom levels, in percent: 50, 60, 70, 80, 90, 100, 110, 125, 150,

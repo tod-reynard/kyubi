@@ -1381,6 +1381,32 @@ fn the_palette_over_two_panels_is_an_overlay() {
     end(running);
 }
 
+/// The same for a tooltip, as the walk found it with another seed: the
+/// name of the button at the left panel's right end reaches over the next.
+#[test]
+fn a_tooltip_over_two_panels_is_an_overlay() {
+    let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    act(
+        &mut running,
+        Box::new(crate::actions::OpenLayout {
+            name: Some("two chats".to_owned()),
+        }),
+    );
+    act(
+        &mut running,
+        Box::new(crate::accounts::navigator::OpenNthRoom { room: 1 }),
+    );
+    take(&mut running, &Step::Move(527, 50));
+    take(&mut running, &Step::Clock(500));
+    let tip = running.cx.debug_bounds("tip").expect("a tooltip is drawn");
+    let edge = running.cx.update(|window, _| window.viewport_size().width) * 0.575;
+    assert!(
+        tip.left() < edge && edge < tip.right(),
+        "it lies over the two panels' edge: {tip:?}, {edge:?}"
+    );
+    end(running);
+}
+
 /// B72, as the walk found it: `navigator::FocusFilter` from a panel other
 /// than the navigator, here after the navigator closed, took the keys into
 /// its filter field, which no frame drew.
@@ -1392,5 +1418,49 @@ fn the_navigator_filter_takes_focus_only_from_the_navigator() {
         &mut running,
         Box::new(crate::accounts::navigator::FocusFilter),
     );
+    end(running);
+}
+
+/// B315's case under an open context menu, which reads its keys itself.
+#[test]
+fn a_menu_keeps_its_keys_when_a_panel_closes_under_it() {
+    let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    act(&mut running, Box::new(crate::actions::SplitRight));
+    act(
+        &mut running,
+        Box::new(crate::workspace::context_menu::actions::Open::default()),
+    );
+    let workspace = running.workspace.clone();
+    let open = running.cx.update(|_, cx| workspace.read(cx).menu.is_some());
+    assert!(open, "the menu is open");
+    act(&mut running, Box::new(crate::actions::Close));
+    take(&mut running, &Step::Key("escape"));
+    end(running);
+}
+
+/// B347, as the walk found it with another seed: the space rail's tiles
+/// showed that the pointer was over them only once something else drew.
+#[test]
+fn a_space_rail_tile_shows_the_pointer_as_it_comes() {
+    let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    let workspace = running.workspace.clone();
+    let navigator = running.cx.update(|_, cx| {
+        let layout = &workspace.read(cx).layout;
+        layout.find(ViewKind::Navigator.key()).map(|p| p.raw())
+    });
+    let navigator = navigator.expect("the navigator is open");
+    let tile = running
+        .cx
+        .debug_bounds(format!("navtab-{navigator}-direct-tile").leak())
+        .expect("the direct messages' tile is drawn");
+    for at in [gpui::Point::default(), tile.center()] {
+        let before = running.before();
+        running.done.push(format!("move {at:?}"));
+        running
+            .cx
+            .simulate_mouse_move(at, None::<MouseButton>, Modifiers::default());
+        running.cx.run_until_parked();
+        running.judge(&before, None);
+    }
     end(running);
 }

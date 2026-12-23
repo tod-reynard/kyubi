@@ -36,7 +36,6 @@ use crate::workspace::Workspace;
 use crate::workspace::key_tip::key_cap;
 use crate::workspace::switcher::{Destination, How, Places};
 use catalogue::Row;
-use kyubi_core::appearance::ThemeMode;
 
 /// The height of an entry, at the interface's own size.
 const ROW_HEIGHT: f32 = 28.;
@@ -233,8 +232,8 @@ fn reactions() -> Vec<Entry> {
 /// to list, and what there is to name in an entry now. Places count from 1,
 /// as the actions' arguments do.
 pub struct Offer {
-    /// The theme mode to draw in.
-    pub mode: ThemeMode,
+    /// The colours to draw in.
+    pub tokens: Tokens,
     /// A query to open with, already typed.
     pub query: Option<String>,
     /// What it lists.
@@ -425,7 +424,7 @@ impl Palette {
                 this.refilter(cx);
             }
         });
-        let tokens = Tokens::for_mode(offer.mode);
+        let tokens = offer.tokens.clone();
         let back = window.focused(cx);
         let mut this = Self {
             workspace,

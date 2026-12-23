@@ -8,7 +8,7 @@
 /// A window's workspace.
 #[derive(Debug)]
 pub struct WorkspaceSnap {
-    /// `light` or `dark`.
+    /// `light` or `dark`, or `high-contrast-light` or `high-contrast-dark`.
     pub appearance: &'static str,
     /// The elements that take identity colours, by their key under
     /// `appearance.identity_colours` (D116).

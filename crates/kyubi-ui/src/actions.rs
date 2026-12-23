@@ -145,6 +145,29 @@ pub mod appearance {
         /// Which theme.
         pub mode: Mode,
     }
+
+    /// A theme's contrast, as an action argument.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+    #[serde(rename_all = "snake_case")]
+    pub enum Contrast {
+        /// The ordinary themes.
+        Normal,
+        /// The high-contrast themes.
+        High,
+        /// What the operating system asks for.
+        System,
+    }
+
+    /// Use the high-contrast themes, the ordinary ones, or those the
+    /// operating system asks for, light or dark as
+    /// before, by saving `appearance.contrast` in the settings file of the
+    /// window's profile.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = appearance)]
+    pub struct SetContrast {
+        /// Which contrast.
+        pub contrast: Contrast,
+    }
 }
 
 /// The palette's own actions. A module of their own, because `palette::Close`
