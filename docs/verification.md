@@ -126,6 +126,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [114. The command language](#114-the-command-language)
   - [115. Moderation](#115-moderation)
   - [116. Names of saved layouts](#116-names-of-saved-layouts)
+  - [128. The room's sidebar](#128-the-rooms-sidebar)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -230,6 +231,7 @@ attempt, successful or not, is recorded in
 | 114 | The command language | `kyubi-core::command` | CL-1 to CL-22, but for CL-19, retired | What stands behind a slash command's name is read by one reader and the command's own table of flags and arguments, and the first mistake refuses the whole command, as does what is missing; no flag becomes part of a reason or of another flag's value, whatever dash or white space it is typed with, and a mention is one word whatever its name holds and no part of a flag; any text can be given as a value and comes back as it was; what completes at the caret is what running takes the word for; a word is told for a whole ID, a pattern or a bare name, and a pattern that names everybody is found however it is written ([D460, D461, D462](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23, one lemma of CL-8 only for tables whose flags' names hold none of the white space it lists |
 | 115 | Moderation | `kyubi-core::moderation` | MO-1 to MO-23 | A person is invited, removed, banned, unbanned or given a power level only as the authorization rules of room version 12 allow it, never by an account outside the room, and a creator is never acted on but by an invitation; a removal, a ban, many acts, a list from a pattern and what the account could not take back ask first, `--yes` never answers the last two, and what became lasting after the user agreed is asked again; an agreement to an act answers only for the room, person, act and membership it was given for, and one to opened permissions or shut out servers only for its room; an act, an edit of a setting, of the permissions and of the server access list each take a permit that holds what may be sent; encryption, a room opened to anyone or read by anyone, a permission for everyone, a fall of the account's own level and servers shut out are each asked about, exactly; no permit exists for a server access list that does not let the account's own server in; an entry has a fault exactly when no server's name could match it ([D470](architecture.md#decision-records), [D471](architecture.md#decision-records), [D472](architecture.md#decision-records), [D473](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 116 | Names of saved layouts | `kyubi-core::saved_layouts` | SV-1 to SV-6 | A layout is saved or renamed only under a name of 1 to 40 characters, with single spaces and none at the ends, that is neither a preset's nor `previous`; a name that is taken is asked about before its layout is replaced, and a rename never takes another layout's name; a profile that keeps 100 layouts gets no new one; what was saved opens by its name ([D480](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23 |
+| 128 | The room's sidebar | `kyubi-core::room_sidebar` | RB-1 to RB-6 | A timeline panel's one sidebar, its room's members or threads, is drawn beside the messages where both fit and over them only while it has the panel's keys; a list's button is on exactly while its list is drawn, and a press on it hides a list that is drawn and shows one that is not, with the keys only where both do not fit; the keys' own action shows its list with them; giving or taking the keys changes no list ([D610, D611](architecture.md#decision-records)); specified 2026-12-23, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -32032,6 +32034,114 @@ lists themselves, beside the specification function.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 128. The room's sidebar
+
+**Purpose.** A timeline panel has one sidebar, which lists its room's
+members or its room's threads
+([D610](architecture.md#decision-records)). Whether it is drawn beside
+the messages, over them or not at all, and what the lists' buttons and
+keys leave of it, are choices over plain data
+([D611](architecture.md#decision-records)), so under D15 the core makes
+them: `kyubi-core::room_sidebar`, specified on 2026-12-23 by the
+verus-specifier (ledger entry "The room's sidebar"). Not audited and not
+proved: the bodies are stubs.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum SidebarList { Members, Threads }
+pub struct RoomSidebar { pub list: SidebarList, pub keys: bool }
+pub enum SidebarPlace { Beside, Over, Hidden }
+pub fn placement(held: Option<RoomSidebar>, fits: bool) -> (place: SidebarPlace);
+pub fn button_on(held: Option<RoomSidebar>, asked: SidebarList, fits: bool) -> (on: bool);
+pub fn press_button(held: Option<RoomSidebar>, asked: SidebarList, fits: bool)
+    -> (left: Option<RoomSidebar>);
+pub fn focus_list(asked: SidebarList) -> (shown: RoomSidebar);
+pub fn give_keys(held: Option<RoomSidebar>, keys: bool) -> (left: Option<RoomSidebar>);
+```
+
+**The caller** is `kyubi-ui`'s workspace, in the same feature. A
+timeline panel holds an `Option<RoomSidebar>`, so two lists at once
+cannot be said. What the shell is to do:
+
+- **`fits`** is whether the panel is wide enough for the messages beside
+  a sidebar, from pixels (EX-1), and the same for either list. A press
+  is asked about with the `fits` the panel was last drawn with, or it
+  could show the list whose button was drawn as on.
+- **`held` is what the panel held before the press.** A press of the
+  mouse on a button of the header must not take the keys from the
+  sidebar first: in a narrow panel the list would be gone by the time
+  the button acts, and its button would show it again instead of hiding
+  it.
+- **`keys` is the panel's own.** It stays while another panel has the
+  focus, so a sidebar over the messages is not gone while the user looks
+  elsewhere. When a thread is opened from the list, the shell calls
+  `give_keys` with `false`, or the list would go on covering the room
+  the thread belongs to, which D611 is there to prevent.
+- **Every other way the messages or the composer get the panel's keys**
+  is a `give_keys` with `false` too, and a press in the sidebar one with
+  `true`.
+
+**Properties.**
+
+- RB-1. How a sidebar is drawn. Beside the messages exactly when one is
+  held and both fit, whoever has the keys; over them exactly when one is
+  held that has the keys and they do not both fit; not at all otherwise.
+  So a sidebar that is held and not drawn never has the keys. Second
+  statements: the literal clauses of `placement`, one for each place,
+  and `lemma_rb1_room_and_keys`.
+- RB-2. When a button is on. A list's button is drawn as on exactly when
+  the panel holds that list and draws it, so at most one of the two is.
+  Second statements: the literal clause of `button_on`, which speaks of
+  the room and the keys and not of the place, and
+  `lemma_rb2_one_list_at_most`.
+- RB-3. What a press on a button leaves. Nothing, if its list is drawn;
+  otherwise that list, whatever was held, with the keys exactly when
+  both do not fit. Its list is drawn after the press exactly when it was
+  not before. Second statements: the literal clauses of `press_button`
+  (when it hides, which list it shows, and the keys at each width),
+  `lemma_rb3_a_press_turns_its_list`,
+  `lemma_rb3_a_narrow_panel_in_values` and
+  `lemma_rb3_a_wide_panel_in_values`.
+- RB-4. The keys' own action. It leaves its list with the keys, whatever
+  the panel held and however wide it is. The contract says so literally;
+  second statement: `lemma_rb4_the_keys_show_their_list`, that the list
+  is then drawn at any width and a press on its button hides it.
+- RB-5. Giving and taking the keys. The list stays, none is opened and
+  none closed. Second statements: the literal clauses of `give_keys`,
+  and `lemma_rb5_the_keys_draw_where_it_is_narrow`: this changes what is
+  drawn only where both do not fit, and there it decides it.
+- RB-6. Totality. The five functions have no precondition and never
+  panic. Second statement: the signatures.
+
+*Determinacy.* The literal clauses alone allow one answer for each
+input. The stubs (never drawn, never on, a press that changes nothing, a
+list without the keys, keys that stay where they are) each fail their
+contract.
+
+**Readings chosen**, where D610 and D611 are silent:
+
+- **A list that takes the other's place beside the messages has not got
+  the keys**, also where the other had them: they go back to the
+  messages. D611 says a press shows a list there "without taking the
+  keys" and does not speak of keys the sidebar already has.
+- **A press on the button of a list that is drawn hides it whether or
+  not it has the keys**, and the keys go to the messages, since nothing
+  is held any more.
+- **A press on the other list's button never only closes**: it puts that
+  list in the place of the one held, drawn or not.
+- **A sidebar with the keys keeps them when its panel gets narrower**,
+  and then lies over the messages; one without is not drawn until there
+  is room again or it gets the keys.
+- **`focus_list` takes neither what is held nor `fits`**: "in every
+  case" leaves nothing for them to decide.
+
+**Not proved.** What the caller is to do, as listed above; that a
+restored panel holds the list it was saved with, and with which `keys`:
+D610 saves the list and says nothing of the keys.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -32241,6 +32351,7 @@ island lands.
 | Joining and leaving a room, and a space not joined on the tabs (RL-24) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of joining and leaving a room, and of an invitation to a space"), by neither Verus role ([D77](architecture.md#decision-records)): each of the four asks for a room of each membership and an unknown one, confirmed or not, with and without a possible predecessor (96 inputs), with the room and the way its permit names, the offers for each membership, and the notice for each join rule with members unknown, none, one and several, managing or not, against the sentences of D280 and D281, as a `match` with no wildcard arm; what each step sends, against the mock homeserver; and the tab that lists a space of each membership |
 | The quick switcher's order | `kyubi-ui` | Built 2026-12-22 by the switcher's implementer, from D370 and the prose of QS-1 to QS-8 ([D77](architecture.md#decision-records)). `src/switcher_order_tests.rs`: a table of eight places read off D370; random lists of up to eight places of every kind, with a mention, something unread, both or neither, against an order written with the standard library's stable sort, for nothing typed, a sigil, a word and a word after a sigil, with visits repeated, past the end and to the place the focus is in (2,000 cases; how well a text matches is `rank`'s, component 15); and `enter` twice, which comes back. `src/workspace/view_tests/switcher.rs`, `the_layout_names_the_rooms_in_the_order_visited`: rooms focused one after another, which `Layout::visited` names in that order (LT-58) |
 | Message heads | `kyubi-ui` | Built 2026-12-22 (`workspace/runs.rs`), by the implementer of the shell's part, neither Verus role ([D77](architecture.md#decision-records)), from D264's sentences; two of the specification's helper functions had been seen before. Lists of up to eleven rows as the shell gives them, made of day dividers and of messages by nobody known or by two senders, one of whom has two names, with or without a quote, plain, a thread's root or a thread's reply, drawn or not, with no time and with times around the ends of five minutes and of the clock: the shell's answer against D264 read sentence by sentence, whether the row above is told that the next one goes on, and for every row without a head the name that a reader meets first when looking up. It passes on the proved body and fails on the frozen spec's stub. Unit tests hold which rows open and close a run, for every quote, place in a thread and kind of message, and a view test the drawing |
+| The room's sidebar | `kyubi-ui` | Not built ([TODO.md](../TODO.md)): owed by neither Verus role ([D77](architecture.md#decision-records)), written from D610 and D611 without reading `room_sidebar`'s specification functions, and exhaustive: the five functions over no sidebar and each list with and without the keys, each list asked for, and both widths, the lists built through a `match` with no wildcard, against D611 read sentence by sentence; and that the button drawn as on, a press on it and the place agree over every run of up to four presses, focus actions, changes of the keys and changes of width |
 | Message text | `kyubi-ui` | Not built: `kyubi-core::message_text` is specified and frozen, and its bodies are written and proved (2026-12-22). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("Message text, component 112"), for neither Verus role ([D77](architecture.md#decision-records)), written from D266 without reading the specification functions. Addresses: random texts put together from schemes in mixed case, letters, brackets, the characters D266 names, those beside each range's ends, brackets of both kinds, open and closed, quotation marks and Japanese text, against a reference written with the standard library (`char::is_whitespace`, `char::is_control`, `str::trim_end_matches`, `str::matches`), and D266's examples; the drawn text of a row is its source, character for character, and each link's target is the text it is drawn with. Bodies: random nested HTML through the real parser, against a reference that walks a tree with the names of a text's ancestors. Only emoji: random texts of emoji sequences, digits, letters and white space through `emoji::chars`, against a count of clusters made with `unicode-segmentation` |
 | A space's own room order | `kyubi-ui` | Built 2026-12-22 in `tests/core/space_order.rs`, by the shell's author and not by a Verus role ([D77](architecture.md#decision-records)), from D450's sentences, though the author had seen the contracts: the eight cases of `change_place`; D450's own runs, with the way back; and random runs of presses, answers and reports against a model of an account that carries changes out in order, whose answers arrive in any order and reports in theirs, after which the space shows what the account holds, and what decides over it was said at most once for each accepted change. Its three tests fail on the frozen spec's stubs and pass on the proved bodies |
 | Moderation | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of moderation"), by neither Verus role ([D77](architecture.md#decision-records)), from D470 to D473 and the authorization rules of room version 12: every act by an account of each standing on a person of each membership, power and entry, against ruma-events' `RoomPowerLevels::user_can_do_to_user` and the memberships the rules name; the questions, and agreements given for another pair, act or membership; the settings and their warnings; the changed levels, `users_default` among them, against the rules, what everyone newly may do and the fall of the account's own level; agreements to these and to servers given for another room; `admits` against ruma's `RoomServerAclEventContent::is_allowed` over random lists and names, and in bounded time for entries of many `*`; `entry_fault` against the names `ServerName` accepts; and that no list that shuts the account's own server out is sent, against the mock homeserver |
