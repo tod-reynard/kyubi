@@ -2867,6 +2867,7 @@ fn prepared_logged(answer: Result<&Review, &PrepareError>) {
         Ok(review) => (
             match review.done {
                 Done::Processed => "processed",
+                Done::ReEncoded => "re_encoded",
                 Done::AsIs => "as_is",
                 Done::Ask => "ask",
                 Done::Refused => "refused",
@@ -2880,7 +2881,7 @@ fn prepared_logged(answer: Result<&Review, &PrepareError>) {
                 PrepareError::Media(MediaError::Encode) => "encode",
                 PrepareError::Media(MediaError::Parts) => "parts",
                 PrepareError::Media(MediaError::Tags) => "tags",
-                PrepareError::Media(MediaError::Undecided) => "undecided",
+                PrepareError::Media(MediaError::Size) => "size",
                 PrepareError::Media(MediaError::NoFfmpeg) => "no_ffmpeg",
                 PrepareError::Media(MediaError::Ffmpeg) => "ffmpeg",
                 PrepareError::Media(MediaError::FfmpegRefused) => "ffmpeg_refused",

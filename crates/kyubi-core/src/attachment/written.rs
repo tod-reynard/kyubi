@@ -24,9 +24,10 @@
 //! `kept_name`'s answer to [`super::outbound_name`],
 //! [`super::body_and_filename`] and [`super::attachment_permit`] as the
 //! original name. AT-1 to AT-32 are not changed by either.
-use super::{MimeKey, Sniffed, Stem, neutral_name};
+use super::{MimeKey, extension};
 #[cfg(verus_only)]
-use super::{spec_extension, spec_outbound_name};
+use super::{Sniffed, Stem, spec_extension, spec_neutral, spec_outbound_name, spec_stem};
+use crate::registry::same_text;
 use vstd::prelude::*;
 
 verus! {
@@ -224,7 +225,58 @@ pub fn clear_hidden(samples: &mut [u8]) -> (transparent: bool)
         transparent <==> exists|at: int|
             0 <= at < pixels(old(samples)@) && (#[trigger] pixel(old(samples)@, at)).3 < 255,
 {
-    !samples.is_empty()
+    let ghost before = samples@;
+    let mut transparent = false;
+    let mut at: usize = 0;
+    while samples.len() - at >= 4
+        invariant
+            at <= samples@.len(),
+            at % 4 == 0,
+            samples@.len() == before.len(),
+            forall|i: int| 0 <= i < at ==> #[trigger] samples@[i] == spec_written_sample(before, i),
+            forall|i: int| at <= i < before.len() ==> #[trigger] samples@[i] == before[i],
+            transparent ==> spec_transparent(before),
+            !transparent ==> forall|i: int|
+                0 <= i < at && i % 4 == 3 ==> #[trigger] before[i] == 255,
+        decreases samples@.len() - at,
+    {
+        let alpha = samples[at + 3];
+        if alpha != 255 {
+            transparent = true;
+            if alpha == 0 {
+                samples[at] = 0;
+                samples[at + 1] = 0;
+                samples[at + 2] = 0;
+            }
+        }
+        at += 4;
+    }
+    proof {
+        lemma_pixel_by_pixel(before);
+    }
+    transparent
+}
+
+/// The samples of a pixel are written as its own alpha says, and a picture
+/// is transparent when one of its pixels is.
+proof fn lemma_pixel_by_pixel(samples: Seq<u8>)
+    ensures
+        forall|at: int|
+            0 <= at < pixels(samples) ==> pixel(spec_cleared(samples), at) == (if (#[trigger] pixel(
+                samples,
+                at,
+            )).3 == 0 {
+                (0u8, 0u8, 0u8, 0u8)
+            } else {
+                pixel(samples, at)
+            }),
+        spec_transparent(samples) <==> exists|at: int|
+            0 <= at < pixels(samples) && (#[trigger] pixel(samples, at)).3 < 255,
+{
+    if spec_transparent(samples) {
+        let i = choose|i: int| 0 <= i < samples.len() && i % 4 == 3 && #[trigger] samples[i] != 255;
+        assert(pixel(samples, i / 4).3 < 255);
+    }
 }
 
 /// Gives the name a re-encoded picture keeps when the user keeps its
@@ -258,11 +310,480 @@ pub fn kept_name(original: &str, sent_as: MimeKey) -> (name: String)
             original@.len() - image_tail(original@),
         ).push('.') + spec_extension(sent_as),
 {
-    if original.is_empty() {
-        original.to_owned()
-    } else {
-        neutral_name(Sniffed { stem: Stem::Image, mime: Some(sent_as) })
+    proof {
+        lemma_kept(original@, sent_as);
     }
+    if original.is_empty() {
+        return original.to_owned();
+    }
+    let chars = characters(original);
+    let mut name = match last_stop(chars.as_slice()) {
+        Some(at) => {
+            let found = small_from(chars.as_slice(), at + 1);
+            let format = image_format(found.as_str());
+            if same_text(found.as_str(), extension(sent_as)) {
+                return original.to_owned();
+            }
+            match format {
+                Some(named) if same_type(named, sent_as) => return original.to_owned(),
+                Some(_) => first(chars.as_slice(), at),
+                None => original.to_owned(),
+            }
+        },
+        None => original.to_owned(),
+    };
+    proof {
+        assert(name@.push('.') + spec_extension(sent_as) =~= name@ + spec_dotted(sent_as));
+    }
+    name.push('.');
+    name.push_str(extension(sent_as));
+    name
+}
+
+/// Whether two types of the allow-list are the same: each has an extension
+/// of its own.
+fn same_type(one: MimeKey, other: MimeKey) -> (same: bool)
+    ensures
+        same == (one == other),
+{
+    same_text(extension(one), extension(other))
+}
+
+/// The characters of a name.
+fn characters(name: &str) -> (chars: Vec<char>)
+    ensures
+        chars@ == name@,
+{
+    let mut chars: Vec<char> = Vec::new();
+    for c in it: name.chars()
+        invariant
+            it.seq() == name@,
+            chars@ == name@.subrange(0, it.index()),
+    {
+        chars.push(c);
+    }
+    chars
+}
+
+/// The place of the last full stop of a name, if it has one.
+fn last_stop(name: &[char]) -> (at: Option<usize>)
+    ensures
+        match at {
+            Some(at) => at < name@.len() && at < usize::MAX && spec_last_stop(name@) == Some(
+                at as int,
+            ),
+            None => spec_last_stop(name@) is None,
+        },
+{
+    proof {
+        lemma_last_stop(name@);
+    }
+    let mut end = name.len();
+    while end > 0
+        invariant
+            end <= name@.len(),
+            is_last_stop(name@, spec_last_stop(name@)),
+            forall|i: int| end <= i < name@.len() ==> #[trigger] name@[i] != '.',
+        decreases end,
+    {
+        end -= 1;
+        if name[end] == '.' {
+            return Some(end);
+        }
+    }
+    None
+}
+
+/// The characters of a name from a place on, in small letters.
+fn small_from(name: &[char], from: usize) -> (small: String)
+    requires
+        from <= name@.len(),
+    ensures
+        small@ == name@.subrange(from as int, name@.len() as int).map_values(
+            |c: char| spec_small(c),
+        ),
+{
+    let ghost all = name@.subrange(from as int, name@.len() as int).map_values(
+        |c: char| spec_small(c),
+    );
+    let mut small = String::new();
+    let mut at = from;
+    while at < name.len()
+        invariant
+            from <= at <= name@.len(),
+            all == name@.subrange(from as int, name@.len() as int).map_values(
+                |c: char| spec_small(c),
+            ),
+            small@ == all.subrange(0, at - from),
+        decreases name@.len() - at,
+    {
+        let c = name[at].to_ascii_lowercase();
+        small.push(c);
+        at += 1;
+    }
+    small
+}
+
+/// The first `end` characters of a name.
+fn first(name: &[char], end: usize) -> (beginning: String)
+    requires
+        end <= name@.len(),
+    ensures
+        beginning@ == name@.subrange(0, end as int),
+{
+    let mut beginning = String::new();
+    let mut at: usize = 0;
+    while at < end
+        invariant
+            at <= end <= name@.len(),
+            beginning@ == name@.subrange(0, at as int),
+        decreases end - at,
+    {
+        beginning.push(name[at]);
+        at += 1;
+    }
+    beginning
+}
+
+/// The image format an extension in small letters names, if it names one.
+fn image_format(extension: &str) -> (format: Option<MimeKey>)
+    ensures
+        format == spec_image_format(extension@),
+{
+    if same_text(extension, "jpg") || same_text(extension, "jpeg") || same_text(extension, "jpe")
+        || same_text(extension, "jfif") {
+        Some(MimeKey::Jpeg)
+    } else if same_text(extension, "png") || same_text(extension, "apng") {
+        Some(MimeKey::Png)
+    } else if same_text(extension, "gif") {
+        Some(MimeKey::Gif)
+    } else if same_text(extension, "webp") {
+        Some(MimeKey::Webp)
+    } else if same_text(extension, "heic") || same_text(extension, "heif") {
+        Some(MimeKey::Heic)
+    } else if same_text(extension, "avif") {
+        Some(MimeKey::Avif)
+    } else {
+        None
+    }
+}
+
+/// Whether `at` is the place of the last full stop of a name, or `None` for
+/// a name without one, said without recursion.
+spec fn is_last_stop(name: Seq<char>, at: Option<int>) -> bool {
+    match at {
+        Some(at) => {
+            &&& 0 <= at < name.len()
+            &&& name[at] == '.'
+            &&& forall|i: int| at < i < name.len() ==> #[trigger] name[i] != '.'
+        },
+        None => forall|i: int| 0 <= i < name.len() ==> #[trigger] name[i] != '.',
+    }
+}
+
+/// `spec_last_stop` finds the last full stop.
+proof fn lemma_last_stop(name: Seq<char>)
+    ensures
+        is_last_stop(name, spec_last_stop(name)),
+    decreases name.len(),
+{
+    if name.len() > 0 && name.last() != '.' {
+        let shorter = name.drop_last();
+        lemma_last_stop(shorter);
+        assert forall|i: int| 0 <= i < name.len() - 1 implies #[trigger] name[i] == shorter[i] by {}
+    }
+}
+
+/// What follows the last full stop of a name, in small letters.
+spec fn found_extension(name: Seq<char>) -> Option<Seq<char>> {
+    match spec_last_stop(name) {
+        Some(at) => Some(
+            name.subrange(at + 1, name.len() as int).map_values(|c: char| spec_small(c)),
+        ),
+        None => None,
+    }
+}
+
+/// Whether a text is small letters and digits alone.
+spec fn is_plain(word: Seq<char>) -> bool {
+    forall|i: int|
+        0 <= i < word.len() ==> ('a' <= #[trigger] word[i] <= 'z') || ('0' <= word[i] <= '9')
+}
+
+/// Whether `given` is `word` in some case, and holds no full stop.
+spec fn is_written(given: Seq<char>, word: Seq<char>) -> bool {
+    &&& given.len() == word.len()
+    &&& forall|i: int|
+        0 <= i < given.len() ==> #[trigger] given[i] != '.' && spec_small(given[i]) == word[i]
+}
+
+/// Whether a word of small letters is given with its full stop in both
+/// cases.
+spec fn is_spelt(word: Seq<char>, small: Seq<char>, capital: Seq<char>) -> bool {
+    &&& small == seq!['.'] + word
+    &&& capital.len() == small.len()
+    &&& capital[0] == '.'
+    &&& forall|i: int|
+        0 <= i < word.len() ==> 'a' <= #[trigger] word[i] <= 'z' && capital[i + 1] as int
+            == word[i] as int - 32
+}
+
+/// A name put together of a stem, a full stop and an extension without one
+/// has that extension.
+proof fn lemma_joined(stem: Seq<char>, given: Seq<char>, word: Seq<char>)
+    requires
+        is_written(given, word),
+    ensures
+        spec_last_stop(stem + (seq!['.'] + given)) == Some(stem.len() as int),
+        found_extension(stem + (seq!['.'] + given)) == Some(word),
+{
+    let name = stem + (seq!['.'] + given);
+    lemma_last_stop(name);
+    assert(name[stem.len() as int] == '.');
+}
+
+/// A name ends in a word and its full stop, in either case, exactly when
+/// the word is its extension.
+proof fn lemma_ends(name: Seq<char>, word: Seq<char>, small: Seq<char>, capital: Seq<char>)
+    requires
+        is_spelt(word, small, capital),
+    ensures
+        ends_in(name, small, capital) <==> found_extension(name) == Some(word),
+{
+    lemma_last_stop(name);
+    let at = name.len() - small.len();
+    if ends_in(name, small, capital) {
+        let given = name.subrange(at + 1, name.len() as int);
+        assert(name[at + 0] == '.');
+        assert forall|i: int| 0 <= i < given.len() implies #[trigger] given[i] != '.' && spec_small(
+            given[i],
+        ) == word[i] by {
+            assert(name[at + (i + 1)] == given[i]);
+        }
+        assert(name =~= name.subrange(0, at) + (seq!['.'] + given));
+        lemma_joined(name.subrange(0, at), given, word);
+    }
+}
+
+/// The image extensions, spelt.
+proof fn lemma_words()
+    ensures
+        is_spelt("jpg"@, ".jpg"@, ".JPG"@),
+        is_spelt("jpeg"@, ".jpeg"@, ".JPEG"@),
+        is_spelt("jpe"@, ".jpe"@, ".JPE"@),
+        is_spelt("jfif"@, ".jfif"@, ".JFIF"@),
+        is_spelt("png"@, ".png"@, ".PNG"@),
+        is_spelt("apng"@, ".apng"@, ".APNG"@),
+        is_spelt("gif"@, ".gif"@, ".GIF"@),
+        is_spelt("webp"@, ".webp"@, ".WEBP"@),
+        is_spelt("heic"@, ".heic"@, ".HEIC"@),
+        is_spelt("heif"@, ".heif"@, ".HEIF"@),
+        is_spelt("avif"@, ".avif"@, ".AVIF"@),
+{
+    reveal_strlit("jpg");
+    reveal_strlit(".jpg");
+    reveal_strlit(".JPG");
+    reveal_strlit("jpeg");
+    reveal_strlit(".jpeg");
+    reveal_strlit(".JPEG");
+    reveal_strlit("jpe");
+    reveal_strlit(".jpe");
+    reveal_strlit(".JPE");
+    reveal_strlit("jfif");
+    reveal_strlit(".jfif");
+    reveal_strlit(".JFIF");
+    reveal_strlit("png");
+    reveal_strlit(".png");
+    reveal_strlit(".PNG");
+    reveal_strlit("apng");
+    reveal_strlit(".apng");
+    reveal_strlit(".APNG");
+    reveal_strlit("gif");
+    reveal_strlit(".gif");
+    reveal_strlit(".GIF");
+    reveal_strlit("webp");
+    reveal_strlit(".webp");
+    reveal_strlit(".WEBP");
+    reveal_strlit("heic");
+    reveal_strlit(".heic");
+    reveal_strlit(".HEIC");
+    reveal_strlit("heif");
+    reveal_strlit(".heif");
+    reveal_strlit(".HEIF");
+    reveal_strlit("avif");
+    reveal_strlit(".avif");
+    reveal_strlit(".AVIF");
+    assert(".jpg"@ =~= seq!['.'] + "jpg"@);
+    assert(".jpeg"@ =~= seq!['.'] + "jpeg"@);
+    assert(".jpe"@ =~= seq!['.'] + "jpe"@);
+    assert(".jfif"@ =~= seq!['.'] + "jfif"@);
+    assert(".png"@ =~= seq!['.'] + "png"@);
+    assert(".apng"@ =~= seq!['.'] + "apng"@);
+    assert(".gif"@ =~= seq!['.'] + "gif"@);
+    assert(".webp"@ =~= seq!['.'] + "webp"@);
+    assert(".heic"@ =~= seq!['.'] + "heic"@);
+    assert(".heif"@ =~= seq!['.'] + "heif"@);
+    assert(".avif"@ =~= seq!['.'] + "avif"@);
+}
+
+/// The literal terms of WR-5 and WR-6 as the extension a name has.
+proof fn lemma_literal_terms(name: Seq<char>)
+    ensures
+        says_jpeg(name) <==> (found_extension(name) matches Some(word) && spec_image_format(word)
+            == Some(MimeKey::Jpeg)),
+        says_webp(name) <==> found_extension(name) == Some("webp"@),
+        image_tail(name) == match found_extension(name) {
+            Some(word) => if spec_image_format(word) is Some {
+                word.len() + 1
+            } else {
+                0
+            },
+            None => 0,
+        },
+{
+    hide(ends_in);
+    hide(found_extension);
+    lemma_words();
+    lemma_ends(name, "jpg"@, ".jpg"@, ".JPG"@);
+    lemma_ends(name, "jpeg"@, ".jpeg"@, ".JPEG"@);
+    lemma_ends(name, "jpe"@, ".jpe"@, ".JPE"@);
+    lemma_ends(name, "jfif"@, ".jfif"@, ".JFIF"@);
+    lemma_ends(name, "png"@, ".png"@, ".PNG"@);
+    lemma_ends(name, "apng"@, ".apng"@, ".APNG"@);
+    lemma_ends(name, "gif"@, ".gif"@, ".GIF"@);
+    lemma_ends(name, "webp"@, ".webp"@, ".WEBP"@);
+    lemma_ends(name, "heic"@, ".heic"@, ".HEIC"@);
+    lemma_ends(name, "heif"@, ".heif"@, ".HEIF"@);
+    lemma_ends(name, "avif"@, ".avif"@, ".AVIF"@);
+    reveal_strlit("jpg");
+    reveal_strlit("jpeg");
+    reveal_strlit("jpe");
+    reveal_strlit("jfif");
+    reveal_strlit("png");
+    reveal_strlit("apng");
+    reveal_strlit("gif");
+    reveal_strlit("webp");
+    reveal_strlit("heic");
+    reveal_strlit("heif");
+    reveal_strlit("avif");
+}
+
+/// The extensions of AT-1 are small letters and digits.
+proof fn lemma_extensions_are_plain(mime: MimeKey)
+    ensures
+        is_plain(spec_extension(mime)),
+{
+    reveal_strlit("jpg");
+    reveal_strlit("png");
+    reveal_strlit("gif");
+    reveal_strlit("webp");
+    reveal_strlit("heic");
+    reveal_strlit("avif");
+    reveal_strlit("mp4");
+    reveal_strlit("webm");
+    reveal_strlit("mov");
+    reveal_strlit("ogg");
+    reveal_strlit("mp3");
+    reveal_strlit("m4a");
+    reveal_strlit("flac");
+    reveal_strlit("wav");
+    reveal_strlit("pdf");
+    reveal_strlit("zip");
+    reveal_strlit("txt");
+}
+
+/// A name with a type's extension put at its end has that extension.
+proof fn lemma_dotted(stem: Seq<char>, sent_as: MimeKey)
+    ensures
+        spec_last_stop(stem + spec_dotted(sent_as)) == Some(stem.len() as int),
+        found_extension(stem + spec_dotted(sent_as)) == Some(spec_extension(sent_as)),
+{
+    lemma_extensions_are_plain(sent_as);
+    lemma_joined(stem, spec_extension(sent_as), spec_extension(sent_as));
+}
+
+/// The literal terms of [`kept_name`]'s contract, of the name the
+/// specification gives.
+proof fn lemma_kept(original: Seq<char>, sent_as: MimeKey)
+    ensures
+        ({
+            let name = spec_kept_name(original, sent_as);
+            &&& name.len() == 0 <==> original.len() == 0
+            &&& sent_as is Jpeg && original.len() > 0 ==> says_jpeg(name)
+            &&& sent_as is Webp && original.len() > 0 ==> says_webp(name)
+            &&& sent_as is Jpeg ==> (name == original <==> original.len() == 0 || says_jpeg(
+                original,
+            ))
+            &&& sent_as is Webp ==> (name == original <==> original.len() == 0 || says_webp(
+                original,
+            ))
+            &&& name != original ==> name == original.subrange(
+                0,
+                original.len() - image_tail(original),
+            ).push('.') + spec_extension(sent_as)
+        }),
+{
+    hide(says_jpeg);
+    hide(says_webp);
+    hide(image_tail);
+    hide(spec_last_stop);
+    let name = spec_kept_name(original, sent_as);
+    lemma_literal_terms(original);
+    lemma_literal_terms(name);
+    lemma_last_stop(original);
+    let stem = original.subrange(0, original.len() - image_tail(original));
+    lemma_dotted(stem, sent_as);
+    if name != original {
+        assert(name =~= stem + spec_dotted(sent_as));
+    }
+}
+
+/// The name kept of a stem, a full stop and what follows it, `word` being
+/// that in small letters.
+proof fn lemma_kept_of(
+    name: Seq<char>,
+    stem: Seq<char>,
+    given: Seq<char>,
+    word: Seq<char>,
+    sent_as: MimeKey,
+)
+    requires
+        name =~= stem + (seq!['.'] + given),
+        is_written(given, word),
+    ensures
+        spec_kept_name(name, sent_as) == if word == spec_extension(sent_as) || spec_image_format(
+            word,
+        ) == Some(sent_as) {
+            name
+        } else if spec_image_format(word) is Some {
+            stem + spec_dotted(sent_as)
+        } else {
+            name + spec_dotted(sent_as)
+        },
+{
+    lemma_joined(stem, given, word);
+}
+
+/// The name kept of a stem and an image extension with its full stop.
+proof fn lemma_kept_image(
+    stem: Seq<char>,
+    word: Seq<char>,
+    small: Seq<char>,
+    capital: Seq<char>,
+    sent_as: MimeKey,
+)
+    requires
+        is_spelt(word, small, capital),
+        spec_image_format(word) is Some,
+    ensures
+        spec_kept_name(stem + small, sent_as) == if word == spec_extension(sent_as)
+            || spec_image_format(word) == Some(sent_as) {
+            stem + small
+        } else {
+            stem + spec_dotted(sent_as)
+        },
+{
+    lemma_kept_of(stem + small, stem, word, word, sent_as);
 }
 
 /// WR-1, WR-2, WR-3 in values. An erased pixel (alpha 0) loses its colour,
@@ -297,6 +818,32 @@ pub proof fn lemma_wr1_cases()
 {
 }
 
+/// Clearing twice is clearing once: the alpha a sample is judged by stays.
+proof fn lemma_cleared_twice(samples: Seq<u8>)
+    ensures
+        spec_cleared(spec_cleared(samples)) == spec_cleared(samples),
+{
+    let cleared = spec_cleared(samples);
+    assert forall|i: int| 0 <= i < samples.len() implies spec_written_sample(cleared, i)
+        == cleared[i] by {
+        let alpha = i - i % 4 + 3;
+        if alpha < samples.len() {
+            assert(cleared[alpha] == samples[alpha]);
+        }
+    }
+    assert(spec_cleared(cleared) =~= cleared);
+}
+
+/// A picture without a transparent pixel is left as it is.
+proof fn lemma_opaque_stays(samples: Seq<u8>)
+    ensures
+        spec_cleared(samples) != samples ==> spec_transparent(samples),
+{
+    if !spec_transparent(samples) {
+        assert(spec_cleared(samples) =~= samples);
+    }
+}
+
 /// WR-1, WR-2, WR-3 together. No alpha sample changes, so a picture is as
 /// transparent after the clearing as before it, and the answer may be read
 /// from either. Clearing twice is clearing once. And a picture of which
@@ -311,6 +858,42 @@ pub proof fn lemma_wr3_clearing_changes_no_alpha(samples: Seq<u8>)
         spec_cleared(spec_cleared(samples)) == spec_cleared(samples),
         spec_cleared(samples) != samples ==> spec_transparent(samples),
 {
+    let cleared = spec_cleared(samples);
+    if spec_transparent(samples) {
+        let i = choose|i: int| 0 <= i < samples.len() && i % 4 == 3 && #[trigger] samples[i] != 255;
+        assert(cleared[i] != 255);
+    }
+    lemma_cleared_twice(samples);
+    lemma_opaque_stays(samples);
+}
+
+/// One sample of a picture in two parts, the first of whole pixels, is
+/// written as its own part has it written.
+proof fn lemma_sample_in_its_part(first: Seq<u8>, second: Seq<u8>, i: int)
+    requires
+        first.len() % 4 == 0,
+        0 <= i < first.len() + second.len(),
+    ensures
+        spec_written_sample(first + second, i) == if i < first.len() {
+            spec_written_sample(first, i)
+        } else {
+            spec_written_sample(second, i - first.len())
+        },
+{
+    let whole = first + second;
+    let n = first.len() as int;
+    let alpha = i - i % 4 + 3;
+    if i < n {
+        assert(alpha < n);
+        assert(whole[alpha] == first[alpha]);
+        assert(whole[i] == first[i]);
+    } else {
+        assert((i - n) % 4 == i % 4);
+        assert(whole[i] == second[i - n]);
+        if alpha < whole.len() {
+            assert(whole[alpha] == second[alpha - n]);
+        }
+    }
 }
 
 /// WR-1, WR-2, WR-3 of a picture in two parts, the first of whole pixels: a
@@ -322,6 +905,41 @@ pub proof fn lemma_wr2_part_by_part(first: Seq<u8>, second: Seq<u8>)
         spec_cleared(first + second) == spec_cleared(first) + spec_cleared(second),
         spec_transparent(first + second) == (spec_transparent(first) || spec_transparent(second)),
 {
+    let whole = first + second;
+    let n = first.len() as int;
+    let parts = spec_cleared(first) + spec_cleared(second);
+    assert forall|i: int| 0 <= i < whole.len() implies spec_cleared(whole)[i] == parts[i] by {
+        lemma_sample_in_its_part(first, second, i);
+    }
+    assert(spec_cleared(whole) =~= parts);
+    if spec_transparent(first) {
+        let i = choose|i: int| 0 <= i < first.len() && i % 4 == 3 && #[trigger] first[i] != 255;
+        assert(whole[i] != 255);
+    }
+    if spec_transparent(second) {
+        let i = choose|i: int| 0 <= i < second.len() && i % 4 == 3 && #[trigger] second[i] != 255;
+        assert(whole[n + i] != 255);
+    }
+    if spec_transparent(whole) {
+        let i = choose|i: int| 0 <= i < whole.len() && i % 4 == 3 && #[trigger] whole[i] != 255;
+        if i < n {
+            assert(first[i] != 255);
+        } else {
+            assert(second[i - n] != 255);
+        }
+    }
+}
+
+/// A neutral name has the extension of its type, and says so.
+proof fn lemma_neutral(stem: Seq<char>, mime: MimeKey)
+    ensures
+        mime is Jpeg ==> says_jpeg(stem.push('.') + spec_extension(mime)),
+        mime is Webp ==> says_webp(stem.push('.') + spec_extension(mime)),
+{
+    let name = stem.push('.') + spec_extension(mime);
+    assert(name =~= stem + spec_dotted(mime));
+    lemma_dotted(stem, mime);
+    lemma_literal_terms(name);
 }
 
 /// WR-4. The name a re-encoded picture is sent under says the format that is
@@ -345,6 +963,11 @@ pub proof fn lemma_wr4_the_name_sent_says_the_format(keep_name: bool, original: 
             ),
         ),
 {
+    lemma_kept(original, MimeKey::Jpeg);
+    lemma_kept(original, MimeKey::Webp);
+    let stem = spec_stem(Stem::Image);
+    lemma_neutral(stem, MimeKey::Jpeg);
+    lemma_neutral(stem, MimeKey::Webp);
 }
 
 /// WR-4, WR-5. A name that was kept once for a type is kept as it is the
@@ -356,6 +979,10 @@ pub proof fn lemma_wr5_twice_is_once(original: Seq<char>, sent_as: MimeKey)
             sent_as,
         ),
 {
+    lemma_dotted(original, sent_as);
+    if let Some(at) = spec_last_stop(original) {
+        lemma_dotted(original.subrange(0, at), sent_as);
+    }
 }
 
 /// WR-5, WR-6. Every image extension after every stem, the empty one
@@ -385,6 +1012,29 @@ pub proof fn lemma_wr6_every_extension(stem: Seq<char>)
         spec_kept_name(stem + ".heif"@, MimeKey::Webp) == stem + ".webp"@,
         spec_kept_name(stem + ".avif"@, MimeKey::Webp) == stem + ".webp"@,
 {
+    lemma_words();
+    lemma_kept_image(stem, "jpg"@, ".jpg"@, ".JPG"@, MimeKey::Jpeg);
+    lemma_kept_image(stem, "jpg"@, ".jpg"@, ".JPG"@, MimeKey::Webp);
+    lemma_kept_image(stem, "jpeg"@, ".jpeg"@, ".JPEG"@, MimeKey::Jpeg);
+    lemma_kept_image(stem, "jpeg"@, ".jpeg"@, ".JPEG"@, MimeKey::Webp);
+    lemma_kept_image(stem, "jpe"@, ".jpe"@, ".JPE"@, MimeKey::Jpeg);
+    lemma_kept_image(stem, "jpe"@, ".jpe"@, ".JPE"@, MimeKey::Webp);
+    lemma_kept_image(stem, "jfif"@, ".jfif"@, ".JFIF"@, MimeKey::Jpeg);
+    lemma_kept_image(stem, "jfif"@, ".jfif"@, ".JFIF"@, MimeKey::Webp);
+    lemma_kept_image(stem, "png"@, ".png"@, ".PNG"@, MimeKey::Jpeg);
+    lemma_kept_image(stem, "png"@, ".png"@, ".PNG"@, MimeKey::Webp);
+    lemma_kept_image(stem, "apng"@, ".apng"@, ".APNG"@, MimeKey::Jpeg);
+    lemma_kept_image(stem, "apng"@, ".apng"@, ".APNG"@, MimeKey::Webp);
+    lemma_kept_image(stem, "gif"@, ".gif"@, ".GIF"@, MimeKey::Jpeg);
+    lemma_kept_image(stem, "gif"@, ".gif"@, ".GIF"@, MimeKey::Webp);
+    lemma_kept_image(stem, "webp"@, ".webp"@, ".WEBP"@, MimeKey::Jpeg);
+    lemma_kept_image(stem, "webp"@, ".webp"@, ".WEBP"@, MimeKey::Webp);
+    lemma_kept_image(stem, "heic"@, ".heic"@, ".HEIC"@, MimeKey::Jpeg);
+    lemma_kept_image(stem, "heic"@, ".heic"@, ".HEIC"@, MimeKey::Webp);
+    lemma_kept_image(stem, "heif"@, ".heif"@, ".HEIF"@, MimeKey::Jpeg);
+    lemma_kept_image(stem, "heif"@, ".heif"@, ".HEIF"@, MimeKey::Webp);
+    lemma_kept_image(stem, "avif"@, ".avif"@, ".AVIF"@, MimeKey::Jpeg);
+    lemma_kept_image(stem, "avif"@, ".avif"@, ".AVIF"@, MimeKey::Webp);
 }
 
 /// WR-7. A name without a full stop gets the extension, whatever it says.
@@ -395,6 +1045,7 @@ pub proof fn lemma_wr7_a_name_without_a_full_stop(name: Seq<char>, sent_as: Mime
     ensures
         spec_kept_name(name, sent_as) == name.push('.') + spec_extension(sent_as),
 {
+    lemma_last_stop(name);
 }
 
 /// WR-4 to WR-7 in values: D290's example, and the readings of
@@ -426,6 +1077,74 @@ pub proof fn lemma_wr7_cases()
         spec_kept_name("."@, MimeKey::Jpeg) == "..jpg"@,
         spec_kept_name(""@, MimeKey::Jpeg) == ""@,
 {
+    reveal_strlit("Notes v1.2");
+    reveal_strlit("Notes v1");
+    reveal_strlit("2");
+    reveal_strlit("screenshot.png");
+    reveal_strlit("screenshot");
+    reveal_strlit("png");
+    reveal_strlit("Photo.PnG");
+    reveal_strlit("Photo");
+    reveal_strlit("PnG");
+    reveal_strlit("Photo.JPG");
+    reveal_strlit("JPG");
+    reveal_strlit("jpg");
+    reveal_strlit("Photo.JPeG");
+    reveal_strlit("JPeG");
+    reveal_strlit("jpeg");
+    reveal_strlit("archive.zip");
+    reveal_strlit("archive");
+    reveal_strlit("zip");
+    reveal_strlit("scan.bmp");
+    reveal_strlit("scan");
+    reveal_strlit("bmp");
+    reveal_strlit("a.png.png");
+    reveal_strlit("a.png");
+    reveal_strlit("a.png.jpg");
+    reveal_strlit("a.png.");
+    reveal_strlit("");
+    reveal_strlit("a.png ");
+    reveal_strlit("a");
+    reveal_strlit("png ");
+    reveal_strlit("a.pngs");
+    reveal_strlit("pngs");
+    reveal_strlit("apng");
+    reveal_strlit(".png");
+    reveal_strlit(".jpg");
+    reveal_strlit(".");
+    reveal_strlit("Notes v1.2.jpg");
+    reveal_strlit("screenshot.jpg");
+    reveal_strlit("screenshot.webp");
+    reveal_strlit("Photo.jpg");
+    reveal_strlit("Photo.webp");
+    reveal_strlit("archive.zip.webp");
+    reveal_strlit("scan.bmp.jpg");
+    reveal_strlit("a.png..jpg");
+    reveal_strlit("a.png .jpg");
+    reveal_strlit("a.pngs.jpg");
+    reveal_strlit("apng.jpg");
+    reveal_strlit("jpg.jpg");
+    reveal_strlit("..jpg");
+    reveal_strlit("webp");
+    lemma_kept_of("Notes v1.2"@, "Notes v1"@, "2"@, "2"@, MimeKey::Jpeg);
+    lemma_kept_of("screenshot.png"@, "screenshot"@, "png"@, "png"@, MimeKey::Jpeg);
+    lemma_kept_of("screenshot.png"@, "screenshot"@, "png"@, "png"@, MimeKey::Webp);
+    lemma_kept_of("Photo.PnG"@, "Photo"@, "PnG"@, "png"@, MimeKey::Jpeg);
+    lemma_kept_of("Photo.JPG"@, "Photo"@, "JPG"@, "jpg"@, MimeKey::Jpeg);
+    lemma_kept_of("Photo.JPeG"@, "Photo"@, "JPeG"@, "jpeg"@, MimeKey::Jpeg);
+    lemma_kept_of("Photo.JPeG"@, "Photo"@, "JPeG"@, "jpeg"@, MimeKey::Webp);
+    lemma_kept_of("archive.zip"@, "archive"@, "zip"@, "zip"@, MimeKey::Webp);
+    lemma_kept_of("scan.bmp"@, "scan"@, "bmp"@, "bmp"@, MimeKey::Jpeg);
+    lemma_kept_of("a.png.png"@, "a.png"@, "png"@, "png"@, MimeKey::Jpeg);
+    lemma_kept_of("a.png.jpg"@, "a.png"@, "jpg"@, "jpg"@, MimeKey::Jpeg);
+    lemma_kept_of("a.png."@, "a.png"@, ""@, ""@, MimeKey::Jpeg);
+    lemma_kept_of("a.png "@, "a"@, "png "@, "png "@, MimeKey::Jpeg);
+    lemma_kept_of("a.pngs"@, "a"@, "pngs"@, "pngs"@, MimeKey::Jpeg);
+    lemma_wr7_a_name_without_a_full_stop("apng"@, MimeKey::Jpeg);
+    lemma_wr7_a_name_without_a_full_stop("jpg"@, MimeKey::Jpeg);
+    lemma_kept_of(".png"@, ""@, "png"@, "png"@, MimeKey::Jpeg);
+    lemma_kept_of(".jpg"@, ""@, "jpg"@, "jpg"@, MimeKey::Jpeg);
+    lemma_kept_of("."@, ""@, ""@, ""@, MimeKey::Jpeg);
 }
 
 /// WR-4 to WR-7 for the types a picture is not re-encoded to, in values: a
@@ -443,6 +1162,41 @@ pub proof fn lemma_wr7_cases_of_other_types()
         spec_kept_name("a.mp4"@, MimeKey::Webm) == "a.mp4.webm"@,
         spec_kept_name("a"@, MimeKey::Pdf) == "a.pdf"@,
 {
+    reveal_strlit("a.apng");
+    reveal_strlit("a");
+    reveal_strlit("apng");
+    reveal_strlit("a.jfif");
+    reveal_strlit("jfif");
+    reveal_strlit("a.GIF");
+    reveal_strlit("GIF");
+    reveal_strlit("gif");
+    reveal_strlit("a.HEIF");
+    reveal_strlit("HEIF");
+    reveal_strlit("heif");
+    reveal_strlit("a.heif");
+    reveal_strlit("a.MP4");
+    reveal_strlit("MP4");
+    reveal_strlit("mp4");
+    reveal_strlit("a.gif");
+    reveal_strlit("a.mp4");
+    reveal_strlit("a.png");
+    reveal_strlit("a.avif");
+    reveal_strlit("a.mp4.webm");
+    reveal_strlit("a.pdf");
+    reveal_strlit("png");
+    reveal_strlit("heic");
+    reveal_strlit("avif");
+    reveal_strlit("webm");
+    reveal_strlit("pdf");
+    lemma_kept_of("a.apng"@, "a"@, "apng"@, "apng"@, MimeKey::Png);
+    lemma_kept_of("a.jfif"@, "a"@, "jfif"@, "jfif"@, MimeKey::Png);
+    lemma_kept_of("a.GIF"@, "a"@, "GIF"@, "gif"@, MimeKey::Gif);
+    lemma_kept_of("a.HEIF"@, "a"@, "HEIF"@, "heif"@, MimeKey::Heic);
+    lemma_kept_of("a.heif"@, "a"@, "heif"@, "heif"@, MimeKey::Avif);
+    lemma_kept_of("a.MP4"@, "a"@, "MP4"@, "mp4"@, MimeKey::Mp4);
+    lemma_kept_of("a.gif"@, "a"@, "gif"@, "gif"@, MimeKey::Mp4);
+    lemma_kept_of("a.mp4"@, "a"@, "mp4"@, "mp4"@, MimeKey::Webm);
+    lemma_wr7_a_name_without_a_full_stop("a"@, MimeKey::Pdf);
 }
 
 } // verus!

@@ -1390,6 +1390,10 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     name: a.name.clone(),
                     mime_type: a.mime_type.map(str::to_owned),
                     len: a.len.and_then(|n| u64::try_from(n).ok()),
+                    width: a.dimensions.map(|(width, _)| width),
+                    height: a.dimensions.map(|(_, height)| height),
+                    animated: a.animated,
+                    pictured: a.pictured,
                     caption_chars: a.caption_chars,
                 })
             }),

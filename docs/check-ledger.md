@@ -3661,6 +3661,18 @@ Backfilled on 2026-12-19 (issue 2).
   `TODO.md`, "A malformed media preview setting never reaches kyubi".
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, `chunks_exact_to_as_chunks` in `kyubi-media`'s tests, slip
+
+- **Check**: `cargo clippy --workspace --all-targets -- -D warnings` in
+  the cloud container.
+- **Change under test**: the independent test of what a re-encoded
+  picture is written with (D290).
+- **What failed**: `chunks_exact` with a constant size.
+- **Cause**: `as_chunks` is newer than the habit.
+- **Bug**: none.
+- **Follow-up**: the test uses `as_chunks`.
+- **Model**: `claude-sonnet-5-6`, in Claude Code.
+
 ### 2026-12-22, the tests of what cannot be read of the settings, slip
 
 - **Check**: `kyubi-settings`' `tests/unread.rs`, run in the cloud
@@ -4232,3 +4244,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: both fixed before the landing.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the workspace walk on a merge of waiting features, bug
+
+- **Check**: `kyubi-ui`'s
+  `walk_tests::the_workspace_holds_under_a_random_walk` (property), in
+  the cloud container.
+- **Change under test**: sending pictures by default (D290), merged with
+  the features that were landing before it.
+- **What failed**: "stale frame", 45 quads only in the frame drawn,
+  after a press, a split, the palette and a close.
+- **Cause**: an open palette kept the element it was opened from after
+  that element's panel had closed. The code was on master already; the
+  change's new actions moved the walk's fixed seed to other steps.
+- **Bug**: B239.
+- **Follow-up**: this entry's commit fixes it.
+- **Model**: `claude-opus-5-6`, in Claude Code; the model that wrote the
+  code that failed was not looked up.

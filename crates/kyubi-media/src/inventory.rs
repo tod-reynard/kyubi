@@ -21,11 +21,13 @@
 //! - plain text: nothing to find, since it has no container.
 //!
 //! The inventory lists each kind of thing found once, in the order first
-//! found, with IDs counted from 0. Two rules keep it from passing what it
+//! found, with IDs counted from 0. Three rules keep it from passing what it
 //! did not read. A parser that fails gives `parse_ok: false`, never an empty
-//! inventory. And a type kyubi has no parser for (`WebM`, every type without
-//! an allow-list entry) is reported the same way, as an item whose parse
-//! failed: AT-6 then refuses it under either value of
+//! inventory. A parser that reads only a part of its format (HEIC, AVIF,
+//! PDF, ZIP and the Office files that are ZIP archives) adds an `Unknown`
+//! finding for the rest, so the user is asked. And a type kyubi has no
+//! parser for (`WebM`, every type without an allow-list entry) is reported
+//! as an item whose parse failed: AT-6 then refuses it under either value of
 //! `privacy.attachments.unstrippable`, as Q141's reading has it. Whether
 //! such an item should instead carry one `Unknown` finding the user can
 //! confirm is [Q186](../../../docs/open-questions.md#for-the-user).
@@ -136,9 +138,11 @@ fn add_exif(bytes: &[u8], kinds: &mut Kinds) -> bool {
     }
 }
 
-/// A HEIC or AVIF image, whose EXIF block is all kyubi reads of it.
+/// A HEIC or AVIF image, whose EXIF block is all kyubi reads of it: an XMP
+/// item is not seen, so the image always holds something unread.
 fn exif_only(bytes: &[u8]) -> Inventory {
     let mut kinds = Kinds::default();
+    kinds.add(FindingKind::Unknown);
     if add_exif(bytes, &mut kinds) {
         kinds.inventory()
     } else {
@@ -256,12 +260,15 @@ pub(crate) fn strip_audio(mime: Option<MimeKey>, bytes: &[u8]) -> Option<Vec<u8>
 }
 
 /// A PDF: each entry of its Info dictionary, and an XMP stream in its
-/// catalogue. Earlier revisions an incremental update keeps are not read.
+/// catalogue. Earlier revisions an incremental update keeps, and what the
+/// pictures and files inside it say, are not read, so it always holds
+/// something unread.
 fn pdf(bytes: &[u8]) -> Inventory {
     let Ok(document) = lopdf::Document::load_from(bytes) else {
         return failed();
     };
     let mut kinds = Kinds::default();
+    kinds.add(FindingKind::Unknown);
     if let Ok(info) = document.trailer.get(b"Info") {
         let Ok((_, info)) = document.dereference(info) else {
             return failed();
@@ -290,12 +297,17 @@ fn pdf(bytes: &[u8]) -> Inventory {
 
 /// A ZIP archive: an entry's MS-DOS time, which with the UTC times of an
 /// extra field gives the timezone; its extra fields (times, the Info-ZIP
-/// owner IDs); and the comments.
+/// owner IDs); and the comments. The files inside are not read, an Office
+/// document's author among them, so an archive with any holds something
+/// unread.
 fn archive(bytes: &[u8]) -> Inventory {
     let Ok(mut archive) = zip::ZipArchive::new(Cursor::new(bytes)) else {
         return failed();
     };
     let mut kinds = Kinds::default();
+    if !archive.is_empty() {
+        kinds.add(FindingKind::Unknown);
+    }
     if !archive.comment().is_empty() {
         kinds.add(FindingKind::Embedded);
     }

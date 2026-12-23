@@ -526,6 +526,17 @@ impl Palette {
         window.focus(&handle, cx);
     }
 
+    /// The element whose bindings the entries name.
+    pub(crate) fn runs_at(&self) -> Option<&FocusHandle> {
+        self.back.as_ref()
+    }
+
+    /// Names the bindings in force at `handle` from the next frame on: the
+    /// chosen action will run there.
+    pub(crate) fn run_at(&mut self, handle: FocusHandle) {
+        self.back = Some(handle);
+    }
+
     fn refilter(&mut self, cx: &mut Context<'_, Self>) {
         let query = self.input.read(cx).value();
         self.order = if self.listing == Listing::Places {

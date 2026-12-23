@@ -39,6 +39,9 @@ pub(super) struct FrameKeys {
     /// A navigator panel's rail marker `n` (from 1):
     /// `navigator::BrowseAccount { account: n }`'s binding.
     rail: HashMap<(u64, usize), SharedString>,
+    /// Whether the element where the open palette's entries will run is
+    /// drawn: the palette reads the keys it names there itself.
+    palette_target: bool,
     /// A source panel's copy button: `timeline::CopySource`'s.
     copy_source: HashMap<u64, SharedString>,
     /// A start panel's buttons, by name: the keys of each one's action
@@ -119,7 +122,14 @@ impl Workspace {
     /// The bindings in force for the bound elements a frame draws, each
     /// read from its panel's element in the last frame drawn.
     pub(super) fn frame_keys_now(&self, window: &Window, cx: &App) -> FrameKeys {
-        let mut keys = FrameKeys::default();
+        let palette_target = self.palette.as_ref().is_some_and(|palette| {
+            let at = palette.read(cx).runs_at();
+            at.is_some_and(|at| at.is_rendered(window))
+        });
+        let mut keys = FrameKeys {
+            palette_target,
+            ..FrameKeys::default()
+        };
         for panel in self.layout.panels() {
             let p = panel.raw();
             let Some(handle) = self.focus_handles.get(&p) else {
@@ -189,11 +199,30 @@ impl Workspace {
         keys
     }
 
+    /// Keeps the keys an open palette names those of the focused panel,
+    /// where the chosen action runs. The element the palette was opened
+    /// from may be gone, or in a panel that has lost the focus since
+    /// (B239).
+    fn palette_follows(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
+        let Some(palette) = self.palette.clone() else {
+            return;
+        };
+        let panel = self.layout.focused_panel();
+        let own = self.handle_for(panel, cx);
+        let runs_at = palette.read(cx).runs_at();
+        if runs_at.is_some_and(|at| *at == own || own.contains(at, window)) {
+            return;
+        }
+        let target = self.focus_target(panel, cx);
+        palette.update(cx, |palette, _| palette.run_at(target));
+    }
+
     /// Reads the frame's bindings, and once the frame is drawn, reads them
     /// again from it: keys that differ were read from a frame that lacked
     /// their element or drew it elsewhere, and the next frame shows the
     /// right ones (B66). Drawn again, the keys agree, so this asks once.
     pub(super) fn read_frame_keys(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
+        self.palette_follows(window, cx);
         self.frame_keys = self.frame_keys_now(window, cx);
         cx.defer_in(window, |this, window, cx| {
             if this.frame_keys_now(window, cx) != this.frame_keys {

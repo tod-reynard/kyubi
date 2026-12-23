@@ -15,7 +15,7 @@ use gpui::{
     Render, Role, SharedString, Styled, Subscription, Window, WindowAppearance, div, prelude::*,
     relative, rems,
 };
-use gpui_base::input::{InputAccessibility, TextareaState};
+use gpui_base::input::{InputAccessibility, Paste, TextareaState};
 use kyubi_core::appearance::{
     self, AppearanceMode, ContrastSetting, OsAppearance, ThemeMode, ZoomStep,
 };
@@ -136,6 +136,7 @@ pub use notifier::end_if_over as end_dnd_if_over;
 mod open_by_mouse_tests;
 #[cfg(test)]
 mod palette_tests;
+mod pasted;
 mod people;
 mod pins;
 mod poll_dialog;
@@ -1862,7 +1863,10 @@ impl Workspace {
         if let Some(account) = self.panel_account(panel) {
             self.log.account_focus = Some(account);
         }
-        let handle = self.focus_target(panel, cx);
+        let handle = match self.review_wants_keys(panel.raw(), cx) {
+            Some(caption) => caption,
+            None => self.focus_target(panel, cx),
+        };
         window.focus(&handle, cx);
     }
 
@@ -1957,6 +1961,13 @@ impl Workspace {
         self.focus_handles
             .get(&panel)
             .is_some_and(|handle| handle.contains_focused(window, cx))
+    }
+
+    /// Whether `panel`'s composer has the keys.
+    fn composer_has_keys(&self, panel: PanelId, window: &Window, cx: &gpui::App) -> bool {
+        self.composers
+            .get(&panel.raw())
+            .is_some_and(|composer| composer.read(cx).focus_handle(cx).is_focused(window))
     }
 
     /// The focused panel, where GPUI's focus is on its own handle
@@ -2832,6 +2843,12 @@ impl Workspace {
                 }))
                 .on_action(cx.listener(move |this, _: &composer::Leave, w, cx| {
                     this.escape_from(panel, w, cx);
+                }))
+                // Before the composer's own paste, which knows only text.
+                .capture_action(cx.listener(move |this, _: &Paste, w, cx| {
+                    if this.composer_has_keys(panel, w, cx) && this.paste_attachment(panel, w, cx) {
+                        cx.stop_propagation();
+                    }
                 }))
                 .on_action(cx.listener(move |this, a: &composer::Attach, w, cx| {
                     this.attach(panel, a.path.clone(), w, cx);
@@ -4039,8 +4056,8 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &accounts::send_as::Confirm, w, cx| {
                 this.send_confirm_continue(w, cx);
             }))
-            .on_action(cx.listener(|this, _: &accounts::send_as::Cancel, _, cx| {
-                this.send_confirm_cancel(cx);
+            .on_action(cx.listener(|this, _: &accounts::send_as::Cancel, w, cx| {
+                this.send_confirm_cancel(w, cx);
             }))
             .on_action(cx.listener(|this, _: &hints::actions::Start, w, cx| {
                 this.on_hint_action(hints::HintStart::All, w, cx);

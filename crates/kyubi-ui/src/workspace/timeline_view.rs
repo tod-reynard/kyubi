@@ -16,10 +16,10 @@ use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, App, Context, Div, FocusHandle, Focusable as _, FontWeight, HighlightStyle,
-    Hsla, InteractiveElement as _, IntoElement as _, ParentElement as _, Role, SharedString,
-    Stateful, StatefulInteractiveElement as _, Styled as _, StyledText, Window, container_query,
-    div, list, px, relative,
+    Action, AnyElement, App, Context, Div, ExternalPaths, FocusHandle, Focusable as _, FontWeight,
+    HighlightStyle, Hsla, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, StyledText, Window,
+    container_query, div, list, px, relative,
 };
 use gpui_base::ElementExt as _;
 use gpui_base::input::{Textarea, TextareaState};
@@ -278,10 +278,19 @@ impl Workspace {
         let sidebar = self
             .members_shown(p)
             .then(|| self.render_member_sidebar(panel, account, room, cx));
+        let dropped = SharedString::from(format!("drop-files-{p}"));
         div()
             .flex()
             .flex_col()
             .size_full()
+            // A file let go anywhere on the timeline is attached, as
+            // `composer::Attach` does it (`pasted.rs`).
+            .relative()
+            .group(dropped.clone())
+            .on_drop(cx.listener(move |this, files: &ExternalPaths, window, cx| {
+                this.activate_panel(p, window, cx);
+                this.attach_paths(p, files.paths(), window, cx);
+            }))
             .child(self.render_timeline_header(panel, account, room, model, &room_name))
             .child(
                 div()
@@ -351,7 +360,26 @@ impl Workspace {
                     )
                     .children(sidebar),
             )
+            .child(self.render_drop_hint(dropped))
             .into_any_element()
+    }
+
+    /// What lies over a timeline while a file is dragged across it.
+    fn render_drop_hint(&self, group: SharedString) -> Div {
+        let t = &self.tokens;
+        div()
+            .absolute()
+            .inset_0()
+            .invisible()
+            .group_drag_over::<ExternalPaths>(group, gpui::Styled::visible)
+            .flex()
+            .items_center()
+            .justify_center()
+            .border_2()
+            .border_color(t.accent)
+            .bg(t.surface.opacity(0.85))
+            .text_size(scaled(14.))
+            .child("Drop a file to attach it")
     }
 
     /// The room as the account's lists hold it.

@@ -6202,7 +6202,8 @@ re-encode raised besides.
   such as a face or a name that was rubbed out, and nothing on the
   user's screen would show it. A partly transparent pixel keeps its
   colour, since that colour is seen. Original quality keeps the encoded
-  picture, so it keeps such colours too.
+  picture, so it keeps such colours too, and so does an animation, which
+  is stripped and not written again.
 - **An attachment setting that cannot be read stops the attachment**
   (Q306, **proposed**). `privacy.attachments.jpeg_quality` and
   `.max_dimension` are read for the room with the other attachment
@@ -6232,9 +6233,14 @@ transparent and what a kept name becomes
 (`kyubi-core::attachment::written`, verification.md section 96); the
 shell decodes, resizes, encodes and measures.
 
+- **The dialog says what it does not show** (**proposed**). The picture
+  in the review dialog is one still of an animation, and there is none
+  of a picture over the preview's bounds (8192 pixels a side, or 192 MiB
+  decoded). Both can be sent, and a line in the dialog says so.
+
 Reason: the refusal protected against sending what the user cannot see.
-Each choice above keeps that: nothing goes out that the picture on the
-screen does not show, and what cannot be checked is not sent.
+Each choice above keeps that: what goes out is on the screen or named
+there, and what cannot be checked is not sent.
 
 ### D300. A received file is saved through the system's dialog, under a name whose extension its content allows (accepted; the choices listed as proposed are proposed)
 

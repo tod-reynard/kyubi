@@ -34,9 +34,9 @@ use std::collections::HashMap;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div,
+    Action, AnyElement, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement as _, ParentElement as _, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use gpui_base::input::{Input, InputAccessibility, InputState};
 use kyubi_core::ids::UserId;
@@ -517,9 +517,25 @@ impl Workspace {
         strong: bool,
         actions: Vec<Box<dyn Action>>,
     ) -> AnyElement {
+        let own = self.focus_handles.get(&panel).cloned();
+        let places = own.into_iter().collect();
+        self.text_button_in(panel, places, accessibility_id, label, strong, actions)
+    }
+
+    /// [`Self::text_button_for`] whose key is looked for in `places`, such as
+    /// a dialog's field.
+    pub(super) fn text_button_in(
+        &self,
+        panel: u64,
+        places: Vec<FocusHandle>,
+        accessibility_id: String,
+        label: &'static str,
+        strong: bool,
+        actions: Vec<Box<dyn Action>>,
+    ) -> AnyElement {
         let t = &self.tokens;
         let named = actions.last().map(|action| action.boxed_clone());
-        let tip = self.key_tip_for(Words::OnButton(label.into()), Some(panel), move |_| {
+        let tip = self.key_tip_in(Words::OnButton(label.into()), places, move |_| {
             named.iter().map(|action| action.boxed_clone()).collect()
         });
         div()
