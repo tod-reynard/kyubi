@@ -60,6 +60,21 @@ fn a_choice_lists_every_value_with_what_it_does() {
     );
 }
 
+/// Sets of names stand by name, after the default, which is no set like the
+/// others. Choices with an order of their own, such as levels, keep it.
+#[test]
+fn named_sets_are_listed_by_name() {
+    for key in ["appearance.emoji", "keymap.preset"] {
+        let Shape::Choice(choices) = shape(key) else {
+            panic!("{key}: a choice");
+        };
+        let labels: Vec<_> = choices.iter().map(|c| c.label.to_lowercase()).collect();
+        let (default, named) = labels.split_first().expect("a choice");
+        assert!(["system", "kyubi"].contains(&default.as_str()), "{key}");
+        assert!(named.is_sorted(), "{key}: {named:?}");
+    }
+}
+
 /// Every setting's default can be shown in its widget and read back.
 #[test]
 fn every_default_reads_back_through_its_form() {

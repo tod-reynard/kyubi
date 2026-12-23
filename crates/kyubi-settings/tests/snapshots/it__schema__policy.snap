@@ -62,31 +62,31 @@ expression: s
       "x-kyubi-sync": "never"
     },
     "appearance.emoji": {
-      "description": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji, OpenMoji, Noto or Blobmoji.",
+      "description": "The face emoji are drawn in: the system's own, or the bundled\nBlobmoji, Noto, OpenMoji or Twemoji.",
       "type": "string",
       "enum": [
         "system",
-        "twemoji",
-        "openmoji",
+        "blobmoji",
         "noto",
-        "blobmoji"
+        "openmoji",
+        "twemoji"
       ],
       "enumDescriptions": [
         "The system's emoji face, with Twemoji's flags where it has none.",
-        "Twemoji, bundled with Kyubi.",
-        "OpenMoji, bundled with Kyubi.",
+        "Blobmoji, Google's older blob-shaped emoji kept up to date, bundled\nwith Kyubi.",
         "Noto, Google's emoji, bundled with Kyubi without their shading.",
-        "Blobmoji, Google's older blob-shaped emoji kept up to date, bundled\nwith Kyubi."
+        "OpenMoji, bundled with Kyubi.",
+        "Twemoji, bundled with Kyubi."
       ],
       "markdownEnumDescriptions": [
         "The system's emoji face, with Twemoji's flags where it has none.",
-        "Twemoji, bundled with Kyubi.",
-        "OpenMoji, bundled with Kyubi.",
+        "Blobmoji, Google's older blob-shaped emoji kept up to date, bundled\nwith Kyubi.",
         "Noto, Google's emoji, bundled with Kyubi without their shading.",
-        "Blobmoji, Google's older blob-shaped emoji kept up to date, bundled\nwith Kyubi."
+        "OpenMoji, bundled with Kyubi.",
+        "Twemoji, bundled with Kyubi."
       ],
       "title": "Emoji style",
-      "markdownDescription": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji, OpenMoji, Noto or Blobmoji.",
+      "markdownDescription": "The face emoji are drawn in: the system's own, or the bundled\nBlobmoji, Noto, OpenMoji or Twemoji.",
       "default": "system",
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -956,18 +956,18 @@ expression: s
       "type": "string",
       "enum": [
         "kyubi",
-        "vim-like",
-        "standard"
+        "standard",
+        "vim-like"
       ],
       "enumDescriptions": [
         "Single chords for panels and tabs, and one-letter keys for rooms and\nmessages outside text.",
-        "Modal keys in the style of vim: j and k move, i writes, and\nctrl-w leads the panel keys.",
-        "Arrow keys and the usual shortcuts of desktop applications."
+        "Arrow keys and the usual shortcuts of desktop applications.",
+        "Modal keys in the style of vim: j and k move, i writes, and\nctrl-w leads the panel keys."
       ],
       "markdownEnumDescriptions": [
         "Single chords for panels and tabs, and one-letter keys for rooms and\nmessages outside text.",
-        "Modal keys in the style of vim: `j` and `k` move, `i` writes, and\n`ctrl-w` leads the panel keys.",
-        "Arrow keys and the usual shortcuts of desktop applications."
+        "Arrow keys and the usual shortcuts of desktop applications.",
+        "Modal keys in the style of vim: `j` and `k` move, `i` writes, and\n`ctrl-w` leads the panel keys."
       ],
       "title": "Keymap preset",
       "markdownDescription": "The preset the default keymap starts from. Your own keymap file is\napplied over it either way.",
@@ -1860,31 +1860,31 @@ expression: s
           "x-kyubi-sync": "never"
         },
         "emoji": {
-          "description": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji, OpenMoji, Noto or Blobmoji.",
+          "description": "The face emoji are drawn in: the system's own, or the bundled\nBlobmoji, Noto, OpenMoji or Twemoji.",
           "type": "string",
           "enum": [
             "system",
-            "twemoji",
-            "openmoji",
+            "blobmoji",
             "noto",
-            "blobmoji"
+            "openmoji",
+            "twemoji"
           ],
           "enumDescriptions": [
             "The system's emoji face, with Twemoji's flags where it has none.",
-            "Twemoji, bundled with Kyubi.",
-            "OpenMoji, bundled with Kyubi.",
+            "Blobmoji, Google's older blob-shaped emoji kept up to date, bundled\nwith Kyubi.",
             "Noto, Google's emoji, bundled with Kyubi without their shading.",
-            "Blobmoji, Google's older blob-shaped emoji kept up to date, bundled\nwith Kyubi."
+            "OpenMoji, bundled with Kyubi.",
+            "Twemoji, bundled with Kyubi."
           ],
           "markdownEnumDescriptions": [
             "The system's emoji face, with Twemoji's flags where it has none.",
-            "Twemoji, bundled with Kyubi.",
-            "OpenMoji, bundled with Kyubi.",
+            "Blobmoji, Google's older blob-shaped emoji kept up to date, bundled\nwith Kyubi.",
             "Noto, Google's emoji, bundled with Kyubi without their shading.",
-            "Blobmoji, Google's older blob-shaped emoji kept up to date, bundled\nwith Kyubi."
+            "OpenMoji, bundled with Kyubi.",
+            "Twemoji, bundled with Kyubi."
           ],
           "title": "Emoji style",
-          "markdownDescription": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji, OpenMoji, Noto or Blobmoji.",
+          "markdownDescription": "The face emoji are drawn in: the system's own, or the bundled\nBlobmoji, Noto, OpenMoji or Twemoji.",
           "default": "system",
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -3261,18 +3261,18 @@ expression: s
           "type": "string",
           "enum": [
             "kyubi",
-            "vim-like",
-            "standard"
+            "standard",
+            "vim-like"
           ],
           "enumDescriptions": [
             "Single chords for panels and tabs, and one-letter keys for rooms and\nmessages outside text.",
-            "Modal keys in the style of vim: j and k move, i writes, and\nctrl-w leads the panel keys.",
-            "Arrow keys and the usual shortcuts of desktop applications."
+            "Arrow keys and the usual shortcuts of desktop applications.",
+            "Modal keys in the style of vim: j and k move, i writes, and\nctrl-w leads the panel keys."
           ],
           "markdownEnumDescriptions": [
             "Single chords for panels and tabs, and one-letter keys for rooms and\nmessages outside text.",
-            "Modal keys in the style of vim: `j` and `k` move, `i` writes, and\n`ctrl-w` leads the panel keys.",
-            "Arrow keys and the usual shortcuts of desktop applications."
+            "Arrow keys and the usual shortcuts of desktop applications.",
+            "Modal keys in the style of vim: `j` and `k` move, `i` writes, and\n`ctrl-w` leads the panel keys."
           ],
           "title": "Keymap preset",
           "markdownDescription": "The preset the default keymap starts from. Your own keymap file is\napplied over it either way.",

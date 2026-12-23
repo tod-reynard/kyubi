@@ -21,6 +21,7 @@ use kyubi_matrix::account::actor::AccountHandle;
 use super::session_file::Windows;
 use super::status::StatusLine;
 use super::{Workspace, threads};
+use crate::emoji::faces::EmojiFaces as _;
 use crate::stage::Stage;
 
 /// Where a workspace stands.
@@ -254,6 +255,7 @@ impl Workspace {
             .bg(t.background)
             .text_color(t.text)
             .font_family(crate::assets::SANS)
+            .emoji_faces()
             .text_size(crate::theme::scaled(crate::theme::TEXT))
             .child(self.render_window_bar(window, cx))
             .into_any_element()

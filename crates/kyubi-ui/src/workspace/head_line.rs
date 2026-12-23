@@ -28,6 +28,7 @@ use gpui::{
 };
 
 use crate::assets::{MONO, SANS};
+use crate::emoji::faces::with_emoji;
 use crate::theme::scaled;
 
 /// The line height of every text in a row's head, in design pixels: the
@@ -165,10 +166,10 @@ impl Element for Shaped {
         let rem = window.rem_size();
         let run = TextRun {
             len: self.text.len(),
-            font: gpui::Font {
+            font: with_emoji(gpui::Font {
                 weight,
                 ..font(family)
-            },
+            }),
             color: Hsla::default(),
             background_color: None,
             underline: None,

@@ -24,6 +24,7 @@ use super::{ProfileRow, ProfileState, Stage};
 use crate::a11y::Pressable as _;
 use crate::actions::{self, profile};
 use crate::assets::{Icon, icon};
+use crate::emoji::faces::EmojiFaces as _;
 use crate::live_region;
 use crate::palette::fold;
 use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
@@ -726,6 +727,7 @@ impl Render for Switcher {
             .bg(t.overlay)
             .text_color(t.text)
             .font_family(crate::assets::SANS)
+            .emoji_faces()
             .text_size(scaled(crate::theme::TEXT))
             .border_1()
             .border_color(if resting { t.divider } else { t.border })

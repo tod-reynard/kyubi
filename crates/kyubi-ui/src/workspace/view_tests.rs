@@ -2046,6 +2046,8 @@ mod page_turns;
 /// failed send leaves (`view_tests/broadcast.rs`).
 mod broadcast;
 
+/// Emoji typed in the fields.
+mod typed_emoji;
 /// The jump to the first unread message (`unread.rs`).
 mod unread;
 
