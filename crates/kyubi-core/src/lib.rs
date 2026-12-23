@@ -120,6 +120,10 @@
 //! start and when an old plain one may go, and what becomes of a save, and of
 //! the file, while they are edited as text ([`sealed_settings`]).
 //!
+//! For what a file gives away: which files are looked at for metadata, which
+//! are downloaded for that, which of the values found reach the window, and
+//! when the user is warned or a message marked ([`exposure`]).
+//!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
 //! ([`account_state`]), device names ([`device_name`]) and the rich-text
@@ -191,6 +195,8 @@ pub mod dirs;
 pub mod egress;
 
 pub mod emoji;
+
+pub mod exposure;
 
 pub mod gate;
 

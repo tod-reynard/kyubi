@@ -132,6 +132,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [118. Image packs](#118-image-packs)
   - [121. Editing an account](#121-editing-an-account)
   - [122. The palette's order](#122-the-palettes-order)
+  - [125. What a file gives away](#125-what-a-file-gives-away)
   - [128. The room's sidebar](#128-the-rooms-sidebar)
   - [129. Sealed settings](#129-sealed-settings)
   - [130. Encrypted databases](#130-encrypted-databases)
@@ -247,6 +248,7 @@ attempt, successful or not, is recorded in
 | 121 | Editing an account | `kyubi-core::account_edit` | AE-1 to AE-13 | An account is restarted only for a change of its connection or, under a Tor policy, for new circuits, and starts again only with the policy the registry was read to hold, if that hides the address or was asked for and written: one that asked for Tor never starts under `direct` or `proxy`; the device it runs on is never signed out with others, also where the list names it twice, and nothing is where that device is not known; nothing is sent to the server before the user agreed, for a deactivation by typing its word; one request is out at a time, a cancel counts only while none is, and a deed ends as done only on the server's word, as unknown where no clear answer came; an account with an OAuth session has no such deed ([D540 to D544](architecture.md#decision-records)); specified 2026-12-23, amended after the audit and proved the same day |
 | 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-23 to KT-26), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23, PA-6 amended and proved again the same day for D551 |
 | 128 | The room's sidebar | `kyubi-core::room_sidebar` | RB-1 to RB-7 | A timeline panel's one sidebar, its room's members or threads, is drawn beside the messages where both fit and over them only while it has the panel's keys; a list's button is on exactly while its list is drawn, and a press on it hides a list that is drawn and shows one that is not, with the keys only where both do not fit; the keys' own action shows its list with them; giving or taking the keys changes no list; a thread's new split leaves the sidebar beside the messages where the thread still gets its least width ([D610, D611, D613](architecture.md#decision-records)) |
+| 125 | What a file gives away | `kyubi-core::exposure` | MX-1 to MX-11 | Of somebody else's file only the camera, the lens and the exposure are shown as values, each a closed list of EXIF tags and of a video's entries, and what is in no list is other data; it is looked at only when the user asks for it or where a moderator's marks are on, and never downloaded for this; the account's own picture is downloaded for it only under `privacy.media.check_own` `fetch`, where media loads without a click, and up to a declared 8 MiB, one at a time, after half a minute to five minutes, and never twice by one actor once a download was started; the user is warned of whatever an own file holds, and a message is marked only for a kind whose value is held back ([D580, D581, D582](architecture.md#decision-records)); specified 2026-12-23, not proved |
 | 129 | Sealed settings | `kyubi-core::sealed_settings` | SD-1 to SD-8 | An account's settings count as unread wherever a file that is there could not be read or the plain and the sealed one say different things, a sealed file that did not open is never written over, and the old plain file goes only when the sealed one holds the same; while sealed settings are edited as text, every new text without a mistake is taken and no other, the session ends only when asked to, "Done" keeps a file that holds a mistake, a text that could not be applied, or something that could not be read, and a change made in the app is written to the file only where that writes over no save ([D620, D622](architecture.md#decision-records)); specified 2026-12-23 and revised after its audit and verified the same day |
 | 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 132 | Reactions of one meaning | `kyubi-core::reactions` | RX-1 to RX-7 | Keys that mean one emoji are shown as one reaction, where the first of them stands; whoever sent any of them is counted once; it is marked as the account's own exactly if the account sent one of its keys, and a press then takes back each that the account sent, and else sends the emoji ([D513](architecture.md#decision-records)); specified and proved 2026-12-23 |
@@ -595,6 +597,7 @@ existing one:
 | Where the `matrix:` URIs, user IDs and room aliases stand that somebody typed in a text, and where each leads | [112. Message text](#112-message-text) | [D269](architecture.md#decision-records) |
 | Whether a layout may be saved or renamed under a name, whether it replaces another, and which layout a name opens | [116. Names of saved layouts](#116-names-of-saved-layouts) | [D480](architecture.md#decision-records) |
 | Which notification level applies in a room, which messages it lets through, which marks a room and a space show, and what "Does this notify?" names as the reason | [117. Notification levels](#117-notification-levels) | [D500 to D502](architecture.md#decision-records) |
+| Whether a message's file is looked at for metadata, or downloaded for it, in which order and after which wait; which kind an EXIF tag is; which values found reach the window; whether a line warns the user, a note marks the message for a moderator, and a draft to the sender is offered; the count for the privacy dashboard | [125. What a file gives away](#125-what-a-file-gives-away) | [D580, D581, D582](architecture.md#decision-records), [Q870](open-questions.md#for-the-user) |
 | Which of an account's settings files counts, and when the old plain one is moved or deleted; what becomes of a save, of a change made in the app, and of the file, while sealed settings are edited as text | [129. Sealed settings](#129-sealed-settings) | [D620, D622](architecture.md#decision-records) |
 | Whether an account may be restarted for another connection or new Tor circuits and with which policy it starts again; which of its devices are signed out and what the question warns of; when the request for that, or for a deactivation, is sent, what its answer means and how the deed ends; and whether kyubi sends it at all | [121. Editing an account](#121-editing-an-account) | [D540 to D544](architecture.md#decision-records) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
@@ -13907,6 +13910,11 @@ AT-26).
   add is at most one `_`, a full stop and an extension of four bytes, so
   no answer of `saved_name` has more than 255 bytes, the longest name of
   the file systems kyubi runs on.
+
+Which characters AT-27 counts as bidirectional controls is also asked by
+the shell, of text from a sender's file that it shows (section 125), so
+`is_bidi` is public since 2026-12-23. Its contract gained the two ranges
+as literal numbers, since `spec_bidi` cannot be read outside the module.
 
 Each is stated twice ([D77](architecture.md#decision-records)). In
 `saved_name`'s `ensures`, beside `spec_saved_name`: the clauses of the
@@ -34018,6 +34026,344 @@ nothing, is not the core's to see.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 125. What a file gives away
+
+**Purpose.** "Kyubi names the *kind* of what a file holds, and shows the
+value only where it does little harm or where the file is the user's
+own" ([D580](architecture.md#decision-records)). It warns the user of
+their own files, may download the account's own pictures to look at them
+([D581](architecture.md#decision-records)), and marks messages for a
+moderator who turned that on ([D582](architecture.md#decision-records)).
+Which kind a tag is, which value is shown, which file is looked at or
+downloaded and when, and when kyubi says something of a file by itself
+are choices over plain data, so under D15 the core makes them:
+`kyubi-core::exposure`, specified on 2026-12-23 by the verus-specifier
+and frozen a second and a third time that day, after two audits (D89;
+ledger entry "What a file gives away"). Not proved yet: the bodies are
+stubs. The missing numbers below 125 belong to other branches.
+
+*Sketch (as frozen):*
+
+```rust
+pub const OWN_FETCH_BYTES: u64 = 8 * 1024 * 1024;
+pub enum TraceKind { Place, Time, Serial, Person, Software, Thumbnail, Other, Camera, Lens, Exposure }
+pub enum CheckOwn { Never, Downloaded, Fetch }
+pub struct LookFacts { pub own: bool, pub asked: bool, pub check_own: Option<CheckOwn>,
+    pub mark: Option<bool>, pub may_delete: bool, pub image: bool, pub size: Option<u64>,
+    pub loads: bool, pub pending: bool }
+pub enum Look { No, Here, Fetch }
+pub struct Tally { pub looked: usize, pub places: usize, pub others: usize }
+pub enum TagGroup { Image, Exif, Gps, Interop, Thumbnail }
+pub enum TrackTag { Make, Model, Software, CreateDate, DurationMs, Width, Height, Place, Author, Unknown }
+pub struct Checks { /* private */ }
+impl Checks {
+    pub fn new() -> (r: Checks);
+    pub fn want(&mut self, id: u64);
+    pub fn next(&mut self) -> (r: Option<u64>);
+    pub fn ended(&mut self, id: u64, asked_server: bool);
+}
+pub fn check_wait_ms(random: u64) -> (r: u64);
+pub fn exif_kind(group: TagGroup, tag: u16) -> (r: Option<TraceKind>);
+pub fn track_kind(tag: TrackTag) -> (r: Option<TraceKind>);
+pub fn value_shown(kind: TraceKind, own: bool) -> (r: bool);
+pub fn look(facts: &LookFacts) -> (r: Look);
+pub fn warns(own: bool, check_own: Option<CheckOwn>, hidden: bool, kinds: &[TraceKind]) -> (r: bool);
+pub fn marks(own: bool, mark: Option<bool>, may_delete: bool, kinds: &[TraceKind]) -> (r: bool);
+pub fn may_tell(own: bool, asked: bool, sender_known: bool, kinds: &[TraceKind]) -> (r: bool);
+pub fn tally(files: &[Vec<TraceKind>]) -> (r: Tally);
+```
+
+No text and no value reaches the core, only which kinds a file holds.
+
+**The callers** are written in the same feature. The account's actor
+asks `look` for a message that is drawn, `value_shown` for each thing
+found before it goes to the window, and `tally` for the dashboard; the
+code that reads files asks `exif_kind` for each EXIF tag and
+`track_kind` for each entry of a video's track metadata. The actor holds
+one `Checks` for its account. It gives a file to `want` when `look` says
+`Fetch`, the file is not here and its metadata is not known yet, takes
+one with `next`, waits `check_wait_ms`, asks `look` with `media_loads`
+read anew, downloads the file if the answer is still `Fetch`, and calls
+`ended` with the number `next` gave. The window draws what `warns`,
+`marks` and `may_tell` say. What they supply, assumed and not proved:
+
+- `own` is whether the *panel's* account sent the message. A message of
+  another account of the same profile is somebody else's (D11). The
+  actor computes it from the event's sender and its own user, never the
+  window.
+- `asked` holds while the user has this message's details open.
+- `check_own` and `mark` are the two settings as read for the message's
+  room and account, `None` where they cannot be read, never their
+  defaults in place of that.
+- `may_delete` is the power to delete the messages of *others* in this
+  room, not of the account's own. It needs both the room's `redact`
+  level and the level for sending `m.room.redaction` events.
+- Marks follow the power and the setting as they change: the shell asks
+  `look` and `marks` again when either does, and a mark goes with them.
+- `image` is an image message, `m.image`, or a file message, `m.file`,
+  whose declared type is an image's, which is how a client sends an
+  original, unless it declares a type kyubi does not read for this. It
+  reads JPEG, PNG, WebP, HEIC and AVIF. An image message that declares
+  no type counts (D581).
+- `size` is what the event declares (`info.size`). It can be false; on
+  an own message another client of the user's wrote it. So a body over
+  `OWN_FETCH_BYTES` is refused before it is kept or parsed, whatever was
+  declared.
+- `loads` is what `egress::media_loads` (EG-24, EG-27) says of the file
+  with `clicked: false`, also when the details are open, since opening
+  them is no click on the media; and `pending` whether the message is
+  still being sent. Such a file is read from the account's own store.
+- "Here whole" means the file itself in *this account's own* cache or
+  store. A file that only another account of the profile holds is not
+  here, since showing that it was would link the two (D11).
+- A file whose metadata the actor already knows since kyubi started is
+  answered from memory. It is never given to `want` again, even when the
+  cache has dropped the file.
+- `kinds` are those found in the file itself, never in a thumbnail of
+  it, and of a file that holds only what D580 does not name (its
+  orientation, resolution, colour profile or format version) the list is
+  empty. A list may name a kind twice and in any order. A file whose
+  metadata cannot be read is `[Other]`, never an empty list.
+- `group` and `tag` are the directory a tag stands in and its number. A
+  tag whose value is empty is dropped before. Every directory after the
+  first is the group `Thumbnail`, and so is what hangs from one, its
+  EXIF or GPS directory among them. An entry of a video's track metadata
+  goes to `track_kind`, `Unknown` when it has no name there. Everything
+  not read is `Other`.
+- `files` of `tally` are those of one account that were looked at, each
+  once. A file of a type kyubi does not cover is not among them.
+- There is one `Checks` for each account, for as long as the account's
+  actor lives, and a new one starts empty. An `id` names one file, the
+  same one for that time, and no other file. `random` comes from the
+  operating system.
+- `asked_server` of `ended` says that a download was started for the
+  file, whatever came of it, also when no server was reached. It is
+  false only when none was started, because the rules had changed or the
+  file was here after all.
+- Text shown from a file is the sender's: the shell cuts it and takes
+  out control characters, line separators (U+2028, U+2029),
+  bidirectional controls, by `attachment::is_bidi`, and the directional
+  marks that `is_bidi` leaves: U+061C, U+200E and U+200F.
+- Files are parsed off the UI thread, isolated as pictures are for
+  decoding.
+
+**Properties.**
+
+- MX-1. Which values are shown. Every value of an own file; of anybody
+  else's the camera, the lens and the exposure, and nothing else. Second
+  statements: two literal clauses of `value_shown`, one that names the
+  three kinds shown and one that names the seven held back.
+- MX-2. Which files are looked at. An own file, unless `check_own` is
+  `never`; somebody else's where `mark_exposed` is on and the account
+  may delete it; and any file whose details the user has open. No other
+  file is. Second statements: the literal clause of `look` on `No`,
+  exactly when it is given, and
+  `lemma_mx2_no_file_is_looked_at_for_nothing`, a relation to MX-4 and
+  MX-5: without being asked for, a file is looked at exactly when, for
+  something it may hold, a warning or a mark would follow.
+- MX-3. Which files are downloaded for it. An own picture that has been
+  sent, under `check_own` `fetch`, where media loads without a click,
+  whose declared size is known and at most 8 MiB; nobody else's,
+  whatever the facts say. Every other file that is looked at is so only
+  if this computer has it whole. Second statements: the literal clause
+  of `look` on `Fetch`, with the limit as a number;
+  `lemma_mx3_asking_downloads_nothing`, that opening the details changes
+  `No` into `Here` and nothing else;
+  `lemma_mx3_what_may_not_load_is_read_here`, that media which waits for
+  a click and a message on its way change `Fetch` into `Here` and
+  nothing else; and `lemma_mx3_looks_in_values`, nineteen inputs with
+  their answers.
+- MX-4. The warning. Exactly for an own file that holds anything, the
+  camera, the lens and the exposure included, unless the user hid the
+  line or `check_own` is `never`. A `check_own` that cannot be read
+  counts as `downloaded`. Second statements: the literal clause of
+  `warns`, which names the three readings that warn;
+  `lemma_mx4_warnings_in_values`; and
+  `lemma_mx4_unread_is_as_downloaded`, that the two are answered alike
+  by `warns` and by `look`.
+- MX-5. The mark. Exactly where `mark_exposed` was read as on and the
+  account may delete the messages of others, for somebody else's file
+  with a kind that is named without its value. The camera, the lens and
+  the exposure alone give none. Second statements: the literal clause of
+  `marks`, which names the seven kinds;
+  `lemma_mx5_a_mark_says_that_something_is_held_back`, the relation to
+  MX-1 for each kind, and that two lists together are marked when one of
+  them is; and `lemma_mx5_marks_in_values`.
+- MX-6. Telling the sender. Exactly for somebody else's file that holds
+  anything, while its details are open and when the sender is known.
+  Second statements: the literal clause of `may_tell`, by when it is not
+  offered, and `lemma_mx6_a_friend_is_told_what_kyubi_would_warn_of`,
+  the relation that the same kinds in an own file would be warned of,
+  that no message has both, and that nothing is offered while the
+  details are closed.
+- MX-7. The tally. Every file counts once under `looked`; one with a
+  place counts under `places` alone, whatever else it holds; one with
+  anything else under `others`; one with nothing under neither. Second
+  statements: the literal clauses of `tally` on `looked`, on the sum,
+  and on when each count is none or all; `lemma_mx7_two_parts_add_up`;
+  and `lemma_mx7_a_tally_in_values`.
+- MX-8. Totality. Every function has no precondition and never panics,
+  whatever the lists hold and in whatever order a `Checks` is called.
+- MX-9. The kind of an EXIF tag, by the lists below, and of an entry of
+  a video's track metadata: the maker and the model are the camera, the
+  software is the software, the date a time, the place a place, the
+  author a person. `None` only for what says nothing of anybody, of a
+  video its length, width and height; a tag in no list, and an entry
+  that is not known, is `Other`, so a value kyubi does not know is never
+  one that is shown. Second statements: a literal clause of `exif_kind`
+  for each kind and for `None`, with every tag of its list by number,
+  where `spec_exif_kind` goes by directory and by ranges; a literal
+  clause of `track_kind` for each kind it gives and for `None`;
+  `lemma_mx9_only_listed_tags_are_shown`, the relation to MX-1, that no
+  tag of the GPS and interoperability directories and of a directory
+  after the first has a value that is shown of others, and of a video
+  only the maker and the model have, with two relations between
+  directories: the exposure is the same list in the first and in the
+  EXIF one, and what is not named is the same list in the first and in a
+  later one; `lemma_mx9_a_video_is_named_as_a_picture`, that an entry
+  has the kind of the EXIF tag that says the same; and
+  `lemma_mx9_tags_in_values`, 78 tags by the names and decimal numbers
+  the standards give them.
+- MX-10. The queue of own pictures. At most one is under way. The one
+  queued first is given out first, and none that was queued is lost. A
+  file for which a download was started, whatever came of it, is never
+  given out again; one for which none was is forgotten, and can be asked
+  for once more. That a file has ended changes nothing unless it is the
+  one under way. Second statements: the literal clauses of `want`,
+  `next` and `ended`, with a frame each; three lemmas over every run of
+  calls, `lemma_mx10_first_in_first_out_and_nothing_is_lost` (what was
+  given out and then what waits is what waited and then what was
+  queued), `lemma_mx10_never_asked_for_again` and
+  `lemma_mx10_one_at_a_time`, the last whatever is said of other files;
+  and `lemma_mx10_a_queue_in_values`, sixteen calls.
+- MX-11. The wait before a download. From 30,000 to 300,000
+  milliseconds, both included, and every one of them is some number's.
+  Second statements: the literal clauses of `check_wait_ms`, and
+  `lemma_mx11_every_wait_is_reached`.
+
+**The tags of MX-9.** Every number not listed under its directory is
+`Other`, among them the description (0x10e), the titles, comments,
+keywords and subjects of Windows (0x9c9b, 0x9c9c, 0x9c9e, 0x9c9f), the
+maker's note (0x927c), the comment (0x9286), the altitude (GPS 0x6) and,
+in the first directory, where the picture's data stands (0x111, 0x117,
+0x144, 0x145), which a JPEG, PNG, WebP, HEIC or AVIF file has no use
+for.
+
+| Kind | `Image` | `Exif` | `Gps` | `Interop` | `Thumbnail` |
+|---|---|---|---|---|---|
+| `Camera` | 0x10f, 0x110, 0xc614, 0xc615 | | | | |
+| `Lens` | | 0xa432 to 0xa434 | | | |
+| `Exposure` | as `Exif` | 0x829a, 0x829d, 0x8822, 0x8827, 0x8830 to 0x8835, 0x9201 to 0x920a, 0x9214, 0xa20b, 0xa20e to 0xa210, 0xa214, 0xa215, 0xa402 to 0xa40a, 0xa40c | | | |
+| `Place` | | | 0x2, 0x4, 0x14, 0x16, 0x1c | | |
+| `Time` | 0x132 | 0x882a, 0x9003, 0x9004, 0x9010 to 0x9012, 0x9290 to 0x9292 | 0x7, 0x1d | | |
+| `Serial` | 0xc62f | 0xa420, 0xa431, 0xa435 | | | |
+| `Person` | 0x13b, 0x8298, 0x9c9d | 0xa430, 0xa437, 0xa438 | | | |
+| `Software` | 0x131, 0x13c | 0xa439 to 0xa43c | | | |
+| `Thumbnail` | 0x201, 0x202 | | | | 0x111, 0x117, 0x201, 0x202 |
+| not named | 0x100 to 0x103, 0x106, 0x112, 0x115, 0x116, 0x11a to 0x11c, 0x128, 0x12d, 0x13d to 0x13f, 0x142, 0x143, 0x211 to 0x214, 0x8769, 0x8825 | 0x9000, 0x9101, 0x9102, 0xa000 to 0xa003, 0xa005, 0xa217, 0xa300 to 0xa302, 0xa401, 0xa500 | 0x0, 0x1, 0x3, 0x5, 0x9, 0xa, 0xc, 0xe, 0x10, 0x12, 0x13, 0x15, 0x17, 0x19, 0x1e | 0x1, 0x2, 0x1000 to 0x1002 | as `Image` |
+
+The numbers were checked on 2026-12-23 against `src/tag.rs` of
+kamadak-exif 0.6.2, and those it does not name (0x13c, 0x13d, 0x142,
+0x143, 0x882a, 0x9c9d, 0xa437 to 0xa43c, 0xc614, 0xc615, 0xc62f) against
+[ExifTool's `Exif.pm`](https://github.com/exiftool/exiftool/blob/master/lib/Image/ExifTool/Exif.pm)
+4.68: none differs.
+
+The stubs of the frozen spec answer `false`, `No`, `None` and zeros and
+leave a `Checks` as it is, and each fails its literal clauses. `new`
+alone has its real body, since an empty queue is the only value there is
+to return.
+
+**Readings chosen**, where D580 to D582 are silent:
+
+- **A `check_own` that cannot be read counts as `downloaded`.** That
+  makes no request, and a warning only the user sees gives nothing away.
+  It holds where the shell's read fails as a whole. A single layer that
+  cannot be read is the settings resolver's: if the setting is
+  registered with a safety order, such a layer counts as the order's
+  least value ([D147](architecture.md#decision-records)), before the
+  core is asked.
+- **`never` is silent.** With it there is no warning, also when the user
+  has opened the details of an own message, which then show what the
+  file holds.
+- **An undeclared size is not downloaded**, unlike for a preview (PI-3):
+  the SDK reads a body whole before its size is known, and nobody asked
+  for this download. A size of 0 is a known size, as in RF-2.
+- **The limit is 8 MiB and includes it.** It is a constant of its own; a
+  change of the previews' limit does not change it.
+- **Marks are for the messages of others.** Of an own file every value
+  is shown, so it holds no kind that D580 names without one.
+- **A refused download is no refusal to look.** Where media waits for a
+  click, and while the message is being sent, a file that would be
+  downloaded is still read if it is here.
+- **An altitude is no place.** Phones write an altitude of 0 where they
+  write no place, and a warning of a place would then be false. It is
+  named as other data.
+- **A reference alone is not named**: north or south, east or west, the
+  units, and the map datum. They come with the values they belong to,
+  which are named. A file with only them says at most which quarter of
+  the globe it is from, or, by the datum, a region.
+- **A picture's unique number (0xa420) is named as a serial number**, as
+  the nearest of D580's kinds, and the name of the computer (0x13c) as
+  software. Both are held back in any case.
+- **A camera's tag in another directory is other data.** Only the
+  exposure's tags are known in two directories, since cameras' own
+  programs write them in both.
+- **`ended` for a file that is not under way changes nothing**, so that
+  one said twice or late does not end another. The number is all it goes
+  by: a late one for a file that was forgotten and is under way once
+  more ends that second turn.
+- **A new `Checks` knows of no download.** An account's actor that is
+  started again while kyubi runs may have a picture downloaded a second
+  time if its first download failed. D581 says "until kyubi starts
+  anew"; a file whose metadata was read is held back by the actor's
+  memory, for as long as the shell keeps that.
+- **What stands after the first directory is not read.** Its maker, its
+  dates and its place are other data. The small copy is named only where
+  one of the four tags says where its data is.
+- **A place in the first directory for picture data is other data.** The
+  tags of strips and tiles have no use in the types kyubi reads, so one
+  that is there is something kyubi does not know. So is a pointer to the
+  interoperability directory (0xa005), which stands in the EXIF one.
+- **A video's author is a person and its place a place**, whichever of
+  the format's fields the parser took them from.
+- **A file forgotten goes to the end of the queue** when it is asked for
+  again.
+- **The waits are evenly spread but for the remainder**: 2^64 is no
+  multiple of 270,001, which favours some waits by less than one in ten
+  million million.
+- **Videos of others and of the account's own are looked at where they
+  are here**, for the marks and the warnings alike. Only the download is
+  for pictures alone, as D581 says.
+- **A hidden line does not stop the look.** The dashboard's tally still
+  counts the file.
+- **The sender may be told of the camera alone.** The user has the
+  details open and decides whether it is worth a message.
+- **A sender who is another of the user's own accounts may be told like
+  anybody else**: the core is not told whose the sender is.
+- **A place decides the tally.** D581 counts "how many hold a place and
+  how many only something else".
+
+**Not proved.**
+
+- What the shell supplies, above: above all that `own` is the panel's
+  account, and that nothing is asked with the thumbnail's kinds.
+- That the shell reads and downloads as `look` says, and that a value
+  `value_shown` refuses stays in the actor, and out of every log,
+  snapshot, notification and `Debug` output (D580).
+- Reading the files: which parser finds what, that a tag is given to
+  `exif_kind` with the directory it stands in and a video's entry to
+  `track_kind` by its name, and that everything not read is named as
+  `Other`.
+- The network's part of D581: that nothing is downloaded but what `next`
+  gave, after the whole wait and a second answer of `look`, that `ended`
+  is told of every download started, and that a body larger than
+  declared is refused in time.
+- That the draft names no value, and that nothing is sent by it.
+- That the dashboard passes every own file it looked at once, and never
+  claims that the rest are clean.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 128. The room's sidebar
 
 **Purpose.** A timeline panel has one sidebar, which lists its room's
@@ -34969,6 +35315,7 @@ island lands.
 | Message text, typed Matrix names | `kyubi-ui` | Not built: `matrix_names` and `name_target` of `kyubi-core::message_text` are specified, frozen and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("Matrix names typed as text, component 112"), for neither Verus role ([D77](architecture.md#decision-records)), written from D269 without reading the specification functions. Names: random texts put together from sigils, colons, server names with and without dots, digits, ports, `matrix:` URIs of every type in mixed case, web addresses, brackets, the characters that D269 names and those beside them, and Japanese text, against a reference written with a regular expression over the text's parts between the addresses that `addresses` finds; and D269's examples, each with the text of its link. Targets: each name found is given to ruma's own parsers (`UserId`, `RoomAliasId`, `MatrixUri`, `MatrixToUri`), and the target of a user ID or an alias, read by ruma, names the text of the link; a name with no target is one that ruma refuses, or one of kyubi's own restrictions |
 | Names of saved layouts | `kyubi-ui` | Built 2026-12-23 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `workspace/saved_layout_name_tests.rs`, from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It asks through the shell's own `typed`, `folded` and `reserved`: a table of names by hand, names one in case alone (ΟΔΟΣ and οδος, STRASSE and straße, with the capital ẞ), every character against the fold of its upper and its lower case, each preset and `previous` reserved, a full profile, a damaged list, and random runs of saves, renames and deletions against a model that keeps plain text. It found B430 in the shell's fold and nothing in the core. Its mutation pass by someone who wrote neither ([D84](architecture.md#decision-records)) is open |
 | Notification levels | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the notification levels"), by neither Verus role ([D77](architecture.md#decision-records)), from D500 to D502 without reading the specification functions: every combination of an own level, a rule, a direct room and its default against the order D500 lists; every level against every kind of rule and thread; and random lists of rooms against a sum of their mentions |
+| What a file gives away | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of what a file gives away"), for neither Verus role and an author who has not read `exposure`'s specification functions ([D77](architecture.md#decision-records)), from the text of D580 to D582 and the prose of MX-1 to MX-11. Exhaustive, every list of inputs built through a `match` with no wildcard: `value_shown` for the ten kinds of an own and of another's file; `exif_kind` for all 65,536 numbers in each of the five directories, against lists written from the EXIF standard's tag names and section 125's table; `track_kind` for its ten entries; `Checks` for random runs of its calls against a plain list and a set, `ended` also with numbers that are not under way, with every number `next` gives and none given again once a download was started for it; `check_wait_ms` at and beside the ends of its range; `look` for every combination of its facts, with declared sizes of none, 0, 8 MiB, one byte more and the largest number; `warns`, `marks` and `may_tell` for every other argument with every set of kinds; `tally` for random lists of files, with kinds repeated and in any order, against counts over sets |
 | Sealed settings | `kyubi-settings` for an account's files, `kyubi-ui` for the editing session | Not built: `kyubi-core::sealed_settings` is specified (2026-12-23) and not proved. The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D620, D622 and the prose of [section 129](#129-sealed-settings) without reading the module's specification functions, and exhaustive, each list built through a `match` with no wildcard: `account_settings_source` over its twelve inputs and `text_edit_step` over its thirty, against tables written by hand. And through the shells: a move cut short before the sealed file is written, before it is read back and before the plain file is deleted, each followed by a start; a sealed file that does not open, with its bytes unchanged afterwards; a session with a save by truncating, one by deleting and creating, one with a mistake and one that cannot be applied, each followed by "Done" and by the editor closing; and a change made in the app while the file holds the same, a save, a mistake, and is gone |
 | Editing an account | `kyubi-matrix` | Not built: `kyubi-core::account_edit` is specified and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The property test of editing an account"), for neither Verus role ([D77](architecture.md#decision-records)), written from D540 to D544 and accounts-and-crypto.md without reading the specification functions |
 | Encrypted databases | `kyubi-sqlite` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of encrypted databases"), by neither Verus role and by somebody who has not read `database`'s specification functions ([D77](architecture.md#decision-records)), from D630 and the prose of DB-1 to DB-7: the four functions over every input (10, 2,560, 10 and 48), the lists built through a `match` with no wildcard arm, against tables written from D630; and, with real SQLite files, a move stopped after each of its steps, after each of which the next start reads every row of the original, with a copy left over, whole, half written or of another database, beside it, and one whose directory could not be flushed after the rename, which is not opened |

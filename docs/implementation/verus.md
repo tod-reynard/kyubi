@@ -81,8 +81,9 @@ verification.md proposes, never a helper in the shell crate that needed
 it. Kept sends (component 99) are `send_queue`'s. Message edits and
 forwarding (component 93) are `message_edit`'s, completion (component
 108) is `completion`'s, and a broadcast's message in its room's send
-queue (component 91) is `broadcast_queue`'s. Sealed settings (component
-129) are `sealed_settings`'s.
+queue (component 91) is `broadcast_queue`'s. What a file gives away
+(component 125) is `exposure`'s. Sealed settings (component 129) are
+`sealed_settings`'s.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -247,6 +248,7 @@ From
   cite the same IDs
   ([Verified components](../verification.md#verified-components)).
 - **`SQ-`** is the prefix of kept sends (component 99).
+- **`MX-`** is the prefix of what a file gives away (component 125).
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
 - **`SD-`** is the prefix of sealed settings (component 129).
@@ -1709,6 +1711,10 @@ that every other statement named. What that means in kyubi:
   end) and 130 (encrypted databases: DB-1 to DB-6). A new component that
   decides what leaves the machine, what is shown in clear, or what is
   kept secret joins the list.
+
+Component 125 (what a file gives away) is on it too: MX-1, which values
+are shown, MX-2 and MX-3, which files are looked at and downloaded for
+it, and MX-9, which kind a tag is.
 
 Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
 account's settings count as unread.
