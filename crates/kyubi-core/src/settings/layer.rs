@@ -11,6 +11,7 @@ use super::order::SafeOrder;
 use super::value::{Value, ValueModel, same_members_of};
 #[cfg(verus_only)]
 use super::value::{entries_model, is_empty_set, lemma_list_view, same_members};
+use crate::keys::System;
 use vstd::prelude::*;
 
 verus! {
@@ -78,13 +79,17 @@ pub open spec fn is_public(rule: JoinRule) -> bool {
 }
 
 /// SR-18. Whether every condition of a block holds for a context's facts
-/// (configuration.md, *The initial set*).
+/// (configuration.md, *The initial set*). `[os=linux]`, `[os=macos]` and
+/// `[os=windows]` hold on the system they name (D530).
 pub open spec fn cond_holds(conditions: CondSet, facts: Facts) -> bool {
     &&& conditions.dm ==> facts.direct
     &&& conditions.encrypted ==> facts.encrypted
     &&& conditions.favourite ==> facts.favourite
     &&& conditions.invite ==> facts.membership is Invite
     &&& conditions.low_priority ==> facts.low_priority
+    &&& conditions.linux ==> facts.os is Linux
+    &&& conditions.macos ==> facts.os is MacOs
+    &&& conditions.windows ==> facts.os is Windows
     &&& conditions.public ==> is_public(facts.join_rule)
     &&& conditions.thread ==> facts.thread
 }
@@ -98,10 +103,70 @@ pub open spec fn applies(key: LayerKey, facts: Facts) -> bool {
     }
 }
 
+/// SR-14. Whether a block has a condition of a room or a panel: every
+/// condition but the three of the operating system (D530).
+///
+/// The pattern names every condition and has no `..`, so a condition added to
+/// [`CondSet`] does not verify until it is placed here. One left out would
+/// count as no condition of a room, and `[new][os=linux]` could then set what
+/// no room may.
+pub open spec fn asks_room(conditions: CondSet) -> bool {
+    let CondSet {
+        dm,
+        encrypted,
+        favourite,
+        invite,
+        low_priority,
+        linux: _,
+        macos: _,
+        windows: _,
+        public,
+        thread,
+    } = conditions;
+    dm || encrypted || favourite || invite || low_priority || public || thread
+}
+
+/// SR-14. Whether a block asks for the operating system alone: it has such a
+/// condition, and none of a room or a panel (D530). A set without any
+/// condition, which no file can write, does not.
+pub open spec fn system_alone(conditions: CondSet) -> bool {
+    (conditions.linux || conditions.macos || conditions.windows) && !asks_room(conditions)
+}
+
+/// SR-14. Whether a layer is a condition block that may hold only settings
+/// whose max scope is `room`: every block but one that asks for the
+/// operating system alone.
+pub open spec fn room_block(condition: Option<CondSet>) -> bool {
+    match condition {
+        None => false,
+        Some(conditions) => !system_alone(conditions),
+    }
+}
+
+/// SR-18. Whether a block has two of the three conditions of the operating
+/// system, so that it holds nowhere (D530).
+pub open spec fn spec_never_holds(conditions: CondSet) -> bool {
+    bit(conditions.linux) + bit(conditions.macos) + bit(conditions.windows) >= 2
+}
+
 /// SR-13, SR-18. Whether a block holds a condition another member of the room
-/// can make hold: `[dm]`, `[encrypted]`, `[public]` or `[invite]`.
+/// can make hold: `[dm]`, `[encrypted]`, `[public]` or `[invite]`. The
+/// operating system is none (D530). The pattern names every condition, as in
+/// [`asks_room`]: one left out would count as trusted.
 pub open spec fn cond_untrusted(conditions: CondSet) -> bool {
-    conditions.dm || conditions.encrypted || conditions.public || conditions.invite
+    let CondSet {
+        dm,
+        encrypted,
+        favourite: _,
+        invite,
+        low_priority: _,
+        linux: _,
+        macos: _,
+        windows: _,
+        public,
+        thread: _,
+    } = conditions;
+    dm || encrypted || public || invite
 }
 
 /// One when the flag is set.
@@ -117,13 +182,16 @@ pub open spec fn bit(flag: bool) -> int {
 pub open spec fn cond_count(conditions: CondSet) -> int {
     bit(conditions.dm) + bit(conditions.encrypted) + bit(conditions.favourite) + bit(
         conditions.invite,
-    ) + bit(conditions.low_priority) + bit(conditions.public) + bit(conditions.thread)
+    ) + bit(conditions.low_priority) + bit(conditions.linux) + bit(conditions.macos) + bit(
+        conditions.windows,
+    ) + bit(conditions.public) + bit(conditions.thread)
 }
 
 /// SR-7. Whether block `a` comes before block `b` by their alphabetically
 /// sorted lists of condition names, compared in turn. The names in
 /// alphabetical order are `dm`, `encrypted`, `favourite`, `invite`,
-/// `low_priority`, `public`, `thread`. Two sorted lists first differ at the
+/// `low_priority`, `os=linux`, `os=macos`, `os=windows`, `public`, `thread`.
+/// Two sorted lists first differ at the
 /// alphabetically first condition only one of the blocks has, and the block
 /// that has it holds the lesser name there.
 pub open spec fn names_before(a: CondSet, b: CondSet) -> bool {
@@ -137,6 +205,12 @@ pub open spec fn names_before(a: CondSet, b: CondSet) -> bool {
         a.invite
     } else if a.low_priority != b.low_priority {
         a.low_priority
+    } else if a.linux != b.linux {
+        a.linux
+    } else if a.macos != b.macos {
+        a.macos
+    } else if a.windows != b.windows {
+        a.windows
     } else if a.public != b.public {
         a.public
     } else if a.thread != b.thread {
@@ -148,7 +222,8 @@ pub open spec fn names_before(a: CondSet, b: CondSet) -> bool {
 
 /// SR-7. Whether a block holds the condition at a position of the
 /// alphabetical order of the names: 0 is `dm`, 1 `encrypted`, 2 `favourite`,
-/// 3 `invite`, 4 `low_priority`, 5 `public` and 6 `thread`.
+/// 3 `invite`, 4 `low_priority`, 5 `os=linux`, 6 `os=macos`, 7 `os=windows`,
+/// 8 `public` and 9 `thread`.
 pub open spec fn holds_at(conditions: CondSet, at: int) -> bool {
     if at == 0 {
         conditions.dm
@@ -161,9 +236,15 @@ pub open spec fn holds_at(conditions: CondSet, at: int) -> bool {
     } else if at == 4 {
         conditions.low_priority
     } else if at == 5 {
+        conditions.linux
+    } else if at == 6 {
+        conditions.macos
+    } else if at == 7 {
+        conditions.windows
+    } else if at == 8 {
         conditions.public
     } else {
-        at == 6 && conditions.thread
+        at == 9 && conditions.thread
     }
 }
 
@@ -171,9 +252,9 @@ pub open spec fn holds_at(conditions: CondSet, at: int) -> bool {
 /// the position `from` on, each name as its position in the alphabetical
 /// order.
 pub open spec fn sorted_names(conditions: CondSet, from: int) -> Seq<int>
-    decreases 7 - from,
+    decreases 10 - from,
 {
-    if from >= 7 {
+    if from >= 10 {
         Seq::empty()
     } else if holds_at(conditions, from) {
         seq![from] + sorted_names(conditions, from + 1)
@@ -200,9 +281,9 @@ pub open spec fn list_before(a: Seq<int>, b: Seq<int>) -> bool
 
 /// [`names_before`], from the position `from` on.
 pub open spec fn names_before_from(a: CondSet, b: CondSet, from: int) -> bool
-    decreases 7 - from,
+    decreases 10 - from,
 {
-    if from >= 7 {
+    if from >= 10 {
         false
     } else if holds_at(a, from) != holds_at(b, from) {
         holds_at(a, from)
@@ -214,8 +295,10 @@ pub open spec fn names_before_from(a: CondSet, b: CondSet, from: int) -> bool
 /// SR-7. A number that orders blocks of one size by [`names_before`]: the
 /// block that has an earlier condition gets the lower number.
 pub open spec fn cond_tail(conditions: CondSet) -> int {
-    64 * bit(!conditions.dm) + 32 * bit(!conditions.encrypted) + 16 * bit(!conditions.favourite) + 8
-        * bit(!conditions.invite) + 4 * bit(!conditions.low_priority) + 2 * bit(!conditions.public)
+    512 * bit(!conditions.dm) + 256 * bit(!conditions.encrypted) + 128 * bit(!conditions.favourite)
+        + 64 * bit(!conditions.invite) + 32 * bit(!conditions.low_priority) + 16 * bit(
+        !conditions.linux,
+    ) + 8 * bit(!conditions.macos) + 4 * bit(!conditions.windows) + 2 * bit(!conditions.public)
         + bit(!conditions.thread)
 }
 
@@ -224,7 +307,7 @@ pub open spec fn cond_tail(conditions: CondSet) -> int {
 pub open spec fn cond_rank(condition: Option<CondSet>) -> int {
     match condition {
         None => 0,
-        Some(conditions) => 1 + 128 * cond_count(conditions) + cond_tail(conditions),
+        Some(conditions) => 1 + 1024 * cond_count(conditions) + cond_tail(conditions),
     }
 }
 
@@ -248,7 +331,7 @@ pub open spec fn depth_rank(key: LayerKey) -> int {
 /// and [`lemma_key_rank_is_injective`] and the SR-7 lemmas say how.
 #[verifier::opaque]
 pub open spec fn key_rank(key: LayerKey) -> int {
-    ((scope_rank(key.scope) * 256 + depth_rank(key)) * 8 + source_rank(key.source)) * 2048
+    ((scope_rank(key.scope) * 256 + depth_rank(key)) * 8 + source_rank(key.source)) * 16384
         + cond_rank(key.condition)
 }
 
@@ -266,7 +349,9 @@ pub open spec fn size_rule(meta: MetaModel, scope: Scope) -> Permit {
 /// (configuration.md, *Interface*). The rules, in the order they are tried:
 ///
 /// 1. a condition block may hold only settings whose max scope is `room`,
-///    in whichever scope the block is;
+///    in whichever scope the block is, unless it asks for the operating
+///    system alone (D530), which the rules below then treat as plain
+///    values;
 /// 2. a layer of plain defaults and a policy layer are never refused;
 /// 3. a setting stored on the homeserver has no value at a file scope;
 /// 4. a file scope narrower than the max scope is refused;
@@ -277,7 +362,7 @@ pub open spec fn size_rule(meta: MetaModel, scope: Scope) -> Permit {
 /// A layer no rule refuses may set any value at a scope in
 /// `nonempty_scopes`, and only the empty set elsewhere (SR-21).
 pub open spec fn spec_permits(meta: MetaModel, key: LayerKey) -> Permit {
-    if key.condition is Some && !(meta.max_scope is Room) {
+    if room_block(key.condition) && !(meta.max_scope is Room) {
         Permit::Never(Ignored::BlockContent)
     } else if key.scope is Default || key.scope is Policy {
         size_rule(meta, key.scope)
@@ -388,6 +473,12 @@ pub struct CondSet {
     pub invite: bool,
     /// `[low_priority]`.
     pub low_priority: bool,
+    /// `[os=linux]`.
+    pub linux: bool,
+    /// `[os=macos]`.
+    pub macos: bool,
+    /// `[os=windows]`.
+    pub windows: bool,
     /// `[public]`.
     pub public: bool,
     /// `[thread]`.
@@ -440,6 +531,9 @@ pub struct Facts {
     pub favourite: bool,
     /// The lookup is for a thread panel.
     pub thread: bool,
+    /// The system kyubi runs on, FreeBSD as Linux. It is the same in every
+    /// lookup, with a room or without one (D530).
+    pub os: System,
 }
 
 /// What identifies a layer in a stack and orders it.
@@ -562,8 +656,8 @@ pub open spec fn same_value(meta: MetaModel, a: ValueModel, b: ValueModel) -> bo
 pub enum Ignored {
     /// The layer's scope is narrower than the setting's max scope.
     MaxScope,
-    /// The layer is a condition block and the setting's max scope is not
-    /// `room`.
+    /// The layer is a condition block that does not ask for the operating
+    /// system alone, and the setting's max scope is not `room`.
     BlockContent,
     /// The setting's value lives on the homeserver.
     OnHomeserver,
@@ -685,7 +779,7 @@ fn bit_of(flag: bool) -> (r: u32)
 fn cond_rank_of(condition: Option<CondSet>) -> (rank: u32)
     ensures
         rank == cond_rank(condition),
-        rank <= 1024,
+        rank <= 10241,
 {
     match condition {
         None => 0,
@@ -738,9 +832,17 @@ fn scope_in(set: ScopeSet, scope: Scope) -> (found: bool)
 /// context's facts, each as configuration.md's table of the initial set
 /// defines it. `[public]` holds exactly when the join rule is not `invite`,
 /// `knock`, `restricted` or `knock_restricted`, an unknown rule included.
+/// `[os=linux]`, `[os=macos]` and `[os=windows]` each hold on their own
+/// system and on no other (D530).
 pub fn block_applies(conditions: CondSet, facts: Facts) -> (holds: bool)
     ensures
         holds == cond_holds(conditions, facts),
+        // The system, in literal terms.
+        conditions.linux && !(facts.os is Linux) ==> !holds,
+        conditions.macos && !(facts.os is MacOs) ==> !holds,
+        conditions.windows && !(facts.os is Windows) ==> !holds,
+        system_alone(conditions) ==> (holds <==> (conditions.linux ==> facts.os is Linux) && (
+        conditions.macos ==> facts.os is MacOs) && (conditions.windows ==> facts.os is Windows)),
 {
     let public =
         !matches!(
@@ -754,7 +856,25 @@ pub fn block_applies(conditions: CondSet, facts: Facts) -> (holds: bool)
         Membership::Invite
     )) && (
     !conditions.low_priority || facts.low_priority) && (!conditions.public || public) && (
-    !conditions.thread || facts.thread)
+    !conditions.thread
+        || facts.thread)
+    // A stub of the frozen specification: a block that asks for the
+    // operating system never applies.
+     && !conditions.linux && !conditions.macos && !conditions.windows
+}
+
+/// SR-18. Decides whether a block holds in no context at all, because it
+/// has two conditions of the operating system, such as `[os=linux]` and
+/// `[os=macos]` (D530). The shell reports such a block. Every other block
+/// holds in some context.
+pub fn block_never_holds(conditions: CondSet) -> (never: bool)
+    ensures
+        never == spec_never_holds(conditions),
+        never <==> forall|facts: Facts| !#[trigger] cond_holds(conditions, facts),
+{
+    // A stub of the frozen specification: no block is reported.
+    let _ = conditions;
+    false
 }
 
 /// SR-18. Whether a layer applies in a context: plain values always, and a
@@ -785,11 +905,18 @@ pub(crate) fn block_untrusted(conditions: CondSet) -> (untrusted: bool)
 ///
 /// SR-22: a command-line layer, of scope `session` and source `CommandLine`,
 /// is refused only for a `restricted` setting, whatever the `session` flag
-/// says. SR-21: a layer outside `nonempty_scopes`, a policy layer included,
+/// says. A block that asks for the operating system alone may set what the
+/// plain values in its place may; every other block holds only settings whose
+/// max scope is `room`, one without any condition included (D530). SR-21: a
+/// layer outside `nonempty_scopes`, a policy layer included,
 /// gets `EmptyOnly`.
 pub fn permits(meta: &SettingMeta, layer: &LayerKey) -> (permit: Permit)
     ensures
         permit == spec_permits(meta@, *layer),
+        // SR-14. The rule for blocks, in literal terms.
+        permit == Permit::Never(Ignored::BlockContent) <==> !(meta.max_scope is Room) && (
+        layer.condition matches Some(c) && (c.dm || c.encrypted || c.favourite || c.invite
+            || c.low_priority || c.public || c.thread || !(c.linux || c.macos || c.windows))),
 {
     let file_scope =
         matches!(
@@ -928,8 +1055,8 @@ proof fn lemma_cond_tail_is_injective(x: CondSet, y: CondSet)
 /// The bounds of a layer's rank within its file section.
 proof fn lemma_cond_rank_bounds(condition: Option<CondSet>)
     ensures
-        0 <= cond_rank(condition) <= 1024,
-        condition matches Some(c) ==> 0 <= cond_tail(c) <= 127 && 0 <= cond_count(c) <= 7,
+        0 <= cond_rank(condition) <= 10241,
+        condition matches Some(c) ==> 0 <= cond_tail(c) <= 1023 && 0 <= cond_count(c) <= 10,
         condition is Some ==> cond_rank(condition) >= 1,
 {
 }
@@ -947,7 +1074,7 @@ proof fn lemma_cond_rank_is_injective(x: Option<CondSet>, y: Option<CondSet>)
     if x is Some && y is Some {
         let a = x->0;
         let b = y->0;
-        lemma_radix(128, cond_count(a), cond_tail(a), cond_count(b), cond_tail(b));
+        lemma_radix(1024, cond_count(a), cond_tail(a), cond_count(b), cond_tail(b));
         lemma_cond_tail_is_injective(a, b);
     }
 }
@@ -965,7 +1092,7 @@ pub proof fn lemma_key_rank_is_injective(a: LayerKey, b: LayerKey)
     lemma_cond_rank_bounds(b.condition);
     let high_a = (scope_rank(a.scope) * 256 + depth_rank(a)) * 8 + source_rank(a.source);
     let high_b = (scope_rank(b.scope) * 256 + depth_rank(b)) * 8 + source_rank(b.source);
-    lemma_radix(2048, high_a, cond_rank(a.condition), high_b, cond_rank(b.condition));
+    lemma_radix(16384, high_a, cond_rank(a.condition), high_b, cond_rank(b.condition));
     lemma_cond_rank_is_injective(a.condition, b.condition);
     let mid_a = scope_rank(a.scope) * 256 + depth_rank(a);
     let mid_b = scope_rank(b.scope) * 256 + depth_rank(b);
@@ -985,8 +1112,8 @@ pub proof fn lemma_sr7_scope_major(a: LayerKey, b: LayerKey)
         key_rank(a) < key_rank(b),
 {
     reveal(key_rank);
-    assert(0 <= cond_rank(a.condition) <= 1024);
-    assert(0 <= cond_rank(b.condition) <= 1024);
+    assert(0 <= cond_rank(a.condition) <= 10241);
+    assert(0 <= cond_rank(b.condition) <= 10241);
 }
 
 /// SR-7. Within a scope the chain decides next: the profile chain applies
@@ -1000,8 +1127,8 @@ pub proof fn lemma_sr7_chains_apply_in_order(a: LayerKey, b: LayerKey)
         a.scope is Space && a.depth > b.depth ==> key_rank(a) < key_rank(b),
 {
     reveal(key_rank);
-    assert(0 <= cond_rank(a.condition) <= 1024);
-    assert(0 <= cond_rank(b.condition) <= 1024);
+    assert(0 <= cond_rank(a.condition) <= 10241);
+    assert(0 <= cond_rank(b.condition) <= 10241);
 }
 
 /// SR-7, SR-4. Within one scope and chain position the sources apply in the
@@ -1018,8 +1145,8 @@ pub proof fn lemma_sr7_sources_apply_in_order(a: LayerKey, b: LayerKey)
         key_rank(a) < key_rank(b),
 {
     reveal(key_rank);
-    assert(0 <= cond_rank(a.condition) <= 1024);
-    assert(0 <= cond_rank(b.condition) <= 1024);
+    assert(0 <= cond_rank(a.condition) <= 10241);
+    assert(0 <= cond_rank(b.condition) <= 10241);
 }
 
 /// SR-7. Within one file section plain values apply first, then blocks by
@@ -1043,8 +1170,8 @@ pub proof fn lemma_sr7_plain_then_blocks_fewest_first(a: LayerKey, b: LayerKey)
     if a.condition is Some && b.condition is Some {
         let x = a.condition->0;
         let y = b.condition->0;
-        assert(0 <= cond_tail(x) <= 127);
-        assert(0 <= cond_tail(y) <= 127);
+        assert(0 <= cond_tail(x) <= 1023);
+        assert(0 <= cond_tail(y) <= 1023);
         if names_before(x, y) {
             assert(cond_tail(x) < cond_tail(y));
         }
@@ -1062,6 +1189,9 @@ pub proof fn lemma_sr18_conditions_follow_the_table(facts: Facts)
                 favourite: false,
                 invite: false,
                 low_priority: false,
+                linux: false,
+                macos: false,
+                windows: false,
                 public: false,
                 thread: false,
             };
@@ -1075,7 +1205,34 @@ pub proof fn lemma_sr18_conditions_follow_the_table(facts: Facts)
                 || facts.join_rule is Knock || facts.join_rule is Restricted
                 || facts.join_rule is KnockRestricted)
             &&& cond_holds(CondSet { thread: true, ..none }, facts) <==> facts.thread
+            &&& cond_holds(CondSet { linux: true, ..none }, facts) <==> facts.os == System::Linux
+            &&& cond_holds(CondSet { macos: true, ..none }, facts) <==> facts.os == System::MacOs
+            &&& cond_holds(CondSet { windows: true, ..none }, facts) <==> facts.os
+                == System::Windows
         }),
+{
+}
+
+/// SR-18. Exactly one of `[os=linux]`, `[os=macos]` and `[os=windows]`
+/// holds, in every context. A block that asks for the operating system alone
+/// reads nothing else: it answers alike in two contexts of one system,
+/// whatever their rooms and panels are.
+pub proof fn lemma_sr18_the_system_is_one_and_the_same(
+    conditions: CondSet,
+    linux: CondSet,
+    macos: CondSet,
+    windows: CondSet,
+    a: Facts,
+    b: Facts,
+)
+    requires
+        !asks_room(linux) && linux.linux && !linux.macos && !linux.windows,
+        !asks_room(macos) && !macos.linux && macos.macos && !macos.windows,
+        !asks_room(windows) && !windows.linux && !windows.macos && windows.windows,
+        a.os == b.os,
+    ensures
+        bit(cond_holds(linux, a)) + bit(cond_holds(macos, a)) + bit(cond_holds(windows, a)) == 1,
+        system_alone(conditions) ==> cond_holds(conditions, a) == cond_holds(conditions, b),
 {
 }
 
@@ -1090,6 +1247,9 @@ pub proof fn lemma_sr18_combined_block_needs_every_condition(a: CondSet, b: Cond
                 favourite: a.favourite || b.favourite,
                 invite: a.invite || b.invite,
                 low_priority: a.low_priority || b.low_priority,
+                linux: a.linux || b.linux,
+                macos: a.macos || b.macos,
+                windows: a.windows || b.windows,
                 public: a.public || b.public,
                 thread: a.thread || b.thread,
             },
@@ -1115,7 +1275,7 @@ pub proof fn lemma_sr18_public_reads_the_join_rule()
 pub proof fn lemma_sr14_reasons(meta: MetaModel, key: LayerKey)
     ensures
         ({
-            let block = key.condition is Some && !(meta.max_scope is Room);
+            let block = room_block(key.condition) && !(meta.max_scope is Room);
             let exempt = key.scope is Default || key.scope is Policy;
             let homeserver = file_scope(key.scope) && meta.on_homeserver;
             let narrow = narrower(key.scope, meta.max_scope);
@@ -1137,6 +1297,32 @@ pub proof fn lemma_sr14_reasons(meta: MetaModel, key: LayerKey)
                 meta.nonempty_scopes,
                 key.scope,
             )
+        }),
+{
+}
+
+/// SR-14, D530. A block that asks for the operating system alone may set
+/// exactly what the plain values in its place may. A block that also has a
+/// condition of a room or a panel, and one without any condition, may set
+/// what those may only of a setting whose max scope is `room`, and nothing
+/// else.
+pub proof fn lemma_sr14_a_block_against_plain_values(meta: MetaModel, key: LayerKey, c: CondSet)
+    ensures
+        ({
+            let block = LayerKey { condition: Some(c), ..key };
+            let plain = LayerKey { condition: None, ..key };
+            &&& (c.linux || c.macos || c.windows) && !c.dm && !c.encrypted && !c.favourite
+                && !c.invite && !c.low_priority && !c.public && !c.thread ==> spec_permits(
+                meta,
+                block,
+            ) == spec_permits(meta, plain)
+            &&& c.dm || c.encrypted || c.favourite || c.invite || c.low_priority || c.public
+                || c.thread || (!c.linux && !c.macos && !c.windows) ==> spec_permits(meta, block)
+                == if meta.max_scope is Room {
+                spec_permits(meta, plain)
+            } else {
+                Permit::Never(Ignored::BlockContent)
+            }
         }),
 {
 }
@@ -1192,13 +1378,46 @@ pub proof fn lemma_sr22_command_line_outranks_files_and_not_policy(
     }
 }
 
+/// SR-7, D530, in values. The names of the operating systems stand between
+/// `low_priority` and `public`, in the order Linux, macOS, Windows. So of
+/// two blocks of one condition in one place, `[os=linux]` applies after
+/// `[low_priority]` and before `[public]`, which wins; `[os=windows]`
+/// applies before `[dm][os=windows]`, which has one condition more; and
+/// `[dm][thread]` applies before `[encrypted][os=linux]`, as `dm` comes
+/// before `encrypted`.
+pub proof fn lemma_sr7_systems_in_the_order_of_names(place: LayerKey, none: CondSet)
+    requires
+        !asks_room(none) && !none.linux && !none.macos && !none.windows,
+    ensures
+        ({
+            let at = |c: CondSet| key_rank(LayerKey { condition: Some(c), ..place });
+            &&& key_rank(LayerKey { condition: None, ..place }) < at(
+                CondSet { linux: true, ..none },
+            )
+            &&& at(CondSet { low_priority: true, ..none }) < at(CondSet { linux: true, ..none })
+            &&& at(CondSet { linux: true, ..none }) < at(CondSet { macos: true, ..none })
+            &&& at(CondSet { macos: true, ..none }) < at(CondSet { windows: true, ..none })
+            &&& at(CondSet { windows: true, ..none }) < at(CondSet { public: true, ..none })
+            &&& at(CondSet { thread: true, ..none }) < at(
+                CondSet { dm: true, windows: true, ..none },
+            )
+            &&& at(CondSet { windows: true, ..none }) < at(
+                CondSet { dm: true, windows: true, ..none },
+            )
+            &&& at(CondSet { dm: true, thread: true, ..none }) < at(
+                CondSet { encrypted: true, linux: true, ..none },
+            )
+        }),
+{
+}
+
 /// The sorted names from a position on start at that position or later.
 proof fn lemma_sorted_names_start_late(conditions: CondSet, from: int)
     requires
         0 <= from,
     ensures
         sorted_names(conditions, from).len() > 0 ==> sorted_names(conditions, from)[0] >= from,
-    decreases 7 - from,
+    decreases 10 - from,
 {
     if from < 7 && !holds_at(conditions, from) {
         lemma_sorted_names_start_late(conditions, from + 1);
@@ -1213,7 +1432,7 @@ proof fn lemma_names_compare_from(a: CondSet, b: CondSet, from: int)
         sorted_names(a, from).len() == sorted_names(b, from).len(),
     ensures
         list_before(sorted_names(a, from), sorted_names(b, from)) == names_before_from(a, b, from),
-    decreases 7 - from,
+    decreases 10 - from,
 {
     if from < 7 {
         let la = sorted_names(a, from);
