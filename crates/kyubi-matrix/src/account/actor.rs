@@ -124,8 +124,7 @@ use super::spaces::{
     SpaceRef, SpaceTarget,
 };
 use super::threads::{
-    self, Roots, ThreadCommand, ThreadError, ThreadEvent, ThreadKey, ThreadMessage, Threads,
-    next_generic,
+    Roots, ThreadCommand, ThreadError, ThreadEvent, ThreadKey, ThreadMessage, Threads, next_generic,
 };
 use super::tor_service::AccountTor;
 use super::typing::Typists;
@@ -3015,10 +3014,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                         // thread's open timeline, in its own key space.
                         let room = command.room();
                         let timeline = match command.thread() {
-                            Some(thread) => actor
-                                .threads
-                                .open_timeline(room, thread)
-                                .map(|open| (open, threads::row_generation(thread))),
+                            Some(thread) => actor.threads.open_timeline(room, thread),
                             None => actor
                                 .timelines
                                 .get(&room)
@@ -3185,7 +3181,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     .command(
                         command,
                         |room| timelines.get(&room).map(|open| Arc::clone(&open.timeline)),
-                        |room, thread| threads.open_timeline(room, thread),
+                        |room, thread| threads.open_timeline(room, thread).map(|(open, _)| open),
                     )
                     .await;
             }
@@ -4300,7 +4296,7 @@ impl Actor {
                     .items()
                     .await
                     .iter()
-                    .find(|i| keys.row(room, generation, &i.unique_id().0) == row)
+                    .find(|i| keys.row(room, generation, i) == row)
                     .and_then(|i| {
                         i.as_event()
                             .and_then(|e| e.event_id().map(ToOwned::to_owned))
@@ -4355,10 +4351,7 @@ impl Actor {
                         .timelines
                         .get(&room)
                         .map(|open| (Arc::clone(&open.timeline), open.generation)),
-                    Shown::Thread(thread) => self
-                        .threads
-                        .open_timeline(room, thread)
-                        .map(|timeline| (timeline, threads::row_generation(thread))),
+                    Shown::Thread(thread) => self.threads.open_timeline(room, thread),
                     Shown::Event(focus) => self.focused.open_timeline(focus),
                 };
                 let Some((timeline, generation)) = open else {
@@ -4925,7 +4918,7 @@ impl Actor {
                         .find(|item| {
                             item.as_event().and_then(|e| e.event_id()) == Some(reply.event())
                         })
-                        .map(|item| self.keys.row(room, open.generation, &item.unique_id().0)),
+                        .map(|item| self.keys.row(room, open.generation, item)),
                     None => None,
                 };
                 let _gone = done.send(row);
@@ -4995,18 +4988,16 @@ impl Actor {
                 let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
                 (Arc::clone(&open.timeline), open.generation)
             }
-            Some(thread) => (
-                self.threads
-                    .open_timeline(room, thread)
-                    .ok_or(SendError::NotOpen)?,
-                threads::row_generation(thread),
-            ),
+            Some(thread) => self
+                .threads
+                .open_timeline(room, thread)
+                .ok_or(SendError::NotOpen)?,
         };
         let item = timeline
             .items()
             .await
             .iter()
-            .find(|i| self.keys.row(room, generation, &i.unique_id().0) == place.row)
+            .find(|i| self.keys.row(room, generation, i) == place.row)
             .and_then(|i| i.as_event().cloned())
             .ok_or(SendError::NoSuchRow)?;
         Ok((timeline, item))

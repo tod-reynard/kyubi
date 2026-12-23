@@ -313,6 +313,9 @@ impl Workspace {
             self.leave_pinned(panel);
             self.status = None;
         } else {
+            // What a press does next is for that message, so it finds none
+            // selected rather than the one before (B615).
+            self.timeline_ui.entry(panel.raw()).or_default().selected = None;
             self.status = Some("Refused: that message is not here any more".into());
         }
         cx.notify();

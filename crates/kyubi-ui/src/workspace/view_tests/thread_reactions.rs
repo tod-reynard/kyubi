@@ -457,3 +457,20 @@ fn the_viewer_reacts_in_a_thread(cx: &mut TestAppContext) {
     let row = t.selected().map(RowKey);
     assert_eq!(row, Some(RowKey(3)));
 }
+
+/// B615: a press selects its message and then acts on the selected one. On a
+/// message that has just gone it does nothing to the one selected before.
+#[gpui::test]
+fn a_press_on_a_message_that_went_reacts_to_none(cx: &mut TestAppContext) {
+    let mut t = thread(cx, Answer::Sent, vec![reacted_row(1), reacted_row(2)]);
+    t.select(1);
+    t.rows(vec![reacted_row(1)]);
+    // The press on the last frame that showed the message.
+    t.cx.dispatch_action(SelectRow { row: 2 });
+    t.cx.dispatch_action(crate::accounts::React {
+        key: THUMB.to_owned(),
+    });
+    t.settle();
+    assert_eq!(t.sent(), []);
+    assert_eq!(t.selected(), None);
+}

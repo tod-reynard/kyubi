@@ -1361,6 +1361,8 @@ impl Workspace {
                     .any(|r| r.key.0 == row)
             });
         if !listed {
+            // As in a room's timeline (B615).
+            self.threads.panels.entry(panel.raw()).or_default().row = None;
             self.status = Some("Refused: that message is not in this thread any more".into());
             cx.notify();
             return;

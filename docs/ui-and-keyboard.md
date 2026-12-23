@@ -6339,8 +6339,10 @@ above, with the gaps listed below. The roles in use:
   (`event::SelectRow { row }`). The spaces and threads modules' actions
   carry no arguments, so the selects of their views are the host's. Each
   selects what its view lists, as `j` and `k` move the selection, and
-  refuses in the status line what it does not list; a space browser's
-  row is not selected while the leave question waits. The drift test's
+  refuses in the status line what it does not list (since 2026-12-23 a
+  timeline or thread panel then has no message selected, so that what
+  follows never acts on the one selected before); a space browser's row
+  is not selected while the leave question waits. The drift test's
   exception lines name the relative moves the keyboard reaches the same
   selection through for the members view, the pinned list and the event
   panel (`event::SelectNextRow` and `SelectPrevRow`, since 2026-12-13):
