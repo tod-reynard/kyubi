@@ -51,6 +51,10 @@ use crate::parts;
 /// The inventory of `bytes`, sniffed as `mime`.
 #[must_use]
 pub fn inventory(mime: Option<MimeKey>, bytes: &[u8]) -> Inventory {
+    crate::unlogged(|| listed(mime, bytes))
+}
+
+fn listed(mime: Option<MimeKey>, bytes: &[u8]) -> Inventory {
     if let Some(format) = ImageFormat::of(mime) {
         return image(format, bytes);
     }
@@ -156,7 +160,7 @@ fn exif_only(bytes: &[u8]) -> Inventory {
 fn video(bytes: &[u8]) -> Inventory {
     use nom_exif::{MediaParser, MediaSource, TrackInfoTag};
 
-    let Ok(source) = MediaSource::from_memory(bytes.to_vec()) else {
+    let Ok(source) = MediaSource::seekable(Cursor::new(bytes)) else {
         return failed();
     };
     let Ok(info) = MediaParser::new().parse_track(source) else {

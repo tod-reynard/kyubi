@@ -87,10 +87,23 @@ impl Listing {
     /// The places of the parts a strip leaves out: those the keep list drops
     /// and those after the end.
     pub(crate) fn dropped(&self) -> Vec<usize> {
-        let kept = self.kept();
+        // Both run in the file's order, so one pass is enough: a file can
+        // have millions of parts (B581).
+        let mut kept = self.kept().into_iter().peekable();
         (0..self.parts.len())
-            .filter(|i| !kept.contains(i))
+            .filter(|place| kept.next_if_eq(place).is_none())
             .collect()
+    }
+
+    /// The place of the last part, where that is the bytes after the part
+    /// that ends the file.
+    pub(crate) fn after_end(&self) -> Option<usize> {
+        let last = self.parts.len().checked_sub(1)?;
+        self.parts
+            .iter()
+            .take(last)
+            .any(|part| part.verdict == Verdict::End)
+            .then_some(last)
     }
 
     /// Whether the parts inside a WebP animation frame include one the
@@ -148,11 +161,12 @@ pub(crate) fn exif_payload(
             Png::from_bytes(Bytes::from(one)).ok()?.exif()
         }
         ImageFormat::Webp => {
-            let webp = &listing.webp.as_ref()?.file;
-            let mut one = webp.clone();
-            let chunk = webp.chunks().get(place)?.clone();
-            *one.chunks_mut() = vec![chunk];
-            one.exif()
+            let chunk = listing.webp.as_ref()?.file.chunks().get(place)?.clone();
+            let one = RiffContent::List {
+                kind: Some(*b"WEBP"),
+                subchunks: vec![chunk],
+            };
+            WebP::new(RiffChunk::new(*b"RIFF", one)).ok()?.exif()
         }
         ImageFormat::Gif => None,
     }
@@ -201,7 +215,10 @@ fn strip_webp(webp: &WebPListing, listing: &Listing, block: Option<Vec<u8>>) -> 
     let mut chunks = Vec::with_capacity(kept.len() + 1);
     for place in kept {
         let mut chunk = webp.file.chunks().get(place)?.clone();
-        if let Some((_, frame)) = webp.frames.iter().find(|(at, _)| *at == place) {
+        // The frames are in the file's order.
+        if let Ok(at) = webp.frames.binary_search_by_key(&place, |(at, _)| *at)
+            && let Some((_, frame)) = webp.frames.get(at)
+        {
             let verdicts: Vec<Verdict> = frame.chunks.iter().map(|c| c.0).collect();
             let mut data = frame.header.to_vec();
             for inner in kept_places(&verdicts) {

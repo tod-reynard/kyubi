@@ -3319,10 +3319,63 @@ expression: schema
               "null"
             ],
             "default": null
+          },
+          "metadata": {
+            "description": "What the message's file gives away (D580, protocol 64); none for a\nrow without a file that was sent.",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/MetadataSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "required": [
           "shortened"
+        ]
+      },
+      "MetadataSnapshot": {
+        "description": "What the window shows of what a message's file gives away, by kind and\nnever by what it says (D580 to D582, protocol 64).",
+        "type": "object",
+        "properties": {
+          "state": {
+            "description": "`closed` while nothing of it is shown; or else `looking`,\n`not_looked`, `waits` for one of the account's own that is to be\ndownloaded, `not_here`, `not_read` for a type kyubi does not read,\n`nothing` or `found`.",
+            "type": "string"
+          },
+          "open": {
+            "description": "Whether the details are open: `…row.<k>.metadata`.",
+            "type": "boolean"
+          },
+          "warned": {
+            "description": "Whether the account's own file is warned of: `…row.<k>.exposed`\nwhile the details are closed.",
+            "type": "boolean"
+          },
+          "marked": {
+            "description": "Whether the head has a moderator's note: `…row.<k>.exposes`.",
+            "type": "boolean"
+          },
+          "asks_chat": {
+            "description": "Whether the details ask to start a direct chat with the sender.",
+            "type": "boolean"
+          },
+          "kinds": {
+            "description": "The kinds the window names, such as `place` or `camera`.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "state",
+          "open",
+          "warned",
+          "marked",
+          "asks_chat",
+          "kinds"
         ]
       },
       "DeletionSnapshot": {

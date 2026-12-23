@@ -111,6 +111,7 @@ mod emoji_large;
 mod emoji_picker;
 #[cfg(test)]
 mod extents_tests;
+mod file_facts;
 mod focused;
 mod focused_row;
 pub(crate) mod forward;
@@ -299,6 +300,7 @@ pub use create_join::{CreateJoinSnap, Page as CreateJoinPage};
 pub use deed_dialog::{DeedSnap, actions as account_deed_actions};
 pub use devices_sheet::{DeviceSnap, DevicesSnap, actions as account_devices_actions};
 pub use emoji_picker::actions as emoji_picker_actions;
+pub use file_facts::actions as file_facts_actions;
 pub use focused::actions as event_panel_actions;
 pub use forward::actions as forward_actions;
 pub use hints::actions as hint_actions;
@@ -520,6 +522,8 @@ pub struct Workspace {
     avatars: avatars::AvatarsUi,
     /// The previews of images in messages (`previews.rs`).
     previews: previews::PreviewsUi,
+    /// What the files of messages give away (`file_facts.rs`).
+    file_facts: file_facts::FileFactsUi,
     /// The image packs of the rooms (`custom_emoji.rs`).
     packs: custom_emoji::PacksUi,
     /// The files being saved (`media.rs`).
@@ -814,6 +818,7 @@ impl Workspace {
             navigator: navigator::NavUi::default(),
             avatars: avatars::AvatarsUi::new(cx),
             previews: previews::PreviewsUi::new(cx),
+            file_facts: file_facts::FileFactsUi::new(cx),
             packs: custom_emoji::PacksUi::new(cx),
             media: media::MediaUi::default(),
             forwards: forward::ForwardUi::default(),
@@ -1593,6 +1598,8 @@ impl Workspace {
         // (`privacy.media`).
         self.avatars.ask_again(None);
         self.previews.ask_again(None);
+        // And whether a file is looked at, or marked, is one.
+        self.file_facts.ask_again(None, None);
         self.data_revision += 1;
         cx.notify();
     }
@@ -2049,6 +2056,7 @@ impl Workspace {
         self.keep_membership(&live, cx);
         self.room_commands.keep(&live);
         self.acting.keep(&live);
+        self.file_facts.keep(&live);
         self.keep_poll_dialogs(&live);
         self.text_dialogs.keep(&live);
         self.keep_review_dialogs(&live);
@@ -4728,6 +4736,26 @@ impl Render for Workspace {
                     this.show_image(a, cx);
                 }),
             )
+            .on_action(
+                cx.listener(|this, a: &file_facts::actions::ShowDetails, _, cx| {
+                    this.show_file_details(a, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &file_facts::actions::HideWarning, _, cx| {
+                    this.hide_file_warning(a, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &file_facts::actions::TellSender, w, cx| {
+                    this.tell_sender(a, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &file_facts::actions::ShowExposed, w, cx| {
+                    this.show_exposed(a, w, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &forward::actions::Forward, w, cx| {
                 this.forward_selected(w, cx);
             }))
@@ -5650,6 +5678,10 @@ impl Workspace {
                 this.preview_answered(index, room, preview, answer);
                 None
             }
+            kyubi_matrix::account::actor::AccountEvent::FileFacts { file, room, answer } => {
+                this.file_looked_at(index, room, file, answer);
+                None
+            }
             kyubi_matrix::account::actor::AccountEvent::ImagePacks { room, packs } => {
                 this.packs_loaded(index, room, packs, cx);
                 None
@@ -5776,6 +5808,18 @@ impl Workspace {
                     | kyubi_matrix::account::actor::AccountEvent::RoomFacts { .. }
                     | kyubi_matrix::account::actor::AccountEvent::RoomSettings { .. }
             );
+            // So did what decides whether a file is looked at or marked
+            // (`file_facts.rs`).
+            let looks = match &event {
+                kyubi_matrix::account::actor::AccountEvent::RedactRights { room, .. } => {
+                    Some(Some(*room))
+                }
+                kyubi_matrix::account::actor::AccountEvent::RoomSettings { .. } => Some(None),
+                _ => None,
+            };
+            if let Some(room) = looks {
+                this.file_facts.ask_again(Some(index), room);
+            }
             // A timeline's batch goes to the mirror through the
             // core's calls, and then to the panels' lists.
             let timeline = match event {
@@ -5809,6 +5853,7 @@ impl Workspace {
             if synced {
                 this.avatars.ask_again(Some(index));
                 this.previews.ask_again(Some(index));
+                this.file_facts.ask_again(Some(index), None);
                 this.packs.ask_again(index);
                 // A restored panel that waits for this account is
                 // asked about again (D110).

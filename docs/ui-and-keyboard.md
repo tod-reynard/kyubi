@@ -2137,6 +2137,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `space o n` | open the inbox in the bottom dock, or focus it where it is (`notifications::OpenInbox`, D430) | yes |
 | `space n n` | open the next unread room of any account, mentions first (`notifications::OpenNextUnread`, D430) | yes |
 | none; the palette | open the room of the latest desktop notification, through the account it names first (`notifications::Open`, built 2026-12-05, D62); activating a notification dispatches the same action with its number (`id`) | |
+| `space n f` | go to the user's newest message whose file gives something away, and show what (`media::ShowExposed`, D581; [Metadata of files](#metadata-of-files)) | yes |
 | `space n d` | turn "do not disturb" on until kyubi exits, or off again (`notifications::DoNotDisturb`, built 2026-12-05: the session toggle of `notifications.enabled`; the timed form `{ "minutes": n }`, through the palette or `kyubi-ctl do`, built 2026-12-07, ends by itself when the core's `dnd_holds` says it no longer holds, and since 2026-12-13 says so in the status line) | yes |
 | `space q m` / `q u` | `notifications::Mute` / `notifications::Unmute`: mute the room for a while, or take the mute off ([Quiet](#quiet), built 2026-12-22); `standard` and `kyubi` reach them through menus and the palette | yes |
 | `space q n` | `notifications::Levels`: choose how much the room notifies ([Quiet](#quiet), D500, built 2026-12-23); `standard` and `kyubi` reach it through menus and the palette | yes |
@@ -2824,6 +2825,9 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `g h` | reveal the message's spoilers, or mask them again (`timeline::ToggleSpoilers`; also a click on the masked text) | yes |
 | `g d` | open the message's collapsed `details`, or close them again (`timeline::ToggleDetails`, D139; also a click on a summary) | yes |
 | `g i` | load the message's image where it waits for a click or did not load (`timeline::ShowImage`, D190; also a click on the tile in its place) | yes |
+| `g m` | show what the message's file gives away, such as where a picture was taken, or hide it again (`media::ShowDetails`, D580; [Metadata of files](#metadata-of-files)). This key and the next two hold in a thread panel and an event panel too | yes |
+| `g shift-m` | hide the warning about a file of the user's own until kyubi quits (`media::HideWarning`, D581) | yes |
+| `g w` | with the details open, write to the sender about them: a draft in the direct chat (`media::TellSender`, D581) | yes |
 | `g r` | select the root of the thread this reply is in, where replies show inline; a root not loaded opens in an event panel (D68) (`timeline::SelectThreadRoot`) | yes |
 | `space p p` / `space p u` | pin the event / unpin it, or the pinned list's selected entry (`pins::Pin` / `pins::Unpin`; pins module, only where the user may send `m.room.pinned_events`) | yes |
 | `space r r` / `space r e` / `space r u` | report the room / this event / its sender to the account's own homeserver, through the report dialog (`reporting::ReportRoom` / `ReportEvent` / `ReportUser`; reporting module) | yes |
@@ -4917,6 +4921,56 @@ Not built: opening a saved file with another program, a list of
 transfers with their progress, and saving the file of a message that
 only the key pool could decrypt.
 
+### Metadata of files
+
+*Built (2026-12-23, [D580 to D582](architecture.md#decision-records))*
+(`kyubi-ui` `workspace/file_facts.rs`).
+
+- **Asking for it.** `media::ShowDetails` (`g m`, *Metadata* in the menu
+  and in the palette, and `m` or the button in the media viewer) opens a
+  box under the message, and closes it again. It has a line for each
+  kind of thing the file holds: a location, a date and time, a serial
+  number or other unique ID, the name of a person, the software or
+  computer, a small copy of the picture, other hidden data, the camera
+  or phone, the lens, the exposure. The messages scroll until the box is
+  in view.
+- **What the lines say.** In a file of the account's own, everything. In
+  somebody else's, the camera, the lens and the exposure, with a note
+  that these can tell which phone or camera was used and link pictures
+  of one person; every other kind is named and "not shown".
+- **What is not here.** The timeline mostly has a small copy of a
+  picture, which holds no metadata. The box then says so and offers to
+  open the picture or to save the file (the viewer does not draw every
+  type, HEIC for one), and is filled in once the file is here. It also
+  says where kyubi does not read a type, and where a file may hold more
+  than was read.
+- **The user's own files.** Where one holds anything, a line under the
+  message says so without being asked, with *Show details*,
+  *Delete message* and *Hide* (`media::HideWarning`, `g shift-m`), which
+  hides it until kyubi quits. `privacy.media.check_own` says which files
+  are looked at. `media::ShowExposed` (`space n f`) goes to the newest
+  such message, of any account in the window or of the one it names.
+- **Telling the sender.** *Tell the sender* (`media::TellSender`, `g w`)
+  is there while the details of somebody else's file are open. It opens
+  the direct chat and puts a draft behind what stood there: when the
+  file was posted and the kinds, no value and not the file's name.
+  Nothing is sent until the user sends it. Without a direct chat the box
+  asks first; the same key or button again starts one.
+- **For moderators.** Where `privacy.media.mark_exposed` is on and the
+  account may delete other people's messages, a message whose file holds
+  more than camera, lens and exposure has an eye among the notes in its
+  head, which names the kinds.
+- **Without pixels.** The box is a `Group`,
+  `kyubi.panel.<view>.<p>.row.<k>.metadata`, the warning `.exposed`, the
+  note `.exposes`. The box's label reads out what it shows, values
+  included; the status line and the snapshot name kinds alone. The
+  snapshot's row says `rich.metadata` (automation protocol 62). The log
+  has `account.file_looked_at` and `account.own_picture_fetched` with
+  the outcome alone.
+
+Not built: audio, documents and archives, and what XMP and IPTC blocks
+say.
+
 ### Forwarding a message
 
 *Built (2026-12-22, [D252](architecture.md#decision-records))*
@@ -4980,6 +5034,7 @@ back to the panel it came from.
 | `z`, and `enter` but for the `kyubi` preset | between those two |
 | `shift` with an arrow or `h`, `j`, `k`, `l` | move a larger image |
 | `s`, `secondary-s` | save the file |
+| `m`, `secondary-i` | close, and show what the file gives away under its message (`media_viewer::ShowDetails`; [Metadata of files](#metadata-of-files)) |
 | `f5` | fetch it again, after it failed |
 | `escape`, `q` | close |
 
@@ -6359,18 +6414,19 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   ([D135](architecture.md#decision-records)). Since D138 (2026-12-21)
   every note of a row's head is an icon before its time, which comes
   last: the shield, `.row.<k>.edited`, `.row.<k>.pinned`, the key pool's
-  `.row.<k>.badge` and the send state `.row.<k>.send`, each a `Status`
-  labelled with its kind and no identifier, its whole text in its
-  tooltip. Since 2026-12-07 (M6 R11-C) the divider after child `<c>`
-  (from 0) of a split is `kyubi.split.<i>.<g>.divider.<c>`, with `<i>`
-  and `<g>` the split's `NodeId` index and generation, as the snapshot
-  names the split. The start panel's accounts button is
-  `kyubi.panel.start.<p>.accounts` (2026-12-07). Since 2026-12-16 the
-  window bar has `kyubi.bar.palette` and `kyubi.bar.dock.<region>` and,
-  since 2026-12-21, `kyubi.bar.settings`; since 2026-12-22 the switcher
-  field is `kyubi.bar.switcher` (D370) and the window's own buttons,
-  where kyubi draws them, are `kyubi.bar.minimize`, `kyubi.bar.maximize`
-  and `kyubi.bar.close`. There are a tab's close button
+  `.row.<k>.badge`, a file's `.row.<k>.exposes` (D582) and the send
+  state `.row.<k>.send`, each a `Status` labelled with its kind and no
+  identifier, its whole text in its tooltip. Since 2026-12-07 (M6 R11-C)
+  the divider after child `<c>` (from 0) of a split is
+  `kyubi.split.<i>.<g>.divider.<c>`, with `<i>` and `<g>` the split's
+  `NodeId` index and generation, as the snapshot names the split. The
+  start panel's accounts button is `kyubi.panel.start.<p>.accounts`
+  (2026-12-07). Since 2026-12-16 the window bar has `kyubi.bar.palette`
+  and `kyubi.bar.dock.<region>` and, since 2026-12-21,
+  `kyubi.bar.settings`; since 2026-12-22 the switcher field is
+  `kyubi.bar.switcher` (D370) and the window's own buttons, where kyubi
+  draws them, are `kyubi.bar.minimize`, `kyubi.bar.maximize` and
+  `kyubi.bar.close`. There are a tab's close button
   `kyubi.tab.<p>.close`, the navigator's filter
   `kyubi.panel.navigator.<p>.filter` and buttons `.accounts` and
   `.reveal`, and a room that stands under a subspace

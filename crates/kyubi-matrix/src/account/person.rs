@@ -688,6 +688,8 @@ impl Follower {
                     name: "avatar".to_owned(),
                     bytes: None,
                     pending: false,
+                    own: false,
+                    picture: false,
                 })
             }),
             banner: fields

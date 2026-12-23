@@ -16,6 +16,9 @@ workspace = true
 name = "it"
 path = "tests/it/main.rs"
 
+[dev-dependencies]
+proptest.workspace = true
+
 [dependencies]
 blurhash.workspace = true
 image.workspace = true

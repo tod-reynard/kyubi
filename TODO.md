@@ -2978,23 +2978,30 @@ What M6 built is under Done. What is left of the rules in
       Done when both are on the page with an action, a key and a palette
       row each, and pass the egress review.
 
-- [ ] The property test of what a file gives away
-      ([verification.md](docs/verification.md#125-what-a-file-gives-away)),
-      by neither Verus role and by an agent that has not read
-      `exposure`'s specification functions (D77). Its expected values
-      come from the text of D580 to D582. What it covers is in
-      verification.md, *Property tests in the shell*, "What a file gives
-      away". Done when it stands in `kyubi-matrix` and passes on the
-      proved bodies.
+- [ ] A button that downloads the user's own older photos and checks
+      them (D581, Q870; the owner asked for it on 2026-12-23). Kyubi
+      checks only what is on this computer, so most photos sent from
+      other clients are not covered. The button is in the privacy
+      dashboard and says that the homeserver sees these downloads. It
+      covers one account's own pictures in the messages kyubi has, one
+      at a time after the random waits of MX-9 to MX-11, says how many
+      are left, and can be stopped. Done when a command of the account's
+      actor starts, reports and ends it, tests hold that nothing is
+      downloaded without it, and the dashboard calls it.
 
-- [ ] Prove component 125, what a file gives away
+- [ ] The mutants of component 125, what a file gives away, in the next
+      independent mutation pass (D84). The ledger entry "What a file
+      gives away, not verified" lists them. Done when each is rejected
+      or the statement it passes is repaired.
+
+- [ ] Have the owner read what component 125 says, what a file gives
+      away
       ([verification.md](docs/verification.md#125-what-a-file-gives-away),
-      D580 to D582). `kyubi-core::exposure` is specified and frozen with
-      stub bodies (2026-12-23, a second time after its audit), so the
-      gate fails. Intended outcome: the bodies and lemmas proved, and,
-      since the component is on the high-stakes list, the owner has read
-      the top-level statements of `value_shown`, `look` and `exif_kind`.
-      Done then, with a ledger entry for each.
+      D580 to D582). `kyubi-core::exposure` is specified and proved
+      (2026-12-23), each with its ledger entry. The component is on the
+      high-stakes list, so what remains is that the owner reads the
+      top-level statements of `value_shown`, `look`, `exif_kind` and
+      `track_kind`. Done then.
 
 - [ ] Check the command language, component 114, once more
       ([verification.md](docs/verification.md#114-the-command-language),
@@ -5585,6 +5592,21 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       the core with a contract. *Done when:* the e2e test and the tree's
       pass on CI, the poll has a test, the widths can be changed, the
       pass is in the verification ledger, and the decision is proved.
+
+- [ ] Say what more kinds of files give away
+      ([D580](docs/architecture.md#decision-records),
+      [Metadata of files](docs/ui-and-keyboard.md#metadata-of-files)).
+      *Problem:* kyubi reads images and MP4 and QuickTime videos. Of
+      audio, PDF, office documents and archives the details say only
+      that such files are not read, though author names and album
+      pictures are common there; XMP and IPTC blocks of an image are
+      named as other data and not read, so a place that only XMP holds
+      is not called one; and the picture of a message that only the key
+      pool could decrypt is not looked at. *Intended outcome:* these are
+      read with the parsers that already clean what the user sends, each
+      new field given its kind by a table in the core. *Done when:* each
+      type has a synthetic fixture whose kinds a test names, the fuzzer
+      covers the new readers, and the details no longer refuse them.
 
 - [ ] User-visible words for the window's parts
       ([plan](docs/plans/terminology.md),

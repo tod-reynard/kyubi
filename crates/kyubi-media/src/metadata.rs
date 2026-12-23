@@ -11,19 +11,21 @@
 //! holds, for the inventory. The kinds are what the review panel says was
 //! found; AT-6 treats every kind alike, so no answer of the core depends on
 //! them. A field whose tag `kamadak-exif` does not know becomes `Unknown`.
+//!
+//! Every block goes through the `exif_block` module, which refuses one that
+//! would take more memory than a photo's does.
 
-use std::io::Cursor;
-
-use exif::{Context, Exif, In, Reader, Tag};
+use exif::{Context, Exif, In, Tag};
 use kyubi_core::attachment::{FindingKind, orientation_of_block};
+
+use crate::exif_block;
 
 /// The value of the `Orientation` tag of the primary image in a raw EXIF
 /// block (the TIFF structure), or 0 when there is none or the block cannot
 /// be read: the core reads 0, like every value outside 1 to 8, as no
 /// transform.
 pub(crate) fn orientation_value(raw: &[u8]) -> u16 {
-    Reader::new()
-        .read_raw(raw.to_vec())
+    exif_block::read(raw.to_vec(), false)
         .ok()
         .as_ref()
         .and_then(|exif| exif.get_field(Tag::Orientation, In::PRIMARY))
@@ -32,11 +34,9 @@ pub(crate) fn orientation_value(raw: &[u8]) -> u16 {
         .unwrap_or(0)
 }
 
-/// The `Orientation` value of the file `bytes`, found by kamadak-exif's own
-/// reading of the container (JPEG, PNG, WebP or HEIF).
+/// The `Orientation` value of the file `bytes` (JPEG, PNG, WebP or HEIF).
 pub(crate) fn file_orientation_value(bytes: &[u8]) -> u16 {
-    Reader::new()
-        .read_from_container(&mut Cursor::new(bytes))
+    exif_block::read_file(bytes, false)
         .ok()
         .and_then(|exif| exif.get_field(Tag::Orientation, In::PRIMARY).cloned())
         .and_then(|field| field.value.get_uint(0))
@@ -56,10 +56,9 @@ pub(crate) enum Found {
     Unreadable,
 }
 
-/// Reads the EXIF block of the file `bytes` through kamadak-exif's container
-/// readers, and lists what it holds.
+/// Reads the EXIF block of the file `bytes`, and lists what it holds.
 pub(crate) fn found(bytes: &[u8]) -> Found {
-    match Reader::new().read_from_container(&mut Cursor::new(bytes)) {
+    match exif_block::read_file(bytes, false) {
         Ok(exif) => kinds(&exif),
         Err(exif::Error::NotFound(_)) => Found::Nothing,
         Err(_unreadable) => Found::Unreadable,

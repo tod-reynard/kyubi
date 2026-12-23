@@ -12,6 +12,9 @@
 //! sRGB, and the step stops where the re-encode has no core decision. No
 //! ffmpeg runs.
 //!
+//! What a received file of the same bytes gives away (`traces`, D580) is read
+//! first.
+//!
 //! The target asserts no panic, and that a strip of an image keeps the
 //! format: the stripped bytes sniff as the type the image was (process.rs),
 //! so the re-parse the permit reads is the parse of that type. Audio is left
@@ -27,6 +30,9 @@ use kyubi_media::{ImageFormat, Outcome, Settings, process, sniff};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
+    // What a received file gives away (D580) is read by the same parsers and
+    // by walks of its own.
+    let _traces = kyubi_media::traces(data);
     for original_quality in [true, false] {
         let settings = Settings {
             strip: true,

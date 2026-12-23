@@ -5777,6 +5777,21 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: backticks, in the commit that adds this entry.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, verusfmt on a match arm of numbers and ranges, slip
+
+- **Check**: `verusfmt --check` in `just lint`, `check` run 51335126082,
+  Linux.
+- **Change under test**: `5ad47c69`, the bodies of component 125.
+- **What failed**: verusfmt 0.7.4 cannot parse an arm that has a range
+  beside other patterns (`0x9004 | 0x9010..=0x9012`).
+- **Cause**: verusfmt is not in the cloud container, and the limit,
+  known since the profiles component, stood in this ledger alone.
+- **Bug**: none.
+- **Follow-up**: the numbers are written out in `b2d5912e`, and
+  [verus.md](implementation/verus.md#findings-of-2026-12-23) names the
+  limit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, a vendored crate built with all its features, slip
 
 - **Check**: `check.yml` on the branch (run 51347184230), before any
@@ -5930,6 +5945,33 @@ Backfilled on 2026-12-19 (issue 2).
   entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, `file_facts::opened_details_are_scrolled_into_view`, upstream
+
+- **Check**: `kyubi-ui` view test, in the cloud container.
+- **Change under test**: scrolling to a file's details (B587), through
+  GPUI's `Window::request_autoscroll`.
+- **What failed**: "Duplicate a11y node id", from GPUI itself.
+- **Cause**: `gpui` 0.3.0's list prepaints its rows a second time in the
+  frame of such a request, and the accessibility nodes of the first time
+  stay.
+- **Bug**: none in kyubi.
+- **Follow-up**: kyubi scrolls after the frame instead, in this entry's
+  commit; a comment there says why.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, clippy over the whole workspace, slip
+
+- **Check**: `cargo clippy --workspace --all-targets`, in the cloud
+  container, and the `check` job for the commit before.
+- **Change under test**: the metadata of files (D580).
+- **What failed**: two `match`es of `kyubi-e2e` over every
+  `AccountEvent` did not name the new event.
+- **Cause**: the runs until then named the changed crates and not those
+  that use them.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, clippy on the proof of the log table's selection, slip
 
 - **Check**: `cargo clippy -p kyubi-core --all-targets`, after the
@@ -6001,6 +6043,30 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: both set their room to "All messages" first, by
   `notifications::SetLevel`; the tier ran before the next landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `image_packs::a_room_s_packs_are_listed_the_nearest_first`, flake
+
+- **Check**: `kyubi-matrix`'s integration tests in the cloud container,
+  beside the whole of `kyubi-ui`'s on four cores.
+- **Change under test**: the metadata of files (D580), merged with the
+  stickers of `master`, whose test it is.
+- **What failed**: "the events come: Elapsed", once; alone it passed six
+  times of six.
+- **Cause**: not looked into; the machine was fully loaded.
+- **Bug**: none known.
+- **Follow-up**: none; to be looked at if it fails on CI.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `inventory::inventory_rows_name_code_that_exists`, slip
+
+- **Check**: `kyubi-e2e`'s test of the egress inventory, in the cloud
+  container.
+- **Change under test**: the metadata of files (D580).
+- **What failed**: row 3 named the module `file_facts` and no function.
+- **Cause**: the row was written without running the test.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-23, `inventory` and rustdoc of the settings lock, slip

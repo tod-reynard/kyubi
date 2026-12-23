@@ -617,7 +617,18 @@ impl Checks {
             final(self)@.running == old(self)@.running,
             final(self)@.asked == old(self)@.asked,
     {
-        let _ = (&self.queued, self.running, &self.asked, id);
+        proof {
+            use_type_invariant(&*self);
+            lemma_queued_once_more(self@.queued, id);
+        }
+        let known = holds(self.queued.as_slice(), id) || holds(self.asked.as_slice(), id)
+            || is_file(self.running, id);
+        if !known {
+            let mut queued: Vec<u64> = Vec::new();
+            core::mem::swap(&mut queued, &mut self.queued);
+            queued.push(id);
+            self.queued = queued;
+        }
     }
 
     /// Takes the file whose turn it is. The shell then waits
@@ -652,8 +663,19 @@ impl Checks {
             ),
             final(self)@.asked == old(self)@.asked,
     {
-        let _ = (&self.queued, self.running, &self.asked);
-        None
+        if self.running.is_some() || self.queued.is_empty() {
+            return None;
+        }
+        proof {
+            use_type_invariant(&*self);
+            lemma_first_taken_out(self@.queued);
+        }
+        let mut queued: Vec<u64> = Vec::new();
+        core::mem::swap(&mut queued, &mut self.queued);
+        let id = queued.remove(0);
+        self.running = Some(id);
+        self.queued = queued;
+        Some(id)
     }
 
     /// Says that the file `id` has ended. `asked_server` says that a download
@@ -683,8 +705,78 @@ impl Checks {
             // What is queued stays in any case.
             final(self)@.queued == old(self)@.queued,
     {
-        let _ = (&self.queued, self.running, &self.asked, id, asked_server);
+        proof {
+            use_type_invariant(&*self);
+        }
+        if is_file(self.running, id) {
+            self.running = None;
+            if asked_server {
+                let mut asked: Vec<u64> = Vec::new();
+                core::mem::swap(&mut asked, &mut self.asked);
+                asked.push(id);
+                self.asked = asked;
+            }
+        }
     }
+}
+
+/// Whether `list` holds the file `id`.
+fn holds(list: &[u64], id: u64) -> (found: bool)
+    ensures
+        found == list@.contains(id),
+{
+    let mut i: usize = 0;
+    while i < list.len()
+        invariant
+            i <= list@.len(),
+            forall|j: int| 0 <= j < i ==> list@[j] != id,
+        decreases list@.len() - i,
+    {
+        if list[i] == id {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether the file under way, if there is one, is `id`.
+fn is_file(running: Option<u64>, id: u64) -> (r: bool)
+    ensures
+        r == (running == Some(id)),
+{
+    match running {
+        Some(other) => other == id,
+        None => false,
+    }
+}
+
+/// MX-10. A file that is not queued goes to the end, and none is queued twice.
+proof fn lemma_queued_once_more(queued: Seq<u64>, id: u64)
+    requires
+        queued.no_duplicates(),
+    ensures
+        !queued.contains(id) ==> queued.push(id).no_duplicates(),
+        forall|x: u64| #[trigger] queued.push(id).contains(x) <==> x == id || queued.contains(x),
+{
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+}
+
+/// MX-10. The first of a queue is no longer in it once it is taken out, and
+/// the others stay as they were.
+proof fn lemma_first_taken_out(queued: Seq<u64>)
+    requires
+        queued.no_duplicates(),
+        queued.len() > 0,
+    ensures
+        queued.remove(0) == queued.drop_first(),
+        queued == seq![queued[0]] + queued.drop_first(),
+        queued.contains(queued[0]),
+        queued.drop_first().no_duplicates(),
+        !queued.drop_first().contains(queued[0]),
+        forall|x: u64| #[trigger] queued.drop_first().contains(x) ==> queued.contains(x),
+{
 }
 
 /// Decides how long the shell waits before it downloads a picture of the
@@ -700,8 +792,7 @@ pub fn check_wait_ms(random: u64) -> (r: u64)
         30_000 <= r <= 300_000,
         random <= 270_000 ==> r == random + 30_000,
 {
-    let _ = random;
-    0
+    30_000 + random % 270_001
 }
 
 /// Decides which kind of thing an EXIF tag gives away, by the directory it
@@ -775,8 +866,138 @@ pub fn exif_kind(group: TagGroup, tag: u16) -> (r: Option<TraceKind>)
                 || tag == 0x1002)
         },
 {
-    let _ = (group, tag);
-    None
+    match group {
+        TagGroup::Image => image_kind(tag),
+        TagGroup::Exif => exif_directory_kind(tag),
+        TagGroup::Gps => gps_kind(tag),
+        TagGroup::Interop => interop_kind(tag),
+        TagGroup::Thumbnail => later_kind(tag),
+    }
+}
+
+/// MX-9. Whether a tag is one of the exposure's.
+fn is_exposure_tag(tag: u16) -> (r: bool)
+    ensures
+        r == spec_exposure_tag(tag),
+{
+    matches!(
+        tag,
+        0x829a | 0x829d | 0x8822 | 0x8827 | 0x8830..=0x8835 | 0x9201..=0x920a | 0x9214 | 0xa20b
+            | 0xa20e..=0xa210 | 0xa214 | 0xa215 | 0xa402..=0xa40a | 0xa40c
+    )
+}
+
+/// MX-9. Whether a tag of the picture's own directory, or of one after it,
+/// says nothing of anybody.
+fn is_unnamed_tag(tag: u16) -> (r: bool)
+    ensures
+        r == spec_unnamed_tag(tag),
+{
+    matches!(
+        tag,
+        0x100..=0x103 | 0x106 | 0x112 | 0x115 | 0x116 | 0x11a..=0x11c | 0x128 | 0x12d
+            | 0x13d..=0x13f | 0x142 | 0x143 | 0x211..=0x214 | 0x8769 | 0x8825
+    )
+}
+
+/// MX-9. The kind of a tag in the picture's own directory.
+fn image_kind(tag: u16) -> (r: Option<TraceKind>)
+    ensures
+        r == spec_image_kind(tag),
+{
+    match tag {
+        0x10f | 0x110 | 0xc614 | 0xc615 => Some(TraceKind::Camera),
+        0x132 => Some(TraceKind::Time),
+        0x13b | 0x8298 | 0x9c9d => Some(TraceKind::Person),
+        0x131 | 0x13c => Some(TraceKind::Software),
+        0xc62f => Some(TraceKind::Serial),
+        0x201 | 0x202 => Some(TraceKind::Thumbnail),
+        _ if is_exposure_tag(tag) => Some(TraceKind::Exposure),
+        _ if is_unnamed_tag(tag) => None,
+        _ => Some(TraceKind::Other),
+    }
+}
+
+/// MX-9. The kind of a tag in the EXIF directory.
+fn exif_directory_kind(tag: u16) -> (r: Option<TraceKind>)
+    ensures
+        r == spec_exif_directory_kind(tag),
+{
+    match tag {
+        0xa432..=0xa434 => Some(TraceKind::Lens),
+        0xa420 | 0xa431 | 0xa435 => Some(TraceKind::Serial),
+        0x882a | 0x9003 | 0x9004 | 0x9010 | 0x9011 | 0x9012 | 0x9290 | 0x9291 | 0x9292 => Some(
+            TraceKind::Time,
+        ),
+        0xa430 | 0xa437 | 0xa438 => Some(TraceKind::Person),
+        0xa439..=0xa43c => Some(TraceKind::Software),
+        0x9000
+        | 0x9101
+        | 0x9102
+        | 0xa000
+        | 0xa001
+        | 0xa002
+        | 0xa003
+        | 0xa005
+        | 0xa217
+        | 0xa300
+        | 0xa301
+        | 0xa302
+        | 0xa401
+        | 0xa500 => None,
+        _ if is_exposure_tag(tag) => Some(TraceKind::Exposure),
+        _ => Some(TraceKind::Other),
+    }
+}
+
+/// MX-9. The kind of a tag in the GPS directory.
+fn gps_kind(tag: u16) -> (r: Option<TraceKind>)
+    ensures
+        r == spec_gps_kind(tag),
+{
+    match tag {
+        0x2 | 0x4 | 0x14 | 0x16 | 0x1c => Some(TraceKind::Place),
+        0x7 | 0x1d => Some(TraceKind::Time),
+        0x0
+        | 0x1
+        | 0x3
+        | 0x5
+        | 0x9
+        | 0xa
+        | 0xc
+        | 0xe
+        | 0x10
+        | 0x12
+        | 0x13
+        | 0x15
+        | 0x17
+        | 0x19
+        | 0x1e => None,
+        _ => Some(TraceKind::Other),
+    }
+}
+
+/// MX-9. The kind of a tag in the interoperability directory.
+fn interop_kind(tag: u16) -> (r: Option<TraceKind>)
+    ensures
+        r == spec_interop_kind(tag),
+{
+    match tag {
+        0x1 | 0x2 | 0x1000 | 0x1001 | 0x1002 => None,
+        _ => Some(TraceKind::Other),
+    }
+}
+
+/// MX-9. The kind of a tag in a directory after the first.
+fn later_kind(tag: u16) -> (r: Option<TraceKind>)
+    ensures
+        r == spec_later_kind(tag),
+{
+    match tag {
+        0x111 | 0x117 | 0x201 | 0x202 => Some(TraceKind::Thumbnail),
+        _ if is_unnamed_tag(tag) => None,
+        _ => Some(TraceKind::Other),
+    }
 }
 
 /// Decides which kind of thing an entry of a video's track metadata gives away.
@@ -800,8 +1021,15 @@ pub fn track_kind(tag: TrackTag) -> (r: Option<TraceKind>)
         r is None <==> tag == TrackTag::DurationMs || tag == TrackTag::Width || tag
             == TrackTag::Height,
 {
-    let _ = tag;
-    None
+    match tag {
+        TrackTag::Make | TrackTag::Model => Some(TraceKind::Camera),
+        TrackTag::Software => Some(TraceKind::Software),
+        TrackTag::CreateDate => Some(TraceKind::Time),
+        TrackTag::DurationMs | TrackTag::Width | TrackTag::Height => None,
+        TrackTag::Place => Some(TraceKind::Place),
+        TrackTag::Author => Some(TraceKind::Person),
+        TrackTag::Unknown => Some(TraceKind::Other),
+    }
 }
 
 /// Decides whether a value found in a file may leave the account's actor for
@@ -821,8 +1049,24 @@ pub fn value_shown(kind: TraceKind, own: bool) -> (r: bool)
             == TraceKind::Serial || kind == TraceKind::Person || kind == TraceKind::Software || kind
             == TraceKind::Thumbnail || kind == TraceKind::Other),
 {
-    let _ = (kind, own);
-    false
+    own || is_shown_of_others(kind)
+}
+
+/// MX-1. Whether the value of a kind is shown of somebody else's file.
+fn is_shown_of_others(kind: TraceKind) -> (r: bool)
+    ensures
+        r == spec_shown_of_others(kind),
+{
+    match kind {
+        TraceKind::Camera | TraceKind::Lens | TraceKind::Exposure => true,
+        TraceKind::Place
+        | TraceKind::Time
+        | TraceKind::Serial
+        | TraceKind::Person
+        | TraceKind::Software
+        | TraceKind::Thumbnail
+        | TraceKind::Other => false,
+    }
 }
 
 /// Decides whether the file of a message that is drawn is looked at, and
@@ -856,8 +1100,47 @@ pub fn look(facts: &LookFacts) -> (r: Look)
             &&& !facts.pending
         },
 {
-    let _ = facts;
-    Look::No
+    let marked = facts.mark.unwrap_or(false) && facts.may_delete;
+    let unasked = if facts.own {
+        match facts.check_own {
+            Some(CheckOwn::Never) => Look::No,
+            Some(CheckOwn::Fetch) if may_be_fetched(facts) => Look::Fetch,
+            Some(CheckOwn::Fetch | CheckOwn::Downloaded) | None => Look::Here,
+        }
+    } else if marked {
+        Look::Here
+    } else {
+        Look::No
+    };
+    match unasked {
+        Look::No if facts.asked => Look::Here,
+        answer => answer,
+    }
+}
+
+/// MX-3. Whether an own file may be downloaded to be looked at, where the
+/// setting is `fetch`: a picture that has been sent, of a declared size within
+/// the limit, where media loads without a click.
+fn may_be_fetched(facts: &LookFacts) -> (r: bool)
+    ensures
+        r == (facts.image && facts.loads && !facts.pending && facts.size is Some && facts.size->0
+            <= OWN_FETCH_BYTES),
+{
+    match facts.size {
+        Some(size) => { facts.image && facts.loads && !facts.pending && size <= OWN_FETCH_BYTES },
+        None => false,
+    }
+}
+
+/// MX-2 and MX-4. Whether the account's own files are checked at all.
+fn checks_own(check_own: Option<CheckOwn>) -> (r: bool)
+    ensures
+        r == spec_checks_own(check_own),
+{
+    match check_own {
+        Some(CheckOwn::Never) => false,
+        Some(CheckOwn::Downloaded | CheckOwn::Fetch) | None => true,
+    }
 }
 
 /// Decides whether a line under the message tells the user what their own file
@@ -880,8 +1163,20 @@ pub fn warns(own: bool, check_own: Option<CheckOwn>, hidden: bool, kinds: &[Trac
             )
         },
 {
-    let _ = (own, check_own, hidden, kinds);
-    false
+    proof {
+        lemma_empty_list(kinds@);
+    }
+    own && !hidden && !kinds.is_empty() && checks_own(check_own)
+}
+
+/// A list without an item is the empty one.
+proof fn lemma_empty_list(kinds: Seq<TraceKind>)
+    ensures
+        kinds.len() == 0 <==> kinds == Seq::<TraceKind>::empty(),
+{
+    if kinds.len() == 0 {
+        assert(kinds =~= Seq::<TraceKind>::empty());
+    }
 }
 
 /// Decides whether a note in the message's head tells a moderator that the
@@ -910,7 +1205,27 @@ pub fn marks(own: bool, mark: Option<bool>, may_delete: bool, kinds: &[TraceKind
             }
         },
 {
-    let _ = (own, mark, may_delete, kinds);
+    !own && may_delete && mark.unwrap_or(false) && holds_one_held_back(kinds)
+}
+
+/// MX-5. Whether a list names a kind whose value is not shown of somebody
+/// else's file.
+fn holds_one_held_back(kinds: &[TraceKind]) -> (r: bool)
+    ensures
+        r == exists|i: int| 0 <= i < kinds@.len() && !spec_value_shown(#[trigger] kinds@[i], false),
+{
+    let mut at: usize = 0;
+    while at < kinds.len()
+        invariant
+            at <= kinds@.len(),
+            forall|i: int| 0 <= i < at ==> spec_value_shown(#[trigger] kinds@[i], false),
+        decreases kinds@.len() - at,
+    {
+        if !value_shown(kinds[at], false) {
+            return true;
+        }
+        at += 1;
+    }
     false
 }
 
@@ -927,8 +1242,10 @@ pub fn may_tell(own: bool, asked: bool, sender_known: bool, kinds: &[TraceKind])
         r == spec_may_tell(own, asked, sender_known, kinds@),
         !r <==> own || !asked || !sender_known || kinds@ == Seq::<TraceKind>::empty(),
 {
-    let _ = (own, asked, sender_known, kinds);
-    false
+    proof {
+        lemma_empty_list(kinds@);
+    }
+    !own && asked && sender_known && !kinds.is_empty()
 }
 
 /// Counts the account's own files that were looked at. `files` holds, for each
@@ -959,8 +1276,105 @@ pub fn tally(files: &[Vec<TraceKind>]) -> (r: Tally)
         r.places + r.others == r.looked <==> forall|i: int|
             0 <= i < files@.len() ==> (#[trigger] files@[i])@.len() > 0,
 {
-    let _ = files;
-    Tally { looked: 0, places: 0, others: 0 }
+    let ghost lists = spec_lists(files@);
+    let mut places: usize = 0;
+    let mut others: usize = 0;
+    let mut at: usize = 0;
+    while at < files.len()
+        invariant
+            at <= files@.len(),
+            lists == spec_lists(files@),
+            places == spec_places(lists.take(at as int)),
+            others == spec_others(lists.take(at as int)),
+            places + others <= at,
+        decreases files@.len() - at,
+    {
+        proof {
+            lemma_mx7_one_more(lists.take(at as int), lists[at as int]);
+            assert(lists.take(at + 1) =~= lists.take(at as int).push(lists[at as int]));
+        }
+        let kinds = files[at].as_slice();
+        if holds_place(kinds) {
+            places += 1;
+        } else if !kinds.is_empty() {
+            others += 1;
+        }
+        at += 1;
+    }
+    proof {
+        assert(lists.take(at as int) =~= lists);
+        lemma_mx7_the_ends(lists);
+        assert forall|i: int|
+            #![trigger files@[i]]
+            #![trigger lists[i]]
+            0 <= i < files@.len() implies lists[i] == files@[i]@ by {}
+    }
+    Tally { looked: files.len(), places, others }
+}
+
+/// MX-7. Whether a file's list names a place.
+fn holds_place(kinds: &[TraceKind]) -> (r: bool)
+    ensures
+        r == kinds@.contains(TraceKind::Place),
+{
+    let mut at: usize = 0;
+    while at < kinds.len()
+        invariant
+            at <= kinds@.len(),
+            forall|i: int| 0 <= i < at ==> kinds@[i] != TraceKind::Place,
+        decreases kinds@.len() - at,
+    {
+        if matches!(kinds[at], TraceKind::Place) {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// MX-7. What one file more adds to the two counts.
+proof fn lemma_mx7_one_more(files: Seq<Seq<TraceKind>>, file: Seq<TraceKind>)
+    ensures
+        spec_places(files.push(file)) == spec_places(files) + if file.contains(TraceKind::Place) {
+            1nat
+        } else {
+            0nat
+        },
+        spec_others(files.push(file)) == spec_others(files) + if file.len() > 0 && !file.contains(
+            TraceKind::Place,
+        ) {
+            1nat
+        } else {
+            0nat
+        },
+{
+    assert(files.push(file).drop_last() =~= files);
+}
+
+/// MX-7. When each count is none, and when it is all.
+proof fn lemma_mx7_the_ends(files: Seq<Seq<TraceKind>>)
+    ensures
+        spec_places(files) + spec_others(files) <= files.len(),
+        spec_places(files) == 0 <==> forall|i: int|
+            0 <= i < files.len() ==> !(#[trigger] files[i]).contains(TraceKind::Place),
+        spec_places(files) == files.len() <==> forall|i: int|
+            0 <= i < files.len() ==> (#[trigger] files[i]).contains(TraceKind::Place),
+        spec_others(files) == 0 <==> forall|i: int|
+            0 <= i < files.len() ==> (#[trigger] files[i]).len() == 0 || files[i].contains(
+                TraceKind::Place,
+            ),
+        spec_places(files) + spec_others(files) == files.len() <==> forall|i: int|
+            0 <= i < files.len() ==> (#[trigger] files[i]).len() > 0,
+    decreases files.len(),
+{
+    if files.len() > 0 {
+        let rest = files.drop_last();
+        lemma_mx7_the_ends(rest);
+        assert forall|i: int|
+            #![trigger rest[i]]
+            #![trigger files[i]]
+            0 <= i < rest.len() implies rest[i] == files[i] by {}
+    }
 }
 
 /// MX-2. A file is looked at exactly when something can come of it: the user
@@ -975,6 +1389,17 @@ pub proof fn lemma_mx2_no_file_is_looked_at_for_nothing(facts: LookFacts)
                 kinds,
             ),
 {
+    // What there would be a warning or a mark for: one place.
+    let one = seq![TraceKind::Place];
+    assert(!spec_value_shown(one[0], false));
+    if !(spec_looked_at_unasked(facts) is No) {
+        assert(spec_warns(facts.own, facts.check_own, false, one) || spec_marks(
+            facts.own,
+            facts.mark,
+            facts.may_delete,
+            one,
+        ));
+    }
 }
 
 /// MX-3. Where media does not load without a click, and while a message is
@@ -1117,6 +1542,17 @@ pub proof fn lemma_mx5_a_mark_says_that_something_is_held_back(
         spec_marks(false, Some(true), true, a + b) == (spec_marks(false, Some(true), true, a)
             || spec_marks(false, Some(true), true, b)),
 {
+    let one = seq![kind];
+    assert(one[0] == kind);
+    let both = a + b;
+    if spec_marks(false, Some(true), true, a) {
+        let i = choose|i: int| 0 <= i < a.len() && !spec_value_shown(#[trigger] a[i], false);
+        assert(both[i] == a[i]);
+    }
+    if spec_marks(false, Some(true), true, b) {
+        let i = choose|i: int| 0 <= i < b.len() && !spec_value_shown(#[trigger] b[i], false);
+        assert(both[a.len() + i] == b[i]);
+    }
 }
 
 /// MX-5, in values: the camera, the lens and the exposure alone give no mark,
@@ -1132,6 +1568,9 @@ pub proof fn lemma_mx5_marks_in_values()
             &&& !spec_marks(true, Some(true), true, seq![TraceKind::Place])
         }),
 {
+    let device = seq![TraceKind::Camera, TraceKind::Lens, TraceKind::Exposure];
+    assert(device.push(TraceKind::Place)[3] == TraceKind::Place);
+    assert(seq![TraceKind::Software][0] == TraceKind::Software);
 }
 
 /// MX-6, by MX-4 and MX-2. In the open details the sender may be told of exactly
@@ -1171,6 +1610,10 @@ pub proof fn lemma_mx7_two_parts_add_up(a: Seq<Seq<TraceKind>>, b: Seq<Seq<Trace
         spec_others(a + b) == spec_others(a) + spec_others(b),
     decreases b.len(),
 {
+    if b.len() > 0 {
+        lemma_mx7_two_parts_add_up(a, b.drop_last());
+        assert((a + b).drop_last() =~= a + b.drop_last());
+    }
 }
 
 /// MX-7, in values: a file with a place, one with a place behind the camera,
@@ -1191,6 +1634,22 @@ pub proof fn lemma_mx7_a_tally_in_values()
             &&& spec_others(files) == 2
         }),
 {
+    let place = seq![TraceKind::Place];
+    let behind = seq![TraceKind::Camera, TraceKind::Place];
+    let camera = seq![TraceKind::Camera];
+    let nothing = Seq::<TraceKind>::empty();
+    let twice = seq![TraceKind::Place, TraceKind::Place];
+    let two = seq![TraceKind::Software, TraceKind::Time];
+    assert(place[0] == TraceKind::Place);
+    let none = Seq::<Seq<TraceKind>>::empty();
+    let files = none.push(place).push(behind).push(camera).push(nothing).push(twice).push(two);
+    lemma_mx7_one_more(none, place);
+    lemma_mx7_one_more(none.push(place), behind);
+    lemma_mx7_one_more(none.push(place).push(behind), camera);
+    lemma_mx7_one_more(none.push(place).push(behind).push(camera), nothing);
+    lemma_mx7_one_more(none.push(place).push(behind).push(camera).push(nothing), twice);
+    lemma_mx7_one_more(none.push(place).push(behind).push(camera).push(nothing).push(twice), two);
+    assert(files =~= seq![place, behind, camera, nothing, twice, two]);
 }
 
 /// MX-9, by MX-1. An EXIF tag whose value is shown of somebody else's file
@@ -1389,6 +1848,15 @@ pub proof fn lemma_mx10_first_in_first_out_and_nothing_is_lost(
             + spec_all_queued(checks, calls),
     decreases calls.len(),
 {
+    if calls.len() > 0 {
+        let earlier = calls.drop_last();
+        lemma_mx10_first_in_first_out_and_nothing_is_lost(checks, earlier);
+        if let CheckCall::Want(id) = calls.last() {
+            let given = spec_all_given(checks, earlier);
+            let waits = spec_after(checks, earlier).queued;
+            assert(given + waits.push(id) =~= (given + waits).push(id));
+        }
+    }
 }
 
 /// MX-10. A file a download was started for is never given out again, whatever is
@@ -1403,6 +1871,11 @@ pub proof fn lemma_mx10_never_asked_for_again(checks: ChecksModel, calls: Seq<Ch
         spec_after(checks, calls).asked.contains(id),
     decreases calls.len(),
 {
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    if calls.len() > 0 {
+        lemma_mx10_never_asked_for_again(checks, calls.drop_last(), id);
+    }
 }
 
 /// MX-10. At most one is under way: until the one under way is said to have
@@ -1418,6 +1891,29 @@ pub proof fn lemma_mx10_one_at_a_time(checks: ChecksModel, calls: Seq<CheckCall>
         checks.running is Some ==> spec_all_given(checks, calls).len() == 0,
     decreases calls.len(),
 {
+    lemma_mx10_the_one_under_way_stays(checks, calls);
+}
+
+/// MX-10. While only other files are said to have ended, the one under way
+/// stays, and nothing more is given out; and where none was under way, nothing
+/// was given out for as long as none is.
+proof fn lemma_mx10_the_one_under_way_stays(checks: ChecksModel, calls: Seq<CheckCall>)
+    requires
+        forall|i: int|
+            0 <= i < calls.len() ==> ((#[trigger] calls[i]) matches CheckCall::Ended(id, _)
+                ==> checks.running is Some && checks.running != Some(id)),
+    ensures
+        spec_all_given(checks, calls).len() <= 1,
+        checks.running is Some ==> spec_all_given(checks, calls).len() == 0 && spec_after(
+            checks,
+            calls,
+        ).running == checks.running,
+        spec_after(checks, calls).running is None ==> spec_all_given(checks, calls).len() == 0,
+    decreases calls.len(),
+{
+    if calls.len() > 0 {
+        lemma_mx10_the_one_under_way_stays(checks, calls.drop_last());
+    }
 }
 
 /// MX-10, in values. Two files, the first asked for before, while and after it
@@ -1458,6 +1954,68 @@ pub proof fn lemma_mx10_a_queue_in_values()
             &&& spec_after(start, first + then).asked == seq![7u64]
         }),
 {
+    let start = ChecksModel { queued: Seq::empty(), running: None, asked: Seq::empty() };
+    let first = seq![
+        CheckCall::Next,
+        CheckCall::Want(7),
+        CheckCall::Want(7),
+        CheckCall::Want(9),
+        CheckCall::Next,
+        CheckCall::Next,
+        CheckCall::Want(7),
+    ];
+    let then = seq![
+        CheckCall::Ended(9, true),
+        CheckCall::Ended(7, true),
+        CheckCall::Want(7),
+        CheckCall::Next,
+        CheckCall::Ended(7, true),
+        CheckCall::Ended(9, false),
+        CheckCall::Next,
+        CheckCall::Want(9),
+        CheckCall::Next,
+    ];
+    let all = first + then;
+    // One call after another; the statement itself takes the sixteenth.
+    lemma_mx10_one_call_more(start, all, 0);
+    lemma_mx10_one_call_more(start, all, 1);
+    lemma_mx10_one_call_more(start, all, 2);
+    lemma_mx10_one_call_more(start, all, 3);
+    lemma_mx10_one_call_more(start, all, 4);
+    lemma_mx10_one_call_more(start, all, 5);
+    lemma_mx10_one_call_more(start, all, 6);
+    lemma_mx10_one_call_more(start, all, 7);
+    lemma_mx10_one_call_more(start, all, 8);
+    lemma_mx10_one_call_more(start, all, 9);
+    lemma_mx10_one_call_more(start, all, 10);
+    lemma_mx10_one_call_more(start, all, 11);
+    lemma_mx10_one_call_more(start, all, 12);
+    lemma_mx10_one_call_more(start, all, 13);
+    lemma_mx10_one_call_more(start, all, 14);
+
+    assert(all.take(7) =~= first);
+}
+
+/// MX-10. What one call more does, in a list of calls.
+proof fn lemma_mx10_one_call_more(checks: ChecksModel, calls: Seq<CheckCall>, n: int)
+    requires
+        0 <= n < calls.len(),
+    ensures
+        ({
+            let before = spec_after(checks, calls.take(n));
+            let given = spec_all_given(checks, calls.take(n));
+            &&& spec_after(checks, calls.take(n + 1)) == match calls[n] {
+                CheckCall::Want(id) => spec_after_want(before, id),
+                CheckCall::Next => spec_after_next(before),
+                CheckCall::Ended(id, asked_server) => spec_after_end(before, id, asked_server),
+            }
+            &&& spec_all_given(checks, calls.take(n + 1)) == match (calls[n], spec_given(before)) {
+                (CheckCall::Next, Some(id)) => given.push(id),
+                _ => given,
+            }
+        }),
+{
+    assert(calls.take(n + 1).drop_last() =~= calls.take(n));
 }
 
 /// MX-11. Every wait from half a minute to five minutes is reached, to the

@@ -24,5 +24,7 @@ mod processing;
 mod reencode;
 #[path = "../saved.rs"]
 mod saved;
+#[path = "../traces.rs"]
+mod traces;
 #[path = "../written.rs"]
 mod written;

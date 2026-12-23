@@ -267,6 +267,20 @@ fn decrypted(content: Vec<u8>, file: &EncryptedFile) -> matrix_sdk::Result<Vec<u
     Ok(plain)
 }
 
+/// Whether `plain` is the content of the encrypted `file`, by the hash the
+/// event gives of it encrypted. The cipher is a stream, so to decrypt the
+/// plain bytes is to encrypt them; that they then do not have the hash is
+/// expected, and `read_to_end` keeps what it read.
+pub(super) fn is_content_of(plain: &[u8], file: &EncryptedFile) -> bool {
+    let mut encrypted = Vec::with_capacity(plain.len());
+    let mut reader = Cursor::new(plain);
+    let Ok(mut cipher) = AttachmentDecryptor::new(&mut reader, file.clone().into()) else {
+        return false;
+    };
+    let _not_the_hash = cipher.read_to_end(&mut encrypted);
+    decrypted(encrypted, file).is_ok()
+}
+
 /// How one avatar's load ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Outcome {

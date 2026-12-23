@@ -137,16 +137,42 @@ impl Workspace {
         self.rows_of(found.at)?.get(found.place)
     }
 
+    /// The list that draws the rows of `at`.
+    pub(super) fn list_at(&self, at: MessagePanel) -> Option<&gpui::ListState> {
+        match at.shows {
+            Shows::Room => self.lists.list(at.panel),
+            Shows::Thread(_) => self.threads.list_of(at.panel),
+            Shows::Event(focus) => self.focused.list_of(focus),
+        }
+    }
+
     /// Measures `found` again in its panel's list, whose height an action
     /// changed.
     pub(super) fn remeasure_row(&self, found: PanelRow) {
-        let list = match found.at.shows {
-            Shows::Room => self.lists.list(found.at.panel),
-            Shows::Thread(_) => self.threads.list_of(found.at.panel),
-            Shows::Event(focus) => self.focused.list_of(focus),
-        };
-        if let Some(list) = list {
+        if let Some(list) = self.list_at(found.at) {
             list.remeasure_items(found.place..found.place + 1);
+        }
+    }
+
+    /// Has `found` drawn in the next frame, for what is to be shown of it:
+    /// scrolls to it if it is out of view, and stops a list that follows its
+    /// newest row, unless that is the row, from going back there.
+    pub(super) fn bring_near(&self, found: PanelRow) {
+        let Some(list) = self.list_at(found.at) else {
+            return;
+        };
+        if found.place + 1 < list.item_count() {
+            list.pause_following_tail();
+        }
+        let view = list.viewport_bounds();
+        let drawn = list.bounds_for_item(found.place);
+        if drawn.is_none_or(|row| !row.intersects(&view)) {
+            // Not `scroll_to_reveal_item`, which reads the rows' heights:
+            // rows never drawn have none.
+            list.scroll_to(gpui::ListOffset {
+                item_ix: found.place,
+                offset_in_item: gpui::px(0.),
+            });
         }
     }
 

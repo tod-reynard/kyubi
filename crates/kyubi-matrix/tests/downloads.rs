@@ -198,6 +198,8 @@ fn sent(source: MediaSource, name: &str) -> SentFile {
         name: name.to_owned(),
         bytes: None,
         pending: false,
+        own: false,
+        picture: true,
     }
 }
 

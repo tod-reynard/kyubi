@@ -791,6 +791,8 @@ impl AccountModel {
             // And an avatar to the window's images (`workspace/avatars.rs`).
             | AccountEvent::Avatar { .. }
             | AccountEvent::Preview { .. }
+            // What a file holds too (`workspace/file_facts.rs`).
+            | AccountEvent::FileFacts { .. }
             // And a room's image packs too (`workspace/custom_emoji.rs`).
             | AccountEvent::ImagePacks { .. }
             // And why an account was not started to the status line.
