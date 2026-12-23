@@ -588,7 +588,7 @@ fn a_flag_asks_before_it_notifies_anyone(cx: &mut TestAppContext) {
     assert_eq!(home.accounts(), [(1, 2)]);
     let everyone = "@room may notify everyone in 2 rooms.";
     assert_eq!(home.calls(), [everyone, CAROL]);
-    assert!(home.one.out().is_empty());
+    assert_eq!(home.one.out(), Vec::<String>::new());
     home.keys("ctrl-enter");
     let carol = &home.one.body().mentions[0];
     assert_eq!(carol.range, 4..10);

@@ -9488,30 +9488,34 @@ choices as `D`-records. The plans of 2026-12-18 (media, profile
 switcher, log viewer, terminology) already have their `Q`-numbers.
 
 - [ ] Keep mentions in a message to several rooms
-  ([D236](docs/architecture.md#decision-records), as Q407 was answered).
-  *Built and tested, not landed* (2026-12-23): people, rooms and `@room`
-  stay mentions in every room, and the picker and the question say whom
-  they notify. A review found what is left:
-      - *Bug:* `may_notify` is read again after the picker or the
-      question was shown, and nobody compares it. If a room's level
-      changes meanwhile, `@room` notifies a room that was said to stay
-      quiet. Show or ask again when a target went from false to true
-      (`broadcast_ready`, `Stage::Checking` and
-      `Stage::Confirming`). - Trying again (`Origin::Again`) shows no
-      list either, so it asks first when the message notifies
-      somebody, as a flag does. - That rule is made in
-      `plan_broadcast` by giving the core's `plan` no quiet rooms. It
-      belongs in `kyubi_core::broadcast` (D15), as a fact of its own
-      with a property. - A failed message keeps its links after the
+      ([D236](docs/architecture.md#decision-records), as Q407 was
+      answered). *Built and tested, not landed* (2026-12-23): people,
+      rooms and `@room` stay mentions in every room, and the picker and
+      the question say whom they notify. A review found what is left.
+
+      *Bug:* `may_notify` is read again after the picker or the question
+      was shown, and nobody compares it. If a room's level changes
+      meanwhile, `@room` notifies a room that was said to stay quiet.
+      Show or ask again when a target went from false to true
+      (`broadcast_ready`, `Stage::Checking` and `Stage::Confirming`).
+
+      *Who asks:* trying again (`Origin::Again`) shows no list either,
+      so it asks first when the message notifies somebody, as a flag
+      does. The rule is made in `plan_broadcast` by giving the core's
+      `plan` no quiet rooms; it belongs in `kyubi_core::broadcast`
+      (D15), as a fact of its own with a property.
+
+      *A removed account:* a failed message keeps its links after the
       composer's account is removed (`forget_broadcast_account`): make
       them names, or drop it. D410's line that no user ID reaches the
-      interface needs a word in D236. - Tests: a message written in
-      the second account, whose links that account makes; `has_keys`,
-      `for_any_account` and `carried` for each kind of mention and an
-      unknown key; a retry with a mention; an answer that comes after
-      `ANSWER_WAIT`; a flag with a person alone and with `@room`
-      alone, also under `broadcast.confirm_accounts = allow`; a level
-      that changes.
+      interface needs a word in D236.
+
+      *Tests:* a message written in the second account, whose links that
+      account makes; `has_keys`, `for_any_account` and `carried` for
+      each kind of mention and an unknown key; a retry with a mention;
+      an answer that comes after `ANSWER_WAIT`; a flag with a person
+      alone and with `@room` alone, also under
+      `broadcast.confirm_accounts = allow`; a level that changes.
 
       Done when these are settled, the tests pass on Windows too, and it
       has landed.
