@@ -736,11 +736,14 @@ impl Workspace {
             | PanelKind::Event(account, room, _)
             | PanelKind::Members(account, room)
             | PanelKind::Settings(SettingsOf::Room(account, room))
+            | PanelKind::Search(account, Some(room))
+            | PanelKind::RoomInfo(account, room)
             | PanelKind::Source(account, room, _) => Some((account, room)),
             PanelKind::View(_)
             | PanelKind::Settings(SettingsOf::Window | SettingsOf::Account(_))
             | PanelKind::SpaceBrowser(_)
             | PanelKind::Verification(_)
+            | PanelKind::Search(_, None)
             | PanelKind::Kept(_) => None,
         }
     }

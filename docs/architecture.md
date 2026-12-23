@@ -182,8 +182,8 @@ removable by deleting its crate and its line in `kyubi`'s feature list
   outside the SDK and view tests need fakes. A GPUI-side `cx.spawn` loop
   drains each stream, applies the diffs, for example `ListState::splice`
   for a timeline, and calls `cx.notify()`.
-- **Background work that is neither** (image decoding, search indexing,
-  schema validation of a large file) runs on GPUI's background executor.
+- **Background work that is neither** (image decoding, schema validation
+  of a large file) runs on GPUI's background executor.
 - **Tests.** GPUI's deterministic test dispatcher does not run tokio
   tasks. The UI therefore talks to accounts only through the
   `AccountHandle` trait, so view tests use a fake. `kyubi-matrix` is
@@ -6337,6 +6337,131 @@ run.
 Reason: D300 decides over the name it offers, so what a dialog changes
 in it afterwards goes round every rule there.
 
+### D320. What the send queue kept goes again when the account's sync steps into `Syncing`, or after its own growing delay (proposed)
+
+Chosen on 2026-12-22 for bug B39 ([bug-ledger.md](bug-ledger.md)), where
+a message sent during an outage stayed unsent for the rest of the run.
+On an error it calls recoverable, matrix-sdk 0.20.1 switches the room's
+send queue off, keeps the request and leaves switching it on again to
+the caller (`send_queue/mod.rs`, the sending task's `Err` branch and the
+module docs, read 2026-12-22 in the locked registry source). Requests
+that an earlier run left in the store also wait until someone opens
+their room's queue or calls `SendQueue::set_enabled(true)`. The
+account's actor now makes that one call, which covers both, at times
+`kyubi-core` decides:
+
+- **At each step into `Syncing`**, from any other state: the first of a
+  run, and each return from `Offline` or `Error`. A return from those
+  two only a sync response makes (AS-16, D107), so what an outage held
+  goes as soon as the server has answered. The first step of a run, and
+  a Tor account's after its bridge restarts, follows the sync service's
+  start, before any response (AS-5). The first one waits for the room
+  list, as below; the other costs at most one more failed attempt for
+  each room.
+- **After a delay, for a send that failed while the server can still
+  take one.** A sending request can fail alone, and one in flight when
+  the network went can fail after sync is back; no step into `Syncing`
+  follows either. So a recoverable send error arms a timer, with D107's
+  window for the number of timers armed since a request was last sent:
+  1–2 s, doubling up to 30–60 s. When it ends the queue is switched on
+  if the account is `Syncing` or `Error` then. `Error` counts because
+  the server still accepts the account's token and may take sends while
+  its sync fails. In any other state nothing is sent, and the next step
+  into `Syncing` covers it. A step into `Error` itself asks for nothing,
+  so a message whose timer ended while the account was offline waits for
+  the step into `Syncing` even where the account turns from `Offline` to
+  `Error`. That is accepted: `Error` says that the server answers badly.
+- **Not before the room list is complete once in the run** (D110's
+  signal). A switch asked for earlier waits for that moment. What an
+  earlier run left would otherwise go out by the store's last word on
+  its room, in plain text into a room that was encrypted since, or by an
+  old list of members. Two limits are accepted. The SDK sends a room's
+  kept messages by itself when the room is opened, which is not held
+  back. And where no room is missing, the signal can come with the run's
+  second response, while the responses until then hold the news of the
+  hundred or so most recently active rooms, not of every room.
+- **One timer at a time.** One outage makes every room with a waiting
+  message report its own error. An error heard while a timer runs
+  changes neither the timer nor the count, since that timer's end tries
+  every room again. Otherwise six rooms failing together would read as
+  six failures in a row, and a report from a slow room would put the
+  retry off again.
+- **The state is read when the call is made**, for a step as for a
+  timer, so an account paused or signed out in between sends nothing.
+- **An error that is not recoverable arms nothing.** The SDK marks that
+  request as wedged; sending it again is the user's choice.
+- A request that was sent sets the count of failures back to none. Error
+  or update reports the actor missed (a lagged channel) count as one
+  recoverable error, so that nothing kept is forgotten.
+
+Each delay comes from a seed drawn for that account and that delay
+alone, and each account's step into `Syncing` follows its own server's
+response, so accounts that lose one network together do not send again
+together (D11). The call goes through the account's own `Client`: it
+builds nothing and changes no route (D6). A signed-out, paused, stopped,
+locked or unsupported account, and a Tor account that waits for its
+bridge, is neither `Syncing` nor `Error`, so nothing of it is sent
+again. What a server's own `retry_after` should change is open
+([Q621](open-questions.md#for-the-user)).
+
+Reason: the SDK asks its caller to do this, and the sync's state is the
+best sign the account already has that its server answers. Retrying on
+the state alone would leave a message unsent for good when only the send
+failed. Never giving up is D107's choice, for the same reason.
+
+### D321. A notification's body is escaped where the desktop reads it as markup (proposed)
+
+Chosen on 2026-12-22 for audit finding M-1. The Desktop Notifications
+specification lets a notification server read the *body* as markup, with
+links and image references among its tags, and says nothing of markup in
+the *summary*, which kyubi's title goes to
+([specification, Basic Design and Markup](https://specifications.freedesktop.org/notification/latest-single/),
+read 2026-12-22). gpui passes the body on as given. So on Linux another
+person's message or display name could put a link with a label of their
+choice into a system notification. The core now writes the body so that
+it reads as the text it was: `&`, `<` and `>` become `&amp;`, `&lt;` and
+`&gt;`, and nothing else changes. Windows and macOS take plain text and
+get the body as it is, as does the automation snapshot.
+
+The specification has a server that reads markup say so with the
+`body-markup` capability, and a client escape only for such a server
+([KDE bug 389323](https://bugs.kde.org/show_bug.cgi?id=389323), read
+2026-12-22). gpui 0.3 does not tell kyubi the server's capabilities, so
+kyubi always escapes on Linux, and a server without the capability shows
+the entities as they are written.
+
+Reason: "The OS is never handed a URL to fetch"
+([privacy-and-security.md](privacy-and-security.md)). An entity shown as
+written is ugly; a forged link is harmful.
+
+### D322. "Require Tor" turned on ends every connection it refuses in the same turn (proposed)
+
+Chosen on 2026-12-22 for bug B266 ([bug-ledger.md](bug-ledger.md)). When
+`network.require_tor` comes to resolve to `true` while kyubi runs:
+
+- **Every running account it refuses is told to stop in one turn**, with
+  no drawn delay between them. This is an exception to D11: an observer
+  of the network sees the connections close together, which suggests one
+  owner. Waiting would keep some of them talking over the user's own
+  address after the user asked for that to end, which is worse, and
+  quitting kyubi closes them together too.
+- **A stop does not wait for the server.** The account's actor drops the
+  request it is carrying out. What the send queue keeps stays in the
+  store for the next run.
+- **A login under way ends where it stands** and is refused. The server
+  may already have made the new device, which kyubi then never uses.
+- **A setting that cannot be read stops no running account**, and
+  refuses a login. The last answer stands for a connection the user has
+  already allowed. A new one can be asked for again once the file is
+  repaired. At kyubi's start such a file counts as holding `true`
+  (D147).
+
+The setting is read again whenever the settings store changes, whatever
+wrote it. Turning it off takes effect at the next start.
+
+Reason: the setting is a promise about the user's address, so the moment
+it is on is the moment it has to be kept.
+
 ### D340. A room or an account can be muted for a while, on this machine only (proposed)
 
 An agent proposed it on 2026-12-22, when the owner asked for new ideas
@@ -6450,6 +6575,108 @@ Proposed with [D340](#decision-records), on the same day.
 
 Reason: seven rules of the core and any number of push rules can silence
 a message, and until now none of them said so.
+
+### D360. Message search reads the messages the account already keeps, and makes no index (accepted; the choices listed as proposed are proposed)
+
+The design asked for a message search over matrix-sdk's search index,
+which was to be new data at rest and so needed its encryption settled
+first (D14). Checked on 2026-12-22 against matrix-sdk 0.20.1 and
+matrix-sdk-search 0.20.1:
+
+- the index on disk keeps each room in a directory named by its room ID
+  (`RoomIndexBuilder`), encrypted or not, which kyubi's rule on
+  identifiers in file names forbids and which tells a thief with the
+  disk every room of the account;
+- the index in memory is lost at each start, and the only way to fill it
+  again, `EventCache::run_search_backfill`, goes on to page through
+  three months of every joined room on the homeserver;
+- its tokenizer splits at spaces and punctuation, so a run of Japanese
+  or Chinese text is one word and nothing inside it is found;
+- kyubi builds matrix-sdk with that search on (`experimental-search`),
+  so every account has been indexing every message in memory for nobody.
+
+So:
+
+- **Nothing new is stored.** A search reads the messages of the
+  account's own event cache, which is already encrypted under the
+  account's store key (D14), decrypts them in memory, and looks through
+  them. What it read is dropped when the search closes.
+- **The feature goes**, and with it tantivy and some forty crates.
+- **What can be found** is what this computer holds: the messages synced
+  or scrolled to. The search says how many messages it looked through
+  and how far back they go, and counts those the account could not
+  decrypt. In one room it loads older messages when asked, which is the
+  request scrolling back makes (egress row 1), ten times at most for one
+  asking.
+- **Nothing is asked of the server otherwise.** The homeserver's own
+  `/search` would learn the query and finds nothing in encrypted rooms,
+  so kyubi does not use it. A result shows its sender's avatar only
+  where the image is here already, and the initials otherwise: fetching
+  it would tell the server whose messages the words typed found.
+- **One account at a time** (D11). A search is of one room, or of every
+  joined room of one account.
+
+The cost is time: every search of all rooms decrypts every stored
+message again. Rooms are read one after another, the most recently
+active first, and what is found shows as it is found (**proposed**). An
+index of kyubi's own, in a file named by a random UUID, stays possible
+if this proves too slow with a large account.
+
+### D361. What a message search finds, and how it is used (accepted; the choices listed as proposed are proposed)
+
+- **Words.** The query is split into words at white space, and a message
+  is found when every word finds it. Case is folded. A word is looked
+  for anywhere in the text, inside other words too, so Japanese works
+  and a part of a link finds the link.
+- **Filters** (**proposed**, after Discord and Slack). A word starting
+  with `from:` finds messages by a sender whose display name, a word of
+  it or user ID begins with the rest. `has:` finds those with an
+  `image`, `video`, `audio`, `file`, `link`, `poll` or `sticker`. The
+  beginning of either is enough, since the search runs while the user
+  types.
+- **What is searched.** The text of messages, captions and file names,
+  stickers' descriptions, and polls' questions and answers. An edited
+  message is searched as its latest edit has it, and only that. A
+  deleted message is not found, and goes from an open search of its room
+  within about a second. A search of every room is as its messages were
+  when its words were typed (**proposed**), since looking again means
+  reading every room.
+- **Order.** The newest first, at most 200 shown (**proposed**), with
+  the number found.
+- **The search is a panel**, a navigation panel like the member list,
+  opened from a room for that room and from anywhere for the account's
+  rooms. `/` in a timeline and `secondary-f` search the room,
+  `secondary-shift-f` all rooms, as in editors, and a button in the
+  timeline's header and the room's menu do it by mouse. The results
+  update as the user types.
+- **Opening a result** selects the message in its room's timeline when
+  that has loaded it, and otherwise opens it with its context in an
+  event panel (D68), as a pinned event opens.
+- **The core decides** which messages a query finds, which of a
+  message's edits stands, which results are kept, what is highlighted
+  and which part of a long message is shown
+  (`kyubi-core::message_search`, verification.md section 103).
+- **The query is content.** It is in no log line and leaves the machine
+  in no request.
+
+### D362. The room info panel (accepted; the choices listed as proposed are proposed)
+
+A panel of (account, room) says what the room is: its avatar, name and
+whole topic, its address and room ID with a button to copy each, how
+many people are in it, whether it is encrypted, who can join, who can
+read its history, the account's own role, and the room's version
+(**proposed**). Beside them stand the ways on: search, members and
+settings. Pinned messages and threads belong to a room's timeline and
+are opened there. The panel opens from the timeline's header, the room's
+menu, the palette and `space o i`, and `i` in the navigator is left to
+its own meaning.
+
+The panel reads the account's store alone, follows the room's state
+while it is open, and sends nothing, but the fetch of the room's avatar
+where no view showed it before (egress row 3). The room ID and address
+are drawn and copied and are in no label, accessibility ID or snapshot
+(D92). Changing the name, topic or avatar is not part of it yet
+([TODO.md](../TODO.md)).
 
 ### D370. The quick switcher: `secondary-k` goes to any room, space, panel or view by name (accepted as a feature; the choices listed as proposed are proposed)
 

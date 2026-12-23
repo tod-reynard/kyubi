@@ -73,13 +73,13 @@ pub mod actions {
     gpui::actions!(
         source,
         [
-            /// Scroll the focused source panel down by a line.
+            /// Scroll the focused source or room info view down by a line.
             ScrollDown,
-            /// Scroll the focused source panel up by a line.
+            /// Scroll the focused source or room info view up by a line.
             ScrollUp,
-            /// Scroll the focused source panel to its start.
+            /// Scroll the focused source or room info view to its start.
             ScrollToTop,
-            /// Scroll the focused source panel to its end.
+            /// Scroll the focused source or room info view to its end.
             ScrollToBottom,
         ]
     );
@@ -373,8 +373,9 @@ impl Workspace {
     }
 
     /// `source::ScrollDown`, `ScrollUp`, `ScrollToTop` and
-    /// `ScrollToBottom`: scrolls the focused source panel by a line of the
-    /// window's text, or to its start or end, within what it drew last.
+    /// `ScrollToBottom`: scrolls the focused source panel or room info view
+    /// by a line of the window's text, or to its start or end, within what
+    /// it drew last.
     pub(super) fn scroll_source(
         &mut self,
         by: Scroll,
@@ -382,11 +383,20 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let panel = self.layout.focused_panel();
-        let PanelKind::Source(_, _, context) = self.panel_kind(panel) else {
-            self.refuse("Refused: the focused panel shows no source", cx);
-            return;
+        let handle = match self.panel_kind(panel) {
+            PanelKind::Source(_, _, context) => self.source.scroll_of(panel.raw(), context),
+            PanelKind::RoomInfo(account, room) => {
+                self.room_info.scroll_of(panel.raw(), account, room)
+            }
+            _ => {
+                self.refuse(
+                    "Refused: the focused panel shows no source or room info",
+                    cx,
+                );
+                return;
+            }
         };
-        let Some(handle) = self.source.scroll_of(panel.raw(), context) else {
+        let Some(handle) = handle else {
             return;
         };
         // The offset is how far the text is moved up, as a negative

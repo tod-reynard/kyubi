@@ -69,11 +69,13 @@ and time is never read.
 `timeline_list`, `members`, `theme`, `identity`, `palette`,
 `custom_event`, `dirs`, `action_answer`, `room_tree`, `sync_restart`,
 `log_filter`, `id_escape`, `emoji`, `log_order`, `settings_search`,
-`room_order`, `readers`, `copied`, `quiet`, `membership`, `switcher`,
-plus `trusted`. The names for components 8 to 18 are **proposed**. A new
-decision gets its own module, or a fold into an existing one as
-verification.md proposes, never a helper in the shell crate that needed
-it.
+`room_order`, `readers`, `copied`, `message_search`, `quiet`,
+`membership`, `switcher`, plus `trusted`. The names for components 8 to
+18 are **proposed**. A new decision gets its own module, or a fold into
+an existing one as verification.md proposes, never a helper in the shell
+crate that needed it.
+
+Kept sends (component 99) are `send_queue`'s.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -216,16 +218,18 @@ From
   (the log table's order), `IE-` (identifier escapes), `EP-` (emoji
   presentation), `SE-` (settings search), `RD-` (row readers), `DK-`
   (docks and the centre's edits), `ZM-` (interface zoom), `PI-` (image
-  previews, in `egress`), `PC-` (the pieces of a copied stretch), `QT-`
-  (quiet and its reasons), `JL-` (joining and leaving a room), `QS-`
-  (the quick switcher's order), `RF-` (received files). The ranges are
-  in the [summary table](../verification.md#summary).
+  previews, in `egress`), `PC-` (the pieces of a copied stretch), `MS-`
+  (message search), `QT-` (quiet and its reasons), `JL-` (joining and
+  leaving a room), `QS-` (the quick switcher's order), `RF-` (received
+  files). The ranges are in the
+  [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
   helper lemma is private and named for what it states. Property tests
   cite the same IDs
   ([Verified components](../verification.md#verified-components)).
+- **`SQ-`** is the prefix of kept sends (component 99).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before

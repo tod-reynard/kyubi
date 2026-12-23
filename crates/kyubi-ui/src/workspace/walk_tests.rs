@@ -1184,6 +1184,7 @@ fn kind_fits(what: &str, kind: PanelKind) -> bool {
         "MembersUi.panels" | "MembersUi.filters" => {
             matches!(kind, PanelKind::Members(..) | PanelKind::Timeline(..))
         }
+        "SearchUi.panels" => matches!(kind, PanelKind::Search(..)),
         "MembersUi.sidebars" => matches!(kind, PanelKind::Timeline(..)),
         "ThreadsUi.composers" | "ThreadsUi.shown" => matches!(kind, PanelKind::Thread(..)),
         _ => true,

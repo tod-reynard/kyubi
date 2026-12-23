@@ -64,7 +64,7 @@ use kyubi_feature_api::registry::{CoreDefaults, ModuleEntry, Modules};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, Command};
 use kyubi_matrix::account::facts::{RoomFactsData, ServerFactsData};
 use kyubi_matrix::account::filter::TimelineClaims;
-use kyubi_matrix::account::room_settings::RoomSettingValues;
+use kyubi_matrix::account::room_settings::{LookupFor, RoomSettingValues};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::send_as::MARKDOWN;
 use kyubi_matrix::account::services::ServiceStart;
@@ -223,6 +223,9 @@ struct AccountGate {
     /// The room-scope settings of each watched room, as its actor resolved
     /// them (D54).
     room_settings: HashMap<RoomKey, RoomSettingValues>,
+    /// The same settings for the room's threads, where `[thread]` blocks
+    /// hold; kept and dropped with `room_settings`.
+    thread_settings: HashMap<RoomKey, RoomSettingValues>,
     /// The account-level resolutions: what services follow.
     account: Vec<(ModuleId, Resolution)>,
     /// Each watched room's resolutions: what panels install handlers by.
@@ -474,6 +477,7 @@ impl FeatureState {
                 gate.watched.remove(&room);
                 gate.rooms.remove(&room);
                 gate.room_settings.remove(&room);
+                gate.thread_settings.remove(&room);
                 gate.room.remove(&room);
                 gate.claims.remove(&room);
                 let Some(handle) = handle(index) else {
@@ -591,10 +595,15 @@ impl FeatureState {
                     self.resolve_room(index, handle, *room, cx);
                 }
             }
-            AccountEvent::RoomSettings { room, values } => {
+            AccountEvent::RoomSettings {
+                room,
+                values,
+                in_thread,
+            } => {
                 let gate = self.gate(index);
                 if gate.keeps_answer(*room) {
                     gate.room_settings.insert(*room, values.clone());
+                    gate.thread_settings.insert(*room, in_thread.clone());
                     self.resolve_room(index, handle, *room, cx);
                 }
             }
@@ -645,20 +654,34 @@ impl FeatureState {
         }
     }
 
-    /// `timeline.unsupported_events` for a timeline panel's room: the
+    /// A watched room's settings as its actor resolved them, for the room's
+    /// own panels or for its threads'.
+    fn settings_for(
+        &self,
+        index: usize,
+        room: RoomKey,
+        target: LookupFor,
+    ) -> Option<&RoomSettingValues> {
+        let gate = self.accounts.get(index)?;
+        match target {
+            LookupFor::Room => gate.room_settings.get(&room),
+            LookupFor::Thread => gate.thread_settings.get(&room),
+        }
+    }
+
+    /// `timeline.unsupported_events` for a panel of a room or a thread: the
     /// room's own value once its actor resolved it, else the account's,
     /// since the setting governs only how a row looks.
     pub fn unsupported_events(
         &self,
         index: usize,
         room: RoomKey,
+        target: LookupFor,
         acct: &str,
         cx: &App,
     ) -> UnsupportedEvents {
         let room = self
-            .accounts
-            .get(index)
-            .and_then(|g| g.room_settings.get(&room))
+            .settings_for(index, room, target)
             .and_then(|values| values.get(UNSUPPORTED_EVENTS))
             .and_then(serde_json::Value::as_str);
         // The room's value when it was read, else the account's: the core
@@ -669,15 +692,13 @@ impl FeatureState {
         )
     }
 
-    /// Whether `composer.markdown` is on for a room, so that its composer
+    /// Whether `composer.markdown` is on for a room or its threads, so that its composer
     /// colours Markdown (D180). As for a module's flag, a value its actor has
     /// not resolved is off (GT-8): the actor reads the setting again at each
     /// send and sends nothing when it cannot, so no default stands in here.
-    pub fn composer_markdown(&self, index: usize, room: RoomKey) -> bool {
+    pub fn composer_markdown(&self, index: usize, room: RoomKey, target: LookupFor) -> bool {
         let value = self
-            .accounts
-            .get(index)
-            .and_then(|g| g.room_settings.get(&room))
+            .settings_for(index, room, target)
             .and_then(|values| values.get(MARKDOWN));
         flag_value(flag_read(value))
     }

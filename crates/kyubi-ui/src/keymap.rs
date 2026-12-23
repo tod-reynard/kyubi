@@ -550,6 +550,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("home", accounts::SelectOldestRow, TL),
         bare("shift-g", accounts::SelectNewestRow, TL),
         all("end", accounts::SelectNewestRow, TL),
+        all("ctrl-d", accounts::HalfPageDown, TL),
+        all("ctrl-u", accounts::HalfPageUp, TL),
+        all("pagedown", accounts::PageDown, TL),
+        all("pageup", accounts::PageUp, TL),
         // The event panel's moves, as the timeline's (D68, D25).
         bare("j", event::SelectNextRow, EVENT),
         all("down", event::SelectNextRow, EVENT),
@@ -559,6 +563,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("home", event::SelectOldestRow, EVENT),
         bare("shift-g", event::SelectNewestRow, EVENT),
         all("end", event::SelectNewestRow, EVENT),
+        all("ctrl-d", event::HalfPageDown, EVENT),
+        all("ctrl-u", event::HalfPageUp, EVENT),
+        all("pagedown", event::PageDown, EVENT),
+        all("pageup", event::PageUp, EVENT),
         vim("r", accounts::Reply, TL),
         bare(">", accounts::Quote, TL),
         bare("g s", accounts::ViewSource, TL),
@@ -719,6 +727,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("]", pins::NextPinned, TL),
             bare("[", pins::PrevPinned, TL),
             bare("g p", pins::GoToPinned, TL),
+            bare("g u", accounts::GoToUnread, TL),
             all("enter", report::Send, REPORT),
             all("escape", report::Cancel, REPORT),
         ]);
@@ -746,6 +755,49 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("escape", members::CancelStartDm, ASKING),
             all("escape", members::ClearFilter, FILTER),
             all("enter", members::LeaveFilter, FILTER),
+        ]);
+    }
+    // The message search and the room info (ui-and-keyboard.md, Search and
+    // Room info): the search field pushes `Input` inside `SearchField`.
+    {
+        use crate::workspace::room_info_actions as info;
+        use crate::workspace::search_actions as search;
+        const FOUND: &str = "MessageSearch && !Input";
+        const FIELD: &str = "SearchField > Input";
+        const INFO: &str = "RoomInfo && !Input";
+        rows.extend([
+            bare("/", search::InRoom, TL),
+            vim("space o /", search::InAccount, WS),
+            vim("space o i", info::Open, WS),
+            bare("j", search::SelectNext, FOUND),
+            all("down", search::SelectNext, FOUND),
+            bare("k", search::SelectPrev, FOUND),
+            all("up", search::SelectPrev, FOUND),
+            bare("g g", search::SelectFirst, FOUND),
+            all("home", search::SelectFirst, FOUND),
+            bare("shift-g", search::SelectLast, FOUND),
+            all("end", search::SelectLast, FOUND),
+            all("enter", search::Open::default(), FOUND),
+            bare("o", search::Open::default(), FOUND),
+            bare("l", search::Open::default(), FOUND),
+            bare("/", search::FocusField, FOUND),
+            bare("a", search::ToggleScope, FOUND),
+            all("alt-a", search::ToggleScope, FIELD),
+            bare("b", search::LoadOlder, FOUND),
+            all("enter", search::LeaveField, FIELD),
+            all("down", search::LeaveField, FIELD),
+            all("escape", search::ClearField, FIELD),
+            bare("y", info::CopyAddress, INFO),
+            bare("shift-y", info::CopyId, INFO),
+            bare("/", search::InRoom, INFO),
+            bare("j", source::ScrollDown, INFO),
+            all("down", source::ScrollDown, INFO),
+            bare("k", source::ScrollUp, INFO),
+            all("up", source::ScrollUp, INFO),
+            bare("g g", source::ScrollToTop, INFO),
+            all("home", source::ScrollToTop, INFO),
+            bare("shift-g", source::ScrollToBottom, INFO),
+            all("end", source::ScrollToBottom, INFO),
         ]);
     }
     // The log viewer (`workspace/log_view.rs`, D108): its query line
@@ -1336,12 +1388,25 @@ pub const fn panel_modifier(os: OperatingSystem) -> &'static str {
 /// D119's `secondary` chords that open things and act on the app, each in
 /// text too. `secondary-p` opens the palette beside `secondary-shift-p` and
 /// `f1`; inside the palette's input `ctrl-p` is still the previous entry,
-/// that binding being deeper (D104). `secondary-f` waits for a search
-/// action (D101: a key is bound once its action exists).
+/// that binding being deeper (D104). `secondary-f` searches the room in
+/// focus and `secondary-shift-f` every room, as editors search a file and
+/// all files (D361).
 fn app_rows() -> Vec<Row> {
     const WS: &str = "Workspace";
     vec![
         kyubi("secondary-p", actions::palette::Open, WS),
+        kyubi("secondary-f", crate::workspace::search_actions::InRoom, WS),
+        // Over the input's own search, which a composer does not have.
+        kyubi(
+            "secondary-f",
+            crate::workspace::search_actions::InRoom,
+            "Composer > Input",
+        ),
+        kyubi(
+            "secondary-shift-f",
+            crate::workspace::search_actions::InAccount,
+            WS,
+        ),
         kyubi("secondary-,", actions::OpenSettings, WS),
         kyubi("secondary-shift-a", actions::OpenAccountManager, WS),
         kyubi(

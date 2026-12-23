@@ -43,9 +43,11 @@ mod readers;
 pub mod receipts;
 pub mod removal;
 pub mod reporting;
+pub mod room_info;
 pub mod room_settings;
 pub mod rows;
 pub mod saved;
+pub mod search;
 pub mod send_as;
 pub mod services;
 mod space_children;
@@ -53,6 +55,7 @@ pub mod space_edits;
 pub mod spaces;
 pub mod threads;
 mod typing;
+pub mod unread;
 pub mod wake;
 
 use std::fmt;
@@ -425,6 +428,27 @@ struct Admitted {
     os_revocation: Option<EgressPermit>,
     socks_endpoint: Option<SocksEndpoint>,
     gate: Option<ConnectGate>,
+}
+
+/// Whether an account that runs under `policy` may go on once
+/// `network.require_tor` resolves to `require_tor` for it: the core's
+/// answer for its homeserver, the one destination no account does without
+/// (EG-7, which agrees with NP-4).
+#[must_use]
+pub fn may_stay_connected(policy: kyubi_core::egress::NetworkPolicy, require_tor: bool) -> bool {
+    kyubi_core::egress::route(
+        policy,
+        Destination::Homeserver,
+        Transport::Tcp,
+        Stage::Account,
+        false,
+        EgressSettings {
+            third_party_on: false,
+            require_tor,
+            ipv4_only: false,
+        },
+    )
+    .is_ok()
 }
 
 /// The core's answers for one homeserver: whether the account may start

@@ -358,6 +358,14 @@ fn lists_up_to_four() -> Vec<Vec<&'static str>> {
 /// so the SDK reads the homeserver's too).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pin_sends_what_the_rule_and_the_sdk_send() {
+    // Unconstrained, or a dropped `MockGuard` can spin for ever: it waits
+    // for its lock inside this poll, which tokio stops serving once the
+    // poll has used its budget up.
+    tokio::task::unconstrained(pin_every_list()).await;
+}
+
+/// The body of [`a_pin_sends_what_the_rule_and_the_sdk_send`].
+async fn pin_every_list() {
     let messages: Vec<Raw<AnySyncTimelineEvent>> = THREE
         .iter()
         .zip(0u64..)
@@ -420,6 +428,14 @@ async fn a_pin_sends_what_the_rule_and_the_sdk_send() {
 /// holds the event once the two send the same.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unpin_sends_what_the_rule_and_the_sdk_send_in_the_end() {
+    // Unconstrained, or a dropped `MockGuard` can spin for ever: it waits
+    // for its lock inside this poll, which tokio stops serving once the
+    // poll has used its budget up.
+    tokio::task::unconstrained(unpin_every_list()).await;
+}
+
+/// The body of [`an_unpin_sends_what_the_rule_and_the_sdk_send_in_the_end`].
+async fn unpin_every_list() {
     let messages: Vec<Raw<AnySyncTimelineEvent>> = THREE
         .iter()
         .zip(0u64..)

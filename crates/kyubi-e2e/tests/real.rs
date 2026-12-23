@@ -359,6 +359,8 @@ impl Kyubi {
                 | AccountEvent::RoomFacts { .. }
                 | AccountEvent::Notification(_)
                 | AccountEvent::Members(_)
+                | AccountEvent::Search(_)
+                | AccountEvent::RoomInfo(_)
                 | AccountEvent::Typing { .. }
                 | AccountEvent::SpaceChildren(_)
                 | AccountEvent::Profile(_)
@@ -367,7 +369,7 @@ impl Kyubi {
                 | AccountEvent::Mutes(_)
                 | AccountEvent::ServiceStatus { .. } => {}
                 AccountEvent::Focused(event) => self.focused.push(event),
-                AccountEvent::RoomSettings { room, values } => {
+                AccountEvent::RoomSettings { room, values, .. } => {
                     self.room_settings.push((room, values));
                 }
                 AccountEvent::Hierarchy { browser, update } => {

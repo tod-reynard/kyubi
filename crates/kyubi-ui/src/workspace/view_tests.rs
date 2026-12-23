@@ -1920,6 +1920,9 @@ mod log_view;
 mod new_tab;
 mod settings;
 
+/// The search view and the room info view.
+mod search;
+
 /// The quick switcher (`view_tests/switcher.rs`, D370).
 mod switcher;
 
@@ -1943,11 +1946,12 @@ mod timeline_look;
 
 /// A timeline row's notes as icons before its time, the time last in
 /// every row kind (D138) (`view_tests/row_notes.rs`).
-mod row_notes;
+pub(super) mod row_notes;
 
 /// The people who have read up to a row, under its time (D185), and those
 /// who type, above the composer (D186) (`view_tests/readers.rs`).
 mod readers;
+mod require_tor;
 
 /// What the announcer says of a failed send and of a lost Tor connection
 /// (`view_tests/announcements.rs`).
@@ -1956,6 +1960,9 @@ mod announcements;
 /// The rows on screen as the timeline's list drew them, and when the
 /// panels step the paging watch (`view_tests/paging.rs`).
 mod paging;
+
+/// The jump to the first unread message (`unread.rs`).
+mod unread;
 
 /// A feature module the slash-command test registers, which no build
 /// links: `/probe <n>` dispatches `kyubi_probe::Probe`, whose handler

@@ -14,7 +14,7 @@
 
 use kyubi_core::layout::{PanelRole, SessionCase};
 
-use super::{focused, members, source, threads, verification};
+use super::{focused, members, room_info, search, source, threads, verification};
 use crate::views::ViewKind;
 
 /// The view names a saved layout gives the panels that have no
@@ -31,6 +31,10 @@ pub(super) enum RoomView {
     Timeline,
     /// A room's members.
     Members,
+    /// A search of a room's messages.
+    Search,
+    /// What a room is.
+    RoomInfo,
     /// A room's thread list.
     ThreadList,
     /// A thread.
@@ -45,6 +49,8 @@ impl RoomView {
         [
             Self::Timeline,
             Self::Members,
+            Self::Search,
+            Self::RoomInfo,
             Self::ThreadList,
             Self::Thread,
             Self::Settings,
@@ -58,6 +64,8 @@ impl RoomView {
         match self {
             Self::Timeline => TIMELINE_VIEW,
             Self::Members => members::MEMBERS_VIEW,
+            Self::Search => search::SEARCH_VIEW,
+            Self::RoomInfo => room_info::ROOM_INFO_VIEW,
             Self::ThreadList => threads::THREAD_LIST_VIEW,
             Self::Thread => threads::THREAD_VIEW,
             Self::Settings => ROOM_SETTINGS_VIEW,
@@ -68,7 +76,9 @@ impl RoomView {
     pub(super) fn role(self) -> PanelRole {
         match self {
             Self::Timeline | Self::Thread => PanelRole::Timeline,
-            Self::Members | Self::ThreadList => PanelRole::Navigation,
+            Self::Members | Self::Search | Self::RoomInfo | Self::ThreadList => {
+                PanelRole::Navigation
+            }
             Self::Settings => PanelRole::Other,
         }
     }
@@ -187,6 +197,8 @@ pub(super) enum Plan {
     Settings(usize),
     /// The verification panel of an account.
     Verification(usize),
+    /// The search of every room of an account.
+    Search(usize),
     /// A room or thread panel of an account here: a placeholder with its
     /// view's role until the account answers whether it still has the
     /// room ([`revive_plan`]).
@@ -227,6 +239,10 @@ pub(super) fn classify(p: &PanelIn<'_>) -> Plan {
     };
     if known.is_none() {
         return keep(Held::UnknownView);
+    }
+    // A search without a room is one of every room of its account.
+    if let (search::SEARCH_VIEW, Some(a), false) = (p.view, here, p.room) {
+        return Plan::Search(a);
     }
     if let Some(view) = RoomView::of(p.view) {
         let complete = p.room && (view != RoomView::Thread || p.thread);
@@ -502,6 +518,8 @@ mod tests {
         for view in [
             RoomView::Timeline,
             RoomView::Members,
+            RoomView::Search,
+            RoomView::RoomInfo,
             RoomView::ThreadList,
             RoomView::Thread,
             RoomView::Settings,
