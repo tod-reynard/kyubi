@@ -19,10 +19,10 @@
 //!   leaves a trace of an event whose module is not active.
 #[cfg(verus_only)]
 use crate::gate::{
-    CoreGate, GateReason, RoomFacts, ServerFacts, ServerTier, spec_capability_blocks, spec_resolve,
-    spec_tier, spec_transport_allowed,
+    CoreGate, RoomFacts, ServerFacts, ServerTier, spec_capability_blocks, spec_resolve, spec_tier,
+    spec_transport_allowed,
 };
-use crate::gate::{FlagRead, Resolution};
+use crate::gate::{FlagRead, GateReason, Resolution};
 #[cfg(verus_only)]
 use crate::renderer::{FallbackFacts, FallbackRow, spec_fallback_row};
 use crate::renderer::{FallbackReason, UnsupportedEvents};
@@ -88,9 +88,7 @@ pub fn switch_value(has_switch: bool, read: FlagRead) -> (on: bool)
         has_switch ==> (on <==> read == FlagRead::Value(true)),
         has_switch && (read is NotBoolean || read is Unresolved) ==> !on,
 {
-    // Stub of the frozen spec: always off. The prover writes the body.
-    let _ = (has_switch, read);
-    false
+    !has_switch || matches!(read, FlagRead::Value(true))
 }
 
 /// Decides whether what a module shows in a room, beyond acting there, is
@@ -114,9 +112,11 @@ pub fn offered_in_room(account_level: Option<Resolution>, room: Option<Resolutio
         // SW-2. Neither: not offered.
         room is None && account_level is None ==> !offered,
 {
-    // Stub of the frozen spec: offers nothing. The prover writes the body.
-    let _ = (account_level, room);
-    false
+    match (room, account_level) {
+        (Some(there), _) => there.active || matches!(there.reason, GateReason::Room),
+        (None, Some(whole)) => whole.active,
+        (None, None) => false,
+    }
 }
 
 /// Decides which `timeline.unsupported_events` a fallback row is drawn by,
@@ -137,10 +137,10 @@ pub fn fallback_setting(reason: FallbackReason, setting: UnsupportedEvents) -> (
         r is Hide <==> setting is Hide && (reason is NoRenderer || reason is ParseFailed),
         r is Stub <==> setting is Stub || (setting is Hide && reason is Inactive),
 {
-    // Stub of the frozen spec: the setting as it is. The prover writes the
-    // body.
-    let _ = reason;
-    setting
+    match (reason, setting) {
+        (FallbackReason::Inactive, UnsupportedEvents::Hide) => UnsupportedEvents::Stub,
+        _ => setting,
+    }
 }
 
 /// SW-1 at the gate: a module is off because of its flag exactly when it has

@@ -121,6 +121,13 @@ fn rows(by: AcctId) -> Vec<TimelineRow> {
 fn drawn_rows(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext, u64) {
     let (workspace, cx, panel) = shown(cx, Vec::new());
     let by = workspace.update(cx, |ws, _| {
+        ws.features.set_account_resolutions(
+            0,
+            kyubi_matrix::account::facts::ServerFactsData::none(
+                kyubi_core::egress::NetworkPolicy::Direct,
+            ),
+            vec![(kyubi_feature_api::ModuleId::new("pins"), super::active())],
+        );
         let account = ws
             .accounts
             .first_mut()

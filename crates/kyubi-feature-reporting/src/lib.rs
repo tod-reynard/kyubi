@@ -65,11 +65,12 @@ pub struct Reporting;
 feature_flag! {
     pub static REPORTING_FLAG: reporting {
         title: "Reporting",
-        description: "Report rooms, users and messages to your homeserver's administrators (MSC4151, MSC4260, MSC4277).",
+        description: "Report rooms, users and messages to your homeserver's administrators (MSC4151, MSC4260, MSC4277). When off, nothing offers to report.",
         default: true,
         merge: Replace,
         restricted: false,
         tags: [],
+        max_scope: Account,
     }
 }
 

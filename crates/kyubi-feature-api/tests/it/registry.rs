@@ -61,6 +61,18 @@ feature_flag! {
     }
 }
 
+feature_flag! {
+    static WIDE_FLAG: wide {
+        title: "Wide",
+        description: "A flag for whole accounts.",
+        default: true,
+        merge: Replace,
+        restricted: false,
+        tags: [],
+        max_scope: Account,
+    }
+}
+
 static ALPHA_SETTINGS: [&SettingGroup; 1] = [&ALPHA_FLAG];
 
 static INFO: ModuleInfo = ModuleInfo {
@@ -242,9 +254,11 @@ fn freezing_keeps_every_entry_in_module_order() {
         assert_eq!(modules.capability_keys(), ["org.example.cap"]);
         assert_eq!(modules.send_types().len(), 1);
         assert_eq!(
-            modules.get("beta").map(|m| m.flag_key.as_str()),
-            Some("features.beta")
+            modules.get("alpha").and_then(|m| m.flag_key.as_deref()),
+            Some("features.alpha")
         );
+        // Beta registers no flag, so it has no switch (D650).
+        assert_eq!(modules.get("beta").map(|m| &m.flag_key), Some(&None));
     }
     assert_eq!(forward.claims(), backward.claims());
 }
@@ -329,6 +343,14 @@ fn the_flag_macro_registers_a_flag() {
     assert!((flag.check)(serde_json::json!("on")).is_err());
     assert_eq!(ALPHA_FLAG.feature, Some("alpha"));
     assert_eq!(ALPHA_FLAG.prefix, "features");
+}
+
+/// A flag whose off cannot be kept in one room alone names a wider scope.
+#[test]
+fn a_flag_may_name_a_wider_scope() {
+    let meta = WIDE_FLAG.metas.first().expect("one setting");
+    assert_eq!(meta.key, "features.wide");
+    assert_eq!(meta.max_scope, Scope::Account);
 }
 
 /// A module that declares one of alpha's aggregation types again, and has

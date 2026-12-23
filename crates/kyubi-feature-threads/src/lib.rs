@@ -69,11 +69,12 @@ pub struct Threads;
 feature_flag! {
     pub static THREADS_FLAG: threads {
         title: "Threads",
-        description: "Read and reply in threads, with threaded read receipts, per-thread unread counts and thread subscriptions (MSC3440, MSC3771, MSC3773, MSC4306, MSC4308). Takes effect when an account next starts.",
+        description: "Read and reply in threads, with threaded read receipts, per-thread unread counts and thread subscriptions (MSC3440, MSC3771, MSC3773, MSC4306, MSC4308). When off, replies in a thread stand among the room's other messages, and nothing opens, lists or follows a thread. Unread counts and read receipts follow when the account next starts.",
         default: true,
         merge: Replace,
         restricted: false,
         tags: [],
+        max_scope: Account,
     }
 }
 

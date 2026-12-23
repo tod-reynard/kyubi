@@ -50,8 +50,11 @@ pub struct ModuleEntry {
     pub module: &'static dyn FeatureModule,
     /// Its ID.
     pub id: ModuleId,
-    /// Its flag's key, `features.<id>`.
-    pub flag_key: String,
+    /// The key of its switch, `features.<id>`, when it registers one. A
+    /// module without one is a part Kyubi is not whole without: nothing
+    /// turns it off, and a value left under that key in a settings file is
+    /// no setting (D650).
+    pub flag_key: Option<String>,
     /// Its gate in the core's types, converted once.
     pub core_gate: CoreGate,
     /// The types its room predicate asks "may the user send" about.
@@ -333,7 +336,10 @@ impl Modules {
             out.modules.push(ModuleEntry {
                 module,
                 id,
-                flag_key: id.flag_key(),
+                flag_key: Some(id.flag_key()).filter(|key| {
+                    let mut metas = module.settings().iter().flat_map(|g| g.metas);
+                    metas.any(|meta| meta.key == key)
+                }),
                 core_gate: gate.to_core(),
                 send_types: gate
                     .send_types()

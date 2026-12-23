@@ -24,7 +24,7 @@ use gpui::{
 };
 use kyubi_core::gate::Resolution;
 use kyubi_core::renderer::{FallbackRow, UnsupportedEvents};
-use kyubi_feature_api::dispatch::{self, Choice, Fallback};
+use kyubi_feature_api::dispatch::{self, Absent, Choice, Fallback, Known};
 use kyubi_feature_api::render::{RenderCx, Rendered, RendererEntry};
 use kyubi_matrix::account::rows::{RowContent, TimelineRow};
 
@@ -71,6 +71,17 @@ fn type_name(row: &TimelineRow) -> String {
 /// markup may hold a spoiler's text in the clear.
 pub(crate) type Formatted<'a> = &'a dyn Fn(&Arc<str>) -> String;
 
+/// The tag of a row whose module is not active here: what the event is, and
+/// why it is not drawn as usual.
+fn known_tag(known: Known) -> String {
+    let many = known.name.many;
+    match known.absent {
+        Absent::Off => format!("{many} are off here"),
+        Absent::NotYet => format!("{many} are not ready here yet"),
+        Absent::Unavailable => format!("{many} do not work here"),
+    }
+}
+
 /// What a fallback row says, as its label and its lines: `None` for a
 /// hidden row. A representation that is not `text/plain` is what
 /// `formatted` makes of it.
@@ -83,12 +94,20 @@ pub(crate) fn fallback_text(
     let extracted = row.fallback.as_deref();
     // A stub's text is also its label and its snapshot text (D92).
     let sender = crate::accounts::sender_label(row);
-    let tag = format!("unsupported: {kind}");
+    // An event whose module is not active here is no unknown one: it says
+    // what it is, and why it is not drawn as usual (D650).
+    let tag = fallback
+        .known
+        .map_or_else(|| format!("unsupported: {kind}"), known_tag);
     let text = match fallback.row {
         FallbackRow::Hidden => return None,
         FallbackRow::StateStub => return Some((format!("{sender} changed {kind}"), tag)),
         FallbackRow::MessageStub => {
-            return Some((format!("{sender} sent an unsupported {kind} event"), tag));
+            let what = fallback.known.map_or_else(
+                || format!("an unsupported {kind} event"),
+                |known| known.name.one.to_owned(),
+            );
+            return Some((format!("{sender} sent {what}"), tag));
         }
         FallbackRow::Body => extracted
             .and_then(|f| f.body.clone())

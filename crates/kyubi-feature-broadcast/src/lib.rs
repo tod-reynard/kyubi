@@ -52,7 +52,7 @@ pub struct Broadcast;
 feature_flag! {
     pub static BROADCAST_FLAG: broadcast {
         title: "Sending to several rooms",
-        description: "Send one message to several rooms at once, with /broadcast.",
+        description: "Send one message to several rooms at once, with /broadcast. When off for a room, nothing there starts such a message; the room can still be chosen from another, and one already on its way goes on.",
         default: true,
         merge: Replace,
         restricted: false,
