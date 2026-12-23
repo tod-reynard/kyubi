@@ -210,19 +210,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Workspace
 
-- [ ] What the mouse cannot do yet
-      ([D200](docs/architecture.md#decision-records), M6, the table in
-      [ui-and-keyboard.md](docs/ui-and-keyboard.md#for-newcomers-and-power-users-alike);
-      gaps read in the code on 2026-12-22). *Problem:* each of these is
-      expected of any chat app and missing. *Intended outcome:* a filter
-      that matches nothing offers a button that clears it (the start
-      panel's buttons are built, D205); verification, which the account
-      manager starts, opens in the one place and not in a split beside
-      it, without a click elsewhere ending it unseen; and the
-      description in `crates/kyubi/Cargo.toml` no longer calls kyubi
-      keyboard-driven. *Done when* each has a view test that uses the
-      mouse alone, and the table says built.
-
 - [ ] Finish the move to `gpui` 0.3.0 (D137, landed 2026-12-21). The move
   type-checked, passed clippy and the GPUI-facing tests on Linux; what
   it left:
@@ -6106,6 +6093,20 @@ to a verified rule begins with the verus-specifier.
       program that still holds one. Evidence, 2026-12-23: the CI builds
       of both programs for both systems passed the scan, which finds
       thousands of paths in an unrenamed build.
+
+- [x] What the mouse cannot do yet (built 2026-12-23,
+      [D200](docs/architecture.md#decision-records), D810, D811, the
+      table in
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#for-newcomers-and-power-users-alike)).
+      A filter that matches nothing offers a button that clears it, and
+      the field has one; verification opens in the one place and is kept
+      once used; the crate's description no longer says keyboard-driven.
+      A survey of every registered action added a menu on the window
+      bar's mark and one for the log, "Create a poll" and "Report room"
+      in the menus, "Mark all" under the members and a double click on a
+      divider. Evidence: `kyubi-ui`'s `workspace/mouse_alone_tests.rs`,
+      `the_search_is_emptied_by_mouse`, `the_filter_is_emptied_by_mouse`
+      and `do_not_disturb_is_switched_by_mouse`.
 
 - [x] Profiles hold accounts
       ([D37](docs/architecture.md#decision-records)). The property is
