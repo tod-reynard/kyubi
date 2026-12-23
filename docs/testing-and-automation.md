@@ -3652,7 +3652,7 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | fmt, Markdown, skill mirror | | yes | | every PR |
 | lint (clippy, canaries, deny) | yes | yes | nightly | every PR |
 | test (nextest, doctests) | yes | yes | nightly | every PR |
-| test-ui with `ITERATIONS=50` (built 2026-12-13; a job of its own since 2026-12-17) | yes | yes | | every PR |
+| test-ui with `ITERATIONS=50` (built 2026-12-13; a job of its own since 2026-12-17, in two parts since 2026-12-23) | yes | yes | | every PR |
 | insta `--check --unreferenced=reject` | yes | yes | | every PR |
 | verus verify and the jobs in verification.md | yes | yes | | every PR |
 | e2e T0 | yes | yes | yes | every PR |
@@ -3811,10 +3811,13 @@ alone:
 alone compiles nothing. Neither run gates anything, and nobody waits for
 them. They are there so that an agent hears of broken code while it
 works and not from the gate. They leave out Windows-only code, the
-tests, `fuzz/` and the end-to-end tiers. Since 2026-12-22 `check.yml`
-also builds the documentation of the workspaces that changed and runs
-the inventory test of `kyubi-e2e`: both had stopped landings that no
-check of the branch had warned of. Type checking starts from the
+tests, the fuzzing itself and the end-to-end tiers. Since 2026-12-22
+`check.yml` also builds the documentation of the workspaces that changed
+and runs the inventory test of `kyubi-e2e`: both had stopped landings
+that no check of the branch had warned of. Since 2026-12-23 it also
+type-checks the fuzz targets when a source file they include changed,
+since a function that a target does not use is a warning there, which
+fails the fuzz job of a landing. Type checking starts from the
 dependencies' cache on a fresh machine each time, so kyubi's own crates
 are checked whole; with 30 s for all of them, keeping their incremental
 state between runs was judged not worth its download.
@@ -3874,12 +3877,12 @@ every commit on master has passed `gate` as itself, a frozen spec aside.
    result, in the object database alone: the landing worktree and its
    branch stay as they are. What both sides only added is merged
    ([D221, D223](architecture.md#decision-records)), and so are entries
-   that each side took out (D224). Any other conflict, or a dirty or
-   diverged local `master`, ends it here. The landing is announced as a
-   request, the branch `land/<branch>`: a commit on HEAD with the
-   landing's message and no files, so that no workflow runs for it. A
-   request that replaces one of its branch that still waits keeps that
-   one's place in the line.
+   that each side took out (D224) and the automation protocol's number
+   (D226). Any other conflict, or a dirty or diverged local `master`,
+   ends it here. The landing is announced as a request, the branch
+   `land/<branch>`: a commit on HEAD with the landing's message and no
+   files, so that no workflow runs for it. A request that replaces one
+   of its branch that still waits keeps that one's place in the line.
 2. It pushes that commit to `ci/landing`, which the server accepts only
    if the branch does not exist, with a commit on top for each other
    request that waits and merges, the oldest first, six features at most
@@ -3890,13 +3893,16 @@ every commit on master has passed `gate` as itself, a frozen spec aside.
    is taken over by moving the branch to the new landing's commit: at
    once when the lock's commit is on master already or CI failed on it,
    and otherwise when its CI runs have been over for 30 minutes, since
-   its threads then died. The script that takes it over also ends the CI
-   run of the commit it replaced, with GitHub's force-cancel: the push
-   cancels that run, but the new one starts only when it is over, and a
-   job that ignored the cancellation, or `gate` waiting for a runner,
-   kept it open for 5 to 10 minutes (runs 51166855107 and 51162763926,
-   2026-12-22). A landing whose script was cut off goes on when the same
-   command is run again, as long as HEAD and the message are the same.
+   its threads then died. A run that passed is not thrown away: if its
+   last request still stands and nobody has pushed it to master for five
+   minutes, a script that waits does so, and then takes its own turn.
+   The script that takes it over also ends the CI run of the commit it
+   replaced, with GitHub's force-cancel: the push cancels that run, but
+   the new one starts only when it is over, and a job that ignored the
+   cancellation, or `gate` waiting for a runner, kept it open for 5 to
+   10 minutes (runs 51166855107 and 51162763926, 2026-12-22). A landing
+   whose script was cut off goes on when the same command is run again,
+   as long as HEAD and the message are the same.
 3. It waits for `gate`, and for `a11y-linux` and `fuzz` where the change
    started them. The first failure ends the run, with the command that
    prints the failed job's log. If the feature was alone in it, the
@@ -3950,10 +3956,12 @@ read 2026-12-06).
 `gui-windows`, `leak-os-windows` and `leak-os-linux`. A job that failed
 or was cancelled fails it, and so does one skipped when `plan` asked for
 all of them. Since D93 the 50-seed run of the view tests is a job of its
-own (`test-ui`); it had held the gate back by seven minutes. CodeQL runs
-on master after a landing and weekly, and `release-check.yml` on master
-when what it reads changed: they take 20 and 44 minutes, and did not
-gate before either.
+own (`test-ui`); it had held the gate back by seven minutes. Since
+2026-12-23 it is two on each system, each with half of the tests
+([D227](architecture.md#decision-records)). CodeQL runs on master after
+a landing and weekly, and `release-check.yml` on master when what it
+reads changed: they take 20 and 44 minutes, and did not gate before
+either.
 
 **In a fork** the same workflows run in the fork, on its own allowance,
 once its owner has enabled Actions on the Actions tab

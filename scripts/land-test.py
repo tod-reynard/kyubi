@@ -514,6 +514,37 @@ def test_batch_of_others() -> None:
                 status, len(batch), set(box.checked), box.remote("refs/heads/master"), box.git("rev-parse", "master")),
                 (0, 2, {tip}, tip, tip))
 
+    # A run that passed is landed by whoever waits, once its scripts are
+    # gone; one whose request was taken back is not, nor one that failed.
+    for case in ("passed", "just now", "taken back", "failed"):
+        with sandbox() as box:
+            box.commit("mine", b="b\n")
+            other = box.ask("two", c="c\n")
+            land_together.fetch()
+            theirs = next(r for r in land_together.requests() if r.sha == other)
+            tip, _ = land_together.build(land.out("rev-parse", land.MASTER), theirs, [], [])
+            box.git("push", "-q", "origin", f"{tip}:{land.LOCK}")
+            box.holder_gone = case != "just now"
+            if case == "failed":
+                box.bad = lambda files: "c" in files
+            if case == "taken back":
+                box.git("push", "-q", "origin", f":{theirs.ref}")
+            waits = []
+
+            def later() -> None:
+                waits.append(1)
+                box.holder_gone = True
+
+            box.on_wait = later
+            status, report = box.land()
+            box.git("fetch", "-q", "origin")
+            there = box.git("rev-list", "origin/master").split()
+            expect(f"a run whose scripts are gone lands as it is if it may: {case}", (
+                status, tip in there, "landing it for them" in report, bool(waits)),
+                (0, case in ("passed", "just now"), case in ("passed", "just now"), case == "just now"))
+            expect("and the script goes on with its own feature", box.git("log", "-1", "--format=%s", "origin/master"),
+                   "Land the feature")
+
     # One that was withdrawn after its batch failed takes the blame.
     with sandbox() as box:
         box.commit("mine", b="b\n")
@@ -743,6 +774,22 @@ def test_additions() -> None:
         use = "use a::{B, C};\n"
         expect("and so are names both sides import",
                "".join(merged(code, use, use.replace("C", "C, D"), use.replace("C", "C, E")).split()), "usea::{B,C,D,E};")
+        for one, two, want in (
+            ("use a::{B, C};\n", "use a::{B, D};\n", "use a::{B, C, D};\n"),
+            ("use a::B;\n", "use a::{B, D};\n", "use a::{B, D};\n"),
+            ("use a::B;\n", "use a::B;\nuse c::D;\n", "use a::{B};\nuse c::D;\n"),
+            ("use a::{B, C};\n", "use a::{\n    B, D as E,\n};\n", "use a::{B, C, D as E};\n"),
+            ("use a::{B, C};\n", "use a::D;\n", "use a::{B, C};\nuse a::D;\n"),
+            ("use a::B;\n", "pub(crate) use a::B;\n", "use a::B;\npub(crate) use a::B;\n"),
+            ("use a::B;\n", "use a::B as C;\n", "use a::B;\nuse a::B as C;\n"),
+            ("use a::{B, c::D};\n", "use a::B;\n", "use a::{B, c::D};\nuse a::B;\n"),
+            ("use a::B;\n", "#[cfg(test)]\nuse a::B;\n", "use a::B;\n#[cfg(test)]\nuse a::B;\n"),
+        ):
+            # Both sides took an import out and put a longer one elsewhere.
+            text = "use a::B;\nuse x::Y;\n\nfn f() {}\n"
+            moved = [text.replace("use a::B;\nuse x::Y;\n", f"use x::Y;\n{side}") for side in (one, two)]
+            expect("a name that both sides import at one place is imported once",
+                   merged(code, text, *moved), f"use x::Y;\n{want}\nfn f() {{}}\n")
         expect("code both sides changed is a conflict",
                merged(code, "    f(1);\n", "    f(1, 2);\n", "    f(1, 3);\n"), "unsettled")
         expect("and so is code one side took out",
@@ -753,6 +800,46 @@ def test_additions() -> None:
         expect("a comment gets both sides' sentences",
                merged(code, note, note.replace("a.", "a. For b: c."), note.replace("a.", "a. For d: e.")),
                note.replace("a.", "a. For b: c. For d: e."))
+    finally:
+        merge_records.tidy = real
+
+
+def test_protocol() -> None:
+    """The automation protocol's number, which many features raise (D226)."""
+    real, merge_records.tidy = merge_records.tidy, lambda data, _kind: data
+    crate, snapshot = sorted(merge_records.PROTOCOL)
+
+    def merged(path: str, ours: str, base: str, theirs: str, **options: str) -> str:
+        try:
+            return merge_records.merge(path, *(side.encode() for side in (ours, base, theirs)), **options).decode()
+        except merge_records.Unsettled:
+            return "unsettled"
+
+    try:
+        for path, line in ((crate, "/// The version.\npub const PROTOCOL_VERSION: u32 = {};\n\nfn f() {{}}\n"),
+                           (snapshot, '{{\n  "protocol_version": {},\n  "schema": 1\n}}\n')):
+            def number(landed: int, base: int, new: int) -> str:
+                """The same whether the feature is merged into master or
+                master into the feature's branch."""
+                sides = [line.format(n) for n in (landed, base, new)]
+                there = merged(path, *sides)
+                expect("the number is the same in a landing and in a branch",
+                       merged(path, *reversed(sides), landed="theirs"), there)
+                return there
+
+            expect("a higher number stays", number(46, 45, 47), line.format(47))
+            expect("a lower one becomes the next after the landed one", number(48, 45, 46), line.format(49))
+            expect("a number one side lowered is a conflict", number(44, 45, 46), "unsettled")
+        text = '{{\n  "protocol_version": 45,\n  "schema": {}\n}}\n'
+        expect("a schema both sides changed at one place is a conflict",
+               merged(snapshot, *(text.format(n) for n in (2, 1, 3))), "unsettled")
+        expect("a number elsewhere is one",
+               merged("crates/a/src/lib.rs", *(f"pub const PROTOCOL_VERSION: u32 = {n};\n" for n in (2, 1, 3))), "unsettled")
+        same = Path(__file__).resolve().parent.parent
+        expect("the files are where the rule looks", [(same / path).is_file() for path in (crate, snapshot)], [True, True])
+        expect("and hold one such line each",
+               [len(re.findall(rf"(?m)^{merge_records.VERSION.pattern}", (same / path).read_text(encoding="utf-8")))
+                for path in (crate, snapshot)], [1, 1])
     finally:
         merge_records.tidy = real
 
@@ -1003,7 +1090,7 @@ def test_local_master() -> None:
 BOTH = (test_landing, test_local_master, test_failure, test_lock, test_free, test_refusals, test_two_commits,
         test_records)
 TESTS = [(test, True) for test in (test_attention, *BOTH, test_batch, test_place, test_batch_of_others, test_leases,
-                                   test_last_day, test_additions, test_removals, test_install, test_urls)] + [(test, False) for test in BOTH]
+                                   test_last_day, test_additions, test_protocol, test_removals, test_install, test_urls)] + [(test, False) for test in BOTH]
 
 
 def run(number: int) -> tuple[str, list[str]]:
