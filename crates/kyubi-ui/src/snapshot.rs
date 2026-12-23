@@ -37,6 +37,8 @@ pub struct WorkspaceSnap {
     pub announcement: Option<String>,
     /// The process's desktop notifications.
     pub notifications: NotificationsSnap,
+    /// The message being sent to several rooms (D132), or being prepared.
+    pub broadcast: Option<crate::workspace::BroadcastSnap>,
     /// The media viewer, while it is open (D301).
     pub viewer: Option<ViewerSnap>,
 }

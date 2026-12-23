@@ -414,6 +414,7 @@ static COMMANDS: [SlashCommand; 1] = [SlashCommand {
     name: "poll",
     usage: "/poll <question> | <answer> | ...",
     summary: "Start a poll; with nothing after it, open the poll dialog",
+    keeps_draft: false,
     parse: parse_poll,
 }];
 

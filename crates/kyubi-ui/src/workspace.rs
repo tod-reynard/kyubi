@@ -68,6 +68,9 @@ pub use account_manager::{ManagerSnap, RenameSnap};
 mod announcer;
 mod attachment_review;
 mod avatars;
+mod broadcast;
+mod broadcast_tree;
+mod broadcast_view;
 mod chrome;
 mod commands;
 mod composer_marks;
@@ -143,6 +146,7 @@ mod poll_dialog;
 #[cfg(test)]
 mod preset_tests;
 mod previews;
+pub use broadcast::{BroadcastFlowSnap, BroadcastRowSnap, BroadcastRunSnap, BroadcastSnap};
 pub use poll_dialog::PollDraftSnap;
 mod read_only;
 mod receipts;
@@ -215,6 +219,7 @@ pub use account_manager::manager_actions as account_manager_actions;
 pub use account_manager::rename_actions as device_rename_actions;
 pub use add_account::actions as add_account_actions;
 pub use attachment_review::actions as attachment_review_actions;
+pub use broadcast::actions as broadcast_actions;
 pub use context_menu::actions as context_menu_actions;
 pub use create_join::actions as create_join_actions;
 pub use create_join::{CreateJoinSnap, Page as CreateJoinPage};
@@ -507,6 +512,8 @@ pub struct Workspace {
     membership: membership::MembershipUi,
     /// The poll dialogs of timeline panels (`poll_dialog.rs`).
     poll_dialogs: poll_dialog::PollDialogs,
+    /// The message being sent to several rooms (`broadcast.rs`).
+    broadcasts: broadcast::Broadcasts,
     /// The message texts open for selecting by key (`text_dialog.rs`).
     text_dialogs: text_dialog::TextDialogs,
     /// The attachment review dialogs of timeline panels
@@ -667,6 +674,7 @@ impl Workspace {
             invites: invites::InvitesUi::default(),
             membership: membership::MembershipUi::default(),
             poll_dialogs: poll_dialog::PollDialogs::default(),
+            broadcasts: broadcast::Broadcasts::default(),
             text_dialogs: text_dialog::TextDialogs::default(),
             review_dialogs: attachment_review::ReviewDialogs::default(),
             manager: account_manager::ManagerUi::default(),
@@ -908,6 +916,7 @@ impl Workspace {
             + self.invites.pending()
             + self.membership.pending()
             + self.manager.pending
+            + self.broadcast_busy()
             + self.removal.pending
             + self.accounts.iter().map(|a| a.handle.busy()).sum::<usize>();
         (busy, self.data_revision)
@@ -1450,6 +1459,18 @@ impl Workspace {
         }
     }
 
+    /// Gives the keys to the composer of timeline or thread panel `panel`.
+    fn focus_composer_of(&self, panel: u64, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let composer = self.panel_numbered(panel).and_then(|p| {
+            let timeline = self.composers.get(&panel).cloned();
+            timeline.or_else(|| self.thread_composer(p))
+        });
+        if let Some(composer) = composer {
+            let handle = composer.read(cx).focus_handle(cx);
+            window.focus(&handle, cx);
+        }
+    }
+
     /// Carries out a press of `enter` in `panel`'s composer, or of
     /// `secondary-enter` when `secondary`, as the core answers it (SL-12,
     /// SL-13). The composer has no completion menu yet, so none is passed,
@@ -1537,8 +1558,8 @@ impl Workspace {
         // clears the draft, a refused one keeps it (`slash.rs`).
         let body = match self.compose(account, room, &body, window, cx) {
             slash::Composed::Send(text) => text,
-            slash::Composed::Command(ran) => {
-                if ran {
+            slash::Composed::Command(clear) => {
+                if clear {
                     composer.update(cx, |state, cx| state.set_value("", window, cx));
                 }
                 return;
@@ -1768,6 +1789,7 @@ impl Workspace {
         if self.palette.is_some()
             || self.menu.is_some()
             || self.quiet.dialog.is_some()
+            || self.focus_broadcast(window, cx)
             || self.viewer_stays(cx)
         {
             return;
@@ -2200,6 +2222,7 @@ impl Workspace {
             regions,
             focus_group: node_name(self.layout.focus()),
             focus_panel: self.layout.focused_panel().raw(),
+            broadcast: self.broadcast_snap(),
             zoomed: self.layout.zoomed().map(node_name),
             revision: self.revision,
             data_revision: self.data_revision,
@@ -4567,6 +4590,19 @@ impl Render for Workspace {
                     this.review_step(attachment_review::ReviewStep::ConfirmFindings, w, cx);
                 },
             ))
+            .on_action(cx.listener(|this, _: &broadcast::actions::Stop, _, cx| {
+                this.stop_broadcast(cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &broadcast::actions::RetryFailed, w, cx| {
+                    this.retry_broadcast(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &broadcast::actions::DismissFailed, _, cx| {
+                    this.dismiss_unsent(cx);
+                }),
+            )
             .child(Self::side_buttons(cx))
             .child(self.render_window_bar(window, cx))
             .child(
@@ -4607,6 +4643,7 @@ impl Render for Workspace {
             .children(self.menu.clone())
             .children(self.quiet.dialog.clone())
             .children(self.room_picker.clone())
+            .children(self.render_broadcast(window, cx))
     }
 }
 

@@ -6101,6 +6101,59 @@ its account, the picker names each row's, and a flag skips the picker,
 so without a question the user would learn only afterwards that another
 account had posted.
 
+### D231. How a broadcast's sends end, and what its picker leaves to the user (accepted)
+
+Decided on 2026-12-22, while [D132](#decision-records) was built, whose
+text stands. The plan left these cases open or said otherwise.
+
+- **Every send has one outcome.** The actor answers a send of a
+  broadcast once: sent, or failed. A send that fails, or that has no
+  outcome after five minutes, is taken back out of matrix-sdk's send
+  queue, so a message reported as failed does not go out later by
+  itself, and a retry cannot send it twice. When the server had it
+  already, it is reported as sent. A request still on its way after the
+  five minutes counts as failed too, and matrix-sdk redacts the message
+  if the server takes it after all. If the store refuses to take it out,
+  the message stays queued, the failure says so, and only the user's
+  retry touches that queue again.
+- **The room's queue.** matrix-sdk stops a room's send queue when a send
+  fails for good. The plan had only the user's retry start it again. The
+  actor starts it again at once when only the broadcast's own message
+  stopped it, since that message is gone and the queue would hold back
+  the user's next ordinary one. A queue that was stopped before the
+  broadcast, or that holds other unsent messages, is refused, and only
+  the user's retry starts it.
+- **A thread read with another account's keys.** A reply to an event
+  that the key pool decrypted asks first (D46, D80). A broadcast has no
+  such question for one of its rooms, so a thread whose root was read
+  that way is refused in it, and counted as not sent.
+- **Where the flag applies.** `features.broadcast` has room scope, as
+  every module's flag has; the plan and configuration.md said profile.
+  It decides where a broadcast may be begun. It does not take a room out
+  of the picker opened elsewhere: the room's power levels say whether
+  the account may write there.
+- **What was not reached stays named.** The status line names the rooms
+  that did not get the message, and why where the user can do something
+  about it, until they get it or the user dismisses them. A room that
+  cannot receive when the others are sent to again stays on that list. A
+  message that may still go out by itself is not offered to be sent
+  again.
+- **No picture is fetched for the picker.** It lists rooms of every
+  account, so asking for a room's avatar would have several homeservers
+  asked at about the same time (D11). It draws the pictures that are
+  here already, and initials otherwise.
+- **What a tick means under a filter.** While the filter hides rooms, a
+  parent's checkbox stands for the rooms still listed beneath it, so no
+  room is ticked that the user cannot see. Ticking every match with an
+  empty filter is refused, because it would tick every room of every
+  account.
+- **A slow account.** An account that has not listed its rooms after
+  three seconds is listed without them, and the rest can be sent to.
+
+Reason: a broadcast is watched less closely than one message, so what it
+reports must be final, and nothing it leaves behind may act later on its
+own.
+
 ### D267. A reaction says who sent it, beside its emoji drawn large (accepted; the choices listed as proposed are proposed)
 
 Decided on 2026-12-22 at the owner's request: pointing at a reaction

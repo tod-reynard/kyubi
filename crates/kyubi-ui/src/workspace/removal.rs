@@ -534,6 +534,7 @@ impl Workspace {
         self.joined.forget_account(index);
         self.media.forget_account(index);
         self.membership.forget_account(index);
+        self.forget_broadcast_account(index);
         self.source.forget_account(index);
         self.forget_focused_account(index);
         self.forget_closed_browsers(index);

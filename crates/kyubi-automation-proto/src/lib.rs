@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 47;
+pub const PROTOCOL_VERSION: u32 = 48;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -301,6 +301,83 @@ pub struct Snapshot {
     /// protocol 40).
     #[serde(default)]
     pub viewer: Option<ViewerSnapshot>,
+    /// The message being sent to several rooms (D132) or being prepared,
+    /// and how many rooms the last one did not reach.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub broadcast: Option<BroadcastSnapshot>,
+}
+
+/// The window's messages to several rooms. No room is named, and neither is
+/// the message's text.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct BroadcastSnapshot {
+    /// The one being prepared: its picker, or its question.
+    pub flow: Option<BroadcastFlowSnapshot>,
+    /// The one being sent.
+    pub run: Option<BroadcastRunSnapshot>,
+    /// How many rooms the last one did not reach.
+    pub unsent: usize,
+}
+
+/// A message to several rooms before it is sent.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct BroadcastFlowSnapshot {
+    /// `reading`, `picking`, `checking`, `asking` or `confirming`.
+    pub stage: String,
+    /// Whether the picker is drawn.
+    pub picker: bool,
+    /// The picker's rows, top to bottom; `kyubi.broadcast.row.<place>` names
+    /// each.
+    pub rows: Vec<BroadcastRowSnapshot>,
+    /// The selected row's place.
+    pub selected: usize,
+    /// Each account the ticked rooms go through, with how many of them.
+    pub accounts: Vec<BroadcastShareSnapshot>,
+    /// How many rooms a flag or a retry named that cannot receive.
+    pub left_out: usize,
+    /// How many rooms the last tick left with the account they had.
+    pub left_first: usize,
+}
+
+/// A row of the picker.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct BroadcastRowSnapshot {
+    /// `window`, `relation`, `group`, `account`, `space`, `room` or
+    /// `thread`.
+    pub kind: String,
+    /// How deep it stands, from 0.
+    pub depth: usize,
+    /// `none`, `some` or `all`.
+    pub checked: String,
+    /// `not_joined`, `space`, `upgraded`, `cannot_send`, `no_threads` or
+    /// `offline`; none for a row that can be ticked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub barred: Option<String>,
+    /// Whether it is folded.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub folded: bool,
+}
+
+/// One account of a message to several rooms.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct BroadcastShareSnapshot {
+    /// `acct:<n>`.
+    pub account: String,
+    /// How many rooms and threads it sends to.
+    pub rooms: usize,
+}
+
+/// How far a message to several rooms is.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct BroadcastRunSnapshot {
+    /// Rooms and threads that have it.
+    pub sent: usize,
+    /// Those whose send failed.
+    pub failed: usize,
+    /// Those being sent to.
+    pub sending: usize,
+    /// Those not begun.
+    pub waiting: usize,
 }
 
 /// The open media viewer (D301).

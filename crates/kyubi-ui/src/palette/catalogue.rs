@@ -264,6 +264,27 @@ pub(crate) const ROWS: &[Row] = &[
         "Attach a file",
         "upload send image",
     ),
+    found_by(
+        ROOM,
+        ANYWHERE,
+        "broadcast::Stop",
+        "Stop sending to several rooms",
+        "broadcast cancel",
+    ),
+    found_by(
+        ROOM,
+        ANYWHERE,
+        "broadcast::RetryFailed",
+        "Send again to the rooms not reached",
+        "broadcast retry failed",
+    ),
+    found_by(
+        ROOM,
+        ANYWHERE,
+        "broadcast::DismissFailed",
+        "Forget the rooms not reached",
+        "broadcast dismiss failed",
+    ),
     on_message("timeline::Reply", "Reply to the selected message"),
     on_message("timeline::PickReaction", "React to the selected message"),
     each(

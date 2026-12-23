@@ -981,6 +981,38 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             ]
         }));
     }
+    // Sending to several rooms (`broadcast::Open`, whose own key is the
+    // module's): the picker's filter pushes `Input` inside
+    // `BroadcastPicker`, and `empty` stands beside it while nothing is typed.
+    // Plain `enter` sends nothing, so that no message goes to several rooms
+    // by the key that sends it to one.
+    {
+        use crate::workspace::broadcast_actions as broadcast;
+        use crate::workspace::broadcast_actions::Relation;
+        const FILTER: &str = "BroadcastPicker > Input";
+        const EMPTY: &str = "BroadcastPicker && empty > Input";
+        const ASKED: &str = "BroadcastConfirm";
+        let check = |relation| broadcast::CheckRelation { relation };
+        rows.extend([
+            all("down", broadcast::SelectNext, FILTER),
+            all("up", broadcast::SelectPrev, FILTER),
+            all("tab", broadcast::Toggle, FILTER),
+            all("shift-tab", broadcast::ToggleBack, FILTER),
+            all("left", broadcast::Fold, EMPTY),
+            all("right", broadcast::Unfold, EMPTY),
+            all("alt-g", check(Relation::Group), FILTER),
+            all("alt-d", check(Relation::Shown), FILTER),
+            all("alt-o", check(Relation::Open), FILTER),
+            all("alt-a", broadcast::ToggleMatches, FILTER),
+            all("alt-c", broadcast::Clear, FILTER),
+            all("secondary-enter", broadcast::Send, FILTER),
+            all("escape", broadcast::Cancel, FILTER),
+            all("ctrl-enter", broadcast::Confirm, ASKED),
+            all("escape", broadcast::Decline, ASKED),
+            vim("space b s", broadcast::Stop, WS),
+            vim("space b r", broadcast::RetryFailed, WS),
+        ]);
+    }
     // Attaching a file from the composer (ui-and-keyboard.md, Composer),
     // and the attachment review dialog, whose caption field pushes `Input`
     // inside `AttachmentCaption`.

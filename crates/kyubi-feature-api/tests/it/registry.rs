@@ -552,6 +552,7 @@ static POLL_COMMAND: [SlashCommand; 1] = [SlashCommand {
     name: "poll",
     usage: "/poll",
     summary: "A test command.",
+    keeps_draft: false,
     parse: no_action,
 }];
 

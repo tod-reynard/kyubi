@@ -609,6 +609,31 @@ pub(crate) async fn read_inputs(client: &Client, room: &Room) -> RoomInputs {
 /// Reads the inputs of a lookup for `room`, or for a thread of it, from the
 /// client's local state: nothing is sent.
 pub(crate) async fn read_inputs_for(client: &Client, room: &Room, target: LookupFor) -> RoomInputs {
+    read_inputs_beside(client, room, target, &Spaces::read(client).await).await
+}
+
+/// The facts of the spaces an account has joined, read once for the lookups
+/// of many rooms.
+pub(crate) struct Spaces(Vec<(OwnedRoomId, Node)>);
+
+impl Spaces {
+    /// Reads them from the client's local state: nothing is sent.
+    pub(crate) async fn read(client: &Client) -> Self {
+        let mut spaces = Vec::new();
+        for space in client.joined_space_rooms() {
+            spaces.push((space.room_id().to_owned(), node(client, &space).await));
+        }
+        Self(spaces)
+    }
+}
+
+/// [`read_inputs_for`] with the account's spaces read before.
+pub(crate) async fn read_inputs_beside(
+    client: &Client,
+    room: &Room,
+    target: LookupFor,
+    spaces: &Spaces,
+) -> RoomInputs {
     let facts = Facts {
         // An unreadable store reads as "not direct": a condition that does
         // not hold applies nothing.
@@ -625,11 +650,8 @@ pub(crate) async fn read_inputs_for(client: &Client, room: &Room, target: Lookup
         thread: target == LookupFor::Thread,
     };
     let mut nodes = vec![node(client, room).await];
-    for space in client.joined_space_rooms() {
-        if space.room_id() != room.room_id() {
-            nodes.push(node(client, &space).await);
-        }
-    }
+    let beside = spaces.0.iter().filter(|(id, _)| id != room.room_id());
+    nodes.extend(beside.map(|(_, space)| space.clone()));
     RoomInputs {
         room_id: room.room_id().to_owned(),
         facts,

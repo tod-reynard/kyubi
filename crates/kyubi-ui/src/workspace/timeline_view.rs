@@ -1035,6 +1035,7 @@ impl Workspace {
         div()
             .id(SharedString::from(format!("composer-{p}")))
             .role(Role::Group)
+            .menu_of(Subject::Composer { panel: p })
             .aria_label(format!("Composer, sending as {}", model.label))
             .key_context("Composer")
             .flex_none()

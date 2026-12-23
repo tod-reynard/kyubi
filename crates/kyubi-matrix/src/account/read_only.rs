@@ -24,6 +24,7 @@ use kyubi_core::wrong_account::{Act, ActAnswer, ActRefusal, act_check};
 use matrix_sdk::{Client, Room};
 
 use super::actor::{Command, SendError};
+use super::broadcast::{BroadcastCommand, BroadcastError, BroadcastRoom, BroadcastSend};
 use super::crypto::CryptoError;
 use super::links::LinkCommand;
 use super::members::{ChatError, MembersCommand};
@@ -123,6 +124,9 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::SendReply { room, .. } => Asks::Room(Act::Message, *room, LookupFor::Room),
         Command::Threads(ThreadCommand::Send { room, .. }) => {
             Asks::Room(Act::Message, *room, LookupFor::Thread)
+        }
+        Command::Broadcast(BroadcastCommand::Send(BroadcastSend { room, thread, .. })) => {
+            Asks::Room(Act::Message, *room, LookupFor::of(thread.as_ref()))
         }
         Command::React { room, .. } => Asks::Room(Act::Reaction, *room, LookupFor::Room),
         Command::Polls(
@@ -232,6 +236,8 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::Quiet(
             QuietCommand::Mute { .. } | QuietCommand::Message { .. } | QuietCommand::Room { .. },
         )
+        // The rooms a message could go to, and which of them ask first.
+        | Command::Broadcast(BroadcastCommand::Rooms { .. } | BroadcastCommand::Quiet { .. })
         | Command::Focus(_)
         | Command::Members(
             MembersCommand::Open { .. }
@@ -294,6 +300,28 @@ impl ReadOnly {
         };
         let values = lookups.ask_account(account, &[READ_ONLY.to_owned()]).await;
         act_check(act, read(values))
+    }
+
+    /// Notes on each of `rooms` whether a message is refused there now, so
+    /// that a list of rooms to send to can say so. The guard is
+    /// [`Self::admit`], which asks again for each message. A space is passed
+    /// over: no message goes to one.
+    pub(super) async fn note(&self, rooms: &mut [BroadcastRoom]) {
+        let Some((account, lookups)) = &self.settings else {
+            return;
+        };
+        let spaces = room_settings::Spaces::read(&self.client).await;
+        let keys = [READ_ONLY.to_owned()];
+        for listed in rooms.iter_mut().filter(|r| !r.space) {
+            let Some(room) = self.known(listed.room) else {
+                continue;
+            };
+            let inputs =
+                room_settings::read_inputs_beside(&self.client, &room, LookupFor::Room, &spaces)
+                    .await;
+            let values = lookups.ask(account, &inputs, &keys).await;
+            listed.read_only = act_check(Act::Message, read(values)) != ActAnswer::Allowed;
+        }
     }
 
     /// Refuses `act` where it has no room, as the core answers.
@@ -436,6 +464,10 @@ fn refuse(command: Command, why: HeldBack) {
         Command::Threads(command) => {
             command.refuse(SendError::HeldBack(why));
             true
+        }
+        Command::Broadcast(BroadcastCommand::Send(send)) => {
+            let refused = BroadcastError::Refused(SendError::HeldBack(why));
+            send.done.send(Err(refused)).is_ok()
         }
         Command::Pins(PinCommand::Pin { done, .. } | PinCommand::Unpin { done, .. }) => {
             done.send(Err(PinError::HeldBack(why))).is_ok()

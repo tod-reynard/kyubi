@@ -127,7 +127,7 @@ impl AvatarsUi {
         None
     }
 
-    /// The image, if it is here; it is not asked for.
+    /// The image if it is here; it is not asked for.
     fn held(&self, account: usize, avatar: AvatarKey) -> Option<Rc<Picture>> {
         self.images.get(&(account, avatar)).map(Rc::clone)
     }
@@ -262,8 +262,37 @@ impl Workspace {
         size: f32,
         element: Element,
     ) -> Div {
+        let image = self.face_image(account, Some(room), face);
+        self.room_tile(image, face, name, size, element)
+    }
+
+    /// [`Self::room_avatar`] with an image that is here already, or the
+    /// initials: nothing is asked for. For a view of several accounts'
+    /// rooms, which would have them ask at about the same time (D11).
+    pub(super) fn held_room_avatar(
+        &self,
+        account: usize,
+        face: Face,
+        name: &str,
+        size: f32,
+        element: Element,
+    ) -> Div {
+        let image = face
+            .avatar
+            .and_then(|avatar| self.avatars.held(account, avatar));
+        self.room_tile(image, face, name, size, element)
+    }
+
+    fn room_tile(
+        &self,
+        image: Option<Rc<Picture>>,
+        face: Face,
+        name: &str,
+        size: f32,
+        element: Element,
+    ) -> Div {
         let frame = frame(Shape::Room, size);
-        if let Some(image) = self.face_image(account, Some(room), face) {
+        if let Some(image) = image {
             with_picture(frame, Shape::Room, size, image)
         } else {
             let (back, ink) = self.fallback_tile(Some(element), face.seed);
@@ -277,14 +306,36 @@ impl Workspace {
     /// a plain raised tile under muted ink (D127). Never on a colour from
     /// the account's place in the list (D140).
     pub(super) fn account_avatar(&self, account: usize, size: f32, element: Element) -> Div {
-        let frame = frame(Shape::Account, size);
-        let Some(model) = self.accounts.get(account) else {
-            return frame;
-        };
-        let image = model
-            .own_profile
-            .as_ref()
+        let image = self
+            .accounts
+            .get(account)
+            .and_then(|model| model.own_profile.as_ref())
             .and_then(|profile| self.face_image(account, None, profile.face));
+        self.account_tile(image, account, size, element)
+    }
+
+    /// [`Self::account_avatar`] with an image that is here already, or the
+    /// letters: nothing is asked for ([`Self::held_room_avatar`]).
+    pub(super) fn held_account_avatar(&self, account: usize, size: f32, element: Element) -> Div {
+        let image = self
+            .accounts
+            .get(account)
+            .and_then(|model| model.own_profile.as_ref()?.face.avatar)
+            .and_then(|avatar| self.avatars.held(account, avatar));
+        self.account_tile(image, account, size, element)
+    }
+
+    fn account_tile(
+        &self,
+        image: Option<Rc<Picture>>,
+        account: usize,
+        size: f32,
+        element: Element,
+    ) -> Div {
+        let frame = frame(Shape::Account, size);
+        if self.accounts.get(account).is_none() {
+            return frame;
+        }
         let t = &self.tokens;
         let (back, ink) = self
             .account_identity(element, account)

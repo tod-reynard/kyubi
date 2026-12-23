@@ -26,17 +26,19 @@ use gpui::{AnyWindowHandle, App, AsyncApp, Entity, Keystroke};
 use interprocess::local_socket::tokio::prelude::*;
 use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOptions};
 use kyubi_automation_proto::{
-    AccountSnapshot, ActionInfo, AddAccountSnapshot, AttachmentReviewSnapshot, ChatAskSnapshot,
-    ConfirmSnapshot, CreateJoinSnapshot, DISCOVERY_DIR, Discovery, EmojiSnapshot, EntrySnapshot,
-    ErrorCode, FailedInviteSnapshot, FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot,
-    HintSnapshot, InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot,
-    LogOutline, LogRowSnapshot, MemberSnapshot, NewTabEntrySnapshot, NodeSnapshot,
-    NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PinnedEntrySnapshot,
-    PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot, QuietDialogSnapshot, RailSnapshot,
-    RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, Response,
-    RichSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
-    SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot,
-    ThreadEntrySnapshot, ViewerSnapshot,
+    AccountSnapshot, ActionInfo, AddAccountSnapshot, AttachmentReviewSnapshot,
+    BroadcastFlowSnapshot, BroadcastRowSnapshot, BroadcastRunSnapshot, BroadcastShareSnapshot,
+    BroadcastSnapshot, ChatAskSnapshot, ConfirmSnapshot, CreateJoinSnapshot, DISCOVERY_DIR,
+    Discovery, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot, FeatureRowSnapshot,
+    FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InvitationSnapshot,
+    InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot, LogOutline, LogRowSnapshot,
+    MemberSnapshot, NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION,
+    PanelModel, PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot,
+    PoolRowSnapshot, QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot,
+    RenameSnapshot, Reply, ReportSnapshot, Request, Response, RichSnapshot, RowSnapshot,
+    RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot,
+    SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
+    ViewerSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
@@ -1180,6 +1182,46 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
             nth: v.nth,
             count: v.count,
         }),
+        broadcast: snap.broadcast.as_ref().map(convert_broadcast),
+    }
+}
+
+/// The window's messages to several rooms, which name nothing to redact.
+fn convert_broadcast(snap: &kyubi_ui::workspace::BroadcastSnap) -> BroadcastSnapshot {
+    BroadcastSnapshot {
+        flow: snap.flow.as_ref().map(|flow| BroadcastFlowSnapshot {
+            stage: flow.stage.to_owned(),
+            picker: flow.picker,
+            rows: flow
+                .rows
+                .iter()
+                .map(|row| BroadcastRowSnapshot {
+                    kind: row.kind.to_owned(),
+                    depth: row.depth,
+                    checked: row.checked.to_owned(),
+                    barred: row.barred.map(str::to_owned),
+                    folded: row.folded,
+                })
+                .collect(),
+            selected: flow.selected,
+            accounts: flow
+                .accounts
+                .iter()
+                .map(|(account, rooms)| BroadcastShareSnapshot {
+                    account: format!("acct:{account}"),
+                    rooms: *rooms,
+                })
+                .collect(),
+            left_out: flow.left_out,
+            left_first: flow.left_first,
+        }),
+        run: snap.run.map(|run| BroadcastRunSnapshot {
+            sent: run.sent,
+            failed: run.failed,
+            sending: run.sending,
+            waiting: run.waiting,
+        }),
+        unsent: snap.unsent,
     }
 }
 

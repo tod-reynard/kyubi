@@ -1252,6 +1252,17 @@ What M6 built is under Done. What is left of the rules in
 
 ## Verified core
 
+- [ ] When a room's send queue takes a message of a broadcast
+      ([D231](docs/architecture.md#decision-records)). *Problem:*
+      `admitted`, `settled`, `standing` and `ended` in
+      `kyubi-matrix::account::broadcast` are synchronous and tested, but
+      they decide over plain data outside the core (D15): whether a
+      queue is refused or started, and what a failed send comes to.
+      *Intended outcome:* they are functions of `kyubi-core::broadcast`,
+      specified with "a room gets a message once" and "every send ends
+      in one outcome". *Done when:* they are proved and the shell only
+      converts the queue's reports.
+
 - [ ] The wrong-account guards' independent test (WA-1 to WA-7,
       component 102;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
@@ -1290,21 +1301,6 @@ What M6 built is under Done. What is left of the rules in
 - [ ] The mutation pass of component 96 (verification.md section 96,
       [D84](docs/architecture.md#decision-records)): mutants 14 to 22
       have not been run. Done when each is killed or explained.
-
-- [ ] The independent test of sending to several rooms (BR-1 to BR-14,
-      component 49;
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
-      by neither Verus role and by somebody who has not read
-      `kyubi-core::broadcast`'s specification functions (D77), in
-      `kyubi-ui`, written from
-      [D132 and D230](docs/architecture.md#decision-records), Q402 to
-      Q410 and [the plan](docs/plans/multi-room-send.md). *Problem:* the
-      component decides which accounts post the same text, and nothing
-      but its own specification says that its rules are the design's.
-      *Intended outcome:* the test the row "Sending to several rooms"
-      describes: the picker's toggles, the plan, the run and the flags
-      against naive models. *Done when:* it passes on the proved bodies,
-      fails on the frozen spec's stubs, and that row says so.
 
 - [ ] The row readers' independent test (RD-2 to RD-6, component 78;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
@@ -10454,27 +10450,23 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       a test lists the palette's labels and none uses a word the answer
       retired.
 
-- [ ] Sending one message to several rooms (`/broadcast`)
+- [ ] A file in a message to several rooms
       ([plan](docs/plans/multi-room-send.md),
       [D132](docs/architecture.md#decision-records),
-      [Q402 to Q410](docs/open-questions.md#for-the-user)). *Problem:* a
-      message goes to one (account, room) at a time; posting the same
-      text to a tab group's rooms, to what is on screen, or to rooms
-      across spaces and accounts means retyping it in each.
-      *Intended outcome:* the plan's picker (the window's relations and
-      each account's spaces, subspaces, rooms and open threads, with
-      checkboxes), the `--group`, `--shown` and `--open` flags, the
-      confirmation before sending through more than one account,
-      attachments and mentions sent as the composer sends them, every
-      account at once and one room at a time within each; decisions in
-      `kyubi-core::broadcast` (BR-1 to BR-13), the command in a
-      `broadcast` feature module. Recorded as D132 with Q402 to Q410
-      answered (2026-12-21); next, the composer and views in
-      ui-and-keyboard.md and the module in features-and-mscs.md, then
-      the core's spec. *Done when:* the core's properties are proved,
-      and a `kyubi-ctl` script with two fixture accounts sends a
-      broadcast with an attachment and finds it in each peer's room, the
-      cross-account confirmation shown first.
+      [Q410](docs/open-questions.md#for-the-user)).
+      *Built (2026-12-22):* `/broadcast`, the picker, the question and
+      the run for text
+      ([D230, D231](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#sending-to-several-rooms)).
+      *Problem:* the answer to Q410 lets a broadcast carry a file, and
+      it carries none. *Intended outcome:* the file goes through
+      `kyubi-media` and the review once, before the picker opens; each
+      room then gets its own upload through its account's client, under
+      its own `AttachmentPermit`, with a fresh key where the room is
+      encrypted, and the draft as its caption. *Done when:* a
+      `kyubi-ctl` script with two fixture accounts sends a file to rooms
+      of both and finds it in each peer's room, the question shown
+      first.
 
 ## Done
 

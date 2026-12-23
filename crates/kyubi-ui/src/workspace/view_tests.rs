@@ -1970,6 +1970,10 @@ mod announcements;
 /// panels step the paging watch (`view_tests/paging.rs`).
 mod paging;
 
+/// Sending to several rooms: the picker, the question, the run and what a
+/// failed send leaves (`view_tests/broadcast.rs`).
+mod broadcast;
+
 /// The jump to the first unread message (`unread.rs`).
 mod unread;
 
@@ -2032,6 +2036,7 @@ mod probe {
         name: "probe",
         usage: "/probe <n>",
         summary: "Record where the probe ran",
+        keeps_draft: false,
         parse,
     }];
 

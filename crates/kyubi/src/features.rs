@@ -48,6 +48,10 @@ pub(crate) fn modules(debug_build: bool, preset: KeymapPreset) -> Result<Modules
     Ok(checked.modules)
 }
 
+// The broadcast module (features-and-mscs.md, Sending to several rooms).
+#[cfg(feature = "feature-broadcast")]
+use kyubi_feature_broadcast as _;
+
 // The pins module (features-and-mscs.md, Pinned events).
 #[cfg(feature = "feature-pins")]
 use kyubi_feature_pins as _;
