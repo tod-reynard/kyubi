@@ -26,6 +26,7 @@ use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastError, Broadca
 use kyubi_matrix::account::edits::RedactRights;
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::held::Held;
+use kyubi_matrix::account::image_packs::ImagePack;
 use kyubi_matrix::account::links::{LinkCommand, LinkError};
 use kyubi_matrix::account::quiet::{Parts, Quiet};
 use kyubi_matrix::account::read_only::{HeldBack, READ_ONLY};
@@ -257,6 +258,14 @@ pub(crate) struct Account {
     pub(crate) rights: Vec<RedactRights>,
     /// What holds back the room's sends, as the actor said it last.
     pub(crate) held: Option<Held>,
+    /// The rooms the actor lists.
+    pub(crate) listed: Vector<RoomEntry>,
+    /// The room's image packs, as each answer gave them.
+    pub(crate) packs: Vec<Vec<ImagePack>>,
+    /// The same of other rooms.
+    pub(crate) other_packs: Vec<(RoomKey, Vec<ImagePack>)>,
+    /// Whether the actor listed a space.
+    pub(crate) spaces: bool,
     /// For each batch that replaced the list, the messages it held.
     resets: Vec<BTreeSet<u64>>,
 }
@@ -309,15 +318,15 @@ impl Account {
         let (handle, mut events) = actor::start_with(writer.acct, client.clone(), writer, options)
             .await
             .expect("the actor starts");
-        let room = tokio::time::timeout(STEP, async {
+        let (room, listed) = tokio::time::timeout(STEP, async {
             loop {
                 if let AccountEvent::Rooms(diffs) = events.recv().await.expect("the actor runs") {
                     let mut listed = Vector::new();
                     for diff in diffs {
                         diff.apply(&mut listed);
                     }
-                    if let Some(entry) = listed.iter().next() {
-                        return entry.room;
+                    if let Some(room) = listed.iter().next().map(|entry: &RoomEntry| entry.room) {
+                        return (room, listed);
                     }
                 }
             }
@@ -335,6 +344,10 @@ impl Account {
             thread_rows: Vector::new(),
             rights: Vec::new(),
             held: None,
+            listed,
+            packs: Vec::new(),
+            other_packs: Vec::new(),
+            spaces: false,
             resets: Vec::new(),
         }
     }
@@ -351,11 +364,26 @@ impl Account {
         {
             self.held = *held;
         }
+        self.spaces |= matches!(event, AccountEvent::Spaces(_));
         let (room, diffs) = match event {
             AccountEvent::Timeline { room, diffs, .. } => (room, diffs),
             AccountEvent::Threads(ThreadEvent::Timeline { diffs, .. }) => {
                 for diff in diffs {
                     diff.apply(&mut self.thread_rows);
+                }
+                return;
+            }
+            AccountEvent::Rooms(diffs) => {
+                for diff in diffs {
+                    diff.apply(&mut self.listed);
+                }
+                return;
+            }
+            AccountEvent::ImagePacks { room, packs } => {
+                if room == self.room {
+                    self.packs.push(packs);
+                } else {
+                    self.other_packs.push((room, packs));
                 }
                 return;
             }
@@ -385,6 +413,18 @@ impl Account {
         })
         .await
         .expect("the events settle");
+    }
+
+    /// Takes the actor's events until `met` holds.
+    pub(crate) async fn until(&mut self, met: impl Fn(&Self) -> bool) {
+        tokio::time::timeout(STEP, async {
+            while !met(self) {
+                let event = self.events.recv().await;
+                self.take(event.expect("the actor runs"));
+            }
+        })
+        .await
+        .expect("the events come");
     }
 
     /// Takes the actor's events until `answer` comes.

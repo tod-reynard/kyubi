@@ -53543,6 +53543,235 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   order of the specification function; `place_forward` is one `match`
   with guards and no wildcard arm.
 
+### 2026-12-23, Image packs, not verified
+
+- **Component and properties**:
+  [118. Image packs](verification.md#118-image-packs), a new component,
+  IP-1 to IP-7, in a new module, `kyubi-core::image_packs` (`pack_list`,
+  `image_use`, `picture_name`, `packs_due`), for D510 and D511
+  ([decision records](architecture.md#decision-records)). Specified and
+  frozen with stub bodies in the commit "Freeze the spec of image
+  packs"; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds stickers and
+  custom emoji (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. No switch of model; no subagent was
+  started.
+
+- **Size**: `image_packs.rs` 445 lines, 291 without blank and comment
+  lines: 22 specification functions, one of them the example's entries,
+  4 lemmas with empty bodies and four exec functions, all stubs. In
+  `fmt.rs` 40 lines of `Debug`.
+
+- **Effort**: one session. Verus did not run before the freeze: it is
+  not installed in the container, and the run on CI follows the push.
+  `cargo check -p kyubi-core --locked` passed at its first run, which
+  checks the syntax of specifications and not their types. verusfmt did
+  not run either.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: IP-1: `spec_each_once` in the contract, and the
+  worked example of `lemma_ip1_to_ip3_by_example`, which also refuses a
+  list without the pack that has the older name alone. IP-2:
+  `spec_nearest_first`, with quantifiers, beside the walk of
+  `spec_placed`; that example and `lemma_ip2_as_near_by_example`. IP-3:
+  `spec_best_of_pack`, with quantifiers, beside the walk of
+  `spec_shown`; both examples. IP-4: the clauses of `image_use` on
+  `emoji` and on `stickers`. IP-5: the three clauses of `picture_name`
+  in the terms of the bytes, beside two walks, and
+  `lemma_ip5_by_example`. IP-6: the clauses of `packs_due`, and
+  `lemma_ip6_in_values`. IP-7: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs, by reading: each breaks a literal clause of its
+  function. Misreadings, applied to the specification function and the
+  body together: (1) IP-1, a pack is its room alone: applied to
+  `spec_same_pack`, both examples; (2) IP-1, packs seen only under the
+  older name are left out: `spec_each_once`, and if that is changed too,
+  the example; (3) IP-2, a pack stands by the place of the entry it is
+  listed by: `spec_nearest_first`, and the first example; (4) IP-2, of
+  packs as near, the one whose listed entry comes first is first:
+  `spec_nearest_first`, and the second example; (5) IP-2, a pack stands
+  by its first entry, not its nearest: `spec_nearest_first`; (6) IP-2,
+  the farthest first: the same, and both examples; (7) IP-3, the nearest
+  entry supplies the content: `spec_best_of_pack`, and the first
+  example; (8) IP-3, the last entry under the specification's name:
+  `spec_best_of_pack`; (9) IP-4, an image is for what it or its pack
+  says, put together: both clauses; (10) IP-4, where neither says
+  anything, for emoji alone: the clause on `stickers`; (11) IP-4, the
+  pack's word goes before the image's: both clauses; (12) IP-5, the
+  colons alone are cut off, or the vertical tab too: the clauses on the
+  bytes, and for the first an example; (13) IP-5, one byte is cut off
+  each end: the clauses, and `: :` in the examples; (14) IP-5, a title
+  of colons alone is a name, so the alt is not asked: the clause on
+  `Title`, and the example; (15) IP-6, due only after more than ten
+  minutes: the literal clause, and the value at 601,000; (16) IP-6, a
+  clock that went back waits: the clause, and the value at 999; (17)
+  IP-6, ten seconds, or `PACKS_ASK_MS` changed: the clause, and two
+  values. Slips, the body alone: (18) an entry as near as the best so
+  far takes over its place; (19) `room` compared and `key` not; (20) the
+  first or the last entry not looked at; (21) `to` given as the last
+  byte of the name, not the one behind it; (22) `Title` and `Alt`
+  exchanged; (23) `now - at` without the test for a clock that went
+  back, which underflows.
+
+- **Spec review**: audited on 2026-12-23 by the verus-auditor
+  (`claude-fable-5-2`) from the frozen commit: nothing wrong, two weak
+  points and three doubts. Answers, by the session that writes the
+  callers; the specification did not change. (1) Packs without images
+  had no stated rule: D511 now says that they count for nothing, and
+  §118 that the shell leaves them out before it asks. (2) Whose name a
+  reaction takes: D510 now ties it to the order of `pack_list`; the size
+  of a sticker and the test for the attribute stay in the shell. (3) A
+  pack that names only uses kyubi does not know is for both: kept, since
+  a pack that offers too much harms less than one that is missing. (4) A
+  title that is itself an address is a name: kept, as the sender's text;
+  D510 now says that it means kyubi's own words. (5) What `older` says
+  of an enabled pack: of the event that holds the images, now in §118.
+
+- **Second check**: missing. The test owed is described in the
+  component's row in verification.md's *Property tests in the shell*,
+  for neither Verus role (D77), and is an item of `TODO.md` ("The
+  property test of image packs").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D510, D511 and the
+  brief of the session that wrote them, and against `image_packs.rs` of
+  matrix-sdk-ui 0.20.1 and `room/image_pack.rs` of ruma-events 0.36.0;
+  the callers do not exist yet. Reading the SDK gave section 118 its
+  points on a fixed order, on packs without images and on unknown uses.
+  A script outside the tree, not committed, held a transcription of the
+  walks against one of the literal clauses: over every list of up to 3
+  entries of 3 packs and 3 places, and 3,000 random ones of 5, the
+  literal clauses leave exactly one answer, and it is that of the walks;
+  the examples hold; and the same for every pair of uses and every text
+  of up to 6 bytes from an alphabet of four. It is the specifier's own
+  and no second check. The audit (D89) is to come. Not on the
+  high-stakes list: nothing here decides what leaves the machine but
+  when one request may go out again. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 118 lists under *Not proved*.
+
+- **Notes**: for the prover. `spec_placed` and `spec_shown` recurse from
+  the end, so a loop from the start carries each over `take(i)`; one
+  lemma for each that ties it to the quantified form (an entry of the
+  pack, and nearer than, or preferred to, every other) should give the
+  literal clauses. The packs are the entries with
+  `spec_placed(seen, seen[i]) == Some(i)`, and the order is that of
+  place and index over those.
+
+### 2026-12-23, Image packs, verified
+
+- **Component and properties**:
+  [118. Image packs](verification.md#118-image-packs), IP-1 to IP-7, in
+  `kyubi-core::image_packs`, against the spec frozen in `0d60ed1`.
+  Proved: the whole contracts of `pack_list`, `image_use`,
+  `picture_name` and `packs_due`, and the four lemmas by example and in
+  values. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specifier: `claude-opus-5-6`, as in the entry above. The audit
+    (D89): `claude-fable-5-2`.
+  - Prover: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds stickers and custom emoji (Claude Code harness,
+    cloud container), at a reasoning-effort setting of 8. No switch of
+    model; no subagent was started; no escalation to the specifier.
+
+- **Size**: `image_packs.rs` grows from 445 to 862 lines, 676 of them
+  neither blank nor comment, verusfmt's new layout of the frozen text
+  included. New private items: five exec functions (`is_same_pack`,
+  `gives_place`, `shown_by`, `is_cut_off`, `name_in`), two specification
+  functions (`spec_in_order`, `spec_holds`) and six lemmas
+  (`lemma_placed`, `lemma_shown`, `lemma_one_pack`, `lemma_inserted`,
+  `lemma_listing`, `lemma_walks`). Exec and proof lines were not counted
+  apart.
+
+- **Effort**: one session. Verus ran in the cloud container, as the
+  launching session asked, and not on CI: the `verus` binary on the
+  module alone, about 6 s a run. The runs on the frozen text and on CI
+  before it: 7,588 verified and 7 errors, the stubs. The failed runs:
+  - the first draft, 31 verified and 3 errors: `gives_place` returned
+    from inside its loop without the lemma on its pack, which stood
+    before the loop; `lemma_walks` lacked the tie between a text and the
+    text without its last byte; and `lemma_ip1_to_ip3_by_example`, which
+    unfolded both walks by fuel, met the resource limit;
+  - the second, 33 and 1: the values of `spec_shown` in that example
+    were not found by their trigger;
+  - the third verified, 34 and 0. A trim that asked one run for each
+    hint took out ten. Its result met the resource limit in
+    `lemma_ip1_to_ip3_by_example` with three seeds of the solver out of
+    four, so six hints were put back; then
+    `lemma_ip2_as_near_by_example` met it with all four, and was given
+    the values by the lemmas in place of fuel. `lemma_inserted` cost 5
+    to 11 million rlimit units until its `requires` named the items of
+    the new list.
+
+  The final text verified with four seeds, 34 verified and 0 errors
+  each, the costliest function, `lemma_ip1_to_ip3_by_example`, at 2.7 to
+  3.3 million of the 30 allowed. The gate on it,
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  7,613 verified, 0 errors, 7 min 21 s. `scripts/verus-api-check.py`:
+  667 files, 0 findings. Clippy of `kyubi-core` with all targets and
+  rustdoc are clean with warnings denied, the plain build passes, and
+  `verusfmt --check` 0.7.4 passes. Clippy first refused a `proof` block
+  that ended a branch, and the lemma's call moved ahead of the insert.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it. The launching session asked for a share of
+  them; the prover's own instructions and D84 leave them to an
+  independent pass, which is due.
+
+- **Second check**: missing. The `TODO.md` item ("The property test of
+  image packs") stays open, for neither Verus role (D77).
+
+- **Human help**: none. The specifier's notes named the lemma for each
+  walk and the entries that make the order.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audit is in the entry above. The prover changed
+  no specification function, `requires`, `ensures` or public signature;
+  verusfmt laid out three of the frozen items anew, in white space
+  alone. It found no statement false or unprovable, and noticed no slip
+  or misreading that the spec lets through.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the four functions; what section 118
+  lists under *Not proved*. No caller exists yet.
+
+- **Notes**: `pack_list` walks all entries once for each entry and once
+  more for each pack, and inserts each pack in its place, so its time
+  grows with the square of the number of entries. That is meant for the
+  hundreds an account may have; a caller should not ask it on every
+  frame.
+
 ### 2026-12-22, Message heads, not verified
 
 - **Component and properties**:
@@ -55882,121 +56111,3 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   question for each return on `lemma_a_question_uses_up_the_return`.
   `lemma_a_wait_began` and `lemma_asks_are_counted` are those of
   `f8d2c23d` with what is owed added.
-
-### 2026-12-23, Image packs, not verified
-
-- **Component and properties**:
-  [118. Image packs](verification.md#118-image-packs), a new component,
-  IP-1 to IP-7, in a new module, `kyubi-core::image_packs` (`pack_list`,
-  `image_use`, `picture_name`, `packs_due`), for D510 and D511
-  ([decision records](architecture.md#decision-records)). Specified and
-  frozen with stub bodies in the commit "Freeze the spec of image
-  packs"; not proved.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the specification, `claude-opus-5-6`, as the
-  verus-specifier, a subagent of the session that builds stickers and
-  custom emoji (Claude Code harness, cloud container), at a
-  reasoning-effort setting of 8. No switch of model; no subagent was
-  started.
-
-- **Size**: `image_packs.rs` 445 lines, 291 without blank and comment
-  lines: 22 specification functions, one of them the example's entries,
-  4 lemmas with empty bodies and four exec functions, all stubs. In
-  `fmt.rs` 40 lines of `Debug`.
-
-- **Effort**: one session. Verus did not run before the freeze: it is
-  not installed in the container, and the run on CI follows the push.
-  `cargo check -p kyubi-core --locked` passed at its first run, which
-  checks the syntax of specifications and not their types. verusfmt did
-  not run either.
-
-- **Exec bugs a failed proof exposed**: none. No body is written.
-
-- **Second statements**: IP-1: `spec_each_once` in the contract, and the
-  worked example of `lemma_ip1_to_ip3_by_example`, which also refuses a
-  list without the pack that has the older name alone. IP-2:
-  `spec_nearest_first`, with quantifiers, beside the walk of
-  `spec_placed`; that example and `lemma_ip2_as_near_by_example`. IP-3:
-  `spec_best_of_pack`, with quantifiers, beside the walk of
-  `spec_shown`; both examples. IP-4: the clauses of `image_use` on
-  `emoji` and on `stickers`. IP-5: the three clauses of `picture_name`
-  in the terms of the bytes, beside two walks, and
-  `lemma_ip5_by_example`. IP-6: the clauses of `packs_due`, and
-  `lemma_ip6_in_values`. IP-7: the signatures.
-
-- **Mutants**: planned for the independent mutation pass (D84); none run
-  but the stubs, by reading: each breaks a literal clause of its
-  function. Misreadings, applied to the specification function and the
-  body together: (1) IP-1, a pack is its room alone: applied to
-  `spec_same_pack`, both examples; (2) IP-1, packs seen only under the
-  older name are left out: `spec_each_once`, and if that is changed too,
-  the example; (3) IP-2, a pack stands by the place of the entry it is
-  listed by: `spec_nearest_first`, and the first example; (4) IP-2, of
-  packs as near, the one whose listed entry comes first is first:
-  `spec_nearest_first`, and the second example; (5) IP-2, a pack stands
-  by its first entry, not its nearest: `spec_nearest_first`; (6) IP-2,
-  the farthest first: the same, and both examples; (7) IP-3, the nearest
-  entry supplies the content: `spec_best_of_pack`, and the first
-  example; (8) IP-3, the last entry under the specification's name:
-  `spec_best_of_pack`; (9) IP-4, an image is for what it or its pack
-  says, put together: both clauses; (10) IP-4, where neither says
-  anything, for emoji alone: the clause on `stickers`; (11) IP-4, the
-  pack's word goes before the image's: both clauses; (12) IP-5, the
-  colons alone are cut off, or the vertical tab too: the clauses on the
-  bytes, and for the first an example; (13) IP-5, one byte is cut off
-  each end: the clauses, and `: :` in the examples; (14) IP-5, a title
-  of colons alone is a name, so the alt is not asked: the clause on
-  `Title`, and the example; (15) IP-6, due only after more than ten
-  minutes: the literal clause, and the value at 601,000; (16) IP-6, a
-  clock that went back waits: the clause, and the value at 999; (17)
-  IP-6, ten seconds, or `PACKS_ASK_MS` changed: the clause, and two
-  values. Slips, the body alone: (18) an entry as near as the best so
-  far takes over its place; (19) `room` compared and `key` not; (20) the
-  first or the last entry not looked at; (21) `to` given as the last
-  byte of the name, not the one behind it; (22) `Title` and `Alt`
-  exchanged; (23) `now - at` without the test for a clock that went
-  back, which underflows.
-
-- **Second check**: missing. The test owed is described in the
-  component's row in verification.md's *Property tests in the shell*,
-  for neither Verus role (D77), and is an item of `TODO.md` ("The
-  property test of image packs").
-
-- **Human help**: none.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: checked by the specifier against D510, D511 and the
-  brief of the session that wrote them, and against `image_packs.rs` of
-  matrix-sdk-ui 0.20.1 and `room/image_pack.rs` of ruma-events 0.36.0;
-  the callers do not exist yet. Reading the SDK gave section 118 its
-  points on a fixed order, on packs without images and on unknown uses.
-  A script outside the tree, not committed, held a transcription of the
-  walks against one of the literal clauses: over every list of up to 3
-  entries of 3 packs and 3 places, and 3,000 random ones of 5, the
-  literal clauses leave exactly one answer, and it is that of the walks;
-  the examples hold; and the same for every pair of uses and every text
-  of up to 6 bytes from an alphabet of four. It is the specifier's own
-  and no second check. The audit (D89) is to come. Not on the
-  high-stakes list: nothing here decides what leaves the machine but
-  when one request may go out again. Not reviewed by a person.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: the bodies and the lemmas, the verus-prover's;
-  what section 118 lists under *Not proved*.
-
-- **Notes**: for the prover. `spec_placed` and `spec_shown` recurse from
-  the end, so a loop from the start carries each over `take(i)`; one
-  lemma for each that ties it to the quantified form (an entry of the
-  pack, and nearer than, or preferred to, every other) should give the
-  literal clauses. The packs are the entries with
-  `spec_placed(seen, seen[i]) == Some(i)`, and the order is that of
-  place and index over those.

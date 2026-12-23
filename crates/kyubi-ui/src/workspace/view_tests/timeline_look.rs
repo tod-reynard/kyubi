@@ -654,6 +654,7 @@ fn a_shield_stands_before_the_time_of_a_row_that_has_one(cx: &mut TestAppContext
             utd: None,
             replaces: kyubi_matrix::account::edits::Replaces::Nothing,
             unsent: None,
+            emoji: Arc::default(),
         }))
     };
     let mut red = sent_by(1, Some("Carol"), "@carol:example.org");
@@ -1121,6 +1122,7 @@ fn every_written_text_of_a_room_is_drawn_with_the_chosen_emoji(cx: &mut TestAppC
         count: 1,
         own: false,
         others: Vec::new(),
+        image: None,
     }];
     let (workspace, cx, _panel) = shown(cx, vec![row]);
     workspace.update(cx, |ws, cx| {

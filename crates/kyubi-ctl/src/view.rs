@@ -1666,6 +1666,7 @@ pub(crate) fn snapshot(
 fn emoji_picker_node(picker: &EmojiPickerSnapshot) -> Node {
     Node::new("dialog", "emoji".to_owned())
         .attr("for", picker.of.clone())
+        .attr("shows", picker.shows.clone())
         .attr("query", format!("{} chars", picker.query_chars))
         .attr("listed", picker.listed.to_string())
         .attr_opt("category", picker.category.clone())

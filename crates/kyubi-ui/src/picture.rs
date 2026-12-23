@@ -240,6 +240,11 @@ pub(crate) fn paint_viewed(
     }
 }
 
+/// Paints a small `picture` over `bounds`, as [`pictured`] does.
+pub(crate) fn paint_whole(picture: &Picture, bounds: Bounds<Pixels>, window: &mut Window) {
+    paint(picture, Cut::Square, bounds, window);
+}
+
 /// [`paint_viewed`] for a preview that stands in for the picture. It is small
 /// enough to be resized while the frame waits, so it is sharp from its first
 /// frame on, and there is none without it.

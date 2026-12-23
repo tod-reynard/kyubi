@@ -1199,14 +1199,20 @@ pub struct DeletionSnap {
 pub struct EmojiPickerSnap {
     /// What it picks for: `composer` or `reaction`.
     pub of: &'static str,
+    /// What it lists: `emoji` or `stickers`.
+    pub shows: &'static str,
     /// How many characters the filter holds.
     pub query_chars: usize,
-    /// How many emoji it lists.
+    /// How many emoji or stickers it lists.
     pub listed: usize,
-    /// The selected emoji's category, while the filter is empty.
-    pub category: Option<&'static str>,
-    /// The selected emoji.
-    pub selected: Option<&'static str>,
+    /// The selected emoji's category, or the pack of the selected picture.
+    /// A category stands here while the filter is empty.
+    pub category: Option<String>,
+    /// The selected emoji, or `:name:` of the selected picture.
+    pub selected: Option<String>,
+    /// Whether the selected one is a pack's picture, whose name and whose
+    /// pack's name are somebody's text.
+    pub picture: bool,
 }
 
 /// The composer's open completion menu (`completion.rs`).

@@ -1407,6 +1407,26 @@ the ledger entry is "The command language, verified".
   the frozen one does. It is the evidence to send to the specifier, and
   is not committed.
 
+### Findings of 2026-12-23, image packs
+
+Found while image packs (component 118) were proved, at the pinned
+release.
+
+- **A lemma over a `Vec::insert` takes the new list item by item.** With
+  `after == before.insert(at, i)` in its `requires`, a lemma that a
+  sorted list stays sorted cost 5 to 11 million rlimit units by the
+  solver's seed. With the length, `after[at] == i` and a `forall` for
+  each side in its place, it cost 0.7 to 1.4 million, and the exec
+  function proves those facts unaided (`image_packs::lemma_inserted`).
+- **A trim checked with one seed can go too far.** A hint counted as
+  unneeded when the module verified without it; the worked example then
+  met the resource limit with three seeds of four. Run the trimmed text
+  with several (`-V spinoff-all --smt-option smt.random_seed=<n>`).
+- **A walk over a literal list of six entries is not unfolded by fuel.**
+  `reveal_with_fuel` of two such specification functions met the limit.
+  The lemma that says what the walk finds, called for each entry, gives
+  the values (`image_packs::lemma_ip1_to_ip3_by_example`).
+
 ### The rustc argument file on Windows (2026-12-13)
 
 CI's first `just verify-heavy` on Windows (run 47910437402, job

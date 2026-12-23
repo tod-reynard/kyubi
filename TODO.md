@@ -663,13 +663,31 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 - [ ] The v1.20 additions to the rich-text allowlist
       ([spec v1.20](https://spec.matrix.org/v1.20/client-server-api/#mroommessage-msgtypes),
       read 2026-12-21). *Problem:* the sanitizer follows the v1.19 list;
-      v1.20 lists `target` on `a` and `width`, `height`, `title` and
-      `data-mx-emoticon` on `img`, which custom emoji use, and the
-      deprecated `font` with `data-mx-color` still arrives in old
-      messages. *Intended outcome:* the verus-specifier decides which of
-      them the model keeps (an emoticon drawn inline at text height,
-      `font` read as a coloured `span`), and HS-2 says so. *Done when*
-      the spec is frozen, audited and proved.
+      v1.20 lists `target` on `a` and `width` and `height` on `img`, and
+      the deprecated `font` with `data-mx-color` still arrives in old
+      messages. (`data-mx-emoticon` and `title` are read since
+      2026-12-23, [D510](docs/architecture.md#decision-records).)
+      *Intended outcome:* the verus-specifier decides which of them the
+      model keeps (`font` read as a coloured `span`), and HS-2 says so.
+      *Done when* the spec is frozen, audited and proved.
+
+- [ ] What custom emoji and stickers leave out
+      ([D510 to D512](docs/architecture.md#decision-records), built
+      2026-12-23). Proposed, each on its own:
+  - making and editing a room's image pack, and the account's own, with
+    the pictures going through the metadata step of an attachment;
+  - enabling a room's pack for every room
+    (`Account::set_image_pack_enabled_globally`);
+  - moving pictures, which now stand still;
+  - a message of custom emoji alone drawn larger, as D266 draws one of
+    Unicode's;
+  - custom emoji among the picker's recent ones;
+  - loading by hand a custom emoji the media settings hold back;
+  - the name of a custom reaction
+    ([MSC4027](https://github.com/matrix-org/matrix-spec-proposals/pull/4027)'s
+    `shortcode`), for which matrix-sdk 0.20.1 has no way in or out.
+
+  Done when each is built with its view test or turned down.
 
 - [ ] Late answers that move the focus (B301 in
       [docs/bug-ledger.md](docs/bug-ledger.md)). Going to a pinned

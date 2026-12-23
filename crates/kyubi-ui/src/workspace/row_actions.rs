@@ -767,6 +767,7 @@ mod tests {
                 utd,
                 replaces: Replaces::Nothing,
                 unsent: None,
+                emoji: Arc::default(),
             }));
             row
         };

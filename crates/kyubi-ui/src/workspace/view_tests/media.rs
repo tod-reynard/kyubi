@@ -93,6 +93,7 @@ fn file_row(key: u64, name: &str, kind: FileKind) -> TimelineRow {
             size: Some((400, 200)),
             bytes: Some(2_000_000),
             captioned: false,
+            sticker: false,
         });
     }
     row
@@ -841,6 +842,7 @@ fn the_viewer_reacts_to_the_message_it_shows(cx: &mut TestAppContext) {
     // A heart as another client sends it takes the quick one's place.
     shown.change(7, |row| {
         row.reactions = vec![Reaction {
+            image: None,
             key: "\u{2764}".to_owned(),
             count: 2,
             own: false,

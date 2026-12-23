@@ -5685,6 +5685,22 @@ Backfilled on 2026-12-19 (issue 2).
   it makes.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, verusfmt on the frozen spec of `image_packs`, slip
+
+- **Check**: `check.yml`'s `fmt-check-changed` (`verusfmt --check`
+  0.7.4) on the feature's branch, run 51301333730.
+- **Change under test**: the frozen spec of component 118 (`0d60ed1`).
+- **What failed**: reported to the prover as a failed format check. The
+  same check in the cloud container then named three items of
+  `image_packs.rs`: two quantifiers that fit on one line, and the
+  comparisons of `lemma_ip5_by_example`.
+- **Cause**: verusfmt was not in the container when the spec was
+  written, so its layout was by hand.
+- **Bug**: none.
+- **Follow-up**: laid out by verusfmt in this entry's commit. Its
+  release unpacks and runs in the container.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, `kyubi` does not compile beside another feature, limit
 
 - **Check**: `cargo clippy` in the cloud container, on the merge of the
@@ -5699,6 +5715,25 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the start leaves the accounts for `main` once they are
   shown.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, four slips in custom emoji and stickers, slip
+
+- **Check**: `check.yml`'s clippy, run 51322252189, and the workspace's
+  tests in the cloud container.
+- **Change under test**: the interface of custom emoji and stickers
+  (D510 to D512) and the answers to its review.
+- **What failed**: a new unit test did not compile, since a name it uses
+  was not imported; the same test then read a list that another part of
+  it had replaced; the pinned schema of the automation protocol was of
+  60, not 61; and the egress inventory named a method, where it can find
+  functions of a module only.
+- **Cause**: the test was run from a build made before the edit, so it
+  passed without the new lines; the snapshot and the inventory are read
+  by crates that were not run after the edit.
+- **Bug**: none.
+- **Follow-up**: all four put right in this entry's commit. A test
+  binary is copied only from a build that ended well.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-23, rustdoc of the icons' thickness, slip

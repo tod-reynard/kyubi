@@ -88,6 +88,7 @@ mod context_menu_tests;
 pub(crate) mod create_join;
 #[cfg(test)]
 mod create_join_tests;
+mod custom_emoji;
 pub use attachment_review::ReviewSnap;
 mod dividers;
 mod draft_text;
@@ -235,6 +236,7 @@ pub(crate) use staged::Seat;
 mod start;
 mod status;
 pub(crate) mod status_bar;
+mod stickers;
 pub(crate) mod switcher;
 mod text_dialog;
 mod text_select;
@@ -497,6 +499,8 @@ pub struct Workspace {
     avatars: avatars::AvatarsUi,
     /// The previews of images in messages (`previews.rs`).
     previews: previews::PreviewsUi,
+    /// The image packs of the rooms (`custom_emoji.rs`).
+    packs: custom_emoji::PacksUi,
     /// The files being saved (`media.rs`).
     media: media::MediaUi,
     /// A message being forwarded (`forward.rs`).
@@ -774,6 +778,7 @@ impl Workspace {
             navigator: navigator::NavUi::default(),
             avatars: avatars::AvatarsUi::new(cx),
             previews: previews::PreviewsUi::new(cx),
+            packs: custom_emoji::PacksUi::new(cx),
             media: media::MediaUi::default(),
             forwards: forward::ForwardUi::default(),
             viewer: None,
@@ -1080,6 +1085,9 @@ impl Workspace {
             self.lists.remeasure();
             self.threads.remeasure();
             self.focused.remeasure();
+            if let Some(picker) = &self.emoji_picker {
+                picker.remeasure(cx);
+            }
             self.search.remeasure();
             for editor in self.editors.values() {
                 editor.remeasure();
@@ -3168,6 +3176,9 @@ impl Workspace {
                 }))
                 .on_action(cx.listener(|this, _: &composer::PickEmoji, w, cx| {
                     this.pick_emoji(w, cx);
+                }))
+                .on_action(cx.listener(|this, _: &composer::PickSticker, w, cx| {
+                    this.pick_sticker(w, cx);
                 }))
                 .on_action(cx.listener(|this, _: &composer::Complete, w, cx| {
                     this.complete(w, cx);
@@ -5364,6 +5375,10 @@ impl Workspace {
                 this.preview_answered(index, room, preview, answer);
                 None
             }
+            kyubi_matrix::account::actor::AccountEvent::ImagePacks { room, packs } => {
+                this.packs_loaded(index, room, packs, cx);
+                None
+            }
             kyubi_matrix::account::actor::AccountEvent::Pins(event) => {
                 this.pins.apply(index, event);
                 None
@@ -5496,6 +5511,7 @@ impl Workspace {
             if synced {
                 this.avatars.ask_again(Some(index));
                 this.previews.ask_again(Some(index));
+                this.packs.ask_again(index);
                 // A restored panel that waits for this account is
                 // asked about again (D110).
                 this.account_synced(index, cx);

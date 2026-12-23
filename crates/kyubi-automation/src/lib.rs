@@ -1129,13 +1129,23 @@ fn rich(r: &kyubi_ui::snapshot::RichSnap) -> RichSnapshot {
 }
 
 /// The open emoji picker.
-fn emoji_snapshot(picker: &EmojiPickerSnap) -> EmojiPickerSnapshot {
+/// The names of a pack and of its pictures are somebody's text, as `clear`
+/// allows.
+fn emoji_snapshot(picker: &EmojiPickerSnap, clear: Option<&RevealPermit>) -> EmojiPickerSnapshot {
+    let named = |name: &String| {
+        if picker.picture {
+            shown(name, clear)
+        } else {
+            name.clone()
+        }
+    };
     EmojiPickerSnapshot {
         of: picker.of.to_owned(),
+        shows: picker.shows.to_owned(),
         query_chars: picker.query_chars,
         listed: picker.listed,
-        category: picker.category.map(str::to_owned),
-        selected: picker.selected.map(str::to_owned),
+        category: picker.category.as_ref().map(named),
+        selected: picker.selected.as_ref().map(named),
     }
 }
 
@@ -1551,7 +1561,9 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .map(|c| Box::new(completion_snapshot(c, clear))),
             command: command.as_ref().map(|c| Box::new(command_snapshot(c))),
             rooms: rooms.as_ref().map(|r| Box::new(rooms_snapshot(r))),
-            emoji_picker: emoji_picker.as_ref().map(|e| Box::new(emoji_snapshot(e))),
+            emoji_picker: emoji_picker
+                .as_ref()
+                .map(|e| Box::new(emoji_snapshot(e, clear))),
             send_as: send_as.as_ref().map(|s| SendAsSnapshot {
                 send: s.send.to_owned(),
                 account: format!("acct:{account}"),
@@ -1831,7 +1843,9 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .map(|c| Box::new(completion_snapshot(c, clear))),
             command: command.as_ref().map(|c| Box::new(command_snapshot(c))),
             rooms: rooms.as_ref().map(|r| Box::new(rooms_snapshot(r))),
-            emoji_picker: emoji_picker.as_ref().map(|e| Box::new(emoji_snapshot(e))),
+            emoji_picker: emoji_picker
+                .as_ref()
+                .map(|e| Box::new(emoji_snapshot(e, clear))),
             link: link.as_ref().map(|l| Box::new(link_ask(l, clear))),
             send_as: send_as.as_ref().map(|s| SendAsSnapshot {
                 send: s.send.to_owned(),

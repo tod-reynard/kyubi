@@ -1065,6 +1065,7 @@ fn note_row(content: &serde_json::Value) -> TimelineRow {
             utd: None,
             replaces: kyubi_matrix::account::edits::Replaces::Nothing,
             unsent: None,
+            emoji: Arc::default(),
         })),
         face: kyubi_matrix::account::avatars::Face::default(),
         mention: false,

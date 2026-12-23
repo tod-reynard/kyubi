@@ -233,7 +233,7 @@ attempt, successful or not, is recorded in
 | 114 | The command language | `kyubi-core::command` | CL-1 to CL-22, but for CL-19, retired | What stands behind a slash command's name is read by one reader and the command's own table of flags and arguments, and the first mistake refuses the whole command, as does what is missing; no flag becomes part of a reason or of another flag's value, whatever dash or white space it is typed with, and a mention is one word whatever its name holds and no part of a flag; any text can be given as a value and comes back as it was; what completes at the caret is what running takes the word for; a word is told for a whole ID, a pattern or a bare name, and a pattern that names everybody is found however it is written ([D460, D461, D462](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23, one lemma of CL-8 only for tables whose flags' names hold none of the white space it lists |
 | 115 | Moderation | `kyubi-core::moderation` | MO-1 to MO-23 | A person is invited, removed, banned, unbanned or given a power level only as the authorization rules of room version 12 allow it, never by an account outside the room, and a creator is never acted on but by an invitation; a removal, a ban, many acts, a list from a pattern and what the account could not take back ask first, `--yes` never answers the last two, and what became lasting after the user agreed is asked again; an agreement to an act answers only for the room, person, act and membership it was given for, and one to opened permissions or shut out servers only for its room; an act, an edit of a setting, of the permissions and of the server access list each take a permit that holds what may be sent; encryption, a room opened to anyone or read by anyone, a permission for everyone, a fall of the account's own level and servers shut out are each asked about, exactly; no permit exists for a server access list that does not let the account's own server in; an entry has a fault exactly when no server's name could match it ([D470](architecture.md#decision-records), [D471](architecture.md#decision-records), [D472](architecture.md#decision-records), [D473](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 116 | Names of saved layouts | `kyubi-core::saved_layouts` | SV-1 to SV-6 | A layout is saved or renamed only under a name of 1 to 40 characters, with single spaces and none at the ends, that is neither a preset's nor `previous`; a name that is taken is asked about before its layout is replaced, and a rename never takes another layout's name; a profile that keeps 100 layouts gets no new one; what was saved opens by its name ([D480](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23 |
-| 118 | Image packs | `kyubi-core::image_packs` | IP-1 to IP-7 | Every image pack that was seen is listed once, the nearest first, in the content of the specification's event where there is one; an image is for what it says, or what its pack says, or both uses; a custom emoji is called by its title, or else its alt, without colons and white space at the ends; a room's packs are asked for again only after ten minutes ([D510, D511](architecture.md#decision-records)); specified 2026-12-23, not proved |
+| 118 | Image packs | `kyubi-core::image_packs` | IP-1 to IP-7 | Every image pack that was seen is listed once, the nearest first, in the content of the specification's event where there is one; an image is for what it says, or what its pack says, or both uses; a custom emoji is called by its title, or else its alt, without colons and white space at the ends; a room's packs are asked for again only after ten minutes ([D510, D511](architecture.md#decision-records)); specified and proved 2026-12-23 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -32462,9 +32462,10 @@ image of one is for, what a custom emoji in a message is called and when
 a room's packs are asked for again
 ([D510, D511](architecture.md#decision-records)) are choices over plain
 data, so under D15 the core makes them: `kyubi-core::image_packs`,
-specified on 2026-12-23 by the verus-specifier, not proved.
+specified on 2026-12-23 by the verus-specifier, audited and proved the
+same day.
 
-*Sketch (as frozen):*
+*Sketch (as frozen, and proved):*
 
 ```rust
 pub struct PackSeen { pub room: u64, pub key: u64, pub place: u32, pub older: bool }
@@ -32498,11 +32499,12 @@ the workspace for `packs_due`. What the shell is to do:
   enabled for every room under the older name and listed by its
   specification's event from a space stands with the enabled ones, and
   the entry the answer names says 3.
-- **The SDK leaves out a pack without images.** Where a room emptied a
-  pack under the specification's name and an older event still holds
-  images, the core sees the older one alone and lists it, though D511
-  has the specification's win. A shell that wants it otherwise passes an
-  entry for the empty one and leaves out what is listed without images.
+- **A pack without images never comes in**, under either name (D511,
+  made clear on 2026-12-23 after the audit). The SDK leaves such packs
+  out, and the shell does before the call, not after it: an empty newer
+  event would otherwise hide the older one's images.
+- **`older` is of the event that holds the images.** Which name enabled
+  the pack for every room shows in `place` alone.
 - **`asked` is set when the request goes out**, not when it is answered,
   so that no second one goes out beside it.
 
@@ -32567,6 +32569,7 @@ entries, and an order without ties.
 - That the shell's numbers tell rooms and state keys apart, that the
   account's own pack has a room number no room has, and that `place` and
   `older` say what was seen.
+- That the shell leaves out packs without images before it asks.
 - That the shell passes the entries in a fixed order, and asks
   `packs_due` before each request with times of one clock.
 - That what it passes to `picture_name` is UTF-8, and that it cuts the
