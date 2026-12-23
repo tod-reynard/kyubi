@@ -60,7 +60,9 @@
 //! has joined or has asked to join: what it may do about it, which way it is
 //! left, and what leaving it warns of ([`membership`]). For the quick switcher
 //! and the new-tab panel: which places a query lists, and in which order
-//! ([`switcher`]).
+//! ([`switcher`]). For the status bar: how long a message stays, whether the
+//! bar and the accounts' routes are drawn, and which accounts are
+//! ([`status_bar`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -187,6 +189,8 @@ pub mod settings_search;
 pub mod settle;
 
 pub mod space;
+
+pub mod status_bar;
 
 pub mod storage;
 

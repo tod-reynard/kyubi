@@ -70,12 +70,11 @@ and time is never read.
 `custom_event`, `dirs`, `action_answer`, `room_tree`, `sync_restart`,
 `log_filter`, `id_escape`, `emoji`, `log_order`, `settings_search`,
 `room_order`, `readers`, `copied`, `message_search`, `quiet`,
-`membership`, `switcher`, plus `trusted`. The names for components 8 to
-18 are **proposed**. A new decision gets its own module, or a fold into
-an existing one as verification.md proposes, never a helper in the shell
-crate that needed it.
-
-Kept sends (component 99) are `send_queue`'s.
+`membership`, `switcher`, `status_bar`, plus `trusted`. The names for
+components 8 to 18 are **proposed**. A new decision gets its own module,
+or a fold into an existing one as verification.md proposes, never a
+helper in the shell crate that needed it. Kept sends (component 99) are
+`send_queue`'s.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -222,7 +221,7 @@ From
   (message search), `QT-` (quiet and its reasons), `JL-` (joining and
   leaving a room), `QS-` (the quick switcher's order), `RF-` (received
   files), `WR-` (what a re-encoded picture is written with, in
-  `attachment`). The ranges are in the
+  `attachment`), `BA-` (the status bar). The ranges are in the
   [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID

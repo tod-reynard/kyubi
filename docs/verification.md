@@ -110,6 +110,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [103. Message search](#103-message-search)
   - [104. The quick switcher's order](#104-the-quick-switchers-order)
   - [99. Kept sends](#99-kept-sends)
+  - [109. The status bar](#109-the-status-bar)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -198,6 +199,7 @@ attempt, successful or not, is recorded in
 | 103 | Message search | `kyubi-core::message_search` | MS-1 to MS-11 | A search finds exactly the messages every word of the query finds, and none without a word: a word that starts with `from:` or `has:` by a mark that begins with it, any other word by standing in the message's text; the results kept are the newest up to the limit, those of one time in the order found; exactly the places a word covers are highlighted, in spans that rise and do not touch; the part shown of a long text is as long as fits and begins a quarter of that before the first span, as far as the text allows; the valid edit with the greatest time stands, of equal times the last listed; and older messages are asked for until a page brings a message the search did not hold, the room's start, a page that fails or the last page allowed ([D360, D361](architecture.md#decision-records)); specified and proved 2026-12-22 (ledger) |
 | 104 | The quick switcher's order | `kyubi-core::switcher` | QS-1 to QS-8 | The switcher lists exactly the places a query finds in their name or their words, `#` among rooms and `@` among direct messages, each once; with nothing typed, the five focused last come first, the latest ahead, then those with a mention, those with something unread and the rest as given, and the place the focus is in is last; with something typed, places found by name come before those found by other words, each part by score, and ties stand as with nothing typed ([D370](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 99 | Kept sends | `kyubi-core::send_queue` | SQ-1 to SQ-9 | What an account's send queue kept after a failure goes again after each step of the account into `Syncing`, and, after a failed send or reports that were missed, when the account's one timer ends; a report starts that timer only while none is pending, with a delay from the sync restarts' window for the timers armed since a request was last sent (1–2 s to 30–60 s, never at once), so rooms that fail together count once; the state is read when the switch is made, for a step as for the timer, and only `Syncing` and `Error` pass, so no signed-out, paused, stopped, locked or unsupported account sends anything again and none waiting for its Tor bridge; over any run, while something is kept either its report is still to come, or the timer is pending, or a switch a step asked for is, or the account is not `Syncing`, so nothing is forgotten ([D320](architecture.md#decision-records), [D11](architecture.md#decision-records), [D6](architecture.md#decision-records)); specified 2026-12-22, amended after the audit and verified the same day |
+| 109 | The status bar | `kyubi-core::status_bar` | BA-1 to BA-9 | A message stays 60 ms for each character, at least 6 s and at most 20 s, and a failure or a message that is kept has no limit; a hidden bar is drawn while it has a message; an account that syncs is fine, one that connects, waits for Tor or is paused waits, and any other is in trouble; routes are said for all accounts once one does not go directly; at most six accounts are drawn, in the list's order, those in trouble chosen first, then those that wait ([D420](architecture.md#decision-records)); specified 2026-12-22, not proved yet |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -507,6 +509,7 @@ existing one:
 | Which settings the settings editor lists under a query, and which scope file a setting the edited one may not hold is set in | [55. Settings search](#55-settings-search) | [D150](architecture.md#decision-records) |
 | In which order the log viewer's table draws its rows under a sort, and the sort a press on a header, a reversal or a step to the next column gives | [58. The log table's order](#58-the-log-tables-order) | [D155](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#logviewer) |
 | Which parts of a selected stretch of a message's text are copied as text, and which as "(spoiler)" | [86. Copied text](#86-copied-text) | [D207](architecture.md#decision-records) |
+| How long a message stays in the status bar, whether the bar is drawn, how an account's state counts in it, whether the accounts' routes are said, and which accounts are drawn | [109. The status bar](#109-the-status-bar) | [D420](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-status-bar) |
 | Whether a log value holds a credential, so that the ring keeps no clear form of it | [6. Log redactor](#6-log-redactor), LR-13 | [D155](architecture.md#decision-records) |
 | Whether an edit meant for the centre's tab groups may run on a tab group, or which dock the group is in | [61. Docks and the centre's edits](#61-docks-and-the-centres-edits) | [D160](architecture.md#decision-records) |
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
@@ -26659,6 +26662,135 @@ Failures of the SDK's own store are outside SQ-6 too:
 by induction, and the window by component 45's lemmas. The ledger entry
 gives what was measured.
 
+### 109. The status bar
+
+**Purpose.** What the bar at the window's foot shows, and for how long
+([D420](architecture.md#decision-records);
+[ui-and-keyboard.md](ui-and-keyboard.md#the-status-bar)). Five decisions
+over plain data, which under [D15](architecture.md#decision-records) are
+the core's, in `kyubi-core::status_bar`. Specified on 2026-12-22 by the
+verus-specifier (ledger entry "The status bar"); not audited and not
+proved yet. The timings, the count of accounts and what is said when are
+proposed values of D420.
+
+*Sketch (as frozen):*
+
+```rust
+pub const MAX_DRAWN: usize = 6;
+pub enum Tone { Fine, Waiting, Trouble }
+pub struct DrawnAccounts { pub places: Vec<usize>, pub more: usize }
+pub fn message_time(kind: TextKind, chars: u32, keep: bool) -> (time: Option<u32>)
+    ensures time == spec_message_time(kind, chars, keep), /* and the clauses below */;
+pub fn bar_drawn(shown: bool, message: bool) -> (drawn: bool)
+    ensures drawn == (shown || message), /* and the clauses below */;
+pub fn state_tone(state: AccountState) -> (tone: Tone)
+    ensures tone == spec_state_tone(state), /* and the clauses below */;
+pub fn routes_said(routes: &[NetworkPolicy]) -> (said: bool)
+    ensures said == spec_routes_said(routes@), /* and the clauses below */;
+pub fn drawn_accounts(states: &[AccountState]) -> (drawn: DrawnAccounts)
+    ensures drawn.places@ == spec_places(states@, states@.len() as int), /* and the clauses below */;
+```
+
+**What the shell supplies** (`kyubi-ui`'s status bar, written in the
+same change):
+
+- `kind`, the `TextKind` that the place which put the text stated
+  (component 19, AG-9). The shell calls a text a refusal when it starts
+  with "Refused" and otherwise a result, unless the place says it is a
+  failure ([Q331](open-questions.md#for-the-user)), so a failure put as
+  plain text has a time limit;
+- `chars`, the number of characters of the message, or the largest `u32`
+  when there are more: from 334 on the answer is the same;
+- `keep` and `shown`, the settings `appearance.status_bar.keep_messages`
+  and `appearance.status_bar.shown`;
+- `states` and `routes`, one entry for each account of the bar's list,
+  those not drawn included, both in the order the accounts are drawn in.
+
+The time is counted by the shell: while the window is active, and from
+the start again when it becomes active or the message is uncovered.
+
+**Properties.**
+
+- BA-1. What has no limit. A message stays until it is dismissed or
+  replaced exactly when it says a failure or messages are kept. Second
+  statements: the literal clauses (a failure, `keep`, and neither) and
+  `lemma_ba2_times_in_values`.
+- BA-2. How long. Any other message stays 60 ms for each character, at
+  least 6,000 ms and at most 20,000. Second statements: the literal
+  clauses by length (up to 100 characters, 100 to 333, from 334), which
+  alone fix the time, and `lemma_ba2_times_in_values`.
+- BA-3. Whether the bar is drawn. It is, exactly when the setting shows
+  it or it has a message. Second statement: the literal clauses, one for
+  each of the four cases.
+- BA-4. How a state counts. An account that syncs is `Fine`; one that
+  connects, waits for Tor or is paused is `Waiting`; one that is
+  offline, on a sync error, locked, on an unsupported server, to sign in
+  again, signed out or stopped is `Trouble`. Second statement: the
+  literal clauses, the states of each tone listed as "exactly when".
+- BA-5. Whether routes are said. They are, exactly when some account's
+  network policy is not `direct`. Second statements: the literal clause
+  that some account goes over Tor, the user's Tor or a proxy, where
+  `spec_routes_said` denies that all go directly, and
+  `lemma_ba5_routes_in_values`.
+- BA-6. How many are drawn. All of up to six accounts, and exactly six
+  of more; `more` is the number of the others. Second statements: the
+  literal clauses, with the number written out, and
+  `lemma_ba8_drawn_in_values`.
+- BA-7. The order. The accounts drawn stand in the order of the list,
+  each once. Second statements: the literal clauses (places in the list,
+  rising) and `lemma_ba8_drawn_in_values`.
+- BA-8. Which are drawn. An account in trouble comes before one that
+  waits, one that waits before one that syncs, and of two that count
+  alike the earlier. Second statements: the literal clauses on an
+  account left out (if it does not sync, none drawn syncs; if it is in
+  trouble, all drawn are; it comes after every one drawn that counts
+  alike), where `spec_ahead` counts the accounts ahead of one; and
+  `lemma_ba8_drawn_in_values`.
+- BA-9. Totality. The five functions have no precondition and never
+  panic, for any length and any number of accounts. Second statement:
+  the signatures.
+
+*Determinacy.* The literal clauses alone fix each answer: those of BA-6
+to BA-8 leave one list of places, which was tried for every list of up
+to nine accounts (ledger entry). The stubs of the frozen spec fail their
+contracts: no limit for a result, a bar never drawn, every state fine,
+routes never said, no account drawn.
+
+**Readings chosen**, where D420 is silent or says two things:
+
+- **A refusal has a time limit.** "What failed stays" is said of
+  failures alone, as in ui-and-keyboard.md; a refusal leaves as a result
+  does.
+- **The least time holds for an empty message too**, and the time is
+  exact, not rounded to seconds. What a character is, is the shell's: a
+  count of Unicode scalar values gives an emoji of several more time.
+- **Offline is trouble.** D420 gives the warning colour to an account
+  that "needs the user", which one that is offline may not;
+  ui-and-keyboard.md lists it, and the list is followed.
+- **A paused account does not sync**, though the user paused it, so it
+  is drawn before one that syncs.
+- **"Those that do not sync are never the ones left out" cannot hold for
+  more than six.** Then those in trouble are drawn first and those that
+  wait after them. Up to six are always drawn: when one that does not
+  sync is left out, the six drawn do not sync either.
+- **The count is not one of the six.** Seven accounts are six and a
+  count of one.
+- **Which are drawn does not change their order.** An account in trouble
+  stays at its place in the list and does not move to the front.
+- **Routes are read of every account**, also of one that is not drawn,
+  and are said where all accounts go the same way that is not direct,
+  and for a single one. A proxy and the user's own Tor count as Tor
+  does. Without an account nothing is said.
+- **Any message draws a hidden bar**, a result as much as a refusal. An
+  account in trouble does not: whether one is, is not an input.
+
+**Not proved.** That the shell counts the time as said above, takes the
+message away when it is up, and draws what is answered; the words for a
+state, which name it in full; that `routes` and `states` speak of the
+same accounts.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -26858,6 +26990,7 @@ island lands.
 | The quick switcher's order | `kyubi-ui` | Built 2026-12-22 by the switcher's implementer, from D370 and the prose of QS-1 to QS-8 ([D77](architecture.md#decision-records)). `src/switcher_order_tests.rs`: a table of eight places read off D370; random lists of up to eight places of every kind, with a mention, something unread, both or neither, against an order written with the standard library's stable sort, for nothing typed, a sigil, a word and a word after a sigil, with visits repeated, past the end and to the place the focus is in (2,000 cases; how well a text matches is `rank`'s, component 15); and `enter` twice, which comes back. `src/workspace/view_tests/switcher.rs`, `the_layout_names_the_rooms_in_the_order_visited`: rooms focused one after another, which `Layout::visited` names in that order (LT-58) |
 | Kept sends | `kyubi-matrix` | Built in part, 2026-12-22, in `tests/send_queue.rs`, by neither Verus role ([D77](architecture.md#decision-records)), written from D320 and not from the specification functions: counts 0 to 39, with and without a seed, against D107's windows written out in milliseconds; `switches_on` over every pair of states and `switch_due` over every state; and random runs of reports with a timer that ends or stays, for what arms it and how the count moves. In `kyubi-e2e`'s `outage` module: messages sent while the network is cut go out once after it is back (B39), one refused with a server error while sync runs goes out without a step of the state, and what an earlier run left goes out once the room list is complete. Not built: the simulated queue, which would ask at the end of a random run of failures, reports, steps, timers and late switches whether what is kept still goes out, and that nothing went out in a state other than `Syncing` and `Error` |
 | What a re-encoded picture is written with | `kyubi-media` | Built for WR-1 to WR-7 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-22, `tests/written.rs`), written from D290 without reading `written`'s specification functions: `clear_hidden` over random pixels against a walk over the pixels; `kept_name` over random stems and extensions in random case, for JPEG and WebP, against the standard library's `Path::extension`; and pictures sent through the re-encode and decoded again, with no colour under a pixel of alpha 0. AT-20, AT-21, AT-23 and AT-32 go through the real decoder and encoder in `tests/pipeline.rs` since the same day, and a still image's re-encode is clean and gets a permit with no question |
+| The status bar | `kyubi-ui` | Not built ([TODO.md](../TODO.md)): owed by neither Verus role ([D77](architecture.md#decision-records)), written from D420 and ui-and-keyboard.md without reading `status_bar`'s specification functions: `message_time` for each kind, kept and not, at every length up to 400 and at the largest, against the two sentences of the design; `bar_drawn` over its four inputs; `state_tone` over every state, the list built through a `match` with no wildcard, against the design's two lists of words; `routes_said` over every list of up to four policies; `drawn_accounts` over every list of up to nine accounts of one state a tone, and random longer ones of all states, against a stable sort by tone cut to six and put back in the list's order |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real
