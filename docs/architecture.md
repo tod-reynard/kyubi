@@ -9401,14 +9401,18 @@ as said below. The rest of D441 stands.
   navigator. A room opens as the panel's account where that one is in
   it, and otherwise as the first of the rail that is. A click on a
   badge, or `a` on the selected room before `enter`, opens it as another
-  (**proposed**). Its name and picture are the ones that account sees.
+  (**proposed**). Its name is the one that account sees. Its picture is
+  asked for only where the panel's account is in the room, as that one
+  sees it; where it is not, one that is here already is drawn, or the
+  room's initials, so that drawing the list has no other account ask.
 - **Each account asks its own homeserver** which rooms it shares, over
   its own route, when the user opens the panel or refreshes it, where
   that homeserver offers the request. So each of those homeservers
   learns that its account looked at the person. The panel's account asks
   at once and the others take turns in the queue of D332, one to five
-  seconds apart. Another account that is not syncing is not asked: the
-  panel lists what its store has and says that it was offline.
+  seconds apart. An answer that comes in pages is read to its end in one
+  turn. Another account that is not syncing is not asked: the panel
+  lists what its store has and says that it was offline.
 - **Names of devices** come from the panel's account where it has them.
   A homeserver need not tell others what its users call their devices,
   and Synapse by default does not

@@ -19,7 +19,7 @@ use kyubi_matrix::account::downloads::FileKey;
 use kyubi_matrix::account::members::{ChatError, MembersCommand, Membership, Power, Role};
 use kyubi_matrix::account::person::{
     Asked, CutText, DeviceOf, OtherField, PersonCommand, PersonDetails, PersonEvent, PersonIn,
-    PersonRef, ProfileFields, SeenRoom, Verified,
+    PersonRef, ProfileFields, RoleThere, SeenRoom, Verified,
 };
 use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey};
 use kyubi_matrix::account::reporting::Subject;
@@ -95,6 +95,10 @@ impl AccountHandle for Knowing {
             }
             Command::RequestMemberVerification { user, .. } => format!("verify {}", user.0),
             Command::ViewImage { file, .. } => format!("view {}", file.0),
+            Command::LoadAvatars { wants } => {
+                let wants: Vec<String> = wants.iter().map(|w| w.avatar.0.to_string()).collect();
+                format!("pictures {}", wants.join(" "))
+            }
             Command::LoadPreviews { wants } => {
                 // What the media rules decide on is not the view's to ask.
                 let clicked: Vec<String> = wants
@@ -155,7 +159,11 @@ pub(super) fn seen(id: &str, room: u64, name: &str) -> SeenRoom {
         space: false,
         person: true,
         nick: None,
-        role: Some((Role::User, Power::Level(0))),
+        role: Some(RoleThere {
+            role: Role::User,
+            power: Power::Level(0),
+            everyone: 0,
+        }),
     }
 }
 

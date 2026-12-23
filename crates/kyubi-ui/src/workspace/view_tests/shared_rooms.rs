@@ -16,10 +16,10 @@ use std::time::Duration;
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_core::account_state::AccountState;
 use kyubi_core::person::DeviceReads;
-use kyubi_matrix::account::avatars::Face;
+use kyubi_matrix::account::avatars::{AvatarKey, Face};
 use kyubi_matrix::account::members::{Membership, Power, Role};
 use kyubi_matrix::account::person::{
-    Asked, CutText, DeviceOf, PersonDetails, PersonEvent, PersonRef, Seen, SeenRoom,
+    Asked, CutText, DeviceOf, PersonDetails, PersonEvent, PersonRef, RoleThere, Seen, SeenRoom,
 };
 use kyubi_matrix::account::rows::{RoomKey, SpaceTab};
 
@@ -540,6 +540,50 @@ fn names_are_asked_for_when_the_devices_have_come(cx: &mut TestAppContext) {
         wait(cx, LONG);
         assert_eq!(said(&heard[1]), turns, "{asked:?}");
     }
+
+    // A refresh while the devices are still asked for takes nothing away.
+    cx.simulate_keystrokes("d");
+    settle(cx);
+    let running = PersonDetails {
+        devices_asked: Asked::Running,
+        ..empty
+    };
+    tell(&workspace, cx, running);
+    cx.simulate_keystrokes("r");
+    settle(cx);
+    wait(cx, LONG);
+    assert_eq!(said(&heard[1]), ["turn refreshed online rooms"]);
+    tell(&workspace, cx, read(Asked::Answered));
+    wait(cx, LONG);
+    assert_eq!(said(&heard[1]), ["turn keys online rooms names"]);
+}
+
+/// The picture of a room is asked for through the view's own account alone,
+/// which the user looks through. The others ask for nothing but at their
+/// turns, so a room only they are in shows its initials (D442).
+#[gpui::test]
+fn drawing_the_rooms_has_no_other_account_ask(cx: &mut TestAppContext) {
+    let (workspace, heard, cx) = viewed(cx, 2);
+    let pictured = |id: &str, room, name: &str, avatar| SeenRoom {
+        face: Face {
+            avatar: Some(AvatarKey(avatar)),
+            ..Face::default()
+        },
+        ..seen(id, room, name)
+    };
+    tell(&workspace, cx, in_rooms(vec![pictured("tea", 1, "Tea", 7)]));
+    assert!(said(&heard[0]).contains(&"pictures 7".to_owned()));
+    let theirs = vec![
+        pictured("tea", 41, "Tea", 17),
+        pictured("yarn", 42, "Yarn", 18),
+    ];
+    looked(&workspace, cx, 1, knows(theirs));
+    // The one both are in opens as the other account now.
+    cx.simulate_keystrokes("shift-j a");
+    settle(cx);
+    wait(cx, LONG);
+    assert_eq!(lists(&workspace, cx).0[0].account, 2);
+    assert_eq!(said(&heard[1]), ["look", "turn opened online rooms"]);
 }
 
 /// Spaces stand in a group of their own after the rooms, and the keys go
@@ -584,15 +628,24 @@ fn a_role_belongs_to_its_room(cx: &mut TestAppContext) {
         nick: nick.map(text),
         ..seen(id, room, id)
     };
-    let level = |role, level| Some((role, Power::Level(level)));
+    let there = |role, power, everyone| {
+        Some(RoleThere {
+            role,
+            power,
+            everyone,
+        })
+    };
+    let level = |role, level| there(role, Power::Level(level), 0);
     tell(
         &workspace,
         cx,
         in_rooms(vec![
             with("a", 1, level(Role::Moderator, 50), Some("Hana")),
             with("b", 2, level(Role::User, 30), Some("Hana S.")),
-            with("c", 3, Some((Role::Creator, Power::Creator)), None),
+            with("c", 3, there(Role::Creator, Power::Creator, 0), None),
             with("d", 4, None, None),
+            // Whoever has no level of their own has 10 in this one.
+            with("e", 5, there(Role::User, Power::Level(10), 10), None),
         ]),
     );
     let (rooms, _, _) = lists(&workspace, cx);
@@ -607,6 +660,7 @@ fn a_role_belongs_to_its_room(cx: &mut TestAppContext) {
             (Some("user"), Some(30), Some("Hana S.")),
             (Some("creator"), None, None),
             (None, None, None),
+            (Some("user"), Some(10), None),
         ]
     );
     let panel = focused(&workspace, cx).0.raw();
@@ -624,6 +678,7 @@ fn a_role_belongs_to_its_room(cx: &mut TestAppContext) {
     let read = facts(cx);
     assert!(read.contains("Moderator, power level 50"));
     assert!(read.contains("Power level 30"));
+    assert!(read.contains("Member, power level 10"));
     assert!(!read.contains("Membership:"), "they are in the room");
     let banned = PersonDetails {
         membership: Some(Membership::Banned),

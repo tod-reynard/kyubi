@@ -1226,10 +1226,10 @@ impl Workspace {
         let (account, room) = self.members_of_raw(panel)?;
         match self.acted_on(panel, account, room).as_slice() {
             [member] if member.membership == Membership::Joined => {
-                let list = self.members.lists.get(&(account, room));
-                let rights = list.and_then(|list| list.rights);
-                let everyone = rights.map_or(0, |rights| rights.users_default);
-                Some(role_words(member.role, member.power, everyone))
+                // Without the room's levels it is not known what the ordinary
+                // one is called.
+                let rights = self.members.lists.get(&(account, room))?.rights?;
+                Some(role_words(member.role, member.power, rights.users_default))
             }
             _ => None,
         }

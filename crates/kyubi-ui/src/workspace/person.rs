@@ -1193,7 +1193,11 @@ impl Workspace {
                 shared,
                 name.as_deref(),
                 place,
-                (selected == Some(at), self.mutual_opens_as(key, shared)),
+                (
+                    selected == Some(at),
+                    self.mutual_opens_as(key, shared),
+                    whom.0,
+                ),
                 |account| {
                     Box::new(actions::OpenRoom {
                         room: Some(number),
@@ -1825,8 +1829,8 @@ impl Workspace {
             account: self.mutual_opens_as(key, shared) + 1,
             accounts: shared.accounts().iter().map(|at| at + 1).collect(),
             nick: shared.nick(name),
-            role: role.map(|(role, _)| role.name()),
-            power: role.and_then(|(_, power)| match power {
+            role: role.map(|there| there.role.name()),
+            power: role.and_then(|there| match there.power {
                 Power::Creator => None,
                 Power::Level(level) => Some(level),
             }),

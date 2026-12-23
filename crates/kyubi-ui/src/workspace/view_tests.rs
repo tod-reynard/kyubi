@@ -2021,7 +2021,7 @@ mod message_edit;
 mod drafts;
 
 /// The slash commands (`slash.rs`, `room_commands.rs`, `command_line.rs`).
-mod commands;
+pub(super) mod commands;
 /// The completion menu and the emoji picker, with a fake account that says
 /// whom it may mention (`view_tests/completion.rs`).
 mod completion;

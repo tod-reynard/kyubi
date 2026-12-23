@@ -21,8 +21,8 @@ use kyubi_matrix::account::SendTo;
 use kyubi_matrix::account::actor::{AccountEvent, Busy};
 use kyubi_matrix::account::members::{Membership, Power, Role};
 use kyubi_matrix::account::person::{
-    Asked, People, PersonCommand, PersonDetails, PersonEvent, PersonIn, PersonRef, Seen, SeenRoom,
-    Turn, Verified,
+    Asked, People, PersonCommand, PersonDetails, PersonEvent, PersonIn, PersonRef, RoleThere, Seen,
+    SeenRoom, Turn, Verified,
 };
 use kyubi_matrix::account::rows::Keys;
 use matrix_sdk::Client;
@@ -542,9 +542,11 @@ async fn every_shared_room_has_its_own_role() {
     let space = room_id!("!allotments:hs.test");
     for (room, level) in [(tea(), 50), (space, 30)] {
         let f = EventFactory::new().room(room).sender(ken());
+        let mut levels = f.power_levels().set_users([(ken(), level)]).into_content();
+        levels.users_default = if room == space { 30 } else { 0 }.into();
         let mut builder = JoinedRoomBuilder::new(room)
             .add_state_event(f.member(ken()).display_name("Ken Sato"))
-            .add_state_event(f.power_levels().set_users([(ken(), level)]));
+            .add_state_event(f.event(levels).state_key(""));
         let create = f.create(ken(), RoomVersionId::V10);
         builder = builder.add_state_event(if room == space {
             create.with_space_type()
@@ -557,6 +559,13 @@ async fn every_shared_room_has_its_own_role() {
     let mut rig = Rig::new(&client, &keys, ken());
     rig.open(Cause::Restored);
     let read = rig.next(|_| true).await;
+    let there = |role, level, everyone| {
+        Some(RoleThere {
+            role,
+            power: Power::Level(level),
+            everyone,
+        })
+    };
     let role = |room: &RoomId| {
         let seen = read.rooms.iter().find(|seen| seen.room == keys.room(room));
         let seen = seen.expect("the account is in it");
@@ -564,9 +573,14 @@ async fn every_shared_room_has_its_own_role() {
     };
     assert_eq!(
         role(tea()),
-        (false, Some((Role::Moderator, Power::Level(50))))
+        (false, there(Role::Moderator, 50, 0)),
+        "a moderator"
     );
-    assert_eq!(role(space), (true, Some((Role::User, Power::Level(30)))));
+    assert_eq!(
+        role(space),
+        (true, there(Role::User, 30, 30)),
+        "as everyone in that one"
+    );
 }
 
 /// How another account's panel looks through this one.

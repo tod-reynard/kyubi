@@ -598,19 +598,29 @@ fn the_role_somebody_has_is_said_where_it_is_changed(cx: &mut TestAppContext) {
         cx.update(|window, _| window.debug_a11y_tree_json())
             .expect("the tree is there")
     };
+    // Without the room's levels no role can be told from another.
+    list(cx, None);
+    let at = drawn(cx, "kyubi.panel.", ".member.2");
+    right_click(cx, at);
+    let read = tree(cx);
+    assert!(!read.contains("Role: ") && !read.contains("Change role"));
+    press(cx, "escape");
     for (rights, said) in [
-        (None, "Role: Moderator, power level 50"),
         (
-            Some(super::commands::rights()),
+            super::commands::ordinary(),
+            "Role: Moderator, power level 50",
+        ),
+        (
+            super::commands::rights(),
             "Change role (now: Moderator, power level 50)",
         ),
     ] {
-        list(cx, rights);
+        list(cx, Some(rights));
         let at = drawn(cx, "kyubi.panel.", ".member.2");
         right_click(cx, at);
         let read = tree(cx);
         assert!(read.contains(said), "{said}");
-        assert_eq!(read.contains("Change role"), rights.is_some());
+        assert_eq!(read.contains("Change role"), said.starts_with("Change"));
         press(cx, "escape");
     }
     press(cx, "shift-r");

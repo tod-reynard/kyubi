@@ -80,6 +80,13 @@ pub(super) fn rights() -> Rights {
     }
 }
 
+/// What an ordinary member may do in the same room.
+pub(crate) fn ordinary() -> Rights {
+    let mut rights = rights();
+    rights.own.power = moderation::Power::Level(0);
+    rights
+}
+
 fn member(user: u64, id: &str, membership: members::Membership) -> Member {
     Member {
         user: UserKey(user),

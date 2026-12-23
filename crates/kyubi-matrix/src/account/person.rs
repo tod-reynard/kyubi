@@ -30,7 +30,7 @@
 //! answer, when its turn has come. The names are read past its crypto store,
 //! so that nothing of its trust goes with them.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::time::Duration;
@@ -340,9 +340,20 @@ pub struct SeenRoom {
     pub person: bool,
     /// The name the person has there, where the store has it.
     pub nick: Option<CutText>,
-    /// The person's role and power level there, where the store has the
-    /// room's power levels and the person is in it.
-    pub role: Option<(Role, Power)>,
+    /// The person's role there, where the store has the room's power levels
+    /// and the person is in it.
+    pub role: Option<RoleThere>,
+}
+
+/// A person's role in one room.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RoleThere {
+    /// The role their power level amounts to.
+    pub role: Role,
+    /// Their power level.
+    pub power: Power,
+    /// The level of whoever has none of their own there.
+    pub everyone: i64,
 }
 
 /// What the account knows of a person.
@@ -723,7 +734,50 @@ impl Learnt {
 }
 
 /// The requests on their way, each with what keeps the account busy.
-type Answers<A> = FuturesUnordered<BoxFuture<'static, (A, Arc<BusyGuard>)>>;
+///
+/// They go out and come back only while this is polled: a task that reads
+/// its store does so in [`Self::while_out`], or its requests would leave
+/// after a long read, at another account's turn (D332, D442).
+struct Answers<A> {
+    out: FuturesUnordered<BoxFuture<'static, (A, Arc<BusyGuard>)>>,
+    /// Those that came while something else was waited for.
+    come: VecDeque<(A, Arc<BusyGuard>)>,
+}
+
+impl<A: Send + 'static> Answers<A> {
+    fn new() -> Self {
+        Self {
+            out: FuturesUnordered::new(),
+            come: VecDeque::new(),
+        }
+    }
+
+    /// Adds a request, which goes out when this is polled next.
+    fn send(&mut self, answer: BoxFuture<'static, A>, busy: &Arc<BusyGuard>) {
+        let busy = Arc::clone(busy);
+        self.out.push(async move { (answer.await, busy) }.boxed());
+    }
+
+    /// The next answer; none while no request is on its way.
+    async fn next(&mut self) -> Option<(A, Arc<BusyGuard>)> {
+        if let Some(come) = self.come.pop_front() {
+            return Some(come);
+        }
+        self.out.next().await
+    }
+
+    /// Waits for `reading`, with the requests going out before it starts.
+    async fn while_out<T>(&mut self, reading: impl Future<Output = T>) -> T {
+        let mut reading = std::pin::pin!(reading);
+        loop {
+            tokio::select! {
+                biased;
+                Some(answer) = self.out.next() => self.come.push_back(answer),
+                read = &mut reading => return read,
+            }
+        }
+    }
+}
 
 /// The task that follows one person.
 struct Follower {
@@ -777,7 +831,7 @@ impl Follower {
             // A burst of changes is read once.
             while changes.try_recv().is_ok() {}
             while keys_changed.next().now_or_never().flatten().is_some() {}
-            let details = self.read().await;
+            let details = answers.while_out(self.read()).await;
             if self.sent.as_ref() != Some(&details) {
                 let sent = self.events.send(AccountEvent::Person(PersonEvent::Read {
                     person: self.person,
@@ -796,8 +850,8 @@ impl Follower {
         self.user == self.room.own_user_id()
     }
 
-    /// What the core decides an ask from. Nothing here asks the homeserver:
-    /// one whose versions the store does not have is taken to offer no
+    /// What the core decides an ask from. Nothing here asks the homeserver
+    /// about anybody (see [`MutualPath::offered`]): one whose versions the store does not have is taken to offer no
     /// mutual rooms, and a device list whose state cannot be read is taken
     /// to be kept up to date, so that no key query goes out.
     async fn facts(&self) -> PersonFacts {
@@ -810,7 +864,7 @@ impl Follower {
 
     /// Adds the requests of `ask` to `answers`, which sends them.
     fn ask(&self, ask: PersonAsk, answers: &mut Answers<Answer>, busy: &Arc<BusyGuard>) {
-        let send = |answer| send(answers, answer, busy);
+        let mut send = |answer| answers.send(answer, busy);
         if ask.profile {
             send(profile(self.client.clone(), self.user.clone()).boxed());
         }
@@ -1017,7 +1071,7 @@ impl Looker {
         let mut held = None;
         loop {
             // The first round reads the store, whether or not anything is asked.
-            let seen = self.read().await;
+            let seen = answers.while_out(self.read()).await;
             if self.sent.as_ref() != Some(&seen) {
                 let sent = self.events.send(AccountEvent::Person(PersonEvent::Looked {
                     who: self.who.clone(),
@@ -1052,7 +1106,8 @@ impl Looker {
     }
 
     /// Sends what the core lets out. Nothing the decision rests on asks the
-    /// homeserver: see [`Follower::facts`].
+    /// homeserver about anybody, and nothing at all for an account that is
+    /// not online: see [`Follower::facts`].
     async fn ask(
         &mut self,
         cause: Cause,
@@ -1063,7 +1118,7 @@ impl Looker {
         let facts = LookFacts {
             online: turn.online,
             own: self.who.0 == self.own,
-            mutual_offered: MutualPath::offered(&self.client).await.is_some(),
+            mutual_offered: turn.online && MutualPath::offered(&self.client).await.is_some(),
             follows: follows(&self.client, &self.who.0).await.unwrap_or(true),
             names: turn.names,
             rooms: turn.rooms,
@@ -1076,11 +1131,11 @@ impl Looker {
         );
         if ask.mutual {
             let said = mutual(self.client.clone(), self.who.0.clone());
-            send(answers, said.map(AnswerThrough::Rooms).boxed(), busy);
+            answers.send(said.map(AnswerThrough::Rooms).boxed(), busy);
         }
         if ask.names {
             let names = names(self.client.clone(), self.who.0.clone());
-            send(answers, names.map(AnswerThrough::Names).boxed(), busy);
+            answers.send(names.map(AnswerThrough::Names).boxed(), busy);
         }
     }
 
@@ -1106,16 +1161,6 @@ impl Looker {
             names_asked: self.learnt.names_asked,
         }
     }
-}
-
-/// Adds a request to those on their way, which sends it.
-fn send<A: Send + 'static>(
-    answers: &Answers<A>,
-    answer: BoxFuture<'static, A>,
-    busy: &Arc<BusyGuard>,
-) {
-    let busy = Arc::clone(busy);
-    answers.push(async move { (answer.await, busy) }.boxed());
 }
 
 /// Whether the account keeps the device list of `user` up to date by itself;
@@ -1186,11 +1231,13 @@ async fn seen_rooms(
     for (at, (room, nick)) in rooms.iter().zip(nicks).enumerate() {
         let person = shared.contains(&at);
         let role = if person {
-            room.get_user_power_level(user).await.ok().map(|power| {
-                (
-                    members::role(&RoomMemberRole::suggested_role_for_power_level(power)),
-                    members::power_of(power),
-                )
+            room.power_levels().await.ok().map(|levels| {
+                let power = levels.for_user(user);
+                RoleThere {
+                    role: members::role(&RoomMemberRole::suggested_role_for_power_level(power)),
+                    power: members::power_of(power),
+                    everyone: levels.users_default.into(),
+                }
             })
         } else {
             None
@@ -1289,7 +1336,9 @@ enum MutualPath {
 }
 
 impl MutualPath {
-    /// From the versions the store has; it asks nothing.
+    /// From the versions the store has. It waits for nothing the homeserver
+    /// says, but where those are out of date the SDK fetches `/versions`
+    /// beside it, as it does at any other request; that names nobody.
     async fn offered(client: &Client) -> Option<Self> {
         let versions = client.supported_versions_cached().await.ok()??;
         if get_mutual_rooms::v1::Request::PATH_BUILDER.is_supported(&versions) {
@@ -1548,6 +1597,28 @@ mod tests {
 
     fn shown(text: Option<&CutText>) -> Option<&str> {
         text.map(|text| text.text.as_str())
+    }
+
+    /// A request goes out before a read of the store ends, however long that
+    /// takes, and its answer is kept until it is asked for: here the read ends
+    /// only once the request went out and came back.
+    #[tokio::test]
+    async fn a_request_does_not_wait_for_the_store() {
+        let busy = Busy::default();
+        let mut answers = Answers::new();
+        let (went, gone) = tokio::sync::oneshot::channel();
+        let request = async move {
+            went.send(()).expect("the read waits for it");
+            "answer"
+        };
+        answers.send(request.boxed(), &Arc::new(busy.raise()));
+        let read = answers.while_out(gone).await;
+        assert_eq!(read, Ok(()));
+        assert_eq!(busy.get(), 1, "until the answer was told");
+        let answer = answers.next().await.map(|(answer, _)| answer);
+        assert_eq!(answer, Some("answer"));
+        assert_eq!(busy.get(), 0);
+        assert!(answers.next().await.is_none());
     }
 
     #[test]

@@ -34,9 +34,8 @@ use gpui::{
 use kyubi_core::account_state::AccountState;
 use kyubi_core::layout::OpenKind;
 use kyubi_core::person::{self, Cause, In, Local, Through};
-use kyubi_matrix::account::members::{Power, Role as MemberRole};
 use kyubi_matrix::account::person::{
-    Asked, DeviceOf, PersonCommand, PersonDetails, PersonRef, Seen, SeenRoom, Turn,
+    Asked, DeviceOf, PersonCommand, PersonDetails, PersonRef, RoleThere, Seen, SeenRoom, Turn,
 };
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::spaces::SpaceRef;
@@ -97,7 +96,7 @@ impl Shared {
 
     /// The person's role in it: one state of the room, which the first account
     /// that has it says.
-    pub(super) fn role(&self) -> Option<(MemberRole, Power)> {
+    pub(super) fn role(&self) -> Option<RoleThere> {
         let said = self.seen_by(self.opens).and_then(|seen| seen.role);
         said.or_else(|| self.ways.iter().find_map(|(_, seen)| seen.role))
     }
@@ -459,12 +458,17 @@ impl Workspace {
         if cause == Cause::KeysAsked {
             acts.keys = Some(act);
         } else {
+            // The names are due once the devices come, whatever was asked for
+            // since.
             *acts = Acts {
                 asked: Some(act),
-                ..Acts::default()
+                keys: None,
+                awaits_keys: acts.awaits_keys,
             };
         }
         self.ask_in_turn(asks, cx);
+        // One that can take none has ended its wait already.
+        cx.notify();
     }
 
     /// `account`'s turn to ask about `whom` has come. How the view looks
@@ -476,6 +480,9 @@ impl Workspace {
         cause: Cause,
         cx: &mut Context<'_, Self>,
     ) {
+        // Whatever comes of it, the view says no more that it is waited for.
+        self.data_revision += 1;
+        cx.notify();
         let Some(Followed::Read(details)) = self.person.people.get(&whom) else {
             return;
         };
@@ -493,8 +500,6 @@ impl Workspace {
         let who = details.who.clone();
         // A stopped actor asks nothing.
         let _stopped = self.tell_person(account, PersonCommand::LookAsk { who, cause, turn });
-        self.data_revision += 1;
-        cx.notify();
     }
 
     /// Whether the profile has more than one account, so that it says which
@@ -642,14 +647,17 @@ impl Workspace {
     /// `name`: its picture, its name, the person's name and role in it, and a
     /// badge for each account in it where the profile has several. `at` is its
     /// place in its list and how long that is. A press opens it as `as_account`
-    /// and one on a badge as that account, by the action `open` gives.
+    /// and one on a badge as that account, by the action `open` gives. The
+    /// picture is asked for only where the view's own account `own` is in the
+    /// room; where it is not, one that is here already is drawn, since the
+    /// other accounts ask only at their turns (D442).
     pub(super) fn shared_line(
         &self,
         (view, p): (&str, u64),
         shared: &Shared,
         name: Option<&str>,
         (at, of): (usize, usize),
-        (selected, as_account): (bool, usize),
+        (selected, as_account, own): (bool, usize, usize),
         open: impl Fn(Option<usize>) -> Box<dyn Action>,
     ) -> AnyElement {
         let t = &self.tokens;
@@ -662,7 +670,12 @@ impl Workspace {
         let several = self.several_accounts();
         let role = shared
             .role()
-            .map(|(role, power)| role_words(role, power, 0));
+            .map(|there| role_words(there.role, there.power, there.everyone));
+        let element = Element::RoomListAvatar;
+        let picture = match shared.seen_by(own) {
+            Some(seen) => self.room_avatar(own, seen.room, seen.face, &title, 24., element),
+            None => self.held_room_avatar(as_account, seen.face, &title, 24., element),
+        };
         let nick = shared.nick(name).map(|nick| format!("as {nick}"));
         // A screen reader is told in words what the badges and the role's
         // colour say.
@@ -702,14 +715,7 @@ impl Workspace {
             .rounded(RADIUS_CONTROL)
             .when(selected, |d| d.bg(t.selection))
             .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
-            .child(self.room_avatar(
-                as_account,
-                seen.room,
-                seen.face,
-                &title,
-                24.,
-                Element::RoomListAvatar,
-            ))
+            .child(picture)
             .child(
                 div()
                     .flex_1()
