@@ -1276,6 +1276,21 @@ What M6 built is under Done. What is left of the rules in
       that table. Done when it passes on the proved bodies, fails on the
       frozen spec's stubs, and the row says so.
 
+- [ ] The independent test of what a re-encoded picture is written with
+      (WR-1 to WR-7, component 96;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::attachment::written`'s specification functions (D77),
+      in `kyubi-media`, written from
+      [D290](docs/architecture.md#decision-records): `clear_hidden` over
+      random pixels against a walk over `chunks_exact(4)`; `kept_name`
+      over random stems and extensions in random case, for JPEG and
+      WebP, against the standard library's `Path::extension`; and
+      pictures sent through the re-encode and decoded again, with no
+      colour under a pixel of alpha 0. Done when it passes on the proved
+      bodies, fails on the frozen spec's stubs, and the row "What a
+      re-encoded picture is written with" of that table says so.
+
 - [ ] The row readers' independent test (RD-2 to RD-6, component 78;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
       by neither Verus role and by somebody who has not read

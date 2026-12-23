@@ -221,7 +221,8 @@ From
   previews, in `egress`), `PC-` (the pieces of a copied stretch), `MS-`
   (message search), `QT-` (quiet and its reasons), `JL-` (joining and
   leaving a room), `QS-` (the quick switcher's order), `RF-` (received
-  files). The ranges are in the
+  files), `WR-` (what a re-encoded picture is written with, in
+  `attachment`). The ranges are in the
   [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
@@ -1492,9 +1493,10 @@ that every other statement named. What that means in kyubi:
   gate), 20 (storage decisions), 23 (screen-capture exclusion), 24
   (pending invites), 25 (verification actions: KV-13 to KV-16, no flow
   between own accounts), 82 (image previews), 86 (copied text: a masked
-  spoiler is never copied as text) and 95 (joining and leaving a room).
-  A new component that decides what leaves the machine, what is shown in
-  clear, or what is kept secret joins the list.
+  spoiler is never copied as text), 95 (joining and leaving a room) and
+  96 (what a re-encoded picture is written with). A new component that
+  decides what leaves the machine, what is shown in clear, or what is
+  kept secret joins the list.
 
 ### Checking a spec by mutating it
 
