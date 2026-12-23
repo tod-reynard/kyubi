@@ -10601,10 +10601,11 @@ and, on macOS, spaces (`cmd-1` … `cmd-9`).
 - **Proposed: from the navigator the tab keys act on the group its rooms
   open in,** and go there. The navigator is alone in its dock (D94), so
   they had nothing to choose among there.
-- **Proposed: `ctrl` with an arrow takes nothing back.** `escape` first
-  clears a reply or cancels an edit; the arrows leave both, and the
-  draft, waiting in the composer. On macOS Mission Control has `ctrl-up`
-  and `ctrl-down`, so D119's panel modifier takes their place.
+- **Proposed: `ctrl` with an arrow takes nothing back** (where it goes
+  from the composer: D863). `escape` first clears a reply or cancels an
+  edit; the arrows leave both, and the draft, waiting in the composer.
+  On macOS Mission Control has `ctrl-up` and `ctrl-down`, so D119's
+  panel modifier takes their place.
 - **Not `ctrl-alt` with a digit on Windows or Linux,** which the owner
   named among the combinations: on Windows it is `AltGr` (D119).
 - **Shifted digits** now choose rooms, on Windows and Linux alone, so
@@ -10678,3 +10679,35 @@ zooming the image.
   key badges (D861).
 
 Reason: the owner's choice, and what browsers and editors do.
+
+### D863. The composer is left for the newest message, not for the one selected before (accepted; the choices listed as proposed are proposed)
+
+The owner found on 2026-12-23 that `escape` and then `k` goes on from
+where the selection was left, which may be pages up, while most answers
+are to one of the latest messages. They asked that `ctrl-up` from the
+composer (D860) always go to the most recent message.
+
+- **`ctrl-up` from the composer selects the newest message and shows
+  it,** wherever the messages are scrolled to. `ctrl-down` does the same
+  there. Among the messages both move by one.
+- **Proposed: `escape` selects the newest message on screen and scrolls
+  nothing.** At the end of the messages that is the newest of all, and
+  scrolled up it is one the user is looking at.
+- **Proposed: `g b` goes back** to the message that was selected before
+  (`timeline::ReturnToRow`), and pressed again to where it came from.
+  `g g` and `shift-g` remember the message they leave too. `ctrl-o` goes
+  back through panels (D494), not through one panel's messages, so it is
+  not the key.
+- **The selection stays where it is** when another panel or tab takes
+  the keys and gives them back to the messages.
+- A quote, a reply and an edit hold their message themselves and do not
+  follow the selection.
+- Threads do the same.
+
+Where the selection goes is the core's answer as before (component 36):
+from no selection `Prev` goes to the newest row on screen (TL-18), and
+`Newest` to the last (TL-6).
+
+Reason: the owner's choice for `ctrl-up`. For `escape`, a selection that
+jumps out of sight is what they called annoying, and one that scrolls
+away from what is being read would be as well.

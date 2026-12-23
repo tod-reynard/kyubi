@@ -101,6 +101,12 @@ use crate::accounts::TimelineBatch;
 /// (`ListState::new`'s overdraw).
 const OVERDRAW: f32 = 400.;
 
+/// What `timeline::ReturnToRow` says before the first jump.
+pub(super) const NO_EARLIER_ROW: &str = "No other message was selected before";
+
+/// What it says once that message has left the list.
+pub(super) const EARLIER_ROW_GONE: &str = "Refused: that message is not here any more";
+
 /// What a list drew in its latest layout.
 #[derive(Default)]
 struct Drawn {
@@ -231,6 +237,9 @@ pub(super) enum RowMove {
     Step(Move),
     /// `ctrl-d`, `ctrl-u`, `pagedown` and `pageup`.
     Page(PageMove),
+    /// `escape` in the composer: to the newest row on screen, whatever was
+    /// selected, and nothing scrolls (D863).
+    FromComposer,
 }
 
 impl From<Move> for RowMove {
@@ -257,18 +266,30 @@ impl RowMove {
         match self {
             Self::Step(step) => move_selection(rows, selected, screen, step),
             Self::Page(step) => page_selection(rows, selected, screen, step),
+            // From no selection `Prev` goes to the newest row on screen
+            // (TL-18).
+            Self::FromComposer => move_selection(rows, None, screen, Move::Prev),
         }
+    }
+
+    /// Whether it leaves the selected row for a place that has nothing to
+    /// do with it, so that `timeline::ReturnToRow` leads back.
+    const fn is_a_jump(self) -> bool {
+        matches!(
+            self,
+            Self::FromComposer | Self::Step(Move::Oldest | Move::Newest)
+        )
     }
 }
 
-/// Whether a move waits for the next layout (§36, reading 44): `j`, `k` and
-/// the paging keys read the rows on screen, so they wait while the rows
+/// Whether a move waits for the next layout (§36, reading 44): `j`, `k`, the
+/// paging keys and `escape` in the composer read the rows on screen, so they wait while the rows
 /// have changed since the latest layout, and every move waits behind one
 /// that waits, so the keys keep their order.
 pub(super) fn waits(step: RowMove, on: OnScreen, queued: bool) -> bool {
     let reads_the_screen = matches!(
         step,
-        RowMove::Step(Move::Next | Move::Prev) | RowMove::Page(_)
+        RowMove::Step(Move::Next | Move::Prev) | RowMove::Page(_) | RowMove::FromComposer
     );
     queued || (reads_the_screen && on == OnScreen::Stale)
 }
@@ -724,7 +745,7 @@ impl Workspace {
             let Some(ui) = self.timeline_ui.get_mut(&panel) else {
                 continue;
             };
-            if let Some(key) = ui.selected.as_mut() {
+            for key in [&mut ui.selected, &mut ui.earlier].into_iter().flatten() {
                 moved(key);
             }
             if let Some((key, ..)) = ui.reply_to.as_mut() {
@@ -865,11 +886,47 @@ impl Workspace {
             .get(&panel)
             .and_then(|shown| screen_of(shown.on_screen()));
         let to = step.to(&rows, self.selected_key(panel), screen);
-        self.settle_selection(panel, &rows, to, true);
+        let before = self.selected_key(panel).map(RowKey);
+        self.settle_selection(panel, &rows, to, step != RowMove::FromComposer);
+        if step.is_a_jump() {
+            self.keep_earlier(panel, before);
+        }
         let ask = self.step_paging(panel, account, room, &rows, to.map(|s| s.place));
         self.data_revision += 1;
         cx.notify();
         ask
+    }
+
+    /// After a jump from row `before` of timeline panel `panel`: keeps it
+    /// for `timeline::ReturnToRow`, unless the jump led nowhere else.
+    fn keep_earlier(&mut self, panel: u64, before: Option<RowKey>) {
+        let ui = self.timeline_ui.entry(panel).or_default();
+        if before.is_some() && before != ui.selected {
+            ui.earlier = before;
+        }
+    }
+
+    /// `timeline::ReturnToRow`: selects the row that was selected before
+    /// the last jump and shows it, and keeps the one it leaves, so that the
+    /// two change places (D863).
+    pub(super) fn return_to_row(&mut self, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel();
+        if matches!(self.panel_kind(panel), PanelKind::Thread(..)) {
+            self.return_to_thread_row(panel, cx);
+            return;
+        }
+        let ui = self.timeline_ui.get(&panel.raw());
+        let (before, earlier) = ui.map_or((None, None), |ui| (ui.selected, ui.earlier));
+        let Some(earlier) = earlier else {
+            self.status = Some(NO_EARLIER_ROW.into());
+            cx.notify();
+            return;
+        };
+        if self.select_key(panel, earlier, AskedBy::Press, cx) {
+            self.keep_earlier(panel.raw(), before);
+        } else {
+            self.refuse(EARLIER_ROW_GONE, cx);
+        }
     }
 
     /// Selects `key` in timeline panel `panel`, where the core finds a row

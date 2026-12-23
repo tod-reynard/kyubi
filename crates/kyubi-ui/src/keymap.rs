@@ -830,6 +830,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("[", pins::PrevPinned, TL),
             bare("g p", pins::GoToPinned, TL),
             bare("g u", accounts::GoToUnread, TL),
+            bare("g b", accounts::ReturnToRow, TL),
+            bare("g b", accounts::ReturnToRow, THREAD_ROW),
             all("enter", report::Send, REPORT),
             all("escape", report::Cancel, REPORT),
         ]);
@@ -1609,8 +1611,7 @@ fn jump_rows(os: OperatingSystem) -> Vec<Row> {
 }
 
 /// The previous and next message by `ctrl` with an arrow, in every preset,
-/// from the composer too, which they leave as `escape` and then `k` or `j`
-/// do (D860). On macOS, where `ctrl` with an arrow is Mission Control's,
+/// and from the composer to the newest (D860, D863). On macOS, where `ctrl` with an arrow is Mission Control's,
 /// the panel modifier takes its place.
 fn message_rows(os: OperatingSystem) -> Vec<Row> {
     // Not in the members or the threads beside the messages.

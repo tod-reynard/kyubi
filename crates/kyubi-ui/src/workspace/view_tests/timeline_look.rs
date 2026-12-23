@@ -194,8 +194,8 @@ fn selection(
     })
 }
 
-/// `ctrl-up` and `ctrl-down` in the composer do what `escape` and then `k`
-/// or `j` do, and go on from the messages (D860; the panel modifier's
+/// `ctrl-up` and `ctrl-down` in the composer select the newest message, and
+/// go on from there among the messages (D860, D863; the panel modifier's
 /// arrows on macOS). The reply they leave behind waits in the composer,
 /// where one press of `escape` would have cleared it.
 #[gpui::test]
@@ -236,14 +236,85 @@ fn ctrl_and_an_arrow_leave_the_composer_for_the_messages(cx: &mut TestAppContext
     });
     assert!(writing, "a reply is written in the composer");
     press(cx, "up");
-    assert_eq!(selection(&workspace, cx, panel), (Some(3), true));
+    assert_eq!(selection(&workspace, cx, panel), (Some(4), true));
     assert!(replying(cx), "the reply waits");
+}
+
+/// Scrolled far up with an old message selected, `ctrl-up` from the composer
+/// goes to the newest and shows it; `escape` takes the newest message on
+/// screen and scrolls nothing; and `g b` leads back to the old one, and
+/// again to where it came from (D863).
+#[gpui::test]
+fn the_composer_is_left_for_what_is_on_screen(cx: &mut TestAppContext) {
+    let rows = (1..=200).map(|k| message_row(k, false)).collect();
+    let (workspace, cx, panel) = shown(cx, rows);
+    let list = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let list = workspace.read(cx).lists.list(panel).cloned();
+            list.expect("the panel's list")
+        })
+    };
+    let press = |cx: &mut VisualTestContext, keys: &str| {
+        cx.simulate_keystrokes(keys);
+        draw(cx);
+    };
+    let write = |cx: &mut VisualTestContext| {
+        cx.dispatch_action(crate::accounts::FocusComposer);
+        draw(cx);
+    };
+    // The last message in view, by its key, which is its place from 1.
+    let last_seen = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| workspace.read(cx).lists.screen_of(panel))
+            .map(|(_, end)| end as u64)
+    };
+    let mac = crate::keymap::host_os() == gpui::OperatingSystem::Mac;
+    let up = if mac { "ctrl-alt-up" } else { "ctrl-up" };
+
+    write(cx);
+    press(cx, "escape");
+    assert_eq!(selection(&workspace, cx, panel), (Some(200), true));
+    assert!(list(cx).is_following_tail(), "the end stays in view");
+    press(cx, "g b");
+    assert_eq!(
+        selection(&workspace, cx, panel),
+        (Some(200), true),
+        "nothing was selected before"
+    );
+
+    press(cx, "g g");
+    assert_eq!(selection(&workspace, cx, panel), (Some(1), true));
+    write(cx);
+    let before = list(cx).logical_scroll_top();
+    press(cx, "escape");
+    let seen = last_seen(cx).expect("the rows on screen");
+    assert!((2..100).contains(&seen), "{seen}");
+    assert_eq!(selection(&workspace, cx, panel), (Some(seen), true));
+    let after = list(cx).logical_scroll_top();
+    assert_eq!(
+        (after.item_ix, after.offset_in_item),
+        (before.item_ix, before.offset_in_item),
+        "nothing scrolls"
+    );
+    press(cx, "g b");
+    assert_eq!(selection(&workspace, cx, panel), (Some(1), true));
+    press(cx, "g b");
+    assert_eq!(selection(&workspace, cx, panel), (Some(seen), true));
+
+    write(cx);
+    press(cx, up);
+    assert_eq!(selection(&workspace, cx, panel), (Some(200), true));
+    assert!(list(cx).is_following_tail(), "and shows it");
+    press(cx, up);
+    assert_eq!(selection(&workspace, cx, panel), (Some(199), true));
+    press(cx, "g b");
+    assert_eq!(selection(&workspace, cx, panel), (Some(seen), true));
 }
 
 /// A timeline's selection is drawn only while its list holds the keys: with
 /// the keys in its composer, or in another panel, the row keeps its
-/// selection but is not drawn as selected; back in the list it is drawn
-/// where it was. `j` from no selection takes the oldest row on screen
+/// selection but is not drawn as selected; back from the other panel it is
+/// drawn where it was, and from the composer the newest on screen is
+/// selected (D863). `j` from no selection takes the oldest row on screen
 /// (TL-18), the first of the three.
 #[gpui::test]
 fn the_selection_shows_only_while_the_list_has_the_keys(cx: &mut TestAppContext) {
@@ -275,8 +346,8 @@ fn the_selection_shows_only_while_the_list_has_the_keys(cx: &mut TestAppContext)
     draw(cx);
     assert_eq!(
         selection(&workspace, cx, panel),
-        (Some(1), true),
-        "back in the list"
+        (Some(3), true),
+        "back in the list, on the newest on screen (D863)"
     );
 
     cx.dispatch_action(crate::actions::OpenNavigator);
@@ -285,7 +356,7 @@ fn the_selection_shows_only_while_the_list_has_the_keys(cx: &mut TestAppContext)
     assert_ne!(focused, panel, "the navigator has the keys");
     assert_eq!(
         selection(&workspace, cx, panel),
-        (Some(1), false),
+        (Some(3), false),
         "in another panel"
     );
 
@@ -293,7 +364,7 @@ fn the_selection_shows_only_while_the_list_has_the_keys(cx: &mut TestAppContext)
     draw(cx);
     assert_eq!(
         selection(&workspace, cx, panel),
-        (Some(1), true),
+        (Some(3), true),
         "back again"
     );
 }

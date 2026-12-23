@@ -111,6 +111,10 @@ actions!(
         /// last came into focus. Where the timeline has not loaded it, open
         /// an event panel at the last message read.
         GoToUnread,
+        /// Go back to the message that was selected before `escape` or a
+        /// jump to an end of the messages chose another. Again, and the
+        /// two change places.
+        ReturnToRow,
         /// Reply to the selected row: the composer's next message replies
         /// to it. A row decrypted with another account's keys asks first.
         Reply,

@@ -62,6 +62,7 @@ use crate::views::ViewKind;
 use crate::which_key::WhichKey;
 use chrome::TAB_BAR;
 use dividers::shares;
+use timeline_list::RowMove;
 
 mod account_manager;
 mod acting;
@@ -1823,7 +1824,10 @@ impl Workspace {
                 self.data_revision += 1;
                 cx.notify();
             }
-            EscapeStep::Leave => self.sync_focus(window, cx),
+            EscapeStep::Leave => {
+                self.sync_focus(window, cx);
+                self.select_from_composer(panel, RowMove::FromComposer, cx);
+            }
             EscapeStep::CancelEdit => {
                 self.end_edit(panel.raw(), window, cx);
                 // The bar's button cancels too, and writing goes on.
@@ -1835,35 +1839,45 @@ impl Workspace {
         }
     }
 
-    /// `composer::LeaveDown` and `LeaveUp`: gives the keys to the messages
-    /// of `panel` and moves their selection by one, as `escape` and then
-    /// `j` or `k` do (D860). Unlike `escape` it takes nothing back first: a
-    /// reply, an edit and the draft wait in the composer.
-    fn leave_for_message(
+    /// `composer::LeaveDown` and `LeaveUp`: from the composer of `panel`,
+    /// gives the keys to its messages and selects the newest, wherever they
+    /// are scrolled to (D863). Unlike `escape` it takes nothing back first:
+    /// a reply, an edit and the draft wait in the composer. Among a
+    /// thread's messages, `step` moves the selection by one.
+    fn leave_composer(
         &mut self,
         panel: PanelId,
         step: Step,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let kind = self.panel_kind(panel);
-        if !matches!(kind, PanelKind::Timeline(..) | PanelKind::Thread(..)) {
+        let writing = self.composer_has_keys(panel, window, cx)
+            || self
+                .thread_composer(panel)
+                .is_some_and(|c| c.read(cx).focus_handle(cx).is_focused(window));
+        if writing {
+            self.close_completion(cx);
+            self.sync_focus(window, cx);
+            self.select_from_composer(panel, Move::Newest.into(), cx);
             return;
         }
-        self.close_completion(cx);
-        self.sync_focus(window, cx);
-        let next = step == Step::Next;
-        if matches!(kind, PanelKind::Timeline(..)) {
-            self.move_row(if next { Move::Next } else { Move::Prev }, cx);
-            return;
-        }
-        let request = if next {
+        let request = if step == Step::Next {
             HostRequest::SelectNextThread
         } else {
             HostRequest::SelectPrevThread
         };
         // A thread panel always answers a move of its selection.
         let _moved = self.host_request(request, panel.raw(), window, cx);
+    }
+
+    /// Moves the selection of timeline or thread panel `panel`, whose
+    /// composer the keys have just left, by `step`.
+    fn select_from_composer(&mut self, panel: PanelId, step: RowMove, cx: &mut Context<'_, Self>) {
+        match self.panel_kind(panel) {
+            PanelKind::Timeline(..) => self.move_row(step, cx),
+            PanelKind::Thread(..) => self.move_thread_row(panel, step, cx),
+            _ => {}
+        }
     }
 
     /// Sends the draft of `panel`'s composer through the panel's account,
@@ -3243,10 +3257,10 @@ impl Workspace {
                     this.escape_from(panel, w, cx);
                 }))
                 .on_action(cx.listener(move |this, _: &composer::LeaveDown, w, cx| {
-                    this.leave_for_message(panel, Step::Next, w, cx);
+                    this.leave_composer(panel, Step::Next, w, cx);
                 }))
                 .on_action(cx.listener(move |this, _: &composer::LeaveUp, w, cx| {
-                    this.leave_for_message(panel, Step::Prev, w, cx);
+                    this.leave_composer(panel, Step::Prev, w, cx);
                 }))
                 // Before the composer's own paste, which knows only text.
                 .capture_action(cx.listener(move |this, _: &Paste, w, cx| {
@@ -4775,6 +4789,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &accounts::GoToUnread, w, cx| {
                 this.go_to_unread(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::ReturnToRow, _, cx| {
+                this.return_to_row(cx);
             }))
             .on_action(cx.listener(|this, _: &pins::actions::GoToPinned, w, cx| {
                 this.go_to_pinned(w, cx);

@@ -132,6 +132,17 @@ fn chord(stroke: &KeybindingKeystroke) -> Chord {
     }
 }
 
+/// The arrow of an arrow key, and any other key's own name.
+fn short(key: &str) -> &str {
+    match key {
+        "left" => "←",
+        "right" => "→",
+        "up" => "↑",
+        "down" => "↓",
+        other => other,
+    }
+}
+
 /// What a badge says of `binding`: the first key without its modifiers, or
 /// the `digit` it stands for, and the keys that follow as the key map
 /// writes them, with a sign for `shift` before a dim one.
@@ -139,7 +150,7 @@ fn words(binding: &KeyBinding, bright: bool, digit: Option<char>, cx: &App) -> S
     let os = cx.platform_info().os;
     let mut strokes = binding.keystrokes().iter();
     let first = strokes.next().map(|stroke| {
-        let key = digit.map_or_else(|| stroke.key().to_owned(), String::from);
+        let key = digit.map_or_else(|| short(stroke.key()).to_owned(), String::from);
         if bright { key } else { format!("⇧{key}") }
     });
     first
