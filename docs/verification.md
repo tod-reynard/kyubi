@@ -8004,10 +8004,11 @@ class, see "Left in the shell without a class" under
 [Exception classes](#exception-classes); nothing was specified, so there
 is no ledger entry). Beside calling the redactor, `kyubi`'s `logs.rs`
 treats two sets of fields by their names. It drops the fields named
-`device_id`, `curve25519_key`, `ed25519_key` and `scopes` before their
-values are read ([D78](architecture.md#decision-records)). And it takes
-the host of the URL in a string field named `homeserver_url` and names
-that host to the redactor before it redacts the record's values
+`device_id`, `curve25519_key`, `ed25519_key`, `scopes` and `identifier`
+before their values are read
+([D78, D823](architecture.md#decision-records)). And it takes the host
+of the URL in a string field named `homeserver_url` and names that host
+to the redactor before it redacts the record's values
 ([privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor),
 built 2026-12-15). Neither is a function of `kyubi-core`, for these
 reasons:
