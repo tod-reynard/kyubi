@@ -70,7 +70,8 @@ pub use edit::{EditError, EditModel, EditOp, edited, expected_after};
 pub use fold::{LayerReport, Placed, ResolvedModel, Role, Step, StepKind, Trace, Trust, VState};
 pub use layer::{
     CondSet, Facts, Ignored, JoinRule, Layer, LayerKey, LayerModel, Membership, MergeKind,
-    MetaModel, Permit, Scope, ScopeSet, SettingMeta, Source, block_applies, permits,
+    MetaModel, Permit, Scope, ScopeSet, SettingMeta, Source, block_applies, block_never_holds,
+    permits,
 };
 pub use media::{
     Autoload, InviteAvatars, MediaPreviews, RawModel, RawSetting, effective_autoload,
@@ -93,3 +94,5 @@ pub use stack::{LayerStack, StackError};
 pub use sync::{PAD_BLOCK, SyncMerge, SyncMode, may_upload, padded_size, sync_merge};
 pub use unread::unread_value;
 pub use value::{Value, ValueModel};
+// The system a context's `os` names (D530), the keymap's own type.
+pub use crate::keys::System;
