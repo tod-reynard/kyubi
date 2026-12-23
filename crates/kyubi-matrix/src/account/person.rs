@@ -541,7 +541,7 @@ impl Follower {
                 cause = wanted.recv() => {
                     let Some((cause, busy)) = cause else { return };
                     let ask = self.learnt.begin(person::person_asks(cause, self.facts().await));
-                    tracing::info!(
+                    tracing::debug!(
                         name: log_events::ACCOUNT_PERSON_ASKED,
                         profile = ask.profile,
                         mutual = ask.mutual,
@@ -924,7 +924,11 @@ async fn answered<T, E>(
     let outcome = answer
         .as_ref()
         .map_or_else(|asked| *asked, |_| Asked::Answered);
-    tracing::info!(name: log_events::ACCOUNT_PERSON_ANSWERED, what, outcome = outcome.name());
+    log_events::ended!(
+        !matches!(outcome, Asked::Failed), debug | warn,
+        name: log_events::ACCOUNT_PERSON_ANSWERED,
+        what, outcome = outcome.name()
+    );
     answer
 }
 

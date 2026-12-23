@@ -207,7 +207,7 @@ impl Receipts {
                     _ => (kind, false, false),
                 };
                 if done.sent() {
-                    tracing::info!(name: log_events::ACCOUNT_RECEIPT_SENT, kind, thread, public);
+                    tracing::debug!(name: log_events::ACCOUNT_RECEIPT_SENT, kind, thread, public);
                 } else {
                     tracing::debug!(name: log_events::ACCOUNT_RECEIPT_NOT_NEEDED, kind, thread);
                 }

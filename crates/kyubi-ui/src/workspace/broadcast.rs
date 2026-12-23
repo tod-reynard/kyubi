@@ -2024,11 +2024,12 @@ impl Workspace {
         let ended = (cx.entity_id(), running.id);
         cx.default_global::<Sending>().end(&running.profile, ended);
         let tally = running.run.tally();
-        tracing::info!(
+        log_events::ended!(
+            tally.failed == 0, info | warn,
             name: log_events::BROADCAST_DONE,
             sent = tally.sent,
             failed = tally.failed,
-            not_reached = tally.waiting,
+            not_reached = tally.waiting
         );
         let said = if tally.waiting > 0 {
             format!("Stopped: sent to {} of {}", tally.sent, running.total)
@@ -2389,8 +2390,9 @@ fn is_running(profile: &str, cx: &gpui::App) -> bool {
 /// Logs the end of one send. It names neither the room nor the account: two
 /// accounts named by one broadcast's lines would be linked.
 fn step_logged(sent: bool) {
-    tracing::info!(
+    log_events::ended!(
+        sent, debug | warn,
         name: log_events::BROADCAST_STEP,
-        outcome = if sent { "sent" } else { "failed" },
+        outcome = if sent { "sent" } else { "failed" }
     );
 }

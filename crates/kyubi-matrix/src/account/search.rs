@@ -1121,7 +1121,8 @@ impl Task {
                 }
             }
         }
-        tracing::info!(
+        log_events::ended!(
+            !failed, debug | warn,
             name: log_events::ACCOUNT_SEARCH_OLDER,
             pages = OLDER_PAGES - left,
             brought,
@@ -1272,7 +1273,7 @@ impl Task {
 
 /// Logs a finished run by its counts.
 fn log_run(scope: &'static str, run: &Run) {
-    tracing::info!(
+    tracing::debug!(
         name: log_events::ACCOUNT_SEARCH_RUN,
         scope,
         looked = run.looked,

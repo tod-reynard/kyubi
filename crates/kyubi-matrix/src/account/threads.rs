@@ -593,7 +593,11 @@ impl ThreadMemory {
                     .is_ok(),
                 None => false,
             };
-            tracing::info!(name: log_events::ACCOUNT_THREAD_MEMORY, written);
+            log_events::ended!(
+                written, debug | warn,
+                name: log_events::ACCOUNT_THREAD_MEMORY,
+                written
+            );
         }
         after
     }
@@ -898,7 +902,7 @@ impl Threads {
         };
         let timeline = Arc::new(timeline);
         let (items, stream) = timeline.subscribe().await;
-        tracing::info!(name: log_events::ACCOUNT_THREAD_OPENED, rows = items.len());
+        tracing::debug!(name: log_events::ACCOUNT_THREAD_OPENED, rows = items.len());
         let forward = ForwardThread {
             room,
             thread,
@@ -1111,7 +1115,7 @@ impl Threads {
             .mark_as_read(receipt)
             .await
             .map_err(|e| ThreadError::Request(Box::new(e)))?;
-        tracing::info!(name: log_events::ACCOUNT_THREAD_READ, public, sent);
+        tracing::debug!(name: log_events::ACCOUNT_THREAD_READ, public, sent);
         self.send_info(room, thread).await;
         Ok(())
     }
@@ -1655,7 +1659,11 @@ impl ForwardList {
             self.service.pagination_state(),
             ThreadListPaginationState::Idle { end_reached: true }
         );
-        tracing::info!(name: log_events::ACCOUNT_THREADS_PAGED, ok, end);
+        log_events::ended!(
+            ok, debug | warn,
+            name: log_events::ACCOUNT_THREADS_PAGED,
+            ok, end
+        );
         // What is queued is ready at once; unconstrained, so tokio's
         // co-operative budget cannot report it as not ready.
         while let Some(Some(diffs)) = tokio::task::unconstrained(stream.next()).now_or_never() {

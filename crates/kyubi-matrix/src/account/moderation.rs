@@ -207,6 +207,12 @@ impl Answer {
             Self::Failed(failure) => failure.name(),
         }
     }
+
+    /// Whether it was tried and failed: a question, a refusal known before
+    /// anything was sent and the user's own stop are none of that.
+    const fn broke(&self) -> bool {
+        matches!(self, Self::Failed(failure) if !matches!(failure, Failure::Stopped))
+    }
 }
 
 impl std::fmt::Debug for Answer {
@@ -1155,10 +1161,11 @@ pub async fn run_batch(
     };
     let say = |at: usize, answer: Answer| {
         if !dry {
-            tracing::info!(
+            log_events::ended!(
+                !answer.broke(), info | warn,
                 name: log_events::ACCOUNT_PERSON_MODERATED,
                 act = act_name(batch.act),
-                outcome = answer.name(),
+                outcome = answer.name()
             );
         }
         let _gone = answers.send((at, answer));

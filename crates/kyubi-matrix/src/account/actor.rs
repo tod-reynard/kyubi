@@ -1346,9 +1346,11 @@ impl SessionWriter {
             crate::storage::session::persist(store.as_ref(), &data, acct, &key, &session)
         })
         .await;
-        tracing::info!(
+        let ok = matches!(written, Ok(Ok(_)));
+        log_events::ended!(
+            ok, debug | error,
             name: log_events::ACCOUNT_SESSION_PERSISTED,
-            ok = matches!(written, Ok(Ok(_)))
+            ok
         );
     }
 }
@@ -2741,7 +2743,11 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::EnableRecovery { done } => {
                 let _busy = actor.busy.raise();
                 let result = actor.enable_recovery().await;
-                tracing::info!(name: log_events::ACCOUNT_RECOVERY_ENABLED, ok = result.is_ok());
+                log_events::ended!(
+                    result.is_ok(), info | warn,
+                    name: log_events::ACCOUNT_RECOVERY_ENABLED,
+                    ok = result.is_ok()
+                );
                 let _answered = done.send(result);
             }
             Command::RenewRecoveryKey { done } => {
@@ -3226,7 +3232,11 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let ok = tokio::time::timeout(SIGN_OUT_LIMIT, actor.client.logout())
                     .await
                     .is_ok_and(|answer| answer.is_ok());
-                tracing::info!(name: log_events::ACCOUNT_SIGNED_OUT, ok);
+                log_events::ended!(
+                    ok, info | warn,
+                    name: log_events::ACCOUNT_SIGNED_OUT,
+                    ok
+                );
                 let _answered = done.send(ok);
             }
             Command::Stop { done } => return Some(done),
@@ -3384,6 +3394,7 @@ fn sent_logged(result: Result<(), SendError>) -> Result<(), SendError> {
 /// words and a count only.
 fn prepared_logged(answer: Result<&Review, &PrepareError>) {
     use kyubi_media::{Done, MediaError};
+    let broke = matches!(answer, Err(e) if !matches!(e, PrepareError::Stopped));
     let (outcome, findings) = match answer {
         Ok(review) => (
             match review.done {
@@ -3415,7 +3426,12 @@ fn prepared_logged(answer: Result<&Review, &PrepareError>) {
             0,
         ),
     };
-    tracing::info!(name: log_events::ACCOUNT_ATTACHMENT_PREPARED, outcome, findings);
+    log_events::ended!(
+        !broke, debug | warn,
+        name: log_events::ACCOUNT_ATTACHMENT_PREPARED,
+        outcome,
+        findings
+    );
 }
 
 /// What a [`Command::PrepareAttachment`] is answered with.
@@ -3582,8 +3598,8 @@ impl Actor {
             .room_list_service()
             .set_room_subscriptions(&rooms)
             .await;
-        tracing::info!(name: log_events::ACCOUNT_VERIFICATION_ROOMS, rooms = flows.len());
-        tracing::info!(name: log_events::ACCOUNT_ROOMS_SUBSCRIBED, rooms = rooms.len());
+        tracing::debug!(name: log_events::ACCOUNT_VERIFICATION_ROOMS, rooms = flows.len());
+        tracing::debug!(name: log_events::ACCOUNT_ROOMS_SUBSCRIBED, rooms = rooms.len());
     }
 
     /// Whether the account trusts `user`'s identity, from its own store.
@@ -3916,7 +3932,12 @@ impl Actor {
             }
             _ => false,
         };
-        tracing::info!(name: log_events::ACCOUNT_INVITE_SENT, history = share, ok = sent);
+        log_events::ended!(
+            sent, info | warn,
+            name: log_events::ACCOUNT_INVITE_SENT,
+            history = share,
+            ok = sent
+        );
         sent
     }
 
@@ -4111,7 +4132,7 @@ impl Actor {
             // Kept until the new timeline is in, so a build that fails
             // leaves the next opening this generation.
             self.closed.insert(room, generation);
-            tracing::info!(name: log_events::ACCOUNT_TIMELINE_REBUILT, generation);
+            tracing::debug!(name: log_events::ACCOUNT_TIMELINE_REBUILT, generation);
         }
         let Some(room_id) = self.keys.room_id(room) else {
             return;
@@ -4144,7 +4165,7 @@ impl Actor {
         };
         let timeline = Arc::new(timeline);
         let (items, stream) = timeline.subscribe().await;
-        tracing::info!(name: log_events::ACCOUNT_TIMELINE_OPENED, rows = items.len());
+        tracing::debug!(name: log_events::ACCOUNT_TIMELINE_OPENED, rows = items.len());
         let (resend, resends) = mpsc::unbounded_channel();
         let typists = Arc::new(Typists::new(room, self.events.clone()));
         let roots = self.threads.roots();
@@ -4217,7 +4238,7 @@ impl Actor {
         open.typists.end();
         let generation = open.generation + 1;
         self.closed.insert(room, generation);
-        tracing::info!(name: log_events::ACCOUNT_TIMELINE_CLOSED, generation);
+        tracing::debug!(name: log_events::ACCOUNT_TIMELINE_CLOSED, generation);
         self.subscribe_rooms().await;
     }
 
@@ -5139,7 +5160,7 @@ impl Forward {
         let Some(timeline) = self.timeline.upgrade() else {
             return;
         };
-        tracing::info!(name: log_events::ACCOUNT_TIMELINE_REFILLED, rows);
+        tracing::debug!(name: log_events::ACCOUNT_TIMELINE_REFILLED, rows);
         let mut fills = self
             .fills
             .lock()

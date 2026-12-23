@@ -334,7 +334,11 @@ impl SealedRooms {
         let rooms = tokio::task::spawn_blocking(move || storage::rooms::read(&data, acct, &key))
             .await
             .unwrap_or(RoomsRead::Unread);
-        tracing::info!(name: log_events::ACCOUNT_ROOMS_READ, outcome = rooms.name());
+        log_events::ended!(
+            rooms != RoomsRead::Unread, debug | warn,
+            name: log_events::ACCOUNT_ROOMS_READ,
+            outcome = rooms.name()
+        );
         self.unopened
             .store(rooms == RoomsRead::Unread, Ordering::Relaxed);
         rooms
@@ -381,7 +385,11 @@ impl SealedRooms {
             tokio::task::spawn_blocking(move || storage::rooms::write(&data, acct, &key, &sealed))
                 .await;
         let ok = matches!(written, Ok(Ok(())));
-        tracing::info!(name: log_events::ACCOUNT_ROOMS_WRITTEN, ok);
+        log_events::ended!(
+            ok, debug | warn,
+            name: log_events::ACCOUNT_ROOMS_WRITTEN,
+            ok
+        );
         if !ok {
             return Err(RoomSettingsError::NotSaved);
         }

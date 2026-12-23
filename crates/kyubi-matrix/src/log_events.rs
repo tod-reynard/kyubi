@@ -7,17 +7,68 @@
 //! argument, and [`EVENTS`] lists every one with its level and the names
 //! and JSON types of its fields. A test pins the list. No name and no field
 //! carries data, which is what makes the `kyubi logs` outline safe to read.
+//!
+//! # Which level an event has (D770)
+//!
+//! The log keeps `info` and above unless its filter says otherwise, so the
+//! level decides whether anybody sees an event without having asked for it.
+//!
+//! | Level | What it is for | Examples |
+//! |---|---|---|
+//! | `error` | Something stopped or was lost and does not come back by itself: the user has to act | an account does not start; a new login's tokens could not be stored |
+//! | `warn` | Something failed, or was not done because that was unsafe, and kyubi goes on or tries again | a page of messages did not load; a layout was not saved |
+//! | `info` | An account, a profile, Tor or the encryption changed its state, or the user did something that lasts | an account went offline; a room was joined |
+//! | `debug` | A step of the ordinary work, however it was started | a timeline opened; the layout was saved; a read receipt went out |
+//! | `trace` | One item of many inside a step | a batch of a list's changes |
+//!
+//! - **What repeats while kyubi is merely used is `debug`**: what follows
+//!   from moving about, typing, scrolling, reading or resizing.
+//! - **A failure is never below `warn`.** An event that says how something
+//!   ended has two levels, `debug|warn` or `info|warn`, and is emitted
+//!   through [`ended!`](crate::log_events::ended). The exception is a
+//!   picture nobody asked for by itself (`account.avatar`,
+//!   `account.preview`): servers lose many of them, and the row shows it.
+//! - **A question to the user, or a refusal that the user's own setting or
+//!   the room's rules asked for, is no failure.**
+//!
+//! `tests/log_events.rs` holds every call to the level and the fields its
+//! event declares.
 
 /// One declared event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EventDecl {
     /// The event's name, lowercase and dotted.
     pub name: &'static str,
-    /// Its level.
+    /// Its level, by the module's table. An event with two has the usual one
+    /// first and a `|` between them.
     pub level: &'static str,
     /// Its fields' names and JSON types.
     pub fields: &'static [(&'static str, &'static str)],
 }
+
+/// Emits an event that says how something ended: at the first level where
+/// it went well, and at the second where it failed. A tracing event's level
+/// is fixed where it is written, so there are two of them.
+///
+/// ```ignore
+/// log_events::ended!(
+///     written, debug | warn,
+///     name: log_events::ACCOUNT_DRAFTS_WRITTEN,
+///     written
+/// );
+/// ```
+#[macro_export]
+#[doc(hidden)]
+macro_rules! __log_event_ended {
+    ($ok:expr, $usual:ident | $failed:ident, name: $($event:tt)+) => {
+        if $ok {
+            ::tracing::$usual!(name: $($event)+);
+        } else {
+            ::tracing::$failed!(name: $($event)+);
+        }
+    };
+}
+pub use crate::__log_event_ended as ended;
 
 /// The span every task of an account actor runs in; its one field is
 /// `acct`, the `acct-id`, never the MXID.
@@ -480,62 +531,62 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_SYNC_RESTART_ARMED,
-        level: "info",
+        level: "debug",
         fields: &[("ms", "number"), ("failures", "number")],
     },
     EventDecl {
         name: ACCOUNT_SYNC_RESTARTED,
-        level: "info",
+        level: "debug",
         fields: &[("state", "string")],
     },
     EventDecl {
         name: ACCOUNT_RESEND_ARMED,
-        level: "info",
+        level: "debug",
         fields: &[("ms", "number"), ("failures", "number")],
     },
     EventDecl {
         name: ACCOUNT_SEND_QUEUE_ENABLED,
-        level: "info",
+        level: "debug",
         fields: &[("state", "string")],
     },
     EventDecl {
         name: ACCOUNT_SESSION_PERSISTED,
-        level: "info",
+        level: "debug|error",
         fields: &[("ok", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_TIMELINE_OPENED,
-        level: "info",
+        level: "debug",
         fields: &[("rows", "number")],
     },
     EventDecl {
         name: ACCOUNT_TIMELINE_REBUILT,
-        level: "info",
+        level: "debug",
         fields: &[("generation", "number")],
     },
     EventDecl {
         name: ACCOUNT_TIMELINE_REFILLED,
-        level: "info",
+        level: "debug",
         fields: &[("rows", "number")],
     },
     EventDecl {
         name: ACCOUNT_TIMELINE_CLOSED,
-        level: "info",
+        level: "debug",
         fields: &[("generation", "number")],
     },
     EventDecl {
         name: ACCOUNT_ROOM_SETTINGS,
-        level: "info",
+        level: "debug",
         fields: &[("keys", "number")],
     },
     EventDecl {
         name: ACCOUNT_ROOMS_READ,
-        level: "info",
+        level: "debug|warn",
         fields: &[("outcome", "string")],
     },
     EventDecl {
         name: ACCOUNT_ROOMS_WRITTEN,
-        level: "info",
+        level: "debug|warn",
         fields: &[("ok", "boolean")],
     },
     EventDecl {
@@ -550,7 +601,7 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_VERIFICATION_ROOMS,
-        level: "info",
+        level: "debug",
         fields: &[("rooms", "number")],
     },
     EventDecl {
@@ -580,22 +631,22 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_OWN_KEYS_ASKED,
-        level: "info",
+        level: "debug",
         fields: &[("number", "number")],
     },
     EventDecl {
         name: ACCOUNT_RECOVERY_ENABLED,
-        level: "info",
+        level: "info|warn",
         fields: &[("ok", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_SIGNED_OUT,
-        level: "info",
+        level: "info|warn",
         fields: &[("ok", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_MOVED,
-        level: "info",
+        level: "info|warn",
         fields: &[("ok", "boolean")],
     },
     EventDecl {
@@ -605,7 +656,7 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_REMOVAL_STEP,
-        level: "info",
+        level: "info|warn",
         fields: &[("step", "string"), ("ok", "boolean"), ("next", "string")],
     },
     EventDecl {
@@ -619,12 +670,12 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_ADD_UNDONE,
-        level: "info",
+        level: "info|warn",
         fields: &[("signed_out", "boolean"), ("undone", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_SESSION_UNSAVED,
-        level: "warn",
+        level: "error",
         fields: &[],
     },
     EventDecl {
@@ -644,12 +695,12 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_RESTORE_FAILED,
-        level: "warn",
+        level: "error|warn",
         fields: &[("step", "string")],
     },
     EventDecl {
         name: ACCOUNT_DATABASE_MOVED,
-        level: "info",
+        level: "info|warn",
         fields: &[
             ("store", "string"),
             ("outcome", "string"),
@@ -659,7 +710,7 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_INVITE_SENT,
-        level: "info",
+        level: "info|warn",
         fields: &[("history", "boolean"), ("ok", "boolean")],
     },
     EventDecl {
@@ -669,7 +720,7 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_SERVER_FACTS,
-        level: "info",
+        level: "debug",
         fields: &[
             ("versions", "number"),
             ("flags", "number"),
@@ -678,27 +729,27 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_SERVICES_STARTED,
-        level: "info",
+        level: "debug",
         fields: &[("module", "string"), ("services", "number")],
     },
     EventDecl {
         name: ACCOUNT_SERVICES_STOPPED,
-        level: "info",
+        level: "debug",
         fields: &[("module", "string")],
     },
     EventDecl {
         name: ACCOUNT_HIERARCHY_PAGED,
-        level: "info",
+        level: "debug|warn",
         fields: &[("ok", "boolean"), ("end", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_THREAD_OPENED,
-        level: "info",
+        level: "debug",
         fields: &[("rows", "number")],
     },
     EventDecl {
         name: ACCOUNT_THREAD_READ,
-        level: "info",
+        level: "debug",
         fields: &[("public", "boolean"), ("sent", "boolean")],
     },
     EventDecl {
@@ -713,32 +764,32 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_THREADS_PAGED,
-        level: "info",
+        level: "debug|warn",
         fields: &[("ok", "boolean"), ("end", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_THREAD_MEMORY,
-        level: "info",
+        level: "debug|warn",
         fields: &[("written", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_DRAFTS_READ,
-        level: "info",
+        level: "debug|warn",
         fields: &[("read", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_DRAFTS_WRITTEN,
-        level: "info",
+        level: "debug|warn",
         fields: &[("written", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_MENTIONABLE_READ,
-        level: "info",
+        level: "debug|warn",
         fields: &[("ok", "boolean"), ("full", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_MUTES_KEPT,
-        level: "info",
+        level: "info|warn",
         fields: &[("written", "boolean")],
     },
     EventDecl {
@@ -758,12 +809,12 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_PINS_LISTED,
-        level: "info",
+        level: "debug",
         fields: &[("rows", "number")],
     },
     EventDecl {
         name: ACCOUNT_MEMBERS_LISTED,
-        level: "info",
+        level: "debug",
         fields: &[("members", "number")],
     },
     EventDecl {
@@ -773,7 +824,7 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_MEMBER_CHAT_FOUND,
-        level: "info",
+        level: "debug",
         fields: &[],
     },
     EventDecl {
@@ -783,12 +834,12 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_MEMBER_CHAT_STARTED,
-        level: "info",
+        level: "info|warn",
         fields: &[("ok", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_PERSON_ASKED,
-        level: "info",
+        level: "debug",
         fields: &[
             ("profile", "boolean"),
             ("mutual", "boolean"),
@@ -797,12 +848,12 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_PERSON_ANSWERED,
-        level: "info",
+        level: "debug|warn",
         fields: &[("what", "string"), ("outcome", "string")],
     },
     EventDecl {
         name: ACCOUNT_SEARCH_RUN,
-        level: "info",
+        level: "debug",
         fields: &[
             ("scope", "string"),
             ("looked", "number"),
@@ -812,7 +863,7 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_SEARCH_OLDER,
-        level: "info",
+        level: "debug|warn",
         fields: &[
             ("pages", "number"),
             ("brought", "boolean"),
@@ -826,7 +877,7 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_FOCUS_OPENED,
-        level: "info",
+        level: "debug",
         fields: &[("context", "number")],
     },
     EventDecl {
@@ -856,12 +907,12 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_ROOMS_SUBSCRIBED,
-        level: "info",
+        level: "debug",
         fields: &[("rooms", "number")],
     },
     EventDecl {
         name: ACCOUNT_POLL_SENT,
-        level: "info",
+        level: "info|warn",
         fields: &[
             ("command", "string"),
             ("ok", "boolean"),
@@ -870,22 +921,22 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_POLL_BACKFILLED,
-        level: "info",
+        level: "debug|warn",
         fields: &[("ok", "boolean"), ("pages", "number")],
     },
     EventDecl {
         name: ACCOUNT_POLL_BACKFILL_ASKED,
-        level: "info",
+        level: "debug",
         fields: &[("by", "string"), ("run", "number")],
     },
     EventDecl {
         name: ACCOUNT_POLL_BACKFILL_WAITING,
-        level: "info",
+        level: "debug",
         fields: &[("secs", "number"), ("failure", "number")],
     },
     EventDecl {
         name: ACCOUNT_POLL_RETURN_WAITING,
-        level: "info",
+        level: "debug",
         fields: &[("secs", "number")],
     },
     EventDecl {
@@ -900,12 +951,12 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_MISSED_ASKED,
-        level: "debug",
+        level: "debug|warn",
         fields: &[("flagged", "number"), ("failed", "boolean")],
     },
     EventDecl {
         name: NOTIFICATIONS_HISTORY_CLEARED,
-        level: "info",
+        level: "debug|warn",
         fields: &[("ok", "boolean")],
     },
     EventDecl {
@@ -915,7 +966,7 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_RECEIPT_SENT,
-        level: "info",
+        level: "debug",
         fields: &[
             ("kind", "string"),
             ("thread", "boolean"),
@@ -929,7 +980,7 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_ROOM_MARKED_READ,
-        level: "info",
+        level: "debug",
         fields: &[("public", "boolean")],
     },
     EventDecl {
@@ -959,22 +1010,22 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_IMAGE_PACKS_ASKED,
-        level: "debug",
+        level: "debug|warn",
         fields: &[("rooms", "number"), ("ok", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_FILE,
-        level: "debug",
+        level: "debug|warn",
         fields: &[("outcome", "string")],
     },
     EventDecl {
         name: ACCOUNT_FILE_SAVED,
-        level: "debug",
+        level: "info|warn",
         fields: &[("outcome", "string")],
     },
     EventDecl {
         name: ACCOUNT_FILE_VIEWED,
-        level: "debug",
+        level: "debug|warn",
         fields: &[("outcome", "string")],
     },
     EventDecl {
@@ -984,12 +1035,12 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_SPACE_EDITED,
-        level: "info",
+        level: "info|warn",
         fields: &[("add", "boolean"), ("ok", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_LINK_OPENED,
-        level: "info",
+        level: "debug",
         fields: &[],
     },
     EventDecl {
@@ -999,52 +1050,52 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_LINK_ASKED,
-        level: "info",
+        level: "debug",
         fields: &[("ask", "string")],
     },
     EventDecl {
         name: ACCOUNT_LINK_ALIAS_RESOLVED,
-        level: "info",
+        level: "debug|warn",
         fields: &[("ok", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_LINK_JOINED,
-        level: "info",
+        level: "info|warn",
         fields: &[("ok", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_LINK_CHAT_STARTED,
-        level: "info",
+        level: "info|warn",
         fields: &[("ok", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_ROOM_CREATED,
-        level: "info",
+        level: "info|warn",
         fields: &[("outcome", "string"), ("space", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_MEMBERSHIP_CHANGED,
-        level: "info",
+        level: "info|warn",
         fields: &[("ask", "string"), ("outcome", "string")],
     },
     EventDecl {
         name: ACCOUNT_PERSON_MODERATED,
-        level: "info",
+        level: "info|warn",
         fields: &[("act", "string"), ("outcome", "string")],
     },
     EventDecl {
         name: ACCOUNT_ROOM_EDITED,
-        level: "info",
+        level: "info|warn",
         fields: &[("edit", "string"), ("outcome", "string")],
     },
     EventDecl {
         name: ACCOUNT_ROOM_ADMIN_READ,
-        level: "info",
+        level: "debug|warn",
         fields: &[("outcome", "string")],
     },
     EventDecl {
         name: ACCOUNT_PERMALINK_WRITTEN,
-        level: "info",
+        level: "debug",
         fields: &[],
     },
     EventDecl {
@@ -1059,42 +1110,42 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: KEY_POOL_ROW_SEEN,
-        level: "info",
+        level: "debug",
         fields: &[("eligible", "boolean")],
     },
     EventDecl {
         name: KEY_POOL_ANSWERED,
-        level: "info",
+        level: "debug",
         fields: &[("answer", "string")],
     },
     EventDecl {
         name: KEY_POOL_SETTLED,
-        level: "info",
+        level: "debug",
         fields: &[("shown", "boolean")],
     },
     EventDecl {
         name: KEY_POOL_UNANSWERED,
-        level: "info",
+        level: "debug",
         fields: &[("asked", "number")],
     },
     EventDecl {
         name: KEY_POOL_KEYS_RECEIVED,
-        level: "info",
+        level: "debug",
         fields: &[("keys", "number"), ("retried", "number")],
     },
     EventDecl {
         name: KEY_POOL_LAG,
-        level: "info",
+        level: "debug",
         fields: &[("permit", "boolean"), ("rows", "number")],
     },
     EventDecl {
         name: BACKUP_KEY_FETCHED,
-        level: "info",
+        level: "debug|warn",
         fields: &[("outcome", "string")],
     },
     EventDecl {
         name: KEY_POOL_OWN_READ,
-        level: "info",
+        level: "debug",
         fields: &[("permit", "boolean"), ("answer", "string")],
     },
     EventDecl {
@@ -1104,27 +1155,27 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_ATTACHMENT_PREPARED,
-        level: "info",
+        level: "debug|warn",
         fields: &[("outcome", "string"), ("findings", "number")],
     },
     EventDecl {
         name: LAYOUT_READ,
-        level: "info",
+        level: "debug|warn",
         fields: &[("outcome", "string")],
     },
     EventDecl {
         name: LAYOUT_WRITTEN,
-        level: "info",
+        level: "debug|warn",
         fields: &[("outcome", "string"), ("superseded", "number")],
     },
     EventDecl {
         name: LAYOUT_REJECTED_CLEARED,
-        level: "info",
+        level: "debug|warn",
         fields: &[("ok", "boolean"), ("copies", "number")],
     },
     EventDecl {
         name: LAYOUT_SET_ASIDE,
-        level: "info",
+        level: "warn",
         fields: &[("reason", "string"), ("ok", "boolean"), ("copy", "boolean")],
     },
     EventDecl {
@@ -1141,7 +1192,7 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: LAYOUT_ACCOUNT_FOUND,
-        level: "info",
+        level: "debug",
         fields: &[
             ("revived", "number"),
             ("closed", "number"),
@@ -1164,17 +1215,17 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: LAYOUT_SAVE_PREPARED,
-        level: "info",
+        level: "debug",
         fields: &[("panels", "number"), ("unnamed", "number")],
     },
     EventDecl {
         name: LAYOUT_SAVE_SKIPPED,
-        level: "info",
+        level: "warn",
         fields: &[("reason", "string")],
     },
     EventDecl {
         name: LAYOUT_WINDOW_PLACED,
-        level: "info",
+        level: "debug",
         fields: &[("state", "string"), ("moved", "boolean")],
     },
     EventDecl {
@@ -1184,7 +1235,7 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNTS_WAKE_WATCH,
-        level: "info",
+        level: "debug",
         fields: &[("resume", "boolean"), ("network", "boolean")],
     },
     EventDecl {
@@ -1199,12 +1250,12 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: BROADCAST_STEP,
-        level: "info",
+        level: "debug|warn",
         fields: &[("outcome", "string")],
     },
     EventDecl {
         name: BROADCAST_DONE,
-        level: "info",
+        level: "info|warn",
         fields: &[
             ("sent", "number"),
             ("failed", "number"),

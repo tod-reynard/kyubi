@@ -289,7 +289,7 @@ pub(super) async fn command(
             let answer = permalink(client, keys, live(room), room, row).await;
             match &answer {
                 Ok(_) => {
-                    tracing::info!(name: log_events::ACCOUNT_PERMALINK_WRITTEN, "permalink written");
+                    tracing::debug!(name: log_events::ACCOUNT_PERMALINK_WRITTEN, "permalink written");
                 }
                 Err(e) => tracing::info!(
                     name: log_events::ACCOUNT_PERMALINK_REFUSED,
@@ -304,13 +304,13 @@ pub(super) async fn command(
     let answer = carry_out(client, keys, links, read_only, &live, &href, confirmed).await;
     match &answer {
         Ok(LinkTarget::Room { .. }) => {
-            tracing::info!(name: log_events::ACCOUNT_LINK_OPENED, "link opened");
+            tracing::debug!(name: log_events::ACCOUNT_LINK_OPENED, "link opened");
         }
         Ok(LinkTarget::AskJoin) => {
-            tracing::info!(name: log_events::ACCOUNT_LINK_ASKED, ask = "join", "link asks");
+            tracing::debug!(name: log_events::ACCOUNT_LINK_ASKED, ask = "join", "link asks");
         }
         Ok(LinkTarget::AskChat) => {
-            tracing::info!(name: log_events::ACCOUNT_LINK_ASKED, ask = "chat", "link asks");
+            tracing::debug!(name: log_events::ACCOUNT_LINK_ASKED, ask = "chat", "link asks");
         }
         Err(e) => {
             tracing::info!(name: log_events::ACCOUNT_LINK_REFUSED, reason = e.reason(), "link refused");
@@ -361,7 +361,11 @@ async fn carry_out(
         LinkOpens::Join => {
             read_only.check_account(Act::Join).await?;
             let joined = join(client, &uri).await;
-            tracing::info!(name: log_events::ACCOUNT_LINK_JOINED, ok = joined.is_ok());
+            log_events::ended!(
+                joined.is_ok(), info | warn,
+                name: log_events::ACCOUNT_LINK_JOINED,
+                ok = joined.is_ok()
+            );
             let room = keys.room(joined?.room_id());
             // A room joined just now has no live timeline yet: its event
             // opens in the event panel.
@@ -372,7 +376,11 @@ async fn carry_out(
             // A chat about to be made has no room to read the setting for.
             read_only.check_account(Act::NewRoom).await?;
             let started = start_chat(client, &uri).await;
-            tracing::info!(name: log_events::ACCOUNT_LINK_CHAT_STARTED, ok = started.is_ok());
+            log_events::ended!(
+                started.is_ok(), info | warn,
+                name: log_events::ACCOUNT_LINK_CHAT_STARTED,
+                ok = started.is_ok()
+            );
             Ok(LinkTarget::Room {
                 room: keys.room(started?.room_id()),
                 event: None,
@@ -440,7 +448,11 @@ async fn resolve(client: &Client, alias: OwnedRoomAliasId) -> Option<Room> {
         .send(get_alias::v3::Request::new(alias))
         .with_request_config(config)
         .await;
-    tracing::info!(name: log_events::ACCOUNT_LINK_ALIAS_RESOLVED, ok = answer.is_ok());
+    log_events::ended!(
+        answer.is_ok(), debug | warn,
+        name: log_events::ACCOUNT_LINK_ALIAS_RESOLVED,
+        ok = answer.is_ok()
+    );
     client.get_room(&answer.ok()?.room_id)
 }
 

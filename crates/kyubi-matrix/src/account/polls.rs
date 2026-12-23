@@ -1467,11 +1467,12 @@ impl std::fmt::Debug for Polls {
 }
 
 fn logged(command: &'static str, result: Result<(), PollError>) -> Result<(), PollError> {
-    tracing::info!(
+    log_events::ended!(
+        result.is_ok(), info | warn,
         name: log_events::ACCOUNT_POLL_SENT,
         command,
         ok = result.is_ok(),
-        reason = result.as_ref().err().map_or("", PollError::reason),
+        reason = result.as_ref().err().map_or("", PollError::reason)
     );
     result
 }
@@ -1722,7 +1723,12 @@ impl Aggregator {
     async fn outcome(&mut self, outcome: Outcome) {
         match outcome {
             Outcome::Ended { run, ok, pages } => {
-                tracing::info!(name: log_events::ACCOUNT_POLL_BACKFILLED, ok, pages);
+                log_events::ended!(
+                    ok, debug | warn,
+                    name: log_events::ACCOUNT_POLL_BACKFILLED,
+                    ok,
+                    pages
+                );
                 // A fresh seed for this one call (D11, PL-21).
                 let seed = fresh_seed();
                 // Read before the lock is taken, as for a live event. A room
@@ -1778,7 +1784,7 @@ impl Aggregator {
 
     /// Starts the back-fill `run` names.
     fn start(&mut self, run: Run, asked: Asked) {
-        tracing::info!(
+        tracing::debug!(
             name: log_events::ACCOUNT_POLL_BACKFILL_ASKED,
             by = asked.name(),
             run = run.run,
@@ -1790,7 +1796,7 @@ impl Aggregator {
 
     /// Arms one timer for a wait the core gave the back-fill `run`.
     fn arm(&mut self, run: &Run, wait: RetryWait) {
-        tracing::info!(
+        tracing::debug!(
             name: log_events::ACCOUNT_POLL_BACKFILL_WAITING,
             secs = wait.secs,
             failure = wait.failure,
@@ -1812,7 +1818,7 @@ impl Aggregator {
     /// Arms one timer for a wait the core gave the poll of the back-fill
     /// `run` when sync came back.
     fn arm_return(&mut self, run: Run, wait: ReturnWait) {
-        tracing::info!(name: log_events::ACCOUNT_POLL_RETURN_WAITING, secs = wait.secs);
+        tracing::debug!(name: log_events::ACCOUNT_POLL_RETURN_WAITING, secs = wait.secs);
         let waits = Arc::clone(&self.waits);
         let room = run.room.clone();
         let task = async move {

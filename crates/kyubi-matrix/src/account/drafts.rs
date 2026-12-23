@@ -219,7 +219,11 @@ impl DraftStore {
         if let Some(saved) = self.saved.as_ref().filter(|_| self.unwritten) {
             self.unwritten = !write(&self.client, &self.key, saved).await;
             let written = !self.unwritten;
-            tracing::info!(name: log_events::ACCOUNT_DRAFTS_WRITTEN, written);
+            log_events::ended!(
+                written, debug | warn,
+                name: log_events::ACCOUNT_DRAFTS_WRITTEN,
+                written
+            );
         }
     }
 
@@ -236,11 +240,19 @@ impl DraftStore {
             });
             if saved.len() < before {
                 let written = write(&self.client, &self.key, saved).await;
-                tracing::info!(name: log_events::ACCOUNT_DRAFTS_WRITTEN, written);
+                log_events::ended!(
+                    written, debug | warn,
+                    name: log_events::ACCOUNT_DRAFTS_WRITTEN,
+                    written
+                );
             }
         }
         let saved = self.saved.as_ref();
-        tracing::info!(name: log_events::ACCOUNT_DRAFTS_READ, read = saved.is_some());
+        log_events::ended!(
+            saved.is_some(), debug | warn,
+            name: log_events::ACCOUNT_DRAFTS_READ,
+            read = saved.is_some()
+        );
         let mut drafts = Vec::new();
         for (room, held) in saved? {
             let key = self.keys.room(room);
@@ -298,7 +310,11 @@ impl DraftStore {
                 }
                 _ => false,
             };
-            tracing::info!(name: log_events::ACCOUNT_DRAFTS_WRITTEN, written);
+            log_events::ended!(
+                written, debug | warn,
+                name: log_events::ACCOUNT_DRAFTS_WRITTEN,
+                written
+            );
             if let Some(given) = self.given.pop_front() {
                 let _gone = given.done.send(written && given.whole);
             }

@@ -498,6 +498,57 @@ mod tests {
         ring.since(0)
     }
 
+    /// D770: a state is logged where it is another than before, not at each
+    /// report of the sync service.
+    #[test]
+    fn a_state_is_logged_where_it_changes() {
+        use kyubi_core::account_state::SyncReport;
+        use kyubi_matrix::account::actor::StateCell;
+
+        let (events, mut published) = tokio::sync::mpsc::unbounded_channel();
+        let cell = StateCell::starting(events);
+        let records = capture(|| {
+            for report in [
+                SyncReport::Offline,
+                SyncReport::Offline,
+                SyncReport::Error,
+                SyncReport::Error,
+            ] {
+                let _stepped = cell.sync_reported(report);
+            }
+        });
+        let names: Vec<&str> = records.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, [log_events::ACCOUNT_STATE_CHANGED; 2]);
+        let told = std::iter::from_fn(|| published.try_recv().ok()).count();
+        assert_eq!(told, 5, "the window is still told each time");
+    }
+
+    /// D770: the default filter keeps what failed and leaves out the same
+    /// event where it went well.
+    #[test]
+    fn the_default_filter_keeps_a_failure_and_not_a_routine_step() {
+        let ring = LogRing::default();
+        let default = kyubi_settings::groups::Log::default().filter;
+        let subscriber =
+            tracing_subscriber::registry().with(tracing_subscriber::Layer::with_filter(
+                RingLayer::new(Redactor::new().expect("a key"), ring.clone()),
+                parse_filter(&default).expect("parses"),
+            ));
+        tracing::subscriber::with_default(subscriber, || {
+            for (ok, outcome) in [(true, "written"), (false, "failed")] {
+                log_events::ended!(
+                    ok, debug | warn,
+                    name: log_events::LAYOUT_WRITTEN,
+                    outcome,
+                    superseded = 0_usize
+                );
+            }
+        });
+        let records = ring.since(0);
+        let kept: Vec<(&str, &str)> = records.iter().map(|r| (r.level, r.name.as_str())).collect();
+        assert_eq!(kept, [("warn", log_events::LAYOUT_WRITTEN)]);
+    }
+
     /// D22, D33: identifiers and known server names in a string field are
     /// replaced before the record is stored; the span's `acct` stays.
     #[test]

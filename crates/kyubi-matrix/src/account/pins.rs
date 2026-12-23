@@ -545,7 +545,7 @@ impl ForwardList {
             .filter(|i| i.as_event().is_some())
             .map(|i| rows::row(&self.keys, self.room, self.generation, i, None))
             .collect();
-        tracing::info!(name: log_events::ACCOUNT_PINS_LISTED, rows = rows.len());
+        tracing::debug!(name: log_events::ACCOUNT_PINS_LISTED, rows = rows.len());
         self.events
             .send(AccountEvent::Pins(PinEvent::List {
                 room: self.room,

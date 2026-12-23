@@ -62,6 +62,11 @@ use tracing as _;
 /// The setting `--log-filter` is the shorthand for (D34).
 const LOG_FILTER: &str = "log.filter";
 
+/// What an automation session logs where `RUST_LOG` is not set, as if it
+/// were (D770): kyubi's own `debug` events too, which say what a test or an
+/// agent waits for.
+const AUTOMATION_LOG: &str = "warn,kyubi=debug";
+
 /// The D43 setting the account manager passes to the egress decision.
 const IPV4_ONLY: &str = "network.direct.ipv4_only";
 
@@ -887,7 +892,9 @@ fn main() -> ExitCode {
     // (SR-22). No source can turn the redactor off: it runs before the
     // filter keeps a record.
     let rust_log = if cfg!(debug_assertions) {
-        std::env::var("RUST_LOG").ok()
+        std::env::var("RUST_LOG")
+            .ok()
+            .or_else(|| args.automation.then(|| AUTOMATION_LOG.to_owned()))
     } else {
         None
     };

@@ -300,10 +300,11 @@ pub(super) async fn ask(
             if ended.is_none() {
                 failed_at = Some(Instant::now());
             }
-            tracing::debug!(
+            log_events::ended!(
+                ended.is_some(), debug | warn,
                 name: log_events::ACCOUNT_MISSED_ASKED,
                 flagged = answer.flagged.len(),
-                failed = ended.is_none(),
+                failed = ended.is_none()
             );
         }
         if found.send(answer).is_err() {
