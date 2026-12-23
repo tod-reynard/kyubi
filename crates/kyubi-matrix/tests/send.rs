@@ -116,9 +116,9 @@ fn sa1_sa2_a_permit_exactly_under_the_focus_rules() {
             }
         }
     }
-    // Each of the 12 panels gets a permit of each kind under 4 of the 16
-    // flag combinations: the test is not vacuous.
-    assert_eq!(issued, 12 * 2 * 4);
+    // Each of the 12 panels gets a typing permit under 8 of the 32 flag
+    // combinations and a read permit under 4: the test is not vacuous.
+    assert_eq!(issued, 12 * (8 + 4));
 }
 
 #[test]

@@ -187,6 +187,9 @@ fn a_place_not_loaded_opens_in_an_event_panel(cx: &mut TestAppContext) {
     );
 }
 
+/// Something a test does to the window.
+type Step = fn(&Entity<Workspace>, &mut VisualTestContext);
+
 /// Q383 (b): a message that comes while something lies over the panels is
 /// not marked read before the user is back at them, and then it is, once.
 #[gpui::test]
@@ -196,7 +199,6 @@ fn nothing_is_marked_read_behind_what_lies_over_the_panels(cx: &mut TestAppConte
         let heard = &receipt.lock().expect("not poisoned").heard;
         heard.iter().filter(|said| **said == "read").count()
     };
-    type Step = fn(&Entity<Workspace>, &mut VisualTestContext);
     let layers: [(&str, Step, Step); 4] = [
         (
             "the palette",
@@ -219,13 +221,13 @@ fn nothing_is_marked_read_behind_what_lies_over_the_panels(cx: &mut TestAppConte
                 ws.update(cx, |ws, cx| {
                     ws.cover(true);
                     cx.notify();
-                })
+                });
             },
             |ws, cx| {
                 ws.update(cx, |ws, cx| {
                     ws.cover(false);
                     cx.notify();
-                })
+                });
             },
         ),
     ];

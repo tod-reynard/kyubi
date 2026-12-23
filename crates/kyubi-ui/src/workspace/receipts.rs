@@ -99,12 +99,12 @@ pub(super) struct Focused {
 
 /// The focus facts the core reads, put together from what the workspace
 /// reports, combining nothing: a panel without a context reports none.
+/// Nothing lies over the panels, unless the caller says so.
 pub(super) fn facts(
     focused: Option<&Focused>,
     composer_focused: bool,
     draft_nonempty: bool,
     window_active: bool,
-    covered: bool,
 ) -> FocusFacts {
     FocusFacts {
         panel: focused.map(|f| f.context),
@@ -112,7 +112,7 @@ pub(super) fn facts(
         draft_nonempty,
         at_tail: focused.is_some_and(|f| f.at_tail),
         window_active,
-        covered,
+        covered: false,
     }
 }
 
@@ -188,13 +188,15 @@ impl Workspace {
                     .contains_focused(window, cx);
                 (focused, !composer.read(cx).value().is_empty())
             });
-        let facts = facts(
-            focused.as_ref(),
-            composer_focused,
-            draft_nonempty,
-            window.is_window_active(),
-            self.covered || self.holds_the_keys(),
-        );
+        let facts = FocusFacts {
+            covered: self.covered || self.holds_the_keys(),
+            ..facts(
+                focused.as_ref(),
+                composer_focused,
+                draft_nonempty,
+                window.is_window_active(),
+            )
+        };
         let draft_changed = self.receipts.typed.take() == Some(self.layout.focused_panel().raw());
         let newest = focused.as_ref().and_then(|f| f.newest).map(|key| key.0);
         // Before the receipt goes out, which moves on.
@@ -230,7 +232,7 @@ impl Workspace {
         let asks = self
             .receipts
             .watch
-            .step(facts(None, false, false, false, false), None, false);
+            .step(facts(None, false, false, false), None, false);
         if let Some(account) = asks.stop_typing {
             self.stop_typing(account);
         }
@@ -345,7 +347,7 @@ mod tests {
     }
 
     fn typing(context: PanelContext, draft: bool, active: bool) -> FocusFacts {
-        facts(Some(&focused(context)), draft, draft, active, false)
+        facts(Some(&focused(context)), draft, draft, active)
     }
 
     /// The watch through the facts the workspace reports: a read permit
@@ -377,7 +379,7 @@ mod tests {
         // A panel without a context, and an actor that did not take it.
         assert!(
             watch
-                .step(facts(None, false, false, true, false), None, false)
+                .step(facts(None, false, false, true), None, false)
                 .read
                 .is_none()
         );
@@ -449,7 +451,7 @@ mod tests {
         let timeline = context(1, 10, None);
         let other_account = context(2, 10, None);
         let shown = focused(timeline);
-        let active = facts(Some(&shown), false, false, true, false);
+        let active = facts(Some(&shown), false, false, true);
         assert!(receipt_permit(active, timeline, ReceiptKind::Read).is_some());
         assert!(receipt_permit(active, other_account, ReceiptKind::Read).is_none());
         assert!(receipt_permit(active, timeline, ReceiptKind::Typing).is_none());
@@ -460,19 +462,19 @@ mod tests {
             at_tail: false,
             ..focused(timeline)
         };
-        let up = facts(Some(&scrolled), true, true, true, false);
+        let up = facts(Some(&scrolled), true, true, true);
         assert!(receipt_permit(up, timeline, ReceiptKind::Read).is_none());
         assert!(receipt_permit(up, timeline, ReceiptKind::Typing).is_some());
 
-        let navigator = facts(None, false, false, true, false);
+        let navigator = facts(None, false, false, true);
         assert!(receipt_permit(navigator, timeline, ReceiptKind::Read).is_none());
 
-        let inactive = facts(Some(&shown), true, true, false, false);
+        let inactive = facts(Some(&shown), true, true, false);
         assert!(receipt_permit(inactive, timeline, ReceiptKind::Read).is_none());
         assert!(receipt_permit(inactive, timeline, ReceiptKind::Typing).is_some());
 
         let thread = context(1, 10, Some(3));
-        let in_thread = facts(Some(&focused(thread)), true, false, true, false);
+        let in_thread = facts(Some(&focused(thread)), true, false, true);
         assert!(receipt_permit(in_thread, timeline, ReceiptKind::Read).is_none());
         let permit = receipt_permit(in_thread, thread, ReceiptKind::Read).expect("a permit");
         assert_eq!(account_of(&permit), Some(0));
