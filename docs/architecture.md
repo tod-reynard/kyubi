@@ -10384,3 +10384,65 @@ order, in place of the order in which the sets were built.
 
 Reason: a name is what a reader looks for in such a list.
 `named_sets_are_listed_by_name` in `kyubi-settings` checks both.
+
+### D850. The decoding process: one program, confined by each system's own means, that proves it before it gets a byte (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for received pictures and video to be
+decoded where a crafted file finds nothing worth taking, on Windows,
+Linux and macOS (D841). This record says how, for every kind of media.
+
+- **A program of its own**, `kyubi-decoder`, stands beside `kyubi` as
+  `kyubi-tor` does. It links the decoders, and neither the Matrix nor
+  the interface's libraries. It has a pipe in and a pipe out and nothing
+  else: no argument, variable or message names an account, a room or a
+  file. Its error output goes nowhere.
+
+- **What confines it** is in `kyubi-platform` (`confined.rs`), written
+  against each system's own calls, with no new dependency:
+
+  | System | Means |
+  |---|---|
+  | Windows | a token with every group turned off, no privilege and a restricting list with nobody on it, so no object with an access list admits it; the untrusted integrity level; a job of one process with a memory limit; no `win32k` calls, no child process, no new code, no library from elsewhere |
+  | Linux | a `seccomp` list of 26 allowed system calls for all its threads, none of which takes a path or makes a descriptor, thread or process; no memory that is code; limits on memory and files |
+  | macOS | a sandbox profile that denies everything. The system does not enforce a limit on memory |
+
+  It is not built on user namespaces, which some distributions refuse,
+  nor on Landlock, which has nothing left to refuse here.
+
+- **It proves it.** Once confined, and before it reads anything, the
+  process tries to read and make a file, open a socket, start a program,
+  open the process that started it and make memory into code. It reports
+  what worked. Only if nothing did does the core give the permit that a
+  picture is handed over under ([verification.md](verification.md),
+  component 153).
+
+- **What it answers is hostile too.** An answer is a size and pixels,
+  never a file that something else would decode. The core says which
+  sizes may answer which question before a byte of the pixels is read,
+  and anything else ends the process.
+
+- **When it ends or takes too long**, the picture in hand is asked for
+  once more in a new process, and after that refused. Starts that fail
+  wait longer each time (**proposed**: 1 second, doubled up to 64).
+
+- **Pictures**: one process for each profile, which works on three at
+  once and holds at most 1.5 GiB (**proposed**).
+
+- **Video and sound**: a fresh process for each, with the same
+  confinement. The library is chosen in a record of its own.
+
+- **A picture the user sends** is still decoded in the main process: it
+  is their own file, and the metadata step reads far more of it than its
+  pixels. D52's temporary file stays for now, since nothing in the app
+  runs that step; HEIC and AVIF should move to the library chosen for
+  video, which reads from memory (**proposed**).
+
+Reason: the owner wants to play files from people they do not trust, and
+no decoder is free of faults. Asking the process itself, each time, is
+the only check that also covers a system kyubi was never tested on.
+Chromium confines its renderers by the same means on
+[Windows](https://chromium.googlesource.com/chromium/src/+/main/docs/design/sandbox.md)
+and
+[macOS](https://chromium.googlesource.com/chromium/src/+/HEAD/sandbox/mac/seatbelt_sandbox_design.md)
+(read 2026-12-23); a new dependency would add code to the one place that
+has to be small.
