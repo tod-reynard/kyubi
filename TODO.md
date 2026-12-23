@@ -5557,6 +5557,15 @@ What M6 built is under Done. What is left of the rules in
       packs". Done when it stands in `kyubi-matrix` and `kyubi-ui` and
       passes on the proved bodies.
 
+- [ ] The property test of merged reactions
+      ([verification.md](docs/verification.md#132-reactions-of-one-meaning)),
+      by neither Verus role and by an agent that has not read
+      `reactions`' specification functions (D77). `merge_reactions` and
+      `press` are specified and have no check that does not come from
+      the specification. What it covers is in verification.md,
+      *Property tests in the shell*, "Reactions of one meaning". Done
+      when it stands in `kyubi-matrix` and passes on the proved bodies.
+
 - [ ] The property test of adding an account
       ([verification.md](docs/verification.md#98-adding-an-account)), by
       neither Verus role and by an agent that has not read
