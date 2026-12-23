@@ -24,6 +24,7 @@
 //! - the fixture store is used under an override with a harness file, in
 //!   development builds alone; a release build ignores `KYUBI_DATA_ROOT`.
 //!
+//! No root here holds a `keys.enc` (D392), whose rules are others' to check.
 //! No test reads or writes an entry of the OS keyring: roots on the disk are
 //! run only where the core chose the fixture store. Every name is synthetic.
 
@@ -38,7 +39,7 @@ use kyubi_core::storage::{
 use kyubi_matrix::account::url_parts;
 use kyubi_matrix::storage::{AccountBook, AcctId, FileStore, NetworkPolicy, StateKey};
 
-use super::{Dirs, harness_parts, open_accounts, read_harness, start_gate};
+use super::{Dirs, fixture_store, harness_parts, open_accounts, read_harness, start_gate};
 
 /// `SplitMix64`, so that every run draws the same inputs.
 struct Draw(u64);
@@ -352,6 +353,7 @@ fn start(
         harness.is_some(),
         KeyStorage::Keyring,
         keyring_key.is_some(),
+        false,
     );
     let harness_root = build == BuildKind::Development && harness.is_some();
     assert!(
@@ -506,11 +508,13 @@ fn start_on_disk(flag: bool, dirs: &Dirs) -> Option<(bool, bool)> {
         return Some((false, false));
     }
     let present = harness.is_some();
-    let choice = choose_secret_store(build, source, present, KeyStorage::Keyring, true);
+    let choice = choose_secret_store(build, source, present, KeyStorage::Keyring, true, false);
     if choice.store != Store::FixtureFile {
         return None;
     }
-    let Ok(accounts) = open_accounts(build, source, dirs, harness.as_deref()) else {
+    let opened = fixture_store(dirs, harness.as_deref())
+        .and_then(|(store, allowlist)| open_accounts(dirs, store, allowlist));
+    let Ok(accounts) = opened else {
         return Some((false, false));
     };
     let registry = accounts.book.registry().expect("the registry");
