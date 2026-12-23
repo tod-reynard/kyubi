@@ -16,7 +16,7 @@ use kyubi_matrix::account::actor::{
     AccountHandle as _, Command, Options, RestartBounds, SendError,
 };
 use kyubi_matrix::account::attachments::{Attachment, AttachmentSend};
-use kyubi_matrix::account::drafts::{Answers, Draft, DraftCommand, DraftPlace};
+use kyubi_matrix::account::drafts::{Answers, Draft, DraftCommand, DraftPlace, FoundReply};
 use kyubi_matrix::account::edits::{Change, ChangeMessage, Done, Place, RedactRights, Replaces};
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::held::What;
@@ -707,7 +707,10 @@ async fn a_draft_is_stored_and_read_again() {
     let Some(Answers::Stored(reply)) = back.answers.clone() else {
         panic!("the draft answers a message");
     };
-    for (room, found) in [(account.room, Some(answered)), (RoomKey(u64::MAX), None)] {
+    for (room, found) in [
+        (account.room, Some(FoundReply::Row(answered))),
+        (RoomKey(u64::MAX), None),
+    ] {
         let (done, answer) = oneshot::channel();
         account.command(Command::Drafts(DraftCommand::FindReply {
             room,

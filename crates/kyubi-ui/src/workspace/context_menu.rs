@@ -31,7 +31,7 @@ use kyubi_core::moderation::Act;
 use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::thread_rules;
 use kyubi_matrix::account::actor::Tab;
-use kyubi_matrix::account::rows::{FileKind, Membership, RoomKey, RowContent, RowKey};
+use kyubi_matrix::account::rows::{FileKind, Membership, QuoteShown, RoomKey, RowContent, RowKey};
 use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_settings::groups::RoomSort;
 
@@ -806,6 +806,18 @@ impl Workspace {
         if let Some(failed) = Self::failed_of(row) {
             items.on_chosen("send_again", "Send again", unsent::SendAgain);
             items.on_chosen("give_up", failed, unsent::GiveUp);
+            items.line();
+        }
+        if row
+            .reply
+            .as_deref()
+            .is_some_and(|reply| reply.shown == QuoteShown::Failed)
+        {
+            items.on_chosen(
+                "load_replied",
+                "Load the message it answers",
+                super::quotes::actions::LoadReplied::default(),
+            );
             items.line();
         }
         if let Some(file) = super::media::file_of(row) {

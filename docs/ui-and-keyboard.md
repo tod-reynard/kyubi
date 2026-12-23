@@ -2842,6 +2842,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `g e` | show the emoji of the event large, each once with its name and short codes, or close that: a card like that of who reacted, in its place (`timeline::ShowEmoji`, D514) | yes |
 | `g h` | reveal the message's spoilers, or mask them again (`timeline::ToggleSpoilers`; also a click on the masked text) | yes |
 | `g d` | open the message's collapsed `details`, or close them again (`timeline::ToggleDetails`, D139; also a click on a summary) | yes |
+| `g l` | load the message the selected reply answers, after that failed (`timeline::LoadReplied`, D691; also *Try again* on the quote) | yes |
 | `g i` | load the message's image where it waits for a click or did not load (`timeline::ShowImage`, D190; also a click on the tile in its place) | yes |
 | `g m` | show what the message's file gives away, such as where a picture was taken, or hide it again (`media::ShowDetails`, D580; [Metadata of files](#metadata-of-files)). This key and the next two hold in a thread panel and an event panel too | yes |
 | `g shift-m` | hide the warning about a file of the user's own until kyubi quits (`media::HideWarning`, D581) | yes |
@@ -3143,6 +3144,7 @@ hosted by `kyubi-ui`.
 | `e`; `shift-d`, `delete` | edit, delete the selected message, as in a [timeline](#timelineevent) (D250) | yes |
 | `g a` / `g x` | send again / give up what was not sent, as in a [timeline](#timelineevent) (D251) | yes |
 | `g f` | forward the selected message, as in a [timeline](#timelineevent) (D252) | yes |
+| `g l` | load the message the selected reply answers, after that failed, as in a [timeline](#timelineevent) (D691) | yes |
 | `y` | copy the selected message's text (`timeline::CopyText`) | yes |
 | `.` | the menu of the selected message | yes |
 | `o`, `g h`, `g d` | on the selected message, as in a timeline panel: open what it holds, an image, another file or its first link (`media::Open`, D301), reveal or mask its spoilers, open or close its `details` (`timeline::ToggleSpoilers`, `ToggleDetails`; built 2026-12-22, D382; also a click). The link's question waits in this panel and is answered with the timeline's keys | yes |
@@ -3690,6 +3692,7 @@ as a timeline panel's does (D25), in context `EventPanel && !Input`:
 | `shift-g`, `end` | select the newest loaded row (`event::SelectNewestRow`) | yes |
 | `o`, `g h`, `g d` | open what the selected message holds, an image, another file or its first link (`media::Open`, D301), reveal or mask its spoilers, open or close its `details`, as in a timeline panel (`timeline::ToggleSpoilers`, `ToggleDetails`; built 2026-12-22, D382; also a click) | yes |
 | `g f` | forward the selected message, as in a [timeline](#timelineevent) (D252) | yes |
+| `g l` | load the message the selected reply answers, after that failed, as in a [timeline](#timelineevent) (D691) | yes |
 
 Each goes where the core's `move_selection` says (TL-4 to TL-7) over the
 rows as the panel draws them: the selection rests where it would on a
@@ -5622,6 +5625,13 @@ handling, and stable accessibility IDs.
   uses matrix-sdk-ui's `Timeline::send_reply`. Reply fallbacks are not
   added
   ([spec, rich replies](https://spec.matrix.org/v1.19/client-server-api/#rich-replies)).
+  Over a reply stands the message it answers, its sender and its text on
+  one line. Where the timeline has not loaded that message, it is looked
+  for on the device and then asked of the homeserver, when the reply is
+  on screen, and the quote says what came of it: deleted, not
+  decryptable, from someone the account ignores, refused, or failed with
+  a *Try again* button (`kyubi.panel.<view>.<p>.row.<row>.quote.retry`;
+  D690, D691, built 2026-12-23).
 - **Edits** (built 2026-12-22,
   [D250](architecture.md#decision-records)). `e` on an own event, or
   `up` in an empty composer, loads the event's text into the draft in
@@ -5683,9 +5693,10 @@ handling, and stable accessibility IDs.
   cannot be drawn by two panels (it holds one layout and one IME
   anchor), and what is typed in one is written to the others at once. A
   second window does not exist yet. While the message a stored draft
-  answers is not loaded, the composer says so and does not send;
-  `escape` drops the reply. What that keeps of IME composition and undo
-  in gpui-base's textarea is
+  answers is looked for, or where it cannot be answered, the composer
+  says so and does not send; after a failure *Try again* is there, and
+  `escape` drops the reply ([D692](architecture.md#decision-records)).
+  What that keeps of IME composition and undo in gpui-base's textarea is
   [Q108](open-questions.md#settled-by-a-test-or-prototype), answered by
   a prototype on 2026-12-14: a composition stays in its own composer,
   but a composer's undo history is cleared once another composer has

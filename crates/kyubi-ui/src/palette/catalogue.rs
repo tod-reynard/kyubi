@@ -535,6 +535,13 @@ pub(crate) const ROWS: &[Row] = &[
         "Open the selected message's link",
     ),
     on_message("timeline::ShowImage", "Load the selected message's image"),
+    found_by(
+        MESSAGE,
+        IN_MESSAGES,
+        "timeline::LoadReplied",
+        "Load the message a reply answers",
+        "try again quote",
+    ),
     one(
         MESSAGE,
         IN_MESSAGES,

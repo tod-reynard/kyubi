@@ -772,6 +772,13 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         crate::workspace::preview_actions::ShowImage::default(),
         TL,
     ));
+    // The message the selected one answers, where it could not be loaded
+    // (ui-and-keyboard.md, Replies, D691).
+    rows.push(bare(
+        "g l",
+        crate::workspace::quote_actions::LoadReplied::default(),
+        MESSAGES,
+    ));
     // The selected row's text, and `1` to `9` for the reactions it already
     // has (ui-and-keyboard.md, Default keymap: TimelineEvent).
     rows.push(bare("y", accounts::CopyText, TL));

@@ -31,8 +31,8 @@ use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::AccountState;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
-    Divider, FileKind, Reaction, ReplyPreview, RoomEntry, RoomKey, RowContent, RowKey, RowPool,
-    SendState, TimelineRow, UserKey,
+    Divider, FileKind, Reaction, RoomEntry, RoomKey, RowContent, RowKey, RowPool, SendState,
+    TimelineRow, UserKey,
 };
 
 use super::context_menu::HasMenu as _;
@@ -1217,6 +1217,7 @@ impl Workspace {
                     .text_size(scaled(12.))
                     .text_color(t.text_muted)
                     .child(styled)
+                    .into_any_element()
             })
             .or_else(|| self.render_waiting_reply(p));
         // A composer's button is named by its key in the composer, or else in
@@ -1345,31 +1346,6 @@ impl Workspace {
                     ),
             )
             .into_any_element()
-    }
-
-    /// What the composer of panel `p` says while its draft answers a message
-    /// that is not loaded (D412).
-    fn render_waiting_reply(&self, p: u64) -> Option<Stateful<Div>> {
-        let panel = self.layout.panels().into_iter().find(|id| id.raw() == p)?;
-        if !self.drafts.reply_waits(self.messages_at(panel)?) {
-            return None;
-        }
-        let t = &self.tokens;
-        let text = "Replying to a message that is not loaded yet";
-        Some(
-            div()
-                .id(SharedString::from(format!("reply-{p}")))
-                .role(Role::Status)
-                .aria_label(text)
-                .accessibility_id(format!("kyubi.panel.timeline.{p}.reply"))
-                .debug_selector(|| format!("composer-{p}-reply-waits"))
-                .pl(scaled(8.))
-                .border_l_2()
-                .border_color(t.link)
-                .text_size(scaled(12.))
-                .text_color(t.text_muted)
-                .child(text),
-        )
     }
 
     /// The place among the rows the panel draws of each row of
@@ -1944,7 +1920,10 @@ impl Workspace {
                             .line_height(relative(BODY_LINE))
                             .children(head)
                             .map(|content| {
-                                let quote = r.reply.as_deref().map(|r| self.render_quote(r));
+                                let quote = r
+                                    .reply
+                                    .as_deref()
+                                    .map(|r| self.render_quote(r, (p, key), account));
                                 if readers.is_none() && notes.is_none() {
                                     return content.children(quote).children(below);
                                 }
@@ -1991,13 +1970,10 @@ impl Workspace {
             )
     }
 
-    /// The message a row replies to, on one line.
-    fn render_quote(&self, reply: &ReplyPreview) -> AnyElement {
+    /// The line that a message a row replies to is drawn on, still empty:
+    /// `quotes.rs` fills it.
+    pub(super) fn quote_line(&self) -> Div {
         let t = &self.tokens;
-        let body = reply.body.as_deref().map_or_else(
-            || "A message that is not loaded".to_owned(),
-            |body| body.split_whitespace().collect::<Vec<_>>().join(" "),
-        );
         div()
             .flex()
             .flex_row()
@@ -2010,27 +1986,6 @@ impl Workspace {
             .rounded_r(scaled(3.))
             .bg(t.code_background)
             .text_size(scaled(11.8))
-            .when(!reply.sender_name.is_empty(), |d| {
-                d.child(
-                    div()
-                        .flex_none()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(
-                            self.identity(Element::TimelineNames, reply.face.seed)
-                                .unwrap_or(t.text),
-                        )
-                        .child(crate::emoji::text(reply.sender_name.clone())),
-                )
-            })
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(t.text_muted)
-                    .child(crate::emoji::text(body)),
-            )
-            .into_any_element()
     }
 
     /// The reactions under a message. A click sends or takes back that

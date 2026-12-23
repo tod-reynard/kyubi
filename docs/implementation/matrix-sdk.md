@@ -140,7 +140,7 @@ kyubi's names for things the skill describes generically:
 | `kyubi-core::send::send_check`, `receipt_permit`, `SendPermit`, `ReceiptPermit` | Permits for a send and for a receipt or typing notice; a `ReceiptPermit` names its account, room and thread or main timeline ([D61][dr]) | verified 2026-12-04 and called by the actor since 2026-12-05: `send_as` asks `SendSession::check`, which reads what `composer.confirm_send` gave and wraps `send_check` (SA-11, SA-12), and `receipts` asks `receipt_public` and `typing_step` (SA-9, SA-10); `kyubi-ui` gets its receipt permits from `ReceiptWatch::step` (SA-13, SA-14); [verification.md, 9](../verification.md#9-sending-account-checks), [Never sending from the wrong account](../accounts-and-crypto.md#never-sending-from-the-wrong-account), [Types that make bugs uncompilable](../testing-and-automation.md#1-types-that-make-bugs-uncompilable) |
 | `resolve(gate, flag, &ServerFacts, ..)` | Gate evaluation in `kyubi-core` | proposed; [The gate](../features-and-mscs.md#the-gate) |
 | `kyubi_core::timeline::admits(&EventFacts, &claims)` | Terms 2 and 3 of the composed filter; the path is illustrative | proposed; [Timeline filter composition](../features-and-mscs.md#timeline-filter-composition) |
-| `kyubi-matrix/src/key_pool.rs` | The pool coordinator; the only sanctioned call site of `Room::decrypt_event`: `decrypt_for`, a candidate's pooled decryption under a `KeyPoolPermit` ([D46][dr]), and `read_own`, the requesting account's read of its own client under an `OwnReadPermit` (KS-45, [D114][dr]) | proposed |
+| `kyubi-matrix/src/key_pool.rs` | The pool coordinator; the only sanctioned call site of `Room::decrypt_event`: `decrypt_for`, a candidate's pooled decryption under a `KeyPoolPermit` ([D46][dr]), and `read_own`, the requesting account's read of its own client under an `OwnReadPermit` (KS-45, [D114][dr]), and `read_quoted`, an account's own fetched message once its key came ([D690][dr]) | proposed |
 | `kyubi-matrix/src/key_export.rs` | The only sanctioned call site of `export_room_keys` and `import_room_keys`: the user's own file export and import of one account | proposed |
 | `kyubi_matrix::room::invite_without_history` | The raw `/invite` request after a failed MSC4268 share, when the user chooses it ([Q70][qu], answered) | built 2026-12-02 (M5), called by the actor's `Command::InviteWithoutHistory`; [When the history share fails](../accounts-and-crypto.md#when-the-history-share-fails-q70) |
 
@@ -888,6 +888,10 @@ attempt and does not read an event-focused timeline's events
 ([Q371][qt]). Without a permit nothing is decrypted again; a sight is
 given the reason the event cache stored or, for a row it does not hold,
 whether `Room::get_encryption_info` finds the row's session.
+`read_quoted` is the third caller: a replied-to message that the account
+fetched itself is in no event cache, so matrix-sdk does not decrypt it
+again when its key comes ([D690][dr]). It concerns one account alone and
+takes no permit.
 
 ## Gotchas specific to kyubi
 

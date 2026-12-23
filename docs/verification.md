@@ -253,9 +253,8 @@ attempt, successful or not, is recorded in
 | 125 | What a file gives away | `kyubi-core::exposure` | MX-1 to MX-11 | Of somebody else's file only the camera, the lens and the exposure are shown as values, each a closed list of EXIF tags and of a video's entries, and what is in no list is other data; it is looked at only when the user asks for it or where a moderator's marks are on, and never downloaded for this; the account's own picture is downloaded for it only under `privacy.media.check_own` `fetch`, where media loads without a click, and up to a declared 8 MiB, one at a time, after half a minute to five minutes, and never twice by one actor once a download was started; the user is warned of whatever an own file holds, and a message is marked only for a kind whose value is held back ([D580, D581, D582](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 129 | Sealed settings | `kyubi-core::sealed_settings` | SD-1 to SD-8 | An account's settings count as unread wherever a file that is there could not be read or the plain and the sealed one say different things, a sealed file that did not open is never written over, and the old plain file goes only when the sealed one holds the same; while sealed settings are edited as text, every new text without a mistake is taken and no other, the session ends only when asked to, "Done" keeps a file that holds a mistake, a text that could not be applied, or something that could not be read, and a change made in the app is written to the file only where that writes over no save ([D620, D622](architecture.md#decision-records)); specified 2026-12-23 and revised after its audit and verified the same day |
 | 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
-| 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-9 to KT-11), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23 |
 | 132 | Reactions of one meaning | `kyubi-core::reactions` | RX-1 to RX-7 | Keys that mean one emoji are shown as one reaction, where the first of them stands; whoever sent any of them is counted once; it is marked as the account's own exactly if the account sent one of its keys, and a press then takes back each that the account sent, and else sends the emoji ([D513](architecture.md#decision-records)); specified and proved 2026-12-23 |
-| 139 | The message a reply answers | `kyubi-core::replied` | RP-1 to RP-12 | Over any run of inputs the account's homeserver is asked for the message that a reply answers at most once, and once more for each press of *Try again* and each return of the account, never two at once, and only when the device does not hold it and it is on screen at its account's turn or the user pressed; a deleted message stays deleted, whatever answer was on its way, and what was found or refused is never asked for again; of a list's rows exactly the ones on screen are asked for, each message once; the quote says that the message was deleted before anything else and shows nothing of a person the account ignores, and another account's text only as the key pool's; and a stored draft goes out only as the reply it is, asking first for a pooled message ([D690, D691, D692](architecture.md#decision-records)); specified and frozen 2026-12-23, not proved |
+| 139 | The message a reply answers | `kyubi-core::replied` | RP-1 to RP-12 | Over any run of inputs the account's homeserver is asked for the message that a reply answers at most once, and once more for each press of *Try again* and each return of the account, never two at once if the shell says truly whether one is out, and only when the device does not hold it and it is on screen at its account's turn or the user pressed; a deleted message stays deleted, whatever answer was on its way, and what was found or refused is never asked for again; of a list's rows exactly the ones on screen are asked for, each message once; the quote says that the message was deleted before anything else and shows nothing of a person the account ignores, and another account's text only as the key pool's; and a stored draft goes out only as the reply it is, asking first for a pooled message ([D690, D691, D692](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); verified 2026-12-23 |
 
 Components 8 to 39 are decisions that
@@ -35118,9 +35117,13 @@ homeserver and whose text is shown, so it belongs on the
 [high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule).
 
 **Status.** Specified and frozen on 2026-12-23 (ledger entry "The
-message a reply answers, not verified"); not audited and not proved. The
-shell that calls it is being written at the same time, in `kyubi-matrix`
-and `kyubi-ui`.
+message a reply answers, not verified"); audited the same day, which
+changed how the shell is to call it and no contract; and proved the same
+day, RP-1 to RP-12, with no assumption (ledger entry "The message a
+reply answers, verified"). Its mutants have not run (D84) and its
+property test is not written (D77). The shell calls it since the same
+day: `kyubi-matrix`'s `account/quotes.rs`, and in `kyubi-ui`
+`workspace/quotes.rs` and `drafts.rs`.
 
 *Sketch (as frozen):*
 
@@ -35164,26 +35167,36 @@ account, until the account stops.
    `Device` again, at whatever stage.
 2. After a layout: `quotes_to_ask` with the list's rows, what is on
    screen and the numbers that already wait for a turn, in any panel of
-   the account. If it names any, the account takes one turn of D332's
-   queue for them all. A composer on screen whose draft answers a
-   message is a list of one row, on screen.
-3. When that turn comes, and again after the answer to each request, the
-   shell takes the next waiting number and asks `still_to_ask` with the
-   lists as they are then. `false` from all of them drops the number,
-   and a later layout names it again. `true` from one gives
-   `Turn { busy }`.
+   the account. If it names any and none waited, the account takes a
+   turn of D332's queue. A list that the latest frame did not draw, as
+   behind another tab, has nothing on screen: `None`. A composer on
+   screen whose draft answers a message is a list of one row, on screen.
+3. When that turn comes, the shell takes the waiting numbers one after
+   another and asks `still_to_ask` with the lists as they are then.
+   `false` from all of them drops the number, and a later layout names
+   it again. The first with `true` from one gives `Turn { busy }`, and
+   nothing else goes in this turn: each request takes a turn of its own,
+   the next one once this one is answered. An account that may not send,
+   such as a paused one, is given neither `Turn` nor `Press`.
 4. `Press { busy }` in the handler of *Try again* itself. `busy` is
    whether another request of the account for such a message is out. It
    is read from the request, never from the stages: a message may be
-   found on the device while its request is out.
+   found on the device while its request is out. The queue notes a
+   request that goes at a press, as D332 says of every such one.
 5. Where `step` answers `true`, one request goes in the same step, and
    what comes of it is given once as `Answer`, also when it was
-   abandoned (`Failed`).
+   abandoned (`Failed`). It is sent once and has a time limit: the SDK's
+   own retries would go on for up to 15 minutes (matrix-sdk 0.20.1,
+   `http_client/native.rs`).
 6. `Online` for every message of the account, at each step of the
    account's state for which `send_queue::switches_on` answers `true`.
 7. `Deleted` when a sync brings the redaction, never for one that was
    only sent from here; `Key` when the account's own client decrypted
    the message after a key came.
+8. A change of the account's ignore list starts every message of the
+   account over with `Replied::looking()`: a homeserver may refuse the
+   message of somebody the account ignores (Synapse does), and that is
+   not final once the account ignores them no more.
 
 **Properties to prove** (proposed, D690 to D692).
 
@@ -35283,10 +35296,11 @@ contract names:
 What the library delivers, as read in matrix-sdk 0.20.1's `room/mod.rs`
 on 2026-12-23:
 
-- `Room::event` sends one `GET /rooms/{roomId}/event/{eventId}`. A
-  homeserver answers 404 `M_NOT_FOUND` or 403 for an event that does not
-  exist or that the user may not see: `Refused`. Every other error is
-  `Failed`, a 404 with another code included.
+- `Room::event`, given a request configuration without retries, sends
+  one `GET /rooms/{roomId}/event/{eventId}`. A homeserver answers 404
+  `M_NOT_FOUND` or 403 `M_FORBIDDEN` for an event that does not exist or
+  that the user may not see: `Refused`. Every other error is `Failed`, a
+  404 or a 403 with another code included.
 - It tries to decrypt what comes. Where that fails it answers the
   `m.room.encrypted` event itself and no error: `Undecryptable`.
 - A redacted event is not decrypted, and comes back redacted, one of
@@ -35299,12 +35313,11 @@ on 2026-12-23:
 
 Readings chosen, where D690 to D692 are silent:
 
-1. **A return allows one more request, whenever its turn comes.** D690
-   says "once each time the account comes back online while the reply is
-   on screen". A reply that was off screen at that moment is asked for
-   when it is next on screen, instead of saying "could not be loaded"
-   until a press. The bound of RP-1 is the same, and no request goes for
-   what is off screen.
+1. **A return allows one more request, whenever its turn comes**, as
+   D690 was reworded to say after the audit. A reply that was off screen
+   at that moment is asked for when it is next on screen, instead of
+   saying "could not be loaded" until a press. The bound of RP-1 is the
+   same, and no request goes for what is off screen.
 2. **A return while the request is out counts**, once, and only if that
    request then fails: it may still have been made over the connection
    that was lost.
@@ -35355,7 +35368,8 @@ stays until the account stops.
 
 **Effort.** Small: a state machine of eight stages and seven inputs, two
 inductions over runs, one list. Every lemma and body was tried on a copy
-that was thrown away; the ledger entry gives what was measured.
+that was thrown away, and proved anew against the frozen spec; the two
+ledger entries give what was measured.
 
 ### 148. Where a closed panel goes
 

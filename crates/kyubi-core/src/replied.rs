@@ -22,11 +22,12 @@
 //!
 //! No text, name or identifier comes here: a message is a number the shell
 //! gave it.
-use crate::key_pool::{ConfirmRead, RowStanding};
+use crate::key_pool::{ConfirmRead, Provenance, RowAction, RowStanding, asks_first};
 #[cfg(verus_only)]
 use crate::key_pool::{
-    OwnDecryption, PoolConfirm, PoolResult, Provenance, RowAction, UtdReason, spec_asks_first,
-    spec_row_provenance, spec_row_standing,
+    OwnDecryption, PoolConfirm, PoolResult, UtdReason,
+    lemma_ks33_a_row_waits_exactly_while_nothing_shows_it, spec_asks_first, spec_row_provenance,
+    spec_row_standing,
 };
 use crate::timeline_list::Screen;
 use vstd::prelude::*;
@@ -558,16 +559,78 @@ impl Replied {
             old(self)@ is Looking && (input is Turn || input is Press || input is Online
                 || input is Key) ==> final(self)@ == Stage::Looking,
     {
-        let _ = (&self.stage, input);
-        false
+        let (stage, ask) = match (self.stage, input) {
+            (Stage::Deleted, _) | (_, Input::Deleted) => (Stage::Deleted, false),
+            (stage, Input::Device(Some(found)) | Input::Answer(Answer::Found(found))) => {
+                (stage_found(stage, found), false)
+            },
+            (Stage::NotAsked | Stage::Failed, Input::Press { busy: false })
+            | (Stage::NotAsked, Input::Turn { busy: false }) => (
+                Stage::Asked { again: false },
+                true,
+            ),
+            (Stage::Looking, Input::Device(None))
+            | (Stage::Failed, Input::Press { busy: true } | Input::Online)
+            | (Stage::Asked { again: true }, Input::Answer(Answer::Failed)) => (
+                Stage::NotAsked,
+                false,
+            ),
+            (Stage::Asked { .. }, Input::Online) => (Stage::Asked { again: true }, false),
+            (Stage::Asked { .. }, Input::Answer(Answer::Refused)) => (Stage::Refused, false),
+            (Stage::Asked { again: false }, Input::Answer(Answer::Failed)) => (
+                Stage::Failed,
+                false,
+            ),
+            (Stage::Undecryptable, Input::Key) => (Stage::Readable, false),
+            (stage, _) => (stage, false),
+        };
+        self.stage = stage;
+        ask
+    }
+}
+
+/// RP-5, RP-6. The stage of a message that was not deleted, once it was found
+/// as `found`.
+fn stage_found(stage: Stage, found: Found) -> (next: Stage)
+    ensures
+        next == spec_found(stage, found),
+{
+    match (stage, found) {
+        (_, Found::Deleted) => Stage::Deleted,
+        (_, Found::Readable) | (Stage::Readable, Found::Undecryptable) => Stage::Readable,
+        (_, Found::Undecryptable) => Stage::Undecryptable,
+    }
+}
+
+/// RP-7. Whether the row at place `at` answers a message that nobody has asked
+/// for, and is on screen: that message's number.
+fn unasked_row(rows: &[Option<Quoted>], screen: Option<Screen>, at: usize) -> (number: Option<u64>)
+    requires
+        at < rows@.len(),
+    ensures
+        match number {
+            Some(n) => unasked_at(rows@, screen, at as int, n),
+            None => rows@[at as int] matches Some(quoted) ==> !unasked_at(
+                rows@,
+                screen,
+                at as int,
+                quoted.number,
+            ),
+        },
+{
+    match (rows[at], screen) {
+        (Some(Quoted { number, stage: Stage::NotAsked }), Some(seen)) if seen.first <= at && at
+            < seen.end => Some(number),
+        _ => None,
     }
 }
 
 /// Decides which messages take the account's next turn, from the rows of one
 /// list, each with the message it answers if it is a reply; the rows on
-/// `screen`, `None` while the list has not been laid out with these rows; and
-/// the messages of the account that already wait for a turn. For a composer
-/// on screen the list is one row, on screen.
+/// `screen`, `None` while the list has not been laid out with these rows or
+/// was not drawn in the latest frame; and the messages of the account that
+/// already wait for a turn. For a composer on screen the list is one row, on
+/// screen.
 ///
 /// - RP-7: exactly the messages that a row on screen answers, that nobody has
 ///   asked for and that do not wait, each once, in the order of the rows.
@@ -592,8 +655,22 @@ pub fn quotes_to_ask(rows: &[Option<Quoted>], screen: Option<Screen>, waiting: &
                 #[trigger] numbers@[b],
             ),
 {
-    let _ = (rows, screen, waiting);
-    Vec::new()
+    let mut numbers: Vec<u64> = Vec::new();
+    for at in 0..rows.len()
+        invariant
+            numbers@ == spec_quotes_to_ask(rows@, screen, waiting@, at as nat),
+    {
+        match unasked_row(rows, screen, at) {
+            Some(number) if !waiting.contains(&number) && !numbers.contains(&number) => {
+                numbers.push(number);
+            },
+            _ => {},
+        }
+    }
+    proof {
+        lemma_among_the_first(rows@, screen, waiting@, rows@.len());
+    }
+    numbers
 }
 
 /// Decides whether message `number` is still to be asked for when its
@@ -610,7 +687,19 @@ pub fn still_to_ask(rows: &[Option<Quoted>], screen: Option<Screen>, number: u64
         wanted == spec_still_to_ask(rows@, screen, number),
         wanted <==> exists|i: int| unasked_at(rows@, screen, i, number),
 {
-    let _ = (rows, screen, number);
+    proof {
+        lemma_among_the_first(rows@, screen, Seq::empty(), rows@.len());
+    }
+    for at in 0..rows.len()
+        invariant
+            forall|i: int| 0 <= i < at ==> !unasked_at(rows@, screen, i, number),
+            spec_still_to_ask(rows@, screen, number) <==> exists|i: int|
+                unasked_at(rows@, screen, i, number),
+    {
+        if unasked_row(rows, screen, at) == Some(number) {
+            return true;
+        }
+    }
     false
 }
 
@@ -642,8 +731,16 @@ pub fn quote_shown(stage: Stage, ignored: bool, standing: RowStanding) -> (quote
         // RP-10.
         quote is Failed <==> !ignored && stage is Failed,
 {
-    let _ = (stage, ignored, standing);
-    QuoteShown::Loading
+    match (stage, standing) {
+        (Stage::Deleted, _) => QuoteShown::Deleted,
+        _ if ignored => QuoteShown::Ignored,
+        (Stage::Looking | Stage::NotAsked | Stage::Asked { .. }, _) => QuoteShown::Loading,
+        (Stage::Readable, _) => QuoteShown::Own,
+        (Stage::Undecryptable, RowStanding::Pooled) => QuoteShown::Pooled,
+        (Stage::Undecryptable, _) => QuoteShown::Undecryptable,
+        (Stage::Refused, _) => QuoteShown::Refused,
+        (Stage::Failed, _) => QuoteShown::Failed,
+    }
 }
 
 /// Decides what becomes of a stored draft that answers a message (D692), when
@@ -671,8 +768,261 @@ pub fn draft_step(quote: QuoteShown, confirm: ConfirmRead, confirmed: bool) -> (
         step is Send <==> quote is Own || quote is Undecryptable || quote is Pooled && (confirmed
             || confirm == ConfirmRead::Value(PoolConfirm::Allow)),
 {
-    let _ = (quote, confirm, confirmed);
-    DraftStep::Refuse
+    match quote {
+        QuoteShown::Loading => DraftStep::Wait,
+        QuoteShown::Pooled if !confirmed && asks_first(
+            RowAction::Reply,
+            Provenance::Pooled,
+            confirm,
+        ) => DraftStep::AskFirst,
+        QuoteShown::Own | QuoteShown::Undecryptable | QuoteShown::Pooled => DraftStep::Send,
+        QuoteShown::Deleted
+        | QuoteShown::Ignored
+        | QuoteShown::Refused
+        | QuoteShown::Failed => DraftStep::Refuse,
+    }
+}
+
+/// RP-7. What `spec_quotes_to_ask` holds after `n` rows: the messages of the
+/// rows on screen among them that nobody asked for and that do not wait, each
+/// once, and each before those whose first such row comes later.
+proof fn lemma_among_the_first(
+    rows: Seq<Option<Quoted>>,
+    screen: Option<Screen>,
+    waiting: Seq<u64>,
+    n: nat,
+)
+    requires
+        n <= rows.len(),
+    ensures
+        ({
+            let numbers = spec_quotes_to_ask(rows, screen, waiting, n);
+            &&& forall|number: u64| #[trigger]
+                numbers.contains(number) <==> !waiting.contains(number) && exists|i: int|
+                    i < n && unasked_at(rows, screen, i, number)
+            &&& numbers.no_duplicates()
+            &&& forall|a: int, b: int|
+                0 <= a < b < numbers.len() ==> first_among(
+                    rows,
+                    screen,
+                    n,
+                    #[trigger] numbers[a],
+                    #[trigger] numbers[b],
+                )
+        }),
+        n == rows.len() ==> forall|one: u64, other: u64|
+            first_among(rows, screen, n, one, other) ==> #[trigger] comes_first(
+                rows,
+                screen,
+                one,
+                other,
+            ),
+    decreases n,
+{
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    if n > 0 {
+        let last = (n - 1) as nat;
+        let above = spec_quotes_to_ask(rows, screen, waiting, last);
+        let numbers = spec_quotes_to_ask(rows, screen, waiting, n);
+        lemma_among_the_first(rows, screen, waiting, last);
+        assert forall|number: u64| #[trigger]
+            numbers.contains(number) <==> !waiting.contains(number) && exists|i: int|
+                i < n && unasked_at(rows, screen, i, number) by {
+            // The row that this step adds, for the numbers it answers.
+            if unasked_at(rows, screen, last as int, number) && !waiting.contains(number) {
+                assert(above.contains(number) || numbers == above.push(number));
+            }
+        }
+        assert forall|a: int, b: int| 0 <= a < b < numbers.len() implies first_among(
+            rows,
+            screen,
+            n,
+            #[trigger] numbers[a],
+            #[trigger] numbers[b],
+        ) by {
+            assert(above.contains(above[a]));
+        }
+    }
+}
+
+/// RP-7. `comes_first` among the first `n` rows.
+closed spec fn first_among(
+    rows: Seq<Option<Quoted>>,
+    screen: Option<Screen>,
+    n: nat,
+    one: u64,
+    other: u64,
+) -> bool {
+    exists|i: int| #[trigger]
+        unasked_at(rows, screen, i, one) && i < n && forall|j: int|
+            j < n && #[trigger] unasked_at(rows, screen, j, other) ==> i < j
+}
+
+/// RP-1 to RP-6. One more input in a run: its stage, whether it asks, and how
+/// many requests the run has then.
+broadcast proof fn lemma_one_more(inputs: Seq<Input>, input: Input)
+    ensures
+        #![trigger spec_run(inputs.push(input))]
+        #![trigger spec_requests(inputs.push(input))]
+        #![trigger spec_asks(inputs.push(input), inputs.len() as int)]
+        spec_run(inputs.push(input)) == spec_step(spec_run(inputs), input).0,
+        spec_asks(inputs.push(input), inputs.len() as int) == spec_step(spec_run(inputs), input).1,
+        spec_requests(inputs.push(input)) == spec_requests(inputs) + if spec_step(
+            spec_run(inputs),
+            input,
+        ).1 {
+            1nat
+        } else {
+            0nat
+        },
+{
+    assert(inputs.push(input).take(inputs.len() as int) =~= inputs);
+}
+
+/// RP-1 to RP-6. The stage after the first `n + 1` inputs of a run.
+proof fn lemma_stage_after(inputs: Seq<Input>, n: int)
+    requires
+        0 <= n < inputs.len(),
+    ensures
+        spec_run(inputs.take(n + 1)) == spec_step(spec_run(inputs.take(n)), inputs[n]).0,
+{
+    assert(inputs.take(n + 1).drop_last() =~= inputs.take(n));
+}
+
+/// RP-1, RP-2. From a request at `i` on: until a request failed, the stage
+/// allows none; and until the user pressed or the account came back online,
+/// it allows none but at a press.
+proof fn lemma_after_a_request(inputs: Seq<Input>, i: int, n: int)
+    requires
+        0 <= i < n <= inputs.len(),
+        spec_asks(inputs, i),
+    ensures
+        ({
+            let stage = spec_run(inputs.take(n));
+            &&& !(stage is Looking)
+            &&& stage is NotAsked || stage is Failed ==> exists|k: int|
+                i < k < n && #[trigger] inputs[k] == Input::Answer(Answer::Failed)
+            &&& stage is NotAsked || stage == (Stage::Asked { again: true }) ==> exists|k: int|
+                i < k < n && (#[trigger] inputs[k] is Press || inputs[k] is Online)
+        }),
+    decreases n,
+{
+    lemma_stage_after(inputs, n - 1);
+    if n > i + 1 {
+        lemma_after_a_request(inputs, i, n - 1);
+    }
+}
+
+/// RP-3. Before a stage that allows a request, or that comes of one, the
+/// device said that it does not hold the message.
+proof fn lemma_the_device_was_asked(inputs: Seq<Input>, n: int)
+    requires
+        0 <= n <= inputs.len(),
+        ({
+            let stage = spec_run(inputs.take(n));
+            stage is NotAsked || stage is Asked || stage is Failed || stage is Refused
+        }),
+    ensures
+        exists|k: int| 0 <= k < n && #[trigger] inputs[k] == Input::Device(None),
+    decreases n,
+{
+    if n > 0 {
+        lemma_stage_after(inputs, n - 1);
+        if inputs[n - 1] != Input::Device(None) {
+            lemma_the_device_was_asked(inputs, n - 1);
+        }
+    }
+}
+
+/// RP-6. Whether some input of a run found the message undecryptable.
+closed spec fn was_undecryptable(inputs: Seq<Input>) -> bool {
+    exists|i: int| 0 <= i < inputs.len() && found_as(#[trigger] inputs[i], Found::Undecryptable)
+}
+
+/// RP-5, RP-6. What one more input adds to what a run said of the message.
+proof fn lemma_one_more_said(inputs: Seq<Input>)
+    requires
+        inputs.len() > 0,
+    ensures
+        ({
+            let before = inputs.drop_last();
+            let last = inputs.last();
+            &&& was_deleted(inputs) <==> was_deleted(before) || says_deleted(last)
+            &&& was_undecryptable(inputs) <==> was_undecryptable(before) || found_as(
+                last,
+                Found::Undecryptable,
+            )
+            &&& was_readable(inputs) <==> was_readable(before) || found_as(last, Found::Readable)
+                || (last is Key && was_undecryptable(before))
+        }),
+{
+    let before = inputs.drop_last();
+    assert(forall|i: int| 0 <= i < before.len() ==> before[i] == #[trigger] inputs[i]);
+}
+
+/// RP-5, RP-6. The stage of a run, told by what was said of the message.
+proof fn lemma_told_by_what_was_said(inputs: Seq<Input>)
+    ensures
+        spec_run(inputs) is Deleted <==> was_deleted(inputs),
+        spec_run(inputs) is Readable <==> !was_deleted(inputs) && was_readable(inputs),
+        spec_run(inputs) is Undecryptable <==> !was_deleted(inputs) && !was_readable(inputs)
+            && was_undecryptable(inputs),
+    decreases inputs.len(),
+{
+    if inputs.len() > 0 {
+        lemma_told_by_what_was_said(inputs.drop_last());
+        lemma_one_more_said(inputs);
+    }
+}
+
+/// RP-6. A message that was found, deleted or refused stays so.
+proof fn lemma_settled_stays(inputs: Seq<Input>, m: int, n: int)
+    requires
+        0 <= m <= n <= inputs.len(),
+        spec_settled(spec_run(inputs.take(m))),
+    ensures
+        spec_settled(spec_run(inputs.take(n))),
+    decreases n - m,
+{
+    if m < n {
+        lemma_settled_stays(inputs, m, n - 1);
+        lemma_stage_after(inputs, n - 1);
+    }
+}
+
+/// RP-6. A stage from which nobody is asked any more.
+closed spec fn spec_settled(stage: Stage) -> bool {
+    stage is Readable || stage is Undecryptable || stage is Deleted || stage is Refused
+}
+
+/// RP-1. The requests of a run, and one more where the stage allows it with no
+/// press and no return to come, or with no failure to come.
+proof fn lemma_requests_and_what_is_left(inputs: Seq<Input>)
+    ensures
+        ({
+            let stage = spec_run(inputs);
+            let by_a_turn = stage is Looking || stage is NotAsked || stage == (Stage::Asked {
+                again: true,
+            });
+            let no_failure = stage is Looking || stage is NotAsked || stage is Failed;
+            &&& spec_requests(inputs) + (if by_a_turn {
+                1nat
+            } else {
+                0nat
+            }) <= 1 + presses(inputs) + returns(inputs)
+            &&& spec_requests(inputs) + (if no_failure {
+                1nat
+            } else {
+                0nat
+            }) <= 1 + failures(inputs)
+        }),
+    decreases inputs.len(),
+{
+    if inputs.len() > 0 {
+        lemma_requests_and_what_is_left(inputs.drop_last());
+        lemma_one_more(inputs.drop_last(), inputs.last());
+    }
 }
 
 /// RP-1. Once: over any run of inputs the homeserver is asked at most once,
@@ -684,6 +1034,7 @@ pub proof fn lemma_rp1_once(inputs: Seq<Input>)
         spec_requests(inputs) <= 1 + presses(inputs) + returns(inputs),
         spec_requests(inputs) <= 1 + failures(inputs),
 {
+    lemma_requests_and_what_is_left(inputs);
 }
 
 /// RP-1. A failure alone brings no further request: between two requests,
@@ -696,6 +1047,7 @@ pub proof fn lemma_rp1_a_failure_alone_brings_no_request(inputs: Seq<Input>, i: 
     ensures
         exists|k: int| i < k <= j && (#[trigger] inputs[k] is Press || inputs[k] is Online),
 {
+    lemma_after_a_request(inputs, i, j);
 }
 
 /// RP-2. Never two at once: between two requests the first one failed.
@@ -707,6 +1059,7 @@ pub proof fn lemma_rp2_never_two_at_once(inputs: Seq<Input>, i: int, j: int)
     ensures
         exists|k: int| i < k < j && #[trigger] inputs[k] == Input::Answer(Answer::Failed),
 {
+    lemma_after_a_request(inputs, i, j);
 }
 
 /// RP-3. What a request needs: the message is on screen and its turn came, or
@@ -720,6 +1073,7 @@ pub proof fn lemma_rp3_a_request_needs(inputs: Seq<Input>, i: int)
         inputs[i] == (Input::Turn { busy: false }) || inputs[i] == (Input::Press { busy: false }),
         exists|k: int| 0 <= k < i && #[trigger] inputs[k] == Input::Device(None),
 {
+    lemma_the_device_was_asked(inputs, i);
 }
 
 /// RP-4. No stage is a dead end but what was found, deleted or refused: once
@@ -750,6 +1104,8 @@ pub proof fn lemma_rp4_there_is_a_way_on(inputs: Seq<Input>)
             &&& spec_run(inputs) is Asked ==> spec_asks(inputs.push(failed).push(press), n + 1)
         }),
 {
+    broadcast use lemma_one_more;
+
 }
 
 /// RP-5. Deleted is final, whatever came before and comes after: a run's
@@ -762,6 +1118,16 @@ pub proof fn lemma_rp5_deleted_is_final(inputs: Seq<Input>)
             0 <= i <= j < inputs.len() && says_deleted(#[trigger] inputs[i])
                 ==> !#[trigger] spec_asks(inputs, j),
 {
+    lemma_told_by_what_was_said(inputs);
+    assert forall|i: int, j: int|
+        0 <= i <= j < inputs.len() && says_deleted(
+            #[trigger] inputs[i],
+        ) implies !#[trigger] spec_asks(inputs, j) by {
+        if i < j {
+            assert(says_deleted(inputs.take(j)[i]));
+            lemma_told_by_what_was_said(inputs.take(j));
+        }
+    }
 }
 
 /// RP-6. What was found stays, told by all that happened and in no order but
@@ -775,6 +1141,7 @@ pub proof fn lemma_rp6_what_was_found_stays(inputs: Seq<Input>)
             && exists|i: int|
             0 <= i < inputs.len() && found_as(#[trigger] inputs[i], Found::Undecryptable),
 {
+    lemma_told_by_what_was_said(inputs);
 }
 
 /// RP-6. The homeserver is never asked again for a message that was found, on
@@ -788,6 +1155,8 @@ pub proof fn lemma_rp6_found_or_refused_is_not_asked_again(inputs: Seq<Input>, i
     ensures
         !spec_asks(inputs, j),
 {
+    lemma_stage_after(inputs, i);
+    lemma_settled_stays(inputs, i + 1, j);
 }
 
 /// RP-1 to RP-6. Whether a run ends at `stage` with this many requests made.
@@ -849,6 +1218,35 @@ pub proof fn lemma_rp1_rp3_rp5_by_example()
             )
         }),
 {
+    broadcast use lemma_one_more;
+
+    let turn = Input::Turn { busy: false };
+    let press = Input::Press { busy: false };
+    let nothing = Input::Device(None);
+    let sent = Input::Answer(Answer::Found(Found::Readable));
+    assert(seq![Input::Device(Some(Found::Readable)), turn, press] =~= Seq::<Input>::empty().push(
+        Input::Device(Some(Found::Readable)),
+    ).push(turn).push(press));
+    assert(seq![turn, press, Input::Online] =~= Seq::<Input>::empty().push(turn).push(press).push(
+        Input::Online,
+    ));
+    assert(seq![nothing, Input::Online, Input::Online] =~= Seq::<Input>::empty().push(nothing).push(
+        Input::Online,
+    ).push(Input::Online));
+    assert(seq![nothing, Input::Turn { busy: true }] =~= Seq::<Input>::empty().push(nothing).push(
+        Input::Turn { busy: true },
+    ));
+    assert(seq![nothing, turn, turn, press, sent, turn] =~= Seq::<Input>::empty().push(
+        nothing,
+    ).push(turn).push(turn).push(press).push(sent).push(turn));
+    assert(seq![nothing, turn, Input::Deleted, sent, press] =~= Seq::<Input>::empty().push(
+        nothing,
+    ).push(turn).push(Input::Deleted).push(sent).push(press));
+    assert(seq![nothing, turn, Input::Answer(Answer::Found(Found::Deleted)), Input::Key] =~= Seq::<
+        Input,
+    >::empty().push(nothing).push(turn).push(Input::Answer(Answer::Found(Found::Deleted))).push(
+        Input::Key,
+    ));
 }
 
 /// RP-1, RP-4 by example: what follows a failure.
@@ -895,6 +1293,35 @@ pub proof fn lemma_rp1_rp4_by_example()
             )
         }),
 {
+    broadcast use lemma_one_more;
+
+    let turn = Input::Turn { busy: false };
+    let press = Input::Press { busy: false };
+    let nothing = Input::Device(None);
+    let failed = Input::Answer(Answer::Failed);
+    let sent = Input::Answer(Answer::Found(Found::Readable));
+    assert(seq![nothing, turn, failed, turn, turn] =~= Seq::<Input>::empty().push(nothing).push(
+        turn,
+    ).push(failed).push(turn).push(turn));
+    assert(seq![nothing, turn, failed, press, sent] =~= Seq::<Input>::empty().push(nothing).push(
+        turn,
+    ).push(failed).push(press).push(sent));
+    assert(seq![nothing, turn, failed, Input::Online, Input::Online, turn, failed, turn] =~= Seq::<
+        Input,
+    >::empty().push(nothing).push(turn).push(failed).push(Input::Online).push(Input::Online).push(
+        turn,
+    ).push(failed).push(turn));
+    assert(seq![nothing, turn, Input::Online, failed, turn, failed, turn] =~= Seq::<
+        Input,
+    >::empty().push(nothing).push(turn).push(Input::Online).push(failed).push(turn).push(
+        failed,
+    ).push(turn));
+    assert(seq![nothing, turn, press, failed, turn] =~= Seq::<Input>::empty().push(nothing).push(
+        turn,
+    ).push(press).push(failed).push(turn));
+    assert(seq![nothing, turn, failed, Input::Press { busy: true }, turn] =~= Seq::<
+        Input,
+    >::empty().push(nothing).push(turn).push(failed).push(Input::Press { busy: true }).push(turn));
 }
 
 /// RP-6 by example: a refusal, a copy that turns up on the device, and a key.
@@ -949,6 +1376,40 @@ pub proof fn lemma_rp6_by_example()
             )
         }),
 {
+    broadcast use lemma_one_more;
+
+    let turn = Input::Turn { busy: false };
+    let press = Input::Press { busy: false };
+    let nothing = Input::Device(None);
+    let failed = Input::Answer(Answer::Failed);
+    let refused = Input::Answer(Answer::Refused);
+    assert(seq![nothing, turn, refused, press, Input::Online, turn] =~= Seq::<Input>::empty().push(
+        nothing,
+    ).push(turn).push(refused).push(press).push(Input::Online).push(turn));
+    assert(seq![nothing, turn, failed, Input::Device(Some(Found::Undecryptable)), press] =~= Seq::<
+        Input,
+    >::empty().push(nothing).push(turn).push(failed).push(
+        Input::Device(Some(Found::Undecryptable)),
+    ).push(press));
+    assert(seq![nothing, turn, refused, Input::Device(Some(Found::Readable))] =~= Seq::<
+        Input,
+    >::empty().push(nothing).push(turn).push(refused).push(Input::Device(Some(Found::Readable))));
+    assert(seq![nothing, turn, Input::Device(Some(Found::Readable)), refused] =~= Seq::<
+        Input,
+    >::empty().push(nothing).push(turn).push(Input::Device(Some(Found::Readable))).push(refused));
+    assert(seq![
+        nothing,
+        turn,
+        Input::Device(Some(Found::Undecryptable)),
+        Input::Key,
+        Input::Answer(Answer::Found(Found::Undecryptable)),
+    ] =~= Seq::<Input>::empty().push(nothing).push(turn).push(
+        Input::Device(Some(Found::Undecryptable)),
+    ).push(Input::Key).push(Input::Answer(Answer::Found(Found::Undecryptable))));
+    assert(seq![nothing, turn, Input::Key, Input::Answer(Answer::Found(Found::Undecryptable))]
+        =~= Seq::<Input>::empty().push(nothing).push(turn).push(Input::Key).push(
+        Input::Answer(Answer::Found(Found::Undecryptable)),
+    ));
 }
 
 /// RP-7, RP-8 by example. Nine rows, of which places 2 to 6 are on screen.
@@ -992,6 +1453,9 @@ pub proof fn lemma_rp7_rp8_by_example()
             &&& spec_still_to_ask(rows, screen, 4)
         }),
 {
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    reveal_with_fuel(spec_quotes_to_ask, 10);
 }
 
 /// RP-9. With the key pool: the quote shows the pool's text exactly where a
@@ -1013,6 +1477,7 @@ pub proof fn lemma_rp9_the_pools_text_as_in_a_row(own: OwnDecryption, result: Po
             &&& quote is Undecryptable <==> !(lacks_key && result is Shown)
         }),
 {
+    lemma_ks33_a_row_waits_exactly_while_nothing_shows_it(own, result, result, RowAction::Reply);
 }
 
 /// RP-10. *Try again* does something wherever it is offered: a press asks at

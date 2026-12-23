@@ -6069,6 +6069,63 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, clippy on the spec of the message a reply answers, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets`, before the spec
+  was frozen.
+- **Change under test**: `replied.rs` (component 139), its contracts and
+  stub bodies.
+- **What failed**: an import nothing used, and a method that did not use
+  its `self`.
+- **Cause**: left over from an earlier shape of the module.
+- **Bug**: none.
+- **Follow-up**: both removed before the freeze.
+- **Model**: Claude Opus 5.5 as the verus-specifier, in Claude Code.
+
+### 2026-12-23, a refused turn for a replied-to message is asked for again at once, bug
+
+- **Check**: `two_accounts_do_not_ask_together` and
+  `the_message_a_draft_answers_is_asked_for`, new view tests of
+  `kyubi-ui`'s `workspace/quotes.rs`.
+- **Change under test**: the turns for replied-to messages (D690).
+- **What failed**: an account that dropped the answer to a turn was
+  given the next one at once, and so on for as long as frames were
+  drawn.
+- **Cause**: the account refuses a turn while a press's request is out,
+  and the window took the refusal as the end of that request.
+- **Bug**: none, nothing had landed. No request went out twice, since
+  the core refuses each (RP-3).
+- **Follow-up**: the account keeps such a turn until the request that is
+  out is answered; `one_request_is_out_at_a_time` in `kyubi-matrix`'s
+  `tests/quotes.rs`.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, the third use of `Room::decrypt_event` is not in the inventory, slip
+
+- **Check**: `kyubi-e2e`'s
+  `inventory::every_lint_exception_is_a_sanctioned_site`.
+- **Change under test**: `read_quoted`, which decrypts a fetched
+  replied-to message once its key came (D690).
+- **What failed**: the function's lint exception was in `clippy.toml`'s
+  reason and in [rust.md](implementation/rust.md#sanctioned-sites), and
+  not in the test's own list.
+- **Cause**: the list is kept in three places, and two were changed.
+- **Bug**: none.
+- **Follow-up**: the entry added, as a class of its own.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, documentation of replied-to messages links private items, slip
+
+- **Check**: `cargo doc --workspace --no-deps` with warnings as errors,
+  before the landing.
+- **Change under test**: the module documentation of `kyubi-matrix`'s
+  `account/quotes.rs` (D690).
+- **What failed**: links to a private function and a private type.
+- **Cause**: clippy does not read them, and rustdoc had not been run.
+- **Bug**: none.
+- **Follow-up**: plain code font instead of links.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-23, `inventory` and rustdoc of the settings lock, slip
 
 - **Check**: `kyubi-e2e`'s

@@ -1966,6 +1966,8 @@ impl ForwardThread {
         // sent after a row is converted would leave it stale.
         let mut pool_changes = self.seat.as_ref().map(Seat::changes);
         let mut reports = self.seat.as_ref().map(Seat::reports);
+        // And a change to a message that a row answers (D690).
+        let mut quotes = Some(self.keys.quotes().changes());
         // So is a change to the members, before any reader's profile is
         // read.
         let mut members = Some(MemberChanges::of(&self.sdk_room));
@@ -2052,6 +2054,12 @@ impl ForwardThread {
                     if changed.is_none() {
                         break;
                     }
+                }
+                changed = super::actor::quoted_in(&mut quotes, &self.room_id) => {
+                    if changed && !self.resend(&mirror, &mut shown) {
+                        break;
+                    }
+                    continue;
                 }
                 change = super::actor::next_change(&mut pool_changes) => {
                     match change {

@@ -222,6 +222,13 @@ pub const ACCOUNT_SEARCH_FAILED: &str = "account.search_failed";
 /// An event-focused timeline opened (D68); `context` is how many events
 /// of context were asked for around the event.
 pub const ACCOUNT_FOCUS_OPENED: &str = "account.focus_opened";
+/// The account's homeserver was asked for a message that a reply or a draft
+/// answers and this device does not hold; `by` is `turn` (it is on screen)
+/// or `press` (the user asked again).
+pub const ACCOUNT_QUOTE_ASKED: &str = "account.quote_asked";
+/// The homeserver answered that; `answer` is `readable`, `undecryptable`,
+/// `deleted`, `refused` or `failed`.
+pub const ACCOUNT_QUOTE_ANSWERED: &str = "account.quote_answered";
 /// An event-focused timeline could not open; `stage` is `target` (the
 /// event could not be resolved) or `build` (the SDK could not build it).
 pub const ACCOUNT_FOCUS_FAILED: &str = "account.focus_failed";
@@ -855,6 +862,16 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_FOCUS_OPENED,
         level: "info",
         fields: &[("context", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_QUOTE_ASKED,
+        level: "info",
+        fields: &[("by", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_QUOTE_ANSWERED,
+        level: "info",
+        fields: &[("answer", "string")],
     },
     EventDecl {
         name: ACCOUNT_FOCUS_FAILED,

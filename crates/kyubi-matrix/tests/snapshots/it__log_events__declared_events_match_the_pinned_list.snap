@@ -70,6 +70,8 @@ account.search_run info scope:string,looked:number,found:number,unreadable:numbe
 account.search_older info pages:number,brought:boolean,ok:boolean
 account.search_failed warn stage:string
 account.focus_opened info context:number
+account.quote_asked info by:string
+account.quote_answered info answer:string
 account.focus_failed warn stage:string
 account.report_sent info subject:string
 account.report_failed warn subject:string,error:string

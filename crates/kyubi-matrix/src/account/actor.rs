@@ -78,7 +78,7 @@ use super::deed::{self, DeedCommand};
 use super::device::{self, RenameCommand};
 use super::devices::{self, DevicesCommand};
 use super::downloads::{Downloads, FileKey, NotFetched, ReceivedFile};
-use super::drafts::{Answers, Draft, DraftCommand, DraftStore};
+use super::drafts::{Answers, Draft, DraftCommand, DraftStore, FoundReply};
 use super::edits::{self, Change, ChangeMessage, RedactRights, RightsWatch};
 use super::facts::{RoomFactsData, SendType, ServerFactsData};
 use super::file_facts::{FileAnswer, FileLooks, FileWant};
@@ -103,6 +103,7 @@ use super::pins::{PinCommand, PinEvent, Pins};
 use super::polls::{PollCommand, PollWatch, Polls};
 use super::previews::{PreviewAnswer, PreviewKey, PreviewWant, Previews};
 use super::quiet::{self, Mutes, Quiet, QuietCommand, Shown};
+use super::quotes::QuoteCommand;
 use super::reactions::{self, Reacted};
 use super::read_only::{self, ReadOnly};
 use super::readers::{MemberChanges, ReadBy, next_members, person_in};
@@ -147,6 +148,7 @@ mod forward_tests;
 mod gate;
 mod halt;
 mod own_keys;
+mod quoted;
 mod resend;
 mod restart;
 mod session;
@@ -290,6 +292,9 @@ pub enum Command {
         /// The files, the room each is shown in, and whether the user asked.
         wants: Vec<FileWant>,
     },
+    /// Ask the account's homeserver for a message that a reply answers and
+    /// this device does not hold (`super::quotes`, D690).
+    Quotes(QuoteCommand),
     /// Read the image packs a room's custom emoji and stickers come from
     /// (`super::image_packs`, D511). Answered with
     /// [`AccountEvent::ImagePacks`] at once, and again when asking the
@@ -1046,6 +1051,13 @@ pub enum AccountEvent {
         /// The image.
         image: AvatarImage,
     },
+    /// A message changed that a stored draft of `room` answers and the
+    /// room's timeline has not loaded: `DraftCommand::FindReply` says what
+    /// is known of it now (D692).
+    Quotes {
+        /// The room.
+        room: RoomKey,
+    },
     /// What came of a preview the UI asked for with
     /// [`Command::LoadPreviews`].
     Preview {
@@ -1331,8 +1343,10 @@ impl KeyTable {
     /// The table for the account's next actor, once this one has ended.
     #[must_use]
     pub(super) fn next(self) -> Self {
-        self.keys.forget_rows();
-        self
+        Self {
+            keys: self.keys.next(),
+            ..self
+        }
     }
 }
 
@@ -1385,6 +1399,17 @@ impl AccountHandle for ActorHandle {
     }
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
+        // Straight to its runner while that runs: the actor may be waiting
+        // for the homeserver's answer to an earlier command.
+        let command = match command {
+            Command::Quotes(command) if !self.halt.given() => {
+                match self.table.keys.quotes().command(command) {
+                    None => return Ok(()),
+                    Some(command) => Command::Quotes(command),
+                }
+            }
+            command => command,
+        };
         let stops = matches!(command, Command::Stop { .. });
         let sent = self.commands.send(command).map_err(|_closed| ActorGone);
         if stops {
@@ -1993,7 +2018,10 @@ pub async fn start_prepared(
     let to_device = incoming.clone();
     let in_room = incoming.clone();
     let seen = Arc::clone(&requests);
-    let handlers = vec![
+    // The messages that replies answer (D690): what a sync says of one
+    // counts from the first sync on.
+    let mut handlers = keys.quotes().listen(&client);
+    handlers.extend([
         client.add_event_handler(
             move |event: ToDeviceKeyVerificationRequestEvent, client: Client| {
                 let to_device = to_device.clone();
@@ -2023,7 +2051,7 @@ pub async fn start_prepared(
                 }
             }
         }),
-    ];
+    ]);
 
     let threads_active = ThreadsActive::default();
     let levels = Levels::new(client.clone(), acct, options.room_settings.clone());
@@ -2098,6 +2126,16 @@ pub async fn start_prepared(
         ));
         seat
     });
+    let quotes = keys.quotes().runner(
+        client.clone(),
+        keys.clone(),
+        state.clone(),
+        seat.clone(),
+        events.clone(),
+    );
+    if let Some(quotes) = quotes {
+        tasks.push(tokio::spawn(quotes.run().instrument(span.clone())));
+    }
     let polls = Polls::new(client.clone(), keys.clone(), state.clone());
     let threads = Threads::new(
         client.clone(),
@@ -2621,6 +2659,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 continue;
             }
             Some(()) = actor.resend.asked.recv() => {
+                actor.keys.quotes().online();
                 actor.switch_queue_if_due().await;
                 continue;
             }
@@ -2724,6 +2763,16 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::LoadAvatars { wants } => actor.avatars.load(wants),
             Command::LoadPreviews { wants } => actor.previews.load(wants),
             Command::LookAtFiles { wants } => actor.file_looks.look(wants),
+            // One given before the runner ran.
+            Command::Quotes(command) => {
+                let _unheard = actor.keys.quotes().command(command);
+            }
+            // Before the arms of the same two, which look in the timeline.
+            command @ (Command::SendReply { .. } | Command::SendSticker(_))
+                if actor.answers_held(&command) =>
+            {
+                Box::pin(actor.send_held(command)).await;
+            }
             Command::LoadImagePacks { room, drawn } => {
                 let online = matches!(actor.sync.state().get(), SyncState::Running);
                 actor.packs.load(room, drawn, online);
@@ -5040,11 +5089,7 @@ async fn answering(
     };
     let empty = RoomMessageEventContentWithoutRelation::text_plain("");
     let message = Box::pin(room.make_reply_event(empty, reply)).await?;
-    Ok(match message.relates_to {
-        Some(Relation::Reply(reply)) => Some(Relation::Reply(reply)),
-        Some(Relation::Thread(thread)) => Some(Relation::Thread(thread)),
-        _ => None,
-    })
+    Ok(quoted::sticker_relation(message))
 }
 
 impl Actor {
@@ -5155,7 +5200,7 @@ impl Actor {
                 let _gone = done.send(true);
             }
             DraftCommand::FindReply { room, reply, done } => {
-                let row = match self.timelines.get(&room) {
+                let loaded = match self.timelines.get(&room) {
                     Some(open) => open
                         .timeline
                         .items()
@@ -5167,7 +5212,13 @@ impl Actor {
                         .map(|item| self.keys.row(room, open.generation, &item.unique_id().0)),
                     None => None,
                 };
-                let _gone = done.send(row);
+                let quotes = self.keys.quotes();
+                let found = loaded.map(FoundReply::Row).or_else(|| {
+                    quotes
+                        .drafted(&self.keys, room, reply.event())
+                        .map(FoundReply::Quote)
+                });
+                let _gone = done.send(found);
             }
         }
     }
@@ -5522,6 +5573,8 @@ impl Forward {
         // sent after a row is converted would leave it stale.
         let mut changes = self.seat.as_ref().map(Seat::changes);
         let mut reports = self.seat.as_ref().map(Seat::reports);
+        // And a change to a message that a row answers (D690).
+        let mut quotes = Some(self.keys.quotes().changes());
         // So is a change to the members, before any reader's profile is
         // read.
         let mut members = Some(MemberChanges::of(&self.sdk_room));
@@ -5674,6 +5727,11 @@ impl Forward {
                         }
                     }
                 }
+                changed = quoted_in(&mut quotes, &self.room_id) => {
+                    if changed && !self.send(self.reconvert(&mirror, &mut shown)) {
+                        break;
+                    }
+                }
                 change = poll_changes.recv() => {
                     match change {
                         Ok(room) if room != self.room_id => continue,
@@ -5759,6 +5817,22 @@ pub(super) async fn next_change(
     match changes {
         Some(rx) => rx.recv().await,
         None => std::future::pending().await,
+    }
+}
+
+/// Whether the next change of a message that some row answers was in
+/// `room`, or changes were missed; without a receiver, never.
+pub(super) async fn quoted_in(
+    changes: &mut Option<broadcast::Receiver<OwnedRoomId>>,
+    room: &RoomId,
+) -> bool {
+    match next_change(changes).await {
+        Ok(changed) => changed == room,
+        Err(broadcast::error::RecvError::Lagged(_)) => true,
+        Err(broadcast::error::RecvError::Closed) => {
+            *changes = None;
+            false
+        }
     }
 }
 

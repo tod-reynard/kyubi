@@ -69,7 +69,7 @@ use kyubi_matrix::account::focused::FocusTarget;
 use kyubi_matrix::account::links::{LinkCommand, LinkTarget, LinkedEvent, link_reply};
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
-    RoomKey, RowContent, RowKey, SPOILER_TEXT, SentAs, TimelineRow, may_hold_spoiler,
+    RoomKey, RowContent, RowKey, SPOILER_TEXT, SentAs, TimelineRow, may_hold_spoiler, quote_name,
 };
 use kyubi_matrix::markdown::emoji_text;
 use kyubi_matrix::typed_links::typed_links;
@@ -2613,6 +2613,7 @@ impl Workspace {
             image: self.preview_state((account, room), row),
             file: self.file_state((account, room), row),
             metadata: self.metadata_snap(p, (account, room), row),
+            quote: row.reply.as_deref().map(|reply| quote_name(reply.shown)),
             spoilers: rich
                 .as_ref()
                 .or(fallback.as_ref())
