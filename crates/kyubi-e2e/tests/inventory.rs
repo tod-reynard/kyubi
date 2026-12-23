@@ -245,6 +245,10 @@ const WRITERS: &[(&str, &str)] = &[
     ("crates/kyubi-e2e-peer/src/fixture.rs", "development tool"),
     ("crates/kyubi-e2e-peer/src/lib.rs", "development tool"),
     (
+        "crates/kyubi-matrix/src/storage/account_settings.rs",
+        "the locks beside sealed settings, which stay empty",
+    ),
+    (
         "crates/kyubi-matrix/src/storage/key_file.rs",
         "the lock beside the key file, which stays empty",
     ),
