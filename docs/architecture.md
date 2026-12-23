@@ -10061,12 +10061,77 @@ depend on what arrived first. The order is the core's
   encrypted room, where the homeserver can tell from the fetches which
   one was shown; the picker says so there, as the specification asks.
 - **Not built.** Making and editing packs, enabling one for every room,
-  and the name a reaction could carry (MSC4027's `shortcode`), which
-  matrix-sdk 0.20.1 has no way to send. They are in `TODO.md`.
+  and the name a reaction could carry (MSC4027's `shortcode`):
+  matrix-sdk 0.20.1 can send it with a reaction, but its timeline does
+  not give the one a reaction came with. They are in `TODO.md`.
 
 Reason: Discord and Cinny users expect both in the emoji picker. One key
 that turns the picker over is one key to learn, and needs no further
 button in a composer that has little room.
+
+### D513. Reactions that mean one emoji are one reaction (accepted; the choices listed as proposed are proposed)
+
+The owner asked for it on 2026-12-23, after another client showed a
+reaction with an emoji and one with its short code beside each other,
+drawn alike. The specification compares keys as they are, so such a pair
+is two reactions to a server and to the SDK. This adds to D267.
+
+- **What is one.** Keys that mean the same emoji of Unicode: the emoji,
+  with and without `U+FE0F`, and each short code Kyubi knows for it
+  between colons (`:tada:`), when that is the whole key. The codes are
+  those the emoji picker finds emoji by (D411). Skin tones stay apart,
+  since they are different emoji. A short code nobody knows stays a text
+  of its own, also where a pack has a picture of that name: one name can
+  be two pictures. A picture's address (D510) is one with itself alone.
+- **How it is shown.** As the emoji, at the place of the first of its
+  keys. Whoever sent it under two keys is one person and counts once.
+  The people stand by key and then as they came, so D267's order holds
+  within a key and not across two (**proposed**).
+- **A press** where the account has not reacted sends the emoji, as the
+  picker would, whatever the others sent. Where it has, the press takes
+  back each of the account's reactions with that meaning, so that none
+  is left which Kyubi says is gone. Each is a request of its own; where
+  one fails, the reaction is still shown as the account's, and the
+  status line says that it failed. The quick reactions, the digits, the
+  picker and the media viewer all follow from this one rule.
+- **Only what is shown changes.** The events stay as they were sent, and
+  the message's source shows them.
+
+The core decides which keys stand together, who is counted and what a
+press does (`kyubi_core::reactions`, component 132); the shell looks up
+what a key means.
+
+Reason: the owner's request. Sending the emoji and never a short code
+keeps the reaction one that every client draws.
+
+### D514. Pointing at an emoji shows it large, with its name and its code (accepted; the choices listed as proposed are proposed)
+
+The owner asked for it on 2026-12-23, for Unicode's emoji and custom
+ones alike.
+
+- **In a message**, the pointer over an emoji shows a tooltip with it at
+  44 design pixels, as D267 draws a reaction, its name, and its short
+  codes between colons. A custom emoji has the one name its sender gave
+  it, and the tooltip says "Custom emoji" below it. An emoji without a
+  short code shows its name alone. A link or a mention that holds the
+  emoji keeps its own tooltip, and a masked spoiler shows none.
+- **On a reaction**, the name and the codes stand above the people.
+- **In the emoji picker** the line at the bottom shows the same of the
+  emoji under the pointer or chosen by key, with its emoji as large. A
+  tooltip there would cover the emoji beside it (**proposed**).
+- **By key.** `timeline::ShowEmoji` (`g e`, "Emoji in this message" in
+  the message's menu, and the palette) lists the emoji of the selected
+  message in a card under the rows, each once, large and with its name
+  and codes. It is D267's card with other contents: it follows the
+  selection, `pagedown` and `pageup` scroll it, and `escape` or the same
+  command closes it. That card names and spells each reaction's emoji
+  too (**proposed**).
+- **Nothing is asked and nothing is sent.** A picture is the one already
+  loaded for the message. One that is held back has no large form, and
+  its name says what it is.
+
+Reason: the owner's request. A small emoji is hard to tell apart and its
+name says what the sender meant; the code is what to type for it.
 
 ### D540. The account manager has a page for each account (accepted as a feature; the choices listed as proposed are proposed)
 

@@ -51,6 +51,7 @@ use super::latest::{Latest, latest};
 pub use super::mentions::SentAs;
 use super::polls::PollRelations;
 use super::previews::{PreviewFiles, PreviewKey, unsent};
+use super::reactions::Reacted;
 use super::threads::{ThreadInfo, ThreadKey};
 use crate::key_pool::{PooledContent, item_own};
 use crate::markdown::EMOTICON;
@@ -304,10 +305,11 @@ impl std::fmt::Debug for ReplyPreview {
     }
 }
 
-/// One reaction key under a message, with who used it.
+/// One reaction under a message, with who sent it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Reaction {
-    /// The reaction key, such as an emoji.
+    /// What it is shown and sent as: the emoji where a key it was sent with
+    /// is one or names one (D513), and else that key.
     pub key: String,
     /// How many users sent it.
     pub count: usize,
@@ -1861,17 +1863,16 @@ fn reply(keys: &Keys, content: &TimelineItemContent) -> Option<ReplyPreview> {
     })
 }
 
-/// The reactions to an event, as the SDK aggregated them and in its order.
-/// Who sent each is filled in by `account::readers`.
+/// The reactions to an event, in the SDK's order, those that mean one emoji
+/// together (D513). Who sent each is filled in by `account::readers`.
 fn reactions(keys: &Keys, event: &EventTimelineItem) -> Vec<Reaction> {
     let own = keys.inner.lock().unwrap().own.clone();
-    event
-        .reactions()
-        .iter()
-        .map(|(key, senders)| Reaction {
-            key: key.clone(),
-            count: senders.len(),
-            own: own.as_ref().is_some_and(|own| senders.contains_key(own)),
+    Reacted::to(event, own.as_deref())
+        .shown()
+        .map(|(key, one)| Reaction {
+            key: key.to_owned(),
+            count: one.people.len(),
+            own: one.own,
             image: picture(keys, key),
             others: Vec::new(),
         })

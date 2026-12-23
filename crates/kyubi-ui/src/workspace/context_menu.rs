@@ -839,6 +839,12 @@ impl Workspace {
         if !row.reactions.is_empty() {
             items.on_chosen("reacted", "Who reacted", accounts::ShowReactions);
         }
+        if self
+            .messages_of(panel)
+            .is_some_and(|at| !self.emoji_of(panel, at, row).is_empty())
+        {
+            items.on_chosen("emoji", "Emoji in this message", accounts::ShowEmoji);
+        }
         let readable = !matches!(row.content, RowContent::Undecryptable);
         if readable {
             items.on_chosen("quote", "Quote", accounts::Quote);

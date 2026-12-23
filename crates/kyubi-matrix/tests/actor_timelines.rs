@@ -33,7 +33,7 @@ use kyubi_matrix::account::quiet::{Parts, Quiet};
 use kyubi_matrix::account::read_only::{HeldBack, READ_ONLY};
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
-use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, RowContent, TimelineRow};
+use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, RowContent, SpaceTab, TimelineRow};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadEvent};
 use kyubi_matrix::account::{
@@ -265,8 +265,8 @@ pub(crate) struct Account {
     pub(crate) packs: Vec<Vec<ImagePack>>,
     /// The same of other rooms.
     pub(crate) other_packs: Vec<(RoomKey, Vec<ImagePack>)>,
-    /// Whether the actor listed a space.
-    pub(crate) spaces: bool,
+    /// The spaces the actor lists.
+    pub(crate) spaces: Vector<SpaceTab>,
     /// For each batch that replaced the list, the messages it held.
     resets: Vec<BTreeSet<u64>>,
 }
@@ -348,7 +348,7 @@ impl Account {
             listed,
             packs: Vec::new(),
             other_packs: Vec::new(),
-            spaces: false,
+            spaces: Vector::new(),
             resets: Vec::new(),
         }
     }
@@ -365,7 +365,6 @@ impl Account {
         {
             self.held = *held;
         }
-        self.spaces |= matches!(event, AccountEvent::Spaces(_));
         let (room, diffs) = match event {
             AccountEvent::Timeline { room, diffs, .. } => (room, diffs),
             AccountEvent::Threads(ThreadEvent::Timeline { diffs, .. }) => {
@@ -377,6 +376,12 @@ impl Account {
             AccountEvent::Rooms(diffs) => {
                 for diff in diffs {
                     diff.apply(&mut self.listed);
+                }
+                return;
+            }
+            AccountEvent::Spaces(diffs) => {
+                for diff in diffs {
+                    diff.apply(&mut self.spaces);
                 }
                 return;
             }

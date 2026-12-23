@@ -271,7 +271,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const SET_SEARCH: &str = "SettingsSearch > Input";
     const TL: &str = "Timeline && !Input";
     const COMPLETING: &str = "(Composer && completing) > Input";
-    // While the card of who reacted is open and no dialog is.
+    // While the card of who reacted, or of the emoji, is open and no dialog
+    // is.
     const REACTED: &str = "Timeline && reactions_open && !Input";
     const EVENT: &str = "EventPanel && !Input";
     // The panels that show messages, whose rich text acts in each (D136).
@@ -672,6 +673,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         // Who reacted to it, in a card that stays while the selection moves
         // (D267).
         bare("g +", accounts::ShowReactions, TL),
+        // Its emoji in the same kind of card (D514).
+        bare("g e", accounts::ShowEmoji, TL),
         all("escape", reactions::Close, REACTED),
         all("pagedown", reactions::ScrollDown, REACTED),
         all("pageup", reactions::ScrollUp, REACTED),

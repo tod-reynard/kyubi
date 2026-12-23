@@ -107,6 +107,7 @@ mod drag;
 mod drag_tests;
 #[cfg(test)]
 mod drift_tests;
+mod emoji_large;
 mod emoji_picker;
 #[cfg(test)]
 mod extents_tests;
@@ -3130,9 +3131,7 @@ impl Workspace {
                 }
                 PanelKind::Timeline(..) if self.link_asking(panel.raw()) => "Timeline link_asking",
                 PanelKind::Timeline(..) if self.dialog_open(panel.raw()) => "Timeline dialog_open",
-                PanelKind::Timeline(..) if self.reactions_open(panel.raw()) => {
-                    "Timeline reactions_open"
-                }
+                PanelKind::Timeline(..) if self.card_open(panel.raw()) => "Timeline reactions_open",
                 PanelKind::Timeline(..) => "Timeline",
                 PanelKind::Settings(_) if self.asks_room_reset(panel.raw()) => {
                     "SettingsEditor resetting"
@@ -4626,6 +4625,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &accounts::MentionSender, w, cx| {
                 this.mention_sender(w, cx);
             }))
+            .on_action(cx.listener(|this, _: &accounts::ShowEmoji, _, cx| this.show_emoji(cx)))
             .on_action(cx.listener(|this, _: &accounts::ShowReactions, _, cx| {
                 this.show_reactions(cx);
             }))

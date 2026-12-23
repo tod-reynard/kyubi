@@ -2797,6 +2797,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `g s` | view the event source (JSON) | yes |
 | `g n` | say the event's notes in the status line: its shield, edited, pinned, the key pool's and its send state, as the icons before its time show them (`timeline::ShowRowNotes`, D138) | yes |
 | `g +` | show who reacted to the event, or close that: a card with every reaction large, the people who sent it and its digit, which follows the selection; `pagedown` and `pageup` scroll it and `escape` closes it (`timeline::ShowReactions`, D267) | yes |
+| `g e` | show the emoji of the event large, each once with its name and short codes, or close that: a card like that of who reacted, in its place (`timeline::ShowEmoji`, D514) | yes |
 | `g h` | reveal the message's spoilers, or mask them again (`timeline::ToggleSpoilers`; also a click on the masked text) | yes |
 | `g d` | open the message's collapsed `details`, or close them again (`timeline::ToggleDetails`, D139; also a click on a summary) | yes |
 | `g i` | load the message's image where it waits for a click or did not load (`timeline::ShowImage`, D190; also a click on the tile in its place) | yes |
@@ -4126,6 +4127,7 @@ mouse must reach by itself, is in
 | Drag a scroll bar, or press beside its thumb | The list's own keys: `ctrl-d`/`ctrl-u`, `g g`, `shift-g` |
 | Right-click a message, a room, a space's tab, an account, a panel's tab, a member or a dock | `.`, `shift-f10` or the `menu` key for what is selected ([Context menus](#context-menus)) |
 | Hover to see a timestamp or read receipts | Shown on the selected event: selection reveals everything hover reveals |
+| Hover an emoji in a message to see it large with its name and short codes | `g e` on the selected event, for all its emoji (D514) |
 | Hover a reaction to see it large and who sent it | `g +` on the selected event, for all its reactions (D267) |
 | Click a link or a mention | `o` on the event, or hint mode (`secondary-j`) |
 | Click a sender's avatar, name or user ID, or a member's avatar, for their [profile](#profile) | `u` on the message or the member; `shift-u` for a split |
@@ -4152,7 +4154,7 @@ names the subject by its per-process key and `at` a place in the window.
 
 | Subject | Entries |
 |---|---|
-| A message | open image and save file, where it holds one; reply, reply in thread, react, who reacted, quote, forward, edit; copy text (or the selected text), select text, copy link, view source; show sender's profile, or show it to the right; "Did this notify?"; send again or give up what was not sent; pin or unpin, report message, report sender; delete |
+| A message | open image and save file, where it holds one; reply, reply in thread, react, who reacted, emoji in this message, quote, forward, edit; copy text (or the selected text), select text, copy link, view source; show sender's profile, or show it to the right; "Did this notify?"; send again or give up what was not sent; pin or unpin, report message, report sender; delete |
 | A message in a thread panel | open image and save file, where it holds one; forward, edit, copy text, send again or give up what was not sent, delete |
 | A room | open, open in a new tab, to the right, below; search messages, room info; mute or take the mute off, "Does this room notify?"; settings, reset settings; leave |
 | An invitation or a request to join | open and its places; room info; accept and decline, or withdraw |
@@ -5086,7 +5088,9 @@ that changes is drawn at once. The snapshot's rows have the number as
 Pointing at a reaction under a message shows its emoji large and the
 people who sent it ([D267](architecture.md#decision-records)); `g +`
 (`timeline::ShowReactions`) shows the same of every reaction to the
-selected message, in a card between the rows and the composer.
+selected message, in a card between the rows and the composer. Both name
+the emoji and give its short codes above the people
+([D514](architecture.md#decision-records)).
 
 - The names come from the account's stored member list, as those of the
   readers do, and a name that changes is drawn at once.
@@ -5099,6 +5103,48 @@ selected message, in a card between the rows and the composer.
 
 *Built (2026-12-22):* `workspace/who_reacted.rs`, over the reactions'
 `others`, which `kyubi-matrix`'s `account/readers.rs` fills.
+
+### Emoji, large
+
+Pointing at an emoji in a message shows it at 44 design pixels, with its
+name and its short codes, as `:tada:`; a custom emoji with its picture,
+its name and "Custom emoji" ([D514](architecture.md#decision-records)).
+`g e` (`timeline::ShowEmoji`) shows the same of every emoji of the
+selected message, each once, in a card like that of
+[who reacted](#who-reacted); one of the two is open at a time.
+
+- An emoji in a link or a mention keeps the link's tooltip, and one in a
+  masked spoiler has none and is not in the card.
+- A toned emoji has the name of its tone and the plain one's codes. One
+  that has no short code shows its name.
+- A custom emoji whose picture is not there is its name already, so it
+  has no tooltip; the card lists it by that name.
+- Nothing is asked for: the picture is the one the message shows.
+- Past the first 200 emoji of one paragraph there are no tooltips, so
+  that a message of thousands is quick to draw. The card has each kind.
+- The card is `kyubi.panel.timeline.<p>.emoji`, a `Group`, with a `List`
+  whose items are labelled as "party popper, :tada:".
+
+*Built (2026-12-23):* `workspace/emoji_large.rs`.
+
+### Reactions of one meaning
+
+*Built (2026-12-23, [D513](architecture.md#decision-records)).* An
+emoji, any of its short codes between colons and the same emoji with or
+without its variation selector are one reaction, drawn as the emoji,
+which counts each person once. Skin tones stay apart, and so does a code
+that no emoji of Unicode's has.
+
+- Pressing it when the account has not reacted sends the plain emoji, as
+  a reaction from the picker does.
+- Pressing it when the account has takes back every form of it the
+  account sent, one request each.
+- What stands in the room does not change, so other clients may go on
+  showing them apart.
+
+The account's actor joins them (`kyubi-matrix`'s `account/reactions.rs`,
+over the core's `reactions`), so the rows, the card, the media viewer
+and the snapshot have them joined.
 
 ### Who is typing
 
@@ -5561,15 +5607,15 @@ is open.
 | `escape` | close (`emoji_picker::Close`) |
 
 By mouse, a click takes an emoji, one with `shift` leaves the picker
-open, moving the pointer names the emoji under it at the bottom, the
-categories are buttons, the hand beside the filter goes to the next skin
-tone, and a press outside closes. Every emoji that has skin tones is
-shown and taken in the one in use, and so are those a short code
-completes. What was picked last since the window opened stands first,
-and common emoji fill the two rows behind it. A reaction goes to the
-message the picker was opened for, though another is selected since,
-with the questions a reaction asks; when the focus goes to another panel
-the picker closes.
+open, moving the pointer shows the emoji under it at the bottom, large
+and with its name and short codes (D514), the categories are buttons,
+the hand beside the filter goes to the next skin tone, and a press
+outside closes. Every emoji that has skin tones is shown and taken in
+the one in use, and so are those a short code completes. What was picked
+last since the window opened stands first, and common emoji fill the two
+rows behind it. A reaction goes to the message the picker was opened
+for, though another is selected since, with the questions a reaction
+asks; when the focus goes to another panel the picker closes.
 
 **Image packs** (built 2026-12-23,
 [D511, D512](architecture.md#decision-records)). Behind the common emoji
