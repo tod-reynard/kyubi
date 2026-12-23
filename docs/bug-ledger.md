@@ -7945,3 +7945,67 @@ found is answered under I or V, which would have come before it.
   `palette_tests::a_word_lists_only_the_commands_that_have_it`, and
   `command_search_tests`.
 - **Fixed by**: this entry's commit (D550, component 122).
+
+### B630. 2026-12-23, an error of a database's move holds the page key
+
+- **Found by**: the review of the change before its landing (D90).
+- **Where**: `kyubi-sqlite`'s `sealing.rs`, unverified shell.
+- **What goes wrong**: the encrypted copy is written to a name that
+  holds its key. Where SQLite cannot make the file, its message repeats
+  the name, and the error kept the message for as long as the account
+  ran. Nothing logged it, but one more field in a log line would have.
+- **Since**: this entry's commit; it never landed.
+- **Would have caught it first**: planted data
+  ([L](#checks-the-entries-call-for)): a fixture key, and every fallible
+  call failing in turn, with no error's text holding a byte of it.
+- **Regression test**: `sealing::tests::no_error_repeats_the_key`.
+- **Fixed by**: this entry's commit: an error keeps SQLite's code alone.
+
+### B631. 2026-12-23, an account does not start where its databases cannot be locked
+
+- **Found by**: the same review.
+- **Where**: `kyubi-sqlite`'s `sealing.rs`, unverified shell.
+- **What goes wrong**: a move takes a lock file first. Where it cannot
+  be made or locked, on a full disk or on some network file systems, the
+  account did not start at all, though D630 has a database that cannot
+  be moved used as it is.
+- **Since**: this entry's commit; it never landed.
+- **Would have caught it first**: any fallible operating-system call
+  failing at any call ([W](#checks-the-entries-call-for)), over the
+  start of an account.
+- **Regression test**:
+  `sealing::tests::a_directory_that_cannot_be_locked_is_used_as_it_is`.
+- **Fixed by**: this entry's commit.
+
+### B632. 2026-12-23, one account's databases hold up the starts of all others
+
+- **Found by**: the same review.
+- **Where**: `kyubi-sqlite`'s `open`, unverified shell.
+- **What goes wrong**: one lock for the whole process was held while an
+  account's databases were moved. Accounts whose delays had ended
+  meanwhile then started right after one another, across profiles too
+  (D134), and a second kyubi that was slow over one directory would have
+  held up every start.
+- **Since**: this entry's commit; it never landed.
+- **Would have caught it first**: account timing
+  ([T](#checks-the-entries-call-for)), with a start that takes long.
+- **Regression test**: none for the delays;
+  `sealing::tests::every_holder_hears_what_became_of_the_databases` has
+  two holders of one directory wait for the same move.
+- **Fixed by**: this entry's commit: only holders of the same directory
+  wait for each other, and the lock of another kyubi for two seconds.
+
+### B633. 2026-12-23, a removed account's directory can come back
+
+- **Found by**: the same review.
+- **Where**: `kyubi-matrix`'s `account/databases.rs`, unverified shell.
+- **What goes wrong**: a move goes on for a while after its account was
+  stopped. Were the account removed meanwhile, the step from the first
+  directory to the second would have made that one anew, empty, with the
+  account's local ID as its name.
+- **Since**: this entry's commit; it never landed.
+- **Would have caught it first**: every interleaving of an account's
+  start with its removal ([C](#checks-the-entries-call-for)).
+- **Regression test**: none.
+- **Fixed by**: this entry's commit: both directories are made before
+  anything is moved, and a move makes none.

@@ -4845,6 +4845,25 @@ document in brackets at the end of an entry is the one that raised it.
   its receipts. The default target avoids the navigator's own group for
   the same reason. [ui-and-keyboard.md, Preview panels]
 
+- **Q920. What becomes of an account whose database is gone beside a
+  copy of it?** (Raised 2026-12-23 by the audits of component 130,
+  [D630](architecture.md#decision-records).) Moving a database into an
+  encrypted one leaves the original or the copy under its name wherever
+  it stops, so this takes a fault from outside: a file system whose
+  rename is not one step, or a file somebody deleted. A new empty
+  database would hide that the account's encryption keys are gone. Built
+  so, and changed if answered otherwise: (a) the account does not start,
+  the status line says why, and the files stay as they are for a person
+  to look at, for the two caches too. Or: (b) a missing cache is made
+  anew, and only the state and the encryption keys stop the account. Or:
+  (c) kyubi offers to use the copy where it opens and passes its checks.
+  Recommended: (a), and (c) if it is ever seen to happen. Part of the
+  same question: at a start kyubi asks the disk to keep the last rename
+  before it opens an encrypted database, and goes on when the disk
+  refuses, since some file systems always do and no account could start
+  there. [verification.md, Encrypted databases; privacy-and-security.md,
+  The SDK's databases]
+
 - **Q560. A long run of one person's messages.** Since
   [D264](architecture.md#decision-records) a message that follows one of
   the same person within five minutes has no name of its own. Each is

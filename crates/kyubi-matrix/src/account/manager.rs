@@ -1386,6 +1386,7 @@ fn not_started(error: &LoginError, pending: &Pending, state: &StateCell) {
     let refused_for_tor = tor_required(error);
     let step = match error {
         _ if refused_for_tor => "require_tor",
+        LoginError::Build(BuildError::Databases(_) | BuildError::DatabaseShut) => "databases",
         LoginError::Build(_) => "build",
         _ => "session",
     };
@@ -1393,6 +1394,9 @@ fn not_started(error: &LoginError, pending: &Pending, state: &StateCell) {
     if refused_for_tor {
         // The window says why; a closed window has no reader.
         let _told = pending.events().send(AccountEvent::TorRequired);
+    }
+    if matches!(error, LoginError::Build(BuildError::DatabaseShut)) {
+        let _told = pending.events().send(AccountEvent::DatabaseShut);
     }
     // The actor ends before it ran (Q227).
     let _stepped = state.stopped();

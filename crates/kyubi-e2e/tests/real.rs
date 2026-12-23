@@ -362,6 +362,7 @@ impl Kyubi {
                 | AccountEvent::IdentityReset(_)
                 | AccountEvent::NewRecoveryKey(_)
                 | AccountEvent::TorRequired
+                | AccountEvent::DatabaseShut
                 | AccountEvent::InviteFailed { .. }
                 | AccountEvent::ServerFacts(_)
                 | AccountEvent::RoomFacts { .. }

@@ -586,8 +586,15 @@ pub fn first_step(seen: FileSeen, leftover: bool) -> (r: FirstStep)
         // DB-1: one with other bytes is opened with the key, copy or not.
         seen == FileSeen::Other ==> r is OpenWithKey,
 {
-    let _ = (seen, leftover);
-    FirstStep::OpenWithKey
+    match seen {
+        FileSeen::Plain => FirstStep::MoveFirst,
+        FileSeen::Missing | FileSeen::Empty | FileSeen::Unreadable => if leftover {
+            FirstStep::DoNotOpen
+        } else {
+            FirstStep::OpenWithKey
+        },
+        FileSeen::Other => FirstStep::OpenWithKey,
+    }
 }
 
 /// DB-2, DB-3. Whether the copy may be renamed over the original, and
@@ -626,8 +633,25 @@ pub fn end_of_move(facts: MoveFacts) -> (r: MoveEnd)
             MoveEnd::Keep(Unmet::CopyNotEncrypted) => facts.copy_seen != FileSeen::Other,
         },
 {
-    let _ = facts;
-    MoveEnd::Keep(Unmet::NotAlone)
+    let nothing_beside = matches!(facts.log, Beside::Absent | Beside::Empty)
+        && matches!(facts.journal, Beside::Absent | Beside::Empty);
+    if !facts.original_held {
+        MoveEnd::Keep(Unmet::NotAlone)
+    } else if !nothing_beside {
+        MoveEnd::Keep(Unmet::LeftBeside)
+    } else if !facts.beside_flushed {
+        MoveEnd::Keep(Unmet::BesideNotFlushed)
+    } else if !facts.copy_intact {
+        MoveEnd::Keep(Unmet::CopyNotIntact)
+    } else if !facts.copy_same {
+        MoveEnd::Keep(Unmet::CopyDiffers)
+    } else if !facts.copy_flushed {
+        MoveEnd::Keep(Unmet::CopyNotFlushed)
+    } else if !matches!(facts.copy_seen, FileSeen::Other) {
+        MoveEnd::Keep(Unmet::CopyNotEncrypted)
+    } else {
+        MoveEnd::Replace(ReplacePermit { _facts: Ghost(facts) })
+    }
 }
 
 /// DB-4. How a database is opened once its move is over, from what its file
@@ -652,8 +676,15 @@ pub fn open_after_move(seen: FileSeen, flushed: bool) -> (r: OpenWith)
             ||| seen == FileSeen::Other && !flushed
         },
 {
-    let _ = (seen, flushed);
-    OpenWith::NotAtAll
+    match seen {
+        FileSeen::Plain => OpenWith::WithoutKey,
+        FileSeen::Other => if flushed {
+            OpenWith::WithKey
+        } else {
+            OpenWith::NotAtAll
+        },
+        FileSeen::Missing | FileSeen::Empty | FileSeen::Unreadable => OpenWith::NotAtAll,
+    }
 }
 
 /// DB-5. What a new connection does: where its database is, what is
@@ -702,8 +733,15 @@ pub fn connection_step(
             }
         },
 {
-    let _ = (place, registered, has_bytes, moves_own);
-    ConnectionStep::Refuse
+    if matches!(place, Place::Outside) {
+        return ConnectionStep::LeaveAlone;
+    }
+    match registered {
+        Some(Registered::WithKey) if !moves_own => ConnectionStep::UseKey,
+        Some(Registered::Moving) if moves_own && has_bytes => ConnectionStep::OpenWithoutKey,
+        Some(Registered::WithoutKey) if !moves_own && has_bytes => ConnectionStep::OpenWithoutKey,
+        _ => ConnectionStep::Refuse,
+    }
 }
 
 /// DB-1. What a start does first, in values.
@@ -995,6 +1033,15 @@ pub proof fn lemma_db6_the_name_never_loses_the_database(
         }),
     decreases steps.len(),
 {
+    if steps.len() > 0 {
+        lemma_db6_the_name_never_loses_the_database(
+            start,
+            steps.drop_last(),
+            kept,
+            leftover,
+            flushed,
+        );
+    }
 }
 
 /// DB-6. A move in values, of a database that holds 7: a copy left over that

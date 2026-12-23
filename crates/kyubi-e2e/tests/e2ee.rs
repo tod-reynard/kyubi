@@ -289,6 +289,7 @@ impl Account {
             | AccountEvent::Spaces(_)
             | AccountEvent::TabRooms { .. }
             | AccountEvent::TorRequired
+            | AccountEvent::DatabaseShut
             | AccountEvent::Recovery(_)
             | AccountEvent::Backup(_)
             | AccountEvent::ServerFacts(_)

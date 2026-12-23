@@ -1056,6 +1056,10 @@ pub enum AccountEvent {
     /// network policy does not use Tor (NP-4). Its state becomes `Stopped`
     /// next.
     TorRequired,
+    /// The account was not started: one of its databases is gone although a
+    /// copy of it is still there, or was not safely on the disk yet, and it
+    /// is not made anew (Q920). Its state becomes `Stopped` next.
+    DatabaseShut,
     /// The account's server facts, after [`Command::RefreshServerFacts`]
     /// or a sync recovery, when they differ from the last ones sent.
     ServerFacts(ServerFactsData),

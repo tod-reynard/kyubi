@@ -5612,6 +5612,17 @@ What M6 built is under Done. What is left of the rules in
       the limits the rest of a message has. Done when a message with a
       reason shows it in the timeline and HS-9 still holds.
 
+- [ ] The tests of encrypted databases (DB-1 to DB-7, component 130;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::database`'s specification functions (D77), in
+      `kyubi-sqlite`, written from
+      [D630 and D631](docs/architecture.md#decision-records). What they
+      cover is in the row "Encrypted databases": each function over
+      every input, and moves of real files stopped after each step. Done
+      when those of the functions fail on the frozen spec's stub bodies,
+      and all pass on the proved ones.
+
 - [ ] Mutate the spec of the palette's order, component 122
       ([verification.md §122](docs/verification.md#122-the-palettes-order),
       ledger entry "The palette's order, verified"). Done when the
@@ -5661,17 +5672,6 @@ What M6 built is under Done. What is left of the rules in
       every input (AP-7, AP-8), each list built through a `match` with
       no wildcard; and `can_jump` in `tests/layout/jumps.rs` against
       what a jump then does (LT-60).
-
-- [ ] The tests of encrypted databases (DB-1 to DB-7, component 130;
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
-      by neither Verus role and by somebody who has not read
-      `kyubi-core::database`'s specification functions (D77), in
-      `kyubi-sqlite`, written from
-      [D630 and D631](docs/architecture.md#decision-records). What they
-      cover is in the row "Encrypted databases": each function over
-      every input, and moves of real files stopped after each step. Done
-      when those of the functions fail on the frozen spec's stub bodies,
-      and all pass on the proved ones.
 
 ## Testing and automation
 
@@ -9861,10 +9861,16 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       ([plan](docs/plans/on-device-data-security.md),
       [privacy-and-security.md](docs/privacy-and-security.md#at-rest),
       [D14, D22, D25, D32, D35, D74](docs/architecture.md#decision-records)).
-      *Problem:* Windows Credential Manager and unsandboxed Linux Secret
-      Service do not isolate keys per app; macOS uses the legacy Login
-      Keychain instead of Data Protection Keychain; the passphrase is
-      asked for only where no keyring opens (D392, 2026-12-23), so it
+      *Built 2026-12-23:* the encryption of the SQLite databases (D630,
+      D631, component 130). Of it, two things are left: less memory
+      while matrix-sdk compacts a large media database, which SQLite now
+      does in memory; and `on_connect` in matrix-sdk-sqlite and a
+      SQLite3MultipleCiphers feature in `libsqlite3-sys`, offered
+      upstream, which would replace the vendored crate. The rest is
+      open. *Problem:* Windows Credential Manager and unsandboxed Linux
+      Secret Service do not isolate keys per app; macOS uses the legacy
+      Login Keychain instead of Data Protection Keychain; the passphrase
+      is asked for only where no keyring opens (D392, 2026-12-23), so it
       cannot be chosen, changed or moved to or from a keyring, has no
       key files, no pause after wrong tries and no way to start afresh
       once it is forgotten but deleting the data by hand; there is no

@@ -120,9 +120,16 @@ pub const ACCOUNT_IDENTITY_FAILED: &str = "account.identity_failed";
 /// counts them and `starting` those the start schedule holds.
 pub const ACCOUNT_RESTORE_LISTED: &str = "account.restore_listed";
 /// A restored account did not start; `step` names where it stopped:
-/// `seed`, `keys`, `require_tor`, `build`, `session` or `actor`; `active`
+/// `seed`, `keys`, `require_tor`, `databases`, `build`, `session` or `actor`; `active`
 /// is a profile that was already active.
 pub const ACCOUNT_RESTORE_FAILED: &str = "account.restore_failed";
+/// A database that was not encrypted was to be moved into an encrypted one
+/// (D630). `store` is `state`, `crypto`, `events`, `media` or `other`;
+/// `outcome` is `encrypted`, `kept` (it is used as it is in this run) or
+/// `shut` (the account does not start); `reason` is what the move failed at,
+/// or `none`, and `code` SQLite's or the operating system's number for why,
+/// or 0.
+pub const ACCOUNT_DATABASE_MOVED: &str = "account.database_moved";
 /// A profile was disconnected and its last account has ended (D134);
 /// `accounts` counts them.
 pub const PROFILE_STOPPED: &str = "profile.stopped";
@@ -639,6 +646,16 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_RESTORE_FAILED,
         level: "warn",
         fields: &[("step", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_DATABASE_MOVED,
+        level: "info",
+        fields: &[
+            ("store", "string"),
+            ("outcome", "string"),
+            ("reason", "string"),
+            ("code", "number"),
+        ],
     },
     EventDecl {
         name: ACCOUNT_INVITE_SENT,

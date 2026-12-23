@@ -5717,6 +5717,23 @@ Backfilled on 2026-12-19 (issue 2).
   shown.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, a vendored crate built with all its features, slip
+
+- **Check**: `check.yml` on the branch (run 51347184230), before any
+  landing.
+- **Change under test**: the page encryption of matrix-sdk's databases
+  (D630), whose `libsqlite3-sys` refused upstream's features that it
+  does not have in its build script.
+- **What failed**: clippy, which builds the workspace's crates with
+  every feature they name. The format check failed as well, on the
+  layout of `kyubi-core::database`: `verusfmt` had not been run on it.
+- **Cause**: the vendored crate is a member of the workspace, and had
+  been built only as a dependency.
+- **Bug**: none.
+- **Follow-up**: its manifest names only the features it has, so that
+  Cargo refuses the others.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, four slips in custom emoji and stickers, slip
 
 - **Check**: `check.yml`'s clippy, run 51322252189, and the workspace's
