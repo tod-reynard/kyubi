@@ -6,6 +6,11 @@
 //! [verification.md §125](../../../docs/verification.md#125-what-a-file-gives-away)).
 //! Every place, name and number is made up.
 
+use std::fmt::Write as _;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use image::{ExtendedColorType, ImageEncoder};
@@ -449,4 +454,116 @@ fn debug_output_holds_no_value() {
     let printed = format!("{:?}", read(&jpeg_with(block.bytes())));
     assert!(printed.contains("Person"), "the kind is named");
     assert!(!printed.contains("A. Person"));
+}
+
+/// A log that keeps every field of every record as text.
+#[derive(Clone, Default)]
+struct Log {
+    text: Arc<Mutex<String>>,
+    spans: Arc<AtomicUsize>,
+}
+
+impl tracing::field::Visit for Log {
+    fn record_debug(&mut self, _field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        let mut text = self.text.lock().expect("no test panicked with it");
+        writeln!(text, "{value:?}").expect("a string takes it");
+    }
+}
+
+impl tracing::Subscriber for Log {
+    fn enabled(&self, _metadata: &tracing::Metadata<'_>) -> bool {
+        true
+    }
+
+    fn new_span(&self, span: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        span.record(&mut self.clone());
+        let last = self.spans.fetch_add(1, Ordering::Relaxed);
+        tracing::span::Id::from_u64(u64::try_from(last).expect("small") + 1)
+    }
+
+    fn record(&self, _span: &tracing::span::Id, values: &tracing::span::Record<'_>) {
+        values.record(&mut self.clone());
+    }
+
+    fn record_follows_from(&self, _span: &tracing::span::Id, _follows: &tracing::span::Id) {}
+
+    fn event(&self, event: &tracing::Event<'_>) {
+        event.record(&mut self.clone());
+    }
+
+    fn enter(&self, _span: &tracing::span::Id) {}
+
+    fn exit(&self, _span: &tracing::span::Id) {}
+}
+
+/// Whatever the log takes, no parser writes to it (B582): neither where a
+/// received file is looked at nor where one to be sent is examined.
+#[test]
+fn nothing_of_a_file_is_logged() {
+    let log = Log::default();
+    tracing::subscriber::with_default(log.clone(), || {
+        tracing::debug!(probe = "the log works");
+        for file in [
+            &include_bytes!("corpus/clip.mp4")[..],
+            include_bytes!("corpus/clip.mov"),
+            include_bytes!("corpus/photo-camera.jpg"),
+            include_bytes!("corpus/song.mp3"),
+            include_bytes!("corpus/document.pdf"),
+            include_bytes!("corpus/archive.zip"),
+        ] {
+            let _traces = traces(file);
+            let _inventory = kyubi_media::inventory(kyubi_media::sniff(file).mime, file);
+        }
+    });
+    let text = log.text.lock().expect("no test panicked with it");
+    assert_eq!(text.as_str(), "\"the log works\"\n");
+}
+
+/// A block of `count` entries that all name one text of zeros after them.
+fn swollen(count: u16) -> Vec<u8> {
+    let mut raw = b"MM\x00\x2a\x00\x00\x00\x08".to_vec();
+    raw.extend(count.to_be_bytes());
+    for _ in 0..count {
+        raw.extend(0x10e_u16.to_be_bytes());
+        raw.extend(2_u16.to_be_bytes());
+        raw.extend(30_000_u32.to_be_bytes());
+        raw.extend((10 + 12 * u32::from(count)).to_be_bytes());
+    }
+    raw.resize(raw.len() + 30_004, 0);
+    raw
+}
+
+/// A small picture whose metadata would take gigabytes is not read, is not
+/// called clean, and is still drawn (B580).
+#[test]
+fn a_block_that_would_fill_the_memory_is_refused() {
+    let picture = jpeg_with(swollen(2700));
+    assert!(picture.len() < 65_536);
+    let found = read(&picture);
+    assert_eq!(found.kinds(), [TraceKind::Other]);
+    assert!(found.unread);
+    kyubi_media::sized::preview(&picture, 100).expect("the picture is whole");
+    let mime = kyubi_media::sniff(&picture).mime;
+    assert!(!kyubi_media::inventory(mime, &picture).parse_ok);
+}
+
+/// A file of very many small parts is read in one pass (B581). Were each
+/// part compared with all others, this would take hours.
+#[test]
+fn a_file_of_many_parts_is_read_quickly() {
+    let started = Instant::now();
+    let plain = plain_jpeg();
+    let mut comments = plain[..2].to_vec();
+    comments.extend([0xff, 0xfe, 0, 2].repeat(500_000));
+    comments.extend(&plain[2..]);
+    assert_eq!(read(&comments).kinds(), [TraceKind::Other]);
+
+    let mut chunks = include_bytes!("corpus/still.webp").to_vec();
+    chunks.extend(b"JUNK\0\0\0\0EXIF\0\0\0\0".repeat(250_000));
+    let size = u32::try_from(chunks.len() - 8).expect("small");
+    chunks[4..8].copy_from_slice(&size.to_le_bytes());
+    assert!(read(&chunks).unread);
+    let mime = kyubi_media::sniff(&chunks).mime;
+    let _inventory = kyubi_media::inventory(mime, &chunks);
+    assert!(started.elapsed() < Duration::from_mins(1));
 }

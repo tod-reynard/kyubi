@@ -33,6 +33,7 @@
 
 pub mod avatar;
 pub mod decode;
+mod exif_block;
 pub mod ffmpeg;
 pub mod inventory;
 mod item;
@@ -75,7 +76,6 @@ mod trusted;
 
 use blurhash as _;
 use thiserror as _;
-use tracing as _;
 
 pub use avatar::avatar_png;
 pub use decode::{EncodeTarget, ImageFormat, OutputFormat, dimensions, encode, prepare};
@@ -85,6 +85,13 @@ pub use item::{Done, Prepared};
 pub use process::{Examined, Outcome, Settings, examine, process};
 pub use sniff::{mime_type, sniff};
 pub use traces::{Trace, Traces, traces};
+
+/// Runs `read` with no log to write to. The parsers' own records can quote
+/// what a file holds: nom-exif 3.8.0 writes a video's coordinates at `debug`
+/// (`mov.rs`; B582). Every call that hands a file to them goes through here.
+pub(crate) fn unlogged<T>(read: impl FnOnce() -> T) -> T {
+    tracing::dispatcher::with_default(&tracing::Dispatch::none(), read)
+}
 
 /// Why the processing step could not finish. No variant carries a
 /// parser's message: those can quote what the file holds.

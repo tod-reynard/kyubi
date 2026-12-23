@@ -9,7 +9,7 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{Bounds, Entity, Modifiers, Pixels, TestAppContext, VisualTestContext, point, px, size};
 use kyubi_core::exposure::{CheckOwn, TraceKind, value_shown};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, ActorGone, Command};
 use kyubi_matrix::account::downloads::FileKey;
@@ -225,6 +225,23 @@ impl Shown<'_> {
         });
     }
 
+    /// Where `selector` is drawn.
+    fn bounds(&mut self, selector: String) -> Bounds<Pixels> {
+        let name: &'static str = Box::leak(selector.into_boxed_str());
+        let at = self.cx.debug_bounds(name);
+        at.unwrap_or_else(|| panic!("{name} is not drawn"))
+    }
+
+    /// The part of the panel the messages are drawn in.
+    fn view(&mut self) -> Bounds<Pixels> {
+        let (workspace, panel) = (self.workspace.clone(), self.panel);
+        let view = self.cx.update(|_, cx| {
+            let list = workspace.read(cx).lists.list(panel);
+            list.map(gpui::ListState::viewport_bounds)
+        });
+        view.expect("the panel has a list")
+    }
+
     /// What was asked for since the last time, as (file, details open).
     fn looks(&self) -> Vec<(u64, bool)> {
         let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
@@ -330,10 +347,15 @@ fn the_details_open_by_key_and_close_again(cx: &mut TestAppContext) {
     shown.keys("g m");
     assert!(!shown.draws("metadata", 3));
     assert_eq!(shown.snap(3).map(|snap| snap.state), Some("closed"));
-    // Known by now, it is not asked about again.
+    assert_eq!(shown.looks(), [(3, false)], "nobody asks any more");
+    // Known by now, it is there at once. The answer to the look before
+    // comes late and is followed by this one's.
     shown.keys("g m");
     assert_eq!(shown.snap(3).map(|snap| snap.state), Some("found"));
-    assert_eq!(shown.looks(), []);
+    assert_eq!(shown.looks(), [(3, true)]);
+    shown.answer(3, FileAnswer::NotLooked);
+    shown.answer(3, FileAnswer::Facts(holds(false, &kinds)));
+    assert_eq!(shown.snap(3).map(|snap| snap.state), Some("found"));
     // The button closes it too.
     let button = format!("metadata.details-{}-3", shown.panel);
     shown.click(&button);
@@ -363,7 +385,10 @@ fn a_picture_that_came_is_looked_at_again(cx: &mut TestAppContext) {
     });
     assert_eq!(shown.looks(), [(3, true)]);
     shown.answer(3, FileAnswer::NotHere { waits: false });
+    // The viewer does not draw every type, so saving is offered too.
+    assert!(shown.draws("metadata.open", 3) && shown.draws("metadata.save", 3));
     shown.keys("g m");
+    assert_eq!(shown.looks(), [(3, false)]);
     shown.keys("o");
     let done = {
         let mut asked = shown.asked.lock().unwrap_or_else(PoisonError::into_inner);
@@ -594,6 +619,25 @@ fn own_files_are_counted_and_gone_to(cx: &mut TestAppContext) {
     assert_eq!(counted(&mut shown), None);
 }
 
+/// Nothing of an account's files is left once it is removed.
+#[gpui::test]
+fn a_removed_accounts_files_are_forgotten(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 4);
+    shown.answer(4, FileAnswer::Facts(holds(true, &[TraceKind::Place])));
+    shown.keys("g m");
+    let workspace = shown.workspace.clone();
+    let kept = |shown: &mut Shown<'_>| {
+        let count = |ws: &Workspace| ws.file_facts.kept();
+        shown.cx.update(|_, cx| count(workspace.read(cx)))
+    };
+    assert!(kept(&mut shown) > 0);
+    shown
+        .workspace
+        .update(shown.cx, |ws, cx| ws.empty_slot(0, cx));
+    shown.settle();
+    assert_eq!(kept(&mut shown), 0);
+}
+
 /// A stopped sync that comes back asks again, for what has no answer too.
 #[gpui::test]
 fn an_account_that_is_back_is_asked_again(cx: &mut TestAppContext) {
@@ -601,4 +645,72 @@ fn an_account_that_is_back_is_asked_again(cx: &mut TestAppContext) {
     assert_eq!(shown.looks().len(), 2);
     shown.event(AccountEvent::State(AccountState::Syncing));
     assert_eq!(shown.looks().len(), 2);
+}
+
+/// Details that open below the edge of the panel are scrolled into view, at
+/// once and when the first answer makes them grow; the list is left alone
+/// after that.
+#[gpui::test]
+fn opened_details_are_scrolled_into_view(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 3);
+    shown.answer(3, FileAnswer::NotLooked);
+    shown.cx.simulate_resize(size(px(1000.), px(420.)));
+    shown.settle();
+    let kinds = [
+        TraceKind::Place,
+        TraceKind::Person,
+        TraceKind::Serial,
+        TraceKind::Camera,
+    ];
+    shown.keys("g m");
+    shown.answer(3, FileAnswer::Facts(holds(false, &kinds)));
+    let (panel, view) = (shown.panel, shown.view());
+    let details = shown.bounds(format!("metadata-{panel}-3"));
+    assert!(
+        details.bottom() <= view.bottom() + px(1.) || details.top() <= view.top() + px(1.),
+        "the details are in view, or fill it: {details:?} in {view:?}"
+    );
+    assert!(details.top() < view.bottom() && details.bottom() > view.top());
+    // The user scrolls away, and a later answer does not bring them back.
+    let workspace = shown.workspace.clone();
+    shown.cx.update(|_, cx| {
+        if let Some(list) = workspace.read(cx).lists.list(panel) {
+            list.scroll_to(gpui::ListOffset {
+                item_ix: 0,
+                offset_in_item: px(0.),
+            });
+        }
+    });
+    shown.settle();
+    let before = shown.bounds(format!("metadata-{panel}-3"));
+    shown.answer(3, FileAnswer::Facts(holds(false, &kinds[..3])));
+    let after = shown.bounds(format!("metadata-{panel}-3"));
+    assert_eq!(before.origin, after.origin, "the list stays where it is");
+}
+
+/// In a panel too narrow for both, a value goes under its kind, inside the
+/// box, and is not cut into single letters.
+#[gpui::test]
+fn a_narrow_panel_draws_values_under_their_kinds(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 3);
+    shown.keys("g m");
+    shown.answer(3, FileAnswer::Facts(holds(true, &[TraceKind::Place])));
+    let panel = shown.panel;
+    let mut heights = Vec::new();
+    for width in [1000., 560., 480., 420.] {
+        shown.cx.simulate_resize(size(px(width), px(900.)));
+        shown.settle();
+        let details = shown.bounds(format!("metadata-{panel}-3"));
+        let value = shown.bounds(format!("metadata.value-{panel}-3-0"));
+        assert!(
+            value.left() >= details.left() && value.right() <= details.right(),
+            "{value:?} in {details:?} at {width}"
+        );
+        assert!(details.contains(&point(value.left(), value.bottom())));
+        heights.push(value.size.height);
+    }
+    assert!(
+        heights.iter().all(|height| *height <= heights[0] * 2.),
+        "a value keeps its lines: {heights:?}"
+    );
 }

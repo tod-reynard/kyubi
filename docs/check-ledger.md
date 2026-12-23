@@ -5783,3 +5783,30 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test counts half a second after the stop, in this
   entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `file_facts::opened_details_are_scrolled_into_view`, upstream
+
+- **Check**: `kyubi-ui` view test, in the cloud container.
+- **Change under test**: scrolling to a file's details (B587), through
+  GPUI's `Window::request_autoscroll`.
+- **What failed**: "Duplicate a11y node id", from GPUI itself.
+- **Cause**: `gpui` 0.3.0's list prepaints its rows a second time in the
+  frame of such a request, and the accessibility nodes of the first time
+  stay.
+- **Bug**: none in kyubi.
+- **Follow-up**: kyubi scrolls after the frame instead, in this entry's
+  commit; a comment there says why.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, clippy over the whole workspace, slip
+
+- **Check**: `cargo clippy --workspace --all-targets`, in the cloud
+  container, and the `check` job for the commit before.
+- **Change under test**: the metadata of files (D580).
+- **What failed**: two `match`es of `kyubi-e2e` over every
+  `AccountEvent` did not name the new event.
+- **Cause**: the runs until then named the changed crates and not those
+  that use them.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.

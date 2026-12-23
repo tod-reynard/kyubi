@@ -19,7 +19,7 @@
 //! source shows it ([features-and-mscs.md, Renderer registry](../../../../docs/features-and-mscs.md#renderer-registry)).
 //! It is never in a row's `Debug` output, a label, a snapshot or a log.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use kyubi_core::key_pool::{OwnDecryption, PoolResult, RowStanding, row_standing};
@@ -1005,6 +1005,8 @@ struct KeysInner {
     /// By everything the event says of the file, as `previews` is.
     files: HashMap<String, FileKey>,
     sent_files: HashMap<FileKey, Arc<SentFile>>,
+    /// The messages seen to hold each file.
+    file_events: HashMap<FileKey, HashSet<OwnedEventId>>,
     /// The account's own user, whose reactions are marked.
     own: Option<OwnedUserId>,
     /// Per room: a timeline item's unique ID is unique within its
@@ -1109,6 +1111,22 @@ impl Keys {
     /// The file a key names, if it was made here.
     pub(crate) fn sent_file(&self, key: FileKey) -> Option<Arc<SentFile>> {
         self.inner.lock().unwrap().sent_files.get(&key).cloned()
+    }
+
+    /// Notes that the message `event` holds the file `key`.
+    pub fn holds(&self, event: &EventId, key: FileKey) {
+        let mut inner = self.inner.lock().unwrap();
+        let events = inner.file_events.entry(key).or_default();
+        if !events.contains(event) {
+            events.insert(event.to_owned());
+        }
+    }
+
+    /// The messages seen to hold the file `key`.
+    pub(crate) fn holders(&self, key: FileKey) -> Vec<OwnedEventId> {
+        let inner = self.inner.lock().unwrap();
+        let events = inner.file_events.get(&key);
+        events.into_iter().flatten().cloned().collect()
     }
 
     /// Names the account's own user.
@@ -1493,15 +1511,19 @@ fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
         _ => return None,
     };
     let bytes = bytes.map(u64::from);
+    let key = keys.file(SentFile {
+        source: source.clone(),
+        name: name.to_owned(),
+        bytes,
+        pending: event.is_local_echo() && unsent(source),
+        own: event.is_own(),
+        picture: declares_picture(kind, mime),
+    });
+    if let Some(event) = event.event_id() {
+        keys.holds(event, key);
+    }
     Some(RowFile {
-        file: keys.file(SentFile {
-            source: source.clone(),
-            name: name.to_owned(),
-            bytes,
-            pending: event.is_local_echo() && unsent(source),
-            own: event.is_own(),
-            picture: declares_picture(kind, mime),
-        }),
+        file: key,
         kind,
         name: Arc::from(name),
         bytes,

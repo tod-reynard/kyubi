@@ -9634,10 +9634,11 @@ only where it does little harm or where the file is the user's own.
   software, a small copy of the picture, other data, the camera, the
   lens and the exposure. What says nothing of anybody is not named:
   orientation, resolution, colour profile, format versions
-  (**proposed**). The core gives each EXIF tag its kind from a table:
-  the camera, the lens and the exposure are closed lists of named tags,
-  and a tag that is in no list is other data, so a value kyubi does not
-  know is never one that is shown.
+  (**proposed**); a profile inside the EXIF block itself, which cameras
+  do not write, counts as other data. The core gives each EXIF tag its
+  kind from a table: the camera, the lens and the exposure are closed
+  lists of named tags, and a tag that is in no list is other data, so a
+  value kyubi does not know is never one that is shown.
 - **Values.** Of somebody else's file the camera, the lens and the
   exposure are shown, with a note that they can tell which phone or
   camera was used and can link pictures of one person. Every other kind
@@ -9654,8 +9655,10 @@ only where it does little harm or where the file is the user's own.
   parsers that already read what the user sends. XMP, IPTC, comments and
   text chunks are named as other data and not read (**proposed**), and
   the panel says that they may hold more. A file whose metadata cannot
-  be read counts as holding other data, never as clean. Audio, documents
-  and archives are not covered yet ([TODO.md](../TODO.md)).
+  be read counts as holding other data, never as clean, and so does one
+  whose block names more than 4,096 entries or 1 MiB of values, which is
+  not read (B580). Audio, documents and archives are not covered yet
+  ([TODO.md](../TODO.md)).
 - **Others' files are never fetched for this.** Somebody else's file is
   read only when it is on this computer whole: opened in the viewer,
   previewed from the file itself, or saved while its details are open
@@ -9704,11 +9707,13 @@ showing nothing, since then nobody warns anybody.
   followed by a burst. After the wait the rules are asked again, since
   the setting or the room may have changed. A picture whose fetch
   failed, or that the cache has dropped since, is not fetched again
-  until the account starts anew. The pattern is weaker for it and not
-  gone, and the setting's description says so. A fetch follows the rules
-  of a preview: `media_loads` without a click, and at most 8 MiB, both
-  as the event declares and as it arrives; one that declares no size is
-  not fetched. A picture is an image message, or a file message that
+  until the account starts anew. What was sent from this computer is
+  read from the copy kept here, and nothing is fetched for a message
+  that was deleted meanwhile. The pattern is weaker for it and not gone,
+  and the setting's description says so. A fetch follows the rules of a
+  preview: `media_loads` without a click, and at most 8 MiB, both as the
+  event declares and as it arrives; one that declares no size is not
+  fetched. A picture is an image message, or a file message that
   declares an image type, which is how a client sends an original,
   unless it declares a type kyubi does not read for this: it reads JPEG,
   PNG, WebP, HEIC and AVIF. An image message that declares no type

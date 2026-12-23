@@ -9,23 +9,24 @@
 //! everything a strip would leave out. This reader is for looking: it also
 //! gives the values, and leaves out what says nothing of anybody. It uses
 //! the same parsers: the `parts` module for the structure of a JPEG, PNG,
-//! WebP or GIF, `kamadak-exif` for an EXIF block and `nom-exif` for a
-//! video's tracks. Which kind a tag is, the core says
+//! WebP or GIF, `kamadak-exif` for an EXIF block (within the bounds of the
+//! `exif_block` module) and `nom-exif` for a video's tracks. Which kind a tag is, the core says
 //! ([`kyubi_core::exposure::exif_kind`], [`kyubi_core::exposure::track_kind`]).
 //!
 //! Every value is text somebody else may have written. It is cut to
 //! [`VALUE_CHARS`] and cleaned of control characters and of the characters
 //! that turn the direction of text. No `Debug` output holds one, and nothing
-//! here logs.
+//! is logged here, by the parsers neither.
 
 use std::fmt;
 use std::io::Cursor;
 
-use exif::{Context, Exif, Field, In, Rational, Reader, Tag, Value};
+use exif::{Context, Exif, Field, In, Rational, Tag, Value};
 use kyubi_core::attachment::{MimeKey, is_bidi};
 use kyubi_core::exposure::{TagGroup, TraceKind, TrackTag, exif_kind, track_kind};
 
 use crate::decode::ImageFormat;
+use crate::exif_block;
 use crate::parts;
 use crate::sniff::sniff;
 
@@ -178,6 +179,10 @@ fn clean(text: &str) -> String {
 /// reported as empty: it holds other data, and more than is said.
 #[must_use]
 pub fn traces(bytes: &[u8]) -> Option<Traces> {
+    crate::unlogged(|| looked_at(bytes))
+}
+
+fn looked_at(bytes: &[u8]) -> Option<Traces> {
     let mime = sniff(bytes).mime;
     if let Some(format) = ImageFormat::of(mime) {
         return Some(image(format, bytes).sorted());
@@ -206,10 +211,14 @@ fn image(format: ImageFormat, bytes: &[u8]) -> Traces {
         return traces;
     };
     let mut blocks = 0;
-    let last = listing.parts.len().saturating_sub(1);
+    let after_end = listing.after_end();
     for place in listing.dropped() {
         if parts::exif_payload(format, bytes, &listing, place).is_some() {
             blocks += 1;
+            continue;
+        }
+        if after_end == Some(place) {
+            traces.unread("data after the end of the picture");
             continue;
         }
         let own = listing
@@ -217,15 +226,6 @@ fn image(format: ImageFormat, bytes: &[u8]) -> Traces {
             .get(place)
             .and_then(|part| bytes.get(part.span.clone()))
             .unwrap_or_default();
-        let ended = listing
-            .parts
-            .iter()
-            .take(place)
-            .any(|part| part.verdict == kyubi_core::attachment::Verdict::End);
-        if place == last && ended {
-            traces.unread("data after the end of the picture");
-            continue;
-        }
         match format {
             ImageFormat::Jpeg => jpeg_part(own, &mut traces),
             ImageFormat::Png => png_part(own, &mut traces),
@@ -322,10 +322,7 @@ fn gif_part(part: &[u8], traces: &mut Traces) {
 /// Reads the EXIF block of the file `bytes`. A block that can be read in
 /// part gives that part, and is said to hold more.
 fn exif_of(bytes: &[u8], traces: &mut Traces) {
-    let read = Reader::new()
-        .continue_on_error(true)
-        .read_from_container(&mut Cursor::new(bytes));
-    match read {
+    match exif_block::read_file(bytes, true) {
         Ok(exif) => exif_fields(&exif, traces),
         Err(exif::Error::NotFound(_)) => {}
         Err(exif::Error::PartialResult(partial)) => {
@@ -652,7 +649,7 @@ fn video(bytes: &[u8]) -> Traces {
 
     let mut traces = Traces::new();
     traces.unread = true;
-    let info = MediaSource::from_memory(bytes.to_vec())
+    let info = MediaSource::seekable(Cursor::new(bytes))
         .and_then(|source| MediaParser::new().parse_track(source));
     let Ok(info) = info else {
         traces.unread(DAMAGED);

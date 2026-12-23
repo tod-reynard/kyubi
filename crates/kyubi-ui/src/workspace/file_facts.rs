@@ -17,14 +17,15 @@
 //!
 //! No value goes into the status line, a snapshot or a `Debug` output.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
+use std::rc::Rc;
 
 use gpui::{
     Action, AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _,
+    Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div,
+    prelude::FluentBuilder as _, px,
 };
 use jiff::tz::TimeZone;
 use kyubi_core::exposure::{TraceKind, marks, may_tell, tally, value_shown, warns};
@@ -50,6 +51,9 @@ use crate::theme::{RADIUS_CONTROL, scaled};
 
 /// The widest the details and the warning are drawn, in design pixels.
 const WIDEST: f32 = 460.;
+
+/// The narrowest a value is drawn beside its kind, in design pixels.
+const VALUE: f32 = 96.;
 
 pub mod actions {
     //! The actions on what a file gives away, as the keymap and the palette
@@ -167,6 +171,9 @@ pub(super) struct FileFactsUi {
     again: HashSet<Place>,
     /// The messages whose details are open, by panel.
     open: HashMap<(u64, RowKey), Place>,
+    /// The details to scroll into view when they are next drawn: just
+    /// opened, or grown by the first answer about their file.
+    reveal: Rc<Cell<Option<(u64, RowKey)>>>,
     /// The warnings the user hid.
     hidden: HashSet<Place>,
     /// The accounts' own files, whatever became of `answers`.
@@ -206,6 +213,7 @@ impl FileFactsUi {
             asked: RefCell::default(),
             again: HashSet::new(),
             open: HashMap::new(),
+            reveal: Rc::default(),
             hidden: HashSet::new(),
             seen: HashMap::new(),
             telling: None,
@@ -268,6 +276,13 @@ impl FileFactsUi {
         self.hidden.retain(|(of, ..)| *of != account);
         self.seen.retain(|(of, _), _| *of != account);
         self.telling.take_if(|telling| telling.account == account);
+    }
+
+    /// How much is kept, of any account.
+    #[cfg(test)]
+    pub(super) fn kept(&self) -> usize {
+        let by_file = self.answers.len() + self.asked.borrow().len() + self.again.len();
+        by_file + self.open.len() + self.hidden.len() + self.seen.len()
     }
 
     /// Drops what is kept by the number of a panel that is not in `live`.
@@ -409,7 +424,7 @@ const fn state_words(answer: Option<&FileAnswer>, file: FileKind) -> &'static st
         Some(FileAnswer::NotHere { waits: false }) => match file {
             FileKind::Image => {
                 "Kyubi has only a small copy of this picture, which holds no metadata. Open the \
-                 picture to check it."
+                 picture or save the file to check it."
             }
             _ => "The file is not on this computer. Save it to check it.",
         },
@@ -478,12 +493,14 @@ impl Workspace {
             return;
         }
         let first = !self.file_facts.answers.contains_key(&place);
-        let opened = self.file_facts.open.values().any(|open| *open == place);
+        let mut open = self.file_facts.open.iter();
+        let opened = open.find(|(_, open)| **open == place).map(|(at, _)| *at);
         self.file_facts.answers.insert(place, answer);
         if self.file_facts.again.remove(&place) {
             self.file_facts.came(place);
         }
-        if first && opened {
+        if first && opened.is_some() {
+            self.file_facts.reveal.set(opened);
             self.say_details(place);
         }
         self.remeasure_file(place);
@@ -604,6 +621,47 @@ impl Workspace {
             .child(body)
             .child(below)
             .into_any_element()
+    }
+
+    /// Draws nothing, and scrolls the list around it until the details of
+    /// row `key` are in view, once after they were opened: under a tall
+    /// picture they would open below the edge of the panel.
+    ///
+    /// Not with `Window::request_autoscroll`: the list then draws its rows
+    /// twice in one frame, and gpui 0.3.0 keeps the accessibility nodes of
+    /// the first time, which stops a development build at a duplicate.
+    fn reveal_details(&self, p: u64, key: RowKey) -> impl gpui::IntoElement + use<> {
+        let reveal = Rc::clone(&self.file_facts.reveal);
+        let list = self
+            .panel_numbered(p)
+            .and_then(|panel| self.message_panel(panel))
+            .and_then(|at| self.list_at(at).cloned());
+        canvas(
+            move |details, window, cx| {
+                if reveal.get() != Some((p, key)) {
+                    return;
+                }
+                reveal.set(None);
+                let view = window.content_mask().bounds;
+                let below = details.bottom() - view.bottom();
+                let above = details.top() - view.top();
+                // Of details taller than the panel, the top.
+                let by = below.max(px(0.)).min(above);
+                if let Some(list) = list
+                    && by != px(0.)
+                {
+                    // The list is being drawn, and cannot be moved until
+                    // that is done.
+                    window.defer(cx, move |window, _| {
+                        list.scroll_by(by);
+                        window.refresh();
+                    });
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .size_full()
     }
 
     /// The box the warning and the details are drawn in.
@@ -772,41 +830,55 @@ impl Workspace {
             panel: Some(p),
             row: Some(row.key.0),
         };
-        let open = matches!(answer, Some(FileAnswer::NotHere { waits: false })).then(|| {
-            let (panel, key) = (Some(p), Some(row.key.0));
-            let (label, act): (_, Box<dyn Action>) = if file == FileKind::Image {
-                let open = super::media::actions::Open { panel, row: key };
-                ("Open picture", Box::new(open))
-            } else {
-                let save = super::media::actions::Save {
-                    panel,
-                    row: key,
-                    path: None,
-                };
-                ("Save file", Box::new(save))
+        // The viewer does not draw every type of picture, HEIC for one, so
+        // the file can always be saved instead.
+        let away = matches!(answer, Some(FileAnswer::NotHere { waits: false }));
+        let (panel, key) = (Some(p), Some(row.key.0));
+        let open = (away && file == FileKind::Image).then(|| {
+            let open = super::media::actions::Open { panel, row: key };
+            let act: Vec<Box<dyn Action>> = vec![Box::new(open)];
+            self.facts_button(p, row.key, "metadata.open", "Open picture", act)
+        });
+        let save = away.then(|| {
+            let save = super::media::actions::Save {
+                panel,
+                row: key,
+                path: None,
             };
-            self.facts_button(p, row.key, "metadata.open", label, vec![act])
+            let act: Vec<Box<dyn Action>> = vec![Box::new(save)];
+            self.facts_button(p, row.key, "metadata.save", "Save file", act)
         });
         self.facts_box(p, row.key, "metadata", label)
+            .relative()
+            .child(self.reveal_details(p, row.key))
             .child(
                 div()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child("Metadata"),
             )
-            .children(lines.into_iter().map(|(kind, says)| {
+            .children(lines.into_iter().enumerate().map(|(i, (kind, says))| {
                 div()
                     .flex()
                     .flex_row()
+                    // In a narrow panel the value goes under its kind.
+                    .flex_wrap()
                     .items_start()
-                    .gap(scaled(10.))
+                    .gap_x(scaled(10.))
                     .child(
                         muted(super::trust_mark::capitalised(kind))
                             .flex_none()
-                            .w(scaled(150.)),
+                            .w(scaled(150.))
+                            .max_w_full(),
                     )
-                    .children(
-                        says.map(|says| div().flex_1().min_w_0().child(crate::emoji::text(says))),
-                    )
+                    .children(says.map(|says| {
+                        let selector = format!("metadata.value-{p}-{}-{i}", row.key.0);
+                        div()
+                            .debug_selector(move || selector)
+                            .flex_1()
+                            .min_w(scaled(VALUE))
+                            .max_w_full()
+                            .child(crate::emoji::text(says))
+                    }))
             }))
             .children(notes.into_iter().map(|note| muted(note.to_owned())))
             .when(asks, |d| {
@@ -822,6 +894,7 @@ impl Workspace {
                     .flex_wrap()
                     .gap(scaled(6.))
                     .children(open)
+                    .children(save)
                     .children(tells.then(|| {
                         let label = if asks {
                             "Start a direct chat"
@@ -891,6 +964,8 @@ impl Workspace {
         let at = (found.at.panel, found.row);
         self.status = None;
         if self.file_facts.open.remove(&at).is_some() {
+            // Kyubi stops looking at a file nobody asks about any more.
+            self.file_facts.ask(place);
             if self.file_facts.telling(at.0, at.1).is_some() {
                 self.file_facts.telling = None;
             }
@@ -911,13 +986,19 @@ impl Workspace {
             self.file_facts.answers.get(&place),
             Some(FileAnswer::Facts(_) | FileAnswer::NotRead)
         );
-        // Asked for now, the file may be looked at though it was not before.
         if !known {
             self.file_facts.answers.remove(&place);
-            self.file_facts.asked.borrow_mut().insert(place);
-            self.file_facts.ask(place);
         }
+        // Asked for now, the file may be looked at though it was not before;
+        // and what is known may still be taken back by the answer to an
+        // earlier look, which this one's follows.
+        self.file_facts.asked.borrow_mut().insert(place);
+        self.file_facts.ask(place);
         self.say_details(place);
+        self.file_facts
+            .reveal
+            .set(Some((found.at.panel, found.row)));
+        self.bring_near(found);
         self.remeasure_row(found);
         self.data_revision += 1;
         cx.notify();

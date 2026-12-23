@@ -5534,14 +5534,10 @@ What M6 built is under Done. What is left of the rules in
       account". Done when it stands in `kyubi-matrix` and passes on the
       proved bodies.
 
-- [ ] The property test of what a file gives away
-      ([verification.md](docs/verification.md#125-what-a-file-gives-away)),
-      by neither Verus role and by an agent that has not read
-      `exposure`'s specification functions (D77). Its expected values
-      come from the text of D580 to D582. What it covers is in
-      verification.md, *Property tests in the shell*, "What a file gives
-      away". Done when it stands in `kyubi-matrix` and passes on the
-      proved bodies.
+- [ ] The mutants of component 125, what a file gives away, in the next
+      independent mutation pass (D84). The ledger entry "What a file
+      gives away, not verified" lists them. Done when each is rejected
+      or the statement it passes is repaired.
 
 - [ ] Have the owner read what component 125 says, what a file gives
       away

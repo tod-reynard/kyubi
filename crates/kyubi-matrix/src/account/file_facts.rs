@@ -32,12 +32,14 @@ use kyubi_core::exposure::{
 use kyubi_media::{Trace, Traces};
 use matrix_sdk::Client;
 use matrix_sdk::media::{MediaFormat, MediaRequestParameters};
+use matrix_sdk::ruma::events::room::MediaSource;
 use serde_json::Value;
 use tokio::sync::{Notify, Semaphore, mpsc};
 use tokio::task::JoinSet;
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy};
+use super::avatars::is_content_of;
 use super::downloads::{Downloads, FileKey, SentFile};
 use super::edits::RedactRights;
 use super::media_rules::{MediaGate, Rules};
@@ -169,6 +171,9 @@ impl From<Option<Traces>> for Said {
 #[derive(Default)]
 struct KnownFiles {
     said: HashMap<FileKey, Said>,
+    /// The files whose details are open, by the last word on each: a look
+    /// that was asked for earlier may end later.
+    asked: HashSet<(RoomKey, FileKey)>,
     /// The files kyubi may look at (`look` did not say no).
     wanted: HashSet<FileKey>,
 }
@@ -184,6 +189,20 @@ impl Known {
         said
     }
 
+    /// Whether the details of the file of `want` are open now.
+    fn is_asked(&self, want: FileWant) -> bool {
+        locked(&self.0).asked.contains(&(want.room, want.file))
+    }
+
+    fn set_asked(&self, want: FileWant) {
+        let mut known = locked(&self.0);
+        if want.asked {
+            known.asked.insert((want.room, want.file));
+        } else {
+            known.asked.remove(&(want.room, want.file));
+        }
+    }
+
     fn set_wanted(&self, file: FileKey, wanted: bool) {
         let mut known = locked(&self.0);
         if wanted {
@@ -194,15 +213,14 @@ impl Known {
     }
 
     /// Reads the bytes of a file that was fetched for something else, if
-    /// kyubi may look at it and does not know it yet. This works through the
-    /// whole file: only for a blocking thread.
-    pub(super) fn passing_by(&self, file: FileKey, bytes: &[u8]) {
+    /// kyubi may look at it and does not know it yet.
+    pub(super) async fn passing_by(&self, file: FileKey, bytes: &Arc<Vec<u8>>) {
         let wanted = {
             let known = locked(&self.0);
             known.wanted.contains(&file) && !known.said.contains_key(&file)
         };
         if wanted {
-            self.keep(file, kyubi_media::traces(bytes));
+            self.keep(file, read(Arc::clone(bytes)).await);
         }
     }
 }
@@ -271,6 +289,7 @@ impl FileLooks {
         }
         let mut rooms: HashMap<RoomKey, Vec<FileWant>> = HashMap::new();
         for want in wants {
+            self.looker.known.set_asked(want);
             rooms.entry(want.room).or_default().push(want);
         }
         for (room, wants) in rooms {
@@ -401,7 +420,7 @@ impl Looker {
         let Some(file) = self.keys.sent_file(want.file) else {
             return FileAnswer::NotLooked;
         };
-        let how = self.how(&file, want.asked, place);
+        let how = self.how(&file, self.known.is_asked(want), place);
         self.known.set_wanted(want.file, how != Look::No);
         if how == Look::No {
             return FileAnswer::NotLooked;
@@ -424,19 +443,33 @@ impl Looker {
         let bytes = if file.pending {
             cached(&self.client, &request).await?
         } else {
-            cached(&self.client, &kept_as(&request)).await?
+            match cached(&self.client, &kept_as(&request)).await {
+                Some(bytes) => bytes,
+                None if file.own => self.sent_from_here(&request).await?,
+                None => return None,
+            }
         };
         Some(self.read(key, Arc::new(bytes)).await)
     }
 
-    /// Reads a file's bytes on a blocking thread, and remembers what they
-    /// say.
+    /// The encrypted file `request` names, where this device sent it: the
+    /// SDK then keeps it by its URI. A server chooses that, so what is kept
+    /// there counts only when it has the hash the event gives
+    /// ([`kept_as`]).
+    async fn sent_from_here(&self, request: &MediaRequestParameters) -> Option<Vec<u8>> {
+        let MediaSource::Encrypted(file) = &request.source else {
+            return None;
+        };
+        let bytes = cached(&self.client, request).await?;
+        let file = file.clone();
+        let checked =
+            tokio::task::spawn_blocking(move || is_content_of(&bytes, &file).then_some(bytes));
+        checked.await.ok().flatten()
+    }
+
+    /// Reads a file's bytes, and remembers what they say.
     async fn read(&self, key: FileKey, bytes: Arc<Vec<u8>>) -> Said {
-        let read = tokio::task::spawn_blocking(move || kyubi_media::traces(&bytes)).await;
-        // A parser that panicked says nothing of the file, which is then not
-        // a clean one.
-        let traces = read.unwrap_or_else(|_panicked| Some(unreadable()));
-        self.known.keep(key, traces)
+        self.known.keep(key, read(bytes).await)
     }
 
     /// Puts an own picture into the queue. Whether it is in it, or under way.
@@ -492,6 +525,7 @@ impl Looker {
             return false;
         };
         if self.how(&file, false, &place) != Look::Fetch
+            || self.is_deleted(want).await
             || self.said(want.file, &file).await.is_some()
         {
             return false;
@@ -502,10 +536,11 @@ impl Looker {
         let fetched = tokio::time::timeout(TIMEOUT, media.get_media_content(&request, false));
         let outcome = match fetched.await {
             Ok(Ok(bytes)) if len(&bytes) <= OWN_FETCH_BYTES => {
+                // Kept also where it is of a type kyubi does not read, so
+                // that it is not fetched again after a restart.
                 let bytes = Arc::new(bytes);
-                if let Said::Holds(_) = self.read(want.file, Arc::clone(&bytes)).await {
-                    keep(&self.client, &kept_as(&request), &bytes).await;
-                }
+                self.read(want.file, Arc::clone(&bytes)).await;
+                keep(&self.client, &kept_as(&request), &bytes).await;
                 "fetched"
             }
             Ok(Ok(_)) => "too_large",
@@ -514,6 +549,46 @@ impl Looker {
         tracing::debug!(name: log_events::ACCOUNT_OWN_PICTURE_FETCHED, outcome);
         true
     }
+
+    /// Whether every message seen to hold the file of `want` was deleted
+    /// since, by the account's own event cache. One that is not in it counts
+    /// as there.
+    async fn is_deleted(&self, want: FileWant) -> bool {
+        let holders = self.keys.holders(want.file);
+        let Some(room) = self.keys.room_id(want.room) else {
+            return false;
+        };
+        let Some(caches) = self.client.event_cache().filter(|_| !holders.is_empty()) else {
+            return false;
+        };
+        let Ok((cache, _handles)) = caches.room(&room).await else {
+            return false;
+        };
+        for event in holders {
+            let deleted = match cache.find_event(&event).await {
+                Ok(Some(event)) => is_redacted(event.raw().json().get()),
+                Ok(None) | Err(_) => false,
+            };
+            if !deleted {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// Whether the event `json` was deleted.
+fn is_redacted(json: &str) -> bool {
+    serde_json::from_str::<Value>(json)
+        .is_ok_and(|event| event.pointer("/unsigned/redacted_because").is_some())
+}
+
+/// What a file's bytes say, read on a blocking thread. A parser that
+/// panicked says nothing of the file, which is then not a clean one.
+async fn read(bytes: Arc<Vec<u8>>) -> Option<Traces> {
+    tokio::task::spawn_blocking(move || kyubi_media::traces(&bytes))
+        .await
+        .unwrap_or_else(|_panicked| Some(unreadable()))
 }
 
 /// The request for the whole of `file`.

@@ -8,6 +8,7 @@
 //! once, one at a time, after their wait and under the rules of then. Every
 //! identifier, name and place is synthetic.
 
+use std::io::{Cursor, Read as _};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -25,8 +26,9 @@ use matrix_sdk::media::{MediaFormat, MediaRequestParameters};
 use matrix_sdk::ruma::api::MatrixVersion;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::ruma::{OwnedMxcUri, RoomId, room_id};
+use matrix_sdk::ruma::{OwnedMxcUri, RoomId, event_id, room_id};
 use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate, matchers};
+use matrix_sdk_base::crypto::AttachmentEncryptor;
 use matrix_sdk_base::media::store::IgnoreMediaRetentionPolicy;
 use matrix_sdk_test::JoinedRoomBuilder;
 use serde_json::{Value, json};
@@ -172,8 +174,13 @@ impl Account {
 
     /// Puts `bytes` in the account's own media cache as the file `id`.
     async fn has(&self, id: &str, bytes: &[u8]) {
+        self.stores(plain(id), bytes).await;
+    }
+
+    /// The same, as the file of `source`.
+    async fn stores(&self, source: MediaSource, bytes: &[u8]) {
         let request = MediaRequestParameters {
-            source: plain(id),
+            source,
             format: MediaFormat::File,
         };
         let store = self.client.media_store().lock().await;
@@ -509,5 +516,165 @@ async fn a_stopped_account_downloads_nothing() {
     }
     account.looks.stop().await;
     tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(account.requests().await, Vec::<String>::new());
+}
+
+/// The source of `bytes`, encrypted, as the event names it.
+fn encrypted(id: &str, bytes: &[u8]) -> MediaSource {
+    let mut reader = Cursor::new(bytes);
+    let mut encryptor = AttachmentEncryptor::new(&mut reader);
+    let mut content = Vec::new();
+    encryptor.read_to_end(&mut content).expect("it encrypts");
+    let mut file = serde_json::to_value(encryptor.finish()).expect("the keys serialise");
+    file["url"] = json!(format!("mxc://example.org/{id}"));
+    MediaSource::Encrypted(serde_json::from_value(file).expect("a file"))
+}
+
+/// A picture this device sent into an encrypted room is read from the SDK's
+/// copy of it. The SDK keeps that by its URI, which the server chose, so
+/// another file there counts for nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_encrypted_picture_sent_from_here_is_not_fetched_back() {
+    let mut account = Account::new("downloaded", false, false, at_once).await;
+    let sent = SentFile {
+        source: encrypted("sent", PHOTO),
+        ..photo("sent", true)
+    };
+    account.stores(sent.source.clone(), PHOTO).await;
+    let sent = account.keys.file(sent);
+    facts(account.ask(sent, false).await);
+
+    let mut other = PHOTO.to_vec();
+    other.push(0);
+    let swapped = SentFile {
+        source: encrypted("swapped", PHOTO),
+        ..photo("swapped", true)
+    };
+    account.stores(swapped.source.clone(), &other).await;
+    let swapped = account.keys.file(swapped);
+    assert_eq!(
+        account.ask(swapped, false).await,
+        FileAnswer::NotHere { waits: false }
+    );
+    assert_eq!(account.requests().await, Vec::<String>::new());
+}
+
+/// A picture whose message is deleted while it waits is not downloaded.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deleted_picture_is_not_downloaded() {
+    for deleted in [false, true] {
+        let mut account = Account::new("fetch", false, false, soon).await;
+        account.client.event_cache().expect("the cache is there");
+        account.serves("mine", ok()).await;
+        let own = account
+            .client
+            .user_id()
+            .expect("it is signed in")
+            .to_owned();
+        let event = json!({
+            "type": "m.room.message",
+            "event_id": "$picture:example.org",
+            "sender": own,
+            "origin_server_ts": 2,
+            "content": { "msgtype": "m.image", "body": "photo.jpg", "url": "mxc://example.org/mine" },
+        });
+        let synced = |event: Value| {
+            let event = Raw::new(&event).expect("it serialises").cast_unchecked();
+            JoinedRoomBuilder::new(joined()).add_timeline_event(event)
+        };
+        account
+            .server
+            .sync_room(&account.client, synced(event))
+            .await;
+        let mine = account.keys.file(photo("mine", true));
+        account.keys.holds(event_id!("$picture:example.org"), mine);
+        assert_eq!(
+            account.ask(mine, false).await,
+            FileAnswer::NotHere { waits: true }
+        );
+        if deleted {
+            let redaction = json!({
+                "type": "m.room.redaction",
+                "event_id": "$redaction:example.org",
+                "sender": own,
+                "origin_server_ts": 3,
+                "redacts": "$picture:example.org",
+                "content": { "redacts": "$picture:example.org" },
+            });
+            account
+                .server
+                .sync_room(&account.client, synced(redaction))
+                .await;
+        }
+        let answer = account.answer().await;
+        assert_eq!(matches!(answer, FileAnswer::Facts(_)), !deleted);
+        assert_eq!(account.requests().await.len(), usize::from(!deleted));
+    }
+}
+
+/// The last word on whether the details are open counts, whichever look ends
+/// last, and a closed file is not read as it is saved.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_look_goes_by_whether_the_details_are_open_now() {
+    let mut account = Account::new("fetch", false, false, at_once).await;
+    account.has("here", PHOTO).await;
+    let here = account.keys.file(photo("here", false));
+    account.look(here, false);
+    account.look(here, true);
+    let answers = [account.answer().await, account.answer().await];
+    assert!(matches!(answers[1], FileAnswer::Facts(_)), "{answers:?}");
+
+    account.serves("closed", ok()).await;
+    let closed = account.keys.file(photo("closed", false));
+    account.ask(closed, true).await;
+    assert_eq!(account.ask(closed, false).await, FileAnswer::NotLooked);
+    let (done, saved) = oneshot::channel();
+    let room = account.keys.room(joined());
+    account.downloads.fetch(closed, room, done);
+    saved.await.expect("the fetch runs").expect("it is fetched");
+    assert_eq!(
+        account.ask(closed, true).await,
+        FileAnswer::NotHere { waits: false }
+    );
+}
+
+/// An own picture of a type kyubi does not read is kept too, so that it is
+/// not fetched again after a restart.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_that_cannot_be_read_is_fetched_once() {
+    let mut account = Account::new("fetch", false, false, at_once).await;
+    let bitmap = ResponseTemplate::new(200).set_body_raw(b"BM no picture".to_vec(), "image/bmp");
+    account.serves("mine", bitmap).await;
+    let mine = account.keys.file(photo("mine", true));
+    account.ask(mine, false).await;
+    assert_eq!(account.answer().await, FileAnswer::NotRead);
+    let request = MediaRequestParameters {
+        source: plain("mine"),
+        format: MediaFormat::File,
+    };
+    let store = account.client.media_store().lock().await;
+    let kept = store
+        .expect("the store opens")
+        .get_media_content(&request)
+        .await;
+    assert!(kept.expect("the store reads").is_some());
+}
+
+/// Where the settings cannot be read, nothing is downloaded and nothing is
+/// marked.
+#[tokio::test(flavor = "multi_thread")]
+async fn settings_that_cannot_be_read_download_and_mark_nothing() {
+    let mut account = Account::new("fetch", true, true, at_once).await;
+    account.set(|now| {
+        now.check_own = json!("often");
+        now.mark = json!("yes");
+    });
+    account.serves("mine", ok()).await;
+    let mine = account.keys.file(photo("mine", true));
+    account.ask(mine, false).await;
+    account.has("theirs", PHOTO).await;
+    let theirs = account.keys.file(photo("theirs", false));
+    assert_eq!(account.ask(theirs, false).await, FileAnswer::NotLooked);
+    tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(account.requests().await, Vec::<String>::new());
 }

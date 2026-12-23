@@ -56220,3 +56220,38 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   question for each return on `lemma_a_question_uses_up_the_return`.
   `lemma_a_wait_began` and `lemma_asks_are_counted` are those of
   `f8d2c23d` with what is owed added.
+
+### 2026-12-23, What a file gives away, the independent property test (D77), not verified
+
+- **Component and properties**:
+  [125. What a file gives away](verification.md#125-what-a-file-gives-away),
+  MX-1 to MX-11, as proved in `676de657`. Nothing was attempted to
+  prove, so the outcome word is "not verified"; this is the second check
+  that the entry before left open.
+
+- **Kind**: core (`kyubi-core`), tested from `kyubi-matrix`.
+
+- **Versions**: `proptest` 1.12.0, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, a subagent of the session
+  that builds the shell (Claude Code harness, cloud container). It is
+  neither the specifier nor the prover, and worked from D580 to D582 and
+  the prose of section 125. One early search ran over `exposure.rs` with
+  its output thrown away, so it saw nothing of it.
+
+- **Size**: `tests/exposure_properties.rs`, 973 lines, 15 tests, all as
+  the plan in verification.md lists them.
+
+- **Exec bugs a failed proof exposed**: none; the tests found no
+  disagreement either.
+
+- **Second check**: this entry. It reported three places where the text
+  leaves a question, now answered there: a colour profile inside the
+  EXIF block counts as other data (D580); `want` for a file that already
+  waits or is under way changes nothing (MX-10); and of the wait only
+  its range, that all of it is reached and that it is spread evenly are
+  stated (MX-11).
+
+- **Mutants**: still planned (D84).
+
+- **Human help**: none.

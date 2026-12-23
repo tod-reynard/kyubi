@@ -4738,16 +4738,18 @@ only the key pool could decrypt.
   kind of thing the file holds: a location, a date and time, a serial
   number or other unique ID, the name of a person, the software or
   computer, a small copy of the picture, other hidden data, the camera
-  or phone, the lens, the exposure.
+  or phone, the lens, the exposure. The messages scroll until the box is
+  in view.
 - **What the lines say.** In a file of the account's own, everything. In
   somebody else's, the camera, the lens and the exposure, with a note
   that these can tell which phone or camera was used and link pictures
   of one person; every other kind is named and "not shown".
 - **What is not here.** The timeline mostly has a small copy of a
   picture, which holds no metadata. The box then says so and offers to
-  open the picture, or to save another file, and is filled in once the
-  file is here. It also says where kyubi does not read a type, and where
-  a file may hold more than was read.
+  open the picture or to save the file (the viewer does not draw every
+  type, HEIC for one), and is filled in once the file is here. It also
+  says where kyubi does not read a type, and where a file may hold more
+  than was read.
 - **The user's own files.** Where one holds anything, a line under the
   message says so without being asked, with *Show details*,
   *Delete message* and *Hide* (`media::HideWarning`, `g shift-m`), which

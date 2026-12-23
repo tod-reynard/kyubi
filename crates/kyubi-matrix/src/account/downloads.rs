@@ -385,13 +385,12 @@ impl Loader {
         // Reading what the bytes are and hashing nothing: quick for any
         // size, since the sniffer looks at the start, except for a text,
         // which it reads whole.
-        let known = self.known.clone();
-        tokio::task::spawn_blocking(move || {
-            known.passing_by(key, &bytes);
-            ReceivedFile::new(bytes, &file.name)
-        })
-        .await
-        .map_err(|_ended| NotFetched::Failed)
+        let received = tokio::task::spawn_blocking(move || ReceivedFile::new(bytes, &file.name))
+            .await
+            .map_err(|_ended| NotFetched::Failed)?;
+        // Whatever comes of that, the file is there to be saved.
+        self.known.passing_by(key, &received.bytes).await;
+        Ok(received)
     }
 
     /// The image's pixels, or why there are none.
