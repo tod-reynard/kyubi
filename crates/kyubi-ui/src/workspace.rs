@@ -1388,6 +1388,7 @@ impl Workspace {
             muted: false,
             navigator: kyubi_settings::groups::Navigator::default(),
             space_orders: HashMap::new(),
+            levels: HashMap::new(),
             homeserver: start.homeserver,
             state: start.state,
             rooms: eyeball_im::Vector::new(),
@@ -2634,6 +2635,7 @@ impl Workspace {
             PanelKind::View(ViewKind::Navigator) => {
                 let browsed = self.accounts.get(self.nav.account);
                 let spaces = browsed.map_or_else(Vec::new, |m| m.strip.iter().cloned().collect());
+                let marked = self.marked_rooms(self.nav.account);
                 Some(ModelSnap::Navigator {
                     account: browsed.map(|_| self.nav.account + 1),
                     rail: self
@@ -2651,8 +2653,11 @@ impl Workspace {
                     tabs: self
                         .nav_tabs()
                         .into_iter()
-                        .map(|tab| TabSnap {
+                        .map(|tab| (tab, self.tab_mark(self.nav.account, &marked, tab)))
+                        .map(|(tab, mark)| TabSnap {
                             key: navigator::tab_key(tab),
+                            unread: mark.unread,
+                            mentions: mark.mentions,
                             space: matches!(tab, Tab::Space(_)),
                             name: navigator::pinned_title(tab).map_or_else(
                                 || {
@@ -4596,6 +4601,12 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, a: &quiet::actions::Why, w, cx| {
                 this.why(a, w, cx);
             }))
+            .on_action(cx.listener(|this, a: &quiet::actions::Levels, w, cx| {
+                this.ask_level(a.space, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &quiet::actions::SetLevel, _, cx| {
+                this.set_level(a, cx);
+            }))
             .on_action(cx.listener(|this, _: &accounts::send_as::Confirm, w, cx| {
                 this.send_confirm_continue(w, cx);
             }))
@@ -5496,6 +5507,7 @@ impl Workspace {
             );
             let heard = announcer::added_rows(&event, &account.timelines);
             let rooms = matches!(event, kyubi_matrix::account::actor::AccountEvent::Rooms(_));
+            let levels = matches!(event, kyubi_matrix::account::actor::AccountEvent::Levels(_));
             // What a gate reads changed, so what the rows show
             // may have too.
             let gates = matches!(
@@ -5526,6 +5538,9 @@ impl Workspace {
             this.settle_reveal(cx);
             this.settle_arrival(cx);
             this.settle_joined(index, cx);
+            if levels {
+                this.inbox_is_stale();
+            }
             if rooms {
                 this.inbox.rooms_changed();
                 this.read_invitations_again(index, cx);

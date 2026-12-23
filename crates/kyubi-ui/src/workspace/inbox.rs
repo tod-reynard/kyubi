@@ -38,6 +38,7 @@ use std::time::Duration;
 use gpui::{Context, InteractiveElement, ScrollStrategy, Task, UniformListScrollHandle, Window};
 use kyubi_core::inbox::{self, Filter, Group, InboxRoom, MAX_NOTES, Note, Receipt, Row};
 use kyubi_core::layout::{AcctRef, Axis, OpenKind, Side};
+use kyubi_core::levels::{Level, notifying};
 use kyubi_core::navigator::Step;
 use kyubi_core::notify::{EventFacts, SharedEvent};
 use kyubi_core::timing::{Draw, GapBounds, fan_out_schedule};
@@ -636,6 +637,9 @@ impl Workspace {
                     Membership::Joined if !entry.space => false,
                     _ => return None,
                 };
+                // Before the account has told a room's level, what its push
+                // rules say stands in for it (D500).
+                let level = model.levels.get(&entry.room).map(|known| known.level);
                 let activity = self
                     .inbox
                     .activity
@@ -648,9 +652,12 @@ impl Workspace {
                     direct: entry.direct,
                     invited,
                     muted,
-                    silenced: activity.silenced || self.room_is_muted(index, entry.room),
+                    silenced: level.map_or(activity.silenced, |level| level == Level::Mute)
+                        || self.room_is_muted(index, entry.room),
                     unread: entry.messages,
-                    notifying: entry.notifications,
+                    notifying: level.map_or(entry.notifications, |level| {
+                        notifying(level, entry.messages, entry.highlights)
+                    }),
                     mentions: entry.highlights,
                     at: activity.at,
                 })

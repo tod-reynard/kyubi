@@ -7798,6 +7798,24 @@ found is answered under I or V, which would have come before it.
   chosen filter was a button nothing could press, and a space browser
   still named its selected row while a question held the keys.
 
+### B500. 2026-12-23, "Open the setting" opens the settings, but not at that setting
+
+- **Where**: `kyubi-ui`'s `workspace/quiet.rs`, unverified shell.
+- **What goes wrong**: the button of "Does this room notify?" that leads
+  to the setting that decided (D342) opens the account's settings at
+  their first row. It sent the selection as a GPUI action, which goes to
+  what the last frame drew, and the settings it had just opened were not
+  drawn yet, so nothing took it.
+- **Found by**: pressing the button in the running app while checking
+  the notification levels (D500). Its test looked only at which panel
+  had the focus.
+- **Would have caught it first**: the workspace walk (family W) with a
+  rule that a choice in a dialog does what its words say: after "Open
+  the setting" the focused editor's snapshot has that key selected.
+- **Fixed by**: the choice selects the setting in the editor itself; the
+  tests of both dialogs now ask which setting is selected, and all fail
+  without the fix.
+
 ### B510. 2026-12-23, a room shows no packs that another room's request brings
 
 - **Found by**: the `shell-reviewer` (D90), before the feature landed.

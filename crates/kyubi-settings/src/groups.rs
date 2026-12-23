@@ -1564,6 +1564,38 @@ impl JsonSchema for QuietTime {
     }
 }
 
+/// Which messages notify, from the most to the least (D500).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum NotifyLevel {
+    /// Every message.
+    All,
+    /// Messages that mention you or hold one of your keywords.
+    #[default]
+    Mentions,
+    /// The same, and a room with other unread messages shows no dot.
+    Quiet,
+    /// Nothing, and the room shows no mark.
+    Mute,
+}
+
+/// [`NotifyLevel`] for direct messages.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DirectLevel {
+    /// Every message.
+    #[default]
+    All,
+    /// Messages that mention you or hold one of your keywords.
+    Mentions,
+    /// The same, and a chat with other unread messages shows no dot.
+    Quiet,
+    /// Nothing, and the chat shows no mark.
+    Mute,
+    /// As in other rooms.
+    Same,
+}
+
 /// # Notifications
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "notifications", order = 450)]
@@ -1573,6 +1605,19 @@ pub struct Notifications {
     /// Kyubi exits or the time you chose.
     #[setting(session, effect = "account", keywords = ["do not disturb", "dnd"])]
     pub enabled: bool,
+    /// # Which messages notify
+    /// Which messages notify, and what marks a room shows. A room without a
+    /// level of its own takes that of its space, then the account's, the
+    /// profile's and the one for all profiles. A number on a room always
+    /// counts mentions and keywords; `quiet` is `mentions` without the dot
+    /// for other unread messages.
+    #[setting(max_scope = "room", keywords = ["level", "mentions", "keywords", "all messages", "mute", "dot", "badge", "unread"])]
+    pub level: NotifyLevel,
+    /// # Which direct messages notify
+    /// The same for direct messages, where the chat has no level of its
+    /// own. With `same` they follow the level of other rooms.
+    #[setting(max_scope = "account", keywords = ["level", "direct", "dm", "mentions", "all messages", "mute"])]
+    pub direct_level: DirectLevel,
     /// # Notification content
     /// What a notification shows: `generic` ("New message" and the account's
     /// label), `sender` (the sender's name as well) or `full` (the message
@@ -1629,6 +1674,8 @@ impl Default for Notifications {
     fn default() -> Self {
         Self {
             enabled: true,
+            level: NotifyLevel::Mentions,
+            direct_level: DirectLevel::All,
             content: NotifyContent::Generic,
             images: false,
             show_account: true,

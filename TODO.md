@@ -5612,6 +5612,25 @@ What M6 built is under Done. What is left of the rules in
       the limits the rest of a message has. Done when a message with a
       reason shows it in the timeline and HS-9 still holds.
 
+- [ ] **The property test of the notification levels** (NL-1 to NL-7,
+      [verification.md §117](docs/verification.md#117-notification-levels)),
+      by neither Verus role (D77), from D500 to D502 without reading
+      `levels`'s specification functions. Done when every combination of
+      the inputs of `room_level`, `lets_through` and `level_marks` is
+      checked against tables written from the records, and `total_marks`
+      against a sum over random rooms, the row in the property-test
+      table says so, and the tests fail on the frozen stubs.
+
+- [ ] **Edit keywords in kyubi.** A level of "Mentions and keywords"
+      (D500) counts and notifies for the keywords in the account's push
+      rules, and only another client can add or remove one. Intended
+      outcome: an account's settings list its keywords, with a field to
+      add one and a button to remove one, by mouse and by keys. They
+      stay push rules on the homeserver, where they are today, so every
+      client of the account shares them; the page says so. Done when a
+      word added there notifies in a room at "Mentions and keywords" and
+      is gone from the rules after it is removed.
+
 - [ ] Mutate the spec of the palette's order, component 122
       ([verification.md §122](docs/verification.md#122-the-palettes-order),
       ledger entry "The palette's order, verified"). Done when the
@@ -5661,15 +5680,6 @@ What M6 built is under Done. What is left of the rules in
       every input (AP-7, AP-8), each list built through a `match` with
       no wildcard; and `can_jump` in `tests/layout/jumps.rs` against
       what a jump then does (LT-60).
-
-- [ ] **The property test of the notification levels** (NL-1 to NL-7,
-      [verification.md §117](docs/verification.md#117-notification-levels)),
-      by neither Verus role (D77), from D500 to D502 without reading
-      `levels`'s specification functions. Done when every combination of
-      the inputs of `room_level`, `lets_through` and `level_marks` is
-      checked against tables written from the records, and `total_marks`
-      against a sum over random rooms, the row in the property-test
-      table says so, and the tests fail on the frozen stubs.
 
 ## Testing and automation
 

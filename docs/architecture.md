@@ -9900,6 +9900,14 @@ the next scope outside it, and "Mentions and keywords" outermost.
   through; `mentions` and `quiet` those that a rule names for another
   reason than being a message: mentions, `@room`, keywords and rules the
   user made; `mute` none.
+- **A message whose key is not here yet** says nothing of whom it
+  mentions. At `mentions` and `quiet` it waits, and is asked about again
+  once matrix-sdk has decrypted it, unless the user has read it
+  elsewhere or it was deleted by then. At `all` it notifies at once as
+  an encrypted one, as D432 has it for every room. At most 256 messages
+  of an account wait, and none is asked for over the network.
+- **An event is asked about once.** A sync brings some again, as when a
+  room is opened; a level raised since then does not make them notify.
 - **Threads.** A reply in a thread is left to `threads.notify`, which
   says which threads are followed, under every level but `mute`
   (**proposed**). Otherwise the default level would silence the threads
@@ -9932,7 +9940,8 @@ space rail and in the room list.
 - **A room** shows a number while messages in it mention the user or
   hold a keyword, and the number counts those alone, at every level. It
   shows a dot while anything else is unread, but not at `quiet`. A room
-  at `mute` shows neither. D451's column, colours and sizes stay.
+  at `mute` shows neither, and has the crossed-out bell of a timed mute.
+  D451's column, colours and sizes stay.
 - **A space** on the rail and a folded subspace in the list show the sum
   over the rooms in them, through all their subspaces, each room counted
   once however many ways lead to it; and a dot where there is no number

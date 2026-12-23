@@ -27,7 +27,9 @@ use kyubi_matrix::account::edits::RedactRights;
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::held::Held;
 use kyubi_matrix::account::image_packs::ImagePack;
+use kyubi_matrix::account::levels::Levels;
 use kyubi_matrix::account::links::{LinkCommand, LinkError};
+use kyubi_matrix::account::notify::ThreadsActive;
 use kyubi_matrix::account::quiet::{Parts, Quiet};
 use kyubi_matrix::account::read_only::{HeldBack, READ_ONLY};
 use kyubi_matrix::account::room_settings::LookupFor;
@@ -1439,6 +1441,8 @@ async fn the_mutes_come_before_what_a_sync_brings() {
         keys: Keys::default(),
         ids: None,
         lookups: None,
+        levels: Levels::new(client.clone(), writer.acct, None),
+        threads: ThreadsActive::default(),
         events: kept,
         key: Arc::clone(&writer.key),
     })

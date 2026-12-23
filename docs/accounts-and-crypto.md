@@ -1087,6 +1087,10 @@ value in kyubi, and a direct room without either has
   decision above. So the homeserver's own defaults hide nothing from a
   room at "All messages", and a room at "Mentions and keywords" stays
   quiet though the homeserver would notify.
+- **What came before its key.** A message that cannot be decrypted yet
+  waits (`account/late_keys.rs`) where the level would let it through
+  only if it mentions the user. matrix-sdk decrypts it when the key
+  arrives and says so, and the push rules are asked again.
 - **What is marked.** A number counts mentions and keywords, a dot says
   that something else is unread; "no unread dot" leaves the dot out and
   "Mute" both. A space sums up the rooms in it, each once.
