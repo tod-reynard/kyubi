@@ -6339,3 +6339,15 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: `home` names only the views that belong in a dock, so
   features that add a view land in any order.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `kyubi-tor`'s `every_event_is_named_and_pinned`, slip
+
+- **Check**: the tests of the `tor/` workspace in the `test` job of a
+  landing.
+- **Change under test**: the hardening of `kyubi-tor` (D632).
+- **What failed**: its new log event was not in the pinned list.
+- **Cause**: only the root workspace's tests had been run before the
+  landing, of `tor/` clippy alone.
+- **Bug**: none.
+- **Follow-up**: the event is in the list.
+- **Model**: Claude Opus 5.6 in Claude Code.
