@@ -3,15 +3,18 @@
 //! Appearance resolution: which theme mode kyubi shows, from the
 //! `appearance.mode` setting and the appearance the operating system reports;
 //! whether it uses the high-contrast themes, from the `appearance.contrast`
-//! setting and what the operating system says of contrast; and the next
-//! interface zoom, from the zoom in force and a step.
+//! setting and what the operating system says of contrast; how the row the
+//! keys are on and a focused text field are marked; and the next interface
+//! zoom, from the zoom in force and a step.
 //!
 //! Component 12 of [verification.md](../../../docs/verification.md),
 //! properties AP-1 and AP-2. The shell converts GPUI's window appearance into
 //! [`OsAppearance`], calls [`resolve`] and applies the answer to the theme.
 //! Properties AP-3 to AP-6 (D401): it converts the operating system's
 //! high-contrast setting into [`OsContrast`], a failed read included, and
-//! calls [`use_high_contrast`].
+//! calls [`use_high_contrast`]. Properties AP-7 to AP-9 (D495): it asks
+//! [`row_mark`] for each row of a list whose selection the keys move, and
+//! [`field_outlined`] for the text field that has the focus.
 //!
 //! Component 74, properties ZM-1 to ZM-6 (D170). The shell reads
 //! `appearance.zoom`, calls [`zoom_after`] for a zoom action and writes the
@@ -166,6 +169,78 @@ pub fn use_high_contrast(contrast: ContrastSetting, os: OsContrast) -> (high: bo
             OsContrast::Normal | OsContrast::Unknown => false,
         },
     }
+}
+
+/// What an input came from: the last one of all, or the one that put the
+/// focus where it is (D495).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LastInput {
+    /// A key.
+    Key,
+    /// The mouse, pressed or moved, a touch, or nothing yet.
+    Pointer,
+}
+
+/// How a list's row shows that the keys are on it (D495).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RowMark {
+    /// Not at all.
+    None,
+    /// By a small wedge at its left edge.
+    Wedge,
+    /// By an outline around it, in a high-contrast theme.
+    Outline,
+}
+
+/// Decides how a row shows that the keys are on it: `list_focused` says
+/// whether its list has the focus, `selected` whether it is the row the
+/// list's selection is on, `last_input` what was used last in the window,
+/// and `high_contrast` whether the theme is a high-contrast one.
+///
+/// AP-7: only the selected row of the list with the focus has a mark. It is
+/// the outline in a high-contrast theme, whatever was used last. In any
+/// other theme it is the wedge while a key was used last, and there is none
+/// after the mouse. AP-9: the function has no precondition and never panics.
+pub fn row_mark(
+    list_focused: bool,
+    selected: bool,
+    last_input: LastInput,
+    high_contrast: bool,
+) -> (mark: RowMark)
+    ensures
+        mark is Outline <==> list_focused && selected && high_contrast,
+        mark is Wedge <==> list_focused && selected && !high_contrast && last_input is Key,
+        // AP-7 again, by what was used last and the theme.
+        !list_focused ==> mark is None,
+        !selected ==> mark is None,
+        list_focused && selected ==> mark == match (last_input, high_contrast) {
+            (LastInput::Key, false) => RowMark::Wedge,
+            (LastInput::Key, true) => RowMark::Outline,
+            (LastInput::Pointer, false) => RowMark::None,
+            (LastInput::Pointer, true) => RowMark::Outline,
+        },
+{
+    let _ = (list_focused, selected, last_input, high_contrast);
+    RowMark::None
+}
+
+/// Decides whether the text field that has the focus has an outline:
+/// `came_by` is what put the focus there, not what was used last, and
+/// `high_contrast` whether the theme is a high-contrast one.
+///
+/// AP-8: it has one where a key put the focus there, and in a high-contrast
+/// theme always. AP-9: the function has no precondition and never panics.
+pub fn field_outlined(came_by: LastInput, high_contrast: bool) -> (outlined: bool)
+    ensures
+        !outlined <==> came_by is Pointer && !high_contrast,
+        // AP-8 again, by the input and the theme.
+        came_by is Key && !high_contrast ==> outlined,
+        came_by is Key && high_contrast ==> outlined,
+        came_by is Pointer && high_contrast ==> outlined,
+        came_by is Pointer && !high_contrast ==> !outlined,
+{
+    let _ = (came_by, high_contrast);
+    false
 }
 
 /// ZM-1. The zoom levels, in percent: 50, 60, 70, 80, 90, 100, 110, 125, 150,

@@ -1619,6 +1619,27 @@ pub proof fn lemma_lt35_back_again_goes_one_further(
 {
 }
 
+/// LT-60, said by two jumps: a step one way opens the way for the other. A
+/// jump back that went past the current entry leaves a way forward, and
+/// after a jump forward there is a way back exactly when an entry was behind
+/// the position before it: the entry it came from.
+pub proof fn lemma_lt60_a_step_opens_the_way_it_came(
+    w: WorkspaceModel,
+    w2: WorkspaceModel,
+    back: bool,
+    p: PanelId,
+)
+    requires
+        w.wf(),
+        w2.wf(),
+        jump_contract(w, w2, back, p),
+    ensures
+        back && w2.jump_at != w.jump_at ==> jump_to(w2, false) == Some(w.jump_at),
+        !back ==> (jump_to(w2, true) is Some <==> w.jump_at >= 1),
+        !back && w.jump_at >= 1 ==> jump_to(w2, true) == Some(w.jump_at),
+{
+}
+
 /// LT-35 (D205), over tabs and the focus history: a closed room comes back
 /// as the preview. `u`, tab `i` of centre group `g`, is `n`'s preview; no
 /// tab before it in `g` is a preview, and no tab of a centre group that had

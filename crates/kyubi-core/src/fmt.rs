@@ -482,6 +482,12 @@ debug_variants!(crate::appearance::OsContrast {
     Normal,
     Unknown
 });
+debug_variants!(crate::appearance::LastInput { Key, Pointer });
+debug_variants!(crate::appearance::RowMark {
+    None,
+    Wedge,
+    Outline
+});
 debug_variants!(crate::appearance::ZoomStep { In, Out, Reset });
 debug_variants!(crate::dirs::BuildKind {
     Development,
@@ -978,6 +984,18 @@ impl fmt::Debug for crate::layout::DockExtents {
             .field("right", &self.right)
             .field("bottom", &self.bottom)
             .finish()
+    }
+}
+
+impl fmt::Debug for crate::layout::DockPress {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Refuse => "Refuse",
+            Self::Hide => "Hide",
+            Self::Leave => "Leave",
+            Self::Show => "Show",
+            Self::Focus => "Focus",
+        })
     }
 }
 
