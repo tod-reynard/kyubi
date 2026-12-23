@@ -224,6 +224,8 @@ x11rb = "0.13.2"
 # SQLite with page encryption in place of plain SQLite (D630).
 [patch.crates-io]
 libsqlite3-sys = { path = "crates/libsqlite3-sys" }
+# A blocked device gets no key, whatever `encryption.send_to` is (D444).
+matrix-sdk-crypto = { path = "crates/matrix-sdk-crypto" }
 
 [workspace.lints.rust]
 rust_2018_idioms = { level = "warn", priority = -1 }  # elided_lifetimes_in_paths and friends

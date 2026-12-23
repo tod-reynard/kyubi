@@ -5861,8 +5861,6 @@ dependencies = [
 [[package]]
 name = "matrix-sdk-crypto"
 version = "0.20.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "483296628813b33f61493e73ff80d9b8ea163fc1da04533b66d46664d16ae8de"
 dependencies = [
  "aes",
  "as_variant",

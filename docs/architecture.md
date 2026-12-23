@@ -9318,7 +9318,7 @@ gets a button that does the same.
   (`kyubi_core::status_bar::view_press`,
   [verification.md §109](verification.md#109-the-status-bar)).
 
-### D440. The person panel (accepted; the choices listed as proposed are proposed; the name and the role in the room superseded by D443 on 2026-12-23)
+### D440. The person panel (accepted; the choices listed as proposed are proposed; the name and the role in the room superseded by D443 on 2026-12-23; *No blocking of single devices yet* by D444)
 
 The owner asked on 2026-12-22 for a view of one user: the avatar in full
 size, the bio, the devices, the mutual rooms, in a split or a tab of its
@@ -9513,6 +9513,71 @@ the role in the room.
 
 Reason: a role, a nickname and a membership are facts of one room. Shown
 once for the whole panel, they read as facts of the person.
+
+### D444. One device of a person can be blocked, and matrix-sdk-crypto is patched for it (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for a way to block a single device of a
+person, as other clients have. The coordinator settled how: with a small
+patch, or another way that keeps the promise under every value of
+`encryption.send_to`. It answers Q740 with its choice (c) and replaces
+D440's *No blocking of single devices yet*.
+
+- **What a block promises.** From the next message on, the device is
+  given no key of the account that blocks it, in any room, whatever
+  `send_to` says. It keeps what it could already read, and the person's
+  other devices, or anybody else in the room, can still pass on what
+  they read. The question says so in plain words, and that the block is
+  no secret: the device is told that it was blocked
+  (`m.room_key.withheld` with the code `m.blacklisted`), as every client
+  with such a block does.
+- **The key changes first.** A room key the device already has is not
+  used again: before the next message in each room it was shared in, the
+  account makes a new one and gives it to everyone else.
+- **Every way a key goes out keeps to it**: with a message; when the
+  device asks for a key, one it once had included; and with the shared
+  history of a room (MSC4268, Q70).
+- **A block stays** until the user lifts it. Verifying the person does
+  not lift it, and neither does a homeserver that leaves the device out
+  of an answer and names it again later: a blocked device stays listed,
+  signed out or not. A device the person signs in later is a new one and
+  is not blocked.
+- **A block is one account's** (D11), kept in that account's own crypto
+  store with the device's other trust. In a profile with several
+  accounts the question names the panel's account and offers a second
+  answer: to block the device for all of the profile's accounts that
+  share a room with the person. Each of them sets its own block, at
+  once. One whose store does not have the device asks its homeserver for
+  the person's devices first, at a turn of its own (D332), and the panel
+  says for which accounts the block could not be set and why.
+- **The user's own devices are not blocked.** Signing one out is the way
+  to stop it.
+- **The panel shows** a blocked device as blocked, by the panel's
+  account and, where it differs, by the others. The same button and key
+  lift the block, for the same choice of accounts, and the keys go to
+  the device again from the next message on.
+- **The patch.** `[patch.crates-io]` replaces `matrix-sdk-crypto` 0.20.1
+  in the root workspace by `crates/matrix-sdk-crypto`, a copy with four
+  changes, each marked "Kyubi (D444)":
+  1. `IdentityBasedStrategy`, which `cross-signed-devices` is, withholds
+     keys from a blocked device as the other strategies do. Upstream
+     looks at the owner's signature alone, in 0.21.0 too (read
+     2026-12-23).
+  2. A blocked device that asks for a key gets none.
+  3. An interactive verification does not turn a block into trust.
+  4. A blocked device that a homeserver no longer lists is kept.
+- **Its end.** The copy goes when an upstream release keeps all four.
+  Until then a new matrix-sdk version copies the crate again with the
+  same four changes, and the tests of `kyubi-matrix` that block a device
+  with real keys fail if one is forgotten.
+- **The core decides** which device may be blocked, which accounts the
+  second answer covers, and whether a device can read
+  (`kyubi-core::person`, verification.md section 111).
+
+Reason: a button that promises to stop a device from reading must always
+do so. Not chosen: offering it only under the two values matrix-sdk
+honours it for, since the default is the third; and sending under
+another strategy while somebody is blocked, which would change who else
+can read.
 
 ### D450. A space may have a room order of its own, kept sealed (accepted; the choices listed as proposed are proposed)
 
