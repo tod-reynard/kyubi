@@ -23,10 +23,14 @@
 //! alpha, after the resize, and changes no sample afterwards. It gives
 //! `kept_name`'s answer to [`super::outbound_name`],
 //! [`super::body_and_filename`] and [`super::attachment_permit`] as the
-//! original name. AT-1 to AT-32 are not changed by either.
+//! original name of [`super::NameSources`]. AT-1 to AT-32 are not changed by
+//! either.
 use super::{MimeKey, extension};
 #[cfg(verus_only)]
-use super::{Sniffed, Stem, spec_extension, spec_neutral, spec_outbound_name, spec_stem};
+use super::{
+    NameMode, Sniffed, Stem, spec_extension, spec_naming, spec_neutral, spec_outbound_name,
+    spec_stem,
+};
 use crate::registry::same_text;
 use vstd::prelude::*;
 
@@ -943,23 +947,26 @@ proof fn lemma_neutral(stem: Seq<char>, mime: MimeKey)
 }
 
 /// WR-4. The name a re-encoded picture is sent under says the format that is
-/// sent, whether the user keeps the original name or not and whatever it is,
-/// an empty one included: [`super::outbound_name`] is given the kept name as
-/// the original one.
-pub proof fn lemma_wr4_the_name_sent_says_the_format(keep_name: bool, original: Seq<char>)
+/// sent, whichever way the user has it named, whatever bytes were drawn or
+/// hashed and whatever the original name is, an empty one included:
+/// [`super::naming`] is given the kept name as the original one.
+pub proof fn lemma_wr4_the_name_sent_says_the_format(
+    mode: NameMode,
+    drawn: Seq<u8>,
+    hash: Seq<u8>,
+    original: Seq<char>,
+)
     ensures
         says_jpeg(
             spec_outbound_name(
-                keep_name,
+                spec_naming(mode, drawn, hash, spec_kept_name(original, MimeKey::Jpeg)),
                 Sniffed { stem: Stem::Image, mime: Some(MimeKey::Jpeg) },
-                spec_kept_name(original, MimeKey::Jpeg),
             ),
         ),
         says_webp(
             spec_outbound_name(
-                keep_name,
+                spec_naming(mode, drawn, hash, spec_kept_name(original, MimeKey::Webp)),
                 Sniffed { stem: Stem::Image, mime: Some(MimeKey::Webp) },
-                spec_kept_name(original, MimeKey::Webp),
             ),
         ),
 {
