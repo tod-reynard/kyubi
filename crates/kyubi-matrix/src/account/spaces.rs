@@ -51,6 +51,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use super::actor::AccountEvent;
+use super::avatars::Face;
 use super::rows::{Keys, RoomKey};
 use crate::log_events;
 
@@ -210,6 +211,9 @@ pub struct SpaceChild {
     /// The child's handle, to open it as a space or through another
     /// account.
     pub handle: SpaceRef,
+    /// What stands for it where the account's own lists do not hold it: its
+    /// ID's colour seed, and no avatar, which nothing then fetches.
+    pub face: Face,
     /// Its display name as the SDK computed it.
     pub name: String,
     /// Its topic, if it has one.
@@ -428,6 +432,7 @@ fn child(keys: &Keys, room: &SpaceRoom) -> SpaceChild {
     SpaceChild {
         room: keys.room(&room.room_id),
         handle: SpaceRef(room.room_id.clone()),
+        face: keys.room_face(&room.room_id, None),
         name: room.display_name.clone(),
         topic: room.topic.clone(),
         members: room.num_joined_members,

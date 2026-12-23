@@ -794,13 +794,12 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   [design/README.md](docs/design/README.md),
   [D91, D98](docs/architecture.md#decision-records)), left out of the
   pass of 2026-12-16, which put looks and navigation first. Each part is
-  done with its action, binding, palette entry and view test:
-  - a timeline's member sidebar gives way, or lies over the messages,
-    when the panel is too narrow for both;
+  done with its action, binding, palette entry and view test (the member
+  sidebar lies over the messages of a narrow panel since 2026-12-23,
+  `the_members_stand_over_the_messages_of_a_narrow_panel`):
   - the space rail's buttons for threads and invites, and its wide form
     with names (direct messages have theirs in the item
     *The navigator's orders, rows, direct messages and create or join*);
-  - successive messages of one sender under one name;
   - how the account trusts a member's identity, in the member list's
     rows;
   - the navigator's filter kept between runs (its folds and browsed
@@ -934,18 +933,17 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       and Features views, the space browser's prompts and the send
       confirmations; the font check on the bundled Source Code Pro; the
       colour-separation property test; labels that name a sender without
-      a display name without their ID. Left: (1) the thread list's root
-      and latest senders (`ThreadEntrySnap::root_sender`,
-      `kyubi-matrix::account::threads::sender_name`) and a reply
-      preview's sender still stand for a sender without a display name
-      by their user ID, which reaches the thread list's labels and
-      snapshot (B81): they need what `TimelineRow::sender_id` gives
-      rows, and the reply quote and pinned list then draw such an ID in
-      `MONO`; (2) the status line's last message and OS notifications
-      draw text the window cannot set a face in, and a status message
-      that names an ID stays in the text face; (3) once a theme or a
-      setting can change the monospace face, the face is checked when it
-      is loaded, as
+      a display name without their ID. Built 2026-12-22: the thread
+      list's root and latest senders (D260, B211). Left: (1) a reply
+      preview's sender, and a thread chip's latest sender
+      (`RootSummary::latest_sender`), still stand for a sender without a
+      display name by their user ID (B81): they need what
+      `TimelineRow::sender_id` gives rows, and the reply quote and
+      pinned list then draw such an ID in `MONO`; (2) the status line's
+      last message and OS notifications draw text the window cannot set
+      a face in, and a status message that names an ID stays in the text
+      face; (3) once a theme or a setting can change the monospace face,
+      the face is checked when it is loaded, as
       `assets::tests::the_monospace_face_tells_look_alike_characters_apart`
       checks the bundled one, and one that fails is refused with a
       message rather than used; (4) a room alias may hold characters
@@ -1279,6 +1277,71 @@ What M6 built is under Done. What is left of the rules in
 - [ ] The mutation pass of component 96 (verification.md section 96,
       [D84](docs/architecture.md#decision-records)): mutants 14 to 22
       have not been run. Done when each is killed or explained.
+
+- [ ] Message text, component 112 (MT-1 to MT-8;
+      [verification.md §112](docs/verification.md#112-message-text),
+      [D266](docs/architecture.md#decision-records)): where the web
+      addresses stand in a message's text, which text of a formatted
+      body is looked through for them, and whether a text is only emoji.
+      The spec was frozen on 2026-12-22 (ledger entry "Message text")
+      and audited the same day (D89), with no change. The verus-prover
+      wrote the three bodies and proved every lemma and every clause but
+      one the same day (ledger entry "Message text, all but one clause
+      proved"): that a link leaves out no character that belongs to it.
+      Verus could not prove it as a postcondition in the form the spec
+      had, so it was frozen again the same day in another form that says
+      the same (ledger entry "Message text, one clause frozen in another
+      form"), and passes the gate since. The shell calls it since
+      2026-12-22 (`rich_rows.rs`). *Left:* the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)) over the
+      specifier's planned mutants, and the independent test in
+      `kyubi-ui`, by neither Verus role and by somebody who has not read
+      `kyubi-core::message_text`'s specification functions (D77), as the
+      row "Message text" of
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      describes it. Done when the mutation pass has run with each
+      survivor fixed or explained, and the test passes on the proved
+      bodies, fails on the frozen spec's stubs, and that row says so.
+
+- [ ] Matrix names typed as text, component 112 (MT-9 to MT-16;
+      [verification.md §112](docs/verification.md#112-message-text),
+      [D269](docs/architecture.md#decision-records)): where the
+      `matrix:` URIs, user IDs and room aliases stand that somebody
+      typed in a text, and where each leads. The spec was frozen on
+      2026-12-23, audited ([D89](docs/architecture.md#decision-records))
+      and frozen again the same day, and `matrix_names` and
+      `name_target` are written and proved against it since (ledger
+      entries "Message text, typed Matrix names"). The timeline draws
+      them since 2026-12-23 (`kyubi_matrix::typed_links`), and the
+      composers colour them while they are written
+      (`composer_marks.rs`). *Left:* the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)) over the
+      specifier's planned mutants; and the independent test in
+      `kyubi-ui`, by neither Verus role and by somebody who has not read
+      `kyubi-core::message_text`'s specification functions (D77), as the
+      row "Message text, typed Matrix names" of
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      describes it. Done when a typed name is a link in the timeline and
+      in the composer by the core's answer, the mutation pass has run
+      with each survivor fixed or explained, and the test passes on the
+      proved bodies, fails on the frozen spec's stubs, and that row says
+      so.
+
+- [ ] Message heads, component 94 (MH-1 to MH-6;
+      [verification.md §94](docs/verification.md#94-message-heads),
+      [D264](docs/architecture.md#decision-records)): which rows of a
+      timeline are drawn without their sender's name and avatar. The
+      spec was audited (D89) and frozen on 2026-12-22 (ledger entry
+      "Message heads"), and the verus-prover proved `row_heads` and the
+      four lemmas against it the same day (ledger entry "Message heads,
+      verified"). The shell draws by the answer in a timeline, a thread
+      panel and an event panel (`kyubi-ui`'s `workspace/runs.rs`,
+      2026-12-22), and the independent test is built there
+      ([Property tests in the shell](docs/verification.md#property-tests-in-the-shell)).
+      *Left:* the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)) over the
+      specifier's planned mutants. Done when it has run with each
+      survivor fixed or explained.
 
 - [ ] Identifier escapes, component 48 (IE-1 to IE-7;
       [verification.md §48](docs/verification.md#48-identifier-escapes),
@@ -1889,28 +1952,22 @@ What M6 built is under Done. What is left of the rules in
 - [ ] Saved window layouts: what still restores less than it was (D110,
   built 2026-12-19). Each item is done when it restores as it was, with
   a test.
-      - Space browsers, event panels and source panels are saved by view
-      and account only and come back as placeholders. - A panel opened
-      in this run whose room was never named before quit is saved
-      without its room. - A room the user opened while its placeholder
-      waited shows in two panels once the account answers: the core
-      has no edit that gives a panel another context, so the two
-      cannot merge. - Fields above panel level (window, region, tabs,
-      split, child) that this build does not read are not written
-      back. - With saving off for a run (a transient read error at
-      start), a removed account's panels stay in `windows.enc` until a
-      later run saves. - An offline start holds every account's
-      restore question, and its panels wait, until a sync completes
-      the room list. - "Complete" is the room list service running and
-      the store holding the server's count of rooms, since
-      matrix-sdk-ui 0.20.0 keeps the list's own loading state private;
-      replace it when that state is public. - A restored browsing of a
-      space is checked against the account's top-level spaces as the
-      window holds them when the account's answer comes (RL-14,
-      `kept_tab`, since 2026-12-20); if that answer comes before the
-      actor's first batch of spaces, the space is no tab yet and the
-      account is browsed outside any space. Untested on a live
-      account.
+      - Event and source panels are saved by view and account only and
+      do not come back (D268), nor does the browser of a space the
+      account is not in (D490). - A panel opened in this run whose
+      room was never named before quit is saved without its room. - A
+      room the user opened while its placeholder waited shows in two
+      panels once the account answers: the core has no edit that gives
+      a panel another context, so the two cannot merge. - Fields above
+      panel level (window, region, tabs, split, child) that this build
+      does not read are not written back. - With saving off for a run
+      (a transient read error at start), a removed account's panels
+      stay in `windows.enc` until a later run saves. - An offline
+      start holds every account's restore question, and its panels
+      wait, until a sync completes the room list. - "Complete" is the
+      room list service running and the store holding the server's
+      count of rooms, since matrix-sdk-ui 0.20.0 keeps the list's own
+      loading state private; replace it when that state is public.
 
 - [ ] Moving a group to a centre that shows only the start panel.
       `workspace::MoveGroupToRegion` puts it beside the start panel,
@@ -10331,6 +10388,18 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `view_tests/person.rs` and `session_tests.rs`; and looked at in
       the running app against a test homeserver, in both appearances and
       after a restart.
+
+- [x] The conflict findings' test after the amendment of 2026-12-19, by
+      neither Verus role (KT-15 and KT-17;
+      [verification.md §15](docs/verification.md#15-keyboard-tools)).
+      Rewritten 2026-12-19 in `kyubi-ui`'s `conflict_tests.rs` from
+      ui-and-keyboard.md and GPUI itself, with real `gpui::Keymap`s for
+      its second oracle (`a915d7b94` to `481ec7cd2`); all 12 tests pass
+      on the body proved again (`efe7fda6b`). Done 2026-12-23: twelve
+      planted faults, the planned misreadings and slips among them, were
+      put into the proved body one at a time, and each fails two tests
+      or more. What a larger sample of real keymaps would find is in the
+      item on the fourth audit.
 
 - [x] Hear of every message of a burst. *Problem:* in a room that no
       panel shows, only the newest of several messages that arrive

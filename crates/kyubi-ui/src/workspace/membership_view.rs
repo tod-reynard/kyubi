@@ -21,6 +21,7 @@ use kyubi_matrix::account::rows::RoomKey;
 
 use super::identity::Element;
 use super::membership::{Question, actions};
+use super::questions::Answer;
 use super::{Workspace, id_draw};
 use crate::theme::{RADIUS_CONTROL, scaled};
 
@@ -366,7 +367,6 @@ impl Workspace {
         let question = self.membership.question(p)?;
         let (account, room) = question.at;
         let model = self.accounts.get(account)?;
-        let t = &self.tokens;
         let base = format!("kyubi.panel.{view}.{p}.leaving");
         let name = Self::timeline_entry(model, room).map_or_else(String::new, |e| e.name.clone());
         let title = format!("Leave {name}?");
@@ -380,56 +380,28 @@ impl Workspace {
                 .collect(),
             Question::Reading | Question::Leaving => Vec::new(),
         };
-        let buttons = div()
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .gap(scaled(8.));
-        let buttons = match question.state {
-            Question::Asked { .. } => buttons.child(self.text_button(
-                p,
-                format!("{base}.confirm"),
-                "Leave",
-                true,
-                Box::new(actions::leave_question::Confirm),
-            )),
-            Question::Reading => {
-                buttons.child(self.waiting(format!("{base}.sending"), "Checking the room…"))
-            }
-            Question::Leaving => buttons.child(self.waiting(
-                format!("{base}.sending"),
-                waiting_text(MembershipAsk::Leave),
-            )),
+        let mut answers = Vec::new();
+        if matches!(question.state, Question::Asked { .. }) {
+            answers.push(Answer::strong(
+                "confirm",
+                "Leave".to_owned(),
+                actions::leave_question::Confirm,
+            ));
         }
-        .child(self.text_button(
-            p,
-            format!("{base}.cancel"),
-            if matches!(question.state, Question::Leaving) {
-                "Close"
-            } else {
-                "Cancel"
-            },
-            false,
-            Box::new(actions::leave_question::Cancel),
-        ));
+        let cancel = actions::leave_question::Cancel;
+        let waiting = match question.state {
+            Question::Asked { .. } => None,
+            Question::Reading => Some("Checking the room…"),
+            Question::Leaving => Some(waiting_text(MembershipAsk::Leave)),
+        };
+        answers.push(if matches!(question.state, Question::Leaving) {
+            Answer::plain("cancel", "Close".to_owned(), cancel)
+        } else {
+            Answer::cancel(cancel)
+        });
+        let label = format!("{title} As {}. {}", model.label, lines.join(" "));
         Some(
-            div()
-                .id(SharedString::from(format!("leaving-{p}")))
-                .role(Role::AlertDialog)
-                .aria_label(format!("{title} As {}. {}", model.label, lines.join(" ")))
-                .accessibility_id(base)
-                .flex_none()
-                .m(scaled(8.))
-                .px(scaled(12.))
-                .py(scaled(10.))
-                .rounded(RADIUS_CONTROL)
-                .border_1()
-                .border_color(t.border)
-                .bg(t.overlay)
-                .flex()
-                .flex_col()
-                .gap(scaled(7.))
+            self.question(Role::AlertDialog, &base, label)
                 .child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
@@ -443,19 +415,16 @@ impl Workspace {
                         .flex_wrap()
                         .gap(scaled(4.))
                         .text_size(scaled(12.))
-                        .text_color(t.text_muted)
+                        .text_color(self.tokens.text_muted)
                         .child("as")
                         .child(id_draw::name_or_id(
                             model.drawn_name(),
                             model.drawn_id().is_some(),
                         )),
                 )
-                .children(
-                    lines
-                        .into_iter()
-                        .map(|line| div().text_size(scaled(12.5)).child(line)),
-                )
-                .child(buttons)
+                .children(lines.into_iter().map(|line| self.question_note(line)))
+                .children(waiting.map(|text| self.waiting(format!("{base}.sending"), text)))
+                .child(self.answers(p, &base, answers, &[]))
                 .into_any_element(),
         )
     }

@@ -22,11 +22,13 @@ use kyubi_matrix::account::room_admin::{EditKind, LevelName, Question, RoomAdmin
 use kyubi_matrix::account::rows::RoomKey;
 
 use super::acting::counted;
+use super::identity::Element;
 use super::manage::{
     Half, Line, MANAGE_VIEW, PanelState, Saving, Section, Stage, actions, level_known, level_now,
     level_text, taken_off, warning_text, who_has,
 };
 use super::navigator_view::id_text;
+use super::questions::Answer;
 use super::timeline_view::click_all;
 use super::{Workspace, id_draw};
 use crate::a11y::{self, Pressable as _};
@@ -200,6 +202,7 @@ impl Workspace {
         let space = model
             .and_then(|model| Self::timeline_entry(model, room))
             .is_some_and(|entry| entry.space);
+        let face = self.child_face(account, room);
         let what = if space { "space" } else { "room" };
         let about = format!(
             "Everyone in this {what} can see what is set here. What Kyubi does with it for you \
@@ -221,32 +224,64 @@ impl Workspace {
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(scaled(2.))
+                    .gap(scaled(6.))
                     .child(
-                        div()
-                            .id(SharedString::from(format!("manage-{p}-title")))
-                            .role(Role::Heading)
-                            .aria_label(name.clone())
-                            .accessibility_id(format!("{base}.title"))
-                            .min_w_0()
-                            .truncate()
-                            .text_size(scaled(14.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(crate::emoji::text(name)),
-                    )
-                    .children(model.map(|model| {
+                        // As a timeline's header names its room, with the
+                        // account under the name.
                         div()
                             .flex()
                             .flex_row()
-                            .gap(scaled(4.))
-                            .text_size(scaled(11.5))
-                            .text_color(t.text_muted)
-                            .child("as")
-                            .child(id_draw::name_or_id(
-                                model.drawn_name(),
-                                model.drawn_id().is_some(),
-                            ))
-                    }))
+                            .items_center()
+                            .gap(scaled(9.))
+                            .children(face.map(|face| {
+                                self.room_avatar(
+                                    account,
+                                    room,
+                                    face,
+                                    &name,
+                                    30.,
+                                    Element::TitleBarAvatar,
+                                )
+                            }))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        div()
+                                            .id(SharedString::from(format!("manage-{p}-title")))
+                                            .role(Role::Heading)
+                                            .aria_label(name.clone())
+                                            .accessibility_id(format!("{base}.title"))
+                                            .min_w_0()
+                                            .truncate()
+                                            .text_size(scaled(14.))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .when_some(
+                                                face.and_then(|face| {
+                                                    self.identity(Element::TitleBarName, face.seed)
+                                                }),
+                                                gpui::Styled::text_color,
+                                            )
+                                            .child(crate::emoji::text(name)),
+                                    )
+                                    .children(model.map(|model| {
+                                        div()
+                                            .flex()
+                                            .flex_row()
+                                            .gap(scaled(4.))
+                                            .text_size(scaled(11.5))
+                                            .text_color(t.text_muted)
+                                            .child("as")
+                                            .child(id_draw::name_or_id(
+                                                model.drawn_name(),
+                                                model.drawn_id().is_some(),
+                                            ))
+                                    })),
+                            ),
+                    )
                     .child(
                         div()
                             .id(SharedString::from(format!("manage-{p}-about")))
@@ -340,6 +375,7 @@ impl Workspace {
                     .role(Role::Heading)
                     .aria_label(title)
                     .accessibility_id(format!("{base}.section.{}", title.to_lowercase()))
+                    .debug_selector(|| format!("manage-section-{title}"))
                     .text_size(scaled(13.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(title),
@@ -380,6 +416,7 @@ impl Workspace {
             .flatten()
             .map(|who| {
                 div()
+                    .debug_selector(|| format!("manage-who-{at}"))
                     .text_size(scaled(11.5))
                     .text_color(t.text_muted)
                     .child(who)
@@ -461,6 +498,29 @@ impl Workspace {
             .rounded(RADIUS_CONTROL)
             .when(selected, |d| d.bg(t.hover))
             .flex()
+            .flex_col()
+            .when(tall, |d| d.gap(scaled(4.)))
+            .text_size(scaled(12.5))
+            .child(self.manage_row(p, at, tall, changed, left, control))
+            // Under the row, not in it: a row that wraps for it is laid out
+            // as tall as one line, and the next section stood on the note.
+            .children(who)
+            .into_any_element()
+    }
+
+    /// What a line is, and its control.
+    fn manage_row(
+        &self,
+        p: u64,
+        at: usize,
+        tall: bool,
+        changed: bool,
+        left: Option<Div>,
+        control: Vec<AnyElement>,
+    ) -> Div {
+        let t = &self.tokens;
+        div()
+            .flex()
             .map(|d| {
                 if tall {
                     d.flex_col().gap(scaled(4.))
@@ -471,10 +531,9 @@ impl Workspace {
                         .flex_wrap()
                         .items_center()
                         .gap(scaled(8.))
-                        .min_h(scaled(34.))
+                        .min_h(scaled(26.))
                 }
             })
-            .text_size(scaled(12.5))
             .child(
                 div()
                     .when(!tall, |d| d.flex_1().min_w(scaled(180.)))
@@ -516,8 +575,6 @@ impl Workspace {
                         .children(control),
                 )
             })
-            .children(who)
-            .into_any_element()
     }
 
     /// A line's value in words, and what is drawn for it: a control where
@@ -773,6 +830,9 @@ impl Workspace {
                         .cursor_pointer()
                         .when(!chosen, |d| d.hover(|d| d.bg(t.hover)))
                 })
+                .debug_selector(|| format!("manage-value-{line}-{value}"))
+                // A long one wraps in a narrow panel.
+                .max_w_full()
                 .px(scaled(8.))
                 .py(scaled(3.))
                 .rounded(RADIUS_CONTROL)
@@ -900,41 +960,32 @@ impl Workspace {
                 .text_size(scaled(12.5))
                 .child(text)
         };
-        let button = |part: &str, label, strong, action: Box<dyn gpui::Action>| {
-            self.text_button(p, format!("{base}.{part}"), label, strong, action)
-        };
-        let cancel = |label| button("cancel", label, false, Box::new(actions::Cancel));
+        let cancel =
+            |label: &'static str| Answer::plain("cancel", label.to_owned(), actions::Cancel);
+        let answers = |answers| self.answers(p, base, answers, &[]);
         let bar = match state.saving.as_ref() {
-            None if count > 0 => Some(
-                bar.child(said(counted(count, "change", "changes")))
-                    .child(button("save", "Save", true, Box::new(actions::Save)))
-                    .child(button(
-                        "discard",
-                        "Discard",
-                        false,
-                        Box::new(actions::Discard),
-                    )),
-            ),
+            None if count > 0 => Some(bar.child(said(counted(count, "change", "changes"))).child(
+                answers(vec![
+                    Answer::strong("save", "Save".to_owned(), actions::Save),
+                    Answer::plain("discard", "Discard".to_owned(), actions::Discard),
+                ]),
+            )),
             None => None,
             Some(saving) => Some(match saving.stage {
                 Stage::Checking => bar
                     .child(said("Checking\u{2026}".to_owned()))
-                    .child(cancel("Cancel")),
-                Stage::Asked => bar
-                    .child(button(
-                        "confirm",
-                        "Save anyway",
-                        true,
-                        Box::new(actions::Confirm),
-                    ))
-                    .child(cancel("Go on editing")),
+                    .child(answers(vec![cancel("Cancel")])),
+                Stage::Asked => bar.child(answers(vec![
+                    Answer::strong("confirm", "Save anyway".to_owned(), actions::Confirm),
+                    cancel("Go on editing"),
+                ])),
                 Stage::Saving => {
                     let done = saving.changes.iter().filter(|(_, a)| a.is_some()).count();
                     bar.child(said(format!(
                         "Saving {done} of {}\u{2026}",
                         saving.changes.len()
                     )))
-                    .child(cancel("Stop"))
+                    .child(answers(vec![cancel("Stop")]))
                 }
             }),
         };

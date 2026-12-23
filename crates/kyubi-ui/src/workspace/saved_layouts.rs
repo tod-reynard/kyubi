@@ -120,7 +120,7 @@ fn fault(fault: NameFault) -> String {
         }
         // Not reached: the name was tidied.
         NameFault::Spaces => "A layout's name has single spaces, none at its ends".to_owned(),
-        NameFault::Reserved => "A layout that comes with kyubi has that name".to_owned(),
+        NameFault::Reserved => "A layout that comes with Kyubi has that name".to_owned(),
     }
 }
 
@@ -252,7 +252,7 @@ fn counted(n: usize, one: &str) -> String {
 /// What the list says of a kept layout.
 fn says(layout: Option<&LayoutFile>) -> String {
     let Some(layout) = layout else {
-        return "Cannot be opened by this version of kyubi".to_owned();
+        return "Cannot be opened by this version of Kyubi".to_owned();
     };
     let panels = layout.panels();
     let rooms = panels.iter().filter(|p| p.room.is_some()).count();
@@ -310,7 +310,7 @@ impl Workspace {
         match self.layout_at(name, place) {
             Named::Saved(at) => Some(at),
             Named::Reserved(_) => {
-                self.refuse_layout("That layout comes with kyubi and stays as it is", cx);
+                self.refuse_layout("That layout comes with Kyubi and stays as it is", cx);
                 None
             }
             Named::Nothing => {
@@ -358,8 +358,8 @@ impl Workspace {
         });
         let presets = Preset::ALL.into_iter().enumerate().map(|(at, preset)| {
             let (title, says) = match preset {
-                Preset::Classic => ("Classic", "Comes with kyubi. One conversation"),
-                Preset::TwoChats => ("Two chats", "Comes with kyubi. Two, side by side"),
+                Preset::Classic => ("Classic", "Comes with Kyubi. One conversation"),
+                Preset::TwoChats => ("Two chats", "Comes with Kyubi. Two, side by side"),
             };
             LayoutRow {
                 kind: RowKind::Preset(at),
@@ -487,7 +487,7 @@ impl Workspace {
     /// take as it is written leaves the workspace as it is.
     fn open_saved(&mut self, at: usize, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(file) = self.session.layouts.layout(at) else {
-            return self.refuse_layout("This version of kyubi cannot open that layout", cx);
+            return self.refuse_layout("This version of Kyubi cannot open that layout", cx);
         };
         let rooms = file.rooms;
         let (profile, homes) = self.homes();

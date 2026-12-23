@@ -197,7 +197,7 @@ pub enum StackRefusal {
     #[error("a layer that is no space's has a place in the space chain")]
     StrayDepth,
     /// A policy layer claims a place policy never has.
-    #[error("a policy layer is not one kyubi derives")]
+    #[error("a policy layer is not one Kyubi derives")]
     StrayPolicy,
 }
 
@@ -578,7 +578,7 @@ fn plain_rooms(file: &ScopeFile) -> Option<Diagnostic> {
             "",
             0..0,
             "unsealed-rooms",
-            "this file names rooms or spaces in plain text; kyubi keeps their settings sealed",
+            "this file names rooms or spaces in plain text; Kyubi keeps their settings sealed",
         )
     })
 }
@@ -913,7 +913,7 @@ impl Settings {
                     severity: Severity::Warning,
                     code: "unknown-key",
                     key: None,
-                    message: format!("`{written}` names a condition kyubi does not know"),
+                    message: format!("`{written}` names a condition Kyubi does not know"),
                 });
             }
         }

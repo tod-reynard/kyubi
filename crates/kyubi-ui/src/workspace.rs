@@ -71,7 +71,6 @@ pub use account_manager::{ManagerSnap, RenameSnap};
 mod announcer;
 mod attachment_review;
 mod avatars;
-pub(crate) use avatars::initials;
 mod broadcast;
 mod broadcast_tree;
 mod broadcast_view;
@@ -109,6 +108,7 @@ mod golden_tests;
 #[cfg(test)]
 mod guard_tests;
 mod head_line;
+mod header_fit;
 mod held_keys;
 #[cfg(test)]
 mod hint_tests;
@@ -173,11 +173,13 @@ mod pasted;
 mod people;
 mod person;
 mod pins;
+mod pointed;
 mod poll_dialog;
 #[cfg(test)]
 mod preset_tests;
 mod previews;
 pub use broadcast::{BroadcastFlowSnap, BroadcastRowSnap, BroadcastRunSnap, BroadcastSnap};
+mod questions;
 pub use poll_dialog::PollDraftSnap;
 mod read_only;
 mod receipts;
@@ -201,6 +203,7 @@ mod room_settings_tests;
 pub(crate) mod row_actions;
 mod row_notes;
 mod row_readers;
+mod runs;
 mod saved_layouts;
 mod search;
 mod select;
@@ -224,6 +227,7 @@ mod slash;
 mod source;
 mod space_browser;
 mod space_edit;
+mod space_rows;
 #[cfg(test)]
 mod stage_tests;
 mod staged;
@@ -236,6 +240,7 @@ mod text_dialog;
 mod text_select;
 mod thread_rows;
 mod threads;
+mod threads_view;
 mod timeline_list;
 mod timeline_view;
 mod trust_mark;
@@ -995,6 +1000,7 @@ impl Workspace {
             self.lists.remeasure();
             self.threads.remeasure();
             self.focused.remeasure();
+            self.search.remeasure();
             for editor in self.editors.values() {
                 editor.remeasure();
             }
@@ -1621,6 +1627,11 @@ impl Workspace {
             return;
         }
         self.activate_sidebar(panel.raw(), false);
+        if let Some(composer) = self.thread_composer(panel) {
+            let handle = composer.read(cx).focus_handle(cx);
+            window.focus(&handle, cx);
+            return;
+        }
         if !self.composers.contains_key(&panel.raw()) {
             self.reconcile_composers(window, cx);
         }
@@ -2182,7 +2193,7 @@ impl Workspace {
                 Some(made)
             }
             Err(err) => {
-                self.status = Some(format!("Refused: {err:?}").into());
+                self.status = Some(format!("Refused: {err}").into());
                 None
             }
         };
@@ -2259,7 +2270,8 @@ impl Workspace {
                     || "its button in the window bar hides it".to_owned(),
                     |keys| format!("{keys} hides it"),
                 );
-                let refused = format!("Refused: the {dock} is not closed or split; {hides}");
+                let refused =
+                    format!("Refused: the {dock} cannot be closed, split or collapsed; {hides}");
                 self.status = Some(refused.into());
                 cx.notify();
             }
@@ -2348,12 +2360,14 @@ impl Workspace {
     }
 
     fn open_palette(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.open_palette_with(Listing::Actions, window, cx);
+        self.open_palette_with(None, Listing::Actions, window, cx);
     }
 
-    /// Opens the palette on `listing`.
+    /// Opens the palette on `listing`, with `query` already typed, if one
+    /// is given.
     fn open_palette_with(
         &mut self,
+        query: Option<&str>,
         listing: Listing,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -2375,7 +2389,7 @@ impl Workspace {
         self.close_viewer(window, cx);
         let workspace = cx.entity().downgrade();
         self.palette_back = window.focused(cx);
-        let offer = self.palette_offer(listing, cx);
+        let offer = self.palette_offer(query, listing, cx);
         let palette = cx.new(|cx| Palette::new(workspace, offer, window, cx));
         palette.update(cx, |p, cx| p.focus(window, cx));
         self.palette = Some(palette);
@@ -2603,8 +2617,9 @@ impl Workspace {
                                 _ => None,
                             },
                             text: match &r.content {
-                                RowContent::Message { body } => {
-                                    Some(self.shown_body(panel.raw(), r, body))
+                                RowContent::Message { body, .. } => {
+                                    let text = self.shown_body(panel.raw(), r, body);
+                                    Some(rich_rows::as_said(r, text))
                                 }
                                 // The renderer's label, or what the
                                 // fallback shows; none for a hidden row.
@@ -3010,20 +3025,23 @@ impl Workspace {
                 .child(self.panel_area(panel))
                 .flex()
                 .flex_col()
-                // The navigator, the inbox, a timeline, the members, a search,
-                // a room's info, a person and the settings run to the panel's
-                // edges.
+                // The navigator, the inbox, a timeline, a thread, the members,
+                // a search, a room's info, a person, the settings and a space's
+                // rooms run to the panel's edges.
                 .when(
                     !matches!(
                         kind,
                         PanelKind::View(ViewKind::Navigator | ViewKind::Notifications)
                             | PanelKind::Timeline(..)
+                            | PanelKind::Thread(..)
+                            | PanelKind::ThreadList(..)
                             | PanelKind::Members(..)
                             | PanelKind::Manage(..)
                             | PanelKind::Search(..)
                             | PanelKind::RoomInfo(..)
                             | PanelKind::Person(..)
                             | PanelKind::Settings(_)
+                            | PanelKind::SpaceBrowser(_)
                     ),
                     |d| d.gap_1().p_3(),
                 )
@@ -3128,13 +3146,13 @@ impl Workspace {
                 }
                 PanelKind::Settings(of) => body.child(self.render_settings(panel, of, cx)),
                 PanelKind::SpaceBrowser(context) => {
-                    body.child(self.render_space_browser(panel, context))
+                    body.child(self.render_space_browser(panel, context, cx))
                 }
                 PanelKind::Thread(account, room, thread) => {
                     body.child(self.render_thread(panel, account, room, thread, cx))
                 }
                 PanelKind::ThreadList(account, room) => {
-                    body.child(self.render_thread_list(panel, account, room))
+                    body.child(self.render_thread_list(panel, account, room, cx))
                 }
                 PanelKind::Event(_, _, focus) => body.child(self.render_focused(panel, focus, cx)),
                 PanelKind::Members(account, room) => {
@@ -3357,6 +3375,7 @@ impl Workspace {
             }));
         let none = live.is_empty();
         let adding = self.adding_account(p);
+        let asking = self.renaming(p) || self.removing(p);
         let heading = div()
             .id(SharedString::from(format!("no-accounts-{p}")))
             .role(Role::Heading)
@@ -3364,13 +3383,13 @@ impl Workspace {
             .text_size(scaled(16.))
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .child("No accounts");
-        let add = div().flex().flex_row().child(self.text_button(
+        let add = account_manager::add_button(none);
+        let add = self.answers(
             p,
-            format!("kyubi.panel.account_manager.{p}.add_account"),
-            "Add an account",
-            none,
-            Box::new(add_account::actions::Add),
-        ));
+            &format!("kyubi.panel.account_manager.{p}"),
+            vec![add],
+            &[],
+        );
         let body = div()
             .id(SharedString::from(format!("manager-{p}")))
             .flex()
@@ -3378,10 +3397,15 @@ impl Workspace {
             .gap(scaled(12.))
             .when(!none, |d| d.child(list))
             .when(none && !adding, |d| d.child(heading))
-            .when(!adding, |d| d.child(add))
-            .children(self.render_add_form(p, cx))
+            .children(
+                (!adding && !asking)
+                    .then(|| self.account_buttons(p))
+                    .flatten(),
+            )
             .children(self.render_rename_dialog(p))
-            .children(self.render_removal_dialog(p));
+            .children(self.render_removal_dialog(p))
+            .when(!adding && !asking, |d| d.child(add))
+            .children(self.render_add_form(p, cx));
         scrolled(
             format!("manager-{p}-scroll"),
             div().size_full().min_h_0(),
@@ -3482,6 +3506,8 @@ struct DrawnRows<'a> {
     setting: UnsupportedEvents,
     /// Each row's place among the rows drawn, and how many are drawn.
     positions: &'a (Vec<Option<usize>>, usize),
+    /// How each row stands among its sender's messages (D264).
+    runs: &'a [runs::Run],
 }
 
 /// `index.generation`, the form snapshots use for a node.
@@ -4152,7 +4178,8 @@ impl Render for Workspace {
                 cx.listener(|this, _: &actions::palette::Open, w, cx| this.open_palette(w, cx)),
             )
             .on_action(cx.listener(|this, _: &actions::switcher::Open, w, cx| {
-                this.open_palette_with(Listing::Places, w, cx);
+                let query = this.nav_sought_in_vain(cx);
+                this.open_palette_with(query.as_deref(), Listing::Places, w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::Quit, _, cx| {
                 // The stage stops each profile at its own moment (D240).
@@ -4549,7 +4576,7 @@ impl Render for Workspace {
                 this.go_to_pinned(w, cx);
             }))
             .on_action(cx.listener(|this, a: &pins::actions::SelectPinned, _, cx| {
-                this.select_pinned(a.entry, cx);
+                let _listed = this.select_pinned(a.entry, cx);
             }))
             .on_action(cx.listener(|this, _: &search::actions::InRoom, w, cx| {
                 this.open_search(false, w, cx);
@@ -4675,7 +4702,7 @@ impl Render for Workspace {
             }))
             .on_action(
                 cx.listener(|this, a: &space_browser::actions::Select, _, cx| {
-                    this.browser_select_entry(a.entry, a.list, cx);
+                    let _listed = this.browser_select_entry(a.entry, a.list, cx);
                 }),
             )
             .on_action(
@@ -5395,6 +5422,7 @@ impl Workspace {
             }
             if let Some(batch) = spaces_batch {
                 this.spaces_changed(index, &batch);
+                this.browse_found(index, &batch, cx);
             }
             if let Some((room, batch)) = timeline {
                 this.timeline_batch(index, room, &batch, cx);
@@ -5402,7 +5430,7 @@ impl Workspace {
             }
             if gates {
                 this.rows_shown_changed(index, cx);
-                this.threads_resolved(index, cx);
+                this.modules_resolved(index, cx);
                 this.settle_forward(index);
             }
             if let Some((room, rows)) = heard {

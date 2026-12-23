@@ -47,6 +47,7 @@ use kyubi_core::layout::{
     AccountHome, AcctRef, ContextKey, Layout, LayoutDesc, NodeView, PanelAccounts, PanelFacts,
     PanelId, PanelRef, PanelRole, ProfileRef, Region, SessionCase,
 };
+use kyubi_core::timeline::DiffKind;
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::manager::{Manager, WindowsRead};
 use kyubi_matrix::account::person::PersonIn;
@@ -177,6 +178,9 @@ pub(super) struct SavedBrowse {
     /// is restored only while it still browses that, so an answer never
     /// undoes what the user chose meanwhile.
     pub(super) from: (usize, Tab),
+    /// The space, once the account has answered that it still has it, while
+    /// the account's spaces have not come (D490).
+    pub(super) found: Option<RoomKey>,
 }
 
 impl SessionUi {
@@ -447,18 +451,17 @@ impl Naming<'_> {
                     ..view(threads::THREAD_VIEW)
                 }
             }
-            // A space browser, an event panel and a source panel name what
-            // only this run knows (a browser number, a row): they are saved
-            // by their view and account, and a restore keeps them as
-            // placeholders (TODO.md, "Saved window layouts").
-            PanelKind::SpaceBrowser(context) => PanelFile {
-                account: self
-                    .ws
-                    .browsers
-                    .get(&context)
-                    .and_then(|b| self.account(b.account)),
-                ..view(SPACE_BROWSER_VIEW)
+            PanelKind::SpaceBrowser(context) => match self.ws.browsed_space(context) {
+                Some((a, Some(space))) => self.with_room(SPACE_BROWSER_VIEW, a, space),
+                // Of a space the account is not in: it has no name to save.
+                browsed => PanelFile {
+                    account: browsed.and_then(|(a, _)| self.account(a)),
+                    ..view(SPACE_BROWSER_VIEW)
+                },
             },
+            // An event panel and a source panel name what only this run
+            // knows (a row): they are saved by their view and account, and a
+            // restore leaves them out (D268).
             PanelKind::Event(a, ..) => PanelFile {
                 account: self.account(a),
                 ..view(focused::EVENT_VIEW)
@@ -819,6 +822,16 @@ impl Workspace {
                     let threads = &mut name_ask(&mut asks, a).threads;
                     if !threads.contains(&thread) {
                         threads.push(thread);
+                    }
+                }
+                PanelKind::SpaceBrowser(context) => {
+                    if let Some((a, Some(space))) = self.browsed_space(context)
+                        && !self.session.rooms.contains_key(&(a, space))
+                    {
+                        let rooms = &mut name_ask(&mut asks, a).rooms;
+                        if !rooms.contains(&space) {
+                            rooms.push(space);
+                        }
                     }
                 }
                 _ => {}
@@ -1462,7 +1475,8 @@ impl Workspace {
             .iter()
             .map(|(a, ids)| (*a, ids.iter().collect()))
             .collect();
-        if let Some(browse) = &self.session.browse {
+        // A space the account has answered for waits for its spaces alone.
+        if let Some(browse) = self.session.browse.as_ref().filter(|b| b.found.is_none()) {
             match navs.iter_mut().find(|(a, _)| *a == browse.account) {
                 Some((_, ids)) => ids.extend(browse.space.iter()),
                 None => navs.push((browse.account, browse.space.iter().collect())),
@@ -1519,6 +1533,7 @@ impl Workspace {
                     direct: nav.direct,
                     space: nav.space.clone(),
                     from: (self.nav.account, self.nav.tab),
+                    found: None,
                 });
             }
         }
@@ -1593,13 +1608,48 @@ impl Workspace {
             }
             return;
         };
-        // A space that is no longer one of the account's tabs, such as one
-        // that became a subspace, is browsed outside any space: the core
-        // says which tab stays (RL-14).
-        let tab = self.accounts.get(a).map_or(Tab::Outside, |model| {
-            let spaces: Vec<RoomKey> = model.spaces.iter().map(|s| s.space).collect();
-            nav_tab::kept_space(space, &spaces)
+        // The answer can come before the account's spaces, which are then
+        // empty, as a clear leaves them: the space waits for them.
+        self.session.browse = Some(SavedBrowse {
+            from: (a, self.nav.tab),
+            found: Some(space),
+            ..browse
         });
+        let come = self.accounts.get(a).is_some_and(|m| !m.spaces.is_empty());
+        let last = if come {
+            DiffKind::Append
+        } else {
+            DiffKind::Clear
+        };
+        self.browse_found(a, &[last], cx);
+    }
+
+    /// Browses the space a restore waits to browse as account `a`, once the
+    /// account's spaces are there: after `batch`, the last changes to them,
+    /// the core says whether to wait on, and whether the space is still one
+    /// of the account's tabs (RL-14, RL-16). One that is not, such as a
+    /// space that became a subspace, leaves the navigator where it is.
+    pub(super) fn browse_found(
+        &mut self,
+        a: usize,
+        batch: &[DiffKind],
+        cx: &mut Context<'_, Self>,
+    ) {
+        let held = self.session.browse.as_ref().filter(|b| b.account == a);
+        let Some((space, from)) = held.and_then(|b| Some((b.found?, b.from))) else {
+            return;
+        };
+        if from != (self.nav.account, self.nav.tab) {
+            self.session.browse = None;
+            return;
+        }
+        let spaces: Vec<RoomKey> = self.accounts.get(a).map_or_else(Vec::new, |model| {
+            model.spaces.iter().map(|s| s.space).collect()
+        });
+        let Some(tab) = nav_tab::restored_tab(space, batch, &spaces) else {
+            return;
+        };
+        self.session.browse = None;
         if tab != self.nav.tab {
             self.browse_tab(tab, cx);
         }
@@ -1690,9 +1740,6 @@ impl Workspace {
             .map(SavedId::as_str)
             .zip(found.people.iter().copied())
             .collect();
-        let threads_on = self
-            .features
-            .account_active(a, super::timeline_view::THREADS);
         let mut counts = FoundCounts::default();
         let mut show: Vec<u64> = Vec::new();
         let mut close = Vec::new();
@@ -1744,7 +1791,10 @@ impl Workspace {
                 continue;
             };
             kept.found = keys;
-            match session_plan::revive_plan(view, keys.is_some(), threads_on) {
+            let on = view
+                .needs()
+                .and_then(|m| self.features.account_active(a, m));
+            match session_plan::revive_plan(view, keys.is_some(), on) {
                 Revive::Show => {
                     if !show.contains(&context) {
                         show.push(context);
@@ -1755,8 +1805,8 @@ impl Workspace {
                     closing.insert(context);
                     close.push(panel);
                 }
-                Revive::WaitForThreads => {
-                    kept.why = Held::ThreadsOff;
+                Revive::WaitForModule(why) => {
+                    kept.why = why;
                     holding.insert(context);
                     counts.waiting += 1;
                 }
@@ -1892,6 +1942,10 @@ impl Workspace {
                 self.adopt_thread_list_context(context, a, room);
                 self.session.rooms.insert((a, room), room_id);
             }
+            (RoomView::SpaceBrowser, ..) => {
+                self.adopt_browser_context(context, a, room);
+                self.session.rooms.insert((a, room), room_id);
+            }
         }
         if !kept.file.rest.0.is_empty() {
             self.session.extras.insert(context, kept.file.rest);
@@ -1905,26 +1959,23 @@ impl Workspace {
         self.ask_finds(Some(a), cx);
     }
 
-    /// Account `a`'s features were resolved again: its thread panels that
-    /// waited for threads are shown once threads are on for it.
-    pub(super) fn threads_resolved(&mut self, a: usize, cx: &mut Context<'_, Self>) {
-        if self
-            .features
-            .account_active(a, super::timeline_view::THREADS)
-            != Some(true)
-        {
-            return;
-        }
+    /// Account `a`'s features were resolved again: its panels that waited
+    /// for the module that shows them, threads or spaces, are shown once it
+    /// is on for the account.
+    pub(super) fn modules_resolved(&mut self, a: usize, cx: &mut Context<'_, Self>) {
         let mut waiting: Vec<u64> = self
             .layout
             .panels()
             .into_iter()
             .filter_map(|p| self.layout.facts(p).map(|f| f.context.raw()))
             .filter(|context| {
-                self.session
-                    .kept
-                    .get(context)
-                    .is_some_and(|k| k.why == Held::ThreadsOff && k.account == Some(a))
+                self.session.kept.get(context).is_some_and(|k| {
+                    matches!(k.why, Held::ThreadsOff | Held::SpacesOff)
+                        && k.account == Some(a)
+                        && k.room.and_then(RoomView::needs).is_some_and(|module| {
+                            self.features.account_active(a, module) == Some(true)
+                        })
+                })
             })
             .collect();
         waiting.sort_unstable();

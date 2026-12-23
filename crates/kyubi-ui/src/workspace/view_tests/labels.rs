@@ -13,7 +13,9 @@ use eyeball_im::VectorDiff;
 use gpui::TestAppContext;
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::AccountHandle;
-use kyubi_matrix::account::rows::{RoomEntry, RoomKey, RowContent, RowKey, SendState, TimelineRow};
+use kyubi_matrix::account::rows::{
+    RoomEntry, RoomKey, RowContent, RowKey, SendState, SentAs, TimelineRow,
+};
 use kyubi_matrix::storage::AcctId;
 
 use super::rich::Quiet;
@@ -64,6 +66,7 @@ fn a_rows_snapshot_carries_its_time(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let message = |body: &str| RowContent::Message {
         body: body.to_owned(),
+        sent_as: SentAs::Text,
     };
     let diffs = vec![VectorDiff::Reset {
         values: [

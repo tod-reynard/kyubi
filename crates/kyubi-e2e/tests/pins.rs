@@ -101,13 +101,13 @@ async fn kyubi_pins_lists_and_unpins_against_tuwunel() {
         .until("the message in the timeline", |k| {
             k.rows
                 .iter()
-                .any(|r| matches!(&r.content, RowContent::Message { body: b } if *b == body))
+                .any(|r| matches!(&r.content, RowContent::Message { body: b, .. } if *b == body))
         })
         .await;
     let row = kyubi
         .rows
         .iter()
-        .find(|r| matches!(&r.content, RowContent::Message { body: b } if *b == body))
+        .find(|r| matches!(&r.content, RowContent::Message { body: b, .. } if *b == body))
         .map(|r| r.key)
         .expect("the message row");
 
@@ -162,7 +162,7 @@ async fn kyubi_pins_lists_and_unpins_against_tuwunel() {
     assert!(
         listed(&kyubi)
             .iter()
-            .any(|r| matches!(&r.content, RowContent::Message { body: b } if *b == body)),
+            .any(|r| matches!(&r.content, RowContent::Message { body: b, .. } if *b == body)),
         "the pinned list shows the message: {kinds:?}"
     );
     let entry = listed(&kyubi)
@@ -190,7 +190,7 @@ async fn kyubi_pins_lists_and_unpins_against_tuwunel() {
                     target: Some(at),
                 } => rows.iter().any(|r| {
                     r.key == *at
-                        && matches!(&r.content, RowContent::Message { body: b } if *b == body)
+                        && matches!(&r.content, RowContent::Message { body: b, .. } if *b == body)
                 }),
                 _ => false,
             })

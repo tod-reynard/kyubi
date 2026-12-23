@@ -25,17 +25,17 @@
 use std::collections::HashMap;
 
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div,
+    AnyElement, AppContext as _, Context, Entity, Focusable as _, IntoElement as _,
+    ParentElement as _, Role, Window,
 };
-use gpui_base::input::{Input, InputAccessibility, InputState};
+use gpui_base::input::{InputAccessibility, InputState};
 use kyubi_feature_api::host::{HostError, HostRequest};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::reporting::{ReportCommand, ReportError, Subject, report_reply};
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::Workspace;
+use super::questions::Answer;
 use super::row_actions::Act;
 use super::status::StatusLine;
 use crate::snapshot::ReportSnap;
@@ -103,8 +103,8 @@ impl ReportsUi {
 fn dialog_text(subject: Subject, room_name: &str, of_person: bool) -> String {
     let what = match subject {
         Subject::Room => format!("the room {room_name}"),
-        Subject::Event(_) => "the selected event".to_owned(),
-        Subject::Sender(_) => "the sender of the selected event".to_owned(),
+        Subject::Event(_) => "the selected message".to_owned(),
+        Subject::Sender(_) => "the sender of the selected message".to_owned(),
         Subject::Member(_) if of_person => "this person".to_owned(),
         Subject::Member(_) => format!("the selected member of {room_name}"),
     };
@@ -478,36 +478,21 @@ impl Workspace {
     /// The panel's report dialog, while it is open.
     pub(super) fn render_report(&self, p: u64, room_name: &str) -> Option<AnyElement> {
         let dialog = self.reports.dialogs.get(&p)?;
-        let t = &self.tokens;
         let text = dialog_text(
             dialog.subject,
             room_name,
             dialog.view == super::person::PERSON_VIEW,
         );
+        let id = format!("kyubi.panel.{}.{p}.report", dialog.view);
+        let answers = vec![
+            Answer::strong("send", "Send the report".to_owned(), actions::Send),
+            Answer::cancel(actions::Cancel),
+        ];
         Some(
-            div()
-                .id(SharedString::from(format!("report-{p}")))
-                .role(Role::Dialog)
-                .aria_label(text.clone())
-                .accessibility_id(format!("kyubi.panel.{}.{p}.report", dialog.view))
-                .key_context("ReportDialog")
-                .border_1()
-                .border_color(t.divider)
-                .p_1()
-                .flex()
-                .flex_col()
-                .gap_1()
+            self.question(Role::Dialog, &id, text.clone())
                 .child(crate::emoji::text(text))
-                .child(Input::new(&dialog.input))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap_2()
-                        .text_color(t.text_muted)
-                        .child("enter: send")
-                        .child("escape: cancel"),
-                )
+                .child(self.add_field("Reason", "ReportDialog", &dialog.input))
+                .child(self.answers(p, &id, answers, &[]))
                 .into_any_element(),
         )
     }

@@ -332,7 +332,7 @@ impl Workspace {
         let file = file_of(row)?;
         let images = self.images(panel);
         let caption = match &row.content {
-            RowContent::Message { body } if file.captioned => {
+            RowContent::Message { body, .. } if file.captioned => {
                 Some(super::rich_rows::plain_body(row, body))
             }
             _ => None,

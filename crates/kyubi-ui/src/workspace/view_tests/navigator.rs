@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::appearance::ThemeMode;
-use kyubi_core::layout::OpenKind;
+use kyubi_core::layout::{Axis, OpenKind, Side};
 use kyubi_core::room_tree::SpaceChildren;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, Tab};
 use kyubi_matrix::account::avatars::{AvatarImage, AvatarKey, AvatarWant, Face};
@@ -23,8 +23,8 @@ use kyubi_matrix::storage::AcctId;
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{Options, Settings};
 
-use super::super::Workspace;
 use super::super::members::actions as members;
+use super::super::{PanelKind, Workspace};
 use super::{members_two, workspace, workspace_of};
 use crate::accounts::navigator as nav;
 use crate::snapshot::ModelSnap;
@@ -308,10 +308,7 @@ fn every_avatar_of_one_depth_lines_up(cx: &mut TestAppContext) {
             .layout
             .panels()
             .into_iter()
-            .find(|p| {
-                ws.panel_kind(*p)
-                    == super::super::PanelKind::View(crate::views::ViewKind::Navigator)
-            })
+            .find(|p| ws.panel_kind(*p) == PanelKind::View(crate::views::ViewKind::Navigator))
             .map(|p| p.raw());
         rows.iter()
             .map(|&(room, under, depth)| {
@@ -342,7 +339,7 @@ fn every_avatar_of_one_depth_lines_up(cx: &mut TestAppContext) {
 }
 
 /// What the focused panel shows.
-fn focused(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> super::super::PanelKind {
+fn focused(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> PanelKind {
     cx.update(|_, cx| {
         let ws = workspace.read(cx);
         ws.panel_kind(ws.layout.focused_panel())
@@ -638,10 +635,7 @@ fn fallback_avatars_take_the_hashed_colour_of_their_seed(cx: &mut TestAppContext
             .layout
             .panels()
             .into_iter()
-            .find(|p| {
-                ws.panel_kind(*p)
-                    == super::super::PanelKind::View(crate::views::ViewKind::Navigator)
-            })
+            .find(|p| ws.panel_kind(*p) == PanelKind::View(crate::views::ViewKind::Navigator))
             .map_or(0, |p| p.raw());
         let room = ws.timeline_context(0, RoomKey(1)).raw();
         let subspace = ws.timeline_context(0, RoomKey(11)).raw();
@@ -679,6 +673,29 @@ fn the_filter_lists_each_matching_room_once(cx: &mut TestAppContext) {
     cx.dispatch_action(nav::ClearFilter);
     cx.run_until_parked();
     assert_eq!(tree(&workspace, cx), (folded, Some(0)));
+}
+
+/// What the filter found nowhere here is what the switcher opens with, by
+/// its key and by the button under the empty list; what it did find is not.
+#[gpui::test]
+fn a_filter_without_a_match_goes_on_in_the_switcher(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    for (typed, carried) in [("rev", ""), ("orchard", "orchard")] {
+        cx.dispatch_action(nav::FocusFilter);
+        cx.run_until_parked();
+        cx.simulate_input(typed);
+        cx.run_until_parked();
+        cx.dispatch_action(crate::actions::switcher::Open);
+        cx.run_until_parked();
+        let query = workspace.read_with(cx, |ws, cx| {
+            ws.palette.as_ref().map(|p| p.read(cx).query(cx))
+        });
+        assert_eq!(query.as_deref(), Some(carried), "{typed}");
+        workspace.update_in(cx, Workspace::close_palette);
+        cx.dispatch_action(nav::ClearFilter);
+        cx.run_until_parked();
+    }
 }
 
 /// An open create-or-join form stands where the filter is, so finding a
@@ -1126,6 +1143,179 @@ fn the_members_stand_beside_the_messages(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(!state(cx).0);
     assert_eq!(followed(&heard), [Said::Members("close", 1)]);
+}
+
+/// Where the panel has no room for both, the members stand over the right
+/// part of the messages, which keep their width.
+#[gpui::test]
+fn the_members_stand_over_the_messages_of_a_narrow_panel(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    // The navigator would give way at some width of its own.
+    cx.dispatch_action(crate::actions::ToggleDock {
+        side: crate::actions::Side::Left,
+    });
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    let places = |cx: &mut VisualTestContext, width: f32| {
+        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(700.)));
+        cx.run_until_parked();
+        let mut at = |name: String| cx.debug_bounds(name.leak());
+        (
+            at(format!("rows-{}", panel.raw())).expect("the messages are drawn"),
+            at(format!("members-{}-sidebar", panel.raw())),
+        )
+    };
+    let (alone, none) = places(cx, 400.);
+    assert!(none.is_none());
+    cx.dispatch_action(members::ToggleMembers);
+    let (rows, sidebar) = places(cx, 400.);
+    let sidebar = sidebar.expect("the members are drawn");
+    assert_eq!(rows, alone, "the messages keep their width");
+    assert!(sidebar.left() > rows.left() && sidebar.right() <= rows.right());
+    let (rows, sidebar) = places(cx, 900.);
+    let sidebar = sidebar.expect("the members are drawn");
+    assert!(sidebar.left() >= rows.right(), "beside them where both fit");
+}
+
+/// The shown tab is in view however many tabs there are: when a room opens
+/// past the bar's end, when another tab is chosen, when its name grows, and
+/// in a narrower window.
+#[gpui::test]
+fn the_shown_tab_is_in_view(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    cx.simulate_resize(gpui::size(gpui::px(500.), gpui::px(700.)));
+    // Without a frame asked for here: the bar asks for its own.
+    let in_view = |cx: &mut VisualTestContext, when: &str| {
+        cx.run_until_parked();
+        let p = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+        let tab = cx
+            .debug_bounds(format!("tab-{p}-rule").leak())
+            .unwrap_or_else(|| panic!("{when}: the tab is not drawn"));
+        let bar = cx
+            .debug_bounds(format!("tabs-of-{p}").leak())
+            .unwrap_or_else(|| panic!("{when}: no bar"));
+        assert!(tab.left() >= bar.left(), "{when}: {tab:?} {bar:?}");
+        assert!(tab.right() <= bar.right(), "{when}: {tab:?} {bar:?}");
+        tab
+    };
+    let mut opened = Vec::new();
+    for room in [1, 2, 21, 22, 23] {
+        workspace.update_in(cx, |ws, window, cx| {
+            ws.open_room(0, RoomKey(room), OpenKind::Target, window, cx);
+        });
+        cx.dispatch_action(crate::actions::panel::KeepOpen { panel: None });
+        cx.run_until_parked();
+        opened.push(cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw()));
+    }
+    let last = in_view(cx, "opened last");
+    let first = opened.first().copied().expect("a panel");
+    cx.dispatch_action(crate::actions::ActivatePanel { panel: first });
+    let at = in_view(cx, "chosen");
+    let bar = cx.debug_bounds("window-bar").expect("the bar");
+    assert!(at.left() >= bar.left() && at.left() < last.left());
+    let end = opened.last().copied().expect("a panel");
+    cx.dispatch_action(crate::actions::ActivatePanel { panel: end });
+    let short = in_view(cx, "chosen again");
+    // Its name comes late, or it is given a longer one.
+    workspace.update(cx, |ws, cx| {
+        let mut room = ws.accounts[0].rooms[0].clone();
+        ws.accounts[0].rooms.retain(|r| r.room != RoomKey(23));
+        room.room = RoomKey(23);
+        room.name = "a longer name".to_owned();
+        ws.accounts[0].rooms.push_back(room);
+        cx.notify();
+    });
+    let long = in_view(cx, "renamed");
+    assert!(long.size.width > short.size.width);
+    cx.simulate_resize(gpui::size(gpui::px(420.), gpui::px(700.)));
+    in_view(cx, "narrower");
+}
+
+/// An edit of the layout that cannot be made says why in words, not by the
+/// refusal's name in the code (B491).
+#[gpui::test]
+fn a_refused_layout_edit_says_why_in_words(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.dispatch_action(crate::actions::Collapse);
+    cx.run_until_parked();
+    let said = cx.update(|_, cx| {
+        let status = workspace.read(cx).status.as_ref();
+        status.map(|line| line.text().to_string())
+    });
+    let words = "Refused: the last open group cannot be collapsed";
+    assert_eq!(said.as_deref(), Some(words));
+}
+
+/// The tab of an account's own view leads with the account's avatar and
+/// names the view, without the user ID that a tab has no room for (B469);
+/// its full title still names the account.
+#[gpui::test]
+fn an_accounts_view_has_its_avatar_on_its_tab(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.dispatch_action(crate::actions::panel::KeepOpen { panel: None });
+    cx.dispatch_action(super::super::verification::actions::Open { account: None });
+    cx.run_until_parked();
+    let (p, tab, title, account) = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let panel = ws.layout.focused_panel();
+        assert_eq!(ws.panel_kind(panel), PanelKind::Verification(0));
+        let account = ws.accounts[0].label.clone();
+        (
+            panel.raw(),
+            ws.tab_title(panel),
+            ws.panel_title(panel),
+            account,
+        )
+    });
+    assert_eq!(tab, "Verification");
+    assert!(title.contains(&account), "{title}");
+    let avatar = cx.debug_bounds(format!("tab-{p}-account").leak());
+    assert!(avatar.is_some(), "the account's avatar is on the tab");
+}
+
+/// "On screen" lists the shown panels as they stand, from left to right,
+/// whichever was opened last (B468).
+#[gpui::test]
+fn on_screen_is_in_reading_order(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    let open = |cx: &mut VisualTestContext, room: u64, kind: OpenKind| {
+        workspace.update_in(cx, |ws, window, cx| {
+            ws.open_room(0, RoomKey(room), kind, window, cx);
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw())
+    };
+    let right = open(cx, 1, OpenKind::Target);
+    let newest = open(cx, 21, OpenKind::Beside(Axis::Horizontal, Side::Before));
+    let nav = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let panels = ws.layout.panels();
+        let mut all = panels.iter();
+        let nav =
+            all.find(|p| ws.panel_kind(**p) == PanelKind::View(crate::views::ViewKind::Navigator));
+        nav.expect("the navigator").raw()
+    });
+    let mut top = |panel: u64| {
+        cx.debug_bounds(format!("onscreen-{nav}-{panel}-avatar").leak())
+            .unwrap_or_else(|| panic!("{panel} is listed"))
+            .top()
+    };
+    assert!(newest > right, "the panel opened last has the last number");
+    assert!(top(newest) < top(right));
 }
 
 /// `appearance.mode` chooses the theme over the system's, when the window
