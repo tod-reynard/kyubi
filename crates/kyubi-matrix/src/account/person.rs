@@ -806,7 +806,6 @@ impl Follower {
         for (_, room) in &rooms {
             seen.push(RoomSeen {
                 joined: room.state() == RoomState::Joined,
-                space: room.is_space(),
                 here: joined(room, &self.user).await,
                 said: self.learnt.said.contains(room.room_id()),
             });

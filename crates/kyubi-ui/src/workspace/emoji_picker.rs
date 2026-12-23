@@ -11,7 +11,7 @@
 //! The filter has the focus while the picker is open, and the keys that move
 //! in the grid are the field's there. Which cell a step selects is the
 //! core's `grid_move` (CM-8, CM-9), and what the filter finds
-//! `emoji_table.rs`'s over the core's `keys::rank`. An emoji goes to the
+//! `emoji_table.rs`'s over the core's `keys::rank_named`. An emoji goes to the
 //! caret of the composer, or as a reaction to the message the picker was
 //! opened for, never to one selected since. A sticker is sent
 //! (`stickers.rs`).

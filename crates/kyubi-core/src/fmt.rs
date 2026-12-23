@@ -7148,6 +7148,28 @@ impl fmt::Debug for crate::status_bar::DrawnAccounts {
     }
 }
 
+// A press on a view's button (BA-10 and BA-11): a region and how it is drawn.
+impl fmt::Debug for crate::status_bar::ViewPlace {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ViewPlace")
+            .field("region", &self.region)
+            .field("visibility", &self.visibility)
+            .field("on_screen", &self.on_screen)
+            .field("overlay", &self.overlay)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::status_bar::ViewPress {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Open => f.write_str("Open"),
+            Self::Hide(region) => f.debug_tuple("Hide").field(region).finish(),
+            Self::Leave => f.write_str("Leave"),
+        }
+    }
+}
+
 // Timed mutes, quiet hours and reasons (QT-1 to QT-12). A mute's end is a
 // time the user chose: it names nothing.
 impl fmt::Debug for crate::quiet::Mute {
@@ -8002,6 +8024,140 @@ impl fmt::Debug for crate::saved_layouts::Named {
     }
 }
 
+// Sealed settings (SD-1 to SD-8): what was found and what is done, no text.
+debug_variants!(crate::sealed_settings::SealedFound {
+    Missing,
+    Opened,
+    Unopened
+});
+debug_variants!(crate::sealed_settings::EditWish { Live, Done, GiveUp });
+debug_variants!(crate::sealed_settings::DiskText {
+    Gone,
+    Unreadable,
+    Same,
+    Good,
+    Bad
+});
+debug_variants!(crate::sealed_settings::EditStep {
+    Wait,
+    Take,
+    Refuse,
+    Rewrite,
+    End
+});
+
+impl fmt::Debug for crate::sealed_settings::PlainFound {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::None => f.write_str("None"),
+            Self::Whole { same } => f.debug_struct("Whole").field("same", same).finish(),
+            Self::Broken => f.write_str("Broken"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::sealed_settings::AccountSource {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Sealed { drop_plain } => f
+                .debug_struct("Sealed")
+                .field("drop_plain", drop_plain)
+                .finish(),
+            Self::Move => f.write_str("Move"),
+            Self::Unread => f.write_str("Unread"),
+        }
+    }
+}
+
+// Encrypted databases (DB-1 to DB-7): variants and flags, which name no
+// file.
+debug_variants!(crate::database::FileSeen {
+    Missing,
+    Empty,
+    Plain,
+    Other,
+    Unreadable
+});
+
+debug_variants!(crate::database::FirstStep {
+    OpenWithKey,
+    MoveFirst,
+    DoNotOpen
+});
+
+debug_variants!(crate::database::Beside {
+    Absent,
+    Empty,
+    Filled,
+    Unknown
+});
+
+debug_variants!(crate::database::Unmet {
+    NotAlone,
+    LeftBeside,
+    BesideNotFlushed,
+    CopyNotIntact,
+    CopyDiffers,
+    CopyNotFlushed,
+    CopyNotEncrypted
+});
+
+debug_variants!(crate::database::OpenWith {
+    WithKey,
+    WithoutKey,
+    NotAtAll
+});
+
+debug_variants!(crate::database::Registered {
+    WithKey,
+    Moving,
+    WithoutKey
+});
+
+debug_variants!(crate::database::Place {
+    Outside,
+    Inside,
+    Unknown
+});
+
+debug_variants!(crate::database::ConnectionStep {
+    LeaveAlone,
+    UseKey,
+    OpenWithoutKey,
+    Refuse
+});
+
+impl fmt::Debug for crate::database::MoveFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MoveFacts")
+            .field("original_held", &self.original_held)
+            .field("log", &self.log)
+            .field("journal", &self.journal)
+            .field("beside_flushed", &self.beside_flushed)
+            .field("copy_intact", &self.copy_intact)
+            .field("copy_same", &self.copy_same)
+            .field("copy_flushed", &self.copy_flushed)
+            .field("copy_seen", &self.copy_seen)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::database::ReplacePermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ReplacePermit")
+    }
+}
+
+impl fmt::Debug for crate::database::MoveEnd {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Replace(permit) => f.debug_tuple("Replace").field(permit).finish(),
+            Self::Keep(unmet) => f.debug_tuple("Keep").field(unmet).finish(),
+        }
+    }
+}
+
 // Image packs (IP-1 to IP-7): the shell's own numbers, flags and places, never
 // a room, a state key or a name.
 impl fmt::Debug for crate::image_packs::PackSeen {
@@ -8129,6 +8285,24 @@ impl fmt::Debug for crate::broadcast_queue::Settled {
         f.debug_struct("Settled")
             .field("end", &self.end)
             .field("restart", &self.restart)
+            .finish()
+    }
+}
+
+// The room's sidebar (RB-1 to RB-7): which list and a flag, which name
+// nothing.
+debug_variants!(crate::room_sidebar::SidebarList { Members, Threads });
+debug_variants!(crate::room_sidebar::SidebarPlace {
+    Beside,
+    Over,
+    Hidden
+});
+
+impl fmt::Debug for crate::room_sidebar::RoomSidebar {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RoomSidebar")
+            .field("list", &self.list)
+            .field("keys", &self.keys)
             .finish()
     }
 }

@@ -148,9 +148,9 @@ summarises them; the subsections give the detail.
 | `default` | The value when nothing else sets one | Compiled into the binary | trusted |
 | `application` | User-wide values; with policy, the only place application-only settings may be set | `<config>/settings.{jsonc,yaml,toml}` | trusted |
 | `profile` | A named set of overrides that a window activates | `<config>/profiles/<name>/settings.*` | trusted |
-| `account` | Behaviour of one local account | `<config>/accounts/<acct-id>/settings.*`, top level | trusted |
-| `space` | Presentation and notification values shared by a space's rooms, as one account sees them | `spaces."<space-id>"` tables in the account file | untrusted unless pinned |
-| `room` | Values for one room, as one account sees it | `rooms."<room-id>"` tables in the account file | trusted |
+| `account` | Behaviour of one local account | the account's [sealed settings](#sealed-account-settings) | trusted |
+| `space` | Presentation and notification values shared by a space's rooms, as one account sees them | `spaces."<space-id>"` tables in the account's [sealed room settings](#sealed-room-settings) | untrusted unless pinned |
+| `room` | Values for one room, as one account sees it | `rooms."<room-id>"` tables in the same file | trusted |
 | `session` | Temporary toggles that end when kyubi exits | Memory only | trusted |
 | `policy` | Values the user or the machine administrator locks, and values kyubi forces from the environment and the account registry | `<config>/policy.*`, a machine-wide file, and derived policy values computed in memory | trusted |
 
@@ -232,8 +232,9 @@ its condition hold ([the initial set](#the-initial-set)).
   marker tag (`accounts.marker_tag`; its colour is its identity colour,
   D140), notification defaults for its rooms.
 
-- **Stored.** The top level of `<config>/accounts/<acct-id>/settings.*`.
-  The directory carries the random `acct-id`, never the MXID.
+- **Stored.** Sealed, in the account's data directory
+  ([Sealed account settings](#sealed-account-settings)). The directory
+  carries the random `acct-id`, never the MXID.
 
 - **Not settings.** `<data>/accounts.enc`, the account registry, holds
   only each account's identity (its `label`), its homeserver, its
@@ -250,7 +251,6 @@ its condition hold ([the initial set](#the-initial-set)).
 
   ```jsonc
   {
-    "$schema": "../../schemas/account.schema.json",
     "privacy.presence.publish": false,
     "accounts.marker_tag": "W"
   }
@@ -302,6 +302,63 @@ its condition hold ([the initial set](#the-initial-set)).
         timeline.show_membership_events: false
   ```
 
+### Sealed account settings
+
+Built 2026-12-23 ([D620, D621](architecture.md#decision-records)). Which
+accounts kyubi has must not be readable from the disk, and an account's
+own settings can say it, so no file under `<config>` holds one.
+
+- **The file** is `<data>/accounts/<acct-id>/settings.enc`, sealed under
+  the installation's state key, bound to the `acct-id` and padded to a
+  multiple of 4 KiB
+  ([privacy-and-security.md](privacy-and-security.md#kyubis-state-files)).
+  It goes when the account is removed.
+- **Its content** is a JSON document: a version (`v`), the `format` of
+  the text (`jsonc`, `toml` or `yaml`), the `text` as it was typed, and
+  `kept`, the values that identify someone (`identifies` in
+  [the metadata](#setting-metadata)) by condition block. The text is
+  read by the same [pipeline](#pipeline) as a file, and so are the kept
+  values.
+- **Who holds what.** The settings store asks an
+  `accounts::AccountVault` for the document; the binary gives it one
+  over the account registry once that is open
+  (`Settings::open_accounts`). Before that, and after
+  `Settings::close_accounts`, every account's settings count as
+  [unreadable](#what-cannot-be-read) and changes are refused.
+- **A change** takes the lock of `settings.lock` beside the file, starts
+  from what the file holds at that moment, edits the text losslessly and
+  replaces the file, so that two programs do not lose each other's
+  changes.
+- **If it cannot be read**, the window says so and the safest values
+  apply. "Discard unread account settings"
+  (`workspace::DiscardUnreadAccountSettings`) tries once more, then
+  renames the file to `settings.enc.rejected-N`, of which three are
+  kept, and the profile's settings apply again. A lock that another
+  program holds for more than two seconds counts as not read, too.
+- **An old plain file**, `<config>/accounts/<acct-id>/settings.*`, is
+  moved into the sealed one when kyubi next starts, with its comments,
+  and deleted once the sealed copy is on the disk and is read as the old
+  one was. One that does not parse, or that says something else than the
+  sealed one, stays, and the account's settings count as unread. The
+  first is the user's to repair or delete; of the second,
+  `workspace::DiscardUnreadAccountSettings` deletes the old file and
+  keeps the sealed settings.
+- **What is left alone** (`Settings::left_plain`): the folder of an
+  account that is not in this kyubi's registry, such as another
+  computer's that shares `<config>`, and the file that a linked settings
+  file led to. The window says so at every start that finds one. What
+  the disk still holds of a deleted file, and older backups of it, are
+  outside kyubi's reach.
+
+### Editing sealed settings as text
+
+Decided 2026-12-23 ([D622](architecture.md#decision-records)); not in
+the app yet ([TODO.md](../TODO.md)). The settings store's part is built:
+`Settings::draft` gives the text of one account, room or space without
+what identifies anyone, `Settings::check_text` says what is wrong with
+one and where, and `accept_account_text` and `accept_room_text` take it
+back with every comment and space.
+
 ### Sealed room settings
 
 Built 2026-12-22 ([D146](architecture.md#decision-records)). An
@@ -336,14 +393,16 @@ writes holds one.
   passed. If it still does not open, or its text could not be read in
   full, the command renames it to `rooms.enc.rejected-N`, of which three
   are kept, and starts again without room settings.
-- **Old tables.** `rooms` and `spaces` tables in an account's settings
-  file still apply, with the warning `unsealed-rooms`. Where both hold a
-  room, the sealed values are set over the plain ones, key by key. Where
-  one of the two is lost, the other no longer counts for that room or
-  space: the lost one may have had a stricter condition block. No action
-  moves the old tables yet ([TODO.md](../TODO.md)).
+- **Old tables.** `rooms` and `spaces` tables that an account's settings
+  file held before 2026-12-22 were sealed with it (D620) and still
+  apply. Where both hold a room, the sealed values are set over the
+  plain ones, key by key. Where one of the two is lost, the other no
+  longer counts for that room or space: the lost one may have had a
+  stricter condition block. No action moves the old tables yet
+  ([TODO.md](../TODO.md)).
 
-Q422 asks which text editing of these values the app should offer.
+One room's or space's values can be edited as text by
+[D622](#editing-sealed-settings-as-text).
 
 ### session
 
@@ -929,6 +988,7 @@ configuration contribution fields where they mean the same thing
 | `keywords` | list | none | Extra search terms |
 | `deprecated` | message, optional `renamed_to` | none | From `#[deprecated(note = ...)]`; hidden in the UI unless set |
 | enum descriptions | Markdown per variant | the variants' doc comments | Shown in dropdowns, emitted to the schema |
+| `identifies` | bool | none | Whether the value can say who the user is, or name a room or a person. It is then kept out of any text shown outside kyubi ([D621](architecture.md#decision-records)). A setting that takes free text and may be set on an account, a space or a room must say `true` or `false`; a registry test checks it |
 | `feature` | module ID | none | Set for groups a feature module contributes |
 
 Rules on the metadata, checked by the derive at compile time or by a
@@ -1105,13 +1165,14 @@ security-ordered, with the safe end first.
 | `appearance.focus_border` | **`room`**, `accent`, `neutral`, `off`, `dim` | profile | replace | how the focused panel is marked while the centre is split. By a border: the colour of the room its active tab shows (the accent where it shows none), the theme's accent, or a neutral grey ([D117](architecture.md#decision-records)), drawn one solid pixel wide and mixed 40% into the theme's `border` ([D141](architecture.md#decision-records)). By no border (`off`), or by dimming the centre's other groups instead (`dim`; in a high-contrast theme an accent border), both since 2026-12-23 ([D493](architecture.md#decision-records)). Read since 2026-12-20 |
 | `appearance.expand_palette` | **`true`**, `false` | profile | replace | whether the theme's identity palette grows from its anchors to as many colours as the theme allows (the built-in themes: about 80, at least 0.04 apart in OKLab), so that fewer people, rooms and spaces share one; off, the anchors are the palette ([D117, D120](architecture.md#decision-records)). Read since 2026-12-20 |
 | `appearance.emoji` | **`system`**, `twemoji`, `openmoji`, `noto`, `blobmoji` | profile | replace | the face emoji are drawn in: the platform's own (with Twemoji's flags where it has none), or the bundled Twemoji, OpenMoji, Noto or Blobmoji ([D133, D212](architecture.md#decision-records)). On macOS and Linux the bundled faces draw as `system` until they are shown to draw in colour there (`TODO.md`). Read since 2026-12-21; `noto` and `blobmoji` since 2026-12-22 |
-| `appearance.icon_stroke` | whole number from 50 to 200, default **120** | profile | replace | how thick the lines of the icons are, in percent of what Lucide draws them with, a stroke of 2 on its grid of 24 ([D210, D600](architecture.md#decision-records)); applied at once. As for the emoji face, of two windows whose profiles differ the last to apply its own wins. Read since 2026-12-23 |
+| `appearance.icon_stroke` | whole number from 50 to 200, default **100** | profile | replace | how thick the lines of the icons are, in percent of what Lucide draws them with, a stroke of 2 on its grid of 24 ([D600, D601](architecture.md#decision-records)); applied at once. As for the emoji face, of two windows whose profiles differ the last to apply its own wins. Read since 2026-12-23 |
 | `appearance.status_bar.shown` | **`true`**, `false` | profile | replace | whether the status bar is drawn ([D420](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-status-bar)); hidden, it is still drawn while it has a message. Read since 2026-12-22, as are the next three |
 | `appearance.status_bar.keys` | **`true`**, `false` | profile | replace | whether it names keys that lead on from where the keyboard is |
+| `appearance.status_bar.log` | **`true`**, `false` | profile | replace | whether it has the button that shows the log and hides it again ([D436](architecture.md#decision-records)). Read since 2026-12-23 |
 | `appearance.status_bar.accounts` | **`true`**, `false` | profile | replace | whether it shows the accounts |
 | `appearance.status_bar.keep_messages` | **`false`**, `true` | profile | replace | whether a message stays until it is dismissed or replaced, instead of leaving after 6 to 20 seconds |
 | `appearance.identity_colours.<element>` | booleans, **`true`** but `composer_user_id` and `composer_room_alias` (**`false`**) | profile | replace | one switch per element that names an account, room or space ([D116](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#hashed-colours)): `account_rail_{avatar,open_panel,indicator}`, `space_rail_{avatar,indicator,unread}`, `room_list_{space_name,space_avatar,subspace_name,subspace_avatar,name,avatar,indicator,unread}`, `tab_{name,avatar,account_avatar,indicator,account_indicator}`, `title_bar_{name,avatar,accent}`, `composer_{accent,avatar,user_id,room_alias}`, `timeline_{names,avatars,mentions}`, `on_screen_avatar`, `account_manager_avatar`, `verification_avatar`, `status_bar_avatar`, `account_marker`. An account's element off, or before its user ID is known, is neutral, never in a colour from its place (D140). Read since 2026-12-20; the rails' `ring` switches removed and the switch of the dot on an account with a panel open added 2026-12-21 (D127), called `account_rail_presence` until 2026-12-23, `tab_account_indicator` added that day (D496), `space_rail_unread` added the same day (D128), `room_list_unread` added 2026-12-22 (D451), and the five account avatars and `account_marker` the same day (D140) |
-| `keymap.preset` | **`kyubi`**, `vim-like`, `standard` | application | replace | the default keymap's preset ([D101](architecture.md#decision-records)); read at startup |
+| `keymap.preset` | **`kyubi`**, `standard`, `vim-like` | application | replace | the default keymap's preset ([D101](architecture.md#decision-records)); read at startup |
 | `keyboard.which_key_delay` | milliseconds, bounded, default 300 | profile | replace | kyubi's overlay delay, not GPUI's fixed chord timeout |
 | `keyboard.hint_alphabet` | string of hint characters, default `asdfghjklqwertyuiop` (D122) | profile | replace | |
 | `keyboard.focus_enters_docks` | **`true`**, `false` | profile | replace | whether a directional focus move that finds no tab group in its own region crosses into the adjacent one (the centre to the dock on that side, a dock to the centre); `false` keeps focus at the region's edge, and docks are then reached by their own keys ([ui-and-keyboard.md](ui-and-keyboard.md#directional-focus), [D17](architecture.md#decision-records)). `kyubi-core`'s `focus_move` takes the resolved value as its `enters_docks` input ([verification.md](verification.md)) |
@@ -1789,8 +1850,7 @@ Initial codes: `syntax`, `two-files`, `not-a-file`, `duplicate`, `null`,
 `max-scope`, `condition-content`, `nonempty-scope`,
 `stored-on-homeserver`, `alias-key`, `reserved-key`, `type` (from the
 schema), `deprecated`, `extends-chain`, `restricted-from-sync`,
-`unsealed-rooms` (an account's settings file that names rooms or
-spaces).
+`unopened` (an account's settings that could not be opened).
 
 ### Where diagnostics appear
 
@@ -1811,9 +1871,10 @@ spaces).
   accounts or network, prints diagnostics (rendered with miette), and
   exits non-zero if any error exists. `--format json` prints
   machine-readable output for scripts and agents. `--scope <scope>`
-  limits it. Siblings: `kyubi config schema` writes the schemas,
-  `kyubi config defaults` prints the defaults, `kyubi config path`
-  prints the scope file paths.
+  limits it. Accounts' settings and their rooms' are sealed, so none of
+  these commands reads them. Siblings: `kyubi config schema` writes the
+  schemas, `kyubi config defaults` prints the defaults,
+  `kyubi config path` prints the scope file paths.
 
   As built (M3, 2026-12-01): `kyubi_settings::check::report` collects
   every scope file's diagnostics from the store, limited by `--scope`,

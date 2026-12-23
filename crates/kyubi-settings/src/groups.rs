@@ -88,23 +88,24 @@ pub enum FocusBorder {
     Dim,
 }
 
-/// The face emoji are drawn in (D133, D212).
+/// The face emoji are drawn in (D133, D212): the system's, which is the
+/// default, and then the bundled sets by name.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum EmojiStyle {
     /// The system's emoji face, with Twemoji's flags where it has none.
     #[default]
     System,
-    /// Twemoji, bundled with Kyubi.
-    Twemoji,
-    /// OpenMoji, bundled with Kyubi.
-    #[serde(rename = "openmoji")]
-    OpenMoji,
-    /// Noto, Google's emoji, bundled with Kyubi without their shading.
-    Noto,
     /// Blobmoji, Google's older blob-shaped emoji kept up to date, bundled
     /// with Kyubi.
     Blobmoji,
+    /// Noto, Google's emoji, bundled with Kyubi without their shading.
+    Noto,
+    /// OpenMoji, bundled with Kyubi.
+    #[serde(rename = "openmoji")]
+    OpenMoji,
+    /// Twemoji, bundled with Kyubi.
+    Twemoji,
 }
 
 /// The size everything in a window is drawn at, in percent: from 50 to 300,
@@ -182,9 +183,9 @@ impl IconStroke {
 }
 
 impl Default for IconStroke {
-    /// D210: a fifth thicker than Lucide draws its icons.
+    /// D601: as the icon set draws them.
     fn default() -> Self {
-        Self(120)
+        Self(100)
     }
 }
 
@@ -260,7 +261,7 @@ pub struct Appearance {
 
     /// # Emoji style
     /// The face emoji are drawn in: the system's own, or the bundled
-    /// Twemoji, OpenMoji, Noto or Blobmoji.
+    /// Blobmoji, Noto, OpenMoji or Twemoji.
     #[setting(max_scope = "profile", keywords = ["emoji", "twemoji", "openmoji", "noto", "blobmoji", "flags"])]
     pub emoji: EmojiStyle,
 
@@ -300,6 +301,10 @@ pub struct StatusBar {
     /// A few keys that lead on from where the keyboard is.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "keys", "shortcuts", "hints"])]
     pub keys: bool,
+    /// # Show the log button
+    /// A button that shows the log and hides it again.
+    #[setting(max_scope = "profile", keywords = ["status", "bar", "log", "viewer", "button"])]
+    pub log: bool,
     /// # Show accounts
     /// Each account, with its state when it is not connected.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "accounts", "connection"])]
@@ -317,6 +322,7 @@ impl Default for StatusBar {
         Self {
             shown: true,
             keys: true,
+            log: true,
             accounts: true,
             keep_messages: false,
         }
@@ -484,7 +490,8 @@ impl Default for IdentityColours {
     }
 }
 
-/// The default keymap's preset.
+/// The default keymap's preset: Kyubi's own, which is the default, and then
+/// the others by name.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum KeymapPreset {
@@ -492,11 +499,11 @@ pub enum KeymapPreset {
     /// messages outside text.
     #[default]
     Kyubi,
+    /// Arrow keys and the usual shortcuts of desktop applications.
+    Standard,
     /// Modal keys in the style of vim: `j` and `k` move, `i` writes, and
     /// `ctrl-w` leads the panel keys.
     VimLike,
-    /// Arrow keys and the usual shortcuts of desktop applications.
-    Standard,
 }
 
 /// # Keymap
@@ -561,7 +568,7 @@ pub struct AccountMarkers {
     /// # Account tag
     /// A short tag of up to three characters shown beside the marker's
     /// colour. Empty shows the account's label instead.
-    #[setting(max_scope = "account")]
+    #[setting(max_scope = "account", identifies = true)]
     pub marker_tag: MarkerTag,
 }
 
@@ -770,7 +777,7 @@ pub struct Spellcheck {
     /// # Spelling languages
     /// Languages the composer checks spelling in, as language tags such as
     /// `en-GB`. Languages set at every scope are combined.
-    #[setting(merge = "union", keywords = ["spelling", "dictionary"])]
+    #[setting(identifies = false, merge = "union", keywords = ["spelling", "dictionary"])]
     pub languages: BTreeSet<String>,
 }
 
@@ -894,7 +901,7 @@ pub struct Privacy {
     /// homeserver. Empty, the default, is no name: Kyubi sends none of its
     /// own. Not applied yet: Kyubi does not send this value, and a name
     /// set in the account manager's rename dialog is not kept here.
-    #[setting(max_scope = "account", tags = ["privacy"], keywords = ["device", "session", "display name"])]
+    #[setting(max_scope = "account", identifies = true, tags = ["privacy"], keywords = ["device", "session", "display name"])]
     pub device_name: String,
 }
 
@@ -1606,13 +1613,13 @@ pub struct Notifications {
     pub quiet_hours: bool,
     /// # Quiet from
     /// When the quiet hours begin, as a time of day such as `22:00`.
-    #[setting(keywords = ["quiet", "hours", "begin", "start", "night"])]
+    #[setting(identifies = false, keywords = ["quiet", "hours", "begin", "start", "night"])]
     pub quiet_from: QuietTime,
     /// # Quiet until
     /// When the quiet hours end, as a time of day such as `08:00`. A time
     /// before the start is on the next day. The same time as the start means
     /// that there are none.
-    #[setting(keywords = ["quiet", "hours", "end", "morning"])]
+    #[setting(identifies = false, keywords = ["quiet", "hours", "end", "morning"])]
     pub quiet_to: QuietTime,
     /// # Days quiet hours begin on
     /// The days on which the quiet hours begin. The night before Monday

@@ -31,6 +31,7 @@ use kyubi_core::layout::{
 use kyubi_core::log_select;
 use kyubi_core::navigator::Step;
 use kyubi_core::renderer::UnsupportedEvents;
+use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::timeline_list::{Move, PageMove};
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountState, Command, Tab};
@@ -43,6 +44,7 @@ use crate::accounts::navigator as nav_actions;
 use crate::accounts::{self, AccountModel, AccountsGlobal, Marker, Reader, composer, pooled_row};
 use crate::actions::{self, RegionArg};
 use crate::capture::{self, Capture, FirstHiddenShown};
+use crate::emoji::faces::EmojiFaces as _;
 use crate::features::FeatureState;
 use crate::module_rows;
 use crate::os_contrast::{self, SystemContrast};
@@ -204,6 +206,7 @@ mod room_picker;
 mod room_settings;
 #[cfg(test)]
 mod room_settings_tests;
+mod room_sidebar;
 pub(crate) mod row_actions;
 mod row_notes;
 mod row_readers;
@@ -542,6 +545,8 @@ pub struct Workspace {
     page_turns: page_turns::PageTurns,
     /// The thread panels and thread lists (`threads`).
     threads: threads::ThreadsUi,
+    /// The members or threads at the side of the timeline panels.
+    sidebars: room_sidebar::Sidebars,
     /// Logins in flight, for the idle signal.
     pending_logins: usize,
     /// The accounts the status line said were disconnected or not started
@@ -666,6 +671,10 @@ pub struct Workspace {
     /// The accounts whose room settings the window said could not be read
     /// (`room_settings.rs`, D146).
     lost_rooms: std::collections::BTreeSet<String>,
+    /// The same of accounts' own settings (D620).
+    lost_accounts: std::collections::BTreeMap<String, kyubi_settings::accounts::Lost>,
+    /// The plain settings the window has said were left on the disk.
+    left_plain: kyubi_settings::accounts::LeftPlain,
     /// The stage that holds this workspace among the other profiles'
     /// (D240); none in a test of one alone.
     stage: Option<WeakEntity<crate::stage::Stage>>,
@@ -747,7 +756,7 @@ impl Workspace {
             this.window_bounds_changed(cx);
         });
         let settings = cx.observe_global::<SettingsGlobal>(|this: &mut Self, cx| {
-            this.say_lost_rooms(cx);
+            this.say_lost(cx);
             this.report_rooms(cx);
         });
         let mut this = Self {
@@ -802,6 +811,7 @@ impl Workspace {
             lists: timeline_list::TimelineLists::default(),
             page_turns: page_turns::PageTurns::new(cx.background_executor().now()),
             threads: threads::ThreadsUi::default(),
+            sidebars: room_sidebar::Sidebars::default(),
             pending_logins: 0,
             tor_told: HashSet::new(),
             pending_recoveries: 0,
@@ -856,6 +866,8 @@ impl Workspace {
             window: window.window_handle().window_id(),
             session,
             lost_rooms: std::collections::BTreeSet::new(),
+            lost_accounts: std::collections::BTreeMap::new(),
+            left_plain: kyubi_settings::accounts::LeftPlain::default(),
             stage: seat.stage,
             profile_number: seat.number,
             resting: seat.resting,
@@ -866,7 +878,7 @@ impl Workspace {
             ],
         };
         this.say_unread_settings(cx);
-        this.say_lost_rooms(cx);
+        this.say_lost(cx);
         this
     }
 
@@ -1403,7 +1415,7 @@ impl Workspace {
             tab_rooms_for: None,
         });
         self.refresh_markers(cx);
-        self.say_lost_rooms(cx);
+        self.say_lost(cx);
         self.notifier.muted = self.notifications_off(cx);
         let index = self.accounts.len() - 1;
         if let Some(model) = self.accounts.get(index) {
@@ -2187,6 +2199,7 @@ impl Workspace {
         all.extend(self.lists.panel_keys());
         all.extend(self.threads.panel_keys());
         all.extend(self.members.panel_keys());
+        all.extend(self.sidebars.panel_keys());
         all.extend(self.search.panel_keys());
         all.extend(self.person.panel_keys());
         all.extend(self.receipts.panel_keys());
@@ -2789,7 +2802,16 @@ impl Workspace {
                     failed_invites: self.failed_invites_snap(account, room),
                     invitation: self.invitation_snap(account, room).map(Box::new),
                     leaving: self.leaving_snap(panel.raw()).map(Box::new),
-                    members: self.sidebar_model(panel, cx).map(Box::new),
+                    members: self
+                        .sidebar_on(panel.raw(), SidebarList::Members)
+                        .then(|| self.sidebar_model(panel, cx))
+                        .flatten()
+                        .map(Box::new),
+                    threads: self
+                        .sidebar_on(panel.raw(), SidebarList::Threads)
+                        .then(|| self.thread_list_model(panel, account, room))
+                        .flatten()
+                        .map(Box::new),
                 })
             }
             PanelKind::Settings(of) => self.settings_model(panel.raw(), of, cx),
@@ -3665,6 +3687,8 @@ impl Render for Workspace {
         self.reconcile_composers(window, cx);
         self.reconcile_new_tabs(window, cx);
         self.reconcile_lists(cx);
+        let live: Vec<u64> = self.layout.panels().iter().map(PanelId::raw).collect();
+        self.sidebars.keep(&live);
         self.reconcile_threads(window, cx);
         self.mirror_drafts(window, cx);
         self.place_carried(window, cx);
@@ -3731,6 +3755,7 @@ impl Render for Workspace {
             .bg(t.background)
             .text_color(t.text)
             .font_family(crate::assets::SANS)
+            .emoji_faces()
             .text_size(scaled(crate::theme::TEXT))
             .on_action(cx.listener(|this, _: &actions::FocusLeft, w, cx| {
                 this.focus_move(Direction::Left, w, cx);
@@ -4166,8 +4191,16 @@ impl Render for Workspace {
                     this.discard_lost_rooms(cx);
                 }),
             )
+            .on_action(
+                cx.listener(|this, _: &actions::DiscardUnreadAccountSettings, _, cx| {
+                    this.discard_lost_own(cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &actions::OpenLog, w, cx| {
                 this.open_log(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::ToggleLog, w, cx| {
+                this.toggle_view(ViewKind::Log, w, cx);
             }))
             .on_action(cx.listener(|this, _: &log_actions::FocusFilter, w, cx| {
                 this.focus_log_filter(w, cx);
@@ -4876,12 +4909,12 @@ impl Render for Workspace {
             )
             .on_action(
                 cx.listener(|this, _: &members::actions::ToggleMembers, w, cx| {
-                    this.toggle_members(w, cx);
+                    this.toggle_sidebar(SidebarList::Members, w, cx);
                 }),
             )
             .on_action(
                 cx.listener(|this, _: &members::actions::FocusMembers, w, cx| {
-                    this.focus_members(w, cx);
+                    this.focus_sidebar(SidebarList::Members, w, cx);
                 }),
             )
             .on_action(
@@ -5145,11 +5178,6 @@ impl Render for Workspace {
                 },
             ))
             .on_action(
-                cx.listener(|this, _: &removal::removal_actions::KeepSettings, w, cx| {
-                    this.removal_step(removal::RemovalAct::KeepSettings, w, cx);
-                }),
-            )
-            .on_action(
                 cx.listener(|this, _: &removal::removal_actions::Cancel, w, cx| {
                     this.removal_step(removal::RemovalAct::Cancel, w, cx);
                 }),
@@ -5337,6 +5365,11 @@ struct AccountStart {
 const TOR_REQUIRED: &str =
     "Not started: network.require_tor is on, and accounts that do not use Tor may not connect";
 
+/// What it says when an account was not started because one of its databases
+/// is gone beside a copy of it, or may not be on the disk yet (Q920).
+const DATABASE_SHUT: &str = "Not started: a database of the account is missing or was not safely \
+     written. Its files were left as they are";
+
 async fn drain_events(
     this: &WeakEntity<Workspace>,
     cx: &mut gpui::AsyncApp,
@@ -5456,6 +5489,10 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::TorRequired => {
                 this.status = Some(TOR_REQUIRED.into());
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::DatabaseShut => {
+                this.status = Some(StatusLine::failed(DATABASE_SHUT));
                 None
             }
             // A failed invite waits for the user's choice in its

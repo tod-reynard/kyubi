@@ -345,6 +345,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             invitation,
             leaving,
             members,
+            threads,
         } => {
             let mut panel = panel
                 .attr("account", account.clone())
@@ -499,6 +500,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             if let Some(members) = members {
                 panel = panel.child(model_nodes(Node::new("complementary", "members"), members));
+            }
+            if let Some(threads) = threads {
+                panel = panel.child(model_nodes(Node::new("complementary", "threads"), threads));
             }
             panel
         }
@@ -1007,7 +1011,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     .attr("replies", entry.replies.to_string())
                     .attr("mark", entry.mark.clone())
                     .attr("count", entry.count.to_string())
-                    .attr("subscription", entry.subscription.clone());
+                    .attr("subscription", entry.subscription.clone())
+                    .flag("open", entry.open);
                 node.text = Some(entry.root_sender.clone());
                 threads = threads.child(node);
             }
@@ -1058,7 +1063,6 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     Node::new("dialog", "remove account")
                         .attr("account", removal.account.clone())
                         .attr("kind", removal.kind.clone())
-                        .flag("keep_settings", removal.keep_settings)
                         .attr("stage", removal.stage.clone())
                         .attr_opt("step", removal.step.clone()),
                 ),

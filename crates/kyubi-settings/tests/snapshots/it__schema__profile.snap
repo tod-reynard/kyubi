@@ -62,31 +62,31 @@ expression: s
       "x-kyubi-sync": "never"
     },
     "appearance.emoji": {
-      "description": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji, OpenMoji, Noto or Blobmoji.",
+      "description": "The face emoji are drawn in: the system's own, or the bundled\nBlobmoji, Noto, OpenMoji or Twemoji.",
       "type": "string",
       "enum": [
         "system",
-        "twemoji",
-        "openmoji",
+        "blobmoji",
         "noto",
-        "blobmoji"
+        "openmoji",
+        "twemoji"
       ],
       "enumDescriptions": [
         "The system's emoji face, with Twemoji's flags where it has none.",
-        "Twemoji, bundled with Kyubi.",
-        "OpenMoji, bundled with Kyubi.",
+        "Blobmoji, Google's older blob-shaped emoji kept up to date, bundled\nwith Kyubi.",
         "Noto, Google's emoji, bundled with Kyubi without their shading.",
-        "Blobmoji, Google's older blob-shaped emoji kept up to date, bundled\nwith Kyubi."
+        "OpenMoji, bundled with Kyubi.",
+        "Twemoji, bundled with Kyubi."
       ],
       "markdownEnumDescriptions": [
         "The system's emoji face, with Twemoji's flags where it has none.",
-        "Twemoji, bundled with Kyubi.",
-        "OpenMoji, bundled with Kyubi.",
+        "Blobmoji, Google's older blob-shaped emoji kept up to date, bundled\nwith Kyubi.",
         "Noto, Google's emoji, bundled with Kyubi without their shading.",
-        "Blobmoji, Google's older blob-shaped emoji kept up to date, bundled\nwith Kyubi."
+        "OpenMoji, bundled with Kyubi.",
+        "Twemoji, bundled with Kyubi."
       ],
       "title": "Emoji style",
-      "markdownDescription": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji, OpenMoji, Noto or Blobmoji.",
+      "markdownDescription": "The face emoji are drawn in: the system's own, or the bundled\nBlobmoji, Noto, OpenMoji or Twemoji.",
       "default": "system",
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -140,7 +140,7 @@ expression: s
       "title": "Icon line thickness",
       "description": "How thick the lines of the icons are, in percent of how the icon set\ndraws them: 100 is Lucide's own thickness.",
       "markdownDescription": "How thick the lines of the icons are, in percent of how the icon set\ndraws them: 100 is Lucide's own thickness.",
-      "default": 120,
+      "default": 100,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -535,6 +535,16 @@ expression: s
       "title": "Show keys",
       "description": "A few keys that lead on from where the keyboard is.",
       "markdownDescription": "A few keys that lead on from where the keyboard is.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.status_bar.log": {
+      "type": "boolean",
+      "title": "Show the log button",
+      "description": "A button that shows the log and hides it again.",
+      "markdownDescription": "A button that shows the log and hides it again.",
       "default": true,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -1751,31 +1761,31 @@ expression: s
           "x-kyubi-sync": "never"
         },
         "emoji": {
-          "description": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji, OpenMoji, Noto or Blobmoji.",
+          "description": "The face emoji are drawn in: the system's own, or the bundled\nBlobmoji, Noto, OpenMoji or Twemoji.",
           "type": "string",
           "enum": [
             "system",
-            "twemoji",
-            "openmoji",
+            "blobmoji",
             "noto",
-            "blobmoji"
+            "openmoji",
+            "twemoji"
           ],
           "enumDescriptions": [
             "The system's emoji face, with Twemoji's flags where it has none.",
-            "Twemoji, bundled with Kyubi.",
-            "OpenMoji, bundled with Kyubi.",
+            "Blobmoji, Google's older blob-shaped emoji kept up to date, bundled\nwith Kyubi.",
             "Noto, Google's emoji, bundled with Kyubi without their shading.",
-            "Blobmoji, Google's older blob-shaped emoji kept up to date, bundled\nwith Kyubi."
+            "OpenMoji, bundled with Kyubi.",
+            "Twemoji, bundled with Kyubi."
           ],
           "markdownEnumDescriptions": [
             "The system's emoji face, with Twemoji's flags where it has none.",
-            "Twemoji, bundled with Kyubi.",
-            "OpenMoji, bundled with Kyubi.",
+            "Blobmoji, Google's older blob-shaped emoji kept up to date, bundled\nwith Kyubi.",
             "Noto, Google's emoji, bundled with Kyubi without their shading.",
-            "Blobmoji, Google's older blob-shaped emoji kept up to date, bundled\nwith Kyubi."
+            "OpenMoji, bundled with Kyubi.",
+            "Twemoji, bundled with Kyubi."
           ],
           "title": "Emoji style",
-          "markdownDescription": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji, OpenMoji, Noto or Blobmoji.",
+          "markdownDescription": "The face emoji are drawn in: the system's own, or the bundled\nBlobmoji, Noto, OpenMoji or Twemoji.",
           "default": "system",
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -1829,7 +1839,7 @@ expression: s
           "title": "Icon line thickness",
           "description": "How thick the lines of the icons are, in percent of how the icon set\ndraws them: 100 is Lucide's own thickness.",
           "markdownDescription": "How thick the lines of the icons are, in percent of how the icon set\ndraws them: 100 is Lucide's own thickness.",
-          "default": 120,
+          "default": 100,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -2224,6 +2234,16 @@ expression: s
           "title": "Show keys",
           "description": "A few keys that lead on from where the keyboard is.",
           "markdownDescription": "A few keys that lead on from where the keyboard is.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "status_bar.log": {
+          "type": "boolean",
+          "title": "Show the log button",
+          "description": "A button that shows the log and hides it again.",
+          "markdownDescription": "A button that shows the log and hides it again.",
           "default": true,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -2625,6 +2645,16 @@ expression: s
               "title": "Show keys",
               "description": "A few keys that lead on from where the keyboard is.",
               "markdownDescription": "A few keys that lead on from where the keyboard is.",
+              "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "log": {
+              "type": "boolean",
+              "title": "Show the log button",
+              "description": "A button that shows the log and hides it again.",
+              "markdownDescription": "A button that shows the log and hides it again.",
               "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",

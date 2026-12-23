@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 61,
+  "protocol_version": 63,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1129,7 +1129,19 @@ expression: schema
                 "default": null
               },
               "members": {
-                "description": "The member sidebar, while it is shown: a `Members` model of the\npanel's room, whose report dialog is the panel's `report`\n(protocol 24).",
+                "description": "The member sidebar, while it is drawn: a `Members` model of the\npanel's room, whose report dialog is the panel's `report`\n(protocol 24).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PanelModel"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "threads": {
+                "description": "The room's threads at the timeline's side, while they are drawn: a\n`ThreadList` model of the panel's room (protocol 62).",
                 "anyOf": [
                   {
                     "$ref": "#/$defs/PanelModel"
@@ -4332,7 +4344,7 @@ expression: schema
         "type": "object",
         "properties": {
           "ref": {
-            "description": "`thread:<k>`; its accessibility ID is\n`kyubi.panel.thread_list.<p>.entry.<k>`.",
+            "description": "`thread:<k>`; its accessibility ID is\n`kyubi.panel.thread_list.<p>.entry.<k>`, or at a timeline's side\n`kyubi.panel.timeline.<p>.thread_list.entry.<k>`.",
             "type": "string"
           },
           "root_sender": {
@@ -4380,6 +4392,11 @@ expression: schema
           "selected": {
             "description": "Whether it is selected.",
             "type": "boolean"
+          },
+          "open": {
+            "description": "Whether a thread panel shows the thread (protocol 62).",
+            "type": "boolean",
+            "default": false
           }
         },
         "required": [
@@ -4440,10 +4457,6 @@ expression: schema
             "description": "`remove` (sign the device out, then delete) or `forget_locally`.",
             "type": "string"
           },
-          "keep_settings": {
-            "description": "Whether the account's settings are kept.",
-            "type": "boolean"
-          },
           "stage": {
             "description": "`confirm`, `reading` (the key-loss facts), `key_loss` (the warning\nwaits for `account_removal::ConfirmKeyLoss`), `running` or `failed`.",
             "type": "string"
@@ -4459,7 +4472,6 @@ expression: schema
         "required": [
           "account",
           "kind",
-          "keep_settings",
           "stage"
         ]
       },
