@@ -6,7 +6,7 @@
 //! list of one account's joined rooms, chosen by keyboard like the
 //! palette, whose keys it shares (`Palette > Input`: `up` / `down`,
 //! `enter`, `escape`). The order for a query is the core's
-//! `kyubi_core::keys::rank` over the case-folded names (KT-9 to KT-11); no
+//! `matching::best` over the case-folded names (D551); no
 //! room ID or alias is typed or shown.
 
 use gpui::{
@@ -100,7 +100,7 @@ impl RoomPicker {
 
     fn refilter(&mut self, cx: &mut Context<'_, Self>) {
         let query = fold(&self.input.read(cx).value());
-        self.order = kyubi_core::keys::rank(&query, &self.folded);
+        self.order = crate::matching::best(&query, &self.folded);
         self.selected = 0;
         cx.notify();
     }

@@ -485,6 +485,13 @@ impl InboxUi {
         self.change(|notes| inbox::note_removed(notes, event));
     }
 
+    /// When something last happened in a room of account `account`, in
+    /// milliseconds; 0 where the account has not said.
+    pub(super) fn last_active(&self, account: usize, room: RoomKey) -> u64 {
+        let place = (account, room);
+        self.activity.get(&place).map_or(0, |room| room.at)
+    }
+
     /// What an account said of its rooms beside their entries.
     pub(super) fn heard_activity(&mut self, account: usize, rooms: Vec<(RoomKey, RoomActivity)>) {
         for (room, activity) in rooms {

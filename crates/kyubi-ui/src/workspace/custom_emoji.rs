@@ -119,17 +119,19 @@ pub(super) fn from_pack(pack: &ImagePack) -> String {
     }
 }
 
-/// The pictures of `packs` that `takes` whose name `query` stands in, the
-/// best first, and with `words` behind them those whose description it
-/// stands in. Each picture is there once, by its pack and its place in it.
+/// The pictures of `packs` that `takes` whose name `query` stands in, or with
+/// `words` whose description, the best first (D551). Each picture is there once, by its pack and its place in it.
 pub(super) fn found(
     packs: &[ImagePack],
     takes: fn(&PackImage) -> bool,
     query: &str,
     words: bool,
 ) -> Vec<(usize, usize)> {
-    let query = fold(query);
-    let all: Vec<(usize, usize, &PackImage)> = packs
+    // A name has `_` where a person types a space.
+    let plain = |text: &str| fold(&text.replace('_', " "));
+    let query = plain(query);
+    let holds = |text: &[u32]| query.is_empty() || text.windows(query.len()).any(|w| w == query);
+    let (texts, held): (Vec<_>, Vec<_>) = packs
         .iter()
         .enumerate()
         .flat_map(|(n, pack)| {
@@ -137,21 +139,14 @@ pub(super) fn found(
             images.map(move |(at, image)| (n, at, image))
         })
         .filter(|(.., image)| takes(image))
-        .collect();
-    let by = |name: fn(&PackImage) -> &str| {
-        let holds = |name: &Vec<u32>| {
-            query.is_empty() || name.windows(query.len()).any(|part| part == query)
-        };
-        let named = all.iter().map(|one| (fold(name(one.2)), *one));
-        let (names, held): (Vec<Vec<u32>>, Vec<_>) = named.filter(|(name, _)| holds(name)).unzip();
-        let best = kyubi_core::keys::rank(&query, &names).into_iter();
-        best.filter_map(|at| held.get(at).copied())
-            .collect::<Vec<_>>()
-    };
-    let mut found = by(|image| &image.shortcode);
-    if words {
-        found.extend(by(|image| &image.description));
-    }
+        .map(|one| {
+            let more = if words { &*one.2.description } else { "" };
+            ((plain(&one.2.shortcode), plain(more)), one)
+        })
+        .filter(|((name, more), _)| holds(name) || holds(more))
+        .unzip();
+    let best = crate::matching::best_named(&query, texts).into_iter();
+    let mut found: Vec<_> = best.filter_map(|at| held.get(at).copied()).collect();
     let mut seen = HashSet::new();
     found.retain(|(.., image)| seen.insert(image.picture));
     found.into_iter().map(|(n, at, _)| (n, at)).collect()

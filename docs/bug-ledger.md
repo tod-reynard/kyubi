@@ -71,7 +71,7 @@ found is answered under I or V, which would have come before it.
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 8: B52, B53, B54, B55, B193, B195, B472, B473 | no; `TODO.md`, "Account timing under D11's budget" |
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 13: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 5: B16, B93, B126, B269, B350 | nightly only on macOS |
-| V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 3: B24, B25, B26 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
+| V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 4: B24, B25, B26, B551 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 8: B40, B41, B44, B45, B48, B142, B271, B326 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
 | E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 14: B49, B109, B110, B173, B177, B197, B238, B354, B355, B405, B437, B438, B439, B550 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 6: B58, B81, B211, B407, B474, B475 | in part, since 2026-12-23: `planted_tests` in `kyubi-automation`, over the endpoint's replies in sessions the core refuses and in fixture sessions; not over log lines on disk, notifications or the tree handed to the OS |
@@ -7945,6 +7945,29 @@ found is answered under I or V, which would have come before it.
   `palette_tests::a_word_lists_only_the_commands_that_have_it`, and
   `command_search_tests`.
 - **Fixed by**: this entry's commit (D550, component 122).
+
+### B551. 2026-12-23, a name typed in full is listed after names that only have its letters
+
+- **Found by**: the owner, using the `@` menu, who asked for exact
+  matches first.
+- **Where**: `keys::rank` in `kyubi-core`, verified, whose specification
+  said so (KT-11), and what `kyubi-ui`'s lists made of it.
+- **What goes wrong**: a letter gave one point, one beside the letter
+  before it two and one at the start three, whatever stood between them.
+  `ann` scored the same for "Ann" and "Annette", and the start of a
+  second word no more than a part inside one. In the `@` menu every name
+  with the letters anywhere stood before the person whose user ID was
+  typed in full, and in the switcher before a room's alias; a "#" or an
+  emoji before a name took its start away.
+- **Since**: KT-11 (2026-11-29).
+- **Would have caught it first**: a table of the design's sentences in
+  values ([V](#checks-the-entries-call-for)) with an exact name, a
+  longer one and a scattered one in one list. The specification had no
+  sentence about any of the three.
+- **Regression test**: `name_rank_tests` and the view tests
+  `people_stand_by_fit_and_then_by_who_wrote_last` and
+  `rooms_stand_by_fit_and_then_by_the_last_message`.
+- **Fixed by**: D551 (KT-23 to KT-27) and this entry's commit.
 
 ### B610. 2026-12-23, the latest reply under a message names its writer by user ID
 

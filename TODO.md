@@ -5634,7 +5634,14 @@ What M6 built is under Done. What is left of the rules in
       ledger entry "The palette's order, verified"). Done when the
       mutation pass ([D84](docs/architecture.md#decision-records)) has
       run with each survivor fixed or explained. Its slips on the second
-      pass concern `keys::highest_first`, which `rank` shares.
+      pass concern `keys::highest_first`.
+
+- [ ] Mutate the spec of how well a text fits what is typed
+      ([§15](docs/verification.md#15-keyboard-tools), KT-23 to KT-27;
+      with it QS-2, QS-5, QS-6 and PA-6), ledger entry "How well a text
+      fits what is typed, not verified", which holds the plan. Done when
+      the mutation pass ([D84](docs/architecture.md#decision-records))
+      has run with each survivor fixed or explained.
 
 - [ ] The test of a press on a dock's button (LT-59,
       [D491](docs/architecture.md#decision-records)), by neither Verus
@@ -5678,38 +5685,6 @@ What M6 built is under Done. What is left of the rules in
       every input (AP-7, AP-8), each list built through a `match` with
       no wildcard; and `can_jump` in `tests/layout/jumps.rs` against
       what a jump then does (LT-60).
-
-- [ ] The proof of how well a text fits what is typed
-      ([D551](docs/architecture.md#decision-records),
-      [§15](docs/verification.md#15-keyboard-tools), KT-23 to KT-27;
-      with it QS-2, QS-5 and QS-6 of
-      [§104](docs/verification.md#104-the-quick-switchers-order) and
-      PA-6 of [§122](docs/verification.md#122-the-palettes-order)), for
-      the verus-prover, once the frozen spec is audited (D89).
-      *Problem:* `rank` and `rank_named` are stubs that list nothing,
-      the switcher finds no place and the palette's last resort is
-      empty, so the branch cannot land. *Outcome:* the bodies, with one
-      pass an entry and a sort in n log n, and the lemmas. *Done when:*
-      `kyubi-core` verifies with 0 errors and `rank_named` over 5,000
-      names is measured in the ledger entry.
-
-- [ ] The second check of how well a name fits what is typed
-      ([D551](docs/architecture.md#decision-records), KT-23 to KT-27,
-      QS-2, QS-5, QS-6), for neither Verus role
-      ([D77](docs/architecture.md#decision-records)). *Problem:* nothing
-      checks the specification apart from its author, and
-      `switcher_order_tests` still holds the order D551 replaces.
-      *Outcome:* `crates/kyubi-ui/src/name_rank_tests.rs`, written from
-      D551's text by an agent that has not read the `spec_` functions of
-      `keys.rs`: each step by hand, over names, user IDs and aliases;
-      random short texts over a few letters, a space and a mark, with
-      `rank` and `rank_named` against a list made with the standard
-      library's string search, every way of placing the letters tried
-      one by one for the span, and a stable sort; and nothing typed. The
-      model of `switcher_order_tests` takes that order too. *Done when:*
-      both run on CI against the proved bodies, and the rows of
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
-      say so.
 
 ## Testing and automation
 
@@ -10133,6 +10108,36 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       and `emoji::faces::tests`, and on Windows
       `a_typed_emoji_is_drawn_from_the_setting_s_face` in
       `crates/kyubi/tests/faces.rs`.
+
+- [x] One order for every list that searches names (B551, built
+      2026-12-23, [D551](docs/architecture.md#decision-records)). The
+      `@` menu, the room switcher, the navigator's filter, the pickers,
+      the emoji and the slash commands list an exact name first, then a
+      start, a later word, a part inside and letters close together;
+      equal people stand by who wrote last and equal rooms by their last
+      message. Evidence: `kyubi-ui`'s
+      `people_stand_by_fit_and_then_by_who_wrote_last`,
+      `rooms_stand_by_fit_and_then_by_the_last_message` and
+      `matching::tests`.
+
+- [x] The second check of how well a name fits what is typed
+      (2026-12-23, [D551](docs/architecture.md#decision-records), KT-23
+      to KT-27, QS-2, QS-5, QS-6). Evidence:
+      `crates/kyubi-ui/src/name_rank_tests.rs`, each step by hand and
+      4,000 random lists against D551's order written with the standard
+      library, which `switcher_order_tests` takes too. Its author had
+      read the specification, so it is only partly independent.
+
+- [x] The proof of how well a text fits what is typed (2026-12-23,
+      [D551](docs/architecture.md#decision-records),
+      [§15](docs/verification.md#15-keyboard-tools), KT-23 to KT-27;
+      with it QS-2, QS-5 and QS-6 of
+      [§104](docs/verification.md#104-the-quick-switchers-order) and
+      PA-6 of [§122](docs/verification.md#122-the-palettes-order)).
+      `rank`, `rank_named`, `switcher_order` and `command_order` have
+      their bodies. Evidence: `kyubi-core` verifies with 0 errors, and
+      `rank_named` over 5,000 names is measured in the ledger entry "How
+      well a text fits what is typed, verified".
 
 - [x] The palette lists what a query names (B550, built 2026-12-23,
       [D550](docs/architecture.md#decision-records), component 122).

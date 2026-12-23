@@ -2290,8 +2290,8 @@ rooms are a tree.
   (`room_list_unread`).
 - **Folds** are the user's, per account, and last until kyubi quits.
 - **The filter** field above the tree lists the tab's matching rooms
-  flat, each once and from folded subspaces too, in the palette's order
-  (KT-9 to KT-11).
+  flat, each once and from folded subspaces too, the best match first
+  (D551, KT-23 to KT-27).
 - **Reveal** (`navigator::RevealFocused`) shows the room in view: the
   focused panel's, or from the navigator the one last looked at. It
   browses that account, keeps the browsed space if the room is in it and
@@ -3872,7 +3872,8 @@ opened. It does not list every action: `kyubi-ctl actions` does.
   also with a plural `s` too many. Of equal commands those whose title
   begins with what is typed stand first, then the table's order. Only
   when nothing fits so, those that have the typed letters scattered over
-  them, by the core's `rank` (KT-9 to KT-11).
+  them, those with the letters closest together first (D551, KT-23 to
+  KT-27).
 - **The list** scrolls, twelve entries in view, and the selection wraps
   from the last to the first. An entry draws its title, its group and
   its key. The action's name is its accessible description. A query
@@ -3918,8 +3919,12 @@ half, "Run a command", opens the palette.
   With nothing typed: the five places focused last, the latest first, so
   `secondary-k` `enter` goes back to the room left last; then rooms with
   a mention, rooms with something unread and the rest; and last where
-  the focus is. With something typed, places found by their name come
-  before those found by their account's label or their alias.
+  the focus is. The rest are the rooms of all accounts together, the one
+  written in last first. With something typed, the places whose name or
+  alias fits best come first: it is what is typed, starts with it, has a
+  word that does, has it inside, or has its letters close together
+  ([D551](architecture.md#decision-records)). The order with nothing
+  typed decides between two that fit equally well.
 - **`#` and `@`.** A query that starts with `#` lists only rooms that
   are not direct messages, one that starts with `@` only direct
   messages.
@@ -5358,11 +5363,15 @@ handling, and stable accessibility IDs.
   account sees them, `#` over the rooms it has joined, `:` over the
   emoji by short code and `/` at the start over the room's slash
   commands. The menu lies over the composer and shows up to eight
-  entries at once, the best match selected; the keys above move in it,
-  `enter`, `tab` or a click takes an entry, and a closing colon takes
-  the emoji whose whole short code was typed (`:tada:`). What the menu
-  completes, which bytes an entry replaces and whether a space follows
-  it are the core's `completion` module's.
+  entries at once, the best match selected
+  ([D551](architecture.md#decision-records)): a name or a user ID typed
+  in full stands before one that only has the letters, and of people who
+  fit equally well the one who wrote last in what the panel has loaded
+  comes first. The keys above move in it, `enter`, `tab` or a click
+  takes an entry, and a closing colon takes the emoji whose whole short
+  code was typed (`:tada:`). What the menu completes, which bytes an
+  entry replaces and whether a space follows it are the core's
+  `completion` module's.
 - **Mentions** ([D410](architecture.md#decision-records), built
   2026-12-22). A chosen person, room or `@room` is one inline token of
   the text field, drawn as a pill, deleted as a unit and kept in place

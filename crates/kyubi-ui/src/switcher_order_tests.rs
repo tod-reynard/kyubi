@@ -7,35 +7,21 @@
 //! ([verification.md, Property tests in the shell](../../../docs/verification.md#property-tests-in-the-shell)).
 //!
 //! Written by the switcher's implementer, by neither Verus role, from D370
-//! and the prose of QS-1 to QS-8. A table worked out by hand, then random
+//! and D551 and the prose of QS-1 to QS-8. A table worked out by hand, then random
 //! places against an order written with the standard library's stable sort.
-//! How well a text matches is component 15's: the model asks
-//! `kyubi_core::keys::rank`, handing it the places in the order that breaks
-//! ties. `Layout::visited` (LT-58) is tested on a workspace, in
+//! How well a text fits is component 15's: the model takes the order of
+//! `name_rank_tests`, handing it the places in the order that breaks ties.
+//! `Layout::visited` (LT-58) is tested on a workspace, in
 //! `workspace/view_tests/switcher.rs`. Tested here, verified in
 //! `kyubi-core`.
 
-use kyubi_core::keys::rank;
 use kyubi_core::switcher::{FRONT, Place, PlaceKind, switcher_order};
 use proptest::prelude::*;
 
+use crate::name_rank_tests::by_hand;
 use crate::palette::fold;
 
-/// Whether every character of `query` is in `text`, in that order.
-fn within(query: &[u32], text: &[u32]) -> bool {
-    let mut rest = text.iter();
-    query.iter().all(|c| rest.any(|t| t == c))
-}
-
-/// The indices of `among` whose text matches `query`, the best match first
-/// and equals as they stand in `among`.
-fn ranked(query: &[u32], among: &[usize], text: impl Fn(usize) -> Vec<u32>) -> Vec<usize> {
-    let texts: Vec<Vec<u32>> = among.iter().map(|i| text(*i)).collect();
-    let best = rank(query, &texts);
-    best.into_iter().map(|at| among[at]).collect()
-}
-
-/// The order as D370 has it.
+/// The order as D370 and D551 have it.
 fn model(query: &str, places: &[Place], been: &[usize], here: Option<usize>) -> Vec<usize> {
     let (only, typed) = if let Some(typed) = query.strip_prefix('#') {
         (Some(PlaceKind::Room), typed)
@@ -69,20 +55,23 @@ fn model(query: &str, places: &[Place], been: &[usize], here: Option<usize>) -> 
     if typed.is_empty() {
         return listed;
     }
-    let typed = fold(typed);
-    let (by_name, others): (Vec<usize>, Vec<usize>) = listed
-        .into_iter()
-        .partition(|i| within(&typed, &places[*i].name));
-    let mut order = ranked(&typed, &by_name, |i| places[i].name.clone());
-    order.extend(ranked(&typed, &others, |i| places[i].words.clone()));
-    order
+    let plain = |text: &[u32]| -> String {
+        let letters = text.iter().filter_map(|point| char::from_u32(*point));
+        letters.collect()
+    };
+    let texts: Vec<(String, String)> = listed
+        .iter()
+        .map(|i| (plain(&places[*i].name), plain(&places[*i].words)))
+        .collect();
+    let order = by_hand(typed, &texts).into_iter();
+    order.map(|at| listed[at]).collect()
 }
 
 fn place(kind: PlaceKind, name: &str, more: &str, mentions: bool, unread: bool) -> Place {
     Place {
         kind,
         name: fold(name),
-        words: fold(&format!("{name} {more}")),
+        words: fold(&format!("{more} {name}")),
         mentions,
         unread,
     }
@@ -110,11 +99,15 @@ fn a_table_by_hand() {
     assert_eq!(order("", &[3, 5, 0, 4], Some(4)), [0, 5, 3, 2, 1, 6, 7, 4]);
     assert_eq!(order("#", &[3, 5, 0, 4], Some(4)), [0, 5, 2, 4]);
     assert_eq!(order("@", &[], None), [1]);
-    // By name first, then by the account's label or the alias.
+    // By the name, the account's label or the alias.
     assert_eq!(order("general", &[], None), [0, 4]);
     assert_eq!(order("general", &[0, 4], Some(0)), [4, 0]);
     assert_eq!(order("office", &[], None), [5, 4]);
     assert_eq!(order("#plants", &[], None), [2]);
+    // Inside the name before inside another word; letters far apart, where
+    // nothing fits better.
+    assert_eq!(order("e", &[], None), [2, 0, 4, 6, 7, 1, 5, 3]);
+    assert_eq!(order("gl", &[], None), [0, 4]);
     assert_eq!(order("zzz", &[], None), Vec::<usize>::new());
 }
 
