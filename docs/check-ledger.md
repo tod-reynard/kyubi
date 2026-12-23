@@ -5951,3 +5951,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none known.
 - **Follow-up**: none; whoever sees it again should look at its wait.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, the accessibility contract on a list with tick boxes, slip
+
+- **Check**: the new view tests of forwarding to several rooms (D235),
+  whose frames the accessibility contract judges; 9 of 10 failed.
+- **Change under test**: the list's rows say whether they are ticked.
+- **What failed**: "the focus on TextInput "Filter rooms" says nothing
+  of the selected ListBoxOption".
+- **Cause**: the tick was spoken inside the room's name, so the name was
+  no longer the row's label. The picker of a broadcast says it after the
+  row's place, with `LiveRegion::stating`.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: the list uses `stating` too.
+- **Model**: `claude-opus-5-6`, in Claude Code.

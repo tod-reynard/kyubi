@@ -4583,7 +4583,7 @@ impl Actor {
         send_as: SendAs,
         room: RoomKey,
         thread: Option<ThreadKey>,
-        body: &str,
+        body: &DraftText,
         file: Option<attachments::ReviewedFile>,
         again: bool,
     ) -> Result<Queued, BroadcastError> {
@@ -4598,13 +4598,13 @@ impl Actor {
             .await?;
         let room = self.permitted_room(&permit)?;
         if let Some(file) = file {
-            let queued = self.queue_broadcast_file(permit, room, thread, body, file, again);
+            let queued = self.queue_broadcast_file(permit, room, thread, &body.text, file, again);
             return Box::pin(queued).await;
         }
         let sdk_room = self
             .known_room(room)
             .ok_or(SendError::Refused(SendRefusal::NotJoined))?;
-        let message = self.outgoing(room, target, &body.into()).await?;
+        let message = self.outgoing(room, target, body).await?;
         let Some(thread) = thread else {
             return broadcasts::queue(permit, &sdk_room, message, again).await;
         };

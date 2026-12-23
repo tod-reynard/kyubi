@@ -9487,6 +9487,15 @@ promote its candidate questions to
 choices as `D`-records. The plans of 2026-12-18 (media, profile
 switcher, log viewer, terminology) already have their `Q`-numbers.
 
+- [ ] Decide what a mention in a message to several rooms does. Q407's
+      answer and [D132](docs/architecture.md#decision-records) keep
+      mentions and `@room` as mentions in every room; D410, proposed
+      later, sends them as names that call nobody, since a link tells
+      the other rooms of a person they may not know. The code follows
+      D410, while the picker still warns that `@room` may notify a room.
+      Done when the owner has chosen, a record says so, and the picker's
+      words and the sends agree, with a test of each.
+
 - [ ] Forward messages the key pool opened. A message this account shows
       with another local account's key is refused
       ([D252](docs/architecture.md#decision-records)), because the pool
@@ -11196,6 +11205,16 @@ to a verified rule begins with the verus-specifier.
       pass on the proved body, and all three fail on a body that answers
       only `Nothing`, only `Unknown` or the first of the list. The
       frozen spec had no stub of `held_by`.
+
+- [x] Forward a message to several rooms at once
+      ([D235](docs/architecture.md#decision-records)). Done 2026-12-23:
+      the list a message is forwarded from has a tick box for each room
+      (`tab`, or a click), and sends to the ticked ones by the rules of
+      a broadcast (`kyubi-ui` `workspace/forward.rs`, `broadcast.rs`). A
+      file is reviewed once, for all of them. One room is forwarded to
+      as before. Tested: 10 view tests in
+      `view_tests/forward_several.rs` and the actor's send of a text
+      that says how it is read, in `kyubi-matrix`.
 
 - [x] Forward a message to another room
       ([D252](docs/architecture.md#decision-records)). Done 2026-12-22:

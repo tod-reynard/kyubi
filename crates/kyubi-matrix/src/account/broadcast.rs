@@ -45,6 +45,7 @@ use tokio::sync::{broadcast, oneshot};
 use super::actor::{Halts, SendError};
 use super::attachments::{self, ReviewedFile};
 use super::facts::{SendType, room_facts_under};
+use super::mentions::DraftText;
 use super::room_settings::LookupFor;
 use super::rows::{Keys, RoomKey};
 use super::send_as::SendAs;
@@ -100,8 +101,9 @@ pub struct BroadcastSend {
     pub room: RoomKey,
     /// The thread the message replies in; its timeline must be open.
     pub thread: Option<ThreadKey>,
-    /// The text; with a file, its caption, or empty for none.
-    pub body: String,
+    /// The text, which may say how it is read (D235); with a file, its
+    /// caption, or empty for none.
+    pub body: DraftText,
     /// The file the user reviewed, if one is sent (D232).
     pub file: Option<ReviewedFile>,
     /// Whether the user asked for this send again after it failed, which

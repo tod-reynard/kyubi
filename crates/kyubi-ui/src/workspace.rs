@@ -112,7 +112,7 @@ mod emoji_picker;
 mod extents_tests;
 mod focused;
 mod focused_row;
-mod forward;
+pub(crate) mod forward;
 #[cfg(test)]
 mod golden_tests;
 #[cfg(test)]
@@ -2534,6 +2534,7 @@ impl Workspace {
     /// Closes the palette and gives focus back to where it was.
     pub fn close_palette(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.forwards.unpick();
+        let _ticks = self.end_list();
         self.palette = None;
         let back = self.palette_back.take();
         self.sync_focus(window, cx);

@@ -188,19 +188,20 @@ impl Workspace {
         panel: u64,
         places: Vec<FocusHandle>,
         accessibility_id: String,
-        label: &'static str,
+        label: impl Into<SharedString>,
         strong: bool,
         actions: Vec<Box<dyn Action>>,
     ) -> AnyElement {
         let t = &self.tokens;
+        let label = label.into();
         let named = actions.last().map(|action| action.boxed_clone());
-        let tip = self.key_tip_in(Words::OnButton(label.into()), places, move |_| {
+        let tip = self.key_tip_in(Words::OnButton(label.clone()), places, move |_| {
             named.iter().map(|action| action.boxed_clone()).collect()
         });
         div()
             .id(SharedString::from(accessibility_id.clone()))
             .role(Role::Button)
-            .aria_label(label)
+            .aria_label(label.clone())
             .pressable(accessibility_id, click_all(panel, actions))
             .tooltip(tip)
             .cursor_pointer()

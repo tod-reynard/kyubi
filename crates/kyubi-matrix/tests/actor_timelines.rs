@@ -28,6 +28,7 @@ use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::held::Held;
 use kyubi_matrix::account::image_packs::ImagePack;
 use kyubi_matrix::account::links::{LinkCommand, LinkError};
+use kyubi_matrix::account::mentions::{DraftText, ReadAs};
 use kyubi_matrix::account::quiet::{Parts, Quiet};
 use kyubi_matrix::account::read_only::{HeldBack, READ_ONLY};
 use kyubi_matrix::account::room_settings::LookupFor;
@@ -1000,17 +1001,18 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
     let (done, resolved) = oneshot::channel();
     account.command(Command::Threads(ThreadCommand::Resolve { room, row, done }));
     let root = account.answer(resolved).await.expect("a thread's root");
-    let send = |thread, done| {
+    let send_text = |thread, body, done| {
         Command::Broadcast(BroadcastCommand::Send(BroadcastSend {
             send_as,
             room,
             thread,
-            body: "**hello**".to_owned(),
+            body,
             file: None,
             again: false,
             done,
         }))
     };
+    let send = |thread, done| send_text(thread, "**hello**".into(), done);
 
     // Neither the room nor its threads ask before a send here.
     let places = vec![(room, LookupFor::Room), (room, LookupFor::Thread)];
@@ -1035,6 +1037,14 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
         account.command(send(thread, done));
         account.answer(sent).await.expect("the server has it");
     }
+    // A forwarded text says itself how it is read (D235).
+    let typed = DraftText {
+        read_as: ReadAs::Typed,
+        ..DraftText::from("**hello**")
+    };
+    let (done, sent) = oneshot::channel();
+    account.command(send_text(None, typed, done));
+    account.answer(sent).await.expect("the server has it");
     let sent: Vec<Value> = account
         .server
         .server()
@@ -1045,8 +1055,10 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
         .filter(|r| r.url.path().contains("/send/m.room.message/"))
         .filter_map(|r| serde_json::from_slice(&r.body).ok())
         .collect();
-    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert_eq!(sent.len(), 3, "{sent:?}");
     assert!(sent.iter().all(|c| c["body"] == "**hello**"), "{sent:?}");
+    let formatted = |at: usize| sent[at].get("formatted_body").is_some();
+    assert_eq!([0, 1, 2].map(formatted), [true, true, false]);
     assert_eq!(sent[0]["m.relates_to"]["rel_type"], "m.thread");
     assert_eq!(sent[0]["m.relates_to"]["event_id"], "$m2:hs.test");
     assert_eq!(sent[1].get("m.relates_to"), None);
@@ -1079,7 +1091,7 @@ async fn a_stopped_account_keeps_a_broadcasts_message() {
         send_as: SendAs::new(account.handle.acct()),
         room: account.room,
         thread: None,
-        body: "hello".to_owned(),
+        body: "hello".into(),
         file: None,
         again: false,
         done,
@@ -1230,7 +1242,7 @@ async fn a_reviewed_file_goes_to_a_room_and_a_thread_as_their_settings_allow() {
             send_as,
             room,
             thread,
-            body: "as **agreed**".to_owned(),
+            body: "as **agreed**".into(),
             file: Some(ReviewedFile {
                 item: item.clone(),
                 keep_name: false,
@@ -1374,7 +1386,7 @@ async fn a_read_only_account_s_actor_sends_nothing() {
                 send_as,
                 room,
                 thread: None,
-                body: "hello".to_owned(),
+                body: "hello".into(),
                 file: None,
                 again: false,
                 done,

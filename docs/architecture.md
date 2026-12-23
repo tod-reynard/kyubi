@@ -6437,6 +6437,62 @@ Reason: the two sentences were written before the library's source was
 read for the proof. Following them would refuse a broadcast to every
 room with a message on its way.
 
+### D235. A message is forwarded to several rooms by ticking them in the list (proposed)
+
+Built on 2026-12-23. The owner asked for a way to select several rooms
+when forwarding. It adds the case that [D252](#decision-records) lists
+as not built; what D252 says of one room stands.
+
+- **Each room of the list has a tick box.** A click on it, or `tab`,
+  ticks the room; `shift-tab` does so and goes up. With nothing ticked a
+  click or `enter` forwards to one room exactly as before, so the common
+  case costs nothing.
+- **Once a room is ticked, the list only ticks.** A click on a row and
+  `enter` tick or untick it, and the switcher's other keys do the same.
+  Only the button under the list and `secondary-enter`, the key of a
+  broadcast, send. A press meant for one more room must neither send the
+  message to the rest nor drop the ticks.
+- **It is sent as a broadcast** ([D132](#decision-records), D230 to
+  D234), without a second list: the same rooms can receive, the same
+  question comes when several accounts would send or a room asks, one
+  message at a time goes out in each account, and what fails can be sent
+  again. A room that cannot receive the message says why and cannot be
+  ticked. One that is ticked when its account loses its connection keeps
+  the tick, says why, and can be unticked. A room of two accounts is
+  ticked in one of them. Going back from the question opens the list
+  with its ticks.
+- **A text goes out at once,** also with one room ticked, and the window
+  stays where it is. That is the difference from D252, where the
+  composer shows what will be sent: here the list shows the message, the
+  rooms, how many go through which account, and a button that says
+  "Send". No composer and no draft is touched.
+- **What is sent** follows D252: nothing names the room or the sender it
+  came from, nobody is mentioned, and an emote becomes a text. A person
+  the message links to is only a name, as in any message to several
+  rooms (D410); a link to a room stays, since it is often what the
+  message is about. The row is read when the message is sent, and once
+  more after a question: a message deleted or edited meanwhile is
+  refused. A text without formatting goes as it is. One with formatting
+  is written as Markdown and read as such in every room, whatever
+  `composer.markdown` says there: the setting is about what is typed,
+  and no room is opened to read it. A message that no Markdown hides
+  again is refused.
+- **A file is reviewed once,** in the first ticked room that can receive
+  it, which opens for it as in D252. The review names all the rooms and
+  the accounts, and its button sends to them by D232: each account
+  uploads for itself. From that press on nothing in the review changes,
+  and closing it stops the file while no room has it. The first room's
+  settings say how the file is processed, and each room's own whether it
+  may go there.
+- **The module decides.** Where `features.broadcast` is off for the room
+  the message is in, the list has no tick boxes.
+
+Reason: other clients put a tick box in the list they forward from, so a
+newcomer finds it, and every rule that keeps a broadcast from linking
+accounts or reaching a room twice already exists. Opening the
+broadcast's own picker instead would have replaced the list, and its
+order, at the first tick.
+
 ### D240. Each active profile has its own workspace, and a switch changes which one a window shows (proposed)
 
 Chosen on 2026-12-22 for the profile switcher (D134;
