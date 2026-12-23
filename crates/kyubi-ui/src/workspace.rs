@@ -12,13 +12,11 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, Context, Entity, FocusHandle, Focusable as _, IntoElement, ParentElement, Pixels,
-    Render, Role, SharedString, Styled, Subscription, WeakEntity, Window, WindowAppearance, div,
-    prelude::*, relative, rems,
+    Render, Role, SharedString, Styled, Subscription, WeakEntity, Window, div, prelude::*,
+    relative, rems,
 };
 use gpui_base::input::{self, InputAccessibility, Paste, TextareaState};
-use kyubi_core::appearance::{
-    self, AppearanceMode, ContrastSetting, OsAppearance, ThemeMode, ZoomStep,
-};
+use kyubi_core::appearance::{ThemeMode, ZoomStep};
 use kyubi_core::capture::CaptureRead;
 use kyubi_core::completion::MenuStep;
 use kyubi_core::composer::{
@@ -1016,9 +1014,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Asks the core which theme mode to use and applies it (AP-1). The
-    /// conversions of `WindowAppearance` and `appearance.mode` are the only
-    /// shell part. Without a settings store, or where the setting cannot be
+    /// Asks the core which theme to use (`Look::wanted`) and applies it.
+    /// Without a settings store, or where the setting cannot be
     /// read, the window follows the system, the setting's default. Reads
     /// the identity colours' switches, the focused panel's border and the
     /// status bar's parts too (D116, D117, D420), each its default where it
@@ -1032,10 +1029,6 @@ impl Workspace {
         if !self.shown {
             return;
         }
-        let os = match window.appearance() {
-            WindowAppearance::Light | WindowAppearance::VibrantLight => OsAppearance::Light,
-            WindowAppearance::Dark | WindowAppearance::VibrantDark => OsAppearance::Dark,
-        };
         let (setting, identity, status_bar) = {
             let stack = cx.try_global::<SettingsGlobal>().and_then(|settings| {
                 settings
@@ -1070,21 +1063,8 @@ impl Workspace {
         crate::emoji::set_style(setting.emoji);
         let expand = setting.expand_palette;
         let zoom = setting.zoom;
-        let contrast = match setting.contrast {
-            kyubi_settings::groups::Contrast::System => ContrastSetting::System,
-            kyubi_settings::groups::Contrast::Normal => ContrastSetting::Normal,
-            kyubi_settings::groups::Contrast::High => ContrastSetting::High,
-        };
-        let setting = match setting.mode {
-            kyubi_settings::groups::AppearanceMode::System => AppearanceMode::System,
-            kyubi_settings::groups::AppearanceMode::Light => AppearanceMode::Light,
-            kyubi_settings::groups::AppearanceMode::Dark => AppearanceMode::Dark,
-        };
-        self.mode = appearance::resolve(setting, os);
-        let look = Look {
-            mode: self.mode,
-            high_contrast: appearance::use_high_contrast(contrast, os_contrast::now(cx)),
-        };
+        let look = Look::wanted(&setting, window, cx);
+        self.mode = look.mode;
         self.tokens = Tokens::with_expansion(look, expand);
         self.which_key
             .update(cx, |keys, cx| keys.draw_in(self.tokens.clone(), cx));

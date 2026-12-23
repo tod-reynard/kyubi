@@ -41,13 +41,18 @@ pub enum BookError {
     /// A registry that only a lost key opened could not be set aside.
     #[error("the unreadable account registry could not be set aside")]
     SetAside(#[source] std::io::Error),
-    /// The root held accounts before the harness file was put there, or the
-    /// fixture store lost its key: nothing was changed (ST-18).
+    /// The store has no key for the registry that is there, and is not one
+    /// whose missing key means that it was lost: the root held accounts
+    /// before the harness file was put there, or the fixture store lost its
+    /// key. Nothing was changed (ST-18).
     #[error(
-        "this data root has a harness file and an account registry the harness did not write; \
-         nothing in it was changed"
+        "this data root holds accounts that its secret store has no key for, as when a harness \
+         file is put beside them; nothing in it was changed"
     )]
-    NotTheHarnessRegistry,
+    NotThisStores,
+    /// It could not be told whether there is a registry.
+    #[error("could not look for the account registry")]
+    Look(#[source] std::io::Error),
     /// Every label number or every order is taken (ST-6, ST-7).
     #[error("no label number or order is left for a new account")]
     Exhausted,
@@ -92,17 +97,19 @@ impl AccountBook {
     ///
     /// # Errors
     ///
-    /// [`BookError::NotTheHarnessRegistry`] when the core refuses, with
+    /// [`BookError::NotThisStores`] when the core refuses, with
     /// nothing changed; when the store or the file system fails; or when the registry is
     /// there with its key but does not open, which this module never
     /// replaces.
     pub fn open(store: &dyn SecretStore, data: &Path) -> Result<Self, BookError> {
         let key = StateKey::read(store).map_err(BookError::Key)?;
         let file = data.join(REGISTRY_FILE);
-        let exists = file.exists();
+        // A look that fails stops the start: taken for "no", it would have a
+        // fresh key and registry made beside the accounts that are there.
+        let exists = file.try_exists().map_err(BookError::Look)?;
         let (key, registry, set_aside) =
             match kyubi_core::storage::state_key_action(store.kind(), key.is_some(), exists) {
-                StateKeyAction::Refuse => return Err(BookError::NotTheHarnessRegistry),
+                StateKeyAction::Refuse => return Err(BookError::NotThisStores),
                 StateKeyAction::UseExisting => {
                     let key = key.ok_or(BookError::Key(StoreError::BadName))?;
                     let registry = Registry::load(data, &key)

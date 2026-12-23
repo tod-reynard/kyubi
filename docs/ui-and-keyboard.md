@@ -1782,6 +1782,29 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   take GPUI focus and restore it on close, and they never change the
   workspace's `focus` field ([Focus rules](#focus-rules)).
 
+### The passphrase window
+
+*Built, 2026-12-23 ([D392](architecture.md#decision-records)).* On a
+system without a keyring a small window of its own comes before the main
+one (`kyubi-ui`'s `unlock.rs`). There is no workspace yet, so it is no
+panel and has no palette. It has three forms, by the core's answer
+(ST-20):
+
+- **Enter your passphrase**, where there is a `keys.enc`: one masked
+  field.
+- **Choose a passphrase**, at the first start: what it is for, that a
+  lost one cannot be recovered, and two masked fields.
+- **Kyubi cannot open your accounts**, where the accounts are sealed
+  under a keyring that did not open: no field, and that nothing was
+  changed. Kyubi ends with a failure's exit code once it is closed.
+
+Focus starts in the first field. `enter` in a field (`unlock::Submit`)
+does what the first button does, `tab` goes through fields and buttons,
+and `ctrl-q` (`cmd-q`) or the Quit button quits (`unlock::Quit`), as
+closing the window does. A passphrase that will not do, or does not open
+the keys, is said in an `Alert` under the fields, which are then empty
+again. The fields publish no value.
+
 ### The inbox
 
 The view `Notifications`, titled "Inbox"

@@ -75,6 +75,7 @@ pub mod stage;
 mod switcher_order_tests;
 pub mod syntax;
 pub mod theme;
+pub mod unlock;
 pub mod views;
 pub mod which_key;
 pub mod widgets;

@@ -26,6 +26,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use eyeball_im::VectorDiff;
 use futures_util::StreamExt as _;
 use kyubi_core::attachment::Unstrippable;
+use kyubi_core::identity_reset::OwnKeysInput;
 use kyubi_core::invite::{self, InviteAction, InviteInput, PendingInvites};
 use kyubi_core::key_verification::{self, FlowAction, Party, RequestPermit, RequestStep};
 use kyubi_core::notify::SharedEvent;
@@ -77,6 +78,7 @@ use super::filter::{self, TimelineClaims};
 use super::focused::{FocusCommand, FocusEvent, FocusTarget, Focused};
 use super::held::{self, Held, HeldSends};
 use super::identity_reset::{self, RecoveryAct, ResetMove, ResetReport};
+use super::late;
 use super::links::{self, LinkCommand};
 use super::mark_read::{MarkRead, MarkReader};
 use super::members::{Members, MembersCommand, MembersEvent};
@@ -121,7 +123,7 @@ use super::threads::{
 use super::tor_service::AccountTor;
 use super::typing::Typists;
 use super::unread::{self, UnreadCommand};
-use super::{ReceiveFrom, Threading};
+use super::{BackupDownload, ReceiveFrom, Threading};
 use crate::key_pool::{self, KeyPool, Seat};
 use crate::log_events;
 use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
@@ -131,6 +133,7 @@ mod bridge;
 mod forward_tests;
 mod gate;
 mod halt;
+mod own_keys;
 mod resend;
 mod restart;
 mod session;
@@ -803,6 +806,11 @@ pub struct Options {
     pub pool: Option<KeyPool>,
     /// The `encryption.receive_from` the account's client was built with.
     pub receive_from: ReceiveFrom,
+    /// The `encryption.backup_download` the account's client was built with:
+    /// whether the account fetches single keys from its backup (KS-42).
+    /// Only an account in a key pool does, since the pool's seat is what
+    /// sees its rows; the account manager gives every account one.
+    pub backup_download: BackupDownload,
     /// The `encryption.send_to` the account's client was built with, which
     /// the person panel tells each device's answer by.
     pub send_to: super::SendTo,
@@ -1833,8 +1841,17 @@ pub async fn start_prepared(
         crypto::watch_status(client.clone(), events.clone()).instrument(span.clone()),
     ));
     let (incoming, incoming_rx) = mpsc::unbounded_channel();
+    tasks.push(tokio::spawn(
+        own_keys::watch(client.clone(), incoming.clone()).instrument(span.clone()),
+    ));
+    let requests = Arc::new(late::Requests::default());
+    tasks.push(tokio::spawn(
+        late::watch(client.clone(), Arc::clone(&sync), Arc::clone(&requests))
+            .instrument(span.clone()),
+    ));
     let to_device = incoming.clone();
     let in_room = incoming.clone();
+    let seen = Arc::clone(&requests);
     let handlers = vec![
         client.add_event_handler(
             move |event: ToDeviceKeyVerificationRequestEvent, client: Client| {
@@ -1852,6 +1869,7 @@ pub async fn start_prepared(
         ),
         client.add_event_handler(move |event: OriginalSyncRoomMessageEvent, client: Client| {
             let in_room = in_room.clone();
+            let seen = Arc::clone(&seen);
             async move {
                 if let MessageType::VerificationRequest(_) = &event.content.msgtype
                     && let Some(request) = client
@@ -1859,6 +1877,7 @@ pub async fn start_prepared(
                         .get_verification_request(&event.sender, &event.event_id)
                         .await
                 {
+                    seen.add(request.clone());
                     let _sent = in_room.send(Incoming::Request(request));
                 }
             }
@@ -1925,7 +1944,14 @@ pub async fn start_prepared(
     };
     let seat = seat.map(|(seat, seat_tasks)| {
         let _entered = span.enter();
-        tasks.extend(key_pool::spawn(&seat, seat_tasks, acct, &client, &keys));
+        tasks.extend(key_pool::spawn(
+            &seat,
+            seat_tasks,
+            acct,
+            &client,
+            options.backup_download,
+            &keys,
+        ));
         seat
     });
     let polls = Polls::new(client.clone(), keys.clone(), state.clone());
@@ -2029,7 +2055,9 @@ pub async fn start_prepared(
             incoming_rx,
             handlers,
             flows: HashMap::new(),
+            requests,
             reset: identity_reset::Reset::new(),
+            asking: own_keys::Asking::new(),
             flow_rooms: HashMap::new(),
             invites: PendingInvites::empty(),
             next_key: 0,
@@ -2095,8 +2123,12 @@ struct Actor {
     incoming_rx: mpsc::UnboundedReceiver<Incoming>,
     handlers: Vec<EventHandlerHandle>,
     flows: HashMap<FlowKey, Flow>,
+    /// The same requests, for the readings of late messages (D395).
+    requests: Arc<late::Requests>,
     /// The reset of the account's identity (D390).
     reset: identity_reset::Reset,
+    /// The requests for the account's own keys (D393).
+    asking: own_keys::Asking,
     /// The direct room of each running in-room flow, subscribed to while
     /// the flow runs.
     flow_rooms: HashMap<FlowKey, OwnedRoomId>,
@@ -2346,6 +2378,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 continue;
             }
             Some(stepped) = actor.gate.recovered.recv() => {
+                actor.own_keys(OwnKeysInput::Online).await;
                 if stepped.returned {
                     actor.polls.returned();
                 }
@@ -2369,6 +2402,12 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }
             Some(signal) = actor.restart.signals.recv() => {
                 actor.restart.take(signal);
+                actor.own_keys_first_answer(signal).await;
+                continue;
+            }
+            () = restart::due(&mut actor.asking.timer) => {
+                actor.asking.timer = None;
+                actor.own_keys(OwnKeysInput::WaitOver).await;
                 continue;
             }
             () = restart::due(&mut actor.restart.timer) => {
@@ -2624,12 +2663,13 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let _answered = done.send(logged("renew_recovery_key", result));
             }
             Command::ResetIdentity { by_user, done } => {
-                let result = actor.reset_move(by_user);
+                let result = actor.reset_move(by_user).await;
                 let _answered = done.send(logged("reset_identity", result));
             }
             Command::Recover { key, done } => {
                 let _busy = actor.busy.raise();
                 let result = actor.recover(&key).await;
+                actor.own_keys(OwnKeysInput::Read).await;
                 let _answered = done.send(logged("recover", result));
             }
             Command::SendReply {
@@ -3174,6 +3214,7 @@ async fn serve(mut actor: Actor) {
     for task in actor.tasks.drain(..) {
         let _ended = task.await;
     }
+    actor.asking.drop_request().await;
     if let Some(seat) = &actor.seat {
         seat.leave();
     }
@@ -3373,12 +3414,15 @@ impl Actor {
             Incoming::Reset(answer) => {
                 self.resume_sync().await;
                 let turn = self.reset.answer(answer);
-                self.reset_turn(turn);
+                self.reset_turn(turn).await;
             }
+            Incoming::OwnKeysMoved => self.own_keys(OwnKeysInput::Read).await,
+            Incoming::OwnKeysAnswered(number) => self.own_keys_answered(number).await,
             Incoming::Ended(flow) => {
                 if self.flow_rooms.remove(&flow).is_some() {
                     self.subscribe_rooms().await;
                 }
+                self.own_keys(OwnKeysInput::Read).await;
             }
         }
     }
@@ -3400,6 +3444,7 @@ impl Actor {
         }) {
             return flow;
         }
+        self.requests.add(request.clone());
         let flow = FlowKey(self.fresh());
         self.tasks.push(tokio::spawn(
             crypto::watch_flow(
@@ -3407,6 +3452,7 @@ impl Actor {
                 request.clone(),
                 self.events.clone(),
                 self.incoming.clone(),
+                (self.client.clone(), Arc::clone(&self.sync)),
             )
             .in_current_span(),
         ));
@@ -3842,11 +3888,11 @@ impl Actor {
     }
 
     /// Takes the user's move in a reset of the account's identity.
-    fn reset_move(&mut self, by_user: ResetMove) -> CryptoOutcome {
+    async fn reset_move(&mut self, by_user: ResetMove) -> CryptoOutcome {
         let user = self.client.user_id().ok_or(CryptoError::NoSession)?;
         let verifying = self.none_going_with(user).is_err();
         let turn = self.reset.take(by_user, verifying)?;
-        self.reset_turn(turn);
+        self.reset_turn(turn).await;
         Ok(())
     }
 
@@ -3865,8 +3911,11 @@ impl Actor {
     }
 
     /// Tells the UI where the reset stands and starts the call the core
-    /// asked for, which answers through [`Incoming::Reset`].
-    fn reset_turn(&mut self, turn: identity_reset::Turn) {
+    /// asked for, which answers through [`Incoming::Reset`]. A request for
+    /// the account's own keys ends first (IR-23): its answer, from before the
+    /// server took the new keys, would undo them (B333).
+    async fn reset_turn(&mut self, turn: identity_reset::Turn) {
+        self.own_keys(OwnKeysInput::Read).await;
         if let Some(key) = turn.key {
             let _sent = self.events.send(AccountEvent::NewRecoveryKey(key));
         }
