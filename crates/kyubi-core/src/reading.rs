@@ -1266,6 +1266,18 @@ impl Reading {
         None
     }
 
+    /// The number of the event the receipt held stands on: where the way to
+    /// the first new message leads while there is no line (RR-3).
+    ///
+    /// It is none where the account had no receipt.
+    pub fn held(&self) -> (event: Option<u64>)
+        ensures
+            event == self@.event,
+    {
+        let _ = self;
+        None
+    }
+
     /// Decides what the buttons over the messages show.
     ///
     /// - RR-7: `first` while the room does not look for its mark, the first

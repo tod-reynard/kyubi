@@ -53948,3 +53948,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   false, either the room looks or there is a line, which is the first
   half of `lemma_rr4_the_same_receipt_starts_over_once`; the second is
   that `Mark::Before` is never loaded.
+
+- **Second audit** (verus-auditor, 2026-12-23, of the third freeze): no
+  clause found wrong, and four remarks. Two are settled before the
+  proof. Nothing told the shell which event the receipt held stands on,
+  so the button had nowhere to lead once the receipt had moved: `held`
+  says it, and section 119 has the shell look for that event. A room
+  without a receipt opened before its rows had nothing new ever after:
+  the shell opens with rows only. Two stay as they are: the same receipt
+  with a row that a gap took away begins no search, and a line drawn for
+  the same receipt forgets which rows were seen.

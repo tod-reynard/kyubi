@@ -31014,7 +31014,9 @@ the timeline's rows, so under [D15](architecture.md#decision-records)
 the core makes them: `kyubi-core::reading`, specified by the
 verus-specifier with stub bodies on 2026-12-23, frozen a second time
 that day, after its audit (D89), and a third time, after D520 was
-completed for two cases of RR-4; not proved yet.
+completed for two cases of RR-4; `held` and the duties to call `opened`
+with rows and to look for the held event followed the second audit. Not
+proved yet.
 
 *Sketch (as frozen the third time; the signatures are those of the
 second):*
@@ -31042,6 +31044,7 @@ impl Reading {
     pub fn shows_newest(&self, at_end: bool) -> bool;
     pub fn drawn(&mut self, rows: &[ReadRow], screen: Screen);
     pub fn line(&self) -> Option<u64>;
+    pub fn held(&self) -> Option<u64>;
     pub fn buttons(&self, rows: &[ReadRow], screen: Screen) -> Buttons;
     pub fn next_mention(&self, rows: &[ReadRow], screen: Screen) -> Option<usize>;
     pub fn went_to_first(&mut self);
@@ -31073,7 +31076,14 @@ What the shell is to do:
   it is waited for.
 - **It calls `look` with each page of the timeline that is answered,**
   whoever asked for it, and with each batch of rows while `awaits_mark`
-  says so.
+  says so. Once the room does not look, that is with where the event of
+  `held` stands, not the receipt as it is by then: the receipt goes out
+  for the newest message soon after a search was given up, and the mark
+  would never be found again.
+- **It calls `opened` once the timeline has rows,** since a missing
+  receipt is stood for by the newest of them (RR-3).
+- **The way to the first new message** leads to the line's row, and
+  while there is no line to the event of `held`: in an event panel.
 - **On `Older` it asks for one page,** through the timeline's one
   request at a time (TL-12). Where one is out already, its answer serves
   for both.
@@ -31326,7 +31336,7 @@ looked up in one pass:
 
 | Function | Work |
 |---|---|
-| `entry`, `acted`, `searching`, `shows_newest`, `line`, `went_to_first` | none over the rows |
+| `entry`, `acted`, `searching`, `shows_newest`, `line`, `held`, `went_to_first` | none over the rows |
 | `awaits_mark` | one pass at most, up to the mark's row |
 | `opened`, `look`, `read_again` | three passes at most |
 | `drawn` | one pass for the places of the mark and of the newest new row that was seen, then the rows on screen, and those below it down to the first the selection may rest on |
