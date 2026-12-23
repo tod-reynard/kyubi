@@ -58246,3 +58246,113 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: until the proof lands no preview asks for anything, none
   draws a message, and every one says that it is loading.
+
+### 2026-12-23, Previews of rooms not joined, verified
+
+- **Component and properties**:
+  [143. Previews of rooms not joined](verification.md#143-previews-of-rooms-not-joined),
+  RV-1 to RV-13, in `kyubi-core::room_preview`, against the spec frozen
+  for the second time in `70c6ca80`. Proved: all thirteen, that is the
+  whole contracts of `new`, `act`, `answered`, `page_room`, `under_way`,
+  `older_left`, `says` and `drawn`, whose bodies were stubs, the type
+  invariants of `Preview` and `PreviewPermit` where they are made, and
+  `lemma_rv5_one_act_sends_little`, `lemma_rv5_a_preview_sends_little`
+  and `lemma_rv12_whatever_comes`, which failed with their empty bodies.
+  The other seven lemmas verified before and are unchanged. Not proved:
+  none. The entry of the specification is
+  ["Previews of rooms not joined, not verified"](#2026-12-23-previews-of-rooms-not-joined-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: counted by a script without blank and comment lines,
+  `room_preview.rs` has 1,805 lines, 585 more than the frozen spec: 250
+  of bodies of exec functions, the permit's three readers included, 140
+  of signatures and contracts of private exec functions, loop invariants
+  and `proof` blocks, and 242 of private lemmas and the specification
+  functions they use. These 632 count again the lines of `new`, of the
+  readers and of the braces that the frozen file had. So 1.5 lines of
+  proof to a line of code, the frozen spec not counted.
+
+- **Effort**: one session of about an hour. Verus ran on CI alone; the
+  container ran plain builds of `kyubi-core` and its tests, of which
+  there are none.
+  - First bodies and proofs, `9ad23b84`: 68 of the module verified and 1
+    error (on-ci run 51393260620); the whole crate 8,179 and 1
+    (check-verus run 51393264095). The error was the last clause of
+    `drawn`, that an edit which is not taken is there once more, and a
+    resource limit, not a wrong answer. The proof had in hand "each
+    event that does not count is there once more" for all events, and
+    each event that names brings the next. With what is so of a row in
+    one lemma (`lemma_drawn`) and the second event from a lemma called
+    for the one at hand (`lemma_another`), `drawn` took 0.9 million
+    rlimit units (on-ci run 51396826674: 71 verified, 0 errors).
+    `just lint` failed on the same push, on the layout alone, since
+    verusfmt is not in the container; its run on CI gave the layout of
+    the next commit, `e485d664`.
+  - The trim pass (on-ci run 51398247478) took out each of 29 hints
+    alone and then those not needed together. Eight went, and with them
+    five that stood inside one of them; the other 16 are needed. The
+    trimmed text verified with the default solver seed and six others,
+    the dearest function at 1.3 million units of the 30 million a
+    function may take.
+  - The gate on `80cc4b0a` (check-verus run 51399494976),
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    8,182 verified, 0 errors, for the whole crate, in 6 min 35 s with
+    the build of vstd. The erasure build passed in the same run, and
+    clippy, verusfmt and the API scan in check run 51399494949.
+
+- **Exec bugs a failed proof exposed**: none. The one failed run was a
+  resource limit in a proof, and the bodies are those of the first
+  commit.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it. Slip (37) concerns `Preview::permit` now,
+  which makes every permit from the state its request is under way in,
+  and slip (41) `text_of`.
+
+- **Second check**: none yet, as in the entry above; the `TODO.md` item
+  "The tests of previews of rooms not joined" stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. `?` on an `Option`, or-patterns
+  inside a tuple pattern and match arms with a guard verify.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the second freeze, `70c6ca80`, was not audited before
+  the proof. Its changes are the answers to the audit of the first, and
+  no auditor has read them against D730 and D731. That touches all of
+  RV-1 to RV-5, whose state moved into the core, and RV-12 and RV-13,
+  which are new. So that these are proved says that the code meets the
+  statements, not that an auditor found the statements right. The prover
+  changed no specification function, `requires`, `ensures` or public
+  signature, checked by a comparison of the file with the frozen one,
+  and found no statement false or unprovable, and no gap. The component
+  is on the high-stakes list, for RV-1 to RV-5; the owner has not read
+  the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what `kyubi-matrix` does with the permits, the
+  events and the counts, and what section 143 lists under *Not proved*.
+
+- **Notes**: RV-5 is three inductions over a run: answers with a page
+  under way, answers with the summary under way, and any steps from any
+  state a preview can be in, where what is left of the last act's five
+  requests comes on top. `drawn` looks at the kind and the flag of an
+  event before it searches for its ID, and in a search for edits at the
+  relation before the edit's own ID, so the comparisons section 143
+  counts are mostly of one kind and one number.
