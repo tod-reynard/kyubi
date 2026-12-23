@@ -58066,38 +58066,48 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Component and properties**:
   [144. Asking to join](verification.md#144-asking-to-join), KN-1 to
-  KN-12, in `kyubi-core::knocking`, for
-  [D740, D741 and D742](architecture.md#decision-records). Specified and
-  frozen; not proved.
+  KN-14, in `kyubi-core::knocking`, for
+  [D740, D741 and D742](architecture.md#decision-records). Specified,
+  frozen, audited and frozen again with the changes the audit led to;
+  not proved.
+
 - **Kind**: core (`kyubi-core`).
+
 - **Versions**: Verus `0.2026.11.22.1ce6a59`,
   `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
 - **Model and effort**: the specification, `claude-opus-5-6`, as the
   verus-specifier, a subagent of the session that wrote D740 to D742 and
   its shell code (Claude Code harness, cloud container), at a
-  reasoning-effort setting of 8. No switch of model; no subagent was
-  started.
-- **Size**: `knocking.rs` has 1406 lines: 23 specification functions,
-  four of them open and for the second statements, the views and the
-  permit's two apart, 21 lemmas with empty bodies, and ten exec stubs.
-  Exec and proof lines were not counted apart.
-- **Effort**: one session, with Verus in the session's own container and
-  not on CI. The first run found the text well formed. The module alone
+  reasoning-effort setting of 8, and the same again for the second
+  freeze. No switch of model; no subagent was started. The audit:
+  `claude-fable-5-2`, as the verus-auditor, at effort `high`.
+
+- **Size**: as frozen again, `knocking.rs` has 1,836 lines: 31
+  specification functions, eight of them open and for the second
+  statements, the views and the permit's two apart, 29 lemmas with empty
+  bodies, and twelve exec stubs. Exec and proof lines were not counted
+  apart.
+
+- **Effort**: two sessions, with Verus in the session's own container
+  and not on CI. The first froze 1,406 lines. The module alone
   (`verus crates/kyubi-core/src/lib.rs --verify-only-module knocking`),
-  100 s, nearly all of it reading the crate: 17 verified and 24 errors,
-  each a postcondition of one of the ten stubs or of 14 lemmas. Seven
-  lemmas hold as they stand: the two of KN-1, KN-2's, KN-3's on
-  confirming, KN-5's, KN-8's on who came in quiet and KN-9's on a look.
-  The whole crate the same way with `--no-cheating`, in 7 min 9 s beside
-  another build: 8,125 verified and 27 errors, 24 of them these. The
-  other three are resource limits in `announce::failed`,
-  `attachment::saved` and `layout::relocate`; the same three fail the
-  same way in a copy of the commit before, so they are not this
-  change's. CI's gate, which runs through cargo, has not been compared.
-  Clippy with warnings denied, rustdoc and the API scan passed. Not run:
-  `just`, and verusfmt, which is not installed there, so the layout is
-  by hand and may change once.
+  98 s for the second, nearly all of it reading the crate: the text was
+  well formed at the first run, 23 verified and 34 errors, each a
+  postcondition of one of the twelve stubs or of 22 lemmas. Seven lemmas
+  hold as they stand: the two of KN-1, KN-2's, KN-3's on confirming,
+  KN-5's and the two of KN-14. The whole crate was run for the first
+  freeze only, the same way with `--no-cheating`, in 7 min 9 s beside
+  another build: besides the errors of this module, three resource
+  limits in `announce::failed`, `attachment::saved` and
+  `layout::relocate`, which fail the same way in a copy of the commit
+  before. No other module reads this one. CI's gate, which runs through
+  cargo, has not been compared. Clippy with warnings denied, rustdoc and
+  the API scan passed both times. Not run: `just`, and verusfmt, which
+  is not installed there, so the layout is by hand and may change once.
+
 - **Exec bugs a failed proof exposed**: none. No body is written.
+
 - **Second statements**: KN-1: the seven clauses of `way_in`,
   `lemma_kn1_what_a_refused_join_changes`,
   `lemma_kn1_the_ways_in_values`. KN-2: the five clauses on refusals,
@@ -58107,23 +58117,34 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_kn3_confirming_only_answers_the_question`,
   `lemma_kn3_what_a_permit_stands_for`. KN-4: the clause with
   `spec_stands_at`, `lemma_kn4_blanks_at_the_ends_change_nothing`,
-  `lemma_kn4_the_reason_in_values`. KN-5: the six clauses of `outcome`,
-  `lemma_kn5_a_request_is_answered_once`. KN-6: the clause in numbers,
+  `lemma_kn4_the_reason_in_values`. KN-5: the seven clauses of
+  `outcome`, `lemma_kn5_a_request_is_answered_once`. KN-6: the three
+  clauses in numbers, with `spec_may_let_in` and `spec_may_turn_down`,
   `lemma_kn6_a_listed_request_can_be_answered`,
   `lemma_kn6_who_is_told_in_values`. KN-7: the clause of `heard` on
   `notify`, `lemma_kn7_at_most_one_between_two_looks`,
+  `lemma_kn7_at_most_one_for_each_person`,
   `lemma_kn7_told_exactly_when_somebody_new_came`,
   `lemma_kn7_quiet_does_not_use_it_up`, `lemma_kn7_a_day_by_example`.
-  KN-8: the clauses of `heard` on `seen`,
+  KN-8: `spec_takes_in` in the contracts of `heard` and `looked`,
+  `lemma_kn8_who_was_seen_stays_seen`,
+  `lemma_kn8_coming_back_is_not_new`,
   `lemma_kn8_who_came_in_quiet_is_not_told_of_later`,
-  `lemma_kn8_coming_back_is_not_new`, `lemma_kn8_the_watch_stays_small`.
-  KN-9: the clauses of `new` and `looked`,
+  `lemma_kn8_the_watch_stays_small`, `lemma_kn8_the_limit_in_values`.
+  KN-9: the clauses of `new`, `looked` and `heard` on `start`,
   `lemma_kn9_what_a_start_finds_is_not_told_of`,
   `lemma_kn9_a_look_starts_over`. KN-10: the clauses of `shown_reason`
   by code point, `lemma_kn10_character_by_character`,
   `lemma_kn10_what_is_drawn_in_values`. KN-11: the clauses over
   `spec_plain_line`, the same values. KN-12 (totality) has no clause of
-  its own: no public function has a `requires`.
+  its own: no public function has a `requires`. KN-13: the clauses of
+  `newest` that compare times,
+  `lemma_kn13_only_a_newer_request_goes_before`,
+  `lemma_kn13_each_request_has_its_own_place`,
+  `lemma_kn13_the_places_in_values`. KN-14: the clauses of `read_wait`,
+  `lemma_kn14_the_wait_ends_when_the_gap_is_over`,
+  `lemma_kn14_the_wait_in_values`.
+
 - **Mutants**: planned for the independent mutation pass (D84); none run
   but the stubs, each of which fails. Misreadings, applied to the
   specification function and the body together: (1) KN-1,
@@ -58140,58 +58161,126 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   reason, the values; (9) KN-4, an empty reason sent as an empty text:
   the same; (10) KN-5, `by_self` read for a ban or an invitation too, or
   turned round: the clauses, KN-5's lemma; (11) KN-5, an outcome for a
-  room the client no longer has: the clause on `None`; (12) KN-6, listed
-  only where the account may invite, or only where all three are
-  allowed: the clause in numbers, the values; (13) KN-6, a member at
-  equal power who may remove others: the same; (14) KN-7, the first list
-  told of: the clause on `notify`, KN-9's first lemma; (15) KN-7, told
-  while somebody seen is not on the list (any change of it): the clause;
-  (16) KN-7, quiet uses the notification up (the stage becomes `Told`):
-  the clause on `Told`, `lemma_kn7_quiet_does_not_use_it_up`; (17) KN-8,
-  who came in quiet not taken as seen: the last clause of `heard`,
-  `lemma_kn8_who_came_in_quiet_is_not_told_of_later`; (18) KN-8, every
-  list taken as seen, also outside quiet, so that who withdrew is new
-  again: the clause on `seen` outside quiet,
-  `lemma_kn8_coming_back_is_not_new`; (19) KN-8, the lists added up: the
-  clause on `asking`, `lemma_kn8_the_watch_stays_small`; (20) KN-9, a
-  look before the first list starts the watch: the clause of `looked` on
-  `First`; (21) KN-9, a look adds to who was seen: the clause on `seen`;
-  (22) KN-10, what reorders text replaced by a space, or a control
-  character left out: `lemma_kn10_character_by_character`; (23) KN-10,
-  U+200E, U+200F or U+061C not among them, or the joiner U+200D among
-  them: the literal clauses, the values; (24) KN-11, the cut before the
-  cleaning or before the blanks go: the values with 40 blanks and marks;
-  (25) KN-11, `cut` said of exactly 500: the clauses over
-  `spec_plain_line`. Slips, the body alone: (26) the permit holds the
-  reason as typed; (27) the room and the facts of the permit swapped for
-  another room; (28) `heard` compares with the first of who was seen
-  only; (29) the loop over the list stops one short; (30) `heard` copies
-  the list after it told; (31) `looked` keeps `Told`; (32)
-  `shown_reason` drops the blanks before the cleaning only, or not after
-  the cut; (33) the cut one character short; (34) `reason` answers
-  `Some("")`.
+  room the client no longer has: the clause on `None`; (12) KN-6, told
+  wherever the account may invite, or listed only where all three are
+  allowed: the clauses in numbers, the values; (13) KN-6, a member at
+  equal power who may remove others told: the same; (14) KN-7, a start's
+  list told of: the clause on `notify`, KN-9's first lemma; (15) KN-7,
+  told while somebody seen is not on the list (any change of it): the
+  clause; (16) KN-7, quiet uses the notification up (the stage becomes
+  `Told`): the clause on `Told`, `lemma_kn7_quiet_does_not_use_it_up`;
+  (17) KN-8, who came in quiet not taken as seen: `spec_takes_in`,
+  `lemma_kn8_who_came_in_quiet_is_not_told_of_later`; (18) KN-8, a list
+  takes the place of the one before, as in the first freeze:
+  `spec_takes_in`, `lemma_kn8_who_was_seen_stays_seen`; (19) KN-8, never
+  forgetting, or a limit of 500: `spec_takes_in`, the limit in values;
+  (20) KN-9, a start's list ends the wait for a look, or begins it: the
+  clause of `heard` on `start`; (21) KN-9, a look forgets who was seen
+  before: `spec_takes_in` for `looked`; (22) KN-10, what reorders text
+  replaced by a space, or a control character left out:
+  `lemma_kn10_character_by_character`; (23) KN-10, U+200E, U+200F or
+  U+061C not among them, or the joiner U+200D among them: the literal
+  clauses, the values; (24) KN-11, the cut before the cleaning or before
+  the blanks go: the values with 40 blanks and marks; (25) KN-11, `cut`
+  said of exactly 500: the clauses over `spec_plain_line`; (35) KN-5, a
+  request ended by nobody knows whom said to be turned down, as before
+  the audit: the clauses on `Ended` and `TurnedDown`; (36) KN-6,
+  read-only ignored, or hiding only the notification: the clauses, the
+  values; (37) KN-7, the list that brought the notification not taken as
+  seen: `spec_takes_in`, `lemma_kn7_at_most_one_for_each_person`, the
+  day; (38) KN-8, the length of the list counted towards the limit in
+  place of its new people: the limit in values (1,999 and a list of 500
+  with one new), `lemma_kn8_who_was_seen_stays_seen`; (39) KN-8, the
+  limit reached at 2000 and not above it: the same; (40) KN-13, the
+  oldest first, or of two at one time the later position first: the
+  clauses, the values; (41) KN-13, the first 500 as they are handed in,
+  put in order after that: the clause on what is left out; (42) KN-14,
+  no wait where the clock went back: the clause, the values; (43) KN-14,
+  a wait of nothing only once more than ten seconds are over (`>`): the
+  clause on 0, or the values. Slips, the body alone: (26) the permit
+  holds the reason as typed; (27) the room and the facts of the permit
+  swapped for another room; (28) `heard` compares with the first of who
+  was seen only; (29) the loop over the list stops one short; (30)
+  `heard` adds the list while the user is still to look; (31) `looked`
+  keeps `Told`; (32) `shown_reason` drops the blanks before the cleaning
+  only, or not after the cut; (33) the cut one character short; (34)
+  `reason` answers `Some("")`; (44) `newest` lists one position twice,
+  or 499; (45) `read_wait` adds the gap to `last` with an overflow near
+  the largest time.
+
 - **Second check**: missing, a `TODO.md` item ("The tests of asking to
   join"), for neither Verus role (D77).
-- **Human help**: none. The launching session's brief gave the
-  signatures and most of the readings, among them all rules of the watch
-  but the one on lists without anybody new.
+
+- **Human help**: none. The launching session's briefs gave the
+  signatures and most of the readings, among them the rules of the
+  watch, but for two: that the list which brings the notification is
+  taken as seen, and that a list without anybody new changes nothing.
+
 - **Unsupported features met**: none.
+
 - **Trusted assumptions added**: none.
+
 - **Spec review**: checked by the specifier against D740 to D742 and the
-  brief. Two throwaway checks, neither committed nor handed on: a Python
-  model of the watch, the reasons and the texts held the specification
-  functions against every literal clause and lemma on 346,200 runs of up
-  to three calls and 131,111 short texts, which agreed; and bodies for
-  the watch, `answerable` and the permit's two readers, in a copy of the
-  tree, verified, which shows that those contracts can be met. They are
-  the specifier's own and are no second check. The audit (D89) is still
-  to come. `knock_step` decides what leaves the machine, so by D77's
-  rule the component belongs on the high-stakes list, which the
-  launching session is asked to extend; the owner has not read its
-  clauses.
+  briefs. For the first freeze, two throwaway checks, neither committed
+  nor handed on: a Python model of the watch, the reasons and the texts
+  held the specification functions against every literal clause and
+  lemma on 346,200 runs of up to three calls and 131,111 short texts,
+  which agreed; and bodies for the watch, `answerable` and the permit's
+  two readers, in a copy of the tree, verified. For the second, another
+  such model: 120,000 random runs of up to eleven calls with limits of
+  2, 4 and 6 people in place of 2000, the limit in values and the day at
+  the real one, 20,000 lists of times against a stable sort, and
+  `listing` over 25,600 inputs against moderation's rules written out.
+  All agreed. No bodies were written for the changed functions, and
+  `outcome` and `read_wait` were not in the model; their lemmas hold in
+  Verus as they stand. The checks are the specifier's own and are no
+  second check.
+
+  **The audit** (D89, `claude-fable-5-2`, effort `high`, 2026-12-23) of
+  the first freeze. `way_in`, `knock_step`, the reason that is sent and
+  `shown_reason` stand. Its findings, as the launching session handed
+  them on, and that session's answers, for which it changed D742:
+
+  1. Somebody seen who withdrew and asked again after a look, or after a
+     quiet list, was told of again. *Changed*: who was seen is
+     remembered across looks, up to 2000 people (KN-8). The specifier
+     added that the list which brings the notification counts as seen,
+     since the same could be done by withdrawing before the look.
+  2. The first list a watch hears is not always what a start found.
+     *Changed*: `heard` is told which list is a start's, and the stage
+     `First` is gone (KN-9).
+  3. A watch that told of requests somebody else then answered waited
+     for a look at a room that is no longer shown. *Answered* by a duty
+     of the shell, in "What the shell supplies": `looked` with an empty
+     list for each room without requests when the user opens the view.
+  4. `confirmed` is a bare `bool`, which ties the answer to no room and
+     no reason. *Kept*, as in component 95: the shell reads both from
+     the one question that was answered and hands them over in the same
+     call, listed among its duties.
+  5. Rules of D742 without a property: the newest 500, and one read in
+     ten seconds. *Changed*: `newest` (KN-13) and `read_wait` (KN-14).
+     That a stranger's homeserver gives the times, and can so fill the
+     list, stays and is said there.
+  6. Read-only rooms were not spoken of, and where everyone may invite
+     every member was told. *Changed*: `listing` in place of
+     `answerable` (KN-6).
+  7. A profile may have two accounts in one room, and the watch was one
+     for each account. *Changed*: one watch for each profile and room,
+     which hears the lists of both, so a start's list may come after
+     others (KN-9).
+  8. `by_self` as `false` where the event could not be read claimed an
+     answer nobody gave. *Changed*: `Option<bool>` and `Outcome::Ended`
+     (KN-5).
+
+  The changed clauses have not been audited again. `knock_step` decides
+  what leaves the machine, so the component is on the high-stakes list
+  (D77); the owner has not read its clauses.
+
 - **Upgrade breakage**: none yet.
+
 - **Left unverified**: the bodies and the lemmas, the verus-prover's;
   what section 144 lists under *Not proved*.
+
 - **Notes**: for the prover: `moderation`'s specification functions are
   closed here and its helper that refuses an act is private.
   `lemma_mo5_the_authorization_rules` says when each of the three acts
@@ -58199,4 +58288,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   refused by `act_step`. The induction for
   `lemma_kn7_at_most_one_between_two_looks` needs the stage at the end
   in its statement: the notifications, and one if the run began `Told`,
-  are at most the looks, and one if it ended `Told`.
+  are at most the looks, and one if it ended `Told`. The one for
+  `lemma_kn7_at_most_one_for_each_person` needs that the notifications
+  are at most the people remembered, who are all different and all among
+  `people`. `keys::highest_first` lists positions highest first with
+  ties by the lower one, but takes time by the number of times each
+  different time: too long for a room with thousands of requests, whose
+  number a stranger chooses.

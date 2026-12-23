@@ -243,7 +243,7 @@ attempt, successful or not, is recorded in
 | 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-9 to KT-11), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23 |
 | 128 | The room's sidebar | `kyubi-core::room_sidebar` | RB-1 to RB-7 | A timeline panel's one sidebar, its room's members or threads, is drawn beside the messages where both fit and over them only while it has the panel's keys; a list's button is on exactly while its list is drawn, and a press on it hides a list that is drawn and shows one that is not, with the keys only where both do not fit; the keys' own action shows its list with them; giving or taking the keys changes no list; a thread's new split leaves the sidebar beside the messages where the thread still gets its least width ([D610, D611, D613](architecture.md#decision-records)) |
 | 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
-| 144 | Asking to join | `kyubi-core::knocking` | KN-1 to KN-12 | An account asks to join only where it is not in the room, invited, waiting or banned, only once the user agreed or named the room, and only with a permit that names the one room and holds the reason as typed but for the blanks at its ends, at most 500 characters, never cut; a window offers the question where the room takes requests, after a refused join where it also lets in members of other rooms; what a change of membership says of a request tells an answer from a withdrawal; a request is listed only for an account that moderation lets answer it; the desktop is told at most once a room until the user looks, never of what a start finds, and quiet neither tells nor uses that one up; what is drawn of a stranger's reason is one line of at most 500 characters without controls or characters that reorder text ([D740, D741 and D742](architecture.md#decision-records)); specified 2026-12-23, not yet proved |
+| 144 | Asking to join | `kyubi-core::knocking` | KN-1 to KN-14 | An account asks to join only where it is not in the room, invited, waiting or banned, only once the user agreed or named the room, and only with a permit that names the one room and holds the reason as typed but for the blanks at its ends, at most 500 characters, never cut; a window offers the question where the room takes requests, after a refused join where it also lets in members of other rooms; what a change of membership says of a request tells an answer from a withdrawal, and claims neither where it is not known who made it; a request is listed only for an account that moderation lets answer it, in a room that is not read-only, the newest 500 of a room first, and told of only where the account could also turn it down; the desktop is told at most once a room until the user looks, at most once for each person while no more than 2000 asked, never of what a start finds, and quiet neither tells nor uses that one up; a room's list is read at most once in ten seconds; what is drawn of a stranger's reason is one line of at most 500 characters without controls or characters that reorder text ([D740, D741 and D742](architecture.md#decision-records)); specified 2026-12-23, not yet proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -33872,19 +33872,26 @@ request from a stranger reaches the user's desktop
 account may ask, what is sent, what became of it, whom a request is
 listed for and when the desktop is told are choices over plain data, so
 under D15 the core makes them: `kyubi-core::knocking`, specified on
-2026-12-23 by the verus-specifier. The bodies are stubs until the
-verus-prover writes them.
+2026-12-23 by the verus-specifier, audited the same day and changed for
+the audit's findings ([D89](architecture.md#decision-records)). The
+bodies are stubs until the verus-prover writes them. It is on the
+[high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule),
+since it decides what is sent to a homeserver.
 
 *Sketch (as frozen):*
 
 ```rust
 pub const MOST_REASON_CHARS: usize = 500;
+pub const MOST_LISTED: usize = 500;
+pub const MOST_SEEN: usize = 2000;
+pub const READ_GAP_MS: u64 = 10_000;
 pub enum WayIn { Open, Invitation, Waiting, Barred, Ask, Join, Closed }
 pub enum Refusal { AlreadyIn, Invited, AlreadyAsked, Banned, ReasonTooLong }
 pub struct KnockPermit { room: u64, reason: Option<String>, .. }   // token
 pub enum KnockStep { Refuse(Refusal), Confirm, Send(KnockPermit) }
-pub enum Outcome { LetIn, Joined, TurnedDown, Banned, Withdrawn }
-pub struct Watch { stage: Stage, seen: Vec<u64> }                  // Stage: First, Listening, Told
+pub enum Outcome { LetIn, Joined, TurnedDown, Banned, Withdrawn, Ended }
+pub enum Listing { Hidden, Listed, Told }
+pub struct Watch { stage: Stage, seen: Vec<u64> }                  // Stage: Listening, Told
 pub struct ShownReason { pub text: String, pub cut: bool }
 
 pub fn way_in(rule: Option<JoinRule>, membership: Option<Membership>, join_refused: bool)
@@ -33895,12 +33902,14 @@ impl KnockPermit {
     pub fn room(&self) -> (room: u64);
     pub fn reason(&self) -> (reason: Option<&str>);
 }
-pub fn outcome(before: Option<Membership>, now: Option<Membership>, by_self: bool)
+pub fn outcome(before: Option<Membership>, now: Option<Membership>, by_self: Option<bool>)
     -> (said: Option<Outcome>);
-pub fn answerable(own: Own, needs: Needs, person: Person) -> (listed: bool);
+pub fn listing(own: Own, needs: Needs, person: Person, read_only: bool) -> (listing: Listing);
+pub fn newest(asked_at: &[u64]) -> (listed: Vec<usize>);
+pub fn read_wait(last: Option<u64>, now: u64) -> (wait: u64);
 impl Watch {
     pub fn new() -> (watch: Watch);
-    pub fn heard(&mut self, asking: &[u64], quiet: bool) -> (notify: bool);
+    pub fn heard(&mut self, asking: &[u64], quiet: bool, start: bool) -> (notify: bool);
     pub fn looked(&mut self, asking: &[u64]);
 }
 pub fn shown_reason(text: &str) -> (shown: Option<ShownReason>);
@@ -33927,7 +33936,9 @@ from their author.
   this account, this room and this very reason, or gave `/knock` with
   this one room by name. A list, a pattern or a changed reason is not
   confirmed. The core gives the permit for the reason it is handed, so a
-  reason edited after the answer has to be asked about again.
+  reason edited after the answer has to be asked about again. The shell
+  reads the room and the reason from the one question the user answered
+  and hands them over in the same call.
 - `Client::knock` sends the reason it is given as it is, and marks the
   room as knocked at once (`BaseClient::room_knocked`), before a sync
   brings the event.
@@ -33942,17 +33953,38 @@ from their author.
   leaves that event out would so make a waiting request read as an
   invitation, and `outcome` say `LetIn`. That none does is assumed.
 - `by_self` compares the sender of the account's own `m.room.member`
-  event with the account. A state the client set itself after its own
-  withdrawal, with no event yet, is `by_self` too. Where the event could
-  not be read the shell gives `false`.
+  event with the account, and only of the event that made the change,
+  whose membership is `leave`. The event of the request itself stays the
+  last one known where the later one did not come, and the account is
+  its sender: it says nothing of who ended the request, so the shell
+  gives `None` then, as for an event that could not be read. A room the
+  client marked as left after the account's own withdrawal
+  (`BaseClient::room_left`), with no event yet, is `Some(true)`.
 - `own`, `needs` and `person` are what `moderation::act_step` is given
-  for the same account, room and person.
-- `asking` is the list as it is shown: those `answerable` holds for, the
-  newest 500 at the most, as keys that name the same person for as long
-  as kyubi runs. A list that could not be read is not handed in. The
-  list `looked` is given is the one that was on screen.
-- One `Watch` is kept for each account and room from the start to the
-  end of the process, or as long as the account is in the room.
+  for the same account, room and person, and `read_only` is the
+  account's `composer.read_only` for the room (D350).
+- `asked_at` holds the `origin_server_ts` of each request that `listing`
+  does not hide, each held back to the present. That time is what a
+  stranger's homeserver says: one that gives the present for all its
+  users can still fill the list and push honest requests off it. The
+  count is of all of them.
+- `asking` is who is on that list and `listing` says `Told` for, as keys
+  that name the same person for as long as kyubi runs. A list that could
+  not be read is not handed in. `start` is `true` for the list an
+  account reads of a room because the account has just started, and for
+  no other: not for the first one of a room it joined since, or where it
+  may answer requests only since.
+- One `Watch` is kept for each profile and room from the start to the
+  end of the process. Its keys are the profile's, and it hears the lists
+  of each of the profile's accounts in the room.
+- When the user opens the view of requests, the shell calls `looked` for
+  each room of the profile: with the list on screen, and with an empty
+  one for a room that has no requests, or is not listed. So a watch that
+  told of requests somebody else has answered since listens again.
+- `last` and `now` of `read_wait` are read off one clock that does not
+  go backwards while kyubi runs. When the wait is over the shell reads
+  the list; it does not ask again, since with a clock that was set back
+  it would be told to wait until that has caught up.
 
 **Properties.**
 
@@ -33990,34 +34022,44 @@ from their author.
 - KN-5. What became of a request. `outcome` answers only for a change
   away from a request: `LetIn` for an invitation, `Joined`, `Banned`,
   and for a room that is left `Withdrawn` when the account made the
-  change itself and `TurnedDown` otherwise. A room the client no longer
-  has says nothing. Second statements: the six literal clauses, and
-  `lemma_kn5_a_request_is_answered_once`.
-- KN-6. Whom a request is listed for. `answerable` holds exactly when
-  the person is asking to join and moderation refuses the account not
-  every one of `Invite`, `Remove` and `Ban` for them
-  (`moderation::spec_act_refusal`). Second statements: the clause in
-  numbers, `lemma_kn6_a_listed_request_can_be_answered`, which ties it
-  to what `act_step` answers, and `lemma_kn6_who_is_told_in_values`.
-- KN-7. When the desktop is told. `heard` answers `true` exactly when
-  the list is not the first, it is not quiet, nothing was told since the
+  change itself, `TurnedDown` when somebody else did, and `Ended` when
+  that is not known. Who made it is read for no other change. A room the
+  client no longer has says nothing. Second statements: the seven
+  literal clauses, and `lemma_kn5_a_request_is_answered_once`.
+- KN-6. Whom a request is listed for, and who is told. `listing` is
+  `Hidden` when the room is read-only, the person is not asking to join,
+  or moderation refuses the account all of `Invite`, `Remove` and `Ban`
+  for them (`moderation::spec_act_refusal`); `Told` when it does not
+  refuse one of `Remove` and `Ban`; and `Listed` otherwise, where the
+  account could only let them in. Second statements: the three clauses
+  in numbers (`spec_may_let_in`, `spec_may_turn_down`),
+  `lemma_kn6_a_listed_request_can_be_answered`, which ties it to what
+  `act_step` answers, and `lemma_kn6_who_is_told_in_values`.
+- KN-7. When the desktop is told. `heard` answers `true` exactly when it
+  is neither quiet nor what a start found, nothing was told since the
   user last looked, and somebody asks who was not seen. Second
   statements: the literal clause, and over runs of calls
   `lemma_kn7_at_most_one_between_two_looks`,
+  `lemma_kn7_at_most_one_for_each_person`,
   `lemma_kn7_told_exactly_when_somebody_new_came`,
   `lemma_kn7_quiet_does_not_use_it_up` and `lemma_kn7_a_day_by_example`.
-- KN-8. Who counts as seen, and that the watch stays small. The first
-  list is taken as seen. Later a list changes who was seen only when it
-  came in quiet, before anything was told, and holds somebody new: then
-  it takes the place of the one before. So the watch holds one of the
-  lists it was handed, never a union of them. Second statements: the
-  literal clauses, `lemma_kn8_who_came_in_quiet_is_not_told_of_later`,
-  `lemma_kn8_coming_back_is_not_new` and
-  `lemma_kn8_the_watch_stays_small`.
-- KN-9. Starting and looking. What a start finds brings nothing, also
-  when the user looked before the first list came. After a look exactly
-  those on the list are seen, and the next new person is told of. Second
-  statements: the literal clauses of `new` and `looked`,
+- KN-8. Who counts as seen, and that the watch stays small. Taking a
+  list as seen adds its people to those seen before, and where somebody
+  new would make them more than 2000, the list alone is left. `heard`
+  takes each list as seen, the one that brings the notification too, but
+  not one that comes between being told and the next look, unless a
+  start found it; `looked` takes the list on screen. So who was seen is
+  remembered across looks, and the watch holds at most 2000 people or
+  one longer list. Second statements: `spec_takes_in` in the contracts
+  of `heard` and `looked`, which says it of who is seen before and
+  after, `lemma_kn8_who_was_seen_stays_seen`,
+  `lemma_kn8_coming_back_is_not_new`,
+  `lemma_kn8_who_came_in_quiet_is_not_told_of_later`,
+  `lemma_kn8_the_watch_stays_small` and `lemma_kn8_the_limit_in_values`.
+- KN-9. Starting and looking. A watch listens from the first. What a
+  start finds brings nothing and neither begins nor ends the wait for a
+  look, whenever it comes. After a look the next new person is told of.
+  Second statements: the literal clauses of `new`, `heard` and `looked`,
   `lemma_kn9_what_a_start_finds_is_not_told_of` and
   `lemma_kn9_a_look_starts_over`.
 - KN-10. What is drawn of a reason. Characters of Unicode's
@@ -34035,7 +34077,23 @@ from their author.
   clauses about a text that needs no cleaning, and the values of
   `lemma_kn10_what_is_drawn_in_values`.
 - KN-12. Totality. The functions have no precondition and never panic,
-  whatever the lists and texts are.
+  whatever the lists, texts and times are.
+- KN-13. Which requests are listed. `newest` gives positions of the
+  requests, each at most once: the newest first, of two made at the same
+  time the one at the lower position first, all of them up to 500 and
+  otherwise the first 500 in that order. The specification gives each
+  request its place, the number of those that go before it
+  (`spec_ahead`). Second statements: the literal clauses, which compare
+  the times of two that are listed, and of one that is listed with one
+  that is left out; `lemma_kn13_only_a_newer_request_goes_before`,
+  `lemma_kn13_each_request_has_its_own_place` and
+  `lemma_kn13_the_places_in_values`.
+- KN-14. How often a room is asked. `read_wait` is 0 where the list was
+  not read yet, otherwise what is left of ten seconds since it was, 0
+  once they are over, and all ten where the clock says it was read later
+  than now. It is never more. Second statements: the literal clauses,
+  `lemma_kn14_the_wait_ends_when_the_gap_is_over` and
+  `lemma_kn14_the_wait_in_values`.
 
 **Readings chosen**, where D740 to D742 and the callers' author are
 silent:
@@ -34061,22 +34119,31 @@ silent:
 - `Joined` is its own outcome. It comes where the request was granted
   and accepted, or the room was opened and joined, on another device
   between two syncs.
-- **People who come back.** Somebody who was seen, withdraws and asks
-  again is not new, also when they came back after quiet. Two cases stay
-  in which they are, since the watch remembers one list only: they were
-  away when the user looked, or they were away when a list with somebody
-  new came in quiet. Each brings one notification at most, and the first
-  not before the user looked.
-- The brief had each list that comes in quiet take the place of the one
-  before. Here one without anybody new changes nothing, so that who was
-  seen and withdraws in quiet is still seen.
-- A look before the first list does not start the watch. Otherwise a
-  view that opens with an empty list would have the start's requests
-  told of.
-- Once told, the list is not updated. It would not matter, since only a
-  look counts then.
-- More than 500 requests: somebody older who comes back onto the list
-  when newer ones withdraw is new if they were not on it before.
+- **Who was told of is seen.** The list that brings the notification is
+  taken as seen too. Otherwise somebody could ask, withdraw before the
+  user looks, and ask again after it, for one notification a look,
+  without end. The price: whoever does so for a good reason is listed
+  and counted, and not told of again.
+- **Who came and went unnoticed is not seen.** Somebody who asked
+  between a notification and the next look, and had withdrawn by then,
+  was neither told of nor on screen. They are new when they ask again,
+  once.
+- **More than 2000.** The list alone is left, not the last 2000 people:
+  all others seen before are forgotten at once, and each of them can
+  bring one more notification. A list in which nobody is new changes
+  nothing, however many are remembered. Only the new people of a list
+  count towards the limit, each once.
+- A list that names somebody twice, which the shell does not hand in, is
+  taken all the same, and stays as it is where it alone is left.
+- More than 500 requests: somebody older who comes onto the list when
+  newer ones withdraw is new, unless they were on it before.
+- A start's list that comes while the user was told is taken as seen,
+  and the user is still to look.
+- Of two requests made at one time the one the shell put first goes
+  first, also for the last place on the list. Times held back to the
+  present are such a tie.
+- What an account may do about a creator who asks is only to let them
+  in, so nobody is told of one.
 - What reorders text is left out and not replaced by a space, as in
   names of saved files (AT-27), so a mark inside a right-to-left word
   does not split it. Letters of right-to-left scripts stay and are drawn
@@ -34098,8 +34165,10 @@ not go out twice when an answer is lost. That the membership is still
 the same when the request arrives. What the homeserver does with it.
 What is said of the SDK above. That the question names the account and
 what becomes visible. That the list is the whole list, that its keys
-stay the same person's, and that a notification names nobody. How a
-reason is laid out, and that it is drawn as plain text.
+stay the same person's, that each of a room's lists is handed in and the
+first of a start as that, and that a notification names nobody. That the
+shell waits as long as `read_wait` says. How a reason is laid out, and
+that it is drawn as plain text.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -34326,7 +34395,7 @@ island lands.
 | Message text, typed Matrix names | `kyubi-ui` | Not built: `matrix_names` and `name_target` of `kyubi-core::message_text` are specified, frozen and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("Matrix names typed as text, component 112"), for neither Verus role ([D77](architecture.md#decision-records)), written from D269 without reading the specification functions. Names: random texts put together from sigils, colons, server names with and without dots, digits, ports, `matrix:` URIs of every type in mixed case, web addresses, brackets, the characters that D269 names and those beside them, and Japanese text, against a reference written with a regular expression over the text's parts between the addresses that `addresses` finds; and D269's examples, each with the text of its link. Targets: each name found is given to ruma's own parsers (`UserId`, `RoomAliasId`, `MatrixUri`, `MatrixToUri`), and the target of a user ID or an alias, read by ruma, names the text of the link; a name with no target is one that ruma refuses, or one of kyubi's own restrictions |
 | Names of saved layouts | `kyubi-ui` | Built 2026-12-23 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `workspace/saved_layout_name_tests.rs`, from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It asks through the shell's own `typed`, `folded` and `reserved`: a table of names by hand, names one in case alone (ΟΔΟΣ and οδος, STRASSE and straße, with the capital ẞ), every character against the fold of its upper and its lower case, each preset and `previous` reserved, a full profile, a damaged list, and random runs of saves, renames and deletions against a model that keeps plain text. It found B430 in the shell's fold and nothing in the core. Its mutation pass by someone who wrote neither ([D84](architecture.md#decision-records)) is open |
 | Encrypted databases | `kyubi-sqlite` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of encrypted databases"), by neither Verus role and by somebody who has not read `database`'s specification functions ([D77](architecture.md#decision-records)), from D630 and the prose of DB-1 to DB-7: the four functions over every input (10, 2,560, 10 and 48), the lists built through a `match` with no wildcard arm, against tables written from D630; and, with real SQLite files, a move stopped after each of its steps, after each of which the next start reads every row of the original, with a copy left over, whole, half written or of another database, beside it, and one whose directory could not be flushed after the rename, which is not opened |
-| Asking to join (KN-1 to KN-12) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of asking to join"), by neither Verus role ([D77](architecture.md#decision-records)), from D740 to D742: the way in for every rule and an unknown one, every membership and an unknown room, before and after a refused join, and what became of a request for every pair of memberships, as `match`es with no wildcard arm; the step for every membership, reasons around the limit, blanks of every kind and both answers to the question, with the room and the reason of its permit; who is told, against `act_step`'s own answers; the watch against a naive model that remembers every list, over random runs of lists, quiet and looks; what is drawn of random texts, by code point; and against the mock homeserver, that nothing is sent without a permit and that the reason goes out as it is |
+| Asking to join (KN-1 to KN-14) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of asking to join"), by neither Verus role ([D77](architecture.md#decision-records)), from D740 to D742: the way in for every rule and an unknown one, every membership and an unknown room, before and after a refused join, and what became of a request for every pair of memberships, made by the account, by somebody else and by nobody knows whom, as `match`es with no wildcard arm; the step for every membership, reasons around the limit, blanks of every kind and both answers to the question, with the room and the reason of its permit; whom a request is listed for and who is told, against `act_step`'s own answers, in a read-only room and outside one; which requests are listed, against a stable sort by time cut at 500, over random times with many ties; the wait before a list is read again, at the edges of the ten seconds and with a clock that went back; the watch against a naive model that remembers everybody it was handed, over random runs of lists, quiet, starts and looks by up to 2000 people, and at that limit; what is drawn of random texts, by code point; and against the mock homeserver, that nothing is sent without a permit and that the reason goes out as it is |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 

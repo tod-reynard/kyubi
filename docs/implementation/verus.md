@@ -74,13 +74,14 @@ and time is never read.
 `quiet`, `membership`, `switcher`, `space_order`, `moderation`,
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
 `message_text`, `command`, `database`, `room_sidebar`, `image_packs`,
-`command_search`, plus `trusted`. The names for components 8 to 18 are
-**proposed**. A new decision gets its own module, or a fold into an
-existing one as verification.md proposes, never a helper in the shell
-crate that needed it. Kept sends (component 99) are `send_queue`'s.
-Message edits and forwarding (component 93) are `message_edit`'s,
-completion (component 108) is `completion`'s, and a broadcast's message
-in its room's send queue (component 91) is `broadcast_queue`'s.
+`command_search`, `knocking`, plus `trusted`. The names for components 8
+to 18 are **proposed**. A new decision gets its own module, or a fold
+into an existing one as verification.md proposes, never a helper in the
+shell crate that needed it. Kept sends (component 99) are
+`send_queue`'s. Message edits and forwarding (component 93) are
+`message_edit`'s, completion (component 108) is `completion`'s, and a
+broadcast's message in its room's send queue (component 91) is
+`broadcast_queue`'s.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -234,8 +235,9 @@ From
   emoji grid and stored drafts), `SV-` (names of saved layouts), `WA-`
   (wrong-account guards), `MH-` (message heads), `MT-` (message text),
   `CL-` (the command language), `DB-` (encrypted databases), `RB-` (the
-  room's sidebar), `IP-` (image packs), `PA-` (the palette's order). The
-  ranges are in the [summary table](../verification.md#summary).
+  room's sidebar), `IP-` (image packs), `PA-` (the palette's order),
+  `KN-` (asking to join, in `knocking`). The ranges are in the
+  [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
@@ -299,7 +301,8 @@ connect gate), `EgressPermit` (a route off the machine),
 `AttachmentPermit` (an upload), `Plan` (a message to several rooms, in
 `broadcast`), `HierarchyPermit` (a page of a space's hierarchy),
 `SpaceEditPermit` (an edit of a space's children), `LeavePermit`
-(leaving one room, one way), `ActPermit` (one act on one person in one
+(leaving one room, one way), `KnockPermit` (asking to join one room,
+with one reason or none), `ActPermit` (one act on one person in one
 room), `EditPermit` (one edit of a room's settings), `LevelsPermit` (one
 edit of its power levels), `AclPermit` (one server access list for one
 room), `RevealPermit` (something the automation endpoint shows in
@@ -1653,9 +1656,10 @@ that every other statement named. What that means in kyubi:
   re-encoded picture is written with) and 102 (wrong-account guards) and
   114 (the command language: CL-8, what is refused before a command
   acts, CL-18, whom a pattern names, and CL-22, whom a word names) and
-  130 (encrypted databases: DB-1 to DB-6). A new component that decides
-  what leaves the machine, what is shown in clear, or what is kept
-  secret joins the list.
+  130 (encrypted databases: DB-1 to DB-6) and 144 (asking to join: KN-2
+  to KN-4, when a request is sent and with which reason, and KN-6, who
+  is told of one). A new component that decides what leaves the machine,
+  what is shown in clear, or what is kept secret joins the list.
 
 ### Checking a spec by mutating it
 

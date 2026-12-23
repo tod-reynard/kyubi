@@ -4,7 +4,7 @@
 //! of a request, and which requests of others are listed and told of.
 //!
 //! Component 144 of [verification.md](../../../docs/verification.md),
-//! "Asking to join", properties KN-1 to KN-12 (D740, D741, D742).
+//! "Asking to join", properties KN-1 to KN-14 (D740, D741, D742).
 //!
 //! - [`way_in`] says what a window offers for a room, or does next: open it,
 //!   show its invitation, wait, try to join, or open the question that asks;
@@ -14,10 +14,13 @@
 //!   the call that sends the request takes by value;
 //! - [`outcome`] says what a change of the account's own membership means for
 //!   its request;
-//! - [`answerable`] says whether somebody's request is listed for an account:
-//!   only where that account could do something about it;
+//! - [`listing`] says whether somebody's request is listed for an account, only
+//!   where that account could do something about it, and whether it is told of
+//!   it, only where it could also turn the request down;
+//! - [`newest`] says which requests of a room are listed, and in which order;
 //! - [`Watch`] says when the desktop is told that somebody asks: once a room
-//!   until the user has looked;
+//!   until the user has looked, and never twice for one person it remembers;
+//! - [`read_wait`] says how long to wait before a room's list is read again;
 //! - [`shown_reason`] says what is drawn of a reason a stranger wrote.
 //!
 //! Rooms and people are the shell's interned keys, never Matrix identifiers.
@@ -35,6 +38,17 @@ verus! {
 /// KN-2, KN-4, KN-11. The most characters of a reason, sent or shown (D740,
 /// D742, proposed). A character is a Unicode code point.
 pub const MOST_REASON_CHARS: usize = 500;
+
+/// KN-13. The most requests of one room that are listed (D742, proposed).
+pub const MOST_LISTED: usize = 500;
+
+/// KN-8. The most people a [`Watch`] remembers (D742), but for a single list
+/// that is longer.
+pub const MOST_SEEN: usize = 2000;
+
+/// KN-14. The least time between two reads of who asks to join one room, in
+/// milliseconds (D742).
+pub const READ_GAP_MS: u64 = 10_000;
 
 /// KN-1. What a window offers for a room, or does next: by the account's
 /// membership, and for a room it is not in, not invited to, has not asked to
@@ -162,7 +176,7 @@ pub open spec fn spec_stands_at(typed: Seq<char>, reason: Seq<char>, at: int) ->
 pub closed spec fn spec_outcome(
     before: Option<Membership>,
     now: Option<Membership>,
-    by_self: bool,
+    by_self: Option<bool>,
 ) -> Option<Outcome> {
     if before != Some(Membership::Knocked) {
         None
@@ -170,10 +184,10 @@ pub closed spec fn spec_outcome(
         match now {
             Some(Membership::Invited) => Some(Outcome::LetIn),
             Some(Membership::Joined) => Some(Outcome::Joined),
-            Some(Membership::Left) => if by_self {
-                Some(Outcome::Withdrawn)
-            } else {
-                Some(Outcome::TurnedDown)
+            Some(Membership::Left) => match by_self {
+                Some(true) => Some(Outcome::Withdrawn),
+                Some(false) => Some(Outcome::TurnedDown),
+                None => Some(Outcome::Ended),
             },
             Some(Membership::Banned) => Some(Outcome::Banned),
             Some(Membership::Knocked) | None => None,
@@ -181,15 +195,90 @@ pub closed spec fn spec_outcome(
     }
 }
 
-/// KN-6. Whether a request of a person is listed for an account: they are
-/// asking to join, and moderation refuses the account not every one of
-/// letting them in, turning them down and banning them.
-pub closed spec fn spec_answerable(own: Own, needs: Needs, person: Person) -> bool {
-    &&& person.membership == Some(Membership::Knocked)
+/// KN-6. Whether a request of a person is listed for an account, and whether
+/// the account is told of it: neither where the user keeps the room read-only,
+/// where the person is not asking to join, or where moderation refuses the
+/// account all of letting them in, turning them down and banning them; both
+/// where it does not refuse one of the last two; and listed only where the
+/// account could do no more than let them in.
+pub closed spec fn spec_listing(
+    own: Own,
+    needs: Needs,
+    person: Person,
+    read_only: bool,
+) -> Listing {
+    if read_only || person.membership != Some(Membership::Knocked) {
+        Listing::Hidden
+    } else if spec_act_refusal(Act::Remove, own, needs, person) is None || spec_act_refusal(
+        Act::Ban,
+        own,
+        needs,
+        person,
+    ) is None {
+        Listing::Told
+    } else if spec_act_refusal(Act::Invite, own, needs, person) is None {
+        Listing::Listed
+    } else {
+        Listing::Hidden
+    }
+}
+
+/// KN-6. In numbers, whether an account could let somebody in who asks: it has
+/// joined, they are somebody else, and its power reaches an invitation.
+pub open spec fn spec_may_let_in(own: Own, needs: Needs, person: Person) -> bool {
+    &&& own.joined && !person.own
+    &&& own.power is Creator || own.power is Level && own.power->Level_0 >= needs.invite
+}
+
+/// KN-6. In numbers, whether an account could turn somebody down who asks, or
+/// ban them: it has joined, they are somebody else and no creator, and it is a
+/// creator itself, or has more power than they have and its power reaches a
+/// removal or a ban.
+pub open spec fn spec_may_turn_down(own: Own, needs: Needs, person: Person) -> bool {
+    &&& own.joined && !person.own && person.power is Level
     &&& {
-        ||| spec_act_refusal(Act::Invite, own, needs, person) is None
-        ||| spec_act_refusal(Act::Remove, own, needs, person) is None
-        ||| spec_act_refusal(Act::Ban, own, needs, person) is None
+        ||| own.power is Creator
+        ||| {
+            &&& own.power is Level && own.power->Level_0 > person.power->Level_0
+            &&& own.power->Level_0 >= needs.kick || own.power->Level_0 >= needs.ban
+        }
+    }
+}
+
+/// KN-13. How many of the first `upto` requests are listed before the one at a
+/// position: those made later, and those made at the same time that stand
+/// before it. The place of a request in the list is this number for all of
+/// them, and it is listed when its place is below [`MOST_LISTED`].
+pub closed spec fn spec_ahead(asked_at: Seq<u64>, at: int, upto: nat) -> nat
+    decreases upto,
+{
+    if upto == 0 {
+        0
+    } else {
+        let k = upto - 1;
+        let ahead: nat = if k < at && asked_at[k] >= asked_at[at] || k > at && asked_at[k]
+            > asked_at[at] {
+            1
+        } else {
+            0
+        };
+        spec_ahead(asked_at, at, k as nat) + ahead
+    }
+}
+
+/// KN-14. How many milliseconds to wait before a room's list is read again:
+/// none where it was not read yet, what is left of the gap since it was, and
+/// the whole gap where the clock says that it was read later than now.
+pub closed spec fn spec_read_wait(last: Option<u64>, now: u64) -> int {
+    match last {
+        None => 0,
+        Some(last) => if now < last {
+            READ_GAP_MS as int
+        } else if now - last < READ_GAP_MS {
+            READ_GAP_MS - (now - last)
+        } else {
+            0
+        },
     }
 }
 
@@ -199,38 +288,88 @@ pub closed spec fn spec_somebody_new(seen: Seq<u64>, asking: Seq<u64>) -> bool {
 }
 
 /// KN-7. Whether a list of who asks brings a notification.
-pub closed spec fn spec_tells(watch: WatchModel, asking: Seq<u64>, quiet: bool) -> bool {
-    watch.stage is Listening && !quiet && spec_somebody_new(watch.seen, asking)
+pub closed spec fn spec_tells(
+    watch: WatchModel,
+    asking: Seq<u64>,
+    quiet: bool,
+    start: bool,
+) -> bool {
+    watch.stage is Listening && !quiet && !start && spec_somebody_new(watch.seen, asking)
 }
 
-/// KN-7, KN-8. The watch after a list of who asks. The first one is taken as
-/// seen. After that a list changes something only while nothing was told and
-/// when it brings somebody new: in quiet it is taken as seen, and otherwise
-/// the user is told.
-pub closed spec fn spec_heard(watch: WatchModel, asking: Seq<u64>, quiet: bool) -> WatchModel {
-    if watch.stage is First {
-        WatchModel { stage: Stage::Listening, seen: asking }
-    } else if watch.stage is Told || !spec_somebody_new(watch.seen, asking) {
-        watch
-    } else if quiet {
-        WatchModel { stage: Stage::Listening, seen: asking }
+/// KN-8. Who was seen, and after them the people of a list who were not, each
+/// once and in the list's order.
+pub closed spec fn spec_added(seen: Seq<u64>, asking: Seq<u64>) -> Seq<u64>
+    decreases asking.len(),
+{
+    if asking.len() == 0 {
+        seen
     } else {
-        WatchModel { stage: Stage::Told, seen: watch.seen }
+        let before = spec_added(seen, asking.drop_last());
+        if before.contains(asking.last()) {
+            before
+        } else {
+            before.push(asking.last())
+        }
+    }
+}
+
+/// KN-8. Who counts as seen once a list is taken as seen: the people of the
+/// list besides those who did before, and where somebody new would make them
+/// more than [`MOST_SEEN`], the list alone.
+pub closed spec fn spec_remembered(seen: Seq<u64>, asking: Seq<u64>) -> Seq<u64> {
+    let all = spec_added(seen, asking);
+    if spec_somebody_new(seen, asking) && all.len() > MOST_SEEN {
+        asking
+    } else {
+        all
+    }
+}
+
+/// KN-7, KN-8, KN-9. The watch after a list of who asks. Between being told and
+/// the next look only what a start found is taken as seen; otherwise every list
+/// is, the one that brings the notification too. Only the notification changes
+/// where the watch stands.
+pub closed spec fn spec_heard(
+    watch: WatchModel,
+    asking: Seq<u64>,
+    quiet: bool,
+    start: bool,
+) -> WatchModel {
+    WatchModel {
+        stage: if spec_tells(watch, asking, quiet, start) {
+            Stage::Told
+        } else {
+            watch.stage
+        },
+        seen: if watch.stage is Told && !start {
+            watch.seen
+        } else {
+            spec_remembered(watch.seen, asking)
+        },
     }
 }
 
 /// KN-9. The watch after the user looked at the requests: what they saw is
-/// seen, and the next new person is told of again. A watch that has not had
-/// its first list yet still waits for it.
+/// taken as seen, and the next new person is told of again.
 pub closed spec fn spec_looked(watch: WatchModel, asking: Seq<u64>) -> WatchModel {
-    WatchModel {
-        stage: if watch.stage is First {
-            Stage::First
-        } else {
-            Stage::Listening
-        },
-        seen: asking,
-    }
+    WatchModel { stage: Stage::Listening, seen: spec_remembered(watch.seen, asking) }
+}
+
+/// KN-8. What taking a list as seen does, said of who was seen before and
+/// after it, apart from the functions above: everybody on the list is seen, and
+/// nobody else who was not; those seen before stay, in their places, unless
+/// they and the list come to more than 2000, and then the list alone is left;
+/// more than 2000 are remembered only where nothing changed or the list alone
+/// is longer; and a list with nobody new changes nothing.
+pub open spec fn spec_takes_in(before: Seq<u64>, asking: Seq<u64>, after: Seq<u64>) -> bool {
+    &&& forall|k: int| 0 <= k < asking.len() ==> after.contains(#[trigger] asking[k])
+    &&& forall|k: int|
+        0 <= k < after.len() ==> before.contains(#[trigger] after[k]) || asking.contains(after[k])
+    &&& before.is_prefix_of(after) || after == asking && before.len() + asking.len() > 2000
+    &&& after.len() <= 2000 || after == before || after == asking
+    &&& (forall|k: int| 0 <= k < asking.len() ==> before.contains(#[trigger] asking[k])) ==> after
+        == before
 }
 
 /// KN-10. Whether a character changes the direction or the order the text
@@ -489,13 +628,28 @@ pub enum Outcome {
     Banned,
     /// The account withdrew the request itself, here or on another device.
     Withdrawn,
+    /// The request is over, and who ended it is not known: it was turned down
+    /// or withdrawn.
+    Ended,
+}
+
+/// Whether somebody's request to join is listed for an account, and whether the
+/// account is told of it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Listing {
+    /// Neither listed nor counted, and nobody is told.
+    Hidden,
+    /// Listed and counted, without a notification: the account could only let
+    /// the person in.
+    Listed,
+    /// Listed and counted, and the desktop may be told: the account could also
+    /// turn the person down or ban them.
+    Told,
 }
 
 /// Where a [`Watch`] stands.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
-    /// The first list has not come.
-    First,
     /// Nothing was told since the user last looked: the next new person is.
     Listening,
     /// The user was told, and has not looked since.
@@ -506,13 +660,12 @@ pub enum Stage {
 pub ghost struct WatchModel {
     /// Where it stands.
     pub stage: Stage,
-    /// The people who count as seen: one of the lists the watch was handed,
-    /// as it was handed, or nobody.
+    /// The people who count as seen, in the order they came in.
     pub seen: Seq<u64>,
 }
 
 /// Decides when the desktop is told that somebody asks to join a room; one for
-/// each account and room, for as long as kyubi runs. Every value of its fields
+/// each profile and room, for as long as kyubi runs. Every value of its fields
 /// is a state it may be in, so it carries no type invariant.
 pub struct Watch {
     /// Where it stands.
@@ -643,17 +796,20 @@ pub fn knock_step(
 /// request to join. `before` and `now` are the memberships its client had and
 /// has, `None` where the client has no such room; `by_self` is whether the
 /// account itself is the sender of the event that made the change, on whatever
-/// device.
+/// device, and `None` where that event could not be read.
 ///
 /// - KN-5: only a change away from a request says anything. An invitation says
 ///   the account was let in; being in the room, that it is; being out of it,
-///   that it withdrew when it did so itself, and that it was turned down
-///   otherwise; and a ban, that it was banned. A room the client no longer has
-///   says nothing.
+///   that it withdrew when it did so itself, that it was turned down when
+///   somebody else did it, and only that the request ended when that is not
+///   known; and a ban, that it was banned. A room the client no longer has says
+///   nothing. Who made the change matters to no other change.
 /// - KN-12: the function has no precondition and never panics.
-pub fn outcome(before: Option<Membership>, now: Option<Membership>, by_self: bool) -> (said: Option<
-    Outcome,
->)
+pub fn outcome(
+    before: Option<Membership>,
+    now: Option<Membership>,
+    by_self: Option<bool>,
+) -> (said: Option<Outcome>)
     ensures
         said == spec_outcome(before, now, by_self),
         // KN-5.
@@ -665,10 +821,13 @@ pub fn outcome(before: Option<Membership>, now: Option<Membership>, by_self: boo
         ),
         said == Some(Outcome::TurnedDown) <==> before == Some(Membership::Knocked) && now == Some(
             Membership::Left,
-        ) && !by_self,
+        ) && by_self == Some(false),
         said == Some(Outcome::Withdrawn) <==> before == Some(Membership::Knocked) && now == Some(
             Membership::Left,
-        ) && by_self,
+        ) && by_self == Some(true),
+        said == Some(Outcome::Ended) <==> before == Some(Membership::Knocked) && now == Some(
+            Membership::Left,
+        ) && by_self is None,
         said == Some(Outcome::Banned) <==> before == Some(Membership::Knocked) && now == Some(
             Membership::Banned,
         ),
@@ -680,52 +839,114 @@ pub fn outcome(before: Option<Membership>, now: Option<Membership>, by_self: boo
     None
 }
 
-/// Decides whether a person's request to join a room is listed for an account:
-/// in the inbox, in the members view, in the count and for the notification.
-/// `own`, `needs` and `person` are what [`act_step`] is given for the same
-/// account, room and person.
+/// Decides whether a person's request to join a room is listed for an account,
+/// in the inbox, in the members view and in the count, and whether the desktop
+/// may be told of it. `own`, `needs` and `person` are what [`act_step`] is
+/// given for the same account, room and person; `read_only` is whether the user
+/// keeps the room read-only for the account (D350).
 ///
-/// - KN-6: exactly when the person is asking to join and moderation would let
-///   the account invite, remove or ban them. In numbers: the account has
-///   joined, the person is not the account, and either its power reaches an
-///   invitation, or the person is no creator, has less power than it, and its
-///   power reaches a removal or a ban.
+/// - KN-6: hidden where the room is read-only, the person is not asking to
+///   join, or moderation refuses the account all of inviting, removing and
+///   banning them; told where it does not refuse one of removing and banning
+///   them; and listed otherwise. In numbers: the account has joined and the
+///   person is not the account; an invitation takes a power that reaches it;
+///   and a removal or a ban takes a power that reaches it and is above the
+///   person's, who is no creator.
 /// - KN-12: the function has no precondition and never panics.
 ///
 /// [`act_step`]: crate::moderation::act_step
-pub fn answerable(own: Own, needs: Needs, person: Person) -> (listed: bool)
+pub fn listing(own: Own, needs: Needs, person: Person, read_only: bool) -> (listing: Listing)
     ensures
-        listed == spec_answerable(own, needs, person),
+        listing == spec_listing(own, needs, person, read_only),
         // KN-6.
-        listed <==> {
-            &&& person.membership == Some(Membership::Knocked)
-            &&& own.joined && !person.own
-            &&& {
-                ||| own.power is Creator
-                ||| own.power is Level && own.power->Level_0 >= needs.invite
-                ||| {
-                    &&& own.power is Level && person.power is Level
-                    &&& person.power->Level_0 < own.power->Level_0
-                    &&& own.power->Level_0 >= needs.kick || own.power->Level_0 >= needs.ban
-                }
-            }
-        },
+        listing is Told <==> !read_only && person.membership == Some(Membership::Knocked)
+            && spec_may_turn_down(own, needs, person),
+        listing is Listed <==> !read_only && person.membership == Some(Membership::Knocked)
+            && spec_may_let_in(own, needs, person) && !spec_may_turn_down(own, needs, person),
+        listing is Hidden <==> read_only || person.membership != Some(Membership::Knocked) || !(
+        spec_may_let_in(own, needs, person) || spec_may_turn_down(own, needs, person)),
 {
-    let _ = (own, needs, person);
-    false
+    let _ = (own, needs, person, read_only);
+    Listing::Hidden
+}
+
+/// Decides which requests of a room are listed, and in which order: the
+/// positions in `asked_at`, which holds the time of each request as the shell
+/// has it, held back to the present.
+///
+/// - KN-13: the newest first, of two made at the same time the one at the lower
+///   position first, at most [`MOST_LISTED`]; each listed once, and nothing
+///   left out goes before anything listed.
+/// - KN-12: the function has no precondition and never panics.
+pub fn newest(asked_at: &[u64]) -> (listed: Vec<usize>)
+    ensures
+        listed@.len() == if asked_at@.len() <= MOST_LISTED {
+            asked_at@.len()
+        } else {
+            MOST_LISTED as nat
+        },
+        forall|i: int|
+            0 <= i < listed@.len() ==> (#[trigger] listed@[i]) < asked_at@.len() && spec_ahead(
+                asked_at@,
+                listed@[i] as int,
+                asked_at@.len(),
+            ) == i,
+        // KN-13, by the times themselves.
+        listed@.len() <= 500,
+        listed@.len() < 500 ==> listed@.len() == asked_at@.len(),
+        forall|i: int, j: int|
+            0 <= i < j < listed@.len() ==> {
+                let one = #[trigger] listed@[i];
+                let other = #[trigger] listed@[j];
+                asked_at@[one as int] > asked_at@[other as int] || asked_at@[one as int]
+                    == asked_at@[other as int] && one < other
+            },
+        forall|i: int, out: usize|
+            0 <= i < listed@.len() && out < asked_at@.len() && !#[trigger] listed@.contains(out)
+                ==> {
+                let one = #[trigger] listed@[i];
+                asked_at@[one as int] > asked_at@[out as int] || asked_at@[one as int]
+                    == asked_at@[out as int] && one < out
+            },
+{
+    let _ = asked_at;
+    Vec::new()
+}
+
+/// Decides how many milliseconds to wait before the list of who asks to join a
+/// room is read again. `last` is when it was read last, `None` when it was not;
+/// `now` is the present, by the same clock.
+///
+/// - KN-14: no wait where it was not read yet; otherwise what is left of
+///   [`READ_GAP_MS`] since then, and nothing once that is over; and the whole
+///   of it where `last` is after `now`. Never more.
+/// - KN-12: the function has no precondition and never panics.
+pub fn read_wait(last: Option<u64>, now: u64) -> (wait: u64)
+    ensures
+        wait as int == spec_read_wait(last, now),
+        // KN-14.
+        wait <= 10_000,
+        last is None ==> wait == 0,
+        last matches Some(last) ==> now < last ==> wait == 10_000,
+        last matches Some(last) ==> now >= last ==> (wait == 0 <==> now >= last + 10_000),
+        last matches Some(last) ==> now >= last && wait > 0 ==> now + wait == last + 10_000,
+{
+    let _ = (last, now);
+    0
 }
 
 impl Watch {
-    /// A watch that waits for its first list, as when kyubi starts.
+    /// A watch that has heard nothing yet. It listens at once: what a start
+    /// finds is handed to [`Self::heard`] as that.
     ///
     /// KN-9.
     #[expect(
         clippy::new_without_default,
-        reason = "the shell makes one for each account and room, and asks for it by name"
+        reason = "the shell makes one for each profile and room, and asks for it by name"
     )]
     pub fn new() -> (watch: Watch)
         ensures
-            watch@.stage is First,
+            watch@.stage is Listening,
             watch@.seen.len() == 0,
     {
         Watch { stage: Stage::Told, seen: Vec::new() }
@@ -733,39 +954,37 @@ impl Watch {
 
     /// Takes the list of who asks to join now, and says whether to notify.
     /// `quiet` is whether a mute, quiet hours, "do not disturb" or
-    /// notifications that are off hold the notification back at this moment.
+    /// notifications that are off drop the notification at this moment; `start`
+    /// is whether this is what a start found.
     ///
-    /// - KN-7: notifies exactly when this is not the first list, it is not
-    ///   quiet, nothing was told since the user last looked, and somebody asks
+    /// - KN-7: notifies exactly when it is neither quiet nor what a start
+    ///   found, nothing was told since the user last looked, and somebody asks
     ///   who was not seen.
-    /// - KN-8: the first list is taken as seen. Later, who was not seen counts
-    ///   as seen once they came while it was quiet; then the list takes the
-    ///   place of the one before. No other list changes who was seen, and none
-    ///   changes anything once the user was told. So the watch holds one of the
-    ///   lists it was handed and never more.
+    /// - KN-8: the list is taken as seen: its people are added to who was seen,
+    ///   and where that would make more than [`MOST_SEEN`], the list takes
+    ///   their place. Only a list that comes between being told and the next
+    ///   look is not, unless a start found it.
+    /// - KN-9: what a start found neither begins nor ends the wait for a look.
     /// - KN-12: the function has no precondition and never panics.
-    pub fn heard(&mut self, asking: &[u64], quiet: bool) -> (notify: bool)
+    pub fn heard(&mut self, asking: &[u64], quiet: bool, start: bool) -> (notify: bool)
         ensures
-            notify == spec_tells(old(self)@, asking@, quiet),
-            final(self)@ == spec_heard(old(self)@, asking@, quiet),
+            notify == spec_tells(old(self)@, asking@, quiet, start),
+            final(self)@ == spec_heard(old(self)@, asking@, quiet, start),
             // KN-7.
-            notify <==> old(self)@.stage == Stage::Listening && !quiet && exists|k: int|
+            notify <==> old(self)@.stage == Stage::Listening && !quiet && !start && exists|k: int|
                 0 <= k < asking@.len() && !old(self)@.seen.contains(#[trigger] asking@[k]),
             final(self)@.stage is Told <==> notify || old(self)@.stage is Told,
-            !(final(self)@.stage is First),
             // KN-8.
-            old(self)@.stage is First ==> final(self)@.seen == asking@,
-            old(self)@.stage is Told || !quiet && old(self)@.stage is Listening
-                ==> final(self)@.seen == old(self)@.seen,
-            (forall|k: int|
-                0 <= k < asking@.len() ==> old(self)@.seen.contains(#[trigger] asking@[k])) && !(
-            old(self)@.stage is First) ==> final(self)@.seen == old(self)@.seen,
-            old(self)@.stage is Listening && quiet && !(final(self)@.seen == old(self)@.seen)
-                ==> final(self)@.seen == asking@,
-            old(self)@.stage is Listening && quiet ==> forall|k: int|
-                0 <= k < asking@.len() ==> final(self)@.seen.contains(#[trigger] asking@[k]),
+            old(self)@.stage is Told && !start ==> final(self)@.seen == old(self)@.seen,
+            old(self)@.stage is Listening || start ==> spec_takes_in(
+                old(self)@.seen,
+                asking@,
+                final(self)@.seen,
+            ),
+            // KN-9.
+            start ==> !notify && final(self)@.stage == old(self)@.stage,
     {
-        let _ = (self.stage, asking, quiet);
+        let _ = (self.stage, asking, quiet, start);
         self.seen.clear();
         false
     }
@@ -773,17 +992,16 @@ impl Watch {
     /// Takes that the user looked at the room's requests, with the list they
     /// saw.
     ///
-    /// - KN-9: exactly those on the list count as seen, and the next new person
-    ///   is told of again. A look before the first list leaves the watch
-    ///   waiting for it.
+    /// - KN-8, KN-9: the people on the list are taken as seen, besides those
+    ///   who were seen before, and the next new person is told of again.
     /// - KN-12: the function has no precondition and never panics.
     pub fn looked(&mut self, asking: &[u64])
         ensures
             final(self)@ == spec_looked(old(self)@, asking@),
             // KN-9.
-            final(self)@.seen == asking@,
-            final(self)@.stage is First <==> old(self)@.stage is First,
-            final(self)@.stage is Listening <==> !(old(self)@.stage is First),
+            final(self)@.stage is Listening,
+            // KN-8.
+            spec_takes_in(old(self)@.seen, asking@, final(self)@.seen),
     {
         let _ = asking;
         self.seen.clear();
@@ -1015,30 +1233,31 @@ pub proof fn lemma_kn4_the_reason_in_values(room: u64)
 
 /// KN-5. Who made the change matters only to a request that ended with the
 /// account out of the room, and there it tells a withdrawal from an answer;
-/// what is not a change says nothing; and a request is answered once: the
-/// change after an answer says nothing, whatever it is.
+/// where it is not known neither is claimed; what is not a change says nothing;
+/// and a request is answered once: the change after an answer says nothing,
+/// whatever it is.
 pub proof fn lemma_kn5_a_request_is_answered_once(
     before: Option<Membership>,
     now: Option<Membership>,
     next: Option<Membership>,
-    by_self: bool,
-    next_by_self: bool,
+    by_self: Option<bool>,
+    other: Option<bool>,
 )
     ensures
-        spec_outcome(before, now, true) != spec_outcome(before, now, false) <==> before == Some(
-            Membership::Knocked,
-        ) && now == Some(Membership::Left),
+        by_self != other ==> (spec_outcome(before, now, by_self) != spec_outcome(before, now, other)
+            <==> before == Some(Membership::Knocked) && now == Some(Membership::Left)),
         spec_outcome(now, now, by_self) is None,
-        spec_outcome(before, now, by_self) is Some ==> spec_outcome(now, next, next_by_self)
-            is None,
-        spec_outcome(before, now, false) != Some(Outcome::Withdrawn),
-        spec_outcome(before, now, true) != Some(Outcome::TurnedDown),
+        spec_outcome(before, now, by_self) is Some ==> spec_outcome(now, next, other) is None,
+        spec_outcome(before, now, by_self) == Some(Outcome::Withdrawn) ==> by_self == Some(true),
+        spec_outcome(before, now, by_self) == Some(Outcome::TurnedDown) ==> by_self == Some(false),
 {
 }
 
-/// KN-6. A request that is listed can be answered: of letting in, turning down
-/// and banning, there is one that moderation's step does not refuse when it is
-/// asked for by itself. And with none of the three allowed it is not listed.
+/// KN-6. A request that is listed can be answered: moderation's step, asked for
+/// one act by itself, does not refuse turning down or banning somebody the
+/// account is told of, and of somebody who is only listed it refuses both and
+/// not letting them in. Of a hidden one who asks it refuses all three, but
+/// where the room is read-only, which hides every request.
 pub proof fn lemma_kn6_a_listed_request_can_be_answered(
     room: u64,
     user: u64,
@@ -1051,30 +1270,33 @@ pub proof fn lemma_kn6_a_listed_request_can_be_answered(
     ensures
         ({
             let asked = Asked { agreed: None, many: false, pattern: false, yes: false };
-            let step = |act: Act| spec_act_step(room, user, act, own, needs, person, asked);
-            &&& spec_answerable(own, needs, person) ==> !(step(Act::Invite) is Refuse) || !(step(
-                Act::Remove,
-            ) is Refuse) || !(step(Act::Ban) is Refuse)
-            &&& !spec_answerable(own, needs, person) ==> spec_act_refusal(
+            let refused = |act: Act|
+                spec_act_step(room, user, act, own, needs, person, asked) is Refuse;
+            let listing = spec_listing(own, needs, person, false);
+            &&& listing is Told <==> !refused(Act::Remove) || !refused(Act::Ban)
+            &&& listing is Listed <==> refused(Act::Remove) && refused(Act::Ban) && !refused(
                 Act::Invite,
-                own,
-                needs,
-                person,
-            ) is Some && spec_act_refusal(Act::Remove, own, needs, person) is Some
-                && spec_act_refusal(Act::Ban, own, needs, person) is Some
+            )
+            &&& listing is Hidden <==> refused(Act::Remove) && refused(Act::Ban) && refused(
+                Act::Invite,
+            )
+            &&& spec_listing(own, needs, person, true) is Hidden
         }),
 {
 }
 
-/// KN-6. Who is told, in numbers. Where anyone may invite, every member is
-/// told; where an invitation takes 50, a member at 0 is not and a moderator at
-/// 50 is; a moderator who may not invite is told for the removal or the ban,
-/// but not about somebody who has their own power; and nobody is told who has
-/// left, about themselves, or about somebody who no longer asks.
+/// KN-6. Who is told, in numbers. Where anyone may invite, every member has the
+/// request listed and only those who may also remove or ban are told; where an
+/// invitation takes 50, a member at 0 sees nothing; a moderator who may not
+/// invite is told for the removal or the ban, but not about somebody who has
+/// their own power; nobody turns a creator down; and nothing is listed in a
+/// read-only room, for who has left, about oneself, or about somebody who no
+/// longer asks.
 pub proof fn lemma_kn6_who_is_told_in_values()
     ensures
         ({
             let own = |level: i64| Own { joined: true, power: Power::Level(level) };
+            let creator = Own { joined: true, power: Power::Creator };
             let needs = |invite: i64, kick: i64, ban: i64|
                 Needs { invite, kick, ban, power_levels: 100 };
             let asking = |level: i64|
@@ -1084,46 +1306,169 @@ pub proof fn lemma_kn6_who_is_told_in_values()
                     power: Power::Level(level),
                     listed: false,
                 };
-            let creator = Person { power: Power::Creator, ..asking(0) };
-            &&& spec_answerable(own(0), needs(0, 50, 50), asking(0))
-            &&& !spec_answerable(own(0), needs(50, 50, 50), asking(0))
-            &&& !spec_answerable(own(49), needs(50, 50, 50), asking(0))
-            &&& spec_answerable(own(50), needs(50, 50, 50), asking(0))
-            &&& spec_answerable(own(50), needs(100, 50, 100), asking(0))
-            &&& spec_answerable(own(50), needs(100, 100, 50), asking(0))
-            &&& !spec_answerable(own(50), needs(100, 100, 100), asking(0))
-            &&& spec_answerable(own(50), needs(100, 50, 50), asking(49))
-            &&& !spec_answerable(own(50), needs(100, 50, 50), asking(50))
-            &&& spec_answerable(own(50), needs(50, 50, 50), asking(50))
-            &&& !spec_answerable(own(50), needs(100, 50, 50), creator)
-            &&& spec_answerable(own(50), needs(50, 50, 50), creator)
-            &&& spec_answerable(
-                Own { joined: true, power: Power::Creator },
-                needs(100, 100, 100),
-                asking(0),
-            )
-            &&& !spec_answerable(
+            let asking_creator = Person { power: Power::Creator, ..asking(0) };
+            let hidden = Listing::Hidden;
+            let listed = Listing::Listed;
+            let told = Listing::Told;
+            &&& spec_listing(own(0), needs(0, 50, 50), asking(0), false) == listed
+            &&& spec_listing(own(49), needs(0, 50, 50), asking(0), false) == listed
+            &&& spec_listing(own(50), needs(0, 50, 50), asking(0), false) == told
+            &&& spec_listing(own(50), needs(0, 50, 50), asking(0), true) == hidden
+            &&& spec_listing(own(0), needs(50, 50, 50), asking(0), false) == hidden
+            &&& spec_listing(own(49), needs(50, 50, 50), asking(0), false) == hidden
+            &&& spec_listing(own(50), needs(50, 50, 50), asking(0), false) == told
+            &&& spec_listing(own(50), needs(50, 100, 100), asking(0), false) == listed
+            &&& spec_listing(own(50), needs(100, 50, 100), asking(0), false) == told
+            &&& spec_listing(own(50), needs(100, 100, 50), asking(0), false) == told
+            &&& spec_listing(own(50), needs(100, 100, 100), asking(0), false) == hidden
+            &&& spec_listing(own(50), needs(100, 50, 50), asking(49), false) == told
+            &&& spec_listing(own(50), needs(100, 50, 50), asking(50), false) == hidden
+            &&& spec_listing(own(50), needs(50, 50, 50), asking(50), false) == listed
+            &&& spec_listing(own(50), needs(100, 50, 50), asking_creator, false) == hidden
+            &&& spec_listing(own(50), needs(50, 50, 50), asking_creator, false) == listed
+            &&& spec_listing(creator, needs(100, 100, 100), asking(0), false) == told
+            &&& spec_listing(creator, needs(100, 100, 100), asking_creator, false) == listed
+            &&& spec_listing(creator, needs(100, 100, 100), asking(0), true) == hidden
+            &&& spec_listing(
                 Own { joined: false, power: Power::Creator },
                 needs(0, 0, 0),
                 asking(0),
-            )
-            &&& !spec_answerable(own(100), needs(0, 0, 0), Person { own: true, ..asking(0) })
-            &&& !spec_answerable(
+                false,
+            ) == hidden
+            &&& spec_listing(
+                own(100),
+                needs(0, 0, 0),
+                Person { own: true, ..asking(0) },
+                false,
+            ) == hidden
+            &&& spec_listing(
                 own(100),
                 needs(0, 0, 0),
                 Person { membership: Some(Membership::Invited), ..asking(0) },
-            )
-            &&& !spec_answerable(own(100), needs(0, 0, 0), Person { membership: None, ..asking(0) })
+                false,
+            ) == hidden
+            &&& spec_listing(
+                own(100),
+                needs(0, 0, 0),
+                Person { membership: None, ..asking(0) },
+                false,
+            ) == hidden
         }),
+{
+}
+
+/// KN-13. The place of a request changes only by one that is newer: a further
+/// request, wherever its time puts it, moves exactly the older ones back by one
+/// place, and stands behind those that are as new.
+pub proof fn lemma_kn13_only_a_newer_request_goes_before(asked_at: Seq<u64>, at: int, time: u64)
+    requires
+        0 <= at < asked_at.len(),
+    ensures
+        spec_ahead(asked_at.push(time), at, asked_at.len() + 1) == spec_ahead(
+            asked_at,
+            at,
+            asked_at.len(),
+        ) + if time > asked_at[at] {
+            1int
+        } else {
+            0int
+        },
+{
+}
+
+/// KN-13. No two requests have one place, and the places have no gap at their
+/// end: every one is below the number of requests.
+pub proof fn lemma_kn13_each_request_has_its_own_place(asked_at: Seq<u64>, one: int, other: int)
+    requires
+        0 <= one < asked_at.len(),
+        0 <= other < asked_at.len(),
+        one != other,
+    ensures
+        spec_ahead(asked_at, one, asked_at.len()) != spec_ahead(asked_at, other, asked_at.len()),
+        spec_ahead(asked_at, one, asked_at.len()) < asked_at.len(),
+{
+}
+
+/// KN-13. The places in values: the newest is first, of two at one time the one
+/// at the lower position; and of 501 at one time the last is the one left out,
+/// unless it is newer, when it is first and the one before it is left out.
+pub proof fn lemma_kn13_the_places_in_values()
+    ensures
+        ({
+            let place = |asked_at: Seq<u64>, at: int| spec_ahead(asked_at, at, asked_at.len());
+            let four = seq![30u64, 50, 50, 10];
+            let same = Seq::new(501, |k: int| 7u64);
+            let last_newer = Seq::new(
+                501,
+                |k: int|
+                    if k == 500 {
+                        8u64
+                    } else {
+                        7u64
+                    },
+            );
+            &&& place(four, 1) == 0
+            &&& place(four, 2) == 1
+            &&& place(four, 0) == 2
+            &&& place(four, 3) == 3
+            &&& place(same, 0) == 0
+            &&& place(same, 499) == 499
+            &&& place(same, 500) == 500
+            &&& place(last_newer, 500) == 0
+            &&& place(last_newer, 0) == 1
+            &&& place(last_newer, 499) == 500
+        }),
+{
+}
+
+/// KN-14. The wait is as long as it has to be and no longer: at any later
+/// moment there is a wait exactly while less than the gap has passed since the
+/// list was read, and after the wait there is none. Where the clock went
+/// backwards the wait is the longest there is.
+pub proof fn lemma_kn14_the_wait_ends_when_the_gap_is_over(last: u64, now: u64, later: u64)
+    requires
+        now <= later,
+    ensures
+        last <= now ==> (spec_read_wait(Some(last), later) > 0 <==> later - now < spec_read_wait(
+            Some(last),
+            now,
+        )),
+        now < last ==> spec_read_wait(Some(last), now) >= spec_read_wait(Some(last), later),
+{
+}
+
+/// KN-14. The wait in values.
+pub proof fn lemma_kn14_the_wait_in_values()
+    ensures
+        spec_read_wait(None, 0) == 0,
+        spec_read_wait(None, 5) == 0,
+        spec_read_wait(Some(0), 0) == 10_000,
+        spec_read_wait(Some(1_000), 1_000) == 10_000,
+        spec_read_wait(Some(1_000), 1_001) == 9_999,
+        spec_read_wait(Some(1_000), 10_999) == 1,
+        spec_read_wait(Some(1_000), 11_000) == 0,
+        spec_read_wait(Some(1_000), 90_000) == 0,
+        spec_read_wait(Some(1_000), 999) == 10_000,
+        spec_read_wait(Some(u64::MAX), 0) == 10_000,
+        spec_read_wait(Some(u64::MAX), u64::MAX) == 10_000,
 {
 }
 
 /// What a [`Watch`] is told, for the statements over a run of calls.
 pub ghost enum WatchEvent {
-    /// [`Watch::heard`]: who asks, and whether it was quiet.
-    Heard(Seq<u64>, bool),
+    /// [`Watch::heard`]: who asks, whether it was quiet, and whether a start
+    /// found it.
+    Heard(Seq<u64>, bool, bool),
     /// [`Watch::looked`]: who the user saw asking.
     Looked(Seq<u64>),
+}
+
+/// The list a call hands to a [`Watch`].
+pub open spec fn spec_list(event: WatchEvent) -> Seq<u64> {
+    match event {
+        WatchEvent::Heard(asking, _, _) => asking,
+        WatchEvent::Looked(asking) => asking,
+    }
 }
 
 /// The watch after a run of calls, the first one first.
@@ -1135,7 +1480,7 @@ pub closed spec fn spec_after(watch: WatchModel, events: Seq<WatchEvent>) -> Wat
     } else {
         let before = spec_after(watch, events.drop_last());
         match events.last() {
-            WatchEvent::Heard(asking, quiet) => spec_heard(before, asking, quiet),
+            WatchEvent::Heard(asking, quiet, start) => spec_heard(before, asking, quiet, start),
             WatchEvent::Looked(asking) => spec_looked(before, asking),
         }
     }
@@ -1150,7 +1495,12 @@ pub closed spec fn spec_times_told(watch: WatchModel, events: Seq<WatchEvent>) -
     } else {
         let before = spec_after(watch, events.drop_last());
         let now: nat = match events.last() {
-            WatchEvent::Heard(asking, quiet) => if spec_tells(before, asking, quiet) {
+            WatchEvent::Heard(asking, quiet, start) => if spec_tells(
+                before,
+                asking,
+                quiet,
+                start,
+            ) {
                 1
             } else {
                 0
@@ -1200,7 +1550,7 @@ pub proof fn lemma_kn7_told_exactly_when_somebody_new_came(
         ({
             let told = spec_times_told(
                 watch,
-                Seq::new(lists.len(), |i: int| WatchEvent::Heard(lists[i], false)),
+                Seq::new(lists.len(), |i: int| WatchEvent::Heard(lists[i], false, false)),
             );
             let somebody_new = exists|i: int, k: int|
                 0 <= i < lists.len() && 0 <= k < lists[i].len() && !watch.seen.contains(
@@ -1212,12 +1562,13 @@ pub proof fn lemma_kn7_told_exactly_when_somebody_new_came(
 {
 }
 
-/// KN-7. Quiet does not use the notification up: after any number of lists
-/// that came while it was quiet, the first new person after them is told of,
-/// where nothing was told before.
+/// KN-7, KN-9. Neither quiet nor a start nor a look uses the notification up:
+/// after any number of lists that came in quiet, were found by a start or were
+/// looked at, the first list outside quiet with somebody who was on none of
+/// them and not seen before is told of, where nothing was told before.
 pub proof fn lemma_kn7_quiet_does_not_use_it_up(
     watch: WatchModel,
-    lists: Seq<Seq<u64>>,
+    events: Seq<WatchEvent>,
     asking: Seq<u64>,
     person: u64,
 )
@@ -1225,13 +1576,30 @@ pub proof fn lemma_kn7_quiet_does_not_use_it_up(
         watch.stage is Listening,
         asking.contains(person),
         !watch.seen.contains(person),
-        forall|i: int| 0 <= i < lists.len() ==> !(#[trigger] lists[i]).contains(person),
+        forall|i: int|
+            0 <= i < events.len() ==> !spec_list(#[trigger] events[i]).contains(person) && (
+            events[i] matches WatchEvent::Heard(_, quiet, start) ==> quiet || start),
     ensures
-        ({
-            let quiet = Seq::new(lists.len(), |i: int| WatchEvent::Heard(lists[i], true));
-            &&& spec_times_told(watch, quiet) == 0
-            &&& spec_times_told(watch, quiet.push(WatchEvent::Heard(asking, false))) == 1
-        }),
+        spec_times_told(watch, events) == 0,
+        spec_times_told(watch, events.push(WatchEvent::Heard(asking, false, false))) == 1,
+{
+}
+
+/// KN-7, KN-8. Nobody rings twice: while no more than 2000 different people
+/// asked, a watch brings no more notifications than there are people, however
+/// often they withdraw and ask again, and however often the user looks. So one
+/// who is told of, withdraws before the look and asks again after it brings no
+/// second notification.
+pub proof fn lemma_kn7_at_most_one_for_each_person(events: Seq<WatchEvent>, people: Seq<u64>)
+    requires
+        people.len() <= 2000,
+        forall|i: int, k: int|
+            0 <= i < events.len() && 0 <= k < spec_list(events[i]).len() ==> people.contains(
+                #[trigger] spec_list(events[i])[k],
+            ),
+    ensures
+        spec_times_told(WatchModel { stage: Stage::Listening, seen: Seq::empty() }, events)
+            <= people.len(),
 {
 }
 
@@ -1246,107 +1614,169 @@ pub proof fn lemma_kn8_who_came_in_quiet_is_not_told_of_later(
     requires
         forall|k: int| 0 <= k < later.len() ==> asking.contains(#[trigger] later[k]),
     ensures
-        !spec_tells(spec_heard(watch, asking, true), later, false),
+        !spec_tells(spec_heard(watch, asking, true, false), later, false, false),
 {
 }
 
-/// KN-8. People who were seen come and go without a word, quiet or not: lists
-/// that hold nobody else bring no notification and leave the watch as it was,
-/// so one who withdrew and asks again is still seen.
+/// KN-8. People who were seen come and go without a word, quiet or not, looked
+/// at or not: lists that hold nobody else bring no notification and leave the
+/// watch as it was, however many it remembers.
 pub proof fn lemma_kn8_coming_back_is_not_new(watch: WatchModel, events: Seq<WatchEvent>)
     requires
         watch.stage is Listening,
-        forall|i: int|
-            0 <= i < events.len() ==> (#[trigger] events[i] matches WatchEvent::Heard(asking, _)
-                && forall|k: int|
-                0 <= k < asking.len() ==> watch.seen.contains(#[trigger] asking[k])),
+        forall|i: int, k: int|
+            0 <= i < events.len() && 0 <= k < spec_list(events[i]).len() ==> watch.seen.contains(
+                #[trigger] spec_list(events[i])[k],
+            ),
     ensures
         spec_after(watch, events) == watch,
         spec_times_told(watch, events) == 0,
 {
 }
 
-/// KN-8. The watch stays as small as the lists: when none it was handed is
-/// longer than some length, and it held no more before, it holds no more.
+/// KN-8. Who was seen stays seen, across looks, quiet and starts, as long as
+/// they and all who ask are no more than 2000 different people. `people` names
+/// them; a list may hold them again and again.
+pub proof fn lemma_kn8_who_was_seen_stays_seen(
+    watch: WatchModel,
+    events: Seq<WatchEvent>,
+    people: Seq<u64>,
+    person: u64,
+)
+    requires
+        people.len() <= 2000,
+        watch.seen.no_duplicates(),
+        watch.seen.contains(person),
+        forall|k: int| 0 <= k < watch.seen.len() ==> people.contains(#[trigger] watch.seen[k]),
+        forall|i: int, k: int|
+            0 <= i < events.len() && 0 <= k < spec_list(events[i]).len() ==> people.contains(
+                #[trigger] spec_list(events[i])[k],
+            ),
+    ensures
+        spec_after(watch, events).seen.contains(person),
+{
+}
+
+/// KN-8. The watch stays small: when it remembers at most `most` people, no
+/// list is longer than that, and it is 2000 or more, it never remembers more.
+/// With the lists [`newest`] gives, that is 2000.
 pub proof fn lemma_kn8_the_watch_stays_small(watch: WatchModel, events: Seq<WatchEvent>, most: nat)
     requires
+        2000 <= most,
         watch.seen.len() <= most,
         forall|i: int|
-            0 <= i < events.len() ==> match #[trigger] events[i] {
-                WatchEvent::Heard(asking, _) => asking.len() <= most,
-                WatchEvent::Looked(asking) => asking.len() <= most,
-            },
+            0 <= i < events.len() ==> spec_list(#[trigger] events[i]).len() <= most,
     ensures
         spec_after(watch, events).seen.len() <= most,
 {
 }
 
-/// KN-9. What a start finds brings nothing, quiet or not, and also when the
-/// user looked before the first list came: whatever they saw then, the first
-/// list is taken as seen, and from it on a new person is told of.
-pub proof fn lemma_kn9_what_a_start_finds_is_not_told_of(
-    looks: Seq<Seq<u64>>,
-    first: Seq<u64>,
-    quiet: bool,
-)
+/// KN-8. The limit in values, people being numbers: the 2000th person is
+/// remembered with all before them, also when they come on a list of 500 with
+/// 499 who were seen; the 2001st leaves their list alone; and a list of 2001 is
+/// remembered whole, and stays when it comes again.
+pub proof fn lemma_kn8_the_limit_in_values()
     ensures
         ({
-            let start = WatchModel { stage: Stage::First, seen: Seq::empty() };
-            let events = Seq::new(looks.len(), |i: int| WatchEvent::Looked(looks[i])).push(
-                WatchEvent::Heard(first, quiet),
-            );
-            &&& spec_times_told(start, events) == 0
-            &&& spec_after(start, events) == (WatchModel { stage: Stage::Listening, seen: first })
+            let people = |from: int, to: int|
+                Seq::new((to - from) as nat, |k: int| (from + k) as u64);
+            &&& spec_remembered(Seq::empty(), people(0, 3)) == people(0, 3)
+            &&& spec_remembered(people(0, 3), seq![2u64, 9, 0, 8]) == seq![0u64, 1, 2, 9, 8]
+            &&& spec_remembered(people(0, 1500), people(1500, 2000)) == people(0, 2000)
+            &&& spec_remembered(people(0, 1999), people(1500, 2000)) == people(0, 2000)
+            &&& spec_remembered(people(0, 2000), people(1500, 2000)) == people(0, 2000)
+            &&& spec_remembered(people(0, 2000), people(1501, 2001)) == people(1501, 2001)
+            &&& spec_remembered(people(0, 2000), seq![]) == people(0, 2000)
+            &&& spec_remembered(people(0, 5), people(5, 2006)) == people(5, 2006)
+            &&& spec_remembered(people(5, 2006), people(5, 2006)) == people(5, 2006)
         }),
 {
 }
 
-/// KN-9. After a look exactly those who were on the list are seen, whatever
-/// was seen or told before: once the first list has come, the next list brings
-/// a notification exactly when it is not quiet and somebody is on it whom the
-/// user did not see.
+/// KN-9. What a start finds brings nothing and leaves the watch where it stood,
+/// before or after others and whether or not the user was told; and nobody on
+/// it is told of afterwards.
+pub proof fn lemma_kn9_what_a_start_finds_is_not_told_of(
+    watch: WatchModel,
+    found: Seq<u64>,
+    quiet: bool,
+    later: Seq<u64>,
+)
+    requires
+        forall|k: int| 0 <= k < later.len() ==> found.contains(#[trigger] later[k]),
+    ensures
+        ({
+            let after = spec_heard(watch, found, quiet, true);
+            &&& !spec_tells(watch, found, quiet, true)
+            &&& after.stage == watch.stage
+            &&& !spec_tells(after, later, false, false)
+            &&& !spec_tells(spec_looked(after, Seq::empty()), later, false, false)
+        }),
+{
+}
+
+/// KN-9. After a look the user is told again, whatever was told before, and of
+/// nobody they saw: the next list brings a notification only when it is neither
+/// quiet nor a start's and somebody is on it who was not on the list looked at;
+/// and it does when that person was not seen before the look either.
 pub proof fn lemma_kn9_a_look_starts_over(
     watch: WatchModel,
     looked: Seq<u64>,
     asking: Seq<u64>,
     quiet: bool,
+    start: bool,
 )
-    requires
-        !(watch.stage is First),
     ensures
-        spec_tells(spec_looked(watch, looked), asking, quiet) <==> !quiet && exists|k: int|
-            0 <= k < asking.len() && !looked.contains(#[trigger] asking[k]),
+        ({
+            let tells = spec_tells(spec_looked(watch, looked), asking, quiet, start);
+            &&& tells ==> !quiet && !start && exists|k: int|
+                0 <= k < asking.len() && !looked.contains(#[trigger] asking[k])
+            &&& !quiet && !start && (exists|k: int|
+                0 <= k < asking.len() && !looked.contains(#[trigger] asking[k])
+                    && !watch.seen.contains(asking[k])) ==> tells
+        }),
 {
 }
 
-/// KN-7 to KN-9. A day at one room, by example: who waits at the start brings
-/// nothing; the second person does, a third does not; the user looks when only
-/// the third is left; the third comes back unnoticed; somebody comes in quiet
-/// and is not told of after it, while the next one is; and the first, whom the
-/// look did not find, would have been new again.
+/// KN-7 to KN-9. A day at one room, by example. Who waits at the start brings
+/// nothing; the second person does, a third does not. A start of the profile's
+/// other account changes nothing. The user looks when only the third is left:
+/// the others come back unnoticed. Somebody comes in quiet and is not told of
+/// after it. One who came and went before the look, unseen, is told of; and
+/// having been told of and gone before the next look, is not told of again.
 pub proof fn lemma_kn7_a_day_by_example()
     ensures
         ({
-            let start = WatchModel { stage: Stage::First, seen: Seq::empty() };
+            let new = WatchModel { stage: Stage::Listening, seen: Seq::empty() };
             let day = seq![
-                WatchEvent::Heard(seq![1u64], false),
-                WatchEvent::Heard(seq![1u64, 2], false),
-                WatchEvent::Heard(seq![1u64, 2, 3], false),
-                WatchEvent::Heard(seq![3u64], false),
+                WatchEvent::Heard(seq![1u64], false, true),
+                WatchEvent::Heard(seq![1u64, 2], false, false),
+                WatchEvent::Heard(seq![1u64, 2, 3], false, false),
+                WatchEvent::Heard(seq![7u64], false, true),
+                WatchEvent::Heard(seq![3u64, 8], false, false),
                 WatchEvent::Looked(seq![3u64]),
-                WatchEvent::Heard(seq![], false),
-                WatchEvent::Heard(seq![3u64], false),
-                WatchEvent::Heard(seq![3u64, 4], true),
-                WatchEvent::Heard(seq![3u64, 4], false),
-                WatchEvent::Heard(seq![4u64, 5], false),
+                WatchEvent::Heard(seq![1u64, 2, 3, 7], false, false),
+                WatchEvent::Heard(seq![3u64, 4], true, false),
+                WatchEvent::Heard(seq![3u64, 4], false, false),
+                WatchEvent::Heard(seq![8u64], false, false),
+                WatchEvent::Looked(seq![]),
+                WatchEvent::Heard(seq![1u64, 8], false, false),
             ];
-            let told = |count: int| spec_times_told(start, day.take(count));
+            let told = |count: int| spec_times_told(new, day.take(count));
             &&& told(1) == 0
             &&& told(2) == 1
-            &&& told(4) == 1
+            &&& told(6) == 1
             &&& told(9) == 1
             &&& told(10) == 2
-            &&& spec_times_told(start, day.take(7).push(WatchEvent::Heard(seq![1u64], false))) == 2
+            &&& told(12) == 2
+            &&& spec_after(new, day.take(5)) == (WatchModel {
+                stage: Stage::Told,
+                seen: seq![1u64, 2, 7],
+            })
+            &&& spec_after(new, day) == (WatchModel {
+                stage: Stage::Listening,
+                seen: seq![1u64, 2, 7, 3, 4, 8],
+            })
         }),
 {
 }

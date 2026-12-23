@@ -5631,11 +5631,11 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] The proof of asking to join (component 144,
       [verification.md §144](docs/verification.md#144-asking-to-join),
-      KN-1 to KN-12, D740 to D742): the bodies of `kyubi-core::knocking`
+      KN-1 to KN-14, D740 to D742): the bodies of `kyubi-core::knocking`
       are stubs, and most of its lemmas are open. Done when the module
       verifies with 0 errors against the frozen spec.
 
-- [ ] The tests of asking to join (KN-1 to KN-12, component 144;
+- [ ] The tests of asking to join (KN-1 to KN-14, component 144;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
       by neither Verus role and by somebody who has not read
       `kyubi-core::knocking`'s specification functions (D77), in
