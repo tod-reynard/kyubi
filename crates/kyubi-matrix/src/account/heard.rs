@@ -12,13 +12,14 @@
 //! of its room is in the room's timeline.
 //!
 //! The very first answer need not speak of the room. It is asked for as sync
-//! starts, for the first twenty rooms of the list, and the next one for a
-//! hundred more (matrix-sdk-ui 0.20.1, `room_list_service/state.rs`). The
+//! starts, for the first twenty rooms of the list, and the next one for the
+//! first hundred (matrix-sdk-ui 0.20.1, `room_list_service/state.rs`). The
 //! list has the rooms with the newest messages first, so a room neither of
-//! these speaks of has nothing new. A homeserver answers both at once, and
-//! keeps any later answer back until there is news, so no question waits
-//! for a third. One that cannot be reached does not answer, so the wait has
-//! an end. This is waiting and carrying on (EX-4), and decides nothing.
+//! these speaks of has nothing new, unless a hundred others have. A
+//! homeserver answers both at once, and keeps any later answer back until
+//! there is news, so no question waits for a third. One that cannot be
+//! reached does not answer, so the wait has an end. This is waiting and
+//! carrying on (EX-4), and decides nothing.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -47,8 +48,8 @@ const SHOWN: Duration = Duration::from_millis(500);
 /// What the answers brought so far.
 #[derive(Default)]
 struct News {
-    /// Whether the second one came, so that a room they did not speak of has
-    /// nothing new.
+    /// Whether one for the first hundred rooms came, so that a room they did
+    /// not speak of has nothing new.
     all: bool,
     /// The newest event of each room they spoke of.
     newest: HashMap<OwnedRoomId, OwnedEventId>,
@@ -89,8 +90,9 @@ impl Heard {
                             while let Ok(update) = updates.try_recv() {
                                 news.newest.extend(newest_of(update));
                             }
-                            // This state follows the first answer alone.
-                            news.all |= !matches!(state, State::SettingUp);
+                            // The other states follow an answer for the
+                            // first twenty rooms.
+                            news.all |= matches!(state, State::Running);
                         });
                         return true;
                     }

@@ -110,8 +110,11 @@ async fn a_room_two_answers_do_not_speak_of_has_nothing_new() {
     let (_server, client, timeline) = before().await;
     let (mut heard, state, _listens) = listens(&client);
     let _holds = heard.hold(question(), Arc::clone(&timeline));
-    state.send(State::SettingUp).expect("listened to");
-    none_due(&mut heard).await;
+    // After a request that failed, the first twenty rooms are asked for again.
+    for early in [State::SettingUp, State::Recovering] {
+        state.send(early).expect("listened to");
+        none_due(&mut heard).await;
+    }
     state.send(State::Running).expect("listened to");
     let soon = Duration::from_secs(2);
     for _ in 0..2 {
