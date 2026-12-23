@@ -16,7 +16,9 @@
 //!   exists from Windows 10, version 2004 (build 19041); it is looked up
 //!   when the watch starts, so on an older build only resumes are
 //!   reported.
-//! - Elsewhere (Linux, macOS, the BSDs): nothing yet (`TODO.md`, "The
+//! - On Linux and FreeBSD nothing here: `kyubi`'s `wakes` asks the system
+//!   bus (D795).
+//! - Elsewhere (macOS, the other BSDs): nothing yet (`TODO.md`, "The
 //!   platform's wake hooks beyond Windows").
 //!
 //! It decides nothing and reads nothing it reports: the connectivity hint

@@ -1849,14 +1849,12 @@ What M6 built is under Done. What is left of the rules in
   ([D111](docs/architecture.md#decision-records), proposed; bug B2's
   remainder, bug B11). Windows reports a resume and a network change and
   every account is woken (2026-12-19); what is left:
-  - Linux and macOS report nothing (`kyubi-platform`'s `wake.rs`). A
-    netlink socket on the link and address groups woke accounts on every
-    address-lifetime refresh (B11), so a Linux hook needs a source that
-    reports connectivity (NetworkManager's or systemd-networkd's, over
-    D-Bus, a new dependency) or a rule in the core that bounds how often
-    a wake may cut a failure's delay. A Linux resume needs logind's
-    `PrepareForSleep` over D-Bus. macOS needs IOKit's power
-    notifications and `SCNetworkReachability` or `nw_path_monitor`.
+  - macOS reports nothing (`kyubi-platform`'s `wake.rs`). It needs
+    IOKit's power notifications and `SCNetworkReachability` or
+    `nw_path_monitor`. Linux reports both since 2026-12-23 over the
+    system bus ([D795](docs/architecture.md#decision-records)), the
+    network only where `NetworkManager` keeps it: `systemd-networkd`'s
+    `OnlineState` would be another source.
   - A failure reported after a wake replaces the wake's 0–5 s delay with
     the failure's longer one (the shell-reviewer's F3, 2026-12-19), and
     a network change is when attempts in flight die. Whether the sooner
@@ -1865,15 +1863,16 @@ What M6 built is under Done. What is left of the rules in
   - A wake does nothing to a service still `Running` on a long poll the
     network took with it (verification.md §45, the audit's reading);
     ending such a poll on a wake is the core's choice too.
-  - Not tested: that Windows calls the power callback (a resume on a
-    real machine, which no CI runner can do), the app's task in
-    `kyubi`'s `wakes.rs` that reads the window's handles, and the
-    actor's handling of a wake for a healthy, paused, signed-out or
+  - Not tested: a resume on a real machine, which no CI runner can do
+    (that Windows calls the power callback, and logind and
+    `NetworkManager` themselves, which the tests make up), the app's
+    task in `kyubi`'s `wakes.rs` that reads the window's handles, and
+    the actor's handling of a wake for a healthy, paused, signed-out or
     `WaitingForTor` account and of two wakes in a row.
 
-  Done when Linux and macOS report a resume and a connectivity change
-  without waking on anything else, the order above is settled, and a
-  resume was seen to wake the accounts on a real Windows machine.
+  Done when macOS reports a resume and a connectivity change without
+  waking on anything else, the order above is settled, and a resume was
+  seen to wake the accounts on a real Windows machine.
 
 - [ ] Two layout edits run as one in the shell. A closure given to
       `edited` in `workspace.rs` that makes two core edits keeps the

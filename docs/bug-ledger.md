@@ -133,8 +133,9 @@ found is answered under I or V, which would have come before it.
   ([D111](architecture.md#decision-records)): a resume from sleep and a
   network change wake every account on Windows, which syncs again within
   0–5 s instead of waiting out its delay, unless a failure reported
-  after the wake replaces that delay. Left: the hooks on Linux and
-  macOS, a long poll the network took with it, and that order
+  after the wake replaces that delay. Linux reports both since
+  2026-12-23 ([D795](architecture.md#decision-records)). Left: the hooks
+  on macOS, a long poll the network took with it, and that order
   (`TODO.md`, "The platform's wake hooks beyond Windows").
 
 ### B3. 2026-12-18, a timeline row's hover background lags

@@ -67,7 +67,7 @@ zeroize.workspace = true
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 ashpd.workspace = true
 futures-util.workspace = true
-# logind, for the screen's lock and sleep (D636).
+# logind, for the screen's lock and sleep (D636), and NetworkManager (D795).
 zbus.workspace = true
 
 [build-dependencies]
@@ -78,6 +78,10 @@ embed-resource.workspace = true
 [dev-dependencies]
 kyubi-sqlite.workspace = true
 rusqlite.workspace = true
+
+# A made-up logind and NetworkManager (`wakes/system_bus/tests.rs`).
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dev-dependencies]
+zbus = { workspace = true, features = ["p2p"] }
 
 # The bundled emoji faces as DirectWrite draws them (`tests/faces.rs`).
 [target.'cfg(windows)'.dev-dependencies]

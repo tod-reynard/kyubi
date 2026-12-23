@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Tests of `kyubi_core::sync_restart` (component 45 of verification.md,
-//! SY-1 to SY-10: when an account's sync starts again after an error, D107,
+//! SY-1 to SY-11: when an account's sync starts again after an error, D107,
 //! bug B2), kept here because the verified core holds no tests
 //! ([verification.md, Property tests in the shell](../../../docs/verification.md#property-tests-in-the-shell)).
 //! Their expected values come from D107's prose and numbers, apart from
@@ -12,8 +12,8 @@
 use kyubi_core::account_state::{AccountState, SyncReport};
 use kyubi_core::notify::ListState;
 use kyubi_core::sync_restart::{
-    RESTART_BOUNDS, RestartBounds, RestartPlan, Restarts, after_report, after_response, after_wake,
-    responded, restart_due,
+    NetworkReport, RESTART_BOUNDS, Reach, RestartBounds, RestartPlan, Restarts, after_network,
+    after_report, after_response, after_wake, responded, restart_due,
 };
 
 const STATES: [AccountState; 11] = [
@@ -235,6 +235,37 @@ fn sy7_no_bounds_restart_at_once() {
                 let (_, plan) = after_report(failed(n), SyncReport::Error, seed, bounds);
                 assert!(delay(plan) >= 1, "{bounds:?} after {n}");
             }
+        }
+    }
+}
+
+/// SY-11, D795: "only when the network reaches further than before (a way
+/// out, then the internet), or when one that reaches somewhere goes over
+/// another connection", over every state `NetworkManager` could name.
+#[test]
+fn sy11_the_network_wakes_when_it_reaches_further_or_is_another_one() {
+    // NMState's names, as its interface lists them; `None` says nothing.
+    let rank = |state: u32| match state {
+        0..=9 | 30..=49 => None,
+        10..=29 | 50..=59 => Some(0),
+        60..=69 => Some(1),
+        _ => Some(2),
+    };
+    let reaches = [Reach::Nowhere, Reach::Part, Reach::Internet];
+    for (at, before) in reaches.into_iter().enumerate() {
+        for state in (0..=100).chain([u32::MAX]) {
+            let now = rank(state).unwrap_or(at);
+            assert_eq!(
+                after_network(before, NetworkReport::State(state)),
+                (reaches[now], now > at),
+                "{state} after {before:?}"
+            );
+        }
+        for another in [false, true] {
+            assert_eq!(
+                after_network(before, NetworkReport::Connection { another }),
+                (before, another && at > 0)
+            );
         }
     }
 }
