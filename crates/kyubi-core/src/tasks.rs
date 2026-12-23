@@ -1314,7 +1314,6 @@ fn items_cut(items: &[Item]) -> (cut: Vec<Item>)
         );
         at += 1;
     }
-    assert(cut@ =~= spec_items_cut(items@));
     cut
 }
 
@@ -1577,7 +1576,6 @@ fn put_in(entries: &[Entry], places: &mut Vec<usize>, place: usize)
         decreases high - low,
     {
         let middle = low + (high - low) / 2;
-        assert(was.contains(was[middle as int]));
         if before(entries, places[middle], place) {
             low = middle + 1;
         } else {
@@ -1730,13 +1728,6 @@ pub fn turns_in(entries: &[Entry], now_ms: u64) -> (turns: Option<u64>)
             _ => own,
         };
         at += 1;
-    }
-    proof {
-        assert forall|after: u64| #[trigger]
-            spec_turned(entries@, now_ms, after) <==> turns is Some && turns->0 <= after && now_ms
-                + after <= u64::MAX by {
-            lemma_turned(entries@, now_ms, after);
-        }
     }
     turns
 }
@@ -3069,15 +3060,7 @@ proof fn lemma_ahead_is_a_place(entries: Seq<Entry>, places: Seq<usize>, at: int
             assert forall|x: usize| #[trigger]
                 less.contains(x) <==> x < n - 1 && spec_stays(entries[x as int]) by {
                 if less.contains(x) {
-                    let k = choose|k: int| 0 <= k < less.len() && less[k] == x;
-                    let from = if k < q {
-                        k
-                    } else {
-                        k + 1
-                    };
-                    assert(places[from] == x);
                     assert(places.contains(x));
-                    assert(places[q] == own);
                 }
                 if x < n - 1 && spec_stays(entries[x as int]) {
                     assert(places.contains(x));
@@ -3123,15 +3106,6 @@ proof fn lemma_behind_the_last(entries: Seq<Entry>, stay: Seq<usize>, at: usize)
     assert(stay.contains(at));
     let p = choose|p: int| 0 <= p < stay.len() && stay[p] == at;
     lemma_ahead_is_a_place(entries, stay, at as int, p, entries.len() as int);
-}
-
-/// BT-11. The list has turned exactly when the turn of some entry has come.
-proof fn lemma_turned(entries: Seq<Entry>, now_ms: u64, after_ms: u64)
-    ensures
-        spec_turned(entries, now_ms, after_ms) <==> now_ms + after_ms <= u64::MAX && exists|i: int|
-            0 <= i < entries.len() && (spec_turn(#[trigger] entries[i], now_ms) matches Some(ms)
-                && ms <= now_ms + after_ms),
-{
 }
 
 /// BT-12. How many ended loud entries stand before one, where they ended one

@@ -58474,3 +58474,117 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   an `Option` is read as `(entry.over->0).1`. `offers` needs that `left`
   is not empty exactly when some step may be asked about again, which
   `lemma_left_some` gives.
+
+### 2026-12-23, Background tasks and a run that is held, verified
+
+- **Component and properties**:
+  [138. Background tasks](verification.md#138-background-tasks), BT-1 to
+  BT-18, in `kyubi-core::tasks`, and
+  [49. Sending to several rooms](verification.md#49-sending-to-several-rooms),
+  BR-9 to BR-11 as amended and BR-15 to BR-17, in
+  `kyubi-core::broadcast`, both against the specs as frozen in
+  `4da3417`. Proved: all of them, that is the whole contracts of the
+  twenty-four functions of `tasks` that were stubs and of `Run::step`
+  and `Run::go_on`. Not proved: none. The entries of the specification
+  are "Background tasks, not verified", "Sending to several rooms (a run
+  that is held), not verified" and "Background tasks (amended after its
+  audit), not verified", above.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entries above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that writes the shell (Claude Code harness, a cloud
+    container, Verus run there), at a reasoning-effort setting of 8. The
+    agent definition names Opus 5.5 at `high`. No switch of model; no
+    subagent was started; no escalation to the specifier.
+
+- **Size**: added to `tasks.rs` 378 exec lines and 386 proof lines, one
+  to one; to `broadcast.rs` 61 and 134, one to 2.2. Counted by a script
+  over the lines that `4da3417` lacks, without blank and comment lines:
+  proof is contracts of private functions, invariants, `proof` blocks,
+  assertions, private specification functions and lemmas.
+
+- **Effort**: one session, all runs in the container, none on CI. The
+  first text of all bodies gave 326 verified and 6 failed obligations
+  over both modules, none of them a wrong answer:
+  - `offers` and `phase`: the literal clauses speak of `exists` over the
+    steps, and the hint gave the counts alone. `lemma_tallied` now says
+    for each count when it is 0. The bound on the number of steps that
+    `lemma_something_left` asks for needed `self.items.len()` named.
+  - `outlived`: the clause that no task goes before one that ended
+    sooner needs the comparison with the fiftieth for both.
+  - `go_on`: a lemma was called for a target that does not wait.
+  - `turns_in`, which took three runs: the invariant said when the first
+    turn comes and not that the clock reaches it.
+
+  The trim removed 28 hints and two lemmas, one at a time and each by a
+  run of its module alone under a small crate root (7 s for `tasks`, 24
+  s for `broadcast`). The trimmed modules verify with other solver
+  seeds, four for `tasks` and three for `broadcast`. The heaviest
+  function of `tasks` is `lemma_ahead_is_a_place`, up to 3.6 million of
+  the 30 million resource units; `Run::step` takes 7.1 million, against
+  5.6 before the hold.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    8,243 verified, 0 errors, in 7 min 48 s.
+  - `cargo clippy -p kyubi-core --all-targets --locked` with warnings
+    denied, `cargo test -p kyubi-core --locked` (the crate holds no
+    tests), `cargo fmt --all --check` and verusfmt pass.
+    `scripts/verus-api-check.py`: 0 findings in 726 files.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entries above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plans stand as
+  the specifier wrote them.
+
+- **Second check**: missing for `tasks` and partial for `broadcast`, as
+  in the entries above; the `TODO.md` item "The tests of background
+  tasks and of a broadcast that is held" stays open. The prover ran a
+  throw-away program over 3,000 random lists of up to 159 entries
+  against the standard library's stable sort (`order`, `outlived`) and
+  against `on_list` asked for each millisecond (`turns_in`); it found no
+  difference. That is the prover's own check and no independent one.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none new. A field of a type with an
+  invariant cannot be lent, so `hear` and a stop swap the whole value
+  with an empty one, change it and put it back, which copies no step.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: a script compared each specification function, type,
+  constant, lemma statement and contract of the two frozen files with
+  the proved ones: one differs, that of the private `Run::rest`, whose
+  `ensures` had to say what `Done` means in a held run (BR-17). The
+  revised clauses of section 138 were not audited before the proof; a
+  second, narrow audit ran beside it, and what it asks for is not in
+  this entry. No clause was found false. On the high-stakes list; the
+  owner has not read the top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell supplies and does, listed in the
+  two sections.
+
+- **Notes**:
+  - `order` and `outlived` share `put_in`, which finds a place by halves
+    and inserts there. `outlived` sorts the ended loud tasks once and
+    compares each with the fiftieth in place of counting for each how
+    many stand before it; `lemma_ahead_is_a_place` ties the two: as many
+    stand before an entry as its place in the sorted list says.
+  - `go_on` keeps the accounts that are busy in a list, which holds
+    those with a send under way and those it has just asked for, so it
+    walks the targets twice and not once for each target.
+  - `lemma_run_facts` in the arm for a hold is not needed for the proof,
+    but without it `Run::step` takes 10.7 million units and not 7.1.
+  - The trim script lost its last minutes to a comparison of texts it
+    made for each line. It should make that once for each accepted
+    change.

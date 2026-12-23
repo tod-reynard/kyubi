@@ -5548,19 +5548,18 @@ What M6 built is under Done. What is left of the rules in
       flag-shaped construct remains that plain Rust could replace, with
       the list of those kept and why.
 
-- [ ] Prove background tasks and a broadcast that is held
+- [ ] The mutation pass of background tasks and of a broadcast that is
+      held, and the owner's reading
       ([verification.md §138](docs/verification.md#138-background-tasks),
-      BT-1 to BT-18, and
-      [§49](docs/verification.md#49-sending-to-several-rooms), BR-9 to
-      BR-11 as amended and BR-15 to BR-17;
-      [D680 to D682](docs/architecture.md#decision-records)). Both are
-      specified and frozen (2026-12-23), section 138 a second time after
-      the audit (D89), whose findings it answers, and the bodies are
-      stubs: no request may begin, nothing is listed, and a hold changes
-      nothing. Done when the verus-prover has written and proved the
-      bodies, the owner has read the top-level statements, since both
-      are on the high-stakes list, and the planned mutants of the two
-      ledger entries are rejected (D84).
+      [§49](docs/verification.md#49-sending-to-several-rooms);
+      [D84](docs/architecture.md#decision-records)). Both are proved
+      (2026-12-23) and on the high-stakes list. *Left:* the planned
+      mutants of the ledger entries "Background tasks, not verified",
+      "Sending to several rooms (a run that is held), not verified" and
+      "Background tasks (amended after its audit), not verified", by
+      neither Verus role; and the owner's reading of the top-level
+      statements. Done when each mutant is rejected or answered and the
+      ledger says that the owner has read the statements.
 
 - [ ] The tests of background tasks and of a broadcast that is held
       ([D681, D682](docs/architecture.md#decision-records)), by neither
@@ -10124,6 +10123,20 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       retired.
 
 ## Done
+
+- [x] Prove background tasks and a broadcast that is held (2026-12-23,
+      [verification.md §138](docs/verification.md#138-background-tasks),
+      BT-1 to BT-18, and
+      [§49](docs/verification.md#49-sending-to-several-rooms), BR-9 to
+      BR-11 as amended and BR-15 to BR-17;
+      [D680 to D682](docs/architecture.md#decision-records)). The
+      twenty-four stubs of `kyubi-core::tasks`, `Run::step` and
+      `Run::go_on` have bodies that meet the specs frozen in `4da3417`,
+      unchanged. Evidence: the gate on the whole crate with
+      `--no-cheating`, 8,243 verified and 0 errors, and the ledger entry
+      "Background tasks and a run that is held, verified". The mutation
+      pass and the owner's reading are an item of their own, under
+      *Verified core*.
 
 - [x] Emoji in the composer and the other input fields (2026-12-23,
       [D640](docs/architecture.md#decision-records), B641). They are
