@@ -743,7 +743,7 @@ fn a_setting_that_is_gone_leaves_its_file_readable() {
     // As where no file holds the key: the defaults, not the safest values.
     let without = load(&config("gone-without", &[("settings.toml", "")]));
     assert_eq!(value(&settings, TOR), json!(false));
-    for key in [TOR, CAPTURE, AUTOLOAD, RECEIPTS] {
+    for key in [TOR, CAPTURE, AUTOLOAD, "privacy.receipts.send"] {
         assert_eq!(value(&settings, key), value(&without, key), "{key}");
         for direct in [false, true] {
             let here = in_room(&settings, key, direct);
