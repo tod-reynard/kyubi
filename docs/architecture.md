@@ -9616,7 +9616,7 @@ Reason: one place serves every field, present and future, and the rule
 stays the core's. The other ways were a patched copy of gpui-base, which
 would have to follow each of its releases, and an editor of kyubi's own.
 
-### D641. Bundled emoji are drawn four times larger and averaged (accepted)
+### D641. On Windows emoji are drawn four times larger and averaged (accepted)
 
 The owner reported on 2026-12-23 that small emoji have coloured edges
 and asked whether the flattened fonts of [D212](#decision-records) cause
@@ -9650,8 +9650,11 @@ through in every pixel of it. That is so in all four fonts.
   Noto emoji, with their gradients, come out as far off as the flattened
   font when a renderer blends them shape by shape.
 
-- **Only where kyubi draws the bundled faces** (D133), so on Windows.
-  The system's own emoji are left as the platform draws them.
+- **Only where kyubi draws the bundled faces** (D133), so on Windows,
+  and there for Segoe UI Emoji too, whose glyphs are layers as well.
+
+- **The cost**, once for each glyph and size: 0.3 to 0.7 ms in an
+  optimised build on that runner, where it was 0.1 to 0.5 ms.
 
 Reason: it needs no change to the fonts, and holds for any that follow.
 Cutting the hidden part out of each lower shape would leave a gap of the

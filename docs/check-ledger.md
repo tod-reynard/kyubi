@@ -5740,3 +5740,16 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: B494.
 - **Follow-up**: this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, clippy and rustdoc of the emoji faces, slip
+
+- **Check**: `check.yml` on the feature's branch, two pushes in a row.
+- **Change under test**: emoji in input fields and their edges (D640,
+  D641), not landed.
+- **What failed**: clippy, on four lints in `emoji/faces_tests.rs`; then
+  rustdoc, on a public module's link to a private item.
+- **Cause**: `cargo check` had run before the push, and neither of the
+  two.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
