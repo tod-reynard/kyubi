@@ -592,6 +592,7 @@ holds overrides that apply where the condition holds
 | `[low_priority]` | The room has the `m.lowpriority` tag | room tags in this account's own account data | no: only the user sets them | trusted |
 | `[favourite]` | The room has the `m.favourite` tag | room tags in this account's own account data | no: only the user sets them | trusted |
 | `[thread]` | The lookup is for a thread panel. Since 2026-12-22 these honour it: read receipts, typing notices, `composer.confirm_send`, `composer.markdown`, `composer.read_only`, `composer.paste_check`, `privacy.attachments.unstrippable` for a file sent in a thread (since 2026-12-23) and how an unsupported event is shown. What is asked once for a whole room (module switches, media and previews, avatars, notifications) does not | the panel's own kind | no | trusted |
+| `[os=linux]`, `[os=macos]`, `[os=windows]` | kyubi runs on that system; FreeBSD counts as Linux ([D530](architecture.md#decision-records)) | the build | no | trusted |
 
 `[public]` uses the same definition of "private" as
 `m.media_preview_config`'s `private` value, including treating an
@@ -622,20 +623,50 @@ is a change to this document and to that model.
 ### Syntax and content
 
 - A block's key is one or more identifiers: `"[dm]"`,
-  `"[dm][encrypted]"`. A combined block means **all** of its conditions
-  hold.
+  `"[dm][encrypted]"`, `"[os=macos]"`. A combined block means **all** of
+  its conditions hold.
+
 - The identifiers are normalised to alphabetical order.
   `"[encrypted][dm]"` is the same block as `"[dm][encrypted]"`. Two
   blocks with the same normalised set in one file section are a
   duplicate error, and neither applies.
+
 - Blocks may appear at the top level of any scope file except policy
   files, and inside `rooms` and `spaces` tables. They may not nest, and
   may not contain `rooms`, `spaces` or `extends`.
-- **A block may contain only settings whose max scope is `room`.** Every
-  condition describes a room or a panel. Allowing a broader setting in a
-  block would let room state decide an account-wide or application-wide
-  value, which breaks the scope non-interference property. Other keys
-  are ignored with a diagnostic.
+
+- **A block with a condition of a room or a panel may contain only
+  settings whose max scope is `room`.** Every condition but `[os=…]`
+  describes one. Allowing a broader setting in such a block would let
+  room state decide an account-wide or application-wide value, which
+  breaks the scope non-interference property. Other keys are ignored
+  with a diagnostic.
+
+- **A block that asks for the operating system alone may contain what
+  its section's plain values may**
+  ([D530](architecture.md#decision-records)), since the system is the
+  same for every room:
+
+  ```toml
+  [appearance]
+  zoom = 100
+
+  ["[os=windows]".appearance]
+  zoom = 125
+
+  ["[os=macos]".privacy.attachments]
+  ffmpeg_path = "/opt/homebrew/bin/ffmpeg"
+  ```
+
+  A block with two systems, such as `"[os=linux][os=macos]"`, never
+  holds, and a diagnostic says so. Write one block for each.
+
+- **An edit goes where the value is.** Where the block for this system
+  sets a setting in the section being edited, the settings editor, and
+  every other action that writes a setting, changes or resets it there.
+  The block for this system is the one that asks for it and for nothing
+  else. `kyubi-core` decides it (SR-27).
+
 - **A condition another member can make hold may never loosen a security
   setting.** Values from untrusted blocks are clamped toward the safe
   end (see [layer trust](#layer-trust)).
@@ -1323,8 +1354,9 @@ no schema.
   skip a layer. Where that predicate accepts only the empty value
   ([`nonempty_scopes`](#setting-metadata)), the property is present with
   `maxItems: 0`.
-- Condition blocks are `patternProperties` matching `^(\[[a-z_]+\])+$`,
-  whose sub-schema holds only room-settable settings.
+- Condition blocks are `patternProperties` with two patterns. A block
+  that asks for the system alone holds what its section's plain values
+  may; every other block holds only room-settable settings.
 - Each setting appears twice, as a flat dotted property
   (`"privacy.receipts.public"`) and inside nested objects, so completion
   works in either style.
@@ -1767,6 +1799,14 @@ always, and a policy file that cannot be read pins the safest values.
 `inspect` marks the layer as unreadable, and the settings editor says so
 beside the setting.
 
+A block of systems alone may set what the plain values around it may
+([Syntax and content](#syntax-and-content)), so one that is given twice
+or is not an object costs more than another block. On its system it
+counts as holding the safest value of every security-ordered setting its
+section may set, an application-wide one such as `network.require_tor`
+included, until the file is mended. On the other systems it changes
+nothing.
+
 ### Diagnostic shape
 
 ```rust
@@ -1961,22 +2001,26 @@ its own: search shows a setting apart from its section.
 ## Keymap files
 
 The user keymap `<config>/keymap.{jsonc,yaml,toml}` is application-wide
-and shares this machinery:
+([D531](architecture.md#decision-records)) and shares this machinery:
 
-- the same format adapters, readers, lossless editors and write
-  procedure, so recording a binding in the UI preserves the file's
-  comments;
-- the same watcher, diagnostics, problems panel, squiggles and
-  `kyubi config check`;
+- the same three readers, with positions, so each problem names its line
+  and column, and the same rules for two files, a syntax error while
+  kyubi runs and a key given twice;
+- `kyubi config check`, which checks it with the settings files, and
+  `kyubi config path`;
 - a generated `schemas/keymap.schema.json`, built from the registered
-  actions (names as a runtime enum, arguments from each action's
-  `JsonSchema`) and the key contexts.
+  actions with their descriptions, which `kyubi config schema` writes.
 
-The keymap is not resolved by the settings resolver. Its sections (key
-context, bindings, unbinds), the chord grammar and the layering of the
-default keymap, feature-module fragments and the user file belong to
-[ui-and-keyboard.md](ui-and-keyboard.md). Settings about the keymap
-(`keymap.preset`, `keyboard.which_key_delay`) are ordinary settings.
+Not built: a file watcher (kyubi reads the file again when its window
+becomes active), and recording a key in the interface
+([TODO.md](../TODO.md)).
+
+The keymap is not resolved by the settings resolver. Its entries, the
+chord grammar and the layering of the default keymap, feature-module
+fragments and the user file belong to
+[ui-and-keyboard.md](ui-and-keyboard.md#user-keymap-files). Settings
+about the keymap (`keymap.preset`, `keyboard.which_key_delay`) are
+ordinary settings.
 
 Theme files (`<config>/themes/<name>.*`, designed in
 [ui-and-keyboard.md](ui-and-keyboard.md#themes-and-appearance)) use the
@@ -2241,10 +2285,10 @@ padding and upload delays.
    the result is the value of the highest-precedence permitted layer
    that defines the key, or the default.
 2. **Scope non-interference.** For max scope *s*, the result does not
-   depend on any layer narrower than *s*. Since condition blocks may
-   hold only room-settable settings, room and space state cannot affect
-   application-only or account-only settings. This is the key security
-   property.
+   depend on any layer narrower than *s*. Since a condition block with a
+   condition of a room or a panel may hold only room-settable settings,
+   room and space state cannot affect application-only or account-only
+   settings. This is the key security property.
 3. **Tighten-only.** For a `tighten-only` setting that no policy layer
    pins, the result is ⊑ the value of every permitted layer from the
    anchor on, and ⊑ the default when the anchor is untrusted.
