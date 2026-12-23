@@ -43,6 +43,31 @@ pub ghost struct CloseTrace {
     pub nexts: Seq<nat>,
 }
 
+/// Panels in ascending `PanelId` order, each once: the order in which an
+/// edit that names a set of panels closes them, lowest `PanelId` first
+/// (LT-32, LT-37, LT-50).
+pub open spec fn ascending(v: Seq<PanelId>) -> bool {
+    forall|i: int, j: int|
+        0 <= i < j < v.len() ==> (#[trigger] v[i]).spec_raw() < (#[trigger] v[j]).spec_raw()
+}
+
+/// An ascending sequence holds no panel twice.
+pub(crate) proof fn lemma_ascending_distinct(v: Seq<PanelId>)
+    requires
+        ascending(v),
+    ensures
+        v.no_duplicates(),
+{
+    assert forall|i: int, j: int| 0 <= i < v.len() && 0 <= j < v.len() && i != j implies v[i]
+        != v[j] by {
+        if i < j {
+            assert(v[i].spec_raw() < v[j].spec_raw());
+        } else {
+            assert(v[j].spec_raw() < v[i].spec_raw());
+        }
+    }
+}
+
 /// One new panel when a close made a start panel, none otherwise.
 pub open spec fn made(start: Option<PanelId>) -> nat {
     if start is Some {
@@ -126,8 +151,8 @@ pub open spec fn history_after(c: LayoutModel, c2: LayoutModel) -> Seq<NodeId> {
 }
 
 /// Step `i` of trace `t` leaves the focus history as [`history_after`]
-/// says. `close`'s own statement (LT-4) is silent on the history when a
-/// group goes, and where focus lands next is read from it.
+/// says. Since 2026-12-22 `close`'s own statement says it too
+/// ([`super::frame::rest_after`], which every close step holds).
 pub open spec fn history_step(t: CloseTrace, i: int) -> bool {
     t.mids[i + 1].mru == history_after(t.mids[i], t.mids[i + 1])
 }
@@ -295,6 +320,7 @@ spec fn group_shrunk(m: LayoutModel, c: LayoutModel, g: NodeId) -> bool {
     &&& c.focus == m.focus
     &&& c.mru == m.mru
     &&& c.zoomed == m.zoomed
+    &&& c.dock_visibility == m.dock_visibility
     &&& forall|q: PanelId| #[trigger]
         c.info.contains_key(q) ==> m.info.contains_key(q) && c.info[q].facts == m.info[q].facts
             && c.info[q].group == m.info[q].group

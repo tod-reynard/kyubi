@@ -13,6 +13,8 @@ use super::arena::Arena;
 use super::background::lemma_edge_leaf_is_a_group;
 #[cfg(verus_only)]
 use super::edit::*;
+#[cfg(verus_only)]
+use super::frame::*;
 use super::links::FilterPair;
 #[cfg(verus_only)]
 use super::links::{preview_ended, retargeted};
@@ -411,8 +413,11 @@ pub open spec fn open_reveal_post(m: LayoutModel, m2: LayoutModel, q: PanelId) -
 
 /// Where the new panel `p` is, by the plan (LT-3, LT-20, LT-30), and what
 /// the open leaves alone: in a group that was there, every other node of the
-/// trees; beside one, every other group, its collapsed flag included, and
-/// every split but the one that then holds both ([`beside_frame`]).
+/// trees, and of that group all but its tabs ([`group_with`]); beside one,
+/// on the side of it that the plan names and with the weights `split` gives
+/// ([`grown_beside`], L1-8, L1-9), every other group, its collapsed flag
+/// included, and every split but the one that then holds both
+/// ([`beside_frame`]).
 pub open spec fn placed(m: LayoutModel, m2: LayoutModel, plan: OpenPlan, p: PanelId) -> bool {
     match plan {
         OpenPlan::Replace(u) => {
@@ -426,6 +431,7 @@ pub open spec fn placed(m: LayoutModel, m2: LayoutModel, plan: OpenPlan, p: Pane
             &&& m2.nodes[g].kind->active == i
             &&& groups_kept(m, m2, Some(g))
             &&& m2.nodes == m.nodes.insert(g, m2.nodes[g])
+            &&& m2.nodes[g] == group_with(m, g, m.tabs(g).update(i, p), i as nat)
         },
         OpenPlan::Tab(g) => {
             let a = m.nodes[g].kind->active as int;
@@ -437,6 +443,7 @@ pub open spec fn placed(m: LayoutModel, m2: LayoutModel, plan: OpenPlan, p: Pane
             &&& m2.nodes[g].kind->active == a + 1
             &&& groups_kept(m, m2, Some(g))
             &&& m2.nodes == m.nodes.insert(g, m2.nodes[g])
+            &&& m2.nodes[g] == group_with(m, g, m.tabs(g).insert(a + 1, p), (a + 1) as nat)
         },
         OpenPlan::TabAt(g, idx) => {
             &&& m2.info.dom() == m.info.dom().insert(p)
@@ -447,8 +454,9 @@ pub open spec fn placed(m: LayoutModel, m2: LayoutModel, plan: OpenPlan, p: Pane
             &&& m2.nodes[g].kind->active == idx
             &&& groups_kept(m, m2, Some(g))
             &&& m2.nodes == m.nodes.insert(g, m2.nodes[g])
+            &&& m2.nodes[g] == group_with(m, g, m.tabs(g).insert(idx as int, p), idx as nat)
         },
-        OpenPlan::Beside(g, _, _) => {
+        OpenPlan::Beside(g, axis, side) => {
             let h = m2.info[p].group;
             &&& m2.info.dom() == m.info.dom().insert(p)
             &&& !m.nodes.contains_key(h)
@@ -458,6 +466,8 @@ pub open spec fn placed(m: LayoutModel, m2: LayoutModel, plan: OpenPlan, p: Pane
             &&& m2.nodes[h].parent == m2.nodes[g].parent
             &&& groups_kept(m, m2, None)
             &&& beside_frame(m, m2, g)
+            &&& placed_beside(m2, g, h, axis, side)
+            &&& grown_beside(m, m2, g, h, axis, side, tabs_of_one(p))
             &&& forall|x: NodeId| #[trigger] m.is_group(x) ==> m2.nodes[x].kind == m.nodes[x].kind
         },
         _ => false,

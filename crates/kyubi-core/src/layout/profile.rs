@@ -274,9 +274,10 @@ pub open spec fn drops_the_centre(
 /// LT-50 (D110), LT-12, WF-15: the visibility dock `r` has after a load
 /// took the arrangement `m` to `m2` by dropping panels: hidden when the
 /// drops emptied it, shown when it was hidden and focus fell into it, and
-/// otherwise as it was loaded. `close`'s own statement (LT-4) leaves the
-/// docks' visibility free when a group goes; a load leaves none of it to
-/// chance.
+/// otherwise as it was loaded. The second case never arises: since
+/// 2026-12-23 focus leaves an emptied dock for no hidden one (LT-4, B274),
+/// so a load shows no dock that was saved hidden
+/// (`lemma_lt50_a_load_shows_no_dock`).
 pub open spec fn visibility_after_drops(m: LayoutModel, m2: LayoutModel, r: Region) -> Visibility {
     if m.roots.contains_key(r) && !m2.roots.contains_key(r) {
         Visibility::Hidden

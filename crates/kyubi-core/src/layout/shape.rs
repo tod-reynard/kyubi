@@ -8,8 +8,11 @@
 //! shape is the same; a dock group left empty is removed, as `close`
 //! removes it.
 use super::arena::Arena;
+use super::drops::insert_ascending;
 #[cfg(verus_only)]
 use super::drops::lemma_close_unzoomed;
+#[cfg(verus_only)]
+use super::frame::*;
 #[cfg(verus_only)]
 use super::links::lemma_distinct_within;
 #[cfg(verus_only)]
@@ -49,11 +52,12 @@ pub open spec fn shaped_out(f: PanelFacts) -> bool {
     f.per_room && f.role !is Start
 }
 
-/// What blanking panel `p` does (LT-37): the fresh start panel `s` takes
-/// its place as the single panel of its centre group. Every other panel
-/// keeps its facts and its group, every node but that group is as it was,
-/// and the roots, the docks and focus do not change. The links are
-/// repaired, so `p`'s links are gone.
+/// What blanking panel `p` does (LT-37): the fresh start panel `s`, which
+/// carries no mark, takes its place as the single panel of its centre
+/// group. Every other panel keeps its facts and its group, that group keeps
+/// its place and its collapsed flag, every other node is as it was, and the
+/// roots, the docks, focus, the zoom and the focus history do not change.
+/// The links are repaired, so `p`'s links are gone.
 pub open spec fn blank_post(
     m: LayoutModel,
     m2: LayoutModel,
@@ -68,7 +72,9 @@ pub open spec fn blank_post(
     &&& m2.info.dom() == m.info.dom().remove(p).insert(s)
     &&& m2.info[s].facts == start_facts(start_key)
     &&& m2.info[s].group == g
+    &&& m2.info[s].opened_by is None
     &&& panels_stay(m, m2)
+    &&& m2.nodes == m.nodes.insert(g, group_with(m, g, seq![s], 0))
     &&& m2.nodes.dom() == m.nodes.dom()
     &&& forall|n: NodeId| #[trigger] m.nodes.contains_key(n) && n != g ==> m2.nodes[n] == m.nodes[n]
     &&& m2.is_group(g)
@@ -78,7 +84,124 @@ pub open spec fn blank_post(
     &&& m2.dock_size == m.dock_size
     &&& m2.dock_visibility == m.dock_visibility
     &&& m2.focus == m.focus
+    &&& m2.zoomed == m.zoomed
+    &&& m2.mru == m.mru
     &&& m2.links == repaired_links(m2, m.links, None, None, true)
+}
+
+/// LT-37: step `i` of trace `t` drops `victims[i]` as `shape_only` does: the
+/// single panel of a centre group is blanked ([`blank_post`]), and any
+/// other panel is closed by `close`'s rules, which make no start panel.
+pub open spec fn shape_step(t: CloseTrace, victims: Seq<PanelId>, key: ContextKey, i: int) -> bool {
+    let c = t.mids[i];
+    let c2 = t.mids[i + 1];
+    let p = victims[i];
+    let g = c.info[p].group;
+    &&& c.wf()
+    &&& c.info.contains_key(p)
+    &&& if c.nodes[g].region is Centre && c.tabs(g).len() == 1 {
+        t.starts[i] matches Some(s) && blank_post(c, c2, p, t.nexts[i], key, s) && marks_stay(c, c2)
+    } else {
+        t.starts[i] is None && close_post(c, c2, p, t.nexts[i], key, None) && close_frame(c, c2, p)
+    }
+    &&& t.nexts[i + 1] == t.nexts[i] + made(t.starts[i])
+}
+
+/// Trace `t` holds exactly the first `k` steps of `victims`
+/// ([`shape_step`]), from the arrangement `m` and the panel counter `next`
+/// to `c` and `np`.
+pub open spec fn shapes_upto(
+    t: CloseTrace,
+    m: LayoutModel,
+    c: LayoutModel,
+    victims: Seq<PanelId>,
+    k: int,
+    next: nat,
+    np: nat,
+    key: ContextKey,
+) -> bool {
+    &&& 0 <= k <= victims.len()
+    &&& t.mids.len() == k + 1
+    &&& t.starts.len() == k
+    &&& t.nexts.len() == k + 1
+    &&& t.mids[0] == m
+    &&& t.mids[k] == c
+    &&& t.nexts[0] == next
+    &&& t.nexts[k] == np
+    &&& forall|i: int| 0 <= i < k ==> #[trigger] shape_step(t, victims, key, i)
+}
+
+/// LT-37: trace `t` drops each of `victims`, in order, from the arrangement
+/// `m` to `m2`, as `shape_only` does ([`shape_step`]).
+pub open spec fn shapes_in_order(
+    t: CloseTrace,
+    m: LayoutModel,
+    m2: LayoutModel,
+    victims: Seq<PanelId>,
+    next: nat,
+    next2: nat,
+    key: ContextKey,
+) -> bool {
+    shapes_upto(t, m, m2, victims, victims.len() as int, next, next2, key) && m2.wf()
+}
+
+/// LT-37 (L2-1): `shape_only` takes the arrangement `m` to `m2` one panel
+/// after another ([`shapes_in_order`]). The panels dropped are those that
+/// show a room, thread or space, each once, lowest `PanelId` first
+/// ([`ascending`]), as a load drops panels. So one arrangement gives one
+/// result.
+pub open spec fn shaped_in_steps(
+    m: LayoutModel,
+    m2: LayoutModel,
+    next: nat,
+    next2: nat,
+    key: ContextKey,
+) -> bool {
+    exists|t: CloseTrace, victims: Seq<PanelId>| #[trigger]
+        shapes_in_order(t, m, m2, victims, next, next2, key) && ascending(victims) && forall|
+            q: PanelId,
+        |
+            victims.contains(q) <==> m.info.contains_key(q) && shaped_out(m.info[q].facts)
+}
+
+/// The panels of `m` that a shape-only save keeps.
+pub open spec fn kept_by_shape(m: LayoutModel) -> spec_fn(PanelId) -> bool {
+    |q: PanelId| !shaped_out(m.info[q].facts)
+}
+
+/// LT-37 (L2-1): no tab group leaves region `r` in a shape-only save: `r`
+/// is the centre, or a dock none of whose groups is left empty.
+pub open spec fn region_whole(m: LayoutModel, r: Region) -> bool {
+    r is Centre || forall|g: NodeId| #[trigger]
+        m.is_group(g) && m.nodes[g].region == r ==> !emptied_by_shape(m)(g)
+}
+
+/// LT-37 (L2-1): the shape a shape-only save keeps, read from the
+/// arrangement it started from.
+///
+/// A tab group that keeps a panel keeps those it keeps in their order, and
+/// its active tab when that one stays. In the centre, and in a dock none of
+/// whose groups is left empty, every split is whole, with its children and
+/// its weights, and every group keeps its place and its collapsed flag. No
+/// node joins. Focus, zoom, the focus history, the marks and the docks are
+/// as closes leave them ([`closes_leave`]).
+pub open spec fn shape_frame(m: LayoutModel, m2: LayoutModel) -> bool {
+    &&& closes_leave(m, m2)
+    &&& forall|n: NodeId| #[trigger] m2.nodes.contains_key(n) ==> m.nodes.contains_key(n)
+    &&& forall|g: NodeId| #[trigger]
+        m.is_group(g) && !emptied_by_shape(m)(g) ==> {
+            let a = m.tabs(g)[m.nodes[g].kind->active as int];
+            &&& m2.is_group(g)
+            &&& m2.tabs(g) == keep(m.tabs(g), kept_by_shape(m))
+            &&& (kept_by_shape(m)(a) ==> m2.tabs(g)[m2.nodes[g].kind->active as int] == a)
+        }
+    &&& forall|n: NodeId| #[trigger]
+        m.is_split(n) && region_whole(m, m.nodes[n].region) ==> m2.nodes.contains_key(n)
+            && m2.nodes[n] == m.nodes[n]
+    &&& forall|g: NodeId| #[trigger]
+        m.is_group(g) && region_whole(m, m.nodes[g].region) ==> m2.is_group(g) && m2.nodes[g].parent
+            == m.nodes[g].parent && m2.nodes[g].depth == m.nodes[g].depth && m2.is_collapsed(g)
+            == m.is_collapsed(g)
 }
 
 /// LT-37: the links of `m2` are the links of `m` without those of the
@@ -149,8 +272,9 @@ pub open spec fn listed_post(
 /// that show a room, thread or space leave. Every panel that stays keeps
 /// its facts, its group and its region; any panel that joins is a fresh
 /// start panel; every centre group is still there; no dock's size changes;
-/// and the links are those of the panels and groups that stay
-/// ([`links_survive`]).
+/// the links are those of the panels and groups that stay
+/// ([`links_survive`]); and the shape is the shape it had
+/// ([`shape_frame`]).
 pub open spec fn shape_post(
     m: LayoutModel,
     m2: LayoutModel,
@@ -169,6 +293,7 @@ pub open spec fn shape_post(
     &&& centre_kept(m, m2)
     &&& groups_stable(m, m2)
     &&& links_survive(m, m2)
+    &&& shape_frame(m, m2)
 }
 
 /// `s` lists the tab groups of the centre, each once.
@@ -670,6 +795,13 @@ impl Arena {
                         next2 as nat,
                         start_key,
                     )
+                    &&& shaped_in_steps(
+                        old(self)@,
+                        final(self)@,
+                        next_panel as nat,
+                        next2 as nat,
+                        start_key,
+                    )
                     &&& marks_stay(old(self)@, final(self)@)
                     &&& final(self)@.panels_below(next2 as nat)
                 },
@@ -687,7 +819,7 @@ impl Arena {
                 self@ == m,
                 ids@.no_duplicates(),
                 forall|q: PanelId| ids@.contains(q) <==> m.info.contains_key(q),
-                victims@.no_duplicates(),
+                ascending(victims@),
                 forall|q: PanelId|
                     victims@.contains(q) <==> ids@.take(i as int).contains(q) && shaped_out(
                         m.info[q].facts,
@@ -695,7 +827,6 @@ impl Arena {
             decreases ids@.len() - i,
         {
             let q0 = get(&ids, i);
-            let ghost prev = victims@;
             proof {
                 assert(ids@.contains(ids@[i as int]));
                 lemma_push_contains(ids@.take(i as int), q0);
@@ -708,25 +839,13 @@ impl Arena {
             }
             let facts = self.panel_facts(q0);
             if facts.per_room && !matches!(facts.role, PanelRole::Start) {
-                victims.push(q0);
-                proof {
-                    lemma_push_contains(prev, q0);
-                    assert forall|x: int, y: int|
-                        0 <= x < victims@.len() && 0 <= y < victims@.len() && x
-                            != y implies victims@[x] != victims@[y] by {
-                        if x < prev.len() && y < prev.len() {
-                        } else if x < prev.len() {
-                            assert(prev.contains(prev[x]));
-                        } else {
-                            assert(prev.contains(prev[y]));
-                        }
-                    }
-                }
+                victims = insert_ascending(victims.as_slice(), q0);
             }
             i += 1;
         }
         proof {
             assert(ids@.take(ids@.len() as int) =~= ids@);
+            lemma_ascending_distinct(victims@);
             assert forall|i: int| 0 <= i < victims@.len() implies m.info.contains_key(
                 #[trigger] victims@[i],
             ) && m.info[victims@[i]].facts.role !is Start by {
@@ -786,6 +905,17 @@ impl Arena {
                     )
                     &&& final(self)@.panels_below(next2 as nat)
                     &&& (blank ==> marks_stay(old(self)@, final(self)@))
+                    &&& closes_leave(old(self)@, final(self)@)
+                    &&& (blank ==> exists|t: CloseTrace| #[trigger]
+                        shapes_in_order(
+                            t,
+                            old(self)@,
+                            final(self)@,
+                            victims@,
+                            next_panel as nat,
+                            next2 as nat,
+                            start_key,
+                        ))
                     &&& (!blank ==> exists|t: CloseTrace| #[trigger]
                         prunes_in_order(
                             t,
@@ -1179,7 +1309,8 @@ impl Layout {
         ensures
             match r {
                 Ok(l) => {
-                    &&& shape_post(
+                    &&& shape_post(self@.now, l@.now, self@.next_panel, l@.next_panel, self@.start)
+                    &&& shaped_in_steps(
                         self@.now,
                         l@.now,
                         self@.next_panel,

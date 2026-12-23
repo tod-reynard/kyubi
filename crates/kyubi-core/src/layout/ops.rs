@@ -11,6 +11,8 @@ use super::arena::Arena;
 #[cfg(verus_only)]
 use super::edit::{close_group_err, close_group_refused, entry_seq};
 #[cfg(verus_only)]
+use super::frame::*;
+#[cfg(verus_only)]
 use super::geometry::is_reading_order;
 #[cfg(verus_only)]
 use super::load::not_node;
@@ -93,8 +95,9 @@ pub open spec fn repair_target(m: LayoutModel, m2: LayoutModel, g: NodeId) -> Op
 /// when it was elsewhere. Otherwise it goes to the most recent live group
 /// of `g`'s region in the focus history, else to the first tab group of the
 /// sibling that took `g`'s space; and from a dock that `g` left empty, to
-/// the most recent live group of any region, else the centre's first tab
-/// group.
+/// the most recent live group that is not in a hidden dock, else to the
+/// centre's first tab group. So it never shows a dock the user has hidden
+/// (WF-15, B274): `g`'s own region is not hidden, since focus was in it.
 pub open spec fn focus_after_removal(m: LayoutModel, m2: LayoutModel, g: NodeId) -> NodeId {
     if m.focus != g {
         m.focus
@@ -107,7 +110,7 @@ pub open spec fn focus_after_removal(m: LayoutModel, m2: LayoutModel, g: NodeId)
                 Some(x) => x,
                 None => edge_leaf(m2.nodes, h, false),
             },
-            None => match first_such(m.mru, pick_pred(m2.nodes, None, None, false)) {
+            None => match first_such(m.mru, shown_group(m2.nodes, m.dock_visibility)) {
                 Some(x) => x,
                 None => edge_leaf(m2.nodes, m2.roots[Region::Centre], false),
             },
@@ -140,7 +143,7 @@ pub open spec fn close_post(
         None => m2.info.dom() == m.info.dom().remove(p),
         Some(s) => s.spec_raw() == next && !m.info.contains_key(s) && m2.info.dom()
             == m.info.dom().remove(p).insert(s) && m2.info[s].facts == start_facts(start_key)
-            && m2.info[s].group == g,
+            && m2.info[s].group == g && m2.info[s].opened_by is None,
     }
     &&& forall|q: PanelId| #[trigger]
         m2.info.contains_key(q) && m.info.contains_key(q) ==> m2.info[q].facts == m.info[q].facts
@@ -171,7 +174,8 @@ pub open spec fn close_post(
     }
 }
 
-/// LT-4: the trees after `close(p)`.
+/// LT-4: the trees after `close(p)`, and what it leaves of focus history,
+/// zoom, docks and marks.
 ///
 /// When `p` was its group's only panel and not the centre's last, the
 /// group is removed and the nodes are those of [`nodes_after_removal`]: a
@@ -182,10 +186,15 @@ pub open spec fn close_post(
 /// zoom are as they were. Focus that was on a removed group with a sibling
 /// stays in the group's region. Every other panel keeps its mark, unless
 /// `p` opened it: a preview that focus falls on is a preview still (LT-20,
-/// D99).
+/// D99). Either way the rest is what [`rest_after`] says (L1-11): so the
+/// close of a zoomed group ends the zoom and the close of any other does
+/// not, the focus history loses the removed group and keeps its order, and
+/// no dock changes but one left empty, which is hidden. No dock is shown
+/// (B274).
 pub open spec fn close_frame(m: LayoutModel, m2: LayoutModel, p: PanelId) -> bool {
     let g = m.info[p].group;
     &&& marks_stay(m, m2)
+    &&& rest_after(m, m2)
     &&& if empties_group(m, p) {
         &&& m2.nodes == nodes_after_removal(m, g)
         &&& (m.focus == g && m.nodes[g].parent is Some ==> m2.nodes[m2.focus].region
@@ -374,6 +383,8 @@ impl Arena {
             self.finish(old_focus, None, None, true);
             proof {
                 lemma_marks_left(m, m1, self@);
+                assert(m1.dock_visibility =~= docks_left(m, m1));
+                lemma_finish_rest(m, m1, self@);
                 assert(m.tabs(g).index_of(p) == i as int);
                 assert(self@.info.dom() =~= m.info.dom().remove(p));
                 assert(same_outside(m, self@, m.nodes[g].region)) by {
@@ -409,6 +420,8 @@ impl Arena {
                 proof {
                     lemma_marks_left(m, m1, self@);
                     assert(_r.1 == 0);
+                    assert(m1.dock_visibility =~= docks_left(m, m1));
+                    lemma_finish_rest(m, m1, self@);
                     assert(self@.info.dom() =~= m.info.dom().remove(p).insert(s));
                     assert(self@.info.contains_key(s));
                     assert(same_outside(m, self@, m.nodes[g].region)) by {
@@ -431,7 +444,7 @@ impl Arena {
                             Some(x) => x,
                             None => self.edge_leaf(h, false),
                         },
-                        None => if let Some(x) = self.mru_pick(None, None, false) {
+                        None => if let Some(x) = self.mru_pick_shown() {
                             x
                         } else {
                             proof {
@@ -456,7 +469,21 @@ impl Arena {
                         if m.nodes[q].region == m.nodes[g].region {
                             m.lemma_root_group_alone(g, q);
                         }
+                        // The dock `g` left is the only one whose
+                        // visibility changed, and no group is left in it.
+
+                        let was = shown_group(m1.nodes, m.dock_visibility);
+                        let now = shown_group(m1.nodes, m1.dock_visibility);
+                        assert forall|i: int| 0 <= i < m.mru.len() implies was(#[trigger] m.mru[i])
+                            == now(m.mru[i]) by {
+                            let x = m.mru[i];
+                            if m1.nodes.contains_key(x) && m.nodes[x].region == m.nodes[g].region {
+                                m.lemma_root_group_alone(g, x);
+                            }
+                        }
+                        lemma_first_such_agree(m.mru, was, now);
                     }
+                    assert(not_hidden(m1.dock_visibility, m1.nodes[q].region));
                 }
                 self.finish(q, Some(g), replacement, true);
                 proof {
@@ -475,6 +502,8 @@ impl Arena {
                     }
                     assert(same_outside(m, self@, m.nodes[g].region));
                     assert(groups_kept(m, self@, Some(g)));
+                    assert(m1.dock_visibility =~= docks_left(m, m1));
+                    lemma_finish_rest(m, m1, self@);
                 }
                 Ok(
                     CloseOut {

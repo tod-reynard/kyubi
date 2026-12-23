@@ -4666,6 +4666,50 @@ document in brackets at the end of an entry is the one that raised it.
   what is shown there. Recommended: (a). [ui-and-keyboard.md, Threads
   beside their timeline]
 
+- **Q632. Which tab is active after a merge?** (Raised 2026-12-22 by the
+  [one-time audit](audits/2026-12-16-core-specs/L1.md), L1-12.)
+  `merge(group, into)` moves all of `group`'s tabs after `into`'s active
+  tab and focuses `into`. The design did not say which tab is then in
+  front. **Built as (b) since 2026-12-23,
+  [D331](architecture.md#decision-records)** (proposed), and changed if
+  answered otherwise. (a) The tab that was active in `into` stays in
+  front, and the tabs that arrive stand behind it, as built until then.
+  Or: (b) the tab that was active in `group` is in front, so that a user
+  who merges the focused group keeps looking at the same conversation.
+  That is what `join_group`, the drop of a whole group on another, does
+  (D102). Recommended: (b), for one rule in both, and because `ctrl-w m`
+  is pressed in the group that goes. [ui-and-keyboard.md, Edit
+  operations]
+
+- **Q633. Does a preview expand the collapsed group it lands in?**
+  (Raised 2026-12-23 by the audit of the layout's frozen specification,
+  D89.) An open puts its tab in front of the group it lands in and
+  leaves the group's collapsed flag alone. An open that takes focus is
+  seen all the same, since a collapsed group with focus is drawn in
+  full. A preview opened with `p` takes no focus, so when its group is
+  collapsed the user sees a strip with another tab name and not the
+  room. Built so, and changed if answered otherwise: (a) the group stays
+  a strip. Or: (b) a preview expands the group it lands in, or in which
+  it reveals an open room. Recommended: (b): the user asked to look at
+  the room, and collapsing the group again is one key.
+  [ui-and-keyboard.md, Preview panels]
+
+- **Q634. May a preview take the front of the group the user is in?**
+  (Raised 2026-12-23 by the same audit.) A preview leaves focus where it
+  is, and focus is on a tab group. When the navigator is a tab of the
+  same group as the room (the room is open there already, or the
+  navigator's earlier preview is), `p` puts the room in front of that
+  group. Focus has not moved to another group, yet the navigator is
+  covered and the room has the keys, so it is read as focused and sends
+  receipts, where the design says that `p` leaves focus in the navigator
+  and that a preview without focus sends none. Built so, and changed if
+  answered otherwise: (a) as described. Or: (b) `p` leaves the navigator
+  in front, the room's tab stands behind it, and the status line says
+  that the room is in this group; `enter` and a click go to it as now.
+  Recommended: (b), since only a key that asks for the room should send
+  its receipts. The default target avoids the navigator's own group for
+  the same reason. [ui-and-keyboard.md, Preview panels]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

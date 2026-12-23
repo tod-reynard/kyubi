@@ -7,6 +7,8 @@
 //! and every panel keeps its ID and facts.
 use super::arena::Arena;
 #[cfg(verus_only)]
+use super::frame::*;
+#[cfg(verus_only)]
 use super::model::*;
 use super::moves::is_start;
 #[cfg(verus_only)]
@@ -266,6 +268,12 @@ pub open spec fn landed(m: LayoutModel, m2: LayoutModel, p: PanelId, plan: Plan)
 /// A dock the move emptied has no tree and is hidden (LT-23). Every other
 /// panel keeps its mark, the one focus leaves and the one it passes by
 /// alike (LT-20, D99).
+///
+/// The trees are those `close` leaves when `p` goes ([`nodes_without`]),
+/// with `p` put where the plan says ([`arrived`]), and nothing else in them
+/// changes: not another group's tabs, active tab or collapsed flag, nor a
+/// weight that the removal and the new group do not name (L1-3, L1-9).
+/// Focus history, zoom and docks are what [`rest_arrived`] says.
 pub open spec fn move_post(
     m: LayoutModel,
     m2: LayoutModel,
@@ -295,7 +303,9 @@ pub open spec fn move_post(
             && m.info[q].group == h)
     &&& (start matches Some(s) ==> s.spec_raw() == next && !m.info.contains_key(s)
         && m2.info.contains_key(s) && m2.info[s].facts == start_facts(start_key) && m2.info[s].group
-        == g1)
+        == g1 && m2.info[s].opened_by is None)
+    &&& arrived(over(m, nodes_without(m, p, start)), m2, p, plan, g1, h)
+    &&& rest_arrived(m, m2)
     &&& m2.focus == h
     &&& m2.dock_size == m.dock_size
     &&& m2.tabs(h)[m2.nodes[h].kind->active as int] == p
@@ -322,7 +332,9 @@ pub open spec fn taken_out(
     &&& (start is Some <==> last_centre_panel(m, p))
     &&& (start matches Some(s) ==> s.spec_raw() == next && !m.info.contains_key(s)
         && m1.info.contains_key(s) && m1.info[s].facts == start_facts(start_key) && m1.info[s].group
-        == g1)
+        == g1 && m1.info[s].opened_by is None)
+    &&& m1.nodes == nodes_without(m, p, start)
+    &&& m1.zoomed == m.zoomed
     &&& !m1.info.contains_key(p)
     &&& forall|x: PanelId| #[trigger]
         m1.info.contains_key(x) ==> (m.info.contains_key(x) && m1.info[x] == m.info[x]) || Some(x)
@@ -412,6 +424,8 @@ pub open spec fn put_in_post(
         Plan::NewDock(d) => !m1.nodes.contains_key(q) && m2.tabs(q) == seq![p] && m2.nodes[q].region
             == d && m2.roots.contains_key(d) && m2.roots[d] == q,
     }
+    &&& arrived(m1, m2, p, plan, g1, q)
+    &&& m2.zoomed == m1.zoomed
     &&& m2.dock_size == m1.dock_size
     &&& m2.mru == m1.mru
     &&& m2.links == m1.links
@@ -543,7 +557,8 @@ pub open spec fn move_group_err(
 ///
 /// `g` goes as `close` removes a group (LT-4), or stays with that start
 /// panel. Beside a group, `h` is there by `split`'s rules in the splits
-/// `g` leaves ([`without_group`]), and no split but the one that takes `h`
+/// `g` leaves ([`without_group`]), with the weights those rules give
+/// ([`grown_beside`], L1-9), and no split but the one that takes `h`
 /// changes further; in a dock of its own, no node does. Every other group
 /// keeps its tabs, its active tab and its region. A region that `g` was not
 /// in and `h` is not in is as it was (LT-15). A dock that `g` left empty
@@ -576,6 +591,18 @@ pub open spec fn move_group_post(
             left,
             m2,
             t,
+        ) && grown_beside(
+            over(m, nodes_left(m, g, start)),
+            m2,
+            t,
+            h,
+            axis,
+            side,
+            KindModel::TabGroup {
+                panels: m.tabs(g),
+                active: m.nodes[g].kind->active,
+                collapsed: false,
+            },
         ),
         Plan::NewDock(d) => m2.nodes[h].region == d && m2.roots.contains_key(d) && m2.roots[d] == h
             && m2.nodes.remove(h) == nodes_left(m, g, start),
@@ -873,6 +900,14 @@ pub open spec fn group_put(
             m1,
             m3,
             t,
+        ) && grown_beside(
+            m1,
+            m3,
+            t,
+            h,
+            axis,
+            side,
+            KindModel::TabGroup { panels: tabs, active: a, collapsed: false },
         ),
         Plan::NewDock(d) => m3.nodes[h].region == d && m3.roots.contains_key(d) && m3.roots[d] == h
             && m3.nodes.remove(h) == m1.nodes,

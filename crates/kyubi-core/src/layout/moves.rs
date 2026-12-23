@@ -5,6 +5,8 @@
 //! (LT-3, LT-26).
 use super::arena::Arena;
 #[cfg(verus_only)]
+use super::frame::*;
+#[cfg(verus_only)]
 use super::model::*;
 #[cfg(verus_only)]
 use super::pick::*;
@@ -88,7 +90,8 @@ pub open spec fn split_post(
 /// along `axis` on `side`, by `split`'s rules. Every tab group that was
 /// there keeps its panels, its active tab and its collapsed flag, and no
 /// other tab group joins. Every split but `group`'s parent is as it was
-/// ([`beside_frame`]). Every panel record is as it was, and `h` goes to
+/// ([`beside_frame`]), and that parent, or the new split round the two, has
+/// the children and weights [`grown_beside`] gives (L1-9). Every panel record is as it was, and `h` goes to
 /// the front of the focus history.
 pub open spec fn split_frame(
     m: LayoutModel,
@@ -102,6 +105,7 @@ pub open spec fn split_frame(
     &&& placed_beside(m2, group, h, axis, side)
     &&& split_fits(m, group, axis)
     &&& beside_frame(m, m2, group)
+    &&& grown_beside(m, m2, group, h, axis, side, tabs_of_one(p))
     &&& m2.nodes[h].kind == tabs_of_one(p)
     &&& forall|g: NodeId| #[trigger] m.is_group(g) ==> m2.nodes[g].kind == m.nodes[g].kind
     &&& forall|n: NodeId| #[trigger] m2.is_group(n) ==> n == h || m.is_group(n)
@@ -256,6 +260,32 @@ pub open spec fn split_out_post(m: LayoutModel, m2: LayoutModel, p: PanelId, h: 
     &&& m2.dock_visibility == show_dock(m.dock_visibility, r)
 }
 
+/// LT-26: where `split_out` puts the new group and what it leaves alone
+/// (L1-9, L1-11). The trees are those of `m` without `p`'s tab
+/// ([`nodes_without`]), with the new group `h` beside `p`'s old one by
+/// `split`'s rules ([`grown_beside`]): so the group `p` left keeps its
+/// collapsed flag, and no weight changes but its own, which it shares with
+/// `h`. Focus history, zoom and docks are what [`rest_arrived`] says.
+pub open spec fn split_out_frame(
+    m: LayoutModel,
+    m2: LayoutModel,
+    p: PanelId,
+    h: NodeId,
+    axis: Axis,
+    side: Side,
+) -> bool {
+    &&& grown_beside(
+        over(m, nodes_without(m, p, None)),
+        m2,
+        m.info[p].group,
+        h,
+        axis,
+        side,
+        tabs_of_one(p),
+    )
+    &&& rest_arrived(m, m2)
+}
+
 /// Why `split_out(p, axis, _)` was refused: a stale panel, a start panel,
 /// a panel alone in its group, and else what [`beside_err`] says of a new
 /// group beside `p`'s group along `axis`, by `split`'s rules (LT-26, L1-7).
@@ -298,6 +328,20 @@ pub open spec fn merged_tabs(m: LayoutModel, g: NodeId, into: NodeId) -> Seq<Pan
     }
 }
 
+/// The index in [`merged_tabs`] of the tab in front after `merge(g, into)`:
+/// the one that was active in `g`, as after a `join_group` (D331). When `g`
+/// holds the start panel nothing arrives, and the tab in front of `into`
+/// stays in front.
+pub open spec fn merged_active(m: LayoutModel, g: NodeId, into: NodeId) -> nat {
+    if start_of(m, g) is Some {
+        m.nodes[into].kind->active
+    } else if start_of(m, into) is Some {
+        m.nodes[g].kind->active
+    } else {
+        m.nodes[into].kind->active + 1 + m.nodes[g].kind->active
+    }
+}
+
 /// The start panel that `merge(g, into)` closes, if any.
 pub open spec fn merge_closes(m: LayoutModel, g: NodeId, into: NodeId) -> Option<PanelId> {
     if start_of(m, g) is Some {
@@ -313,6 +357,14 @@ pub open spec fn merge_closes(m: LayoutModel, g: NodeId, into: NodeId) -> Option
 /// panel set is unchanged, except that a start panel in either group is
 /// closed, not moved (WF-10). The panels that move lose their marks, and no
 /// other mark changes (LT-20, LT-30).
+///
+/// The trees are those `close` leaves when it removes `g`
+/// ([`nodes_after_removal`]), so `g`'s weight goes to its sibling, with the
+/// tabs of `into` changed and nothing else (L1-12). The tab that was in
+/// front in `g` is in front in `into` ([`merged_active`], D331), so a user
+/// who merges the focused group faces the same panel (B275); when `g` held
+/// the start panel, which is closed, `into`'s own front tab stays. Focus history, zoom and docks are what
+/// [`rest_arrived`] says.
 pub open spec fn merge_post(m: LayoutModel, m2: LayoutModel, g: NodeId, into: NodeId) -> bool {
     let r = m.nodes[g].region;
     &&& m2.info.dom() == (match merge_closes(m, g, into) {
@@ -340,6 +392,21 @@ pub open spec fn merge_post(m: LayoutModel, m2: LayoutModel, g: NodeId, into: No
     &&& m2.dock_size == m.dock_size
     &&& m2.links == repaired_links(m2, m.links, Some(g), Some(into), false)
     &&& m2.focus == into
+    &&& m2.nodes == nodes_after_removal(m, g).insert(
+        into,
+        group_with(
+            over(m, nodes_after_removal(m, g)),
+            into,
+            merged_tabs(m, g, into),
+            merged_active(m, g, into),
+        ),
+    )
+    &&& m2.focused_panel() == (if start_of(m, g) is Some {
+        m.tabs(into)[m.nodes[into].kind->active as int]
+    } else {
+        m.tabs(g)[m.nodes[g].kind->active as int]
+    })
+    &&& rest_arrived(m, m2)
 }
 
 /// Why `merge` was refused.
@@ -550,7 +617,14 @@ impl Arena {
                     h,
                     axis,
                     side,
-                ) && split_fits(old(self)@, old(self)@.info[p].group, axis),
+                ) && split_fits(old(self)@, old(self)@.info[p].group, axis) && split_out_frame(
+                    old(self)@,
+                    final(self)@,
+                    p,
+                    h,
+                    axis,
+                    side,
+                ),
                 Err(e) => split_out_err(old(self)@, p, axis, e),
             },
     {
@@ -682,6 +756,7 @@ impl Arena {
         let into_first = get(&self.tabs(into), 0);
         let into_start = is_start(self.panel_facts(into_first).role);
         let a = self.active(into);
+        let front = self.active(g);
         let _heir = self.remove_group(g);
         let ghost m1 = self@;
         proof {
@@ -809,7 +884,6 @@ impl Arena {
                 decreases tabs@.len() - j,
             {
                 let ghost before = self@;
-                let active = self.active(into);
                 let _cur_len = self.tab_count(into);
                 proof {
                     lemma_push_contains(tabs@.take(j as int), tabs@[j as int]);
@@ -826,7 +900,7 @@ impl Arena {
                     }
                     assert(base + j <= _cur_len);
                 }
-                self.add_panel(into, base + j, get(&tabs, j), get(&facts, j), active);
+                self.add_panel(into, base + j, get(&tabs, j), get(&facts, j), 0);
                 proof {
                     let t = tabs@.take(j as int);
                     if into_start {
@@ -849,9 +923,21 @@ impl Arena {
             }
             proof {
                 assert(tabs@.take(tabs@.len() as int) =~= tabs@);
+                self@.lemma_node(into);
+                m.lemma_node(g);
             }
+            let _now_len = self.tab_count(into);
+            proof {
+                assert(front < tabs@.len());
+                assert(base + front < _now_len);
+            }
+            // The tab in front of `g` is in front of `into` (D331).
+            self.activate(into, base + front);
         }
         let ghost m2 = self@;
+        proof {
+            assert(m2.nodes[into].kind->active == merged_active(m, g, into));
+        }
         self.finish(into, Some(g), Some(into), false);
         proof {
             let m3 = self@;
@@ -909,6 +995,7 @@ proof fn lemma_split_frame(
         placed_beside(m1, group, h, axis, side),
         split_fits(m, group, axis),
         beside_frame(m, m1, group),
+        grown_beside(m, m1, group, h, axis, side, tabs_of_one(p)),
         m2.nodes == m1.nodes,
         m2.info.dom() == m1.info.dom(),
         marks_finished(m1, m2),

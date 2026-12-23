@@ -6803,6 +6803,27 @@ Not chosen: refusing `t` where no split fits, which gives the user no
 thread for a reason they cannot see; and keeping the thread place in the
 shell with better checks, which leaves the decision unproved.
 
+### D331. After a merge the tab that was in front in the group that goes is in front (proposed)
+
+`merge(group, into)`, `ctrl-w m`, moves a group's tabs into the region's
+previous group and focuses it. The design did not say which tab is then
+in front, and the core kept `into`'s own. Taken from the recommendation
+of [Q632](open-questions.md#for-the-user), and the owner can undo it.
+
+- **The tab that was active in `group` is active in `into`**, as after a
+  drop of a whole group on another (`join_group`, D102). One rule serves
+  both.
+- **A start panel in `into`** gives its place up to the tabs that
+  arrive, and the same tab is in front. **A start panel in `group`** is
+  closed, so nothing arrives, and `into`'s own front tab stays.
+
+Reason: `ctrl-w m` is pressed in the group that goes. With `into`'s tab
+in front the user then faces a conversation they were not looking at,
+and kyubi sends its read receipts, since it has focus (B275).
+
+Not chosen: keeping `into`'s tab in front, which leaves what stands
+there undisturbed, but is not what the user was reading.
+
 ### D350. A room, an account or a profile can be read-only (proposed)
 
 Built on 2026-12-22 as one of the ideas of that day's list; the owner

@@ -14,6 +14,8 @@ use super::edit::*;
 #[cfg(verus_only)]
 use super::extents::*;
 #[cfg(verus_only)]
+use super::frame::*;
+#[cfg(verus_only)]
 use super::geometry::*;
 #[cfg(verus_only)]
 use super::history::*;
@@ -32,11 +34,19 @@ use super::open::*;
 #[cfg(verus_only)]
 use super::ops::*;
 #[cfg(verus_only)]
+use super::pick::shown_group;
+#[cfg(verus_only)]
+use super::profile::*;
+#[cfg(verus_only)]
 use super::read::*;
+#[cfg(verus_only)]
+use super::relocate::*;
 #[cfg(verus_only)]
 use super::rename::*;
 #[cfg(verus_only)]
 use super::repair::*;
+#[cfg(verus_only)]
+use super::reshape::*;
 #[cfg(verus_only)]
 use super::restore::*;
 #[cfg(verus_only)]
@@ -46,7 +56,7 @@ use super::tiling::*;
 #[cfg(verus_only)]
 use super::trace::*;
 #[cfg(verus_only)]
-use super::tree::split_fits;
+use super::tree::*;
 #[cfg(verus_only)]
 use super::util::*;
 #[cfg(verus_only)]
@@ -2881,6 +2891,1211 @@ pub proof fn lemma_lt18_multi_close_keeps_other_target_links(
         m2.links.contains(Link::Target { from, to }) ==> exists|t0: NodeId|
             m.links.contains(Link::Target { from, to: t0 }),
 {
+}
+
+/// In a sequence without duplicates, an element is found where it is.
+proof fn lemma_index_at<T>(s: Seq<T>, i: int)
+    requires
+        s.no_duplicates(),
+        0 <= i < s.len(),
+    ensures
+        s.index_of(s[i]) == i,
+{
+    let j = s.index_of(s[i]);
+    assert(0 <= j < s.len() && s[j] == s[i]);
+}
+
+/// LT-3, LT-5 (L1-9): a new tab group that joins the split its neighbour is
+/// in takes half of the neighbour's weight and nothing else. The two
+/// weights add up to the one there was, the new group's is the smaller half
+/// of an odd one, every other child of the split keeps its weight, and
+/// without the new group the split has the children it had, in their order.
+/// No node but the new group and the split changes.
+pub proof fn lemma_lt3_a_joining_group_takes_half_of_its_neighbour(
+    m: LayoutModel,
+    m2: LayoutModel,
+    target: NodeId,
+    h: NodeId,
+    axis: Axis,
+    side: Side,
+    kind: KindModel,
+)
+    requires
+        m.wf(),
+        m.is_group(target),
+        joins_parent(m, target, axis),
+        grown_beside(m, m2, target, h, axis, side, kind),
+    ensures
+        ({
+            let s = m.nodes[target].parent.unwrap();
+            &&& m2.nodes[h].parent == Some(s)
+            &&& m2.nodes[h].kind == kind
+            &&& m2.nodes[target] == m.nodes[target]
+            &&& weight_of(m2, h) + weight_of(m2, target) == weight_of(m, target)
+            &&& weight_of(m2, h) <= weight_of(m2, target) <= weight_of(m2, h) + 1
+            &&& forall|c: NodeId| #[trigger]
+                m.children(s).contains(c) && c != target ==> weight_of(m2, c) == weight_of(m, c)
+            &&& m2.children(s).len() == m.children(s).len() + 1
+            &&& m2.children(s).remove(m2.children(s).index_of(h)) == m.children(s)
+            &&& forall|n: NodeId| #[trigger]
+                m.nodes.contains_key(n) && n != s ==> m2.nodes.contains_key(n) && m2.nodes[n]
+                    == m.nodes[n]
+        }),
+{
+    let s = m.nodes[target].parent.unwrap();
+    m.lemma_node(target);
+    m.lemma_node(s);
+    let ch = m.children(s);
+    let i = ch.index_of(target);
+    assert(0 <= i < ch.len() && ch[i] == target);
+    let at = if side is Before {
+        i
+    } else {
+        i + 1
+    };
+    assert(!ch.contains(h)) by {
+        if ch.contains(h) {
+            let x = choose|x: int| 0 <= x < ch.len() && ch[x] == h;
+            assert(m.nodes.contains_key(ch[x]));
+        }
+    }
+    lemma_insert_props(ch, at, h);
+    let ch2 = m2.children(s);
+    assert(ch2 == ch.insert(at, h));
+    lemma_index_at(ch2, at);
+    assert(ch2.remove(at) =~= ch);
+    let ti = if side is Before {
+        i + 1
+    } else {
+        i
+    };
+    assert(ch2[ti] == target);
+    lemma_index_at(ch2, ti);
+    let w = m.weights(s)[i];
+    assert(m2.weights(s)[at] == (w / 2) as u32);
+    assert(m2.weights(s)[ti] == (w - w / 2) as u32);
+    assert forall|c: NodeId| #[trigger] m.children(s).contains(c) && c != target implies weight_of(
+        m2,
+        c,
+    ) == weight_of(m, c) by {
+        let x = choose|x: int| 0 <= x < ch.len() && ch[x] == c;
+        lemma_index_at(ch, x);
+        let y = if x < at {
+            x
+        } else {
+            x + 1
+        };
+        assert(ch2[y] == c);
+        lemma_index_at(ch2, y);
+        assert(m.nodes[ch[x]].parent == Some(s));
+        assert(c != s) by {
+            m.lemma_node(c);
+        }
+    }
+}
+
+/// LT-3, LT-5 (L1-8, L1-9): a new tab group that cannot join the split its
+/// neighbour is in shares the neighbour's place with it, in a new split
+/// that lies along the axis asked for: the two are its only children, on
+/// the side asked for, each with 5,000 of its 10,000. The new split stands
+/// where the neighbour stood, with the weight the neighbour had there, and
+/// every other child of the split above keeps its weight.
+pub proof fn lemma_lt3_a_wrapped_group_shares_its_neighbours_place(
+    m: LayoutModel,
+    m2: LayoutModel,
+    target: NodeId,
+    h: NodeId,
+    axis: Axis,
+    side: Side,
+    kind: KindModel,
+)
+    requires
+        m.wf(),
+        m.is_group(target),
+        !joins_parent(m, target, axis),
+        grown_beside(m, m2, target, h, axis, side, kind),
+    ensures
+        ({
+            let s2 = m2.nodes[target].parent.unwrap();
+            &&& m2.nodes[target].parent is Some
+            &&& !m.nodes.contains_key(s2)
+            &&& m2.nodes[h].parent == Some(s2)
+            &&& m2.nodes[h].kind == kind
+            &&& m2.nodes[s2].kind == (KindModel::Split {
+                axis,
+                children: if side is Before {
+                    seq![h, target]
+                } else {
+                    seq![target, h]
+                },
+                weights: seq![5000u32, 5000u32],
+            })
+            &&& m2.nodes[s2].parent == m.nodes[target].parent
+            &&& (m.nodes[target].parent matches Some(q) ==> {
+                &&& weight_of(m2, s2) == weight_of(m, target)
+                &&& m2.weights(q) == m.weights(q)
+                &&& forall|c: NodeId| #[trigger]
+                    m.children(q).contains(c) && c != target ==> weight_of(m2, c) == weight_of(m, c)
+            })
+        }),
+{
+    m.lemma_node(target);
+    let s2 = m2.nodes[target].parent.unwrap();
+    if let Some(q) = m.nodes[target].parent {
+        m.lemma_node(q);
+        let ch = m.children(q);
+        let i = ch.index_of(target);
+        assert(0 <= i < ch.len() && ch[i] == target);
+        let ch2 = m2.children(q);
+        assert(ch2 == ch.update(i, s2));
+        assert(!ch.contains(s2)) by {
+            if ch.contains(s2) {
+                let x = choose|x: int| 0 <= x < ch.len() && ch[x] == s2;
+                assert(m.nodes.contains_key(ch[x]));
+            }
+        }
+        assert forall|x: int, y: int|
+            0 <= x < ch2.len() && 0 <= y < ch2.len() && x != y implies ch2[x] != ch2[y] by {
+            assert(ch.contains(ch[x]) && ch.contains(ch[y]));
+        }
+        assert(ch2[i] == s2);
+        lemma_index_at(ch2, i);
+        assert forall|c: NodeId| #[trigger]
+            m.children(q).contains(c) && c != target implies weight_of(m2, c) == weight_of(
+            m,
+            c,
+        ) by {
+            let x = choose|x: int| 0 <= x < ch.len() && ch[x] == c;
+            lemma_index_at(ch, x);
+            assert(ch2[x] == c);
+            lemma_index_at(ch2, x);
+            assert(m.nodes[ch[x]].parent == Some(q));
+            assert(c != q) by {
+                m.lemma_node(c);
+            }
+        }
+    }
+}
+
+/// LT-3 (L1-9), worked in values: two groups side by side at 3,000 and
+/// 7,000. A split to the right of the second gives 3,000, 3,500 and 3,500,
+/// with the new group last. A split to its left gives the same weights with
+/// the new group in the middle.
+pub proof fn lemma_lt3_half_of_a_weight_in_values(
+    m: LayoutModel,
+    m2: LayoutModel,
+    s: NodeId,
+    a: NodeId,
+    b: NodeId,
+    h: NodeId,
+    side: Side,
+    kind: KindModel,
+)
+    requires
+        m.wf(),
+        m.is_split(s),
+        m.nodes[s].kind == (KindModel::Split {
+            axis: Axis::Horizontal,
+            children: seq![a, b],
+            weights: seq![3000u32, 7000u32],
+        }),
+        m.is_group(b),
+        grown_beside(m, m2, b, h, Axis::Horizontal, side, kind),
+    ensures
+        m2.weights(s) == seq![3000u32, 3500u32, 3500u32],
+        m2.children(s) == (if side is Before {
+            seq![a, h, b]
+        } else {
+            seq![a, b, h]
+        }),
+{
+    m.lemma_child(s, 1);
+    let ch = m.children(s);
+    assert(ch[1] == b);
+    lemma_index_at(ch, 1);
+    assert(m.weights(s)[1] == 7000u32);
+    assert(joins_parent(m, b, Axis::Horizontal));
+    if side is Before {
+        assert(m2.children(s) =~= seq![a, h, b]);
+    } else {
+        assert(m2.children(s) =~= seq![a, b, h]);
+    }
+    assert(m2.weights(s) =~= seq![3000u32, 3500u32, 3500u32]);
+}
+
+/// LT-3 (L1-9), worked in values: the odd unit of an odd weight stays with
+/// the group that was there. Beside a group of 7,001, the new one has 3,500
+/// and the old one 3,501.
+pub proof fn lemma_lt3_an_odd_weight_in_values(
+    m: LayoutModel,
+    m2: LayoutModel,
+    s: NodeId,
+    a: NodeId,
+    b: NodeId,
+    h: NodeId,
+    kind: KindModel,
+)
+    requires
+        m.wf(),
+        m.is_split(s),
+        m.nodes[s].kind == (KindModel::Split {
+            axis: Axis::Horizontal,
+            children: seq![a, b],
+            weights: seq![2999u32, 7001u32],
+        }),
+        m.is_group(b),
+        grown_beside(m, m2, b, h, Axis::Horizontal, Side::After, kind),
+    ensures
+        m2.weights(s) == seq![2999u32, 3501u32, 3500u32],
+{
+    m.lemma_child(s, 1);
+    let ch = m.children(s);
+    assert(ch[1] == b);
+    lemma_index_at(ch, 1);
+    assert(m.weights(s)[1] == 7001u32);
+    assert(joins_parent(m, b, Axis::Horizontal));
+    assert(m2.weights(s) =~= seq![2999u32, 3501u32, 3500u32]);
+}
+
+/// LT-4 (L1-11): the trees after `close(p)`, read as one map: they are
+/// [`nodes_without`], so that no weight, tab, flag or order is left open.
+pub proof fn lemma_lt4_a_close_changes_these_nodes_only(
+    m: LayoutModel,
+    m2: LayoutModel,
+    p: PanelId,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+)
+    requires
+        m.wf(),
+        m.info.contains_key(p),
+        close_post(m, m2, p, next, start_key, start),
+        close_frame(m, m2, p),
+    ensures
+        m2.nodes == nodes_without(m, p, start),
+{
+    let g = m.info[p].group;
+    m.lemma_panel(p);
+    if !empties_group(m, p) {
+        let after = nodes_without(m, p, start);
+        assert(m2.nodes[g].kind is TabGroup);
+        assert(m2.nodes[g].region == m.nodes[g].region);
+        assert(m2.nodes[g] == after[g]);
+        assert(m2.nodes =~= after);
+    }
+}
+
+/// LT-4, LT-8 (L1-11), in literal terms: a zoom ends with the group it was
+/// on, and with nothing else. Closing a panel of another group, or one of
+/// several tabs of the zoomed group, leaves the zoom; closing the last
+/// panel of the zoomed group ends it, and none begins.
+pub proof fn lemma_lt4_a_zoom_ends_with_its_group_only(
+    m: LayoutModel,
+    m2: LayoutModel,
+    p: PanelId,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+    z: NodeId,
+)
+    requires
+        m.wf(),
+        m2.wf(),
+        m.info.contains_key(p),
+        close_post(m, m2, p, next, start_key, start),
+        close_frame(m, m2, p),
+    ensures
+        m.zoomed == Some(z) && m.info[p].group != z ==> m2.zoomed == Some(z),
+        m.zoomed == Some(z) && m.tabs(z).len() >= 2 ==> m2.zoomed == Some(z),
+        m.zoomed == Some(z) && m.info[p].group == z && empties_group(m, p) ==> m2.zoomed is None,
+        m.zoomed is None ==> m2.zoomed is None,
+{
+}
+
+/// The elements of `s` that satisfy `pred` are in `keep(s, pred)` in the
+/// order they have in `s`.
+proof fn lemma_keep_order<T>(s: Seq<T>, pred: spec_fn(T) -> bool, i: int, j: int) -> (at: (
+    int,
+    int,
+))
+    requires
+        0 <= i < j < s.len(),
+        pred(s[i]),
+        pred(s[j]),
+    ensures
+        0 <= at.0 < at.1 < keep(s, pred).len(),
+        keep(s, pred)[at.0] == s[i],
+        keep(s, pred)[at.1] == s[j],
+    decreases s.len(),
+{
+    let t = s.drop_last();
+    if j < t.len() {
+        let at = lemma_keep_order(t, pred, i, j);
+        at
+    } else {
+        lemma_keep_contains(t, pred, s[i]);
+        assert(t[i] == s[i]);
+        let k = choose|k: int| 0 <= k < keep(t, pred).len() && keep(t, pred)[k] == s[i];
+        (k, keep(t, pred).len() as int)
+    }
+}
+
+/// LT-8 (L1-11, L2-10), without naming how the history is computed: after
+/// any number of closes, two tab groups that are still there, and have not
+/// received focus, stand in the focus history in the order they stood in,
+/// the group with focus is first, and no group joins but that one.
+pub proof fn lemma_lt8_closes_keep_the_order_of_the_focus_history(
+    m: LayoutModel,
+    m2: LayoutModel,
+    i: int,
+    j: int,
+)
+    requires
+        focus_rest(m, m2),
+        0 <= i < j < m.mru.len(),
+        m2.is_group(m.mru[i]),
+        m2.is_group(m.mru[j]),
+        m.mru[i] != m2.focus,
+        m.mru[j] != m2.focus,
+    ensures
+        m2.mru[0] == m2.focus,
+        exists|x: int, y: int|
+            0 < x < y < m2.mru.len() && #[trigger] m2.mru[x] == m.mru[i] && #[trigger] m2.mru[y]
+                == m.mru[j],
+        forall|k: int| 1 <= k < m2.mru.len() ==> m.mru.contains(#[trigger] m2.mru[k]),
+{
+    let pred = live_other(m2.nodes, m2.focus);
+    let at = lemma_keep_order(m.mru, pred, i, j);
+    assert(m2.mru[at.0 + 1] == m.mru[i]);
+    assert(m2.mru[at.1 + 1] == m.mru[j]);
+    assert forall|k: int| 1 <= k < m2.mru.len() implies m.mru.contains(#[trigger] m2.mru[k]) by {
+        assert(m2.mru[k] == keep(m.mru, pred)[k - 1]);
+        lemma_keep_contains(m.mru, pred, m2.mru[k]);
+    }
+}
+
+/// LT-37 (L2-10), worked in values: the focus history is the focused `a`,
+/// then `b`, `c` and `d`. When `b` alone goes it is `a`, `c`, `d`, and when
+/// no group goes it is what it was.
+pub proof fn lemma_lt37_the_focus_history_in_values(
+    m: LayoutModel,
+    m2: LayoutModel,
+    a: NodeId,
+    b: NodeId,
+    c: NodeId,
+    d: NodeId,
+)
+    requires
+        m.wf(),
+        m.mru == seq![a, b, c, d],
+        closes_leave(m, m2),
+        m2.is_group(a),
+        m2.is_group(c),
+        m2.is_group(d),
+    ensures
+        m2.focus == a,
+        !m2.nodes.contains_key(b) ==> m2.mru == seq![a, c, d],
+        m2.is_group(b) ==> m2.mru == seq![a, b, c, d],
+{
+    reveal_with_fuel(keep, 5);
+    let pred = live_other(m2.nodes, m2.focus);
+    let s = m.mru;
+    assert(m.mru[0] == a && s[1] == b && s[2] == c && s[3] == d);
+    assert(s.drop_last() =~= seq![a, b, c]);
+    assert(seq![a, b, c].drop_last() =~= seq![a, b]);
+    assert(seq![a, b].drop_last() =~= seq![a]);
+    assert(seq![a].drop_last() =~= Seq::<NodeId>::empty());
+    if !m2.nodes.contains_key(b) {
+        assert(m2.mru =~= seq![a, c, d]);
+    }
+    if m2.is_group(b) {
+        assert(m2.mru =~= seq![a, b, c, d]);
+    }
+}
+
+/// LT-4, LT-21, LT-23 (L1-3, L1-11, L1-12, L2-1), in literal terms: which
+/// docks an edit that takes panels away or moves them changes. A dock that
+/// does not hold the focused group is as it was, shown or hidden, unless
+/// the edit took its last group; one it left empty is hidden. So a dock the
+/// user has hidden appears only when a move, a merge or a split-out puts
+/// something into it, and never by a close
+/// ([`lemma_lt23_no_close_shows_a_dock`]).
+pub proof fn lemma_lt23_only_an_emptied_or_a_focused_dock_changes(
+    m: LayoutModel,
+    m2: LayoutModel,
+    d: Region,
+)
+    requires
+        m.wf(),
+        rest_arrived(m, m2) || rest_after(m, m2),
+        d !is Centre,
+        m2.nodes[m2.focus].region != d,
+    ensures
+        !(m.roots.contains_key(d) && !m2.roots.contains_key(d)) ==> m2.dock_visibility[d]
+            == m.dock_visibility[d],
+        m.roots.contains_key(d) && !m2.roots.contains_key(d) ==> m2.dock_visibility[d] is Hidden,
+        m2.dock_size == m.dock_size,
+{
+    assert(m.dock_ok(d));
+}
+
+/// LT-4, LT-23 (B274), in literal terms: a dock the user has hidden stays
+/// hidden through any number of closes, wherever focus goes. `close`,
+/// `close_group`, `close_other_tabs`, `close_others`, `close_account`,
+/// `prune` and `shape_only` leave what [`closes_leave`] says. A dock that is
+/// not hidden afterwards had the same visibility before.
+pub proof fn lemma_lt23_no_close_shows_a_dock(m: LayoutModel, m2: LayoutModel, d: Region)
+    requires
+        m.wf(),
+        closes_leave(m, m2),
+        d !is Centre,
+    ensures
+        m.dock_visibility[d] is Hidden ==> m2.dock_visibility[d] is Hidden,
+        m2.dock_visibility[d] !is Hidden ==> m2.dock_visibility[d] == m.dock_visibility[d],
+{
+    assert(m.dock_ok(d));
+}
+
+/// LT-50, LT-23 (B274): a load that drops panels shows no dock that was
+/// saved hidden.
+pub proof fn lemma_lt50_a_load_shows_no_dock(
+    l: WorkspaceModel,
+    l2: WorkspaceModel,
+    homes: Seq<AccountHome>,
+    window: ProfileRef,
+    named: spec_fn(PanelId) -> bool,
+    dropped: Dropped,
+    d: Region,
+)
+    requires
+        l.wf(),
+        dropped_on_load(l, l2, homes, window, named, dropped),
+        d !is Centre,
+        l.now.dock_visibility[d] is Hidden,
+    ensures
+        l2.now.dock_visibility[d] is Hidden,
+{
+    let (t, victims, m2) = choose|t: CloseTrace, victims: Seq<PanelId>, m2: LayoutModel|
+        #![trigger drops_in_order(t, l.now, m2, victims, l.next_panel, l2.next_panel, l.start)]
+        {
+            &&& drop_list(l.now, homes, window, named, victims)
+            &&& drops_in_order(t, l.now, m2, victims, l.next_panel, l2.next_panel, l.start)
+            &&& l2.now == after_drops(l.now, m2)
+            &&& dropped.panels == victims.len()
+            &&& dropped.other_profile == other_profile_count(l.now, homes, window, victims)
+        };
+    lemma_lt4_closes_in_order_leave_the_rest(
+        t,
+        l.now,
+        m2,
+        victims,
+        l.next_panel,
+        l2.next_panel,
+        l.start,
+    );
+    lemma_lt23_no_close_shows_a_dock(l.now, m2, d);
+    assert(m2.focus_wf());
+}
+
+/// LT-4 (B274), worked in values: the right dock's only panel closes. The
+/// focus history is the right dock's group, a group of the left dock, which
+/// the user has hidden, and a centre group. Focus goes to the centre group,
+/// and the left dock stays hidden.
+pub proof fn lemma_lt4_a_closed_dock_passes_over_a_hidden_one_in_values(
+    m: LayoutModel,
+    m2: LayoutModel,
+    p: PanelId,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+    r: NodeId,
+    l: NodeId,
+    c: NodeId,
+)
+    requires
+        m.wf(),
+        m2.wf(),
+        m.info.contains_key(p),
+        m.info[p].group == r,
+        m.tabs(r) == seq![p],
+        m.nodes[r].parent is None,
+        m.nodes[r].region is Right,
+        m.nodes[l].region is Left,
+        m.nodes[c].region is Centre,
+        m.dock_visibility[Region::Left] is Hidden,
+        m.mru == seq![r, l, c],
+        close_post(m, m2, p, next, start_key, start),
+        close_frame(m, m2, p),
+    ensures
+        m2.focus == c,
+        m2.dock_visibility[Region::Left] is Hidden,
+        m2.dock_visibility[Region::Right] is Hidden,
+        m2.mru == seq![c, l],
+{
+    reveal_with_fuel(first_such, 4);
+    reveal_with_fuel(keep, 4);
+    m.lemma_panel(p);
+    assert(m.mru[0] == r && m.mru[1] == l && m.mru[2] == c);
+    assert(m.is_group(l) && m.is_group(c));
+    assert(m.dock_ok(Region::Left) && m.dock_ok(Region::Right));
+    assert(m2.is_group(l) && m2.is_group(c));
+    let s = m.mru;
+    let pred = shown_group(m2.nodes, m.dock_visibility);
+    assert(!pred(s[0]) && !pred(s[1]) && pred(s[2]));
+    assert(s.drop_first() =~= seq![l, c]);
+    assert(seq![l, c].drop_first() =~= seq![c]);
+    assert(first_such(s, pred) == Some(c));
+    assert(m2.focus == c);
+    assert(s.drop_last() =~= seq![r, l]);
+    assert(seq![r, l].drop_last() =~= seq![r]);
+    assert(seq![r].drop_last() =~= Seq::<NodeId>::empty());
+    assert(m2.mru =~= seq![c, l]);
+}
+
+/// LT-4 (B274): when every group of the focus history but the one that went
+/// is in a hidden dock, focus goes to the centre, though the history names
+/// no group of it.
+pub proof fn lemma_lt4_with_only_hidden_docks_left_focus_goes_to_the_centre(
+    m: LayoutModel,
+    m2: LayoutModel,
+    p: PanelId,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+)
+    requires
+        m.wf(),
+        m2.wf(),
+        m.info.contains_key(p),
+        m.focus == m.info[p].group,
+        m.nodes[m.focus].parent is None,
+        empties_group(m, p),
+        forall|i: int|
+            1 <= i < m.mru.len() ==> m.nodes[#[trigger] m.mru[i]].region !is Centre
+                && m.dock_visibility[m.nodes[m.mru[i]].region] is Hidden,
+        close_post(m, m2, p, next, start_key, start),
+        close_frame(m, m2, p),
+    ensures
+        m2.is_group(m2.roots[Region::Centre]) ==> m2.focus == m2.roots[Region::Centre],
+        !m.mru.contains(m2.focus),
+{
+    let g = m.focus;
+    m.lemma_panel(p);
+    let pred = shown_group(m2.nodes, m.dock_visibility);
+    assert forall|i: int| 0 <= i < m.mru.len() implies !pred(#[trigger] m.mru[i]) by {
+        if i > 0 {
+            assert(m.is_group(m.mru[i]) && m.mru[i] != g);
+            assert(m2.is_group(m.mru[i]));
+        }
+    }
+    lemma_first_such(m.mru, pred);
+    assert(first_such(m.mru, pred) is None);
+    m2.lemma_roots();
+    if m.mru.contains(m2.focus) {
+        let i = choose|i: int| 0 <= i < m.mru.len() && m.mru[i] == m2.focus;
+        assert(!pred(m.mru[i]));
+        assert(m2.dock_visibility[m2.nodes[m2.focus].region] !is Hidden
+            || m2.nodes[m2.focus].region is Centre);
+        if i > 0 {
+            assert(m2.is_group(m.mru[i]));
+            let d = m.nodes[m.mru[i]].region;
+            assert(m.dock_ok(d));
+        }
+    }
+}
+
+/// LT-4, LT-22, in literal terms: tab group `h` was beside the removed `g`
+/// in a split of the two. It takes the split's place and is not collapsed,
+/// whatever it was and whatever stands beside it there. With a third group
+/// `x` in the split that is not collapsed, `h` keeps its flag.
+pub proof fn lemma_lt4_a_promoted_group_is_not_collapsed(
+    m: LayoutModel,
+    g: NodeId,
+    s: NodeId,
+    h: NodeId,
+    x: NodeId,
+)
+    requires
+        m.wf(),
+        m.is_group(g),
+        m.is_group(h),
+        m.nodes[g].parent == Some(s),
+    ensures
+        m.children(s) == seq![g, h] || m.children(s) == seq![h, g] ==> {
+            let after = over(m, nodes_after_removal(m, g));
+            &&& after.is_group(h)
+            &&& !after.is_collapsed(h)
+            &&& after.nodes[h].parent == m.nodes[s].parent
+            &&& after.tabs(h) == m.tabs(h)
+        },
+        m.children(s) == seq![g, h, x] && !m.is_collapsed(x) ==> {
+            let after = over(m, nodes_after_removal(m, g));
+            &&& after.is_group(h)
+            &&& after.is_collapsed(h) == m.is_collapsed(h)
+        },
+{
+    reveal(nodes_after_removal);
+    m.lemma_node(g);
+    m.lemma_node(s);
+    m.lemma_node(h);
+    let ch = m.children(s);
+    if ch == seq![g, h] {
+        assert(ch[0] == g && ch[1] == h);
+        lemma_index_at(ch, 0);
+    }
+    if ch == seq![h, g] {
+        assert(ch[1] == g && ch[0] == h);
+        lemma_index_at(ch, 1);
+    }
+    if ch == seq![g, h, x] {
+        assert(ch[0] == g && ch[1] == h && ch[2] == x);
+        lemma_index_at(ch, 0);
+        m.lemma_child(s, 1);
+    }
+}
+
+/// Two ascending sequences that hold the same panels are the same: an edit
+/// that closes a set of panels lowest `PanelId` first closes them in one
+/// order (LT-32, LT-37).
+proof fn lemma_ascending_is_one(a: Seq<PanelId>, b: Seq<PanelId>)
+    requires
+        ascending(a),
+        ascending(b),
+        forall|q: PanelId| a.contains(q) <==> b.contains(q),
+    ensures
+        a == b,
+    decreases a.len(),
+{
+    if a.len() == 0 {
+        if b.len() > 0 {
+            assert(b.contains(b[0]));
+        }
+        assert(a =~= b);
+    } else {
+        let x = a.last();
+        assert(a.contains(a[a.len() - 1]));
+        assert(b.contains(x));
+        let j = choose|j: int| 0 <= j < b.len() && b[j] == x;
+        let y = b.last();
+        assert(b.contains(b[b.len() - 1]));
+        assert(a.contains(y));
+        let i = choose|i: int| 0 <= i < a.len() && a[i] == y;
+        if j < b.len() - 1 {
+            assert(b[j].spec_raw() < b[b.len() - 1].spec_raw());
+            if i < a.len() - 1 {
+                assert(a[i].spec_raw() < a[a.len() - 1].spec_raw());
+            }
+        }
+        assert(x == y);
+        let a0 = a.drop_last();
+        let b0 = b.drop_last();
+        lemma_ascending_distinct(a);
+        lemma_ascending_distinct(b);
+        assert forall|i: int, j: int| 0 <= i < j < a0.len() implies (#[trigger] a0[i]).spec_raw()
+            < (#[trigger] a0[j]).spec_raw() by {
+            assert(a[i].spec_raw() < a[j].spec_raw());
+        }
+        assert forall|i: int, j: int| 0 <= i < j < b0.len() implies (#[trigger] b0[i]).spec_raw()
+            < (#[trigger] b0[j]).spec_raw() by {
+            assert(b[i].spec_raw() < b[j].spec_raw());
+        }
+        assert(a =~= a0.push(x));
+        assert(b =~= b0.push(x));
+        lemma_push_contains(a0, x);
+        lemma_push_contains(b0, x);
+        assert forall|q: PanelId| a0.contains(q) <==> b0.contains(q) by {
+            assert(a.contains(q) <==> b.contains(q));
+            assert(!a0.contains(x)) by {
+                if a0.contains(x) {
+                    let k = choose|k: int| 0 <= k < a0.len() && a0[k] == x;
+                    assert(a[k] == a[a.len() - 1]);
+                }
+            }
+            assert(!b0.contains(x)) by {
+                if b0.contains(x) {
+                    let k = choose|k: int| 0 <= k < b0.len() && b0[k] == x;
+                    assert(b[k] == b[b.len() - 1]);
+                }
+            }
+        }
+        lemma_ascending_is_one(a0, b0);
+    }
+}
+
+/// The two panels `p` and `q`, `p` with the lower ID, in ascending order.
+proof fn lemma_two_ascending(v: Seq<PanelId>, p: PanelId, q: PanelId)
+    requires
+        ascending(v),
+        p.spec_raw() < q.spec_raw(),
+        forall|x: PanelId| v.contains(x) <==> x == p || x == q,
+    ensures
+        v == seq![p, q],
+{
+    let w = seq![p, q];
+    assert(w[0] == p && w[1] == q);
+    assert forall|x: PanelId| w.contains(x) <==> x == p || x == q by {}
+    lemma_ascending_is_one(v, w);
+}
+
+/// LT-32, worked in values: when the panels of account `a` are 4 and 7,
+/// panel 4 closes first and then 7, whatever order they were opened, shown
+/// or focused in.
+pub proof fn lemma_lt32_close_account_closes_the_lowest_first_in_values(
+    m: LayoutModel,
+    m2: LayoutModel,
+    a: AcctRef,
+    next: nat,
+    next2: nat,
+    key: ContextKey,
+    p: PanelId,
+    q: PanelId,
+)
+    requires
+        account_closed_in_steps(m, m2, a, next, next2, key),
+        p.spec_raw() == 4,
+        q.spec_raw() == 7,
+        forall|x: PanelId| #[trigger]
+            m.info.contains_key(x) && m.info[x].facts.accounts == PanelAccounts::One(a) <==> x == p
+                || x == q,
+    ensures
+        exists|t: CloseTrace, v: Seq<PanelId>| #[trigger]
+            closes_in_order(t, m, m2, v, next, next2, key) && v == seq![p, q],
+{
+    let (t, v) = choose|t: CloseTrace, v: Seq<PanelId>| #[trigger]
+        closes_in_order(t, m, m2, v, next, next2, key) && ascending(v) && forall|x: PanelId|
+            v.contains(x) <==> m.info.contains_key(x) && bound_to(m.info[x].facts, a);
+    assert forall|x: PanelId| v.contains(x) <==> x == p || x == q by {
+        assert(m.info.contains_key(x) && m.info[x].facts.accounts == PanelAccounts::One(a) <==> x
+            == p || x == q);
+    }
+    lemma_two_ascending(v, p, q);
+    assert(closes_in_order(t, m, m2, v, next, next2, key) && v == seq![p, q]);
+}
+
+/// LT-37 (L2-1), worked in values: when the panels that show a room are 4
+/// and 7, a shape-only save drops 4 first and then 7. So when each is alone
+/// in a centre group and the counter is at 9, the group that held 4 gets
+/// start panel 9 and the other start panel 10.
+pub proof fn lemma_lt37_shape_only_drops_the_lowest_first_in_values(
+    m: LayoutModel,
+    m2: LayoutModel,
+    next2: nat,
+    key: ContextKey,
+    p: PanelId,
+    q: PanelId,
+)
+    requires
+        m.wf(),
+        shaped_in_steps(m, m2, 9, next2, key),
+        p.spec_raw() == 4,
+        q.spec_raw() == 7,
+        forall|x: PanelId| #[trigger]
+            m.info.contains_key(x) && shaped_out(m.info[x].facts) <==> x == p || x == q,
+        m.info[p].group != m.info[q].group,
+        m.panel_region(p) is Centre && m.tabs(m.info[p].group).len() == 1,
+        m.panel_region(q) is Centre && m.tabs(m.info[q].group).len() == 1,
+    ensures
+        m2.tabs(m.info[p].group).len() == 1,
+        m2.tabs(m.info[p].group)[0].spec_raw() == 9,
+        m2.tabs(m.info[q].group).len() == 1,
+        m2.tabs(m.info[q].group)[0].spec_raw() == 10,
+        next2 == 11,
+{
+    let (t, v) = choose|t: CloseTrace, v: Seq<PanelId>| #[trigger]
+        shapes_in_order(t, m, m2, v, 9, next2, key) && ascending(v) && forall|x: PanelId|
+            v.contains(x) <==> m.info.contains_key(x) && shaped_out(m.info[x].facts);
+    assert forall|x: PanelId| v.contains(x) <==> x == p || x == q by {
+        assert(m.info.contains_key(x) && shaped_out(m.info[x].facts) <==> x == p || x == q);
+    }
+    lemma_two_ascending(v, p, q);
+    assert(m.info.contains_key(p) && m.info.contains_key(q));
+    assert(shape_step(t, v, key, 0));
+    assert(shape_step(t, v, key, 1));
+    m.lemma_panel(p);
+    m.lemma_panel(q);
+}
+
+/// LT-20, LT-30 (L1-10), in literal terms: closes elsewhere pin nothing. A
+/// preview or a thread panel that is still there after any number of closes
+/// carries the mark it carried while the panel that opened it is there, and
+/// a panel without a mark gets none.
+pub proof fn lemma_lt20_closes_pin_no_preview(m: LayoutModel, m2: LayoutModel, q: PanelId)
+    requires
+        closes_leave(m, m2),
+        m.info.contains_key(q),
+        m2.info.contains_key(q),
+    ensures
+        forall|by: PanelId, kind: OpenedAs|
+            m.info[q].opened_by == Some((by, kind)) && m2.info.contains_key(by) ==> (
+            #[trigger] m2.info[q].opened_by) == Some((by, kind)),
+        m.info[q].opened_by is None ==> m2.info[q].opened_by is None,
+{
+}
+
+/// LT-4, LT-20, LT-33 (L1-3, L1-10, L1-11): what one close leaves alone, any
+/// number of closes does: `close_group`, `close_other_tabs` and the closes
+/// of `close_account` are [`closes_in_order`], so [`closes_leave`] holds
+/// from the arrangement they started from.
+pub proof fn lemma_lt4_closes_in_order_leave_the_rest(
+    t: CloseTrace,
+    m: LayoutModel,
+    m2: LayoutModel,
+    victims: Seq<PanelId>,
+    next: nat,
+    next2: nat,
+    key: ContextKey,
+)
+    requires
+        m.panels_below(next),
+        closes_in_order(t, m, m2, victims, next, next2, key),
+    ensures
+        closes_leave(m, m2),
+        only_shrinks(m, m2),
+        m2.panels_below(next2),
+        next <= next2,
+        forall|q: PanelId| #[trigger]
+            m2.info.contains_key(q) ==> m.info.contains_key(q) || next <= q.spec_raw() < next2,
+    decreases victims.len(),
+{
+    if victims.len() == 0 {
+        lemma_closes_leave_self(m);
+    } else {
+        let k = victims.len() - 1;
+        let c = t.mids[k];
+        assert(close_step(t, victims, key, k));
+        let before = victims.drop_last();
+        let u = CloseTrace {
+            mids: t.mids.take(k + 1),
+            starts: t.starts.take(k),
+            nexts: t.nexts.take(k + 1),
+        };
+        assert forall|i: int| 0 <= i < k implies #[trigger] close_step(u, before, key, i) by {
+            assert(close_step(t, victims, key, i));
+        }
+        assert(closes_in_order(u, m, c, before, next, t.nexts[k], key));
+        lemma_lt4_closes_in_order_leave_the_rest(u, m, c, before, next, t.nexts[k], key);
+        assert(m.wf()) by {
+            assert(close_step(t, victims, key, 0));
+        }
+        lemma_a_close_leaves(c, m2, victims[k], t.nexts[k], key, t.starts[k]);
+        assert forall|q: PanelId| #[trigger] m2.info.contains_key(q) implies c.info.contains_key(q)
+            || q.spec_raw() == t.nexts[k] by {}
+        lemma_closes_leave_trans(m, c, m2);
+    }
+}
+
+/// LT-4, LT-15 (L1-10, L1-11): so does `close_others`, which closes one tab
+/// group after another.
+pub proof fn lemma_lt4_groups_closed_in_order_leave_the_rest(
+    m: LayoutModel,
+    m2: LayoutModel,
+    groups: Seq<NodeId>,
+    next: nat,
+    key: ContextKey,
+)
+    requires
+        m.wf(),
+        m.panels_below(next),
+        groups_closed_in_order(m, m2, groups, next, key),
+    ensures
+        closes_leave(m, m2),
+        only_shrinks(m, m2),
+        m2.wf(),
+        m2.panels_below(next),
+        forall|q: PanelId| #[trigger] m2.info.contains_key(q) ==> m.info.contains_key(q),
+    decreases groups.len(),
+{
+    let cs = choose|cs: Seq<LayoutModel>| #[trigger] group_chain(cs, m, m2, groups, next, key);
+    if groups.len() == 0 {
+        lemma_closes_leave_self(m);
+    } else {
+        let k = groups.len() - 1;
+        let c = cs[k];
+        let before = groups.drop_last();
+        let ds = cs.take(k + 1);
+        assert forall|i: int| 0 <= i < k implies #[trigger] group_closes(
+            ds[i],
+            ds[i + 1],
+            before[i],
+            next,
+            key,
+        ) by {
+            assert(group_closes(cs[i], cs[i + 1], groups[i], next, key));
+        }
+        assert(group_chain(ds, m, c, before, next, key));
+        lemma_lt4_groups_closed_in_order_leave_the_rest(m, c, before, next, key);
+        assert(group_closes(cs[k], cs[k + 1], groups[k], next, key));
+        let t = choose|t: CloseTrace| #[trigger]
+            closes_in_order(t, c, m2, c.tabs(groups[k]), next, next, key);
+        lemma_lt4_closes_in_order_leave_the_rest(t, c, m2, c.tabs(groups[k]), next, next, key);
+        lemma_closes_leave_trans(m, c, m2);
+    }
+}
+
+/// LT-26 (L1-12), worked in values: three groups in a row at 2,000, 3,000
+/// and 5,000. Merging the third into the second leaves the first two at
+/// 2,000 and 8,000, with the tab that was in front in the third in front of
+/// the second (D331).
+/// A hidden bottom dock stays hidden.
+pub proof fn lemma_lt26_merge_in_values(
+    m: LayoutModel,
+    m2: LayoutModel,
+    s: NodeId,
+    a: NodeId,
+    b: NodeId,
+    c: NodeId,
+)
+    requires
+        m.wf(),
+        m2.wf(),
+        merge_post(m, m2, c, b),
+        m.is_split(s),
+        m.nodes[s].kind == (KindModel::Split {
+            axis: Axis::Horizontal,
+            children: seq![a, b, c],
+            weights: seq![2000u32, 3000u32, 5000u32],
+        }),
+        m.nodes[s].region is Centre,
+        m.is_group(b),
+        m.is_group(c),
+        start_of(m, b) is None,
+        start_of(m, c) is None,
+    ensures
+        m2.children(s) == seq![a, b],
+        m2.weights(s) == seq![2000u32, 8000u32],
+        m2.tabs(b)[m2.nodes[b].kind->active as int] == m.tabs(c)[m.nodes[c].kind->active as int],
+        m2.dock_visibility == m.dock_visibility,
+{
+    reveal(nodes_after_removal);
+    let ch = m.children(s);
+    m.lemma_child(s, 0);
+    m.lemma_child(s, 1);
+    m.lemma_child(s, 2);
+    assert(ch[1] == b && ch[2] == c && ch[0] == a);
+    lemma_index_at(ch, 2);
+    let nodes = nodes_after_removal(m, c);
+    assert(ch.remove(2) =~= seq![a, b]);
+    assert(m.weights(s).update(1, 8000u32).remove(2) =~= seq![2000u32, 8000u32]);
+    assert(m2.nodes[s] == nodes[s]);
+    m.lemma_node(b);
+    m.lemma_node(c);
+    assert(same_root(m, m2, Region::Left) && same_root(m, m2, Region::Right) && same_root(
+        m,
+        m2,
+        Region::Bottom,
+    ));
+    m2.lemma_roots();
+    assert(docks_left(m, m2) =~= m.dock_visibility) by {
+        assert forall|d: Region| m.roots.contains_key(d) implies #[trigger] m2.roots.contains_key(
+            d,
+        ) by {
+            match d {
+                Region::Centre => {},
+                Region::Left => {},
+                Region::Right => {},
+                Region::Bottom => {},
+            }
+        }
+    }
+    assert(m2.dock_visibility =~= m.dock_visibility);
+}
+
+/// LT-26 (D331, B275), worked in values: `g` shows `v`, the second of `u`
+/// and `v`, and `into` shows `x`, the first of `x` and `y`. After the merge
+/// `into` holds `x`, `u`, `v` and `y` and shows `v`, its third tab. When
+/// `into` holds the start panel instead, it holds `u` and `v` and shows `v`.
+pub proof fn lemma_lt26_a_merge_shows_the_same_panel_in_values(
+    m: LayoutModel,
+    m2: LayoutModel,
+    g: NodeId,
+    into: NodeId,
+    x: PanelId,
+    y: PanelId,
+    u: PanelId,
+    v: PanelId,
+)
+    requires
+        merge_post(m, m2, g, into),
+        m.tabs(g) == seq![u, v],
+        m.nodes[g].kind->active == 1,
+        m.info[u].facts.role !is Start,
+        m.nodes[into].kind->active == 0,
+    ensures
+        m.tabs(into) == seq![x, y] && m.info[x].facts.role !is Start ==> m2.tabs(into) == seq![
+            x,
+            u,
+            v,
+            y,
+        ] && m2.nodes[into].kind->active == 2 && m2.focused_panel() == v,
+        m.tabs(into) == seq![x] && m.info[x].facts.role is Start ==> m2.tabs(into) == seq![u, v]
+            && m2.nodes[into].kind->active == 1 && m2.focused_panel() == v,
+{
+    assert(m.tabs(g)[0] == u && m.tabs(g)[1] == v);
+    if m.tabs(into) == seq![x, y] && m.info[x].facts.role !is Start {
+        assert(m.tabs(into)[0] == x);
+        assert(m2.tabs(into) =~= seq![x, u, v, y]);
+    }
+    if m.tabs(into) == seq![x] && m.info[x].facts.role is Start {
+        assert(m.tabs(into)[0] == x);
+    }
+}
+
+/// LT-26 (D331), with a start panel in `g`: it closes, nothing arrives, and
+/// `into` shows the tab it showed, with the tabs it had.
+pub proof fn lemma_lt26_merging_a_start_panel_changes_no_tab(
+    m: LayoutModel,
+    m2: LayoutModel,
+    g: NodeId,
+    into: NodeId,
+)
+    requires
+        merge_post(m, m2, g, into),
+        m.info[m.tabs(g)[0]].facts.role is Start,
+    ensures
+        m2.tabs(into) == m.tabs(into),
+        m2.nodes[into].kind->active == m.nodes[into].kind->active,
+        m2.focus == into,
+{
+}
+
+/// LT-14 (L1-3), in literal terms: a tab moved within its group, or into
+/// another group of the region its own group stays in, changes no split and
+/// no other group, and shows or hides no dock.
+pub proof fn lemma_lt14_a_tab_move_leaves_the_rest(
+    m: LayoutModel,
+    m2: LayoutModel,
+    p: PanelId,
+    plan: Plan,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+    d: Region,
+)
+    requires
+        m.wf(),
+        m2.wf(),
+        m.info.contains_key(p),
+        m.tabs(m.info[p].group).len() >= 2,
+        plan is Into || plan is Reorder,
+        plan_ok(m, p, plan),
+        move_post(m, m2, p, plan, next, start_key, start),
+        d !is Centre,
+    ensures
+        ({
+            let g1 = m.info[p].group;
+            let h = m2.info[p].group;
+            &&& m2.nodes.dom() == m.nodes.dom()
+            &&& forall|n: NodeId| #[trigger]
+                m.nodes.contains_key(n) && n != g1 && n != h ==> m2.nodes[n] == m.nodes[n]
+            &&& m2.roots == m.roots
+            &&& (m2.nodes[h].region != d ==> m2.dock_visibility[d] == m.dock_visibility[d])
+        }),
+{
+    m.lemma_panel(p);
+    let g1 = m.info[p].group;
+    let h = m2.info[p].group;
+    assert(m2.nodes.dom() =~= m.nodes.dom());
+    assert(m.dock_ok(d));
+    assert forall|r: Region| m.roots.contains_key(r) <==> #[trigger] m2.roots.contains_key(r) by {
+        if m.roots.contains_key(r) {
+            m.lemma_roots();
+            let n = m.roots[r];
+            m2.lemma_node(n);
+        }
+        if m2.roots.contains_key(r) {
+            m2.lemma_roots();
+            let n = m2.roots[r];
+            m.lemma_node(n);
+        }
+    }
+    assert forall|r: Region| #[trigger] m.roots.contains_key(r) implies m2.roots[r]
+        == m.roots[r] by {
+        m.lemma_roots();
+        m2.lemma_node(m.roots[r]);
+    }
+    assert(m2.roots =~= m.roots);
+}
+
+/// LT-37 (L2-1), worked in values: two centre groups side by side at 7,000
+/// and 3,000 stand at 7,000 and 3,000 in the shape-only form, whatever they
+/// showed, and a dock the user has hidden is hidden in it while the group
+/// that has focus is there.
+pub proof fn lemma_lt37_shape_only_in_values(
+    m: LayoutModel,
+    m2: LayoutModel,
+    next: nat,
+    next2: nat,
+    key: ContextKey,
+    s: NodeId,
+    a: NodeId,
+    b: NodeId,
+    d: Region,
+)
+    requires
+        m.wf(),
+        m2.wf(),
+        shape_post(m, m2, next, next2, key),
+        m.is_split(s),
+        m.nodes[s].region is Centre,
+        m.nodes[s].kind == (KindModel::Split {
+            axis: Axis::Horizontal,
+            children: seq![a, b],
+            weights: seq![7000u32, 3000u32],
+        }),
+        d !is Centre,
+        m.dock_visibility[d] is Hidden,
+        m2.is_group(m.focus),
+    ensures
+        m2.children(s) == seq![a, b],
+        m2.weights(s) == seq![7000u32, 3000u32],
+        m2.dock_visibility[d] is Hidden,
+{
+    assert(m.dock_ok(d));
+    assert(region_whole(m, m.nodes[s].region));
+    assert(m.is_group(m.focus));
+}
+
+/// LT-37 (L2-1), worked in values: a dock group with a room list, a room
+/// and the settings, in that order, holds the list and the settings.
+pub proof fn lemma_lt37_shape_only_keeps_the_other_tabs_in_values(
+    m: LayoutModel,
+    m2: LayoutModel,
+    next: nat,
+    next2: nat,
+    key: ContextKey,
+    g: NodeId,
+    x: PanelId,
+    y: PanelId,
+    z: PanelId,
+)
+    requires
+        m.wf(),
+        m2.wf(),
+        shape_post(m, m2, next, next2, key),
+        m.is_group(g),
+        m.tabs(g) == seq![x, y, z],
+        !m.info[x].facts.per_room,
+        m.info[y].facts.per_room && m.info[y].facts.role !is Start,
+        !m.info[z].facts.per_room,
+    ensures
+        m2.tabs(g) == seq![x, z],
+        m.nodes[g].kind->active == 2 ==> m2.nodes[g].kind->active == 1,
+{
+    reveal_with_fuel(keep, 4);
+    m.lemma_node(g);
+    let s = m.tabs(g);
+    assert(s[0] == x && s[1] == y && s[2] == z);
+    assert(!emptied_by_shape(m)(g)) by {
+        assert(!shaped_out(m.info[m.tabs(g)[0]].facts));
+    }
+    assert(s.drop_last() =~= seq![x, y]);
+    assert(seq![x, y].drop_last() =~= seq![x]);
+    assert(seq![x].drop_last() =~= Seq::<PanelId>::empty());
+    assert(keep(s, kept_by_shape(m)) =~= seq![x, z]);
+    assert(m2.is_group(g));
+    m2.lemma_node(g);
+    assert(x != z);
 }
 
 } // verus!

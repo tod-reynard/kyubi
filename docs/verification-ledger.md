@@ -48817,3 +48817,188 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   D77 asks. On the bodies as frozen 7 of the first 13 fail, those for
   B272 and B273 among them (the fourteenth, a docked timeline with a
   place the user linked, came after that run).
+
+### 2026-12-22, Workspace and layout tree (what an edit leaves alone), not verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  "What an edit leaves alone": LT-3, LT-4, LT-5, LT-26, LT-32, LT-33 and
+  LT-37 amended, LT-8, LT-14, LT-20 and LT-23 stated for more edits.
+  Findings L1-3 and L1-8 to L1-12 of the
+  [one-time audit](audits/2026-12-16-core-specs/L1.md) and L2-1 and
+  L2-10 of its [second batch](audits/2026-12-16-core-specs/L2.md): pass
+  B of the layout item. Specified on 2026-12-22, audited (D89) and
+  amended on 2026-12-23; the proof is owed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, Claude Code subagent of the coordinating session (the
+  agent file says `high`; the system turns gave a reasoning-effort
+  setting of 8). No switch of model. The amendments after the audit: the
+  same model in the same role, in a second run.
+
+- **Size**: new `layout/frame.rs`, 464 lines, 12 specification functions
+  and six lemmas; `git diff --stat`: `props.rs` +775 (16 lemmas and two
+  helpers), `shape.rs` 158 lines touched, `moves.rs` 59, `account.rs`
+  45, `relocate.rs` 41, `describe.rs` 37, `tree.rs` 29, `ops.rs` 20,
+  `open.rs` 16, `load.rs` 7. No exec code and no public signature
+  changed. The amendments add nine public lemmas and two helpers to
+  `props.rs`, five specification functions and an exec helper
+  (`mru_pick_shown`), and change four exec bodies: `close_op`,
+  `merge_op`, and the lists of panels in `close_account_op` and
+  `shape_only_op`.
+
+- **Effort**: one session, its context summarized once; its length was
+  not measured. Verus ran locally, as the launching agent asked. At the
+  freeze all of `kyubi-core` under `--no-cheating` gives 5,962 verified,
+  7 errors, and `verus-api-check.py` 0 findings. The 7 errors are
+  postconditions left for the prover: `close_account_op` (`account.rs`),
+  `split_out_op` and `lemma_merge_post` (`moves.rs`), `lemma_move_post`
+  and `put_group_in` (`relocate.rs`), `close_listed` and `shape_only_op`
+  (`shape.rs`). The specifier proved `close_op` and `split_op` against
+  the new clauses, which took a lemma (`lemma_finish_rest`) and a
+  premise, to see that the shared predicates hold of real code. After
+  the amendments of 2026-12-23, in a second session: 5,977 verified, 7
+  errors in the same seven functions, and `verus-api-check.py` 0
+  findings. `close_op` is proved with its new body.
+
+- **Exec bugs a failed proof exposed**: none. No body was found against
+  the design by reading; the seven obligations above are not proved, so
+  this is a belief for them. The audit found two bugs that the
+  specification allowed, B274 and B275 of the
+  [bug ledger](bug-ledger.md).
+
+- **A proof that broke**: `lemma_ex_mark_is_kept` and
+  `lemma_ex_mark_kind_is_kept` of `describe.rs`, whose text and
+  specification functions this change does not touch, ran out of their
+  resource limit with the larger crate, twice. They unfolded a whole
+  renumbered example in one query. The step is now a lemma over plain
+  arrangements, `lemma_renumbered_mark`; no statement and no limit
+  changed.
+
+- **Second statements**: listed by rule in verification.md under "What
+  an edit leaves alone": 16 lemmas in `props.rs`, all proved, and nine
+  more since the amendments: for the docks a close leaves
+  (`lemma_lt23_no_close_shows_a_dock`,
+  `lemma_lt50_a_load_shows_no_dock`), focus from an emptied dock (two),
+  a promoted group, the order of `close_account` and `shape_only` (one
+  each), and the tab in front after a merge (two, with
+  `lemma_lt56_a_merge_is_a_join_after_the_active_tab` of `lemmas.rs`
+  strengthened).
+
+- **Trivial bodies**: by reading, none run. The bodies are the ones that
+  ship. A body that changes nothing and answers `Ok` fails, as before,
+  the clauses that name a new panel, a removed one or `into`; for
+  `prune` and `shape_only` with nothing to drop it is the right one. One
+  that always refuses is met by pass A's conditions, apart from `Full`.
+
+- **Mutants**: planned for the prover and the independent pass (D84),
+  none run but (21) to (24). The audit's wrong bodies, which Verus
+  accepted before, one for each finding: (1) L1-3, `move_panel` sets the
+  bottom dock to auto-hide → `rest_after`; (2) L1-8, `open` swaps the
+  axis of a `Beside` → `placed_beside`; (3) L1-9, `split` followed by a
+  `resize` of 1,000 → `grown_beside`; (4) L1-10, `focus_group` pins the
+  active tab, and `replace_context` pins the new panel → `info` equal in
+  `focused_post`, and `swapped`; both stood before this change (D99);
+  (5) L1-11, `close` clears the zoom when any group goes → `rest_after`;
+  (6) L1-12, `merge` sets the bottom dock to auto-hide → `rest_after`;
+  (7) L2-1, `shape_only` shows the left dock → `closes_leave`; (8)
+  L2-10, no body was written: `prune` that sorts the focus history after
+  its closes → `closes_leave`. Misreadings, applied to the specification
+  function and the body together: (9) the new group takes the larger
+  half → `lemma_lt3_an_odd_weight_in_values`; (10) the weight is halved
+  from every child → `..takes_half_of_its_neighbour`; (11) a wrapped
+  group gets a third → `..shares_its_neighbours_place`; (12) the new
+  split takes 5,000 in the split above → the same; (13) the zoom follows
+  focus to the next group → `lemma_lt4_a_zoom_ends_with_its_group_only`;
+  (14) the group that gets focus is swapped with the first of the
+  history → `..keep_the_order_of_the_focus_history`; (15) an emptied
+  dock keeps its visibility, or a dock without a tree that the user
+  shows is hidden → `..an_emptied_or_a_focused_dock_changes`; (16) a
+  merged group's weight is shared among all → `..merge_in_values`; (17)
+  the first arrival is in front after a merge, not `group`'s own front
+  tab → the same; (18) `shape_only` equalizes the centre →
+  `..shape_only_in_values`; (19) a kept tab's order is reversed →
+  `..the_other_tabs_in_values`; (20) a close ends every mark →
+  `..closes_pin_no_preview`. Slips, in the bodies alone: (a)
+  `add_sibling`, for a new group on the left, gives the two halves the
+  wrong way round; (b) `finish` called with the old focus after
+  `split_out`; (c) `merge_op` leaves the zoom that `group` had; (d)
+  `move` inserts at `idx + 1`; (e) `close_account_op` passes over the
+  second of two panels of one group; (f) `blank_op` gives the start
+  panel the mark of the panel it replaces; (g) `close_listed` with
+  `blank` calls `close_op` for a centre group's last panel; (h)
+  `merge_op` counts `group`'s front tab from `into`'s active tab instead
+  of the one after it. Misreadings run by the specifier on 2026-12-23,
+  each in the specification function and, for the first and third, the
+  body together, all refused by the lemma meant for it: (21) focus goes
+  to the most recent group of any region, a hidden dock's too, and the
+  dock is shown → `..no_close_shows_a_dock`, `..passes_over_a_hidden..`
+  and `..only_hidden_docks_left..`; (22) the highest `PanelId` closes
+  first → the ordering lemmas under `..closes_the_lowest_first..` and
+  `..drops_the_lowest_first..`; (23) `into`'s own tab stays in front
+  after a merge → `..shows_the_same_panel_in_values`,
+  `..merge_in_values` and `lemma_lt56_a_merge_is_a_join..`; (24) a
+  promoted group keeps its collapsed flag →
+  `..promoted_group_is_not_collapsed`.
+
+- **Second check**: the row "Workspace and layout tree" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  exists, but no test writes out weights, docks, zoom and history around
+  these edits: partial. A `TODO.md` item, "Hand-drawn tests of what a
+  layout edit leaves alone", asks for it by neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against ui-and-keyboard.md
+  ("Edit operations" and its four rules, Persistence), LT-3 to LT-37 and
+  the audit's text and inputs, with the bodies read afterwards. Six
+  readings are listed in verification.md; which tab is active after
+  `merge` was put to the owner as Q632, and is built as (b) since
+  2026-12-23 (D331, proposed). `closes_leave` was shown to follow from
+  `close`'s own contract over any number of closes. The public edits are
+  called by `kyubi-ui`, apart from `shape_only`, which still has no
+  caller. The component is not on the high-stakes list.
+
+- **Audit (D89)**: the `verus-auditor` (Fable 5.2), on 2026-12-23, on
+  the freeze of 2026-12-22. No WRONG, one WEAK, three DOUBT, two NOTE,
+  and the open Q632.
+  1. DOUBT, taken as a bug (B274): when a dock's last panel closes,
+     focus could go into a dock the user has hidden, and show it. The
+     fallback now passes over hidden docks (`shown_group`), in the
+     design, LT-4 and the body. The other branch, a sibling in the same
+     region, needs nothing: focus was in that region, so it is not
+     hidden (WF-15). So no close shows a dock, and `rest_after` says
+     that the docks are `docks_left` and nothing more. An edit that puts
+     something down does show the dock it puts it into: `move`, `merge`
+     and `split_out` now say `rest_arrived`.
+  2. WEAK, taken: the order in which `close_account` and `shape_only`
+     close was existential. It is lowest `PanelId` first (`ascending`),
+     as a load drops. The bodies took the panel table's order, which
+     differs once a panel was moved, so they now sort
+     (`insert_ascending`).
+  3. DOUBT, the behaviour kept: `promoted_node` expands an heir that is
+     promoted also when the split above holds an expanded group. Reading
+     5 said otherwise; it and ui-and-keyboard.md now say what the code
+     does.
+  4. Q632, decided as recommended, (b): D331, proposed, and bug B275.
+     `merged_active` and the body follow. With the start panel in
+     `group` nothing arrives and `into`'s front tab stays.
+  5. DOUBT, put to the owner as Q633: a preview that lands in a
+     collapsed group stays a strip. No change.
+  6. NOTE, put to the owner as Q634: a preview can take the front of the
+     focused group when the navigator is in it. No change.
+  7. NOTE, taken as a `TODO.md` item ("The layout in the shell, what the
+     audit found"): closures in `kyubi-ui` that chain two core edits
+     apply half when the second is refused.
+
+  Seen while answering, and left: `prune`'s contract names no order
+  either. Its body closes in the order of the list it is given.

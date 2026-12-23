@@ -705,8 +705,8 @@ pub proof fn lemma_lt4_last_closed_is_at_the_front(
 /// group. Focus that was elsewhere stays. Focus that was on `g` goes to
 /// the most recent live group of `g`'s region in the focus history, else
 /// to the first tab group of the sibling that took `g`'s space; from a
-/// dock that `g` left empty, to the most recent live group of any region,
-/// else the centre's first tab group. The centre's only group stays, with
+/// dock that `g` left empty, to the most recent live group that is not in a
+/// hidden dock, else the centre's first tab group. The centre's only group stays, with
 /// a start panel, and focus does not move.
 pub proof fn lemma_lt4_close_group_moves_focus_as_close(
     m: LayoutModel,
@@ -1490,7 +1490,8 @@ pub proof fn lemma_lt56_a_join_in_values(
 }
 
 /// LT-56, LT-26: in one region, joining a group after its active tab is
-/// what `merge` does, in the tabs and in every panel's record. Neither group
+/// what `merge` does, in the tabs, the tab in front (D331) and every
+/// panel's record. Neither group
 /// holds a start panel here: `merge` closes one that `g` holds, and
 /// `join_group` refuses.
 pub proof fn lemma_lt56_a_merge_is_a_join_after_the_active_tab(
@@ -1525,6 +1526,8 @@ pub proof fn lemma_lt56_a_merge_is_a_join_after_the_active_tab(
     ensures
         start is None,
         joined.tabs(into) == merged.tabs(into),
+        joined.nodes[into].kind->active == merged.nodes[into].kind->active,
+        joined.focused_panel() == merged.focused_panel(),
         joined.info == merged.info,
         joined.focus == merged.focus,
 {

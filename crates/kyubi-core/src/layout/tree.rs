@@ -10,6 +10,8 @@
 //! and the new one, written out, and proves the new one's core.
 use super::arena::Arena;
 #[cfg(verus_only)]
+use super::frame::*;
+#[cfg(verus_only)]
 use super::model::*;
 #[cfg(verus_only)]
 use super::util::*;
@@ -556,6 +558,15 @@ impl Arena {
                     &&& placed_beside(final(self)@, target, h, axis, side)
                     &&& split_fits(old(self)@, target, axis)
                     &&& beside_frame(old(self)@, final(self)@, target)
+                    &&& grown_beside(
+                        old(self)@,
+                        final(self)@,
+                        target,
+                        h,
+                        axis,
+                        side,
+                        tabs_of_one(p),
+                    )
                 },
                 Err(e) => (e is TooSmall || e is DepthLimit || e is Full) && (e is Full
                     <==> split_fits(old(self)@, target, axis)) && beside_err(
@@ -610,6 +621,15 @@ impl Arena {
                     &&& placed_beside(final(self)@, target, h, axis, side)
                     &&& split_fits(old(self)@, target, axis)
                     &&& beside_frame(old(self)@, final(self)@, target)
+                    &&& grown_beside(
+                        old(self)@,
+                        final(self)@,
+                        target,
+                        h,
+                        axis,
+                        side,
+                        tabs_of_one(p),
+                    )
                 },
                 Err(e) => (e is TooSmall || e is Full) && (e is Full <==> split_fits(
                     old(self)@,
@@ -701,6 +721,15 @@ impl Arena {
                     &&& placed_beside(final(self)@, target, h, axis, side)
                     &&& split_fits(old(self)@, target, axis)
                     &&& beside_frame(old(self)@, final(self)@, target)
+                    &&& grown_beside(
+                        old(self)@,
+                        final(self)@,
+                        target,
+                        h,
+                        axis,
+                        side,
+                        tabs_of_one(p),
+                    )
                 },
                 Err(e) => (e is DepthLimit || e is Full) && (e is Full <==> split_fits(
                     old(self)@,

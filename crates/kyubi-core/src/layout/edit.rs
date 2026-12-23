@@ -10,6 +10,8 @@ use super::arena::Arena;
 #[cfg(verus_only)]
 use super::focus::*;
 #[cfg(verus_only)]
+use super::frame::*;
+#[cfg(verus_only)]
 use super::geometry::*;
 #[cfg(verus_only)]
 use super::load::not_node;
@@ -291,6 +293,7 @@ impl Layout {
                     h,
                 ) && placed_beside(final(self)@.now, old(self)@.now.info[p].group, h, axis, side)
                     && split_fits(old(self)@.now, old(self)@.now.info[p].group, axis)
+                    && split_out_frame(old(self)@.now, final(self)@.now, p, h, axis, side)
                     && final(self)@ == pushed(old(self)@, final(self)@.now, 0, Seq::empty()),
                 Err(e) => final(self)@ == old(self)@ && split_out_err(old(self)@.now, p, axis, e),
             },
@@ -954,8 +957,10 @@ impl Layout {
     }
 
     /// Moves all of `group`'s panels, in order, after `into`'s active tab,
-    /// removes `group` and focuses `into` (LT-26). The target links that
-    /// named `group` name `into`. A start panel is closed, not moved.
+    /// removes `group` and focuses `into` (LT-26). The tab that was in front
+    /// in `group` is in front in `into` (D331). The target links that named
+    /// `group` name `into`. A start panel is closed, not moved, and when
+    /// `group` held it, `into`'s front tab stays in front.
     ///
     /// # Errors
     ///
