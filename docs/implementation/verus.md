@@ -73,8 +73,8 @@ and time is never read.
 `copied`, `identity_reset`, `status_bar`, `message_search`, `person`,
 `quiet`, `membership`, `switcher`, `space_order`, `moderation`,
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
-`message_text`, `command`, `account_edit`, `database`, `room_sidebar`,
-`image_packs`, `command_search`, plus `trusted`. The names for
+`message_text`, `command`, `database`, `room_sidebar`, `image_packs`,
+`command_search`, `account_edit`, plus `trusted`. The names for
 components 8 to 18 are **proposed**. A new decision gets its own module,
 or a fold into an existing one as verification.md proposes, never a
 helper in the shell crate that needed it. Kept sends (component 99) are
@@ -236,9 +236,9 @@ From
   picture is written with, in `attachment`), `CM-` (completion, the
   emoji grid and stored drafts), `SV-` (names of saved layouts), `WA-`
   (wrong-account guards), `MH-` (message heads), `MT-` (message text),
-  `CL-` (the command language), `AE-` (editing an account), `DB-`
-  (encrypted databases), `RB-` (the room's sidebar), `IP-` (image
-  packs), `PA-` (the palette's order). The ranges are in the
+  `CL-` (the command language), `DB-` (encrypted databases), `RB-` (the
+  room's sidebar), `IP-` (image packs), `PA-` (the palette's order),
+  `AE-` (editing an account). The ranges are in the
   [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
@@ -1414,6 +1414,30 @@ the ledger entry is "The command language, verified".
   premises and calls the frozen one verifies by itself, whether or not
   the frozen one does. It is the evidence to send to the specifier, and
   is not committed.
+
+### Findings of 2026-12-23, editing an account
+
+Found by the verus-prover's run on AE-1 to AE-13, at the pinned release;
+the ledger entry is "Editing an account, verified".
+
+- **A trigger that stands only inside an `exists` is no term to match.**
+  An `ensures` of the form
+  `forall|i| .. ==> exists|k| listed[k].number == #[trigger] others[i]`
+  failed although the same statement had just been asserted, and
+  `--expand-errors` found every part proved. Once the solver has fixed
+  `i` to refute it, `others[i]` stands only under the inner quantifier,
+  so nothing instantiates the asserted one. Name the `exists` in a
+  private specification function of `others[i]`
+  (`account_edit::spec_listed`).
+- **The same holds of an answer bound by `matches`.**
+  `f(x) matches Ok(devices) && exists|i| #[trigger] devices[i] == ..`
+  needs the answer named in the proof: `let devices = f(x)->Ok_0;` alone
+  was enough (`lemma_ae5_others_keep_the_order`).
+- **An attempt can run on CI without a commit.** The command of
+  `on-ci.yml` may begin by unpacking a compressed patch of the working
+  tree, `echo <base64> | base64 -d | gunzip | git apply`: the branch
+  then holds only the finished proof. A patch of 700 lines is 10 kB, and
+  GitHub takes 65 kB.
 
 ### Findings of 2026-12-23, image packs
 

@@ -3987,28 +3987,12 @@ What M6 built is under Done. What is left of the rules in
       device leaves `GET /devices`, no file or directory under the root
       is named after its `acct-id`, it stays in its slot as `removed`,
       and the other account still syncs and sends);
-    - "Sign out everywhere", which removes the account by the same run
-      (accounts-and-crypto.md, Signing out everywhere). Not built:
-      checked 2026-12-13 (M6 task 9B), whether it begins is a decision
-      over plain data that no core function makes. ST-16 lets "Remove
-      account" begin when this is not the account's last device, but
-      signing out everywhere ends every other session first, so with no
-      recovery the keys go however many devices there were: facts read
-      before the other sessions end let it begin unasked, and facts read
-      after them warn when the sessions are already gone. For the
-      verus-specifier: a decision whose inputs are the removal facts,
-      that the run ends every session, recovery's state (`None` when the
-      read failed) and the user's confirmation, which refuses to begin
-      with the keys at stake unless the user confirmed, before any
-      session is ended; and the order of its steps: the other sessions
-      (every device of the account's but this one, read from the device
-      list, and its dehydrated device), then "Remove account"'s steps.
-      The shell needs an actor command that lists the devices and calls
-      `delete_devices` with the password's UIA answer (a change to
-      `actor.rs`), and for an OAuth account the browser hop to the
-      account-management URL, which for a Tor account leaves Tor
-      ([Login without leaving Tor](docs/privacy-and-security.md#login-without-leaving-tor))
-      and must pass the third-party egress review first;
+    - "Sign out everywhere": since 2026-12-23 two steps of the account's
+      page (D543), not one run: sign out all other devices, then remove
+      the account. The removal reads its facts after the other sessions
+      have ended, so with no recovery it warns that this is the last
+      device; the first step's own question warns of the keys before
+      them;
     - the dialog's offer to set up recovery first
       (accounts-and-crypto.md, step 1): built 2026-12-13 (M6 task 9B).
       With the key-loss warning shown, `alt-r`
@@ -5581,13 +5565,12 @@ What M6 built is under Done. What is left of the rules in
       account". Done when it stands in `kyubi-matrix` and passes on the
       proved bodies.
 
-- [ ] Prove and check editing an account, component 121 (AE-1 to AE-13;
+- [ ] Check editing an account, component 121 (AE-1 to AE-13;
       [verification.md](docs/verification.md#121-editing-an-account),
-      [D540 to D544](docs/architecture.md#decision-records)). Frozen
-      with stub bodies on 2026-12-23. Left: the audit (D89), the proof,
-      the owner's reading of the top-level clauses (high-stakes) and the
-      independent mutation pass (D84). Done when all four are and the
-      ledger says so.
+      [D540 to D544](docs/architecture.md#decision-records)). Audited
+      (D89), frozen again and proved on 2026-12-23. Left: the owner's
+      reading of the top-level clauses (high-stakes) and the independent
+      mutation pass (D84). Done when both are and the ledger says so.
 
 - [ ] The property test of editing an account
       ([verification.md](docs/verification.md#121-editing-an-account)),
@@ -5609,6 +5592,17 @@ What M6 built is under Done. What is left of the rules in
       and every status with every errcode, with and without a password.
       Done when the test exists, fails on the frozen spec's stubs and
       passes on the proved bodies.
+
+- [ ] What the account's page leaves out
+      ([D540](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md, Editing an account](docs/ui-and-keyboard.md#views)).
+      Built 2026-12-23: connection, new Tor circuit, devices,
+      deactivation. Left: changing the account's password, which needs
+      the server's password stage as signing devices out does, and says
+      whether other devices are signed out with it; and the account's
+      own name and picture, which every room of the account sees change.
+      Done when both are on the page with an action, a key and a palette
+      row each, and pass the egress review.
 
 - [ ] Check the command language, component 114, once more
       ([verification.md](docs/verification.md#114-the-command-language),
@@ -9053,12 +9047,13 @@ What is left:
       (2026-12-12; `encryption.send_to` 2026-12-21), so a change made
       while the account runs applies only at its next start, which the
       settings editor says beside them and `encryption.backup_download`
-      since 2026-12-23. What makes it more than a stop and a start: the
-      window's room keys, open timelines, drafts and running flows
-      belong to the old actor, so the new one has to take over its key
-      table and its open panels ask again; the old one's `Stop` is
-      answered first (`StateCell`, above). The design says a change
-      restarts the actor with a rebuilt `Client` from the same store.
+      since 2026-12-23. What made it more than a stop and a start is
+      built since 2026-12-23 for a changed connection (D541):
+      `Manager::restart` hands the key table on, and the window's
+      `take_over` has the account's open tabs ask again. Left: the
+      core's `may_restart` allows a restart for a connection or a new
+      circuit alone, so a changed setting needs a reason of its own
+      there, and `Manager` has to read both settings again at a restart.
       Done when a settings write that changes an account's resolved
       value restarts that account's actor with the new value (and no
       other account's), and a test shows the pool's record of the value

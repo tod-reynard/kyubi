@@ -1031,8 +1031,58 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             rename,
             removal,
             add,
+            connection,
+            devices,
+            deed,
+            reconnecting,
+            left_stopped,
         } => {
-            let panel = panel.attr_opt("selected", selected.clone());
+            let panel = panel
+                .attr_opt("selected", selected.clone())
+                .flag("reconnecting", *reconnecting)
+                .flag("left_stopped", *left_stopped);
+            let panel = match connection {
+                None => panel,
+                Some(form) => panel.child(
+                    Node::new("dialog", "change the connection")
+                        .attr("account", form.account.clone())
+                        .attr("now", form.now.clone())
+                        .attr("chosen", form.connection.clone())
+                        .attr_opt("address", form.endpoint_chars.map(|n| format!("{n} chars")))
+                        .flag("problem", form.problem),
+                ),
+            };
+            let panel = match devices {
+                None => panel,
+                Some(list) => {
+                    let mut grid = Node::new("grid", "devices")
+                        .attr("account", list.account.clone())
+                        .attr("state", list.state.clone())
+                        .flag("by_page", list.by_page)
+                        .flag("addresses", list.addresses)
+                        .attr_opt("page", list.page.clone());
+                    for device in &list.devices {
+                        grid = grid.child(
+                            Node::new("row", format!("device {}", device.device))
+                                .flag("this", device.this)
+                                .flag("verified", device.verified == Some(true))
+                                .flag("selected", device.selected),
+                        );
+                    }
+                    panel.child(grid)
+                }
+            };
+            let panel = match deed {
+                None => panel,
+                Some(deed) => panel.child(
+                    Node::new("dialog", deed.kind.clone())
+                        .attr("account", deed.account.clone())
+                        .attr("devices", deed.devices.to_string())
+                        .attr("stage", deed.stage.clone())
+                        .flag("erase", deed.erase)
+                        .attr_opt("page", deed.page.clone()),
+                ),
+            };
             let panel = match add {
                 None => panel,
                 Some(add) => panel.child(

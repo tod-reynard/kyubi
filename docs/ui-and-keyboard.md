@@ -1641,7 +1641,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Verification | `Verification` | One account | the account actor's verification flows and its device, recovery and backup states; built 2026-12-07 ([accounts-and-crypto.md](accounts-and-crypto.md#verification)) | `kyubi-ui` | |
 | Keymap editor | `KeymapEditor` | none | the loaded keymap layers ([below](#keymap-files-feature-bindings-and-conflicts)) | `kyubi-ui` | |
 | Log viewer | `LogViewer` | none; optional filter by `acct-id` | the in-memory log, unredacted (D155) | `kyubi-ui` | |
-| Account manager | `AccountManager` | none | account registry, login and logout, network policy, device names | `kyubi-ui` | |
+| Account manager | `AccountManager` | none | account registry, login and logout, network policy, devices and their names, deactivation | `kyubi-ui` | |
 | Features | `Features` | none; one section per account | each account's account-level gate resolutions and its module services' last statuses, as `kyubi-ui`'s `FeatureState` keeps them ([features-and-mscs.md](features-and-mscs.md#the-gate)) | `kyubi-ui` (built 2026-12-13) | |
 | Tor status | `TorStatus` | none; one entry per account whose network policy is `tor` or `tor-external` | `kyubi-net` bootstrap status stream | `kyubi-ui` | |
 | Notifications, titled "Inbox" | `Notifications` | none; the accounts of the window's profile | each account's room list for the counts, and the events its push rules flagged while kyubi ran ([The inbox](#the-inbox), D430) | `kyubi-ui` (built 2026-12-22) | yes; opens the room at the event |
@@ -1789,6 +1789,54 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   removed, the account's verification panel opens and the account starts
   setting up recovery there, as `verification::SetUpRecovery` does; the
   user runs the removal again afterwards, and its facts are read again.
+
+- **Editing an account** happens on its page in the account manager,
+  beside the list ([D540 to D544](architecture.md#decision-records);
+  [accounts-and-crypto.md](accounts-and-crypto.md#editing-an-account)).
+  *Built, 2026-12-23.* The page has a button for each act, under
+  `kyubi.panel.account_manager.<p>.account`: Connection, Devices,
+  Encryption and Profile, then "Remove from Kyubi", then, last and by
+  itself, "Deactivate on the homeserver". Showing the page asks no
+  server anything. One form or question is open in it at a time.
+  - *Connection* (`c`, `account::Connection`). The same choices, address
+    field and warnings as for a new account (`.connection.<policy>`),
+    beginning at the connection the account has, and a sentence on what
+    the change does and what it cannot undo. "Connect this way"
+    (`enter`) restarts the account in its place: its tabs, drafts and
+    place in the list stay. An account that the change left stopped says
+    so and offers "Connect as before" (`account::ConnectAsBefore`);
+    Kyubi never goes back by itself.
+  - *New Tor circuit* (`t`, `account::NewTorCircuit`), for an account
+    over Tor alone.
+  - *Devices* (`d`, `account::Devices {account, device}`). The list
+    takes the page's place, and the panel's context says `devices`. Each
+    row (`.devices.device.<n>`) has the device's name, whether it is
+    this one, whether it is verified, and when it was last seen. The
+    address the homeserver saw is hidden until "Show addresses" (`i`),
+    and neither the snapshot nor the accessibility tree has it. `device`
+    is the number the account gives a device while it runs, not a place
+    in the list.
+  - *Signing devices out*: one, or all but this one, after a question
+    (`.deed`) that says what the devices lose, and with the account's
+    password where the homeserver wants it. For an account that was
+    logged in with OAuth the homeserver's own page does it: "Manage on
+    the homeserver's page" shows its address to copy, and to open where
+    the account may use the system's browser, which one over Tor may
+    not.
+  - *Deactivating* (`account::Deactivate`, in this panel and the palette
+    from it only) wants the word "deactivate" typed. It deletes nothing
+    here; when the homeserver has done it the question offers to remove
+    the account from Kyubi, which asks by itself.
+  - *What is out cannot be cancelled.* While a request for one of these
+    is out, `escape` does not close its question. Where no answer came,
+    the question says that nobody knows, and does not send it again.
+
+- **The account's menu** is one menu, for a right click on the account
+  in the rail and for a click on it in the status bar: browse its rooms,
+  "New Tor circuit" for an account over Tor, its connection, its
+  devices, verification, mute, then "Edit account", "Move to another
+  profile" where there are profiles, and "Remove from Kyubi…", which
+  asks first. Deactivating is not in it (D540).
 
 - **Settings that name kyubi to the homeserver.** Turning on a setting
   whose data sits in kyubi's own namespace, such as
@@ -2540,9 +2588,12 @@ confirmation for security-ordered settings are not built (TODO.md).
 Context `AccountManager`, with `renaming` while its device-rename dialog
 is open, `removing` while its removal dialog is, `adding` while its form
 for a new account is, and `login_page` too while that waits for the
-browser ([Device names in the account manager](#views)).
-*Built, 2026-12-07:* the list, the rename dialog and the removal dialog;
-the form, 2026-12-17.
+browser ([Device names in the account manager](#views)); `connecting`
+while the form for an account's connection is open, `devices` while its
+devices are listed, and `deciding` while signing out or deactivating is
+asked about ([Editing an account](#views)). *Built, 2026-12-07:* the
+list, the rename dialog and the removal dialog; the form, 2026-12-17;
+the account's page, 2026-12-23.
 
 | Keys | Action | Not in text |
 |---|---|---|
@@ -2560,6 +2611,13 @@ the form, 2026-12-17.
 | `enter` / `escape` while `renaming` | go on past the warning to the name field (`device_rename::Continue`) / close the dialog (`device_rename::Cancel`) | yes |
 | `alt-g` in the name field | offer a generated name (`device_rename::Generate`) | |
 | `enter` / `ctrl-enter` / `escape` in the name field | rename (`device_rename::Submit`) / send a flagged name as it is (`device_rename::SendAnyway`) / close the dialog (`device_rename::Cancel`) | |
+| `c` / `t` / `d` | the selected account's connection (`account::Connection`) / new Tor circuit (`account::NewTorCircuit`) / devices (`account::Devices`) | yes |
+| `alt-c` / `enter` / `escape` while `connecting` | the next connection (`account_connection::NextConnection`; `UseConnection {connection}` takes one by name) / reconnect that way (`Submit`) / close the form (`Cancel`) | |
+| `j` / `down`, `k` / `up` while `devices` | next / previous device (`account_devices::SelectNext`, `SelectPrev`; `Select {place}` takes one by its place) | yes |
+| `r` / `x` / `shift-x` / `i` while `devices` | rename the selected device (`account_devices::Rename`) / sign it out (`SignOut`) / sign out all but this one (`SignOutOthers`) / show or hide the addresses (`ToggleAddresses`) | yes |
+| `f5` / `alt-m` / `escape` while `devices` | ask the homeserver again (`account_devices::Refresh`) / the homeserver's page for them (`ManageOnPage`) / back to the account's page (`Close`) | |
+| `enter` / `alt-e` / `alt-r` / `escape` while `deciding` | go on, with the word or the password typed (`account_deed::Confirm`, `SendPassword`) / ask that the messages be erased too (`ToggleErase`) / once deactivated, remove the account from Kyubi (`ForgetHere`) / close the question while nothing is out (`Cancel`) | |
+| `alt-o` / `alt-l` with the homeserver's page | open it in the system's browser, where the account may (`account_devices::OpenPage`, `account_deed::OpenPage`) / copy its address (`CopyPage`) | |
 | `shift-d` / `shift-f` | remove the selected account, signing its device out (`account_manager::RemoveAccount`) / forget it locally, without the sign-out (`account_manager::ForgetAccount`): both open the removal dialog | yes |
 | `enter` / `ctrl-enter` / `alt-r` / `escape` while `removing` | remove as the dialog says (`account_removal::Confirm`) / go on past the key-loss warning (`account_removal::ConfirmKeyLoss`) / set up recovery first instead (`account_removal::SetUpRecoveryFirst`) / close the dialog (`account_removal::Cancel`) | yes |
 

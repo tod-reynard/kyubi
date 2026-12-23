@@ -55841,6 +55841,468 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: for the prover. Each body can be a `match` on the pair of
   its arguments, and the lemmas should verify with their empty bodies.
 
+### 2026-12-23, Editing an account, not verified
+
+- **Component and properties**:
+  [121. Editing an account](verification.md#121-editing-an-account), a
+  new component, AE-1 to AE-13, in a new module,
+  `kyubi-core::account_edit` (`may_restart`, `after_stop`,
+  `devices_to_sign_out`, `sign_out_warnings`, `typed_word`, `step`,
+  `answer_of`, `way`), for
+  [D540 to D544](architecture.md#decision-records). Specified and frozen
+  with stub bodies in the commit "Freeze the spec of editing an
+  account"; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the feature
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: `account_edit.rs` 1,201 lines, 824 without blank and comment
+  lines: 24 specification functions, 13 lemmas with empty bodies and
+  eight exec functions, all stubs. In `fmt.rs` 130 lines of `Debug`,
+  which prints neither a device's number nor what was typed.
+
+- **Effort**: one session, all runs of Verus on CI. The first, `on-ci`
+  51308212236, on the module alone: well formed, 24 verified and 17
+  errors, all of them postconditions. Eight are the stubs, each failing
+  the clause on its specification function and a literal one. Nine are
+  lemmas whose empty bodies leave work to the prover:
+  `lemma_ae5_others_keep_the_order` and `lemma_ae5_devices_in_values`
+  (the filter), `lemma_ae8_the_word_by_example` (the literals' bytes),
+  `lemma_ae9_the_course_in_values` (the two statements of the word), and
+  the five over runs. The four lemmas on restarts and on ends verified
+  as they are. Clippy asked for an `# Errors` section, which was added.
+  The gate of the frozen text, `on-ci` 51309081144,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  7,657 verified and the same 17 errors. The plain build, clippy with
+  warnings denied and rustdoc passed in the same run; verusfmt 0.7.4 and
+  the API scan passed too.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: AE-1 and AE-2: the literal clauses of
+  `may_restart`, and `lemma_ae3_restarts_in_values`. AE-3: the three
+  literal clauses of `after_stop`,
+  `lemma_ae3_a_restart_never_goes_around_tor` and the same values. AE-4:
+  the clause that no device of the answer is the own, and
+  `lemma_ae5_devices_in_values`. AE-5: the clauses by positions,
+  `lemma_ae5_others_keep_the_order` and the values. AE-6: the three
+  clauses on the reasons, and the values. AE-7: nine clauses, one for
+  each value. AE-8: `spec_word_alone`, the word by position, in
+  `typed_word` and in `step`'s clause on `Send`;
+  `lemma_ae8_the_word_by_example`; and
+  `lemma_ae8_nothing_is_sent_before_the_agreement`. AE-9: the clauses on
+  the stages and on `Cancelled`, `lemma_ae9_the_course_in_values`,
+  `lemma_ae9_one_request_at_a_time` and
+  `lemma_ae9_a_cancelled_deed_did_nothing`. AE-10: the clauses on the
+  four ends, `lemma_ae10_done_only_on_the_servers_word` and
+  `lemma_ae10_the_answer_decides`. AE-11: the clauses on the six
+  answers, `lemma_ae11_ends_in_values` and
+  `lemma_ae11_the_end_of_a_call_in_the_deed`. AE-12: three clauses.
+  AE-13: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs. Misreadings, applied to the specification function and
+  the body together:
+  1. AE-1, a change to the same policy is a change always, or never,
+     whatever the endpoint: the clauses on `Restart` and `Unchanged`,
+     and the values of the two proxies.
+  2. AE-1, the endpoint of `tor` or `direct` counts: the clause on
+     `Unchanged`.
+  3. AE-1, `NotAllowed` is not asked for new circuits: the clause on
+     `Restart`.
+  4. AE-1, `NotAllowed` before `Unchanged` or `NoTor`: their clauses.
+  5. AE-2, new circuits under `proxy` too (`spec_hides` holds of it),
+     which is AE-3's misreading as well: the clauses on `NoTor`, on
+     `StayStopped` and on a start under `Proxy`, and both AE-3 lemmas.
+  6. AE-2, new circuits write the registry: the clause on `write`.
+  7. AE-3, a write that failed goes back to the old policy whatever it
+     is: the clauses on `Proxy` and `Direct` and on `StayStopped`.
+  8. AE-3, a write that failed starts with the policy asked for all the
+     same: the clause on `spec_registry_holds`.
+  9. AE-3, a write that failed always leaves the account stopped: the
+     clause on `StayStopped`, and the values.
+  10. AE-3, new circuits without a write leave it stopped: the same
+      clause, and `lemma_ae3_a_restart_never_goes_around_tor`.
+  11. AE-4, `Others` is every listed device: the clause on the own
+      device, and the values.
+  12. AE-6, an own device that is not listed is no hindrance, for `One`
+      or for `Others`: the clause on `OwnMissing`, and the values.
+  13. AE-6, an empty list is an answer: the clauses on the length and on
+      `NoneListed`.
+  14. AE-5, `One` signs out the first listed device, or a device that is
+      not listed: the clauses on `One` and `NoneListed`.
+  15. AE-7, an unknown answer counts as the better, for each of the
+      three: its clause on `None`.
+  16. AE-7, both a verified device and a recovery key are needed to drop
+      the warning: the clauses on `Some(true)`.
+  17. AE-8, upper case is taken too, or a text that only begins with the
+      word, or that holds it: the clause of `typed_word`, and the
+      examples.
+  18. AE-8, no space may stand around it, or a line break may: the same.
+  19. AE-8, a deactivation is confirmed whatever was typed, or devices
+      need the word too: the clause on `Send`, and the course in values.
+  20. AE-9, a cancel ends a deed while a request is out: the clauses on
+      `Sent`, `SentWithPassword` and `Cancelled`, and
+      `lemma_ae9_a_cancelled_deed_did_nothing`.
+  21. AE-9, a password given while one is out sends a second request:
+      the clause on `SendWithPassword`, and
+      `lemma_ae9_one_request_at_a_time`.
+  22. AE-9, a cancel at the password is ignored: the clause on
+      `Cancelled`.
+  23. AE-10, `Unknown` ends as refused: the clauses on both, and
+      `lemma_ae11_the_end_of_a_call_in_the_deed`.
+  24. AE-10, a deed that ended as unknown is confirmed again: the clause
+      on `Send`, and `lemma_ae10_the_answer_decides`.
+  25. AE-11, 408 is a refusal, 429 or every 401 is not, or a 5xx is: the
+      clauses on `Refused` and `Unknown`, and the values.
+  26. AE-11, a rejected token means refused, or done: the same.
+  27. AE-11, an approval counts as a password, or any challenge does:
+      the clause on `NoWay`.
+  28. AE-12, an OAuth account without a known page is edited here: the
+      clause on `Here`.
+
+  Slips, the body alone: (29) `may_restart` compares `from` with itself;
+  (30) `after_stop` ignores `written`; (31) the loop over `listed`
+  begins at the second device, or leaves out the last; (32) the search
+  for the own device stops at the first one listed; (33) the length of
+  the word is not compared, so that `deactivate now` passes; (34) spaces
+  are taken off at one end only; (35) `wrong` is `true` for
+  `NeedsPassword`; (36) `status / 100 == 5`; (37) `with_password`
+  negated; (38) `Page` and `NoPage` exchanged.
+
+- **Second check**: none yet. Its row in verification.md's
+  *Property tests in the shell* says so, and it is an open item of
+  [TODO.md](../TODO.md) ("The property test of editing an account").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D540 to D544,
+  accounts-and-crypto.md and the brief of the session that wrote them,
+  and against matrix-sdk 0.20.1 and ruma-client-api 0.26.0 for how the
+  two calls end. A model written apart in Python, outside the tree and
+  not committed, held the literal clauses against the specification
+  functions over every input of the restart, of `step` and of
+  `answer_of` with statuses 0 to 1,000, and over every list of up to
+  four devices: one answer each, but for the order and the repeats of
+  the devices, which the literal clauses leave to the specification
+  function and the relation. The word's two statements agree on some 600
+  texts. The lemmas over runs held for all 222,222 runs of up to five
+  inputs and 120,000 random ones of up to 25. It is the specifier's own
+  and no second check. Three things of the brief were changed: `step`
+  reads the typed text itself, where the brief had the caller say
+  whether the word was typed; signing out answers a reason, where the
+  brief had nothing; and the end of a call no longer says whether a
+  refused password brought an error, which decided nothing. Reading the
+  SDK found that both calls are repeated by default after a 5xx or a 429
+  and tell of the last answer alone, so the section asks the shell to
+  send once. Not audited yet (D89). On the high-stakes list; the owner
+  has not read the top-level clauses.
+
+- **Upgrade breakage**: none yet. A new matrix-sdk or ruma may change
+  which errors `as_uiaa_response` gives, and the retries.
+
+- **Left unverified**: the eight bodies and the lemmas, the
+  verus-prover's; what section 121 lists under *Not proved*.
+
+- **Notes**: for the prover. One lemma that ties `spec_typed_word` to
+  `spec_word_alone` gives `typed_word`, the clause on `Send` and the
+  course in values. For the runs, a lemma that gives the run of
+  `take(i + 1)` as one `spec_step` of the run of `take(i)`, and one that
+  a stage with a request out goes back to a place in the run where it
+  got its action with no answer since, should carry all five; see the
+  findings of 2026-12-22 on runs over prefixes. The stubs refuse every
+  restart, start nothing, sign nothing out, always warn, take no word,
+  send nothing, know no answer and know no way, so until the proof lands
+  the page can do nothing.
+
+### 2026-12-23, Editing an account (amended after the audit), not verified
+
+- **Component and properties**:
+  [121. Editing an account](verification.md#121-editing-an-account),
+  AE-1 to AE-13, in `kyubi-core::account_edit`: a second attempt at the
+  specification, after the audit of the first (the entry "Editing an
+  account, not verified" of this date). AE-1, AE-3, AE-4 to AE-6, AE-9,
+  AE-11 and AE-12 changed. AE-2, AE-7, AE-8, AE-10 and AE-13 state what
+  they did, over the new types. Specified and frozen again with stub
+  bodies in the commit "Freeze again the spec of editing an account,
+  after its audit"; not proved. Nothing called the first text.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the amendment, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the feature
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. The audit of the first text: the verus-auditor, whose definition
+  names Fable 5.2 at `high`. No proof was attempted, and no subagent was
+  started.
+
+- **Size**: `account_edit.rs` 1,373 lines, 948 without blank and comment
+  lines: 30 specification functions, 14 lemmas with empty bodies, and
+  eleven exec functions, of which nine are stubs and two
+  (`Course::deed`, `Course::stage`) only read a field. In `fmt.rs` 140
+  lines of `Debug`, which prints neither a device's number nor what was
+  typed.
+
+- **Effort**: one session, all runs of Verus on CI. `on-ci` 51315889417,
+  on the module alone: well formed at the first run, 26 verified and 19
+  errors, all of them postconditions. Nine are the stubs, each failing
+  the clause on its specification function and a literal one. Ten are
+  lemmas whose empty bodies leave work to the prover: the nine of the
+  first entry and `lemma_ae11_wrong_exactly_when_one_was_sent`. The four
+  on restarts, on the ends in values and on the way verified as they
+  are. The gate, `on-ci` 51316538521,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  7,659 verified and 19 errors. Clippy with warnings denied and rustdoc
+  passed in both runs; verusfmt 0.7.4 and the API scan passed too.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  New or changed: the clauses of `may_restart` on `check.may_start`
+  (AE-1); the clauses of `after_stop` on the policy it starts with, on
+  `Proxy` and `Direct`, and on when it stays stopped for each policy the
+  registry may hold, and both AE-3 lemmas, over every value of `holds`;
+  the clauses of `devices_to_sign_out`, now over rows and by pairs of
+  positions, and the values with a list that names the own device twice
+  (AE-4 to AE-6); the clauses of `step` that the deed is kept and that
+  an action names it (AE-9); its clauses on `Password`, which take
+  `wrong` from the stage, and
+  `lemma_ae11_wrong_exactly_when_one_was_sent` (AE-11); the clauses of
+  `begin`, and `lemma_ae12_no_course_for_an_oauth_session` (AE-8,
+  AE-12). Gone, with the flag it was about:
+  `lemma_ae11_the_end_of_a_call_in_the_deed`, whose statements are now
+  `step`'s own clauses.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs. The first entry's list holds, with `check.may_start`
+  for `allowed`, `after_answer` for `answer_of`, and without (8) and
+  (30), which these replace. Misreadings, applied to the specification
+  function and the body together:
+  1. AE-1, `allowed` of the answer is read instead of `may_start` (the
+     auditor's: `allowed.tor_external` is always true), or
+     `homeserver_accepted`: the clauses on `Restart` and `NotAllowed`,
+     and the values with `no`.
+  2. AE-3, a write that went through starts the policy asked for,
+     whatever the registry holds: the clause on `holds`, and the values.
+  3. AE-3, the registry's policy is started whatever it is, since it is
+     the account's own: the clauses on `Proxy` and `Direct`, and
+     `lemma_ae3_a_restart_never_goes_around_tor`.
+  4. AE-3, `written` is not asked for where the registry holds the
+     policy asked for, so that another proxy whose write failed starts
+     with the old one: the same clauses, and the values.
+  5. AE-3, new circuits start with what the registry holds: the same.
+  6. AE-3, an entry that cannot be read starts what was asked for: the
+     clause on `None`.
+  7. AE-4, only the marked row is left out, and another row with its
+     number is not: the clause on every marked row, and the values of
+     `twice`.
+  8. AE-4, `One` is compared with the first marked row alone, or with
+     marks of its own row alone: the clause on `OwnChosen`, and the
+     values.
+  9. AE-6, no marked row is no hindrance: the clause on `OwnMissing`.
+  10. AE-11, a password is called wrong whenever one is wanted, or
+      never: the clauses on `Password`, and
+      `lemma_ae11_wrong_exactly_when_one_was_sent`.
+  11. AE-12, a course for the way `Page` as well: the clause of `begin`,
+      and `lemma_ae12_no_course_for_an_oauth_session`.
+  12. AE-9, the action of a deactivation is that of signing out: the
+      clause on the action's deed.
+
+  Slips, the body alone: (13) `holds` ignored for `written`; (14) the
+  search for a marked row stops at the first row; (15) the marks are
+  looked for only behind the row that is judged; (16) `after_answer`
+  gets a constant for `with_password`; (17) `step` gives back a course
+  with the other deed; (18) `begin` starts at `Sent`.
+
+- **Second check**: none yet. Its `TODO.md` item now asks for every
+  policy that may be read back, and for lists that name a device twice.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audit found nothing wrong and named ten things:
+  four weak places, answered by changing the specification, and six that
+  need none. As the session that asked for it passed them on, with the
+  answers:
+  1. *The own device was one number*, though a server's list may name a
+     device twice, so that a second row could be signed out as another
+     device. Changed: the mark goes on each row, and a number that any
+     marked row carries is the own device's.
+  2. *`allowed` was the shell's word*, and `policy_check`'s answer has a
+     field of that name that is always true for `tor-external`. Changed:
+     `may_restart` takes the whole answer and reads `may_start`. That it
+     was asked for the right policy stays the shell's, and is said so.
+  3. *The deed, its stage and "a password was sent" were three values*
+     the shell could mix up, and nothing tied a deed to `way`. Changed:
+     `Course` has private fields and is no `Clone`, `begin` gives one
+     only for the way `Here`, `step` takes it and reads the end of the
+     call itself, and the actions name the deed.
+  4. *`written` stood for what the registry holds.* Changed:
+     `after_stop` gets the policy that was read back, and starts with no
+     other.
+  5. A write that failed is forgotten at the next start: kept, and now
+     said in D541.
+  6. A restart does not ask for the account's profile: kept; it starts
+     by the ordinary start rules, and only accounts of an active profile
+     are in the window.
+  7. Nothing says that leaving Tor was agreed to: kept; the form's
+     button beside its warning is the agreement.
+  8. A complete backup here says nothing of keys that other devices
+     alone hold: kept; the question says so (D543).
+  9. `way` goes by the session, not by the server: kept; the page offers
+     a known account page after a refusal.
+  10. A success whose body cannot be read is not done: kept, as unknown.
+
+  Beyond the brief, the specifier left out `after_stop`'s `from`, which
+  the amended rule never reads; folded `DeedAnswer` and `answer_of` into
+  the stages an answer leads to, with a private `after_answer` under
+  `step`; and added the lemma on a wrong password. The model apart in
+  Python was written again for the new text (not committed): over every
+  input of the restarts and of `step` with every end of a call, and
+  every list of up to four rows, the literal clauses leave the answers
+  that verification.md says, and the lemmas held for 252,860 runs. It is
+  the specifier's own and no second check. Read again in matrix-sdk
+  0.20.1: `client.send` repeats a request after it refreshed a rejected
+  token, whatever the request's configuration (`client/futures.rs`). A
+  session from a password or an SSO token has no refresh token, so
+  nothing is repeated there; an OAuth session has one, and never sends
+  here. Not audited again. On the high-stakes list; the owner has not
+  read the top-level clauses.
+
+- **Upgrade breakage**: none yet. A new matrix-sdk or ruma may change
+  which errors `as_uiaa_response` gives, the retries, and the repeat
+  after a refresh.
+
+- **Left unverified**: the nine stubs and the lemmas, the
+  verus-prover's; what section 121 lists under *Not proved*.
+
+- **Notes**: for the prover, the first entry's notes hold. The stub of
+  `step` calls `after_answer` and drops the answer, only so that the
+  private function is used. The stubs still refuse every restart, start
+  nothing, sign nothing out and begin no deed.
+
+### 2026-12-23, Editing an account, verified
+
+- **Component and properties**:
+  [121. Editing an account](verification.md#121-editing-an-account),
+  AE-1 to AE-13, in `kyubi-core::account_edit`, against the spec frozen
+  in `9bf9f90a`. Proved: all thirteen, that is the whole contracts of
+  the nine functions that were stubs, `after_answer` among them, and the
+  fourteen lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the two entries "Editing an account, not
+    verified" and "Editing an account (amended after the audit), not
+    verified".
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the feature (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `account_edit.rs` 2,061 lines, 1,586 without blank and
+  comment lines. By a count of those lines: 236 in the bodies of the
+  exec functions, their invariants and proof blocks included; 288 in 14
+  private lemmas, contracts included; 49 in the bodies of the public
+  lemmas, of which four are empty (the two of AE-3,
+  `lemma_ae11_ends_in_values` and
+  `lemma_ae12_no_course_for_an_oauth_session`). Five private
+  specification functions and ten private exec functions are new.
+
+- **Effort**: one session, all runs of Verus on CI (`on-ci`), each on
+  `9bf9f90a` with a patch of the working tree.
+  - 51319939093, the first attempt, the module alone: 71 verified, 3
+    errors. `lemma_others` and `lemma_ae5_others_keep_the_order` lacked
+    a term that a quantifier's trigger asks for
+    ([the finding](implementation/verus.md#findings-of-2026-12-23)), and
+    `devices_to_sign_out` failed on its first clause and the one on
+    `NoneListed`.
+  - 51320540978: 72 verified, 3 errors. The clause on `NoneListed` ran
+    out of its rlimit: read as a premise it names a new marked row for
+    each row. A lemma of its own (`lemma_no_others`) proves it apart
+    from the body. Clippy refused `step`, which only read the course it
+    takes (`needless_pass_by_value`).
+  - 51322215623: 74 verified, 2 errors, the two lemmas again. The body
+    verified.
+  - 51322815946: 75 verified, 1 error, `lemma_others`.
+  - 51323317951: no result, a mistake in the command.
+  - 51323476143: 76 verified, 0 errors. Clippy is clean.
+  - 51324113603, the trim: each hint left out in turn, function by
+    function, on a copy of the module with its three imported types
+    written out. About 50 hints went, and two lemmas with them.
+  - 51324672026, trimmed: 74 verified, 0 errors. The dearest function is
+    `lemma_ae8_the_word_by_example` with 1.9 million rlimit units of 30.
+  - 51325172019: the gate with warnings denied, as `just verify` does
+    not run it, stopped at warnings of other modules. No verdict.
+  - 51326536195, the gate as `just verify` runs it,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    7,707 verified, 0 errors, in 4 min 8 s with the dependencies' build.
+    `scripts/verus-api-check.py`: 677 files, 0 findings. The erasure
+    build, clippy on all targets with warnings denied and rustdoc passed
+    in the same run.
+
+- **Exec bugs a failed proof exposed**: none. The failed clauses of
+  `devices_to_sign_out` lacked hints; its answers did not change.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet, as in the entries above. The `TODO.md`
+  item ("The property test of editing an account") stays open, for
+  neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature: the diff takes out nothing
+  but the stubs' bodies. It found no statement false or unprovable, and
+  noticed no slip or misreading that the spec lets through. One wording
+  of section 121 is behind the frozen text: a reading speaks of the
+  answer `WrongPassword`, which is now the stage
+  `Password { wrong: true }`. The owner has not read the top-level
+  clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 121 lists under *Not proved*.
+
+- **Notes**: `lemma_word_two_ways` ties the word with its spaces taken
+  off to the word by position; `typed_word` and every lemma about the
+  word rest on it. Of the six lemmas over runs, `lemma_one_more` gives
+  the run one step at a time, and `lemma_after_a_request`, which says
+  what became of one request before any later input, carries three;
+  `lemma_begun`, `lemma_who_sent` with `lemma_who_said_done`, and
+  `lemma_password_sent` carry one each. The filter's order and that it
+  repeats nothing are two lemmas of the module, since none was found in
+  vstd.
+
 ### 2026-12-23, The palette's order, not verified
 
 - **Component and properties**:
@@ -58208,363 +58670,6 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   a later one; every earlier send is no later than its account's held
   one. The lemmas of TM-15, TM-16, TM-17, TM-23, TM-24 and TM-25 follow
   from that of TM-18 without the queue.
-
-### 2026-12-23, Editing an account, not verified
-
-- **Component and properties**:
-  [121. Editing an account](verification.md#121-editing-an-account), a
-  new component, AE-1 to AE-13, in a new module,
-  `kyubi-core::account_edit` (`may_restart`, `after_stop`,
-  `devices_to_sign_out`, `sign_out_warnings`, `typed_word`, `step`,
-  `answer_of`, `way`), for
-  [D540 to D544](architecture.md#decision-records). Specified and frozen
-  with stub bodies in the commit "Freeze the spec of editing an
-  account"; not proved.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the specification, `claude-opus-5-6`, as the
-  verus-specifier, a subagent of the session that builds the feature
-  (Claude Code harness, cloud container), at a reasoning-effort setting
-  of 8. No switch of model; no subagent was started.
-
-- **Size**: `account_edit.rs` 1,201 lines, 824 without blank and comment
-  lines: 24 specification functions, 13 lemmas with empty bodies and
-  eight exec functions, all stubs. In `fmt.rs` 130 lines of `Debug`,
-  which prints neither a device's number nor what was typed.
-
-- **Effort**: one session, all runs of Verus on CI. The first, `on-ci`
-  51308212236, on the module alone: well formed, 24 verified and 17
-  errors, all of them postconditions. Eight are the stubs, each failing
-  the clause on its specification function and a literal one. Nine are
-  lemmas whose empty bodies leave work to the prover:
-  `lemma_ae5_others_keep_the_order` and `lemma_ae5_devices_in_values`
-  (the filter), `lemma_ae8_the_word_by_example` (the literals' bytes),
-  `lemma_ae9_the_course_in_values` (the two statements of the word), and
-  the five over runs. The four lemmas on restarts and on ends verified
-  as they are. Clippy asked for an `# Errors` section, which was added.
-  The gate of the frozen text, `on-ci` 51309081144,
-  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
-  7,657 verified and the same 17 errors. The plain build, clippy with
-  warnings denied and rustdoc passed in the same run; verusfmt 0.7.4 and
-  the API scan passed too.
-
-- **Exec bugs a failed proof exposed**: none. No body is written.
-
-- **Second statements**: AE-1 and AE-2: the literal clauses of
-  `may_restart`, and `lemma_ae3_restarts_in_values`. AE-3: the three
-  literal clauses of `after_stop`,
-  `lemma_ae3_a_restart_never_goes_around_tor` and the same values. AE-4:
-  the clause that no device of the answer is the own, and
-  `lemma_ae5_devices_in_values`. AE-5: the clauses by positions,
-  `lemma_ae5_others_keep_the_order` and the values. AE-6: the three
-  clauses on the reasons, and the values. AE-7: nine clauses, one for
-  each value. AE-8: `spec_word_alone`, the word by position, in
-  `typed_word` and in `step`'s clause on `Send`;
-  `lemma_ae8_the_word_by_example`; and
-  `lemma_ae8_nothing_is_sent_before_the_agreement`. AE-9: the clauses on
-  the stages and on `Cancelled`, `lemma_ae9_the_course_in_values`,
-  `lemma_ae9_one_request_at_a_time` and
-  `lemma_ae9_a_cancelled_deed_did_nothing`. AE-10: the clauses on the
-  four ends, `lemma_ae10_done_only_on_the_servers_word` and
-  `lemma_ae10_the_answer_decides`. AE-11: the clauses on the six
-  answers, `lemma_ae11_ends_in_values` and
-  `lemma_ae11_the_end_of_a_call_in_the_deed`. AE-12: three clauses.
-  AE-13: the signatures.
-
-- **Mutants**: planned for the independent mutation pass (D84); none run
-  but the stubs. Misreadings, applied to the specification function and
-  the body together:
-  1. AE-1, a change to the same policy is a change always, or never,
-     whatever the endpoint: the clauses on `Restart` and `Unchanged`,
-     and the values of the two proxies.
-  2. AE-1, the endpoint of `tor` or `direct` counts: the clause on
-     `Unchanged`.
-  3. AE-1, `NotAllowed` is not asked for new circuits: the clause on
-     `Restart`.
-  4. AE-1, `NotAllowed` before `Unchanged` or `NoTor`: their clauses.
-  5. AE-2, new circuits under `proxy` too (`spec_hides` holds of it),
-     which is AE-3's misreading as well: the clauses on `NoTor`, on
-     `StayStopped` and on a start under `Proxy`, and both AE-3 lemmas.
-  6. AE-2, new circuits write the registry: the clause on `write`.
-  7. AE-3, a write that failed goes back to the old policy whatever it
-     is: the clauses on `Proxy` and `Direct` and on `StayStopped`.
-  8. AE-3, a write that failed starts with the policy asked for all the
-     same: the clause on `spec_registry_holds`.
-  9. AE-3, a write that failed always leaves the account stopped: the
-     clause on `StayStopped`, and the values.
-  10. AE-3, new circuits without a write leave it stopped: the same
-      clause, and `lemma_ae3_a_restart_never_goes_around_tor`.
-  11. AE-4, `Others` is every listed device: the clause on the own
-      device, and the values.
-  12. AE-6, an own device that is not listed is no hindrance, for `One`
-      or for `Others`: the clause on `OwnMissing`, and the values.
-  13. AE-6, an empty list is an answer: the clauses on the length and on
-      `NoneListed`.
-  14. AE-5, `One` signs out the first listed device, or a device that is
-      not listed: the clauses on `One` and `NoneListed`.
-  15. AE-7, an unknown answer counts as the better, for each of the
-      three: its clause on `None`.
-  16. AE-7, both a verified device and a recovery key are needed to drop
-      the warning: the clauses on `Some(true)`.
-  17. AE-8, upper case is taken too, or a text that only begins with the
-      word, or that holds it: the clause of `typed_word`, and the
-      examples.
-  18. AE-8, no space may stand around it, or a line break may: the same.
-  19. AE-8, a deactivation is confirmed whatever was typed, or devices
-      need the word too: the clause on `Send`, and the course in values.
-  20. AE-9, a cancel ends a deed while a request is out: the clauses on
-      `Sent`, `SentWithPassword` and `Cancelled`, and
-      `lemma_ae9_a_cancelled_deed_did_nothing`.
-  21. AE-9, a password given while one is out sends a second request:
-      the clause on `SendWithPassword`, and
-      `lemma_ae9_one_request_at_a_time`.
-  22. AE-9, a cancel at the password is ignored: the clause on
-      `Cancelled`.
-  23. AE-10, `Unknown` ends as refused: the clauses on both, and
-      `lemma_ae11_the_end_of_a_call_in_the_deed`.
-  24. AE-10, a deed that ended as unknown is confirmed again: the clause
-      on `Send`, and `lemma_ae10_the_answer_decides`.
-  25. AE-11, 408 is a refusal, 429 or every 401 is not, or a 5xx is: the
-      clauses on `Refused` and `Unknown`, and the values.
-  26. AE-11, a rejected token means refused, or done: the same.
-  27. AE-11, an approval counts as a password, or any challenge does:
-      the clause on `NoWay`.
-  28. AE-12, an OAuth account without a known page is edited here: the
-      clause on `Here`.
-
-  Slips, the body alone: (29) `may_restart` compares `from` with itself;
-  (30) `after_stop` ignores `written`; (31) the loop over `listed`
-  begins at the second device, or leaves out the last; (32) the search
-  for the own device stops at the first one listed; (33) the length of
-  the word is not compared, so that `deactivate now` passes; (34) spaces
-  are taken off at one end only; (35) `wrong` is `true` for
-  `NeedsPassword`; (36) `status / 100 == 5`; (37) `with_password`
-  negated; (38) `Page` and `NoPage` exchanged.
-
-- **Second check**: none yet. Its row in verification.md's
-  *Property tests in the shell* says so, and it is an open item of
-  [TODO.md](../TODO.md) ("The property test of editing an account").
-
-- **Human help**: none.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: checked by the specifier against D540 to D544,
-  accounts-and-crypto.md and the brief of the session that wrote them,
-  and against matrix-sdk 0.20.1 and ruma-client-api 0.26.0 for how the
-  two calls end. A model written apart in Python, outside the tree and
-  not committed, held the literal clauses against the specification
-  functions over every input of the restart, of `step` and of
-  `answer_of` with statuses 0 to 1,000, and over every list of up to
-  four devices: one answer each, but for the order and the repeats of
-  the devices, which the literal clauses leave to the specification
-  function and the relation. The word's two statements agree on some 600
-  texts. The lemmas over runs held for all 222,222 runs of up to five
-  inputs and 120,000 random ones of up to 25. It is the specifier's own
-  and no second check. Three things of the brief were changed: `step`
-  reads the typed text itself, where the brief had the caller say
-  whether the word was typed; signing out answers a reason, where the
-  brief had nothing; and the end of a call no longer says whether a
-  refused password brought an error, which decided nothing. Reading the
-  SDK found that both calls are repeated by default after a 5xx or a 429
-  and tell of the last answer alone, so the section asks the shell to
-  send once. Not audited yet (D89). On the high-stakes list; the owner
-  has not read the top-level clauses.
-
-- **Upgrade breakage**: none yet. A new matrix-sdk or ruma may change
-  which errors `as_uiaa_response` gives, and the retries.
-
-- **Left unverified**: the eight bodies and the lemmas, the
-  verus-prover's; what section 121 lists under *Not proved*.
-
-- **Notes**: for the prover. One lemma that ties `spec_typed_word` to
-  `spec_word_alone` gives `typed_word`, the clause on `Send` and the
-  course in values. For the runs, a lemma that gives the run of
-  `take(i + 1)` as one `spec_step` of the run of `take(i)`, and one that
-  a stage with a request out goes back to a place in the run where it
-  got its action with no answer since, should carry all five; see the
-  findings of 2026-12-22 on runs over prefixes. The stubs refuse every
-  restart, start nothing, sign nothing out, always warn, take no word,
-  send nothing, know no answer and know no way, so until the proof lands
-  the page can do nothing.
-
-### 2026-12-23, Editing an account (amended after the audit), not verified
-
-- **Component and properties**:
-  [121. Editing an account](verification.md#121-editing-an-account),
-  AE-1 to AE-13, in `kyubi-core::account_edit`: a second attempt at the
-  specification, after the audit of the first (the entry "Editing an
-  account, not verified" of this date). AE-1, AE-3, AE-4 to AE-6, AE-9,
-  AE-11 and AE-12 changed. AE-2, AE-7, AE-8, AE-10 and AE-13 state what
-  they did, over the new types. Specified and frozen again with stub
-  bodies in the commit "Freeze again the spec of editing an account,
-  after its audit"; not proved. Nothing called the first text.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the amendment, `claude-opus-5-6`, as the
-  verus-specifier, a subagent of the session that builds the feature
-  (Claude Code harness, cloud container), at a reasoning-effort setting
-  of 8. The audit of the first text: the verus-auditor, whose definition
-  names Fable 5.2 at `high`. No proof was attempted, and no subagent was
-  started.
-
-- **Size**: `account_edit.rs` 1,373 lines, 948 without blank and comment
-  lines: 30 specification functions, 14 lemmas with empty bodies, and
-  eleven exec functions, of which nine are stubs and two
-  (`Course::deed`, `Course::stage`) only read a field. In `fmt.rs` 140
-  lines of `Debug`, which prints neither a device's number nor what was
-  typed.
-
-- **Effort**: one session, all runs of Verus on CI. `on-ci` 51315889417,
-  on the module alone: well formed at the first run, 26 verified and 19
-  errors, all of them postconditions. Nine are the stubs, each failing
-  the clause on its specification function and a literal one. Ten are
-  lemmas whose empty bodies leave work to the prover: the nine of the
-  first entry and `lemma_ae11_wrong_exactly_when_one_was_sent`. The four
-  on restarts, on the ends in values and on the way verified as they
-  are. The gate, `on-ci` 51316538521,
-  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
-  7,659 verified and 19 errors. Clippy with warnings denied and rustdoc
-  passed in both runs; verusfmt 0.7.4 and the API scan passed too.
-
-- **Exec bugs a failed proof exposed**: none. No body is written.
-
-- **Second statements**: named under each property in verification.md.
-  New or changed: the clauses of `may_restart` on `check.may_start`
-  (AE-1); the clauses of `after_stop` on the policy it starts with, on
-  `Proxy` and `Direct`, and on when it stays stopped for each policy the
-  registry may hold, and both AE-3 lemmas, over every value of `holds`;
-  the clauses of `devices_to_sign_out`, now over rows and by pairs of
-  positions, and the values with a list that names the own device twice
-  (AE-4 to AE-6); the clauses of `step` that the deed is kept and that
-  an action names it (AE-9); its clauses on `Password`, which take
-  `wrong` from the stage, and
-  `lemma_ae11_wrong_exactly_when_one_was_sent` (AE-11); the clauses of
-  `begin`, and `lemma_ae12_no_course_for_an_oauth_session` (AE-8,
-  AE-12). Gone, with the flag it was about:
-  `lemma_ae11_the_end_of_a_call_in_the_deed`, whose statements are now
-  `step`'s own clauses.
-
-- **Mutants**: planned for the independent mutation pass (D84); none run
-  but the stubs. The first entry's list holds, with `check.may_start`
-  for `allowed`, `after_answer` for `answer_of`, and without (8) and
-  (30), which these replace. Misreadings, applied to the specification
-  function and the body together:
-  1. AE-1, `allowed` of the answer is read instead of `may_start` (the
-     auditor's: `allowed.tor_external` is always true), or
-     `homeserver_accepted`: the clauses on `Restart` and `NotAllowed`,
-     and the values with `no`.
-  2. AE-3, a write that went through starts the policy asked for,
-     whatever the registry holds: the clause on `holds`, and the values.
-  3. AE-3, the registry's policy is started whatever it is, since it is
-     the account's own: the clauses on `Proxy` and `Direct`, and
-     `lemma_ae3_a_restart_never_goes_around_tor`.
-  4. AE-3, `written` is not asked for where the registry holds the
-     policy asked for, so that another proxy whose write failed starts
-     with the old one: the same clauses, and the values.
-  5. AE-3, new circuits start with what the registry holds: the same.
-  6. AE-3, an entry that cannot be read starts what was asked for: the
-     clause on `None`.
-  7. AE-4, only the marked row is left out, and another row with its
-     number is not: the clause on every marked row, and the values of
-     `twice`.
-  8. AE-4, `One` is compared with the first marked row alone, or with
-     marks of its own row alone: the clause on `OwnChosen`, and the
-     values.
-  9. AE-6, no marked row is no hindrance: the clause on `OwnMissing`.
-  10. AE-11, a password is called wrong whenever one is wanted, or
-      never: the clauses on `Password`, and
-      `lemma_ae11_wrong_exactly_when_one_was_sent`.
-  11. AE-12, a course for the way `Page` as well: the clause of `begin`,
-      and `lemma_ae12_no_course_for_an_oauth_session`.
-  12. AE-9, the action of a deactivation is that of signing out: the
-      clause on the action's deed.
-
-  Slips, the body alone: (13) `holds` ignored for `written`; (14) the
-  search for a marked row stops at the first row; (15) the marks are
-  looked for only behind the row that is judged; (16) `after_answer`
-  gets a constant for `with_password`; (17) `step` gives back a course
-  with the other deed; (18) `begin` starts at `Sent`.
-
-- **Second check**: none yet. Its `TODO.md` item now asks for every
-  policy that may be read back, and for lists that name a device twice.
-
-- **Human help**: none.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: the audit found nothing wrong and named ten things:
-  four weak places, answered by changing the specification, and six that
-  need none. As the session that asked for it passed them on, with the
-  answers:
-  1. *The own device was one number*, though a server's list may name a
-     device twice, so that a second row could be signed out as another
-     device. Changed: the mark goes on each row, and a number that any
-     marked row carries is the own device's.
-  2. *`allowed` was the shell's word*, and `policy_check`'s answer has a
-     field of that name that is always true for `tor-external`. Changed:
-     `may_restart` takes the whole answer and reads `may_start`. That it
-     was asked for the right policy stays the shell's, and is said so.
-  3. *The deed, its stage and "a password was sent" were three values*
-     the shell could mix up, and nothing tied a deed to `way`. Changed:
-     `Course` has private fields and is no `Clone`, `begin` gives one
-     only for the way `Here`, `step` takes it and reads the end of the
-     call itself, and the actions name the deed.
-  4. *`written` stood for what the registry holds.* Changed:
-     `after_stop` gets the policy that was read back, and starts with no
-     other.
-  5. A write that failed is forgotten at the next start: kept, and now
-     said in D541.
-  6. A restart does not ask for the account's profile: kept; it starts
-     by the ordinary start rules, and only accounts of an active profile
-     are in the window.
-  7. Nothing says that leaving Tor was agreed to: kept; the form's
-     button beside its warning is the agreement.
-  8. A complete backup here says nothing of keys that other devices
-     alone hold: kept; the question says so (D543).
-  9. `way` goes by the session, not by the server: kept; the page offers
-     a known account page after a refusal.
-  10. A success whose body cannot be read is not done: kept, as unknown.
-
-  Beyond the brief, the specifier left out `after_stop`'s `from`, which
-  the amended rule never reads; folded `DeedAnswer` and `answer_of` into
-  the stages an answer leads to, with a private `after_answer` under
-  `step`; and added the lemma on a wrong password. The model apart in
-  Python was written again for the new text (not committed): over every
-  input of the restarts and of `step` with every end of a call, and
-  every list of up to four rows, the literal clauses leave the answers
-  that verification.md says, and the lemmas held for 252,860 runs. It is
-  the specifier's own and no second check. Read again in matrix-sdk
-  0.20.1: `client.send` repeats a request after it refreshed a rejected
-  token, whatever the request's configuration (`client/futures.rs`). A
-  session from a password or an SSO token has no refresh token, so
-  nothing is repeated there; an OAuth session has one, and never sends
-  here. Not audited again. On the high-stakes list; the owner has not
-  read the top-level clauses.
-
-- **Upgrade breakage**: none yet. A new matrix-sdk or ruma may change
-  which errors `as_uiaa_response` gives, the retries, and the repeat
-  after a refresh.
-
-- **Left unverified**: the nine stubs and the lemmas, the
-  verus-prover's; what section 121 lists under *Not proved*.
-
-- **Notes**: for the prover, the first entry's notes hold. The stub of
-  `step` calls `after_answer` and drops the answer, only so that the
-  private function is used. The stubs still refuse every restart, start
-  nothing, sign nothing out and begin no deed.
 
 ### 2026-12-23, Encrypted databases, not verified
 

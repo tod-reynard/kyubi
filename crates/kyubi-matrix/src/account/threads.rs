@@ -698,6 +698,13 @@ impl Threads {
         self
     }
 
+    /// Goes on with the thread interner of the account's last actor (D541).
+    #[must_use]
+    pub(crate) fn with_ids(mut self, ids: ThreadKeys) -> Self {
+        self.ids = ids;
+        self
+    }
+
     /// The account's thread interner, which a saved layout's threads are
     /// named and found through (`super::saved`).
     pub(crate) fn ids(&self) -> &ThreadKeys {

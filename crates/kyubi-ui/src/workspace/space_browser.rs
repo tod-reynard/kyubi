@@ -956,6 +956,35 @@ impl Workspace {
         self.page(context, cx);
     }
 
+    /// Opens account `index`'s space browsers with its actor, which is
+    /// another than before, and folds the subspaces it was asked for in the
+    /// browsers of other accounts.
+    pub(super) fn browsers_again(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+        let mut own = Vec::new();
+        for (context, ui) in &mut self.browsers {
+            if ui.account == index {
+                let room = ui.handle.is_none().then_some(ui.room).flatten();
+                own.push((*context, room));
+                continue;
+            }
+            while let Some(browser) = ui
+                .expanded
+                .iter()
+                .find(|e| e.account == index)
+                .map(|e| e.browser)
+            {
+                let _ended_with_its_actor = ui.collapse(browser);
+            }
+            ui.clamp_selection();
+        }
+        for (context, room) in own {
+            match room {
+                Some(room) => self.start_browser(context, SpaceTarget::Room(room), cx),
+                None => self.reload_browser(context, cx),
+            }
+        }
+    }
+
     /// Loads browser `context`'s hierarchy again from its first page,
     /// after its space's children changed (`spaces::AddChild`,
     /// `RemoveChild`): its actor opens a fresh list under the same number,

@@ -660,10 +660,56 @@ pub fn may_restart(from: NetworkPolicy, ask: RestartAsk, check: PolicyAnswer, bu
         },
         r == RestartAnswer::Refused(RestartRefusal::NotAllowed) ==> !check.may_start,
 {
-    // A stub (D71): the verus-prover writes the body. It refuses everything,
-    // which AE-1 does not allow.
-    let _ = (from, ask, check, busy);
-    RestartAnswer::Refused(RestartRefusal::Busy)
+    if busy {
+        return RestartAnswer::Refused(RestartRefusal::Busy);
+    }
+    let (refusal, write) = match ask {
+        RestartAsk::NewCircuit => (
+            if hides(from) {
+                None
+            } else {
+                Some(RestartRefusal::NoTor)
+            },
+            false,
+        ),
+        RestartAsk::Change { to, same_endpoint } => (
+            if unchanged(from, to, same_endpoint) {
+                Some(RestartRefusal::Unchanged)
+            } else {
+                None
+            },
+            true,
+        ),
+    };
+    match refusal {
+        Some(why) => RestartAnswer::Refused(why),
+        None if check.may_start => RestartAnswer::Restart { write },
+        None => RestartAnswer::Refused(RestartRefusal::NotAllowed),
+    }
+}
+
+/// Whether a policy hides the machine's address from the homeserver.
+fn hides(policy: NetworkPolicy) -> (r: bool)
+    ensures
+        r == spec_hides(policy),
+{
+    match policy {
+        NetworkPolicy::Tor | NetworkPolicy::TorExternal => true,
+        NetworkPolicy::Proxy | NetworkPolicy::Direct => false,
+    }
+}
+
+/// Whether a change asks for what the account has.
+fn unchanged(from: NetworkPolicy, to: NetworkPolicy, same_endpoint: bool) -> (r: bool)
+    ensures
+        r == spec_unchanged(from, to, same_endpoint),
+{
+    match to {
+        NetworkPolicy::Tor => matches!(from, NetworkPolicy::Tor),
+        NetworkPolicy::Direct => matches!(from, NetworkPolicy::Direct),
+        NetworkPolicy::TorExternal => same_endpoint && matches!(from, NetworkPolicy::TorExternal),
+        NetworkPolicy::Proxy => same_endpoint && matches!(from, NetworkPolicy::Proxy),
+    }
 }
 
 /// Says how an account goes on that [`may_restart`] let stop. `written` is
@@ -703,10 +749,24 @@ pub fn after_stop(ask: RestartAsk, written: bool, holds: Option<NetworkPolicy>) 
             RestartAsk::Change { to, .. } => !written || !(to is Direct),
         }),
 {
-    // A stub (D71): the verus-prover writes the body. It never starts the
-    // account again, which AE-3 does not allow.
-    let _ = (ask, written, holds);
-    AfterStop::StayStopped
+    match holds {
+        Some(policy) if hides(policy) || (written && asked_for(ask, policy)) => AfterStop::Start(
+            policy,
+        ),
+        Some(_) | None => AfterStop::StayStopped,
+    }
+}
+
+/// Whether a restart asked for this policy.
+fn asked_for(ask: RestartAsk, policy: NetworkPolicy) -> (r: bool)
+    ensures
+        r == spec_asked_for(ask, policy),
+{
+    match ask {
+        RestartAsk::NewCircuit => false,
+        // The same policy, whatever endpoint either has.
+        RestartAsk::Change { to, .. } => unchanged(to, policy, true),
+    }
 }
 
 /// Says which devices are signed out. `listed` are the rows of the list on
@@ -772,10 +832,140 @@ pub fn devices_to_sign_out(listed: &[ListedDevice], which: SignOut) -> (r: Resul
                     #[trigger] listed@[i]).number,
         },
 {
-    // A stub (D71): the verus-prover writes the body. It signs nothing out,
-    // which AE-6 does not allow.
-    let _ = (listed, which);
-    Err(NoDevices::OwnMissing)
+    if !any_own(listed) {
+        return Err(NoDevices::OwnMissing);
+    }
+    match which {
+        SignOut::One(device) => if is_own(listed, device) {
+            Err(NoDevices::OwnChosen)
+        } else if is_listed(listed, device) {
+            let one = vec![device];
+            proof {
+                assert(one@ =~= seq![device]);
+            }
+            Ok(one)
+        } else {
+            Err(NoDevices::NoneListed)
+        },
+        SignOut::Others => {
+            let others = all_others(listed);
+            proof {
+                lemma_others(listed@);
+                lemma_no_others(listed@);
+            }
+            if others.is_empty() {
+                Err(NoDevices::NoneListed)
+            } else {
+                Ok(others)
+            }
+        },
+    }
+}
+
+/// The numbers of the rows that are not the own device's, in the list's order.
+spec fn spec_others(listed: Seq<ListedDevice>) -> Seq<u64> {
+    spec_numbers(listed).filter(|device: u64| !spec_own(listed, device))
+}
+
+/// Whether any row carries a number.
+spec fn spec_listed(listed: Seq<ListedDevice>, number: u64) -> bool {
+    exists|k: int| 0 <= k < listed.len() && (#[trigger] listed[k]).number == number
+}
+
+/// Whether any row is marked as the own device.
+fn any_own(listed: &[ListedDevice]) -> (r: bool)
+    ensures
+        r <==> exists|i: int| 0 <= i < listed@.len() && (#[trigger] listed@[i]).own,
+{
+    let mut i = 0;
+    while i < listed.len()
+        invariant
+            0 <= i <= listed@.len(),
+            forall|k: int| 0 <= k < i ==> !(#[trigger] listed@[k]).own,
+        decreases listed@.len() - i,
+    {
+        if listed[i].own {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether any marked row carries this number.
+fn is_own(listed: &[ListedDevice], number: u64) -> (r: bool)
+    ensures
+        r == spec_own(listed@, number),
+{
+    let mut i = 0;
+    while i < listed.len()
+        invariant
+            0 <= i <= listed@.len(),
+            forall|k: int|
+                0 <= k < i ==> !((#[trigger] listed@[k]).own && listed@[k].number == number),
+        decreases listed@.len() - i,
+    {
+        if listed[i].own && listed[i].number == number {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether any row carries this number.
+fn is_listed(listed: &[ListedDevice], number: u64) -> (r: bool)
+    ensures
+        r == spec_numbers(listed@).contains(number),
+        r == spec_listed(listed@, number),
+{
+    let mut i = 0;
+    while i < listed.len()
+        invariant
+            0 <= i <= listed@.len(),
+            forall|k: int| 0 <= k < i ==> (#[trigger] listed@[k]).number != number,
+        decreases listed@.len() - i,
+    {
+        if listed[i].number == number {
+            assert(spec_numbers(listed@)[i as int] == number);
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// The number of every row that is not the own device's.
+fn all_others(listed: &[ListedDevice]) -> (r: Vec<u64>)
+    ensures
+        r@ == spec_others(listed@),
+{
+    let ghost numbers = spec_numbers(listed@);
+    let ghost other = |device: u64| !spec_own(listed@, device);
+    let mut others = Vec::new();
+    let mut i = 0;
+    while i < listed.len()
+        invariant
+            0 <= i <= listed@.len(),
+            numbers == spec_numbers(listed@),
+            other == (|device: u64| !spec_own(listed@, device)),
+            others@ == numbers.take(i as int).filter(other),
+        decreases listed@.len() - i,
+    {
+        let number = listed[i].number;
+        proof {
+            reveal(Seq::filter);
+            assert(numbers.take(i + 1).drop_last() =~= numbers.take(i as int));
+        }
+        if !is_own(listed, number) {
+            others.push(number);
+        }
+        i += 1;
+    }
+    proof {
+        assert(numbers.take(i as int) =~= numbers);
+    }
+    others
 }
 
 /// Says what the question about signing devices out warns of.
@@ -804,10 +994,10 @@ pub fn sign_out_warnings(
         this_verified is None && recovery_key == Some(false) ==> r.identity,
         this_verified is None && recovery_key is None ==> r.identity,
 {
-    // A stub (D71): the verus-prover writes the body. It always warns, which
-    // AE-7 does not allow.
-    let _ = (backup_complete, this_verified, recovery_key);
-    SignOutWarnings { keys: true, identity: true }
+    SignOutWarnings {
+        keys: !matches!(backup_complete, Some(true)),
+        identity: !matches!(this_verified, Some(true)) && !matches!(recovery_key, Some(true)),
+    }
 }
 
 /// Says whether what was typed is the word [`DEACTIVATE_WORD`], for the button
@@ -821,10 +1011,59 @@ pub fn typed_word(typed: &str) -> (r: bool)
         r == spec_typed_word(encode_utf8(typed@)),
         r <==> spec_word_alone(encode_utf8(typed@)),
 {
-    // A stub (D71): the verus-prover writes the body. No text is the word,
-    // which AE-8 does not allow.
-    let _ = typed;
-    false
+    let bytes = typed.as_bytes();
+    proof {
+        lemma_word_two_ways(bytes@);
+    }
+    let start = spaces_from(bytes, 0);
+    if bytes.len() - start < 10 || !word_begins(bytes, start) {
+        return false;
+    }
+    let end = spaces_from(bytes, start + 10);
+    proof {
+        if end == bytes@.len() {
+            assert(spec_word_at(bytes@, start as int));
+        }
+    }
+    end == bytes.len()
+}
+
+/// Where the spaces that begin at `from` end.
+fn spaces_from(bytes: &[u8], from: usize) -> (end: usize)
+    requires
+        from <= bytes@.len(),
+    ensures
+        from <= end <= bytes@.len(),
+        forall|i: int| from <= i < end ==> #[trigger] bytes@[i] == 0x20,
+        end < bytes@.len() ==> bytes@[end as int] != 0x20,
+{
+    let mut end = from;
+    while end < bytes.len() && bytes[end] == b' '
+        invariant
+            from <= end <= bytes@.len(),
+            forall|i: int| from <= i < end ==> #[trigger] bytes@[i] == 0x20,
+        decreases bytes@.len() - end,
+    {
+        end += 1;
+    }
+    end
+}
+
+/// Whether the word's ten bytes begin at `at`.
+fn word_begins(bytes: &[u8], at: usize) -> (r: bool)
+    requires
+        at + 10 <= bytes@.len(),
+    ensures
+        r <==> {
+            &&& bytes@[at + 0] == 0x64 && bytes@[at + 1] == 0x65 && bytes@[at + 2] == 0x61
+            &&& bytes@[at + 3] == 0x63 && bytes@[at + 4] == 0x74 && bytes@[at + 5] == 0x69
+            &&& bytes@[at + 6] == 0x76 && bytes@[at + 7] == 0x61 && bytes@[at + 8] == 0x74
+            &&& bytes@[at + 9] == 0x65
+        },
+{
+    bytes[at] == b'd' && bytes[at + 1] == b'e' && bytes[at + 2] == b'a' && bytes[at + 3] == b'c'
+        && bytes[at + 4] == b't' && bytes[at + 5] == b'i' && bytes[at + 6] == b'v' && bytes[at + 7]
+        == b'a' && bytes[at + 8] == b't' && bytes[at + 9] == b'e'
 }
 
 /// Begins a deed, with its question open and nothing sent. `way` is what
@@ -839,10 +1078,10 @@ pub fn begin(deed: Deed, way: Way) -> (r: Option<Course>)
         r is Some <==> way is Here,
         r matches Some(course) ==> course.spec_deed() == deed && course.spec_stage() is Asked,
 {
-    // A stub (D71): the verus-prover writes the body. It begins nothing, which
-    // AE-12 does not allow.
-    let _ = (deed, way);
-    None
+    match way {
+        Way::Here => Some(Course { deed, stage: DeedStage::Asked }),
+        Way::Page | Way::NoPage => None,
+    }
 }
 
 /// Decides what a deed does about one input: the course to keep and the action
@@ -937,12 +1176,56 @@ pub fn step(course: Course, input: DeedInput<'_>) -> (r: (Course, Option<DeedAct
             ||| course.spec_stage() == DeedStage::Ended(DeedOutcome::Unknown)
         },
 {
-    // A stub (D71): the verus-prover writes the body. It changes nothing,
-    // which AE-8 does not allow.
-    if let DeedInput::Answer(end) = input {
-        let _ = after_answer(end, false);
+    let deed = course.deed;
+    let stage = course.stage;
+    let (next, action) = match stage {
+        DeedStage::Asked => match input {
+            DeedInput::Confirm { typed } if agrees(deed, typed) => (
+                DeedStage::Sent,
+                Some(DeedAction::Send(deed)),
+            ),
+            DeedInput::Cancel => (DeedStage::Ended(DeedOutcome::Cancelled), None),
+            DeedInput::Confirm { .. } | DeedInput::PasswordGiven | DeedInput::Answer(_) => (
+                stage,
+                None,
+            ),
+        },
+        DeedStage::Password { .. } => match input {
+            DeedInput::PasswordGiven => (
+                DeedStage::SentWithPassword,
+                Some(DeedAction::SendWithPassword(deed)),
+            ),
+            DeedInput::Cancel => (DeedStage::Ended(DeedOutcome::Cancelled), None),
+            DeedInput::Confirm { .. } | DeedInput::Answer(_) => (stage, None),
+        },
+        DeedStage::Sent | DeedStage::SentWithPassword => match input {
+            DeedInput::Answer(end) => (
+                after_answer(end, matches!(stage, DeedStage::SentWithPassword)),
+                None,
+            ),
+            // The server may have acted, so a cancel does not count.
+            DeedInput::Confirm { .. } | DeedInput::PasswordGiven | DeedInput::Cancel => (
+                stage,
+                None,
+            ),
+        },
+        DeedStage::Ended(_) => (stage, None),
+    };
+    let mut course = course;
+    course.stage = next;
+    (course, action)
+}
+
+/// Whether a confirmation with this text agrees to the deed.
+fn agrees(deed: Deed, typed: &str) -> (r: bool)
+    ensures
+        r == spec_confirms(deed, DeedInput::Confirm { typed }),
+        r == spec_agrees(deed, DeedInput::Confirm { typed }),
+{
+    match deed {
+        Deed::SignOutDevices => true,
+        Deed::Deactivate => typed_word(typed),
     }
-    (course, None)
 }
 
 /// Where the end of a request's call leads. `with_password` is whether the
@@ -966,10 +1249,17 @@ fn after_answer(end: DeedEnd, with_password: bool) -> (r: DeedStage)
         r == DeedStage::Ended(DeedOutcome::Refused) <==> spec_refuses(end),
         r == DeedStage::Ended(DeedOutcome::Unknown) <==> spec_unclear(end),
 {
-    // A stub (D71): the verus-prover writes the body. It knows no answer,
-    // which AE-11 does not allow.
-    let _ = (end, with_password);
-    DeedStage::Ended(DeedOutcome::Unknown)
+    match end {
+        DeedEnd::Done => DeedStage::Ended(DeedOutcome::Done),
+        DeedEnd::Wants(Authentication::Password) => DeedStage::Password { wrong: with_password },
+        DeedEnd::Wants(Authentication::Approval | Authentication::Other) => DeedStage::Ended(
+            DeedOutcome::NoWay,
+        ),
+        DeedEnd::Error { status, code: ErrorCode::Other } if status / 100 == 4 && status != 408 => {
+            DeedStage::Ended(DeedOutcome::Refused)
+        },
+        DeedEnd::Error { .. } | DeedEnd::NoAnswer => DeedStage::Ended(DeedOutcome::Unknown),
+    }
 }
 
 /// Says where a deed on an account is done. `oauth_session` is whether the
@@ -986,10 +1276,358 @@ pub fn way(oauth_session: bool, page_known: bool) -> (r: Way)
         r is Page <==> oauth_session && page_known,
         r is NoPage <==> oauth_session && !page_known,
 {
-    // A stub (D71): the verus-prover writes the body. It knows no way, which
-    // AE-12 does not allow.
-    let _ = (oauth_session, page_known);
-    Way::NoPage
+    if !oauth_session {
+        Way::Here
+    } else if page_known {
+        Way::Page
+    } else {
+        Way::NoPage
+    }
+}
+
+/// Taking the spaces off the front leaves the text from its first other byte.
+proof fn lemma_trim_start(text: Seq<u8>) -> (n: int)
+    ensures
+        0 <= n <= text.len(),
+        spec_trim_start(text) == text.skip(n),
+        forall|i: int| 0 <= i < n ==> #[trigger] text[i] == 0x20,
+        n < text.len() ==> text[n] != 0x20,
+    decreases text.len(),
+{
+    if text.len() > 0 && text[0] == 0x20 {
+        let rest = text.drop_first();
+        let n = lemma_trim_start(rest);
+        assert forall|i: int| 0 <= i < n + 1 implies #[trigger] text[i] == 0x20 by {
+            if i > 0 {
+                assert(rest[i - 1] == text[i]);
+            }
+        }
+        n + 1
+    } else {
+        0
+    }
+}
+
+/// Taking the spaces off the end leaves the text up to its last other byte.
+proof fn lemma_trim_end(text: Seq<u8>) -> (n: int)
+    ensures
+        0 <= n <= text.len(),
+        spec_trim_end(text) == text.take(n),
+        forall|i: int| n <= i < text.len() ==> #[trigger] text[i] == 0x20,
+        n > 0 ==> text[n - 1] != 0x20,
+    decreases text.len(),
+{
+    if text.len() > 0 && text.last() == 0x20 {
+        let rest = text.drop_last();
+        let n = lemma_trim_end(rest);
+        assert forall|i: int| n <= i < text.len() implies #[trigger] text[i] == 0x20 by {
+            if i < rest.len() {
+                assert(rest[i] == text[i]);
+            }
+        }
+        n
+    } else {
+        text.len() as int
+    }
+}
+
+/// The two statements of AE-8's word are one: a text is the word once the
+/// spaces are taken off exactly if it holds the word with spaces around it.
+proof fn lemma_word_two_ways(text: Seq<u8>)
+    ensures
+        spec_typed_word(text) == spec_word_alone(text),
+{
+    let start = lemma_trim_start(text);
+    let rest = text.skip(start);
+    let len = lemma_trim_end(rest);
+    let word = spec_word();
+    if spec_typed_word(text) {
+        assert forall|i: int| start + 10 <= i < text.len() implies #[trigger] text[i] == 0x20 by {
+            assert(rest[i - start] == text[i]);
+        }
+        assert(spec_word_at(text, start));
+    }
+    if spec_word_alone(text) {
+        let at = choose|at: int| #[trigger] spec_word_at(text, at);
+        assert(rest[9] == text[at + 9]);
+        assert(rest.take(len) =~= word);
+    }
+}
+
+/// The bytes of a text of ASCII characters, and the two statements of the word
+/// for it.
+proof fn lemma_example(text: Seq<char>)
+    requires
+        forall|k: int| 0 <= k < text.len() ==> (#[trigger] text[k]) as u32 <= 0x7f,
+    ensures
+        encode_utf8(text).len() == text.len(),
+        forall|k: int| 0 <= k < text.len() ==> #[trigger] encode_utf8(text)[k] == text[k] as u8,
+        spec_typed_word(encode_utf8(text)) == spec_word_alone(encode_utf8(text)),
+{
+    vstd::utf8::is_ascii_chars_encode_utf8(text);
+    lemma_word_two_ways(encode_utf8(text));
+}
+
+/// Filtering keeps the order: of two elements that stay, the first comes
+/// first.
+proof fn lemma_filter_order(all: Seq<u64>, stays: spec_fn(u64) -> bool, a: int, b: int) -> (r: (
+    int,
+    int,
+))
+    requires
+        0 <= a < b < all.len(),
+        stays(all[a]),
+        stays(all[b]),
+    ensures
+        0 <= r.0 < r.1 < all.filter(stays).len(),
+        all.filter(stays)[r.0] == all[a],
+        all.filter(stays)[r.1] == all[b],
+    decreases all.len(),
+{
+    reveal(Seq::filter);
+    let front = all.drop_last();
+    if b == all.len() - 1 {
+        front.lemma_filter_contains(stays, a);
+        let i = choose|i: int|
+            0 <= i < front.filter(stays).len() && front.filter(stays)[i] == front[a];
+        (i, all.filter(stays).len() - 1)
+    } else {
+        lemma_filter_order(front, stays, a, b)
+    }
+}
+
+/// Filtering repeats nothing that is there once.
+proof fn lemma_filter_no_duplicates(all: Seq<u64>, stays: spec_fn(u64) -> bool)
+    requires
+        all.no_duplicates(),
+    ensures
+        all.filter(stays).no_duplicates(),
+    decreases all.len(),
+{
+    reveal(Seq::filter);
+    if all.len() > 0 {
+        let front = all.drop_last();
+        lemma_filter_no_duplicates(front, stays);
+        assert forall|i: int| 0 <= i < front.filter(stays).len() implies #[trigger] front.filter(
+            stays,
+        )[i] != all.last() by {
+            front.lemma_filter_contains_rev(stays, front.filter(stays)[i]);
+        }
+    }
+}
+
+/// There is no other device exactly if a marked row carries the number of
+/// every row.
+proof fn lemma_no_others(listed: Seq<ListedDevice>)
+    ensures
+        spec_others(listed).len() == 0 <==> forall|i: int|
+            0 <= i < listed.len() ==> exists|k: int|
+                0 <= k < listed.len() && (#[trigger] listed[k]).own && listed[k].number == (
+                #[trigger] listed[i]).number,
+{
+    lemma_others(listed);
+    if spec_others(listed).len() > 0 {
+        assert(spec_listed(listed, spec_others(listed)[0]));
+    }
+}
+
+/// What the numbers of the other devices are, by positions.
+proof fn lemma_others(listed: Seq<ListedDevice>)
+    ensures
+        forall|i: int|
+            0 <= i < spec_others(listed).len() ==> !spec_own(
+                listed,
+                #[trigger] spec_others(listed)[i],
+            ),
+        forall|i: int|
+            0 <= i < spec_others(listed).len() ==> spec_listed(
+                listed,
+                #[trigger] spec_others(listed)[i],
+            ),
+        forall|i: int|
+            0 <= i < listed.len() && !spec_own(listed, listed[i].number) ==> spec_others(
+                listed,
+            ).contains((#[trigger] listed[i]).number),
+        (forall|a: int, b: int|
+            0 <= a < b < listed.len() ==> (#[trigger] listed[a]).number != (
+            #[trigger] listed[b]).number) ==> spec_others(listed).no_duplicates(),
+{
+    let numbers = spec_numbers(listed);
+    let other = |device: u64| !spec_own(listed, device);
+    assert forall|i: int| 0 <= i < spec_others(listed).len() implies spec_listed(
+        listed,
+        #[trigger] spec_others(listed)[i],
+    ) by {
+        numbers.lemma_filter_contains_rev(other, spec_others(listed)[i]);
+        let k = choose|k: int| 0 <= k < numbers.len() && numbers[k] == spec_others(listed)[i];
+    }
+    assert forall|i: int|
+        0 <= i < listed.len() && !spec_own(listed, listed[i].number) implies spec_others(
+        listed,
+    ).contains((#[trigger] listed[i]).number) by {
+        numbers.lemma_filter_contains(other, i);
+    }
+    if forall|a: int, b: int|
+        0 <= a < b < listed.len() ==> (#[trigger] listed[a]).number != (
+        #[trigger] listed[b]).number {
+        lemma_filter_no_duplicates(numbers, other);
+    }
+}
+
+/// The stage before input `j` of a run, or after the last one.
+spec fn spec_before(deed: Deed, inputs: Seq<DeedInput<'_>>, j: int) -> DeedStage {
+    spec_run(deed, inputs.take(j))
+}
+
+/// The run, one input at a time.
+proof fn lemma_one_more(deed: Deed, inputs: Seq<DeedInput<'_>>, j: int)
+    ensures
+        spec_before(deed, inputs, 0) is Asked,
+        spec_before(deed, inputs, inputs.len() as int) == spec_run(deed, inputs),
+        0 <= j < inputs.len() ==> spec_before(deed, inputs, j + 1) == spec_step(
+            deed,
+            spec_before(deed, inputs, j),
+            inputs[j],
+        ).0,
+{
+    assert(inputs.take(inputs.len() as int) =~= inputs);
+    if 0 <= j < inputs.len() {
+        assert(inputs.take(j + 1).drop_last() =~= inputs.take(j));
+    }
+}
+
+/// While the question is open nothing was sent, and at each stage that comes
+/// of it but the end, the agreement was given.
+proof fn lemma_begun(deed: Deed, inputs: Seq<DeedInput<'_>>, j: int)
+    requires
+        0 <= j <= inputs.len(),
+    ensures
+        spec_before(deed, inputs, j) is Asked ==> forall|m: int|
+            0 <= m < j ==> #[trigger] spec_action_at(deed, inputs, m) is None,
+        !(spec_before(deed, inputs, j) is Asked) && !(spec_before(deed, inputs, j) is Ended)
+            ==> exists|k: int| k < j && #[trigger] spec_begun_at(deed, inputs, k),
+    decreases j,
+{
+    lemma_one_more(deed, inputs, j - 1);
+    if j > 0 {
+        lemma_begun(deed, inputs, j - 1);
+        if let DeedInput::Confirm { typed } = inputs[j - 1] {
+            lemma_word_two_ways(encode_utf8(typed@));
+        }
+        if spec_before(deed, inputs, j - 1) is Asked && spec_before(deed, inputs, j) is Sent {
+            assert(spec_begun_at(deed, inputs, j - 1));
+        }
+    }
+}
+
+/// Whether an input is an answer that ends a deed, and at this stage.
+spec fn spec_ends_as(input: DeedInput<'_>, stage: DeedStage) -> bool {
+    match input {
+        DeedInput::Answer(end) => end != DeedEnd::Wants(Authentication::Password) && stage
+            == spec_answered(end, false),
+        _ => false,
+    }
+}
+
+/// What became of the request that input `i` got, before input `j`: it is out
+/// and unanswered, and `m` is `j`; or its answer is input `m`, which wants a
+/// password, or ended the deed.
+proof fn lemma_after_a_request(deed: Deed, inputs: Seq<DeedInput<'_>>, i: int, j: int) -> (m: int)
+    requires
+        0 <= i < j <= inputs.len(),
+        spec_action_at(deed, inputs, i) is Some,
+    ensures
+        i < m <= j,
+        forall|k: int| i < k < m ==> !(#[trigger] inputs[k] is Answer),
+        m == j ==> spec_out(spec_before(deed, inputs, j)),
+        m < j ==> spec_answers(deed, inputs, i, m) && {
+            ||| inputs[m] == DeedInput::Answer(DeedEnd::Wants(Authentication::Password)) && !(
+            spec_before(deed, inputs, j) is Asked)
+            ||| spec_ends_as(inputs[m], spec_before(deed, inputs, j))
+        },
+    decreases j,
+{
+    lemma_one_more(deed, inputs, j - 1);
+    if j == i + 1 {
+        j
+    } else {
+        let m = lemma_after_a_request(deed, inputs, i, j - 1);
+        if m == j - 1 && !(inputs[m] is Answer) {
+            j
+        } else {
+            m
+        }
+    }
+}
+
+/// A request that is out was made by an input, and not answered since.
+proof fn lemma_who_sent(deed: Deed, inputs: Seq<DeedInput<'_>>, j: int) -> (i: int)
+    requires
+        0 <= j <= inputs.len(),
+        spec_out(spec_before(deed, inputs, j)),
+    ensures
+        0 <= i < j,
+        spec_action_at(deed, inputs, i) is Some,
+        forall|k: int| i < k < j ==> !(#[trigger] inputs[k] is Answer),
+    decreases j,
+{
+    lemma_one_more(deed, inputs, j - 1);
+    if spec_out(spec_before(deed, inputs, j - 1)) && j > 0 {
+        lemma_who_sent(deed, inputs, j - 1)
+    } else {
+        j - 1
+    }
+}
+
+/// A deed that is done was answered so.
+proof fn lemma_who_said_done(deed: Deed, inputs: Seq<DeedInput<'_>>, j: int)
+    requires
+        0 <= j <= inputs.len(),
+        spec_before(deed, inputs, j) == DeedStage::Ended(DeedOutcome::Done),
+    ensures
+        exists|i: int, m: int| #[trigger]
+            spec_answers(deed, inputs, i, m) && inputs[m] == DeedInput::Answer(DeedEnd::Done),
+    decreases j,
+{
+    lemma_one_more(deed, inputs, j - 1);
+    if j > 0 {
+        if spec_before(deed, inputs, j - 1) == DeedStage::Ended(DeedOutcome::Done) {
+            lemma_who_said_done(deed, inputs, j - 1);
+        } else {
+            let i = lemma_who_sent(deed, inputs, j - 1);
+            assert(spec_answers(deed, inputs, i, j - 1));
+        }
+    }
+}
+
+/// Whether one of the first `j` inputs of a run sent the password.
+spec fn spec_password_sent(deed: Deed, inputs: Seq<DeedInput<'_>>, j: int) -> bool {
+    exists|i: int|
+        0 <= i < j && #[trigger] spec_action_at(deed, inputs, i) == Some(
+            DeedAction::SendWithPassword(deed),
+        )
+}
+
+/// What each stage but the end says of whether the password was sent.
+proof fn lemma_password_sent(deed: Deed, inputs: Seq<DeedInput<'_>>, j: int)
+    requires
+        0 <= j <= inputs.len(),
+    ensures
+        match spec_before(deed, inputs, j) {
+            DeedStage::Asked | DeedStage::Sent => !spec_password_sent(deed, inputs, j),
+            DeedStage::Password { wrong } => wrong == spec_password_sent(deed, inputs, j),
+            DeedStage::SentWithPassword => spec_password_sent(deed, inputs, j),
+            DeedStage::Ended(_) => true,
+        },
+    decreases j,
+{
+    lemma_one_more(deed, inputs, j - 1);
+    if j > 0 {
+        lemma_password_sent(deed, inputs, j - 1);
+        let sent = Some(DeedAction::SendWithPassword(deed));
+        assert(spec_password_sent(deed, inputs, j) <==> spec_password_sent(deed, inputs, j - 1)
+            || spec_action_at(deed, inputs, j - 1) == sent);
+    }
 }
 
 /// AE-3, through both functions. A restart that was let begin: new circuits
@@ -1109,6 +1747,11 @@ pub proof fn lemma_ae5_others_keep_the_order(listed: Seq<ListedDevice>, own: int
             0 <= i < j < devices.len() && #[trigger] devices[i] == listed[a].number
                 && #[trigger] devices[j] == listed[b].number,
 {
+    let numbers = spec_numbers(listed);
+    let other = |device: u64| !spec_own(listed, device);
+    let _ = lemma_filter_order(numbers, other, a, b);
+    // Names the answer, so that the lemma's two places are places in it.
+    let devices = spec_devices(listed, SignOut::Others)->Ok_0;
 }
 
 /// AE-4 to AE-6 in values. `me` is a row marked as the own device, `row` any
@@ -1147,6 +1790,12 @@ pub proof fn lemma_ae5_devices_in_values()
             )
         }),
 {
+    let me = |number: u64| ListedDevice { number, own: true };
+    let row = |number: u64| ListedDevice { number, own: false };
+    reveal_with_fuel(Seq::<u64>::filter, 5);
+    assert(spec_others(seq![row(7), me(3), row(9), row(1)]) =~= seq![7, 9, 1]);
+    assert(spec_others(seq![row(3), row(7), me(3)]) =~= seq![7]);
+    assert(spec_others(seq![me(3)]) =~= seq![]);
 }
 
 /// AE-8. The word by example: with spaces around it, and nothing else that
@@ -1165,6 +1814,27 @@ pub proof fn lemma_ae8_the_word_by_example()
         !spec_typed_word(encode_utf8("deactivate now"@)),
         !spec_typed_word(encode_utf8("deactivate\n"@)),
 {
+    reveal_strlit("deactivate");
+    lemma_example("deactivate"@);
+    assert(spec_word_at(encode_utf8("deactivate"@), 0));
+    reveal_strlit("  deactivate ");
+    lemma_example("  deactivate "@);
+    assert(spec_word_at(encode_utf8("  deactivate "@), 2));
+    reveal_strlit("");
+    reveal_strlit("  ");
+    lemma_example("  "@);
+    reveal_strlit("Deactivate");
+    lemma_example("Deactivate"@);
+    reveal_strlit("deactivat");
+    lemma_example("deactivat"@);
+    reveal_strlit("deactivated");
+    lemma_example("deactivated"@);
+    reveal_strlit("de activate");
+    lemma_example("de activate"@);
+    reveal_strlit("deactivate now");
+    lemma_example("deactivate now"@);
+    reveal_strlit("deactivate\n");
+    lemma_example("deactivate\n"@);
 }
 
 /// AE-8 to AE-10 in values: a deactivation from the question to its end, with
@@ -1224,6 +1894,8 @@ pub proof fn lemma_ae9_the_course_in_values(word: &str, other: &str)
             ) == (DeedStage::Ended(DeedOutcome::Unknown), None::<DeedAction>)
         }),
 {
+    lemma_word_two_ways(encode_utf8(word@));
+    lemma_word_two_ways(encode_utf8(other@));
 }
 
 /// AE-8. Nothing is sent before the user agreed: over any run of inputs, when
@@ -1240,6 +1912,13 @@ pub proof fn lemma_ae8_nothing_is_sent_before_the_agreement(
     ensures
         exists|k: int| k <= j && #[trigger] spec_begun_at(deed, inputs, k),
 {
+    lemma_begun(deed, inputs, j);
+    if let DeedInput::Confirm { typed } = inputs[j] {
+        lemma_word_two_ways(encode_utf8(typed@));
+    }
+    if spec_before(deed, inputs, j) is Asked {
+        assert(spec_begun_at(deed, inputs, j));
+    }
 }
 
 /// AE-9. One request at a time: over any run, between two requests stands the
@@ -1256,6 +1935,7 @@ pub proof fn lemma_ae9_one_request_at_a_time(deed: Deed, inputs: Seq<DeedInput<'
                 DeedEnd::Wants(Authentication::Password),
             ),
 {
+    let _ = lemma_after_a_request(deed, inputs, i, j);
 }
 
 /// AE-9. A cancelled deed has done nothing: over any run that ends as
@@ -1272,6 +1952,8 @@ pub proof fn lemma_ae9_a_cancelled_deed_did_nothing(deed: Deed, inputs: Seq<Deed
                 DeedEnd::Wants(Authentication::Password),
             ),
 {
+    lemma_one_more(deed, inputs, 0);
+    let _ = lemma_after_a_request(deed, inputs, i, inputs.len() as int);
 }
 
 /// AE-10. A deed is done only on the server's word: over any run that ends as
@@ -1283,6 +1965,8 @@ pub proof fn lemma_ae10_done_only_on_the_servers_word(deed: Deed, inputs: Seq<De
         exists|i: int, m: int| #[trigger]
             spec_answers(deed, inputs, i, m) && inputs[m] == DeedInput::Answer(DeedEnd::Done),
 {
+    lemma_one_more(deed, inputs, 0);
+    lemma_who_said_done(deed, inputs, inputs.len() as int);
 }
 
 /// AE-10. The answer decides, and nothing after it changes that: whatever
@@ -1302,6 +1986,8 @@ pub proof fn lemma_ae10_the_answer_decides(deed: Deed, inputs: Seq<DeedInput<'_>
         inputs[m] matches DeedInput::Answer(end) ==> (spec_unclear(end) ==> spec_run(deed, inputs)
             == DeedStage::Ended(DeedOutcome::Unknown)),
 {
+    lemma_one_more(deed, inputs, 0);
+    let _ = lemma_after_a_request(deed, inputs, i, inputs.len() as int);
 }
 
 /// AE-11. A password is called wrong only when one was sent, and always then:
@@ -1320,6 +2006,8 @@ pub proof fn lemma_ae11_wrong_exactly_when_one_was_sent(
                 DeedAction::SendWithPassword(deed),
             ),
 {
+    lemma_one_more(deed, inputs, 0);
+    lemma_password_sent(deed, inputs, inputs.len() as int);
 }
 
 /// AE-11 in values: the statuses at the edges, those that say nothing, the two

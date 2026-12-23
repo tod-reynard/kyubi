@@ -2008,6 +2008,26 @@ impl Workspace {
         }
     }
 
+    /// Asks account `index`'s actor, which is another than before, for the
+    /// threads and the thread lists shown of it.
+    pub(super) fn threads_again(&mut self, index: usize) {
+        let Some(data) = self.threads.data.get(&index) else {
+            return;
+        };
+        let threads: Vec<(RoomKey, ThreadKey)> = data.timelines.keys().copied().collect();
+        let lists: Vec<RoomKey> = data.lists.keys().copied().collect();
+        if let Some(model) = self.accounts.get(index) {
+            for (room, thread) in threads {
+                let _sent = model
+                    .handle
+                    .command(Command::Threads(ThreadCommand::Open { room, thread }));
+            }
+        }
+        for room in lists {
+            self.ask_thread_list(index, room);
+        }
+    }
+
     /// As [`Self::keep_thread_list`], and again for a list that could not be
     /// read: the user asked to see it.
     pub(super) fn refresh_thread_list(&mut self, account: usize, room: RoomKey) {

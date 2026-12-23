@@ -23,6 +23,7 @@ use std::rc::Rc;
 use gpui::{Action, App, InputPreference, Keystroke, Subscription, Window};
 
 use super::{
+    account_connection_actions as connection, account_deed_actions as deed,
     account_removal_actions as removal, acting_actions as moderate,
     attachment_review_actions as review, broadcast_actions as broadcast,
     context_menu_actions as menu, device_rename_actions as rename, emoji_picker_actions as emoji,
@@ -163,6 +164,11 @@ fn once_a_press(action: &dyn Action) -> bool {
             verification::ResetApproved::name_for_type(),
             verification::OpenApproval::name_for_type(),
             verification::RetryReset::name_for_type(),
+            connection::Submit::name_for_type(),
+            deed::Confirm::name_for_type(),
+            deed::SendPassword::name_for_type(),
+            deed::OpenPage::name_for_type(),
+            deed::ForgetHere::name_for_type(),
             removal::Confirm::name_for_type(),
             removal::ConfirmKeyLoss::name_for_type(),
             rename::Continue::name_for_type(),

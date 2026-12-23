@@ -934,6 +934,11 @@ fn removal_snapshot(fake: &RemovalFake) -> Snapshot {
                 step: None,
             }),
             add: None,
+            connection: None,
+            devices: None,
+            deed: None,
+            reconnecting: false,
+            left_stopped: false,
         }),
     };
     snap.regions[0].tree = Some(NodeSnapshot::TabGroup {

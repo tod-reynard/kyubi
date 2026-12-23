@@ -214,6 +214,8 @@ pub struct Offer {
     pub(crate) places: Places,
     /// The accounts of the navigator's rail.
     pub accounts: Vec<(usize, Text)>,
+    /// Those of them that can have a new Tor circuit.
+    pub over_tor: Vec<usize>,
     /// The one of them the navigator browses.
     pub browsed: usize,
     /// Whether the focused panel, or the selection in it, names an account.
@@ -283,6 +285,7 @@ impl Offer {
             replaced: true,
             places: Places::default(),
             accounts: Vec::new(),
+            over_tor: Vec::new(),
             browsed: 0,
             account_known: true,
             spaces: Vec::new(),

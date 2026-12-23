@@ -5717,6 +5717,21 @@ Backfilled on 2026-12-19 (issue 2).
   shown.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, clippy on the body of `account_edit::step`, slip
+
+- **Check**: clippy with warnings denied on `kyubi-core`, on demand
+  (`on-ci` 51320540978).
+- **Change under test**: the first bodies of editing an account (D540 to
+  D544), before their proof was finished.
+- **What failed**: `needless_pass_by_value`: `step` takes the course by
+  value and only read its two fields.
+- **Cause**: the body built a new course from the old one's fields. It
+  takes the course so that an old stage cannot be used again.
+- **Bug**: none.
+- **Follow-up**: `step` moves the course, writes the next stage into it
+  and gives it back.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, a vendored crate built with all its features, slip
 
 - **Check**: `check.yml` on the branch (run 51347184230), before any

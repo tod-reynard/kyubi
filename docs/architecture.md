@@ -10055,10 +10055,17 @@ again, as a new device.
 - **A write that fails never brings an account back to the open.** If
   the new policy cannot be written, the account starts again only if the
   policy it had hides the address too; otherwise it stays stopped and
-  the page says why (AE-3). Nothing can hold it stopped past this run,
-  since what could not be written is just that: the page says that the
-  next start of kyubi uses the connection it had. What it starts with is
-  read back from the registry, never assumed.
+  the page says why (AE-3). It stays so for this run, also when it is
+  moved or its profile is connected again, until the user asks for the
+  connection it had. Nothing can hold it stopped past this run, since
+  what could not be written is just that: the page says that the next
+  start of kyubi uses the connection it had. What it starts with is read
+  back from the registry, never assumed. A quit waits for a change under
+  way to be written.
+- **While it is not settled** the browser is not opened for the account,
+  as for one whose connection is not known (LA-11), and
+  `network.require_tor` turned on meanwhile counts for the actor that is
+  about to start.
 - **What is on offer** is what an add would offer for this homeserver
   (`policy_check`, NP-1 to NP-8), with the same warnings (AA-9). The
   form says that a homeserver keeps what it has seen: switching to Tor
@@ -10109,8 +10116,9 @@ as Tor Browser has one for a site.
   address a device was last seen from, which the server sends too, is
   shown only on request (**proposed**), since the list may be on a
   shared screen.
-- **Renaming** any of them goes through the rules of this device's name
-  (DN-9 to DN-13).
+- **Renaming** any of them goes through what this device's name goes
+  through: the core's `check_typed`, and a warning before a name that
+  tells something of the user is sent.
 - **Signing out** one device or all others. This device is never among
   them, whatever the list says: where it is not in the list, nothing is
   sent (AE-4 to AE-6). To sign out this one is to remove the account.
