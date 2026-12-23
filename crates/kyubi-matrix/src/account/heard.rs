@@ -12,10 +12,12 @@
 //! of its room is in the room's timeline.
 //!
 //! The very first answer need not speak of the room. It is asked for as sync
-//! starts, for the first twenty rooms of the list, and the rooms that are
-//! open are asked for with the next one (matrix-sdk-ui 0.20.1,
-//! `room_list_service`). So a room neither of these speaks of has nothing
-//! new. A homeserver that cannot be reached does not answer, so the wait has
+//! starts, for the first twenty rooms of the list, and the next one for a
+//! hundred more (matrix-sdk-ui 0.20.1, `room_list_service/state.rs`). The
+//! list has the rooms with the newest messages first, so a room neither of
+//! these speaks of has nothing new. A homeserver answers both at once, and
+//! keeps any later answer back until there is news, so no question waits
+//! for a third. One that cannot be reached does not answer, so the wait has
 //! an end. This is waiting and carrying on (EX-4), and decides nothing.
 
 use std::collections::{HashMap, HashSet};
@@ -45,8 +47,9 @@ const SHOWN: Duration = Duration::from_millis(500);
 /// What the answers brought so far.
 #[derive(Default)]
 struct News {
-    /// How many answers came.
-    answers: u32,
+    /// Whether the second one came, so that a room they did not speak of has
+    /// nothing new.
+    all: bool,
     /// The newest event of each room they spoke of.
     newest: HashMap<OwnedRoomId, OwnedEventId>,
 }
@@ -78,26 +81,26 @@ impl Heard {
         let (held, due) = mpsc::unbounded_channel();
         let listens = async move {
             let mut states = std::pin::pin!(states);
+            // False once there are no more states.
             let mut hear = async || {
                 while let Some(state) = states.next().await {
                     if matches!(state, State::SettingUp | State::Recovering | State::Running) {
-                        break;
+                        tell.send_modify(|news| {
+                            while let Ok(update) = updates.try_recv() {
+                                news.newest.extend(newest_of(update));
+                            }
+                            // This state follows the first answer alone.
+                            news.all |= !matches!(state, State::SettingUp);
+                        });
+                        return true;
                     }
                 }
-                tell.send_modify(|news| {
-                    news.answers = news.answers.saturating_add(1);
-                    while let Ok(update) = updates.try_recv() {
-                        news.newest.extend(newest_of(update));
-                    }
-                });
+                false
             };
-            hear().await;
-            let _over = tokio::time::timeout(EARLY, async {
-                loop {
-                    hear().await;
-                }
-            })
-            .await;
+            if hear().await {
+                let more = async { while hear().await {} };
+                let _over = tokio::time::timeout(EARLY, more).await;
+            }
         };
         let heard = Self {
             news,
@@ -123,9 +126,8 @@ impl Heard {
     }
 
     /// Keeps `command`, a question about the room of `timeline`, back until
-    /// what an answer says of the room is in that timeline, or an answer that
-    /// would have spoken of it does not. It then comes out of [`Self::due`].
-    /// To be called once the room was asked for.
+    /// what an answer says of the room is in that timeline, or the answers say
+    /// that it has nothing new. It then comes out of [`Self::due`].
     pub(super) fn hold(
         &mut self,
         command: UnreadCommand,
@@ -136,10 +138,7 @@ impl Heard {
         let mut news = self.news.clone();
         tokio::spawn(async move {
             let room = timeline.room().room_id().to_owned();
-            // The first answer may have been asked for before the room was.
-            // Any later one was asked for again when the room was.
-            let enough = news.borrow().answers.max(1).saturating_add(1);
-            let spoken = news.wait_for(|n| n.newest.contains_key(&room) || n.answers >= enough);
+            let spoken = news.wait_for(|n| n.all || n.newest.contains_key(&room));
             let _spoken = tokio::time::timeout_at(until, spoken).await.is_ok();
             let shown = async {
                 loop {

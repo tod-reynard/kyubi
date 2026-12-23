@@ -38,7 +38,8 @@ const ROOM: &str = "!read:hs.test";
 const STEP: Duration = Duration::from_secs(30);
 
 /// A homeserver on which the room is far down the list: it speaks of it, and
-/// of the message of the night, once the room itself is asked for.
+/// of the message of the night, once the room itself is asked for or the list
+/// down to it.
 struct FarDown {
     told: AtomicBool,
 }
@@ -46,7 +47,9 @@ struct FarDown {
 impl Respond for FarDown {
     fn respond(&self, request: &Request) -> ResponseTemplate {
         let body = serde_json::from_slice::<Value>(&request.body).unwrap_or_default();
-        let asked = body["conn_id"] == "room-list" && !body["room_subscriptions"][ROOM].is_null();
+        let down_to = body["lists"]["all_rooms"]["ranges"][0][1].as_u64();
+        let listed = !body["room_subscriptions"][ROOM].is_null() || down_to > Some(19);
+        let asked = body["conn_id"] == "room-list" && listed;
         if !asked || self.told.swap(true, Ordering::Relaxed) {
             return ResponseTemplate::new(200)
                 .set_body_json(json!({ "pos": "idle", "lists": { "all_rooms": { "count": 40 } } }))

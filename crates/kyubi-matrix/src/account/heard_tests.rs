@@ -103,21 +103,22 @@ async fn a_first_answer_that_leaves_the_room_out_ends_no_wait() {
     assert_eq!(newest.as_deref(), Some(event_id!("$2:hs.test")));
 }
 
+/// A homeserver without more news keeps its third answer back, so neither a
+/// question from before the second nor a later one waits for that (B529).
 #[tokio::test]
-async fn a_room_no_answer_speaks_of_has_nothing_new() {
+async fn a_room_two_answers_do_not_speak_of_has_nothing_new() {
     let (_server, client, timeline) = before().await;
     let (mut heard, state, _listens) = listens(&client);
     let _holds = heard.hold(question(), Arc::clone(&timeline));
     state.send(State::SettingUp).expect("listened to");
     none_due(&mut heard).await;
     state.send(State::Running).expect("listened to");
-    let _due = heard.due.recv().await.expect("the wait is over");
-
-    // One asked later is asked for again, so the next answer is enough.
-    let _holds = heard.hold(question(), timeline);
-    none_due(&mut heard).await;
-    state.send(State::Running).expect("listened to");
-    let _due = heard.due.recv().await.expect("the wait is over");
+    let soon = Duration::from_secs(2);
+    for _ in 0..2 {
+        let due = tokio::time::timeout(soon, heard.due.recv()).await;
+        let _due = due.expect("no third answer").expect("the wait is over");
+        let _holds = heard.hold(question(), Arc::clone(&timeline));
+    }
 }
 
 #[tokio::test]

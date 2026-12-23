@@ -8246,6 +8246,25 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: it moves the keys only out of the
   field.
 
+### B529. 2026-12-23, a room opened soon after a start shows its end for ten seconds
+
+- **Found by**: a look at the running app; it never reached `master`.
+- **Where**: `kyubi-matrix`'s `account/heard.rs`, unverified shell.
+- **What goes wrong**: a room opened in the first seconds after a start
+  waits until sync has spoken of it (B523). Opened after the first two
+  answers, it waited for a third, on the ground that the homeserver is
+  asked again when a room is opened. A homeserver without news keeps
+  that answer back, so the room stood at its newest message until the
+  limit of ten seconds, and only then went to the unread line.
+- **Since**: the wait itself, in the same landing.
+- **Would have caught it first**: randomised peers
+  ([P](#checks-the-entries-call-for)) over a restart, as for B523, also
+  judged by where a room stands a second after it was opened. The
+  harness's homeserver long-polls; the mock server answers at once.
+- **Regression test**: `account::heard::tests`,
+  `a_room_two_answers_do_not_speak_of_has_nothing_new`.
+- **Fixed by**: this entry's commit.
+
 ### B540. 2026-12-23, an account that connects directly is said to use new Tor circuits
 
 - **Found by**: the `shell-reviewer`, before the landing of D540 to
