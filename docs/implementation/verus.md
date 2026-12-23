@@ -85,13 +85,13 @@ queue (component 91) is `broadcast_queue`'s. What a file gives away
 (component 125) is `exposure`'s. Sealed settings (component 129) are
 `sealed_settings`'s.
 
-The message a reply answers (component 139) is `replied`'s.
-
-Beyond the two crates, [D18](../architecture.md#decision-records) has
-agents also try *verified islands*: synchronous kernels inside shell
-crates that touch library types. The principle is **decided**; the
-mechanics and the four candidates (in `kyubi-matrix`, `kyubi-tor`,
-`kyubi-settings` and `kyubi-media`) are **proposed** in
+The message a reply answers (component 139) is `replied`'s. Vim keys
+(component 123) are `vim`'s. Beyond the two crates,
+[D18](../architecture.md#decision-records) has agents also try
+*verified islands*: synchronous kernels inside shell crates that touch
+library types. The principle is **decided**; the mechanics and the four
+candidates (in `kyubi-matrix`, `kyubi-tor`, `kyubi-settings` and
+`kyubi-media`) are **proposed** in
 [verification.md, Verified islands](../verification.md#verified-islands).
 A crate that gains an island sets `verify = true`, pins `vstd` exactly
 as `kyubi-core` does, keeps everything but the island outside
@@ -258,6 +258,7 @@ From
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
 - **`SD-`** is the prefix of sealed settings (component 129).
+- **`VI-`** is the prefix of Vim keys (component 123).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
 - **`TF-`** is the prefix of text files (component 124).
@@ -1777,7 +1778,8 @@ account's settings count as unread.
 Component 139 (the message a reply answers) is on it too: RP-1 to RP-4,
 when the homeserver is asked for it, and RP-9, what a quote may show.
 Component 124 (text files) is on it too: TF-5 to TF-9, what is fetched
-without a click, and TF-12, which characters cannot hide.
+without a click, and TF-12, which characters cannot hide. So is
+component 123 (Vim keys): VI-17, what reaches the clipboard.
 
 ### Checking a spec by mutating it
 

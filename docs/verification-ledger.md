@@ -60687,3 +60687,214 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   in the source, so the three rules hold in a build from this commit on.
   `kyubi_net::HopRefused` does not name the new flag, so a hop refused
   by it alone is reported without a reason (`TODO.md`).
+
+### 2026-12-23, Vim keys, not verified
+
+- **Component and properties**:
+  [123. Vim keys](verification.md#123-vim-keys), a new component, VI-1
+  to VI-22, in a new module, `kyubi_core::vim`, with its examples in
+  `vim::cases` and its other lemmas in `vim::props`, for
+  [D560 to D563](architecture.md#decision-records). Specified and frozen
+  with stub bodies in the commit "Freeze the spec of Vim keys (component
+  123)", and frozen again after its audit in "Freeze the spec of Vim
+  keys again after its audit (component 123)"; not proved. The fourteen
+  lemmas in values and four of the twelve others verify as frozen, since
+  they speak of the specification functions alone.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds Vim keys
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started. The changes after
+  the audit are by a second verus-specifier of the same model and
+  setting. The audit: `claude-fable-5-2`, as the verus-auditor.
+
+- **Size**: without blank and comment lines, `vim.rs` 2,064 (its types,
+  93 specification functions and 15 exec functions, all stubs but the
+  constant `no_keys`), `vim/cases.rs` 638 (examples, one to a line) and
+  `vim/props.rs` 412 (twelve lemmas, eight of them with empty bodies).
+  In `fmt.rs` 337 lines of `Debug`, which print no character of a draft.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. As first frozen, `vim::cases` alone: 13 verified, 0 errors,
+  some 7 s. `vim::props` alone: 2 verified and 8 errors, the lemmas left
+  to the prover. The gate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating`,
+  in some 8 min: 7,686 verified and 22 errors, all of them the fourteen
+  stubs and the eight lemmas; `apply`'s stub and three of the lemmas
+  stop at the resource limit, the others at a postcondition. Clippy,
+  verusfmt 0.7.4 and the API scan passed. After the audit's answers: the
+  gate, in some 8 min, 7,690 verified and 22 errors, the same fourteen
+  stubs and eight lemmas. `lemma_vi3_two_escapes_lead_to_normal` had
+  begun to pass the resource limit, and hides the functions it does not
+  speak of.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: *values* is the lemma `lemma_vi<n>_…_in_values`
+  of `vim::cases`. VI-1: values. VI-1 also: `press`'s two clauses on
+  Insert. VI-2: `press`'s clause on the greatest count, and values.
+  VI-3: `press`'s two clauses on `escape`, and
+  `lemma_vi3_two_escapes_lead_to_normal`. VI-4: `press`'s clause that
+  says exactly when a key is `NotMine`. VI-5:
+  `lemma_vi5_the_nth_marked_place` and `lemma_vi5_a_line`. VI-6:
+  `lemma_vi6_where_a_motion_can_lead`, and values. VI-7: values. VI-8:
+  `lemma_vi8_what_an_object_names`, and values. VI-9: values, and
+  `lemma_vi9_a_count_in_visual`. VI-10: `lemma_vi10_a_put_is_capped`,
+  and values. VI-11 and VI-12: values. VI-13:
+  `lemma_vi13_what_stands_after_a_command`. VI-14: `apply`'s three
+  clauses on `read_only`, `lemma_vi14_what_can_change`, and values.
+  VI-15: `lemma_vi15_what_is_yanked`, and values. VI-16: the clauses of
+  `adopt` and `selection`, and values. VI-17: the clauses of `stores`
+  and `source`, `lemma_vi17_what_reaches_the_clipboard` across `apply`
+  and `stores`, and values. VI-18: the clauses of `again` and
+  `repeated`, and values. VI-19: `lemma_vi19_what_was_added_was_typed`.
+  VI-20: the clause on the sum. VI-21: the clauses in numbers. VI-22:
+  the signatures. VI-7, VI-9, VI-11 and VI-12 thus rest on examples and
+  on the relations of VI-13 to VI-15.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, for the specification function and the body together;
+  those marked * the specifier applied to the specification functions
+  alone, and `vim::cases` refused each. VI-1: `W` parts words at
+  punctuation*; `u` in Visual undoes*; another operator behind an
+  operator takes its place*. VI-2: the counts are added*; `0` is always
+  a digit*. VI-3: `escape` with keys pending drops them and leaves
+  Visual too. VI-4: a key that means nothing is `NotMine`, and so
+  types*. VI-5: an empty line is no word*. VI-6: `w` fails with no word
+  left*; `;` after `t` stays where it is*. VI-7: `w` under an operator
+  crosses the line's end*; `c w` is `c e` wherever the caret is*; whole
+  lines instead, wherever the text begins*. VI-8: `a w` takes the blanks
+  before the word first*; a line's indentation goes with it*; quotations
+  are paired from the caret*. VI-9: the last lines leave the break
+  before them*; `>` fills an empty line*; the caret goes to the line's
+  first place, blank or not*. VI-10: `p` puts lines above the caret's*;
+  the caret ends on the first character put*; the cap leaves out the
+  break beside the lines, one cell too many (the lemma). VI-11: always a
+  space*; `3 J` joins three breaks*; a selection's last line is left
+  out*. VI-12: `3 r` with two characters left replaces them*. VI-13: the
+  caret stays where the text was cut*. VI-14: a text that is read alone
+  takes `J`, or lets `i` enter Insert (the clauses of `apply`). VI-15:
+  an empty stretch is yanked, and clears the register; `P` keeps what it
+  replaced (the lemma, and for the first the values). VI-16: the caret
+  one past the selection*. VI-17: what is removed goes to the clipboard
+  as a yank does*. VI-18: the break that ends a selection counts as a
+  line*. VI-19: only the length is compared. VI-20: a new step leaves
+  what could be done again. VI-21: a `0` starts a count; 501
+  repetitions. After the audit: VI-1, a key behind `ctrl-r` that names
+  no register is typed*; `r enter` in Visual is a command*. VI-6, `l` at
+  the line's end drops the kept column*. VI-9, `g u u` leaves the caret
+  where it was*; a Visual Line yank or change of case leaves it at the
+  earlier end of the selection*; a count of 99 before `>` moves 99 times
+  (the lemma). VI-10, lines put in Insert have their break before them*;
+  the caret stays before what was put*. VI-14, `enter` sends a text that
+  is read alone*. VI-17, `"+p` in Visual sends what it replaced to the
+  clipboard, as a removal does*. VI-18, `.` puts again what `ctrl-r`
+  put*. Slips, for the body alone: VI-1, `Delete` read as `X`; VI-2, the
+  digit added before the product by ten; VI-3, `escape` drops the count
+  and keeps the register; VI-4, the last arm of a match answers
+  `NotMine`; VI-5, the search from the place itself where it begins one
+  further on; VI-6, the line's end of the caret taken for that of the
+  line `j` leads to; VI-7, `from` and `to` not put in order for a motion
+  back; VI-8, the depth of brackets not reset; VI-9, the break after the
+  last of several lines copied twice by `>`; VI-10, a break after each
+  copy and before it; VI-11, the blank looked for in the old text and
+  not in what was joined; VI-12, `r` in Visual replaces breaks; VI-13,
+  the caret taken to rest by the old text; VI-14, `read_only` tested
+  before the edit is known, for operators only; VI-15, the yank with its
+  break; VI-16, `back` ignored; VI-17, `*` left out; VI-18, the count of
+  `.` multiplied with the command's; VI-19, the part behind compared
+  from the wrong end; VI-20, `ahead` not raised; VI-21, no cap before
+  the product, so that it overflows; VI-22, `caret
+  - 1` before the caret is held to the text. After the audit: VI-1, the count of a `Pending` left from Normal kept by `ctrl-r`; VI-14, `Redo` left out where `read_only` is tested; VI-17, `P`
+    alone told from a removal; VI-10, the caret behind one copy and not
+    behind all.
+
+- **Second check**: none yet. Its row is in verification.md's
+  *Property tests in the shell*, and an item in
+  [TODO.md](../TODO.md#verified-core) asks for it, by neither Verus role
+  (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none that stopped the work.
+  `by (compute_only)` works out a call in a `match` once for each arm,
+  so the specification functions bind it first; it goes round without
+  end where a text is bound by `let` in the lemma; it does not reduce
+  `<=` and subtraction on `char`, so digits are a table; and it has no
+  `usize::MAX`. vstd states no bound on a slice's length, so `TEXT_MAX`
+  is one.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against ui-and-keyboard.md's
+  *Vim keys* and D560 to D563; of the rows in values, 182 in Vim 9.1,
+  which agrees but for the listed differences and for the caret once
+  Insert is left. A throwaway model outside the tree, not committed, a
+  transcription of the specification functions into Rust, was held
+  against the shell session's prototype: `press` over every stage,
+  operator and mode with 300 characters and all named keys, without a
+  difference; `apply` over some hundreds of thousands of random cases,
+  with the differences below; and the lemmas of `vim::props` over
+  480,000 random cases, all of which hold. It is the specifier's own and
+  no second check. Each stub fails its contract. The prototype differed,
+  and the specification follows the design, in: `J` over a Visual
+  selection whose last line is empty (one line too few); `.` after a
+  selection that ends on a break (one line too many); lines put into
+  Visual characters (one cell over the cap); the caret after `r` in
+  Visual (on a break); an empty stretch in Visual, which was yanked; `J`
+  over an empty line behind a blank (two spaces); `>` on empty brackets
+  (the line was not moved); and counts of 0 or above 9,999. Reading the
+  shell was limited to what the brief says of the caller, which is
+  written in the same feature. The component joins the high-stakes list
+  for VI-17, what reaches the clipboard. Not read by the owner.
+
+  The audit of `000f0039` (D89), by `claude-fable-5-2` as the
+  verus-auditor, and the answers, with the design's *Vim keys* changed
+  where it was silent:
+
+  1. *Weak*: nothing said where the text is kept that a put in Visual
+     takes the place of, so that `"+p` could send it to the clipboard.
+     Changed: `stores` takes the command. A put stores in the unnamed
+     register alone; the clipboard is written only by a yank with no
+     name, `"`, `+` or `*`, or by a removal that is no put and names `+`
+     or `*`. New: `lemma_vi17_what_reaches_the_clipboard`.
+  2. *Weak*: `ctrl-r` in Insert was the text field's. Changed: it waits
+     for a register's name and gives a put; `escape` or any other key
+     behind it drops it. The put goes in at the caret and stays in
+     Insert, and `.` keeps what it was. In Replace `ctrl-r` is dropped.
+  3. *Weak*: a named key that means nothing was `NotMine` in Normal and
+     Visual. Changed: none is outside Insert and Replace.
+  4. *Weak*: a text that is read alone could answer Undo, Redo, Repeat
+     or Send. Changed: it does nothing then.
+  5. *Wrong*: the caret after `g ~ ~`, `g u u` and `g U U`, after a yank
+     or a change of case in Visual Line, and the kept column after `h`
+     or `l` that cannot move. Changed to the design's new words. In Vim
+     9.1 the first two hold but for the cases that section 123 lists
+     among its readings.
+  6. *Doubt*: `space` and `backspace` stay in the line. Kept: the design
+     now lists it as a difference.
+  7. *Doubt*: `r enter` in Visual. Changed: it is dropped.
+
+  By the session that writes the shell: a count before `>` and `<` in
+  Visual now counts at most 20 (`INDENTS_MAX`), so that one key cannot
+  add 19,998 blanks to each line. The findings the auditor dropped need
+  no answer. The 26 rows in values added for 2 and 5 were run in Vim
+  9.1, with the same answers.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and eight lemmas, the verus-prover's;
+  what section 123 lists under *Not proved*.
+
+- **Notes**: for the prover. Loops that look for the n-th mark give
+  `spec_next` and `spec_prev` by one unfolding a step. `apply`'s
+  contract is one equation: a private function for each specification
+  function, in the same order, keeps every query small. Where the caret
+  rests after an edit is said by `spec_after`: lemmas that tie a line of
+  the text after a deletion to lines of the old text spare the body a
+  copy of the text.

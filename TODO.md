@@ -3039,6 +3039,20 @@ What M6 built is under Done. What is left of the rules in
       with white space of CL-8's list. Done when the owner has read the
       top-level statements of CL-8, CL-18 and CL-22.
 
+- [ ] The property test of Vim keys, component 123
+      ([verification.md](docs/verification.md#123-vim-keys), D560 to
+      D563). Verus checks `kyubi-core::vim` against its specifier's
+      reading alone (D77), and the lemmas in values are the specifier's
+      too. Intended outcome: a test in `kyubi-ui`, by neither Verus role
+      and by an agent that has not read `vim`'s specification functions,
+      with the expected values from
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#vim-keys) and, where
+      it lists no difference, from Vim. What it covers is in
+      verification.md, *Property tests in the shell*, "Vim keys". Done
+      when it passes on the proved bodies, the mutants of the
+      component's ledger entry are rejected, and the owner has read the
+      statements of VI-17.
+
 - [ ] Offer nothing at a flag given twice (B400,
       [bug-ledger.md](docs/bug-ledger.md)). `place_at` says that the
       second `-rb` of `/ban -ra -rb` is a flag being typed. Intended
