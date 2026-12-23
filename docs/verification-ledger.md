@@ -58944,3 +58944,109 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: DB-6 is an induction over the run with its own `ensures` as
   the invariant, so the proof needed no helper.
+
+### 2026-12-23, Reactions of one meaning, not verified
+
+- **Component and properties**:
+  [132. Reactions of one meaning](verification.md#132-reactions-of-one-meaning),
+  a new component, RX-1 to RX-7, in a new module,
+  `kyubi-core::reactions` (`merge_reactions`, `press`), for D513
+  ([decision records](architecture.md#decision-records)). Specified and
+  frozen with stub bodies in the commit "Freeze the spec of merged
+  reactions"; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds D513 and D514
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: `reactions.rs` 420 lines, 287 without blank and comment
+  lines: 19 specification functions, one of them the example's keys, two
+  `view`s, 3 lemmas with empty bodies and two exec functions, both
+  stubs. In `fmt.rs` 30 lines of `Debug`.
+
+- **Effort**: one session. The release's `verus` binary, already
+  unpacked in the container, took the module at its first run: well
+  formed, 7 verified and 5 errors, which are the two stubs and the three
+  empty lemmas, as expected; the same from the crate's root with
+  `--verify-only-module reactions`. That is not the gate, which is CI's
+  and has not run. `cargo check` and `cargo clippy` of `kyubi-core`,
+  `scripts/verus-api-check.py` and verusfmt 0.7.4 passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: RX-1 to RX-4: `spec_merging` and
+  `spec_reaction_of`, with quantifiers over the keys, beside the walks
+  of `spec_merged`, and `lemma_rx1_to_rx4_by_example`. RX-5: the clauses
+  of `press` on `Send` and on `TakeBack`, by `spec_is_own_key`, beside
+  the walk of `spec_own_keys`, and `lemma_rx5_by_example`. RX-6: the
+  lemma of its name, a relation between the two functions. RX-7: the
+  signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs, which Verus refused at every clause. Misreadings,
+  applied to the specification function and the body together: (1) RX-1,
+  only keys that stand next to each other are merged: `spec_merging`,
+  and the example; (2) RX-2, a reaction stands at the last of its keys,
+  or by its meaning's number: `spec_merging`, and the example; (3) RX-2,
+  the reaction of most people first: `spec_merging`; (4) RX-3, everybody
+  counts once for each key: `no_duplicates`, and the example's count;
+  (5) RX-3, somebody met again moves to the end: `spec_first_met`, and
+  the example; (6) RX-3, people by their number: the same; (7) RX-4,
+  only the first key makes a reaction the account's own:
+  `spec_reaction_of`, the example and RX-6; (8) RX-5, a press sends
+  where the account has reacted under another key alone, as
+  `toggle_reaction` does: the clause on `Send`, the example and RX-6;
+  (9) RX-5, only the first of the account's keys is taken back: the
+  clause on `TakeBack`, and the example; (10) RX-5, all keys with the
+  meaning are named, the account's or not: the same; (11) RX-5, a press
+  takes back the account's reactions whatever they mean: the same, and
+  RX-6. Slips, the body alone: (12) the first or the last key not looked
+  at; (13) a repeat found by the place in the list and not by the
+  person; (14) the count of one key's people given for all; (15) an
+  empty `TakeBack` in place of `Send`; (16) `own` unknown read as user
+  0.
+
+- **Second check**: missing. The test owed is described in the
+  component's row in verification.md's *Property tests in the shell*,
+  for neither Verus role (D77), and is an item of `TODO.md` ("The
+  property test of merged reactions").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D513, D267 and the
+  brief of the session that wrote D513; against the code that is to call
+  it (`rows.rs`, `readers.rs`, `actor.rs`), read before the properties
+  were written down, for what it needs; and against `toggle_reaction`
+  and the aggregations of matrix-sdk-ui 0.20.1, which gave section 132
+  its points on the order and on taking back. A script outside the tree,
+  not committed, held a transcription of the walks against one of the
+  literal clauses: over 1,281 inputs of up to three keys, two meanings
+  and two people, with the account known and not, the literal clauses
+  leave exactly one answer to each function, and it is that of the
+  walks; RX-6 and the examples hold. The two examples also verified in a
+  scratch copy with hints in their bodies. Both are the specifier's own
+  and no second check. The audit (D89) is to come. Not on the
+  high-stakes list: a press sends only what the user asks for, in the
+  message they pressed. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 132 lists under *Not proved*.
+
+- **Notes**: for the prover. The mirror clauses are over the `View`
+  models, so that examples are literals; the literal ones are over the
+  exec types. The walks recurse from the end, so a loop from the start
+  carries them over `take(i)`. In the scratch copy the examples followed
+  from `reveal_with_fuel` of 5 for each walk, and from the values of
+  each list without its last entry, given with `=~=`.

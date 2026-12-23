@@ -134,6 +134,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [128. The room's sidebar](#128-the-rooms-sidebar)
   - [129. Sealed settings](#129-sealed-settings)
   - [130. Encrypted databases](#130-encrypted-databases)
+  - [132. Reactions of one meaning](#132-reactions-of-one-meaning)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -246,6 +247,7 @@ attempt, successful or not, is recorded in
 | 128 | The room's sidebar | `kyubi-core::room_sidebar` | RB-1 to RB-7 | A timeline panel's one sidebar, its room's members or threads, is drawn beside the messages where both fit and over them only while it has the panel's keys; a list's button is on exactly while its list is drawn, and a press on it hides a list that is drawn and shows one that is not, with the keys only where both do not fit; the keys' own action shows its list with them; giving or taking the keys changes no list; a thread's new split leaves the sidebar beside the messages where the thread still gets its least width ([D610, D611, D613](architecture.md#decision-records)) |
 | 129 | Sealed settings | `kyubi-core::sealed_settings` | SD-1 to SD-8 | An account's settings count as unread wherever a file that is there could not be read or the plain and the sealed one say different things, a sealed file that did not open is never written over, and the old plain file goes only when the sealed one holds the same; while sealed settings are edited as text, every new text without a mistake is taken and no other, the session ends only when asked to, "Done" keeps a file that holds a mistake, a text that could not be applied, or something that could not be read, and a change made in the app is written to the file only where that writes over no save ([D620, D622](architecture.md#decision-records)); specified 2026-12-23 and revised after its audit and verified the same day |
 | 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
+| 132 | Reactions of one meaning | `kyubi-core::reactions` | RX-1 to RX-7 | Keys that mean one emoji are shown as one reaction, where the first of them stands; whoever sent any of them is counted once; it is marked as the account's own exactly if the account sent one of its keys, and a press then takes back each that the account sent, and else sends the emoji ([D513](architecture.md#decision-records)); specified 2026-12-23, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -34452,6 +34454,124 @@ database that is not encrypted.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 132. Reactions of one meaning
+
+**Purpose.** Which keys a message was reacted with are shown as one
+reaction, who is counted for it, and what a press on one does
+([D513](architecture.md#decision-records)) are choices over plain data,
+so under D15 the core makes them: `kyubi-core::reactions`, specified on
+2026-12-23 by the verus-specifier, not proved.
+
+*Sketch (as frozen):*
+
+```rust
+pub struct SentKey { pub meaning: u64, pub people: Vec<u64> }
+pub struct MergedReaction { pub keys: Vec<usize>, pub people: Vec<u64>, pub own: bool }
+pub enum Press { Send, TakeBack { keys: Vec<usize> } }
+pub fn merge_reactions(sent: &[SentKey], own: Option<u64>) -> (merged: Vec<MergedReaction>);
+pub fn press(sent: &[SentKey], meaning: u64, own: Option<u64>) -> (r: Press);
+```
+
+**The callers** come in the same feature, in `kyubi-matrix`:
+`account/rows.rs`'s `reactions` and `account/readers.rs`'s `attach` for
+`merge_reactions`, and `account/actor.rs`'s `RowAction::React` for
+`press`. What the shell is to do:
+
+- **It looks up what a key means** and gives each meaning a number: one
+  for all keys of one emoji of Unicode, one of its own for every other
+  key. Each user gets a number too. Both callers of `merge_reactions`
+  ask with the same keys, so that names and counts belong together.
+- **What it shows is read off the answer**: the plain key of the first
+  of `keys`, the length of `people` as the count, `own` as the mark.
+- **It carries `TakeBack` out key by key, and never sends by it.**
+  matrix-sdk-ui 0.20.1 has only `toggle_reaction`, which sends the key
+  where the account's reaction with it is gone, and a call that takes
+  back a reaction the server has waits for the server. A reaction taken
+  back meanwhile on another device would then be sent again, perhaps as
+  a short code. So before each call the actor reads the message's
+  reactions anew and leaves out a key the account no longer has.
+- **`Send` is one call with the plain key.** `toggle_reaction` compares
+  keys as they are, and `press` answers `Send` only where the account
+  has reacted with none of the meaning.
+
+**What the SDK gives** (matrix-sdk-ui 0.20.1, read in its source on
+2026-12-23): a map from key to a map from user to reaction, so a user
+stands under a key at most once and a key without users is removed. New
+keys and users go to the end. One that goes is taken out with
+`swap_remove`, which puts the last one in its place, so the order is
+that of arrival only until somebody takes a reaction back. The account's
+own reactions stand there from when they are queued. The core relies on
+none of this.
+
+**Properties.**
+
+- RX-1. What stands together. A reaction shown holds every key with its
+  meaning and no other, in the order of the message's keys, and every
+  key stands in exactly one. Stated by a walk (`spec_keys_of`) and, with
+  quantifiers over the keys, by `spec_merging` and `spec_reaction_of`;
+  and by `lemma_rx1_to_rx4_by_example`.
+- RX-2. Order. The reactions stand in the order of the first key of
+  each. Stated by a walk (`spec_meanings`), by the last clause of
+  `spec_merging`, and by the example.
+- RX-3. People. Whoever sent one of a reaction's keys is counted, and
+  nobody else, each once; they stand in the order of the keys and,
+  within a key, of its people, each at the first place they are met. The
+  count shown is their number. Stated by a walk (`spec_people_of`), by
+  the clauses on `people` in `spec_reaction_of`, and by the example.
+- RX-4. The mark. A reaction is the account's own exactly if the account
+  sent one of its keys, whichever. Stated from the people counted
+  (`spec_merged`), by the last clause of `spec_reaction_of` from the
+  keys, and by the example.
+- RX-5. A press. Where the account sent keys with the meaning, it takes
+  back exactly those, in the order of the message's keys; where it sent
+  none, it sends. Stated by a walk (`spec_own_keys`), by the two literal
+  clauses of `press`, and by `lemma_rx5_by_example`.
+- RX-6. What is shown is what a press does. A press on a reaction takes
+  back exactly if the reaction is marked as the account's own, and then
+  only keys of that reaction. Stated by
+  `lemma_rx6_a_press_does_what_is_shown`, a relation between the two
+  functions.
+- RX-7. Totality. Neither function has a precondition, and neither
+  panics or overflows, whatever it is given.
+
+RX-1 to RX-5 leave one answer to each function for any input.
+
+**Cost.** The contracts do not speak of it. Anybody in a room can react
+to a message with as many keys as they like, and each change converts
+the row again, so `merge_reactions` is to take a time near linear in the
+number of reactions: a `BTreeSet` of the people met so far for each
+reaction, and a `BTreeMap` from meaning to place, both of which `vstd`
+specifies. `press` is one pass. No input is larger than what the SDK
+already holds for the message.
+
+**Readings chosen**, where D513 is silent:
+
+- **People stand in the order of the keys, not of time.** D267 lists
+  them "in the order their reactions came". Under one key that is the
+  SDK's order, as before. Under two, all who sent the first key stand
+  before those who sent only the second, whoever was earlier.
+- **The account may be unknown** (`own` is `None`), as the row
+  converter's own user is until it is set: no reaction is then its own,
+  and a press sends.
+- **Two keys that are the same text are not told apart** from two that
+  mean the same, and a person given twice under one key counts once. The
+  SDK gives neither.
+- **A key that nobody sent is still shown**, with a count of 0. The SDK
+  removes such a key.
+- **A press goes by the meaning alone.** It never takes back a reaction
+  with another meaning, and for a meaning nobody has reacted with it
+  sends, as a pick from the emoji picker does.
+
+**Not proved.**
+
+- That the shell gives one number to the keys that mean one emoji and
+  different ones to all others, and to each user their own.
+- That the actor asks `press` with the reactions as they are when it
+  carries the press out, and takes back only what is still there.
+- That the key it sends is the emoji itself.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -34679,6 +34799,7 @@ island lands.
 | Encrypted databases | `kyubi-sqlite` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of encrypted databases"), by neither Verus role and by somebody who has not read `database`'s specification functions ([D77](architecture.md#decision-records)), from D630 and the prose of DB-1 to DB-7: the four functions over every input (10, 2,560, 10 and 48), the lists built through a `match` with no wildcard arm, against tables written from D630; and, with real SQLite files, a move stopped after each of its steps, after each of which the next start reads every row of the original, with a copy left over, whole, half written or of another database, beside it, and one whose directory could not be flushed after the rename, which is not opened |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
+| Reactions of one meaning | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of merged reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D513 and the prose of RX-1 to RX-7 and not from the specification functions: random reactions of few meanings and few people, empty and repeated ones among them, with the account's user known, unknown and not among them, against a model that groups with the standard library's maps and sets; and random runs of presses and of other people's reactions on a message the test keeps itself, after each of which a press on a marked reaction leaves none of its keys from the account, and one on any other adds exactly one key |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

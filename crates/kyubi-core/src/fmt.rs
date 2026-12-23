@@ -8387,3 +8387,33 @@ impl fmt::Debug for crate::room_sidebar::RoomSidebar {
             .finish()
     }
 }
+
+// Reactions (RX-1 to RX-7): the shell's own numbers and places, never a key or
+// a user ID.
+impl fmt::Debug for crate::reactions::SentKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SentKey")
+            .field("meaning", &self.meaning)
+            .field("people", &self.people)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::reactions::MergedReaction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MergedReaction")
+            .field("keys", &self.keys)
+            .field("people", &self.people)
+            .field("own", &self.own)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::reactions::Press {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Send => f.write_str("Send"),
+            Self::TakeBack { keys } => f.debug_struct("TakeBack").field("keys", keys).finish(),
+        }
+    }
+}

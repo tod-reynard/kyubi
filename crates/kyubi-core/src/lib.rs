@@ -110,7 +110,8 @@
 //! what an image of one is for, what a custom emoji is called, and when a
 //! room's packs are asked for again ([`image_packs`]). For the command palette:
 //! which commands it lists for what is typed, and in which order
-//! ([`command_search`]).
+//! ([`command_search`]). For the reactions to a message: which keys are shown
+//! as one, who is counted for it, and what a press on one does ([`reactions`]).
 //!
 //! For settings that are sealed: which of an account's files counts at its
 //! start and when an old plain one may go, and what becomes of a save, and of
@@ -249,6 +250,8 @@ pub mod poll;
 pub mod profiles;
 
 pub mod quiet;
+
+pub mod reactions;
 
 pub mod readers;
 
