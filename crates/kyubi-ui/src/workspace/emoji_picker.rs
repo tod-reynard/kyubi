@@ -1402,6 +1402,12 @@ impl Workspace {
         })
     }
 
+    /// The open picker's filter field, for a view test.
+    #[cfg(test)]
+    pub(super) fn emoji_filter(&self, cx: &App) -> Option<Entity<InputState>> {
+        Some(self.emoji_picker.as_ref()?.view.read(cx).filter.clone())
+    }
+
     /// The picker open over panel `panel`, for its snapshot.
     pub(super) fn emoji_picker_snap(&self, panel: u64, cx: &App) -> Option<EmojiPickerSnap> {
         let picker = self.emoji_picker.as_ref()?;
