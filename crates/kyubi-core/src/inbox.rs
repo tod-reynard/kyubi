@@ -606,13 +606,12 @@ pub enum Row {
 pub fn listed(ev: &EventFacts<'_>, settings: NotifySettings, own: &[u64]) -> (list: bool)
     ensures
         list == spec_lists(ev@, settings, own@),
-        // IB-1. Exactly what the push rules flag, for an account that is not
-        // muted, from nobody's own account unless those notify, and in a
+        // IB-1. Exactly what the push rules and the room's level let
+        // through, from nobody's own account unless those notify, and in a
         // thread only a mention or where the room's threads, or this one,
         // are followed.
         list <==> {
             &&& ev.push_notify
-            &&& !settings.muted
             &&& settings.from_own_accounts || !own@.contains(ev.sender)
             &&& ev.thread matches Some(reply) ==> ev.push_highlight || reply.mode is All || (
             reply.mode is Subscribed && reply.subscription is Subscribed)

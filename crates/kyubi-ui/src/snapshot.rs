@@ -107,6 +107,8 @@ pub struct QuietDialogSnap {
     pub text: String,
     /// Its buttons, by ID, in order.
     pub choices: Vec<&'static str>,
+    /// The button of the level that is set, in the dialog of the levels.
+    pub current: Option<&'static str>,
     /// Which button is selected.
     pub selected: usize,
 }
@@ -177,6 +179,11 @@ pub struct PanelSnap {
     pub plain_label: bool,
     /// Whether it is a preview, which the next preview replaces (D99).
     pub preview: bool,
+    /// Whether its tab says that something is unread there, by a dot or a
+    /// number (D505).
+    pub unread: bool,
+    /// The number on its tab: the unread mentions and keywords.
+    pub mentions: u64,
     /// Its view model, for the views that have one.
     pub model: Option<ModelSnap>,
 }
@@ -1065,6 +1072,10 @@ pub struct TabSnap {
     pub name: String,
     /// Whether it is the chosen tab.
     pub selected: bool,
+    /// Whether anything unread in its rooms shows a mark (NL-5, D501).
+    pub unread: bool,
+    /// The number it shows: the mentions and keywords in its rooms.
+    pub mentions: u64,
 }
 
 /// One room entry of the navigator's tree.
@@ -1084,14 +1095,19 @@ pub struct EntrySnap {
     pub open: bool,
     /// Whether it is selected.
     pub selected: bool,
-    /// Whether the room shows as unread (the core's room badge, TH-7).
+    /// Whether it shows a mark: something in the room is unread that its
+    /// level does not hide, or in the rooms a folded subspace hides (NL-4,
+    /// NL-5, D501).
     pub unread: bool,
-    /// The badge's count (TH-6).
+    /// The number it shows, which is that of its mentions.
     pub count: u64,
-    /// The badge's unread mentions (TH-6).
+    /// The unread mentions and keywords.
     pub mentions: u64,
     /// Whether the room is muted for a while (D340).
     pub muted: bool,
+    /// How much the room notifies, as `notifications.level` names it
+    /// (D500); none for a space, and before the account has said.
+    pub level: Option<&'static str>,
     /// The account's membership of it: `joined`, `invited` or `asked`, for
     /// a request to join.
     pub membership: &'static str,

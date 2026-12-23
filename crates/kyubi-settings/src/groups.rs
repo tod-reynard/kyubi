@@ -378,8 +378,8 @@ pub struct IdentityColours {
     /// The mark beside the open room in the room list.
     #[setting(max_scope = "profile", keywords = ["room", "indicator", "colour"])]
     pub room_list_indicator: bool,
-    /// The dot on an unread room, and on a folded subspace with one, in the
-    /// room list. A mention's dot keeps the highlight colour.
+    /// The dot on an unread room, in the room list and on its tab, and on a
+    /// folded subspace with one. A mention's dot keeps the highlight colour.
     #[setting(max_scope = "profile", keywords = ["room", "unread", "activity", "dot", "colour"])]
     pub room_list_unread: bool,
     /// A room's name on its tab.
@@ -1513,7 +1513,8 @@ pub enum NotifyContent {
     Generic,
     /// The sender's name as well.
     Sender,
-    /// The message text as well, outside encrypted rooms.
+    /// The message text as well. For an encrypted room,
+    /// `notifications.show_encrypted_text` decides.
     Full,
 }
 
@@ -1571,6 +1572,38 @@ impl JsonSchema for QuietTime {
     }
 }
 
+/// Which messages notify, from the most to the least (D500).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum NotifyLevel {
+    /// Every message.
+    All,
+    /// Messages that mention you or hold one of your keywords.
+    #[default]
+    Mentions,
+    /// The same, and a room with other unread messages shows no dot.
+    Quiet,
+    /// Nothing, and the room shows no mark.
+    Mute,
+}
+
+/// [`NotifyLevel`] for direct messages.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DirectLevel {
+    /// Every message.
+    #[default]
+    All,
+    /// Messages that mention you or hold one of your keywords.
+    Mentions,
+    /// The same, and a chat with other unread messages shows no dot.
+    Quiet,
+    /// Nothing, and the chat shows no mark.
+    Mute,
+    /// As in other rooms.
+    Same,
+}
+
 /// # Notifications
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "notifications", order = 450)]
@@ -1580,13 +1613,42 @@ pub struct Notifications {
     /// Kyubi exits or the time you chose.
     #[setting(session, effect = "account", keywords = ["do not disturb", "dnd"])]
     pub enabled: bool,
+    /// # Which messages notify
+    /// Which messages notify, and what marks a room shows. A room without a
+    /// level of its own takes that of its space, then the account's, the
+    /// profile's and the one for all profiles. A number on a room always
+    /// counts mentions and keywords; `quiet` is `mentions` without the dot
+    /// for other unread messages. `mute` for an account silences its direct
+    /// messages too.
+    #[setting(max_scope = "room", keywords = ["level", "mentions", "keywords", "all messages", "mute", "dot", "badge", "unread"])]
+    pub level: NotifyLevel,
+    /// # Which direct messages notify
+    /// The same for direct messages, where the chat has no level of its
+    /// own. With `same` they follow the level of other rooms. In an account
+    /// whose level is `mute` they are silent.
+    #[setting(max_scope = "account", keywords = ["level", "direct", "dm", "mentions", "all messages", "mute"])]
+    pub direct_level: DirectLevel,
     /// # Notification content
-    /// What a notification shows: `generic` ("New message" and the account's
-    /// label), `sender` (the sender's name as well) or `full` (the message
-    /// text as well, never for an encrypted room). The operating system
-    /// keeps what a notification shows.
+    /// What a notification shows: `generic` ("New message" and the
+    /// account), `sender` (the sender's name as well) or `full` (the message
+    /// text as well, of encrypted messages too unless you turn that off
+    /// below). Your operating system can read and keep what a notification
+    /// shows, and may pass it on, for example to a linked phone.
     #[setting(effect = "account", safe = "variants", tags = ["privacy"], keywords = ["preview", "sender", "message", "text"])]
     pub content: NotifyContent,
+    /// # Show the text of encrypted messages
+    /// With the notification content `full`, show the text of messages from
+    /// encrypted rooms as well. Your operating system then gets that text
+    /// decrypted and can keep it. When this is off, such a notification
+    /// shows the sender and "New message".
+    #[setting(safe = false, tags = ["privacy"], keywords = ["encrypted", "encryption", "content", "preview", "message", "text"])]
+    pub show_encrypted_text: bool,
+    /// # Name the room
+    /// Name the room a message is in, whatever else the notification shows.
+    /// Your operating system can read and keep the name. A room without a
+    /// name of its own, as most direct chats are, is not named.
+    #[setting(safe = false, tags = ["privacy"], keywords = ["room", "name", "title", "content"])]
+    pub show_room: bool,
     /// # Show the sender's picture
     /// Show the sender's picture in a notification. It would mean writing a
     /// decrypted image file for the operating system to read.
@@ -1600,12 +1662,6 @@ pub struct Notifications {
     /// Notify for messages that another of your accounts here sent.
     #[setting(keywords = ["own", "accounts", "self"])]
     pub from_own_accounts: bool,
-    /// # Mute this account
-    /// Mute this account: it shows no desktop notification and adds nothing
-    /// to the unread total in the window title. Its push rules on the
-    /// homeserver stay as they are.
-    #[setting(max_scope = "account", keywords = ["mute", "silence", "quiet", "account"])]
-    pub muted: bool,
     /// # Quiet hours
     /// Show no desktop notification during the hours and days set below, by
     /// this computer's clock. Unread marks stay as they are.
@@ -1636,11 +1692,14 @@ impl Default for Notifications {
     fn default() -> Self {
         Self {
             enabled: true,
+            level: NotifyLevel::Mentions,
+            direct_level: DirectLevel::All,
             content: NotifyContent::Generic,
+            show_encrypted_text: true,
+            show_room: false,
             images: false,
             show_account: true,
             from_own_accounts: false,
-            muted: false,
             quiet_hours: false,
             quiet_from: QuietTime("22:00".to_owned()),
             quiet_to: QuietTime("08:00".to_owned()),

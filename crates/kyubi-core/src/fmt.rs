@@ -4261,7 +4261,6 @@ impl fmt::Debug for crate::notify::NotifySettings {
             .field("from_own_accounts", &self.from_own_accounts)
             .field("encrypted_text", &self.encrypted_text)
             .field("show_room", &self.show_room)
-            .field("muted", &self.muted)
             .field("do_not_disturb", &self.do_not_disturb)
             .finish()
     }
@@ -4271,7 +4270,6 @@ debug_variants!(crate::notify::Silence {
     PushRules,
     Thread,
     Disabled,
-    Muted,
     DoNotDisturb,
     OwnAccount,
     AlreadyNamed,
@@ -7961,6 +7959,47 @@ impl fmt::Debug for crate::saved_layouts::Named {
     }
 }
 
+debug_variants!(crate::levels::Level {
+    All,
+    Mentions,
+    Quiet,
+    Mute
+});
+debug_variants!(crate::levels::LevelFrom {
+    Room,
+    Homeserver,
+    Direct,
+    Outer
+});
+debug_variants!(crate::levels::Matched {
+    Nothing,
+    Ordinary,
+    Loud
+});
+
+impl fmt::Debug for crate::levels::LevelFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LevelFacts")
+            .field("own", &self.own)
+            .field("rule", &self.rule)
+            .field("direct", &self.direct)
+            .field("direct_level", &self.direct_level)
+            .field("outer", &self.outer)
+            .field("account_muted", &self.account_muted)
+            .field("pinned", &self.pinned)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::levels::RoomLevel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RoomLevel")
+            .field("level", &self.level)
+            .field("from", &self.from)
+            .finish()
+    }
+}
+
 // Sealed settings (SD-1 to SD-8): what was found and what is done, no text.
 debug_variants!(crate::sealed_settings::SealedFound {
     Missing,
@@ -8414,46 +8453,6 @@ impl fmt::Debug for crate::room_sidebar::RoomSidebar {
         f.debug_struct("RoomSidebar")
             .field("list", &self.list)
             .field("keys", &self.keys)
-            .finish()
-    }
-}
-
-debug_variants!(crate::levels::Level {
-    All,
-    Mentions,
-    Quiet,
-    Mute
-});
-debug_variants!(crate::levels::LevelFrom {
-    Room,
-    Homeserver,
-    Direct,
-    Outer
-});
-debug_variants!(crate::levels::Matched {
-    Nothing,
-    Ordinary,
-    Loud
-});
-
-impl fmt::Debug for crate::levels::LevelFacts {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("LevelFacts")
-            .field("own", &self.own)
-            .field("rule", &self.rule)
-            .field("direct", &self.direct)
-            .field("direct_level", &self.direct_level)
-            .field("outer", &self.outer)
-            .field("pinned", &self.pinned)
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::levels::RoomLevel {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("RoomLevel")
-            .field("level", &self.level)
-            .field("from", &self.from)
             .finish()
     }
 }

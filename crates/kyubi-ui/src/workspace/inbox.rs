@@ -38,6 +38,7 @@ use std::time::Duration;
 use gpui::{Context, InteractiveElement, ScrollStrategy, Task, UniformListScrollHandle, Window};
 use kyubi_core::inbox::{self, Filter, Group, InboxRoom, MAX_NOTES, Note, Receipt, Row};
 use kyubi_core::layout::{AcctRef, Axis, OpenKind, Side};
+use kyubi_core::levels::{Level, notifying};
 use kyubi_core::navigator::Step;
 use kyubi_core::notify::{EventFacts, SharedEvent};
 use kyubi_core::timing::{Draw, GapBounds, fan_out_schedule};
@@ -210,9 +211,8 @@ impl Line {
 }
 
 /// What the list was made from beside what marks it out of date: for each
-/// account whether it is removed, whether it is muted, and how many rooms
-/// it lists.
-type Seen = Vec<(bool, bool, usize)>;
+/// account whether it is removed and how many rooms it lists.
+type Seen = Vec<(bool, usize)>;
 
 /// What the window keeps of the inbox.
 pub(super) struct InboxUi {
@@ -638,7 +638,7 @@ impl Workspace {
             let Some(account) = acct_ref(index).filter(|_| !model.removed) else {
                 continue;
             };
-            let muted = self.account_muted(index);
+            let muted = self.account_mute_holds(index);
             rooms.extend(model.rooms.iter().filter_map(|entry| {
                 let invited = match entry.membership {
                     Membership::Invited => true,
@@ -646,6 +646,9 @@ impl Workspace {
                     Membership::Joined if !entry.space => false,
                     _ => return None,
                 };
+                // Before the account has told a room's level, what its push
+                // rules say stands in for it (D500).
+                let level = model.levels.get(&entry.room).map(|known| known.level);
                 let activity = self
                     .inbox
                     .activity
@@ -658,9 +661,12 @@ impl Workspace {
                     direct: entry.direct,
                     invited,
                     muted,
-                    silenced: activity.silenced || self.room_is_muted(index, entry.room),
+                    silenced: level.map_or(activity.silenced, |level| level == Level::Mute)
+                        || self.room_is_muted(index, entry.room),
                     unread: entry.messages,
-                    notifying: entry.notifications,
+                    notifying: level.map_or(entry.notifications, |level| {
+                        notifying(level, entry.messages, entry.highlights)
+                    }),
                     mentions: entry.highlights,
                     at: activity.at,
                 })
@@ -675,7 +681,7 @@ impl Workspace {
         let seen: Seen = self
             .accounts
             .iter()
-            .map(|model| (model.removed, model.muted, model.rooms.len()))
+            .map(|model| (model.removed, model.rooms.len()))
             .collect();
         if !self.inbox.stale && self.inbox.seen == seen {
             return;

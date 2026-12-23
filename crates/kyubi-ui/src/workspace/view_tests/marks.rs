@@ -2,13 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! View tests of what the window marks by what is on screen and by what was
-//! used last ([D491, D493 to D495](../../../../../docs/architecture.md#decision-records)):
+//! used last ([D491, D493 to D495, D505](../../../../../docs/architecture.md#decision-records)):
 //! a dock's button, the panels beside the focused one, the title bar's way
-//! back and forward, the row the keys are on and a text field's outline.
+//! back and forward, the row the keys are on and a text field's outline; and
+//! of what a tab says is unread (D505).
 
 use gpui::{Entity, Focusable as _, Modifiers, TestAppContext, VisualTestContext, point, px, size};
-use kyubi_core::layout::{Axis, OpenKind, Region, Side, Visibility};
+use kyubi_core::layout::{Axis, OpenKind, PanelId, Region, Side, Visibility};
+use kyubi_core::levels::{Level, LevelFrom, RoomLevel};
+use kyubi_core::thread_rules::{RoomBadge, Subscription, UnreadCounts};
 use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::account::threads::{ThreadEvent, ThreadInfo, ThreadKey};
 use kyubi_settings::groups::FocusBorder;
 
 use super::super::{Workspace, node_name};
@@ -316,4 +320,219 @@ fn a_tab_says_whose_the_room_is_where_accounts_mix(cx: &mut TestAppContext) {
     );
     assert_eq!(rule.right(), whose.left(), "the room's half is first");
     assert!((rule.size.width - whose.size.width).abs() < px(1.));
+}
+
+/// Gives room `room` of the first account `messages` unread ones, `mentions`
+/// of them for the user, and the level `level`.
+fn unread(
+    ws: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    room: u64,
+    (messages, mentions): (u64, u64),
+    level: Level,
+) {
+    ws.update(cx, |ws, cx| {
+        let model = ws.accounts.get_mut(0).expect("the account");
+        model.rooms = model
+            .rooms
+            .iter()
+            .cloned()
+            .map(|mut entry| {
+                if entry.room == RoomKey(room) {
+                    entry.messages = messages;
+                    entry.highlights = mentions;
+                }
+                entry
+            })
+            .collect();
+        let from = LevelFrom::Room;
+        model
+            .levels
+            .insert(RoomKey(room), RoomLevel { level, from });
+        cx.notify();
+    });
+    draw(cx);
+}
+
+/// Puts the focused group's tabs into the first group of the centre: a room
+/// opened from another stands beside it.
+fn join_first(ws: &Entity<Workspace>, cx: &mut VisualTestContext) {
+    ws.update_in(cx, |ws, window, cx| {
+        let (group, first) = (
+            ws.layout.focus(),
+            ws.layout.reading_order(Region::Centre)[0],
+        );
+        if group != first {
+            ws.edit(window, cx, |l| l.join_group(group, first, 1));
+        }
+    });
+    draw(cx);
+}
+
+/// What the tab of `panel` shows, as (dot, number), and what its snapshot
+/// says of it.
+fn on_tab(
+    ws: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    panel: u64,
+) -> ((bool, bool), (bool, u64)) {
+    let shown = (
+        drawn(cx, format!("tab-{panel}-unread")),
+        drawn(cx, format!("tab-{panel}-count")),
+    );
+    let marks = ws.read_with(cx, |ws, _| {
+        let panels = ws.layout.panels();
+        let panel = panels.into_iter().find(|p| p.raw() == panel);
+        ws.panel_marks(panel.expect("the panel"))
+    });
+    (shown, (marks.unread, marks.mentions))
+}
+
+/// A room's tab has the dot or the number of its row in the room list, by
+/// the room's level, whether it is the shown tab or not; what else is open
+/// about the room has neither (D505).
+#[gpui::test]
+fn a_tab_says_what_is_unread_in_its_room(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    let focused = |cx: &mut VisualTestContext| {
+        workspace.read_with(cx, |ws, _| ws.layout.focused_panel().raw())
+    };
+    open(&workspace, cx, 1, OpenKind::Target);
+    let one = focused(cx);
+    cx.dispatch_action(crate::workspace::room_info_actions::Open);
+    draw(cx);
+    let about = focused(cx);
+    open(&workspace, cx, 2, OpenKind::Target);
+    let two = focused(cx);
+    assert!(one != two && about != one && about != two);
+    let none = ((false, false), (false, 0));
+    let dot = ((true, false), (true, 0));
+    for (counts, level, wanted) in [
+        ((0, 0), Level::Mentions, none),
+        ((3, 0), Level::Mentions, dot),
+        ((3, 0), Level::All, dot),
+        ((3, 0), Level::Quiet, none),
+        ((3, 2), Level::Quiet, ((false, true), (true, 2))),
+        ((3, 2), Level::All, ((false, true), (true, 2))),
+        ((3, 2), Level::Mute, none),
+    ] {
+        for (room, tab, other) in [(1, one, two), (2, two, one)] {
+            unread(&workspace, cx, room, counts, level);
+            assert_eq!(on_tab(&workspace, cx, tab), wanted, "{counts:?}");
+            assert_eq!(on_tab(&workspace, cx, other), none, "the other room");
+            assert_eq!(on_tab(&workspace, cx, about), none, "about the room");
+            unread(&workspace, cx, room, (0, 0), level);
+        }
+    }
+}
+
+/// The tab of a thread has what is unread in the thread, not in its room,
+/// where the thread counts for the user; and nothing in a muted room (D505).
+#[gpui::test]
+fn a_thread_s_tab_has_the_marks_of_the_thread(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    open(&workspace, cx, 1, OpenKind::Target);
+    let (room, thread) = (RoomKey(1), ThreadKey(7));
+    let tab = workspace.update_in(cx, |ws, window, cx| {
+        let from = ws.layout.focused_panel();
+        ws.open_thread(from, 0, room, thread, window, cx);
+        ws.layout.focused_panel().raw()
+    });
+    join_first(&workspace, cx);
+    let none = ((false, false), (false, 0));
+    for (participated, mentions, level, wanted) in [
+        (true, 0, Level::Mentions, ((true, false), (true, 0))),
+        (false, 0, Level::Mentions, none),
+        (false, 1, Level::Mentions, ((false, true), (true, 1))),
+        (true, 1, Level::Mute, none),
+    ] {
+        unread(&workspace, cx, 1, (5, 4), level);
+        workspace.update(cx, |ws, cx| {
+            let info = ThreadInfo {
+                subscription: Subscription::Unavailable,
+                participated,
+                mentioned: mentions > 0,
+                counts: UnreadCounts {
+                    messages: 2,
+                    notifications: 2,
+                    mentions,
+                },
+            };
+            let root = None;
+            ws.threads.apply(
+                0,
+                ThreadEvent::Info {
+                    room,
+                    thread,
+                    root,
+                    info,
+                },
+            );
+            cx.notify();
+        });
+        draw(cx);
+        assert_eq!(on_tab(&workspace, cx, tab), wanted, "{mentions} {level:?}");
+    }
+}
+
+/// A collapsed group, which names one of its tabs at most, has the number of
+/// all of them together, a room with two tabs counted once (D505).
+#[gpui::test]
+fn a_collapsed_group_adds_up_its_tabs(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    open(&workspace, cx, 1, OpenKind::Target);
+    open(&workspace, cx, 2, OpenKind::Target);
+    join_first(&workspace, cx);
+    let (group, shown, panels) = workspace.read_with(cx, |ws, _| {
+        let group = ws.layout.focus();
+        let panels = ws.layout.panels();
+        let in_it = panels
+            .into_iter()
+            .filter(|p| ws.layout.group_of(*p) == Some(group));
+        (
+            group,
+            ws.layout.focused_panel().raw(),
+            in_it.collect::<Vec<_>>(),
+        )
+    });
+    // The group beside it has the focus, and keeps the centre expanded.
+    cx.dispatch_action(actions::SplitDown);
+    draw(cx);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.edit(window, cx, |l| l.collapse(group));
+    });
+    unread(&workspace, cx, 1, (3, 2), Level::Mentions);
+    assert!(drawn(cx, format!("strip-{shown}-count")));
+    unread(&workspace, cx, 2, (3, 1), Level::Mentions);
+    let sum = |cx: &mut VisualTestContext, panels: &[PanelId]| {
+        workspace.read_with(cx, |ws, _| ws.group_marks(panels).mentions)
+    };
+    assert_eq!(sum(cx, &panels), 3);
+    let twice: Vec<PanelId> = panels.iter().chain(&panels).copied().collect();
+    assert_eq!(sum(cx, &twice), 3, "each room once");
+    unread(&workspace, cx, 1, (3, 0), Level::Mentions);
+    unread(&workspace, cx, 2, (0, 0), Level::Mentions);
+    assert!(drawn(cx, format!("strip-{shown}-unread")));
+    assert!(!drawn(cx, format!("strip-{shown}-count")));
+}
+
+/// A screen reader hears the marks after the tab's name, in the words of the
+/// room list.
+#[test]
+fn a_tab_s_label_ends_with_its_marks() {
+    let label = |unread, mentions| {
+        let marks = RoomBadge {
+            unread,
+            count: mentions,
+            mentions,
+        };
+        Workspace::with_marks("general - bot".to_owned(), marks)
+    };
+    assert_eq!(label(false, 0), "general - bot");
+    assert_eq!(label(true, 0), "general - bot, unread");
+    assert_eq!(label(true, 1), "general - bot, 1 mention");
+    assert_eq!(label(true, 4), "general - bot, 4 mentions");
 }

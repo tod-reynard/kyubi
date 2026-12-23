@@ -8,6 +8,8 @@ PanelSnap {
     label: "general - Account 1",
     plain_label: false,
     preview: false,
+    unread: false,
+    mentions: 0,
     model: Some(
         Timeline {
             account: 1,

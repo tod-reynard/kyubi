@@ -595,7 +595,10 @@ space's tab show the key of their place.
   composer header names the sending account in words
   ([architecture.md](architecture.md#data-flow)).
 - **Tab**: short title, the account's colour with its tag (its user ID
-  when no tag is set), and an unread or highlight count.
+  when no tag is set), and what is unread there: the number of mentions
+  and keywords, or a dot, as on the room's row in the room list (D505,
+  built 2026-12-23). A thread's tab has the thread's own, and a
+  collapsed group's strip those of all its tabs together.
 - **States**: a preview tab is in italics with a "preview" label. A
   collapsed group is drawn as a strip as thick as a tab bar in its place
   in the split, showing the mark of the active panel's tab, its name
@@ -2136,6 +2139,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | none; the palette | open the room of the latest desktop notification, through the account it names first (`notifications::Open`, built 2026-12-05, D62); activating a notification dispatches the same action with its number (`id`) | |
 | `space n d` | turn "do not disturb" on until kyubi exits, or off again (`notifications::DoNotDisturb`, built 2026-12-05: the session toggle of `notifications.enabled`; the timed form `{ "minutes": n }`, through the palette or `kyubi-ctl do`, built 2026-12-07, ends by itself when the core's `dnd_holds` says it no longer holds, and since 2026-12-13 says so in the status line) | yes |
 | `space q m` / `q u` | `notifications::Mute` / `notifications::Unmute`: mute the room for a while, or take the mute off ([Quiet](#quiet), built 2026-12-22); `standard` and `kyubi` reach them through menus and the palette | yes |
+| `space q n` | `notifications::Levels`: choose how much the room notifies ([Quiet](#quiet), D500, built 2026-12-23); `standard` and `kyubi` reach it through menus and the palette | yes |
 | `space q w` / `q r` | `notifications::Why`: say why the selected message did or did not notify, or whether the room notifies now | yes |
 | `space o t` / `o l` | open Tor status / log viewer | yes |
 | `space o m` / `o i` / `o h` / `o b` | open members / room info / thread list / space browser for the focused room | yes |
@@ -2330,12 +2334,18 @@ rooms are a tree.
   to fit, under its name. The button beside the last one changes them.
   The snapshot's entries carry the line as `latest`, redacted like any
   message.
-- **The marks** at the end of a row are a count or a dot for an unread
+- **The marks** at the end of a row are a number or a dot for an unread
   room, an open lock for one that is not encrypted, and a crossed-out
-  bell for one that is muted here for a while (D340). They stand in one
-  column, and where a row has several, the bell stands first and what is
-  unread last (D451). The dot takes the room's colour
-  (`room_list_unread`).
+  bell for one that is muted, for a while (D340) or by its level (D500).
+  They stand in one column, and where a row has several, the bell stands
+  first and what is unread last (D451). The number counts mentions and
+  keywords alone. A room with nothing but other unread messages has a
+  dot, in the room's colour (`room_list_unread`), unless its level is
+  "Mentions and keywords, no unread dot". A room at "Mute" has neither.
+- **A folded subspace, a space on the rail and a pinned tab** have the
+  number of all the rooms in them, through every subspace, each room
+  counted once, or a dot where there is no number and one of the rooms
+  has a dot (D501, built 2026-12-23).
 - **Folds** are the user's, per account, and last until kyubi quits.
 - **The filter** field above the tree lists the tab's matching rooms
   flat, each once and from folded subspaces too, the best match first
@@ -4171,10 +4181,10 @@ names the subject by its per-process key and `at` a place in the window.
 |---|---|
 | A message | open image and save file, where it holds one; reply, reply in thread, react, who reacted, emoji in this message, quote, forward, edit; copy text (or the selected text), select text, copy link, view source; show sender's profile, or show it to the right; "Did this notify?"; send again or give up what was not sent; pin or unpin, report message, report sender; delete |
 | A message in a thread panel | open image and save file, where it holds one; forward, edit, copy text, send again or give up what was not sent, delete |
-| A room | open, open in a new tab, to the right, below; search messages, room info; mute or take the mute off, "Does this room notify?"; settings, reset settings; leave |
+| A room | open, open in a new tab, to the right, below; search messages, room info; notifications, mute or take the mute off, "Does this room notify?"; settings, reset settings; leave |
 | An invitation or a request to join | open and its places; room info; accept and decline, or withdraw |
-| A subspace | fold or unfold; settings, reset settings; leave |
-| A space's tab | show its rooms, use the usual order (a space with an order of its own), browse space; space settings, reset space settings; leave space |
+| A subspace | fold or unfold; notifications; settings, reset settings; leave |
+| A space's tab | show its rooms, use the usual order (a space with an order of its own), browse space; notifications; space settings, reset space settings; leave space |
 | The button for the order of the rooms | the orders the list is not in, use the usual order (D450) |
 | An account of the rail | show its rooms, mute or take the mute off, verification and recovery, manage accounts, move to another profile |
 | The profile's chip in the window bar | switch profile, rename profile, new profile, disconnect |
@@ -4315,6 +4325,7 @@ on 2026-12-22 (`kyubi-ui` `workspace/quiet.rs`). What quiet means is in
 
 | Action | Mouse | Keys (`vim-like` preset) |
 |---|---|---|
+| Choose how much a room or a space notifies (`notifications::Levels`, D500) | "Notifications…" in its menu | `space q n` for the room |
 | Mute a room or an account (`notifications::Mute`) | "Mute…" in its menu | `space q m` for the room |
 | Take the mute off (`notifications::Unmute`) | the same menu, which then says so | `space q u` for the room |
 | Ask about the selected message, or the room where none is selected (`notifications::Why`) | "Did this notify?" in a message's menu | `space q w` |
@@ -4324,21 +4335,30 @@ The other presets have no key for them. The palette lists all of them,
 for each account too. The room is the focused panel's, or the one
 selected in the navigator.
 
+- **The levels** stand in the same dialog, each with a line that says
+  what it does: "Default", "All messages", "Mentions and keywords",
+  "Mentions and keywords, no unread dot" and "Mute". The one the room or
+  space has is ticked and selected. The text above them says where the
+  level in force comes from while the room has none of its own, and the
+  last button opens that setting. `notifications::SetLevel` sets a level
+  at once: `{ "level": "mentions" }`, and with `"space": true` for the
+  space whose tab the navigator shows.
 - **Muting asks how long** in a small dialog whose buttons are the
   lengths. `kyubi-ctl do` gives it as an argument instead:
   `{ "length": { "minutes": 60 } }`, `"morning"` or `"always"`, with
   `"account": 1` for the first account of the rail.
-- **What shows a mute.** A muted room's row has a struck-out bell and
-  its label ends in ", muted"; an account's label and tooltip say it
-  too. It goes away when the mute ends, within a minute of it after the
-  machine slept or its clock was set.
+- **What shows a mute.** The row of a room that is muted, for a while or
+  by its level, has a struck-out bell and its label ends in ", muted";
+  an account's label and tooltip say it too. A timed mute's goes away
+  when it ends, within a minute of it after the machine slept or its
+  clock was set.
 - **A message is one of any panel**: the room's timeline, a thread or an
   event panel. An answer that comes when the keys are elsewhere by then
   is said in the status line instead of a dialog.
 - **The answer** to "Did this notify?" is one sentence, with a button
-  for what decided where kyubi can change it: take the mute off, end "do
-  not disturb", or open the setting, which the settings editor then has
-  selected.
+  for what decided where kyubi can change it: change the level, take the
+  mute off, end "do not disturb", or open the setting, which the
+  settings editor then has selected.
 - **One thing at a time.** The dialog, a context menu and the palette
   close one another, and the focus goes back to the panel that had it.
 
@@ -6131,15 +6151,17 @@ take their colour. The head of the room tree shows the space's avatar.
 Since 2026-12-21 (D127) neither rail rings its chosen account or space;
 the dot of an account that has a panel open takes its identity colour
 too, and the account's tooltip says what the dot means, and a space's
-unread dot its space's, where a mention's dot keeps the highlight colour
-and is larger (D128); since 2026-12-22 a room's dot in the room list
-follows the same rule (D451). While the centre is split, the focused
-group's frame, one solid pixel (D141), takes the colour of the room its
-active tab shows, or the accent where it shows none
-(`appearance.focus_border`, `room` by default; `accent` or a neutral
-grey instead, D117), mixed 40% into the theme's `border` (D141). Round
-avatars, a person's, carry no ring. The semantic snapshot lists the
-switches that are on (`identity_colours`) and `focus_border`.
+unread dot its space's (D128); since 2026-12-22 a room's dot in the room
+list follows the same rule (D451), and since 2026-12-23 mentions are a
+number in the highlight colour on the rail too, no larger dot (D501),
+and a room's tab has the marks of its row, by the same switch (D505).
+While the centre is split, the focused group's frame, one solid pixel
+(D141), takes the colour of the room its active tab shows, or the accent
+where it shows none (`appearance.focus_border`, `room` by default;
+`accent` or a neutral grey instead, D117), mixed 40% into the theme's
+`border` (D141). Round avatars, a person's, carry no ring. The semantic
+snapshot lists the switches that are on (`identity_colours`) and
+`focus_border`.
 
 *Built (2026-12-20, the core's part)*, by
 [D116, D117 and D120](architecture.md#decision-records), verified
@@ -6561,8 +6583,12 @@ the entry's `unread` and `mentions`. Protocol 24 (2026-12-16) adds each
 entry's `depth`, `space` and `open`, the navigator's `filter`, and a
 timeline's `members`, the model of its member sidebar while it is shown;
 protocol 62 (2026-12-23) its `threads`, the thread list's model, and an
-entry's `open`. The wording is pinned by unit tests and the data by view
-tests; no tier reads the labels from the OS tree yet.
+entry's `open`. Protocol 63 (2026-12-23) adds the level each entry has
+and what the navigator's tabs show, `unread` and `mentions`; an entry's
+`unread` and `mentions` are what its row shows by that level (D501), and
+its label says the same. Protocol 64 (2026-12-23) gives each panel the
+same two for its tab (D505). The wording is pinned by unit tests and the
+data by view tests; no tier reads the labels from the OS tree yet.
 
 Not built yet (TODO.md, Accessibility):
 

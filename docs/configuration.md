@@ -1212,18 +1212,19 @@ security-ordered, with the safe end first.
 | `privacy.clipboard.secret_clear_secs` | seconds, bounded, default 45 | profile | replace | Registered 2026-12-12 as a `u32`, whose range is its only bound so far ([Q268](open-questions.md#for-the-user)); read at each secret copy for the clear step's timer ([privacy-and-security.md](privacy-and-security.md#clipboard)) |
 | `notifications.enabled` | **`true`**, `false` | room | replace | session allowed; effect account |
 | `notifications.content` | **`generic`**, `sender`, `full` | room | replace | ordered; effect account |
+| `notifications.show_encrypted_text` | **`true`**, `false` | room | replace | [D503](architecture.md#decision-records): whether `full` shows the text of encrypted messages; ordered `false` ⊑ `true` |
+| `notifications.show_room` | **`false`**, `true` | room | replace | [D503](architecture.md#decision-records): whether a notification names its room; ordered |
 | `notifications.images` | **`false`**, `true` | room | replace | ordered |
 | `notifications.show_account` | **`true`**, `false` | account | replace | |
 | `notifications.from_own_accounts` | **`false`**, `true` | room | replace | |
-| `notifications.muted` | **`false`**, `true` | account | replace | [D66](architecture.md#decision-records): the account's mute, no desktop notification and nothing in the badge total; its push rules stay as they are |
 | `notifications.quiet_hours` | **`false`**, `true` | room | replace | [D341](architecture.md#decision-records): no desktop notification during the quiet hours that the four settings below give |
 | `notifications.quiet_from` | time of day, default `22:00` | room | replace | when a quiet span begins, by this machine's local time |
 | `notifications.quiet_to` | time of day, default `08:00` | room | replace | when it ends; not after `quiet_from`, it ends the next day; equal to it, there is no span |
 | `notifications.quiet_days` | set of weekdays, default all | room | replace | the days on which a span begins |
 | `notifications.quiet_whole_days` | set of weekdays, default none | room | replace | days that are quiet from midnight to midnight |
 | `notifications.sound` | sound name or `none` | room | replace | |
-| `notifications.level` | `all`, **`mentions`**, `quiet`, `mute` | room | replace | [D500](architecture.md#decision-records): which messages notify, and which leave a mark; sealed for a room or a space |
-| `notifications.direct_level` | **`all`**, `mentions`, `quiet`, `mute`, `same` | account | replace | [D500](architecture.md#decision-records): the level of direct messages; `same` follows `notifications.level` |
+| `notifications.level` | `all`, **`mentions`**, `quiet`, `mute` | room | replace | [D500](architecture.md#decision-records): which messages notify, and which leave a mark; sealed for a room or a space. `mute` for an account mutes the account, direct messages included ([D504](architecture.md#decision-records)) |
+| `notifications.direct_level` | **`all`**, `mentions`, `quiet`, `mute`, `same` | account | replace | [D500](architecture.md#decision-records): the level of direct messages, except in a muted account; `same` follows `notifications.level` |
 | `notifications.keywords` | set of strings | account | (homeserver) | stored as `m.push_rules` |
 | `timeline.show_membership_events` | **`true`**, `false` | room | replace | |
 | `timeline.event_visibility` | map: event type to `shown`, `collapsed`, `hidden` | room | deep-merge | |

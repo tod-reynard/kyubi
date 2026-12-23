@@ -26,6 +26,7 @@
 //!
 //! [`AccountEvent::RoomSettings`]: super::actor::AccountEvent::RoomSettings
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -117,6 +118,8 @@ pub enum RoomRequest {
     Edit(RoomEdit),
     /// Resolve one setting in each of the account's spaces.
     Spaces(SpacesLookup),
+    /// Resolve one setting in many of the account's rooms.
+    Rooms(RoomsLookup),
     /// Report where the values of a room's settings come from.
     Report(RoomReportRequest),
 }
@@ -133,7 +136,7 @@ impl RoomRequest {
                 let _gone = given.taken.send(());
                 None
             }
-            Self::Edit(_) | Self::Spaces(_) | Self::Report(_) => None,
+            Self::Edit(_) | Self::Spaces(_) | Self::Rooms(_) | Self::Report(_) => None,
         }
     }
 }
@@ -177,6 +180,52 @@ impl std::fmt::Debug for SpaceSetting {
     // Values are a user's settings.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SpaceSetting").finish_non_exhaustive()
+    }
+}
+
+/// A lookup of one setting in many rooms, for what must be known of each of
+/// them at once, such as its notification level (D500). It carries room IDs,
+/// as [`RoomLookup`] does.
+pub struct RoomsLookup {
+    /// The account's `acct-id`.
+    pub account: String,
+    /// The rooms, each with its condition facts.
+    pub rooms: Vec<(OwnedRoomId, Facts)>,
+    /// What the account knows of the rooms and its spaces.
+    pub graph: SpaceGraph,
+    /// The setting.
+    pub key: String,
+    /// What it is in each room, in their order; `None` where it did not
+    /// resolve.
+    pub reply: oneshot::Sender<Vec<Option<RoomsOwn>>>,
+}
+
+impl std::fmt::Debug for RoomsLookup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RoomsLookup")
+            .field("key", &self.key)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What a setting is in a room, and whether the room sets it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RoomsOwn {
+    /// The value that applies in the room.
+    pub value: Value,
+    /// The room itself sets it.
+    pub own: bool,
+    /// A policy sets it.
+    pub locked: bool,
+}
+
+impl std::fmt::Debug for RoomsOwn {
+    // The value is a user's setting.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RoomsOwn")
+            .field("own", &self.own)
+            .field("locked", &self.locked)
+            .finish_non_exhaustive()
     }
 }
 
@@ -542,6 +591,37 @@ impl RoomSettingsLookups {
         answer.await.ok()
     }
 
+    /// Asks what `key` is in each room of `inputs`. `None` when nothing
+    /// serves the lookups any more.
+    pub(crate) async fn ask_rooms(
+        &self,
+        account: &str,
+        inputs: &ManyInputs,
+        key: &str,
+    ) -> Option<Vec<Option<RoomsOwn>>> {
+        let (reply, answer) = oneshot::channel();
+        let nodes: Vec<Node> = inputs
+            .rooms
+            .values()
+            .map(|(_, node)| node.clone())
+            .chain(inputs.spaces.0.iter().map(|(_, node)| node.clone()))
+            .collect();
+        self.0
+            .send(RoomRequest::Rooms(RoomsLookup {
+                account: account.to_owned(),
+                rooms: inputs
+                    .rooms
+                    .iter()
+                    .map(|(room, (facts, _))| (room.clone(), *facts))
+                    .collect(),
+                graph: graph(&nodes),
+                key: key.to_owned(),
+                reply,
+            }))
+            .ok()?;
+        answer.await.ok()
+    }
+
     /// Gives the store an account's room settings, and waits until it has
     /// taken them. `None` when nothing serves the route any more.
     async fn give(&self, acct: AcctId, rooms: RoomsRead) -> Option<()> {
@@ -656,6 +736,101 @@ impl SpaceInputs {
     }
 }
 
+/// What a lookup in every joined room needs, spaces left out, compared as
+/// [`RoomInputs`] is.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(crate) struct ManyInputs {
+    rooms: BTreeMap<OwnedRoomId, (Facts, Node)>,
+    spaces: Spaces,
+}
+
+impl ManyInputs {
+    /// Reads them from the client's local state: nothing is sent.
+    pub(crate) async fn read(client: &Client) -> Self {
+        let mut inputs = Self {
+            rooms: BTreeMap::new(),
+            spaces: Spaces::read(client).await,
+        };
+        for room in client.joined_rooms() {
+            inputs.read_room(client, &room).await;
+        }
+        inputs
+    }
+
+    /// Reads one room again, or drops it where the account is not in it or it
+    /// is a space.
+    async fn read_room(&mut self, client: &Client, room: &Room) {
+        let id = room.room_id().to_owned();
+        if room.state() == RoomState::Joined && !room.is_space() {
+            let read = (facts(room, LookupFor::Room).await, node(client, room).await);
+            self.rooms.insert(id, read);
+        } else {
+            self.rooms.remove(&id);
+        }
+    }
+
+    /// Reads what a sync touched again: these rooms, those that name one of
+    /// them as their parent, since what the parent says of the sender decides
+    /// whether that holds (SR-6), and the spaces where one of them is or was
+    /// one.
+    pub(crate) async fn update(&mut self, client: &Client, touched: &[OwnedRoomId]) {
+        let mut a_space = false;
+        for id in touched {
+            a_space |= self.spaces.0.iter().any(|(space, _)| space == id);
+            match client.get_room(id) {
+                Some(room) => {
+                    a_space |= room.is_space();
+                    self.read_room(client, &room).await;
+                }
+                None => {
+                    self.rooms.remove(id);
+                }
+            }
+        }
+        let below: Vec<OwnedRoomId> = self
+            .rooms
+            .iter()
+            .filter(|(id, (_, node))| {
+                let named = |parent: &str| touched.iter().any(|room| room.as_str() == parent);
+                !touched.contains(id) && node.parents.iter().any(|(parent, ..)| named(parent))
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for room in below.iter().filter_map(|id| client.get_room(id)) {
+            self.read_room(client, &room).await;
+        }
+        if a_space {
+            self.spaces = Spaces::read(client).await;
+        }
+    }
+
+    /// How many rooms there are.
+    pub(crate) fn len(&self) -> usize {
+        self.rooms.len()
+    }
+
+    /// The rooms and whether each is direct, in the order an answer gives
+    /// them.
+    pub(crate) fn rooms(&self) -> impl Iterator<Item = (&RoomId, bool)> {
+        self.rooms
+            .iter()
+            .map(|(id, (facts, _))| (&**id, facts.direct))
+    }
+}
+
+impl From<RoomInputs> for ManyInputs {
+    /// The inputs of one room, whose own facts come first in its nodes.
+    fn from(inputs: RoomInputs) -> Self {
+        let mut nodes = inputs.nodes.into_iter();
+        let own = nodes.next().map(|own| (inputs.facts, own));
+        let spaces = nodes.filter_map(|node| Some((OwnedRoomId::try_from(&*node.id).ok()?, node)));
+        Self {
+            rooms: own.map(|own| (inputs.room_id, own)).into_iter().collect(),
+            spaces: Spaces(spaces.collect()),
+        }
+    }
+}
+
 /// The graph in the core's types. `settings_parent` is the store's to fill
 /// from the account file.
 fn graph(nodes: &[Node]) -> SpaceGraph {
@@ -696,13 +871,17 @@ pub(crate) async fn read_inputs_for(client: &Client, room: &Room, target: Lookup
 
 /// The facts of the spaces an account has joined, read once for the lookups
 /// of many rooms.
+#[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct Spaces(Vec<(OwnedRoomId, Node)>);
 
 impl Spaces {
     /// Reads them from the client's local state: nothing is sent.
     pub(crate) async fn read(client: &Client) -> Self {
         let mut spaces = Vec::new();
-        for space in client.joined_space_rooms() {
+        let mut rooms = client.joined_space_rooms();
+        // The client's order is a map's: one order, so that equal facts are.
+        rooms.sort_by(|a, b| a.room_id().cmp(b.room_id()));
+        for space in rooms {
             spaces.push((space.room_id().to_owned(), node(client, &space).await));
         }
         Self(spaces)

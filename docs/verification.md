@@ -168,7 +168,7 @@ attempt, successful or not, is recorded in
 | 7 | SOCKS5 subset parser and credential map | `kyubi-socks` | SX-1 to SX-12 | Reads no more than declared lengths; only authorised credentials map to an account ([D6](architecture.md#decision-records)) |
 | 8 | Gate evaluation | `kyubi-core::gate` | GT-1 to GT-17 | A feature module is active only when all four checks pass, never with a transport beyond HTTP on a Tor account, and sends the identifiers of its server tier ([D10](architecture.md#decision-records)); a room no panel of its account shows is dropped, with its watch, its hooks and its timeline (GT-14, specified and proved 2026-12-14); a status word a module's service reported counts only while the module's account-level resolution is active (GT-15, specified and proved 2026-12-15); a space browser installs an action only under its module's active account-level resolution (GT-16, specified and proved 2026-12-15); an actor's answer for a room is kept only while the account watches the room (GT-17, specified and proved 2026-12-15) |
 | 9 | Sending-account checks | `kyubi-core::send` | SA-1 to SA-17 | Receipts and typing notices come only from the focused panel's account, and a read receipt names the thread on screen; a message is sent only by the account bound to its context, and never without a confirmation that is due; a privacy setting that cannot be read gives the private receipt and no typing notice, and an unread `composer.confirm_send` sends nothing; one send waits behind a panel's confirmation, and a send that arrives while it waits is refused and never takes its place; an actor handed another account's receipt permit, or the end of another account's typing notice, sends nothing (SA-16, SA-17, specified and proved 2026-12-22) ([D11](architecture.md#decision-records), [D61](architecture.md#decision-records), [D70](architecture.md#decision-records)) |
-| 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-25, NT-27 to NT-29 | Nothing an account's first sync of a session delivers is reported, nothing more than five minutes older than the session's start ([D65](architecture.md#decision-records), [D69](architecture.md#decision-records)), and nothing under a setting that could not be read; a timed "do not disturb" holds exactly until its end; only a process that chose to post hands a notification to the operating system ([D64](architecture.md#decision-records)); a notification is shown only when the push rules and the resolved settings allow it, reveals no more than the content level of every account it names allows, and is shown once for an event several accounts receive in one room; a title names an account's user ID only when it names that account alone; a thread reply is put to the thread rules first; a room whose sync was cut short is asked for what was missed, three requests at most, and every event of the answers that the session had not heard of is heard, the oldest first, whatever its date ([D432](architecture.md#decision-records)) |
+| 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-25, NT-27 to NT-30 | Nothing an account's first sync of a session delivers is reported, nothing more than five minutes older than the session's start ([D65](architecture.md#decision-records), [D69](architecture.md#decision-records)), and nothing under a setting that could not be read; a timed "do not disturb" holds exactly until its end; only a process that chose to post hands a notification to the operating system ([D64](architecture.md#decision-records)); a notification is shown only when the push rules and the resolved settings allow it, reveals no more than the content level of every account it names allows, and is shown once for an event several accounts receive in one room; a title names an account's user ID only when it names that account alone; a thread reply is put to the thread rules first; a room whose sync was cut short is asked for what was missed, three requests at most, and every event of the answers that the session had not heard of is heard, the oldest first, whatever its date ([D432](architecture.md#decision-records)) |
 | 10 | Notification body as markup | `kyubi-core::notify` | NT-26 | A body written for a desktop that reads it as markup holds no tag and reads back as the body (NT-26, [D321](architecture.md#decision-records), specified and verified 2026-12-22) |
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-25 | Every delay stays within its bounds and is fixed by its seed, an explicit multi-account action never puts two accounts in the same instant, and the requests one gesture makes several accounts ask are at least the least gap apart whatever frames they come in and however late the timers end ([D11](architecture.md#decision-records), D332) |
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-9 | The theme mode follows the setting, and the OS when the setting is `system`; the high-contrast themes are used when `appearance.contrast` is `high`, or when it is `system` and the OS reports that high contrast is wanted, and not where the OS cannot say ([D401](architecture.md#decision-records)); AP-3 to AP-6 specified and proved 2026-12-22; the selected row of the list with the focus has a wedge while keys are used, and always an outline in a high-contrast theme, and a text field an outline where a key put the focus there or the theme is a high-contrast one (AP-7 to AP-9, [D495](architecture.md#decision-records), specified and proved 2026-12-23) |
@@ -226,7 +226,7 @@ attempt, successful or not, is recorded in
 | 95 | Joining and leaving a room | `kyubi-core::membership` | JL-1 to JL-7 | An account joins only by accepting an invitation it has, and leaves only by declining one, leaving a room it has joined or withdrawing its request to join; a joined room is never left before the user has confirmed it, and nothing else asks; a leave takes a permit that names the one room and the way; the SDK's own leave, which also leaves the earlier versions a room names, is used only for a room known to name none; a window offers exactly the asks that are not refused; the question before a leave warns of how the account could come back, of a room left empty and of one left with no manager ([D280](architecture.md#decision-records), [D281](architecture.md#decision-records)); specified 2026-12-22, revised after its audit and proved the same day |
 | 96 | What a re-encoded picture is written with | `kyubi-core::attachment` | WR-1 to WR-8 | The colour of a pixel nobody can see (alpha 0) is written as transparent black, no other sample changes, and whether a pixel is transparent is read off the samples that are written; an original name the user keeps says the format that is sent, changing no more than an image extension and only when it names another format ([D290](architecture.md#decision-records)); specified and verified 2026-12-22 |
 | 98 | Adding an account | `kyubi-core::add_account` | AA-1 to AA-11 | A stop drops an add at once only while no login has been sent; an add that stopped or failed signs the new device out exactly when the server accepted the login, removes the registry entry exactly when it was written and deletes the stores exactly when they were made, and undoes nothing once an identity or a backup may be published; what is left of it is no device, possibly a device, a device or the account itself, by the stage and the server's answer; two user IDs are one user exactly when they are equal up to the case of ASCII letters; a login page goes to the system browser at once only under `direct` and after a warning only under `proxy`, never under a Tor policy or `network.require_tor`, and only where a click on a link to it could; which account is a user already is a place, none, or not known; a proxy's name and a clear hop to it are warned of, by a host the core classifies; a login through the browser is single sign-on wherever the server offers it, and OAuth only where that is the only one offered and the user agreed to it, who is asked first ([D310, D311](architecture.md#decision-records)); proved 2026-12-22 |
-| 101 | Quiet and its reasons | `kyubi-core::quiet` | QT-1 to QT-12 | While an account's timed mute, a room's or quiet hours hold, nothing the notification decision would show is shown, and what it silences keeps its reason; quiet shows nothing of its own and changes nothing that is shown; a mute holds until its end and not at it; a span of quiet hours belongs to the day it begins on; the reason named is one that holds, the account's mute before the room's before quiet hours; a muted room or account is left out of the total; and "Does this notify?" answers for a message with what was decided, of two decisions the one that showed it, else the first, and for a room as the decision would for a message in it; what a push rule and a room's push mode mean is told from plain facts, alike by both ([D340, D341 and D342](architecture.md#decision-records)); specified, audited and proved 2026-12-22 |
+| 101 | Quiet and its reasons | `kyubi-core::quiet` | QT-1 to QT-12 | While an account's timed mute, a room's or quiet hours hold, nothing the notification decision would show is shown, and what it silences keeps its reason; quiet shows nothing of its own and changes nothing that is shown; a mute holds until its end and not at it; a span of quiet hours belongs to the day it begins on; the reason named is one that holds, the account's mute before the room's before quiet hours; a room or an account under a timed mute is left out of the total; and "Does this notify?" answers for a message with what was decided, of two decisions the one that showed it, else the first, and for a room as the decision would for a message in it; what a push rule and a room's push mode mean is told from plain facts, alike by both ([D340, D341 and D342](architecture.md#decision-records)); specified, audited and proved 2026-12-22 |
 | 102 | Wrong-account guards | `kyubi-core::wrong_account` | WA-1 to WA-8 | Where `composer.read_only` is on, or cannot be read, an account's messages, reactions, polls, pins, invitations, space edits and new rooms are refused, its read receipts go out private and its typing notices are withheld, while joining, leaving, reporting and verifying stay allowed; where it is off nothing is held back. A paste asks first exactly when the clipboard still holds text copied as another account, that account has not been allowed this copy, and `composer.paste_check` asks: always under `other-account` or when it cannot be read, between two profiles under `other-profile`, never under `never` ([D350, D351](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 103 | Message search | `kyubi-core::message_search` | MS-1 to MS-11 | A search finds exactly the messages every word of the query finds, and none without a word: a word that starts with `from:` or `has:` by a mark that begins with it, any other word by standing in the message's text; the results kept are the newest up to the limit, those of one time in the order found; exactly the places a word covers are highlighted, in spans that rise and do not touch; the part shown of a long text is as long as fits and begins a quarter of that before the first span, as far as the text allows; the valid edit with the greatest time stands, of equal times the last listed; and older messages are asked for until a page brings a message the search did not hold, the room's start, a page that fails or the last page allowed ([D360, D361](architecture.md#decision-records)); specified and proved 2026-12-22 (ledger) |
 | 104 | The quick switcher's order | `kyubi-core::switcher` | QS-1 to QS-8 | The switcher lists exactly the places a query finds in their name or their words, `#` among rooms and `@` among direct messages, each once; with nothing typed, the five focused last come first, the latest ahead, then those with a mention, those with something unread and the rest as given, and the place the focus is in is last; with something typed, they stand by the steps of KT-27 over their name and their words, loose matches only where nothing fits better, and ties stand as with nothing typed ([D370, D551](architecture.md#decision-records)); specified and proved 2026-12-22, QS-2, QS-5 and QS-6 amended for D551 and proved again 2026-12-23 |
@@ -242,7 +242,7 @@ attempt, successful or not, is recorded in
 | 114 | The command language | `kyubi-core::command` | CL-1 to CL-22, but for CL-19, retired | What stands behind a slash command's name is read by one reader and the command's own table of flags and arguments, and the first mistake refuses the whole command, as does what is missing; no flag becomes part of a reason or of another flag's value, whatever dash or white space it is typed with, and a mention is one word whatever its name holds and no part of a flag; any text can be given as a value and comes back as it was; what completes at the caret is what running takes the word for; a word is told for a whole ID, a pattern or a bare name, and a pattern that names everybody is found however it is written ([D460, D461, D462](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23, one lemma of CL-8 only for tables whose flags' names hold none of the white space it lists |
 | 115 | Moderation | `kyubi-core::moderation` | MO-1 to MO-23 | A person is invited, removed, banned, unbanned or given a power level only as the authorization rules of room version 12 allow it, never by an account outside the room, and a creator is never acted on but by an invitation; a removal, a ban, many acts, a list from a pattern and what the account could not take back ask first, `--yes` never answers the last two, and what became lasting after the user agreed is asked again; an agreement to an act answers only for the room, person, act and membership it was given for, and one to opened permissions or shut out servers only for its room; an act, an edit of a setting, of the permissions and of the server access list each take a permit that holds what may be sent; encryption, a room opened to anyone or read by anyone, a permission for everyone, a fall of the account's own level and servers shut out are each asked about, exactly; no permit exists for a server access list that does not let the account's own server in; an entry has a fault exactly when no server's name could match it ([D470](architecture.md#decision-records), [D471](architecture.md#decision-records), [D472](architecture.md#decision-records), [D473](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 116 | Names of saved layouts | `kyubi-core::saved_layouts` | SV-1 to SV-6 | A layout is saved or renamed only under a name of 1 to 40 characters, with single spaces and none at the ends, that is neither a preset's nor `previous`; a name that is taken is asked about before its layout is replaced, and a rename never takes another layout's name; a profile that keeps 100 layouts gets no new one; what was saved opens by its name ([D480](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23 |
-| 117 | Notification levels | `kyubi-core::levels` | NL-1 to NL-7 | A room's own level applies before a push rule another client set for it, that before the default for direct messages, and that before what the scopes outside the room give; a message the push rules leave out never passes, an ordinary one passes at `all` alone or as a thread's reply, a mention or keyword at every level but `mute`; a room's number counts mentions and keywords alone, its dot is gone at `quiet` and every mark at `mute`; a space sums its rooms ([D500 to D502](architecture.md#decision-records)); specified 2026-12-23 |
+| 117 | Notification levels | `kyubi-core::levels` | NL-1 to NL-7 | A room's own level applies before a push rule another client set for it, that before the default for direct messages, and that before what the scopes outside the room give; a muted account is silent but for rooms with a louder level of their own or of their space, and muting it makes no room louder; a message the push rules leave out never passes, an ordinary one passes at `all` alone or as a thread's reply, a mention or keyword at every level but `mute`; a room's number counts mentions and keywords alone, its dot is gone at `quiet` and every mark at `mute`; a space sums its rooms ([D500 to D502 and D504](architecture.md#decision-records)); verified 2026-12-23 |
 | 118 | Image packs | `kyubi-core::image_packs` | IP-1 to IP-7 | Every image pack that was seen is listed once, the nearest first, in the content of the specification's event where there is one; an image is for what it says, or what its pack says, or both uses; a custom emoji is called by its title, or else its alt, without colons and white space at the ends; a room's packs are asked for again only after ten minutes ([D510, D511](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 121 | Editing an account | `kyubi-core::account_edit` | AE-1 to AE-13 | An account is restarted only for a change of its connection or, under a Tor policy, for new circuits, and starts again only with the policy the registry was read to hold, if that hides the address or was asked for and written: one that asked for Tor never starts under `direct` or `proxy`; the device it runs on is never signed out with others, also where the list names it twice, and nothing is where that device is not known; nothing is sent to the server before the user agreed, for a deactivation by typing its word; one request is out at a time, a cancel counts only while none is, and a deed ends as done only on the server's word, as unknown where no clear answer came; an account with an OAuth session has no such deed ([D540 to D544](architecture.md#decision-records)); specified 2026-12-23, amended after the audit and proved the same day |
 | 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-23 to KT-26), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23, PA-6 amended and proved again the same day for D551 |
@@ -520,7 +520,7 @@ existing one:
 | Whether a feature module's gate is open for a context, at which server tier, for which reason, and which identifiers the module then uses | [8. Gate evaluation](#8-gate-evaluation) | [features-and-mscs.md](features-and-mscs.md#the-gate) |
 | Which account may send a receipt or typing notice, and when the window asks for one; whether a read receipt is public and which typing notice is ended and turned on, from what reading their settings gave | [9. Sending-account checks](#9-sending-account-checks) | [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules), [accounts-and-crypto.md](accounts-and-crypto.md#no-side-effects-across-accounts) |
 | The send-as check and its send permit; what an unread `composer.confirm_send` does to a send, and when a session counts as having confirmed one; which send waits behind a panel's confirmation | [9. Sending-account checks](#9-sending-account-checks) | [accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account) |
-| Which flagged events are reported at all, what an unknown encryption state, the settings as they were read and the threads module's activity count as, whether a notification is shown, with what content, and its posted title and body; an account's highlight count from its rooms, whether a "do not disturb" still holds, what the account's mute counts as when it was read, and whether the process hands notifications to the operating system | [10. Notification decision](#10-notification-decision) | [accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts), [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls) |
+| Which flagged events are reported at all, what an unknown encryption state, the settings as they were read and the threads module's activity count as, whether a notification is shown, with what content, and its posted title and body; an account's highlight count from its rooms, whether a "do not disturb" still holds, and whether the process hands notifications to the operating system | [10. Notification decision](#10-notification-decision) | [accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts), [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls) |
 | Start, rotation, batching, leave and upload delays and orders, and the wait before a Tor account's connect gate reopens, from a seed the shell supplies | [11. Timing schedule](#11-timing-schedule) | [accounts-and-crypto.md](accounts-and-crypto.md#timing-linkage-d11), [configuration.md](configuration.md#optional-settings-sync-one-encrypted-blob), [features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated) |
 | The theme mode, and whether the high-contrast themes are used; how the row the keys are on and a focused text field are marked | [12. Appearance resolution](#12-appearance-resolution) | [ui-and-keyboard.md](ui-and-keyboard.md#following-the-os), [ui-and-keyboard.md](ui-and-keyboard.md#high-contrast), [D401, D495](architecture.md#decision-records) |
 | Whether a request may leave and by which route, and the `EgressPermit` (`kyubi-core::egress`); whether a redirect hop is followed; which action a clicked link gets, also in a panel whose policy the shell does not know, and what a Matrix link opens; which isolated slot a third party's request takes over Tor, which ICE server URIs a calls module keeps, whether a homeserver URL preview is requested and whether one media item loads; which network policies an account may have, and whether the system the markers name counts; accepted homeserver and proxy URLs; the Tor helper's restart rule, what a failed spawn counts as, when a lease is sent to the helper, and whether the helper is needed | [13. Network decisions](#13-network-decisions) | [D16](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#the-egress-decision), [Redirects](privacy-and-security.md#the-one-http-client-constructor), [Links and permalinks](privacy-and-security.md#matrix-leak-controls), [privacy-and-security.md](privacy-and-security.md#tor) |
@@ -594,10 +594,10 @@ existing one:
 | Where the web addresses stand in a message's text, which text of a formatted body is looked through for them, and whether a text is only emoji | [112. Message text](#112-message-text) | [D266](architecture.md#decision-records) |
 | Where the `matrix:` URIs, user IDs and room aliases stand that somebody typed in a text, and where each leads | [112. Message text](#112-message-text) | [D269](architecture.md#decision-records) |
 | Whether a layout may be saved or renamed under a name, whether it replaces another, and which layout a name opens | [116. Names of saved layouts](#116-names-of-saved-layouts) | [D480](architecture.md#decision-records) |
+| Which notification level applies in a room, which messages it lets through, which marks a room and a space show, and what "Does this notify?" names as the reason | [117. Notification levels](#117-notification-levels) | [D500 to D502](architecture.md#decision-records) |
 | Which of an account's settings files counts, and when the old plain one is moved or deleted; what becomes of a save, of a change made in the app, and of the file, while sealed settings are edited as text | [129. Sealed settings](#129-sealed-settings) | [D620, D622](architecture.md#decision-records) |
 | Whether an account may be restarted for another connection or new Tor circuits and with which policy it starts again; which of its devices are signed out and what the question warns of; when the request for that, or for a deactivation, is sent, what its answer means and how the deed ends; and whether kyubi sends it at all | [121. Editing an account](#121-editing-an-account) | [D540 to D544](architecture.md#decision-records) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
-| Which notification level applies in a room, which messages it lets through, which marks a room and a space show, and what "Does this notify?" names as the reason | [117. Notification levels](#117-notification-levels) | [D500 to D502](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -9087,10 +9087,10 @@ for the owner's [D69](architecture.md#decision-records): the rule allows
 five minutes of clock difference (ledger entry "Notification decision
 (the session-start rule allows five minutes)"). NT-18 to NT-20 are
 decisions the M6 shell work had made in `kyubi-ui`, `kyubi` and
-`kyubi-matrix`, and each asks the core now; NT-20 is the mute of
-[D66](architecture.md#decision-records) as it was read. NT-17, a timed
-"do not disturb", has no caller yet ([TODO.md](../TODO.md), desktop
-notifications).
+`kyubi-matrix`, and each asks the core now; NT-20 was the mute of
+[D66](architecture.md#decision-records) as it was read, withdrawn on
+2026-12-23. NT-17, a timed "do not disturb", has no caller yet
+([TODO.md](../TODO.md), desktop notifications).
 
 On 2026-12-12 the owner's answer to
 [Q136](open-questions.md#for-the-user) made two things settings
@@ -9099,8 +9099,16 @@ shows the decrypted text of an encrypted room, and whether a
 notification names its room. NT-21 to NT-24, below, are specified and
 frozen, and were proved the same day (ledger entry "Notification
 decision (the text of an encrypted room and the room's name are
-settings), verified"). The shell does not pass the two settings yet
-([TODO.md](../TODO.md)).
+settings), verified"). The shell passes the two settings since
+2026-12-23 ([D503](architecture.md#decision-records)).
+
+On 2026-12-23 an account's mute became its notification level
+([D504](architecture.md#decision-records), component 117). So
+`NotifySettings` holds no mute, `Silence` has no `Muted`,
+`account_counts` and `badge_total` are given `muted` for a timed mute
+alone, and NT-20 is withdrawn with its two functions. NT-11 takes one
+more fact, whether the event came encrypted, and NT-30 is new: a
+notification never has an empty text.
 
 On 2026-12-22 NT-26 was specified and frozen for
 [D321](architecture.md#decision-records) (ledger entry "Notification
@@ -9141,7 +9149,7 @@ pub struct Named { pub account: AcctRef, pub room: u64, pub label: bool }
 pub struct Notification<'a> { pub accounts: Vec<Named>, pub sender: Option<&'a str>,
                               pub text: &'a str, pub image: bool, pub opens: Named,
                               pub record: Shown }
-pub enum Silence { PushRules, Thread, Disabled, Muted, DoNotDisturb, OwnAccount, AlreadyNamed }
+pub enum Silence { PushRules, Thread, Disabled, DoNotDisturb, OwnAccount, AlreadyNamed }
 pub enum NotifyAnswer<'a> { Silent(Silence), Show(Notification<'a>), Merge(Notification<'a>) }
 
 pub fn decide_notification<'a>(ev: &EventFacts<'a>, s: NotifySettings, own: &[u64],
@@ -9169,16 +9177,16 @@ impl NotifySession {
 }
 pub const START_ALLOWANCE_MS: u64 = 300_000;   // five minutes (D69)
 pub enum RoomEncryption { Encrypted, NotEncrypted, Unknown }
-pub fn counts_as_encrypted(state: RoomEncryption) -> (encrypted: bool);
+pub fn counts_as_encrypted(state: RoomEncryption, came_encrypted: bool) -> (encrypted: bool);
 pub enum Read<T> { Value(T), Failed, Absent }
 pub struct NotifyReads { pub enabled: Read<bool>, pub content: Read<ContentLevel>,
                          pub images: Read<bool>, pub show_account: Read<bool>,
                          pub from_own_accounts: Read<bool>,
                          pub threads_notify: Read<ThreadNotify> }
 pub struct AsRead { pub settings: NotifySettings, pub threads_notify: ThreadNotify }
-pub fn settings_as_read(reads: NotifyReads, muted: bool, do_not_disturb: bool)
+pub fn settings_as_read(reads: NotifyReads, do_not_disturb: bool)
     -> (r: Option<AsRead>)
-    ensures r == spec_settings_as_read(reads, muted, do_not_disturb);
+    ensures r == spec_settings_as_read(reads, do_not_disturb);
 pub fn thread_rules_apply(in_thread: bool, room_active: Option<bool>, account_active: bool)
     -> (r: bool);
 pub struct Posted { pub title: String, pub body: String }
@@ -9257,8 +9265,8 @@ pass through and are never compared. `NotifySettings` holds the values
 component 2 resolved for that (account, room): whether notifications are
 enabled, the content level, `notifications.images`,
 `notifications.show_account`, `notifications.from_own_accounts`, and the
-account's mute and do-not-disturb state. `own` holds the users of the
-profile's local accounts.
+account's do-not-disturb state. `own` holds the users of the profile's
+local accounts.
 
 `already` holds one `Shown` record for each account a notification that
 was shown names: the event, the account's context, and what that context
@@ -9365,6 +9373,10 @@ shown for the event.
   room that counts as encrypted is treated as an encrypted room is: the
   fixed text at every level where `notifications.show_encrypted_text` is
   off for the context, and the text at `full` where it is on.
+  *Since 2026-12-23* ([D503](architecture.md#decision-records)) an event
+  that came encrypted counts as encrypted whatever is known of the room:
+  the function takes `came_encrypted`, and answers no only for an event
+  that came in the clear in a room known not to be encrypted.
 - NT-12. Settings as read (added 2026-12-05). `settings_as_read` takes
   what reading each of the five `notifications.*` settings and
   `threads.notify` gave: a value, a failed read, or nothing to read.
@@ -9373,9 +9385,8 @@ shown for the event.
   value read is used as read. A setting with nothing to read takes its
   registered default: enabled, `generic` (the least revealing level), no
   images, the account label shown, nothing from own accounts, and
-  `subscribed` for `threads.notify`. The account's mute and
-  do-not-disturb pass through. Since 2026-12-12 it takes two reads more,
-  by the same rule (NT-23).
+  `subscribed` for `threads.notify`. Do-not-disturb passes through.
+  Since 2026-12-12 it takes two reads more, by the same rule (NT-23).
 - NT-13. Where the thread rules apply (added 2026-12-05).
   `thread_rules_apply` says whether an event is put to the thread rules
   (NT-9): exactly a reply in a thread where the threads module is active
@@ -9448,7 +9459,9 @@ shown for the event.
   is what it chose, and withheld also for a process that never chose. So
   a notification reaches the operating system only in a session that is
   no automation session and whose start-up said so.
-- NT-20. The mute as read (added 2026-12-06,
+- NT-20. *Withdrawn 2026-12-23
+  ([D504](architecture.md#decision-records)): the setting and both
+  functions are gone.* The mute as read (added 2026-12-06,
   [D66](architecture.md#decision-records)). Two functions take what
   reading `notifications.muted` gave, as NT-12 takes the other settings.
   For both a value read is the mute, and with nothing to read the
@@ -9566,6 +9579,12 @@ shown for the event.
   event any date or none beside one that is not too old; by
   `lemma_nt29_only_the_oldest_event_ends_the_search`, which changes
   whether one event is known; and by `lemma_nt29_in_values`.
+- NT-30. A message without a text (added 2026-12-23, bug B502). At
+  `full` an event whose text is empty, as a message whose key has not
+  come yet, a sticker or a poll, gets the fixed text "New message", as
+  at the levels below. So no notification has an empty text. Second
+  statement: two clauses of `decide_notification`, that the text of a
+  new and of a merged notification is not empty.
 
 Each of NT-21 to NT-24 is stated twice
 ([D77](architecture.md#decision-records)). `decide_notification` holds
@@ -9684,10 +9703,10 @@ they are and the core multiplies; a timed one of no length never holds.
 At a time before it was set, which a clock that never runs backwards
 does not give, it holds. For NT-19: the two functions take the rule D64
 states and the default the shell had ("a process that never chose a
-delivery posts nothing"). For NT-20: an unreadable mute shows no
-notification and hides no highlight. The shell task that read the
-setting chose both ends, and its window says in the status line that the
-mute could not be read.
+delivery posts nothing"). For NT-20, withdrawn since: an unreadable mute
+shows no notification and hides no highlight. The shell task that read
+the setting chose both ends, and its window says in the status line that
+the mute could not be read.
 
 Readings made on 2026-12-07 with D69's change of NT-16, for the owner to
 confirm. "More than five minutes older" is read to the millisecond: an
@@ -9716,10 +9735,9 @@ Readings made on 2026-12-22 for NT-27 to NT-29, where D432 is silent:
   asks only where the newest event is not older than the session. So one
   newest event dated years back by its sender's server leaves its gap
   unasked, where among the events fetched such a date hides nothing.
-- **The mute is the room's own.** The account's mute
-  (`notifications.muted`, D66) is not looked at and has no field in
-  `GapFacts`: the inbox lists what a muted account hears, so what it
-  missed is asked for too.
+- **The mute is the room's own.** The account's timed mute (D340) is not
+  looked at and has no field in `GapFacts`: the inbox lists what a muted
+  account hears, so what it missed is asked for too.
 - **A count of no requests**, which no caller gives, is read as fewer
   than three.
 - **The 30 events of a request** are the shell's to ask for. No decision
@@ -9791,25 +9809,25 @@ its settings lookups ends before each lookup once the answer is no. For
 NT-19: that `kyubi` passes whether its automation endpoint started, that
 `kyubi-ui` keeps what was chosen and asks `delivery_of` before each
 post, and that nothing reaches GPUI's `show_system_notification` by
-another way. For NT-20: that the actor and the window pass what reading
-the setting gave. The actor reports a lookup that nothing serves, and a
-missing or malformed value, as a failed read, and no settings route as
-nothing to read; the window reads the setting at account scope with each
-account's marker and reports any failure as a failed read. For NT-21 to
-NT-24, none of which the shell does yet ([TODO.md](../TODO.md)): that
-the actor reads `notifications.show_encrypted_text` and
+another way. For NT-20, withdrawn on 2026-12-23: that the actor and the
+window pass what reading the setting gave. The actor reports a lookup
+that nothing serves, and a missing or malformed value, as a failed read,
+and no settings route as nothing to read; the window reads the setting
+at account scope with each account's marker and reports any failure as a
+failed read. For NT-21 to NT-24, which the shell does since 2026-12-23:
+that the actor reads `notifications.show_encrypted_text` and
 `notifications.show_room` for the event's (account, room) and passes
-what each read gave, where today it passes both as nothing to read; that
-it passes the room's name as its client holds it, where the notifier
-passes an empty one today; that the shell keeps each returned record
-whole, the two new flags with it; and that the window posts the title as
-`posted_text` gives it. For NT-26: that the notifier passes the finished
-body, once, on every system whose desktop speaks the freedesktop.org
-notifications protocol, and the body as it is elsewhere and to the
-snapshot; that gpui hands it on unchanged; that a notification server
-reads the summary as plain text, as the specification has it; and that
-it reads no more than tags and entities as markup. For NT-27 to NT-29,
-which `kyubi_matrix::account::notify` and
+what each read gave; that it passes the room's `m.room.name` as its
+client holds it, from which the notifier takes the control and direction
+characters, as from every name it draws; that the shell keeps each
+returned record whole, the two new flags with it; and that the window
+posts the title as `posted_text` gives it. For NT-26: that the notifier
+passes the finished body, once, on every system whose desktop speaks the
+freedesktop.org notifications protocol, and the body as it is elsewhere
+and to the snapshot; that gpui hands it on unchanged; that a
+notification server reads the summary as plain text, as the
+specification has it; and that it reads no more than tags and entities
+as markup. For NT-27 to NT-29, which `kyubi_matrix::account::notify` and
 `kyubi_matrix::account::missed` ask: that the server says `limited`
 where it left events out; that the shell passes the time of the newest
 event of that part of the answer, whether the session had heard of it,
@@ -28886,7 +28904,7 @@ pub fn decide_with_quiet<'a>(ev: &EventFacts<'a>, s: NotifySettings, own: &[u64]
 
 pub struct RoomCount { pub highlights: u64, pub mute: Option<Mute> }
 pub fn counted_highlights(rooms: &[RoomCount], now: u64) -> (counted: Vec<u64>);
-pub fn account_is_muted(setting: bool, mute: Option<Mute>, now: u64) -> (muted: bool);
+
 
 pub enum Outcome { Shown, Silent(Reason) }
 pub fn keep_outcome(kept: Option<Outcome>, new: Outcome) -> (outcome: Outcome);
@@ -28936,15 +28954,12 @@ it, the clauses named below.
   value that cannot be opened counts as none (D340).
 - `s` and the other arguments of `decide_with_quiet` are what
   `decide_notification` takes today: while "do not disturb" is on, `s`
-  has `enabled` off and `do_not_disturb` on. `s.muted` is
-  `notifications.muted` alone, never `account_is_muted`'s answer, which
-  would name a timed mute as the lasting one. An event whose settings,
+  has `enabled` off and `do_not_disturb` on. An event whose settings,
   quiet hours' among them, could not be read is not reported (NT-12,
   D341); for a room the shell then passes `None` as the settings of
   `room_outlook`.
-- `account_is_muted` takes `notifications.muted`, as `muted_for_badge`
-  reads it, and its answer is the `muted` that `account_counts` takes
-  with the counts of `counted_highlights`.
+- The `muted` that `account_counts` takes with the counts of
+  `counted_highlights` is `mute_holds` of the account's timed mute.
 - Where `mute_for` answers `None` the shell changes nothing: a mute that
   is there already stays.
 - `decided` is what the window recorded for the event and the account.
@@ -29042,16 +29057,17 @@ it, the clauses named below.
   component 10's `spec_notify`; and `lemma_qt6_quiet_only_takes_away`,
   the relation to the same decision with nothing quiet.
 - QT-7. The total. A room whose timed mute holds adds no highlight to
-  its account's count, and every other its own. An account is muted
-  while `notifications.muted` or its timed mute holds (D340). Quiet
-  hours are no argument of either, so they take nothing out (D341). In
-  component 10's sums: a room of `counted_highlights` adds its own
-  highlights to its account's sum and nothing while its mute holds, and
-  an account adds that sum to the total and nothing while it is muted.
-  Second statements: the literal clauses of `counted_highlights` and
-  `account_is_muted` for no mute, one without an end, and one before, at
-  and after its end; and `lemma_qt7_the_total_leaves_out_what_is_muted`,
-  the composition with NT-5 and NT-18.
+  its account's count, and every other its own. An account is left out
+  of the total while its timed mute holds (D340), as `mute_holds` has
+  it. Quiet hours are no argument of either, so they take nothing out
+  (D341). In component 10's sums: a room of `counted_highlights` adds
+  its own highlights to its account's sum and nothing while its mute
+  holds, and an account adds that sum to the total and nothing while it
+  is muted. Second statements: the literal clauses of
+  `counted_highlights` for no mute, one without an end, and one before,
+  at and after its end; and
+  `lemma_qt7_the_total_leaves_out_what_is_muted`, the composition with
+  NT-5 and NT-18.
 - QT-8. Why a message did or did not notify. What was decided when it
   came is the answer, whatever else is true. Where nothing was, a
   message the account sent is its own; for any other the push rule that
@@ -29064,13 +29080,12 @@ it, the clauses named below.
   that let nothing through come first, as in NT-1. Then settings that
   could not be read leave the answer unknown, also while a mute holds,
   since the decision would report nothing. Then the first that silences
-  everything: `notifications.enabled` off, by QT-6's name for it, the
-  account's lasting mute, "do not disturb", then quiet by QT-5. This
-  also holds where the push rules are not known. Where nothing does, the
-  answer is what the push rules let through. It agrees with the
-  decision: take an event the push rules let through that is no thread
-  reply, that no own account's user sent (or
-  `notifications.from_own_accounts` is on), and that no notification
+  everything: `notifications.enabled` off, by QT-6's name for it, "do
+  not disturb", then quiet by QT-5. This also holds where the push rules
+  are not known. Where nothing does, the answer is what the push rules
+  let through. It agrees with the decision: take an event the push rules
+  let through that is no thread reply, that no own account's user sent
+  (or `notifications.from_own_accounts` is on), and that no notification
   shown names. It is shown exactly when the answer for the room is not
   `Silent`, and is silent for the same reason when it is. Second
   statements: the literal clauses of `room_outlook`, one a step;
@@ -29117,9 +29132,10 @@ are closed. `lemma_qt9_the_outlook_agrees_with_the_decision` rests on
 - **The account before the room.** D340 does not order the two. The
   account's is named first, because taking off the room's alone would
   change nothing. Quiet hours come last: they end by themselves.
-- **A lasting mute before a timed one.** `notifications.muted` is a
-  reason of the notification decision, so it is named before a timed
-  mute of the same account.
+- **A lasting mute before a timed one.** A room's level, `mute` among
+  them, reaches the decision as a push rule that does not notify, so it
+  is named before a timed mute (D504; until 2026-12-23
+  `notifications.muted` was a reason of the decision itself).
 - **An unknown push rule hides no silence.** `room_outlook` names a
   setting or a quiet that silences the room even where the push rules
   could not be read, since the answer is then the same whatever they
@@ -31034,8 +31050,8 @@ not read, since they were not there on 2026-12-22):
   without its threads', because matrix-sdk 0.20.1 lists a room's threads
   only after a request, and the inbox makes none (D430). An open item of
   [TODO.md](../TODO.md) ("The inbox: what is left"). `muted` is the
-  account's mute and `silenced` the room's own, by its push rules. As
-  matrix-sdk 0.20.1 computes them
+  account's timed mute and `silenced` the room's own, by its push rules.
+  As matrix-sdk 0.20.1 computes them
   (`event_cache/caches/read_receipts.rs`, read on 2026-12-22), the
   counts start at the account's latest receipt, or its own latest
   message. The first counts messages, stickers, polls and events not
@@ -31122,8 +31138,7 @@ not read, since they were not there on 2026-12-22):
 **Second statements** ([D77](architecture.md#decision-records)).
 
 - IB-1: the literal clause of `listed`, which names the push rules, the
-  account's mute, the own accounts and the thread rules and no function
-  of component 10.
+  own accounts and the thread rules and no function of component 10.
 - IB-2: the literal clauses of `note_added`, with the number 500: what a
   new event does, what alone can change where the event is held, and
   that the list holds a mention of the event after one arrived;
@@ -33270,15 +33285,15 @@ room and a default for direct messages
 ([D500](architecture.md#decision-records)). Which of them applies, which
 messages a level lets through and which marks a room and a space show
 ([D501](architecture.md#decision-records)) are choices over plain data,
-so under D15 the core makes them: `kyubi-core::levels`, specified on
-2026-12-23.
+so under D15 the core makes them: `kyubi-core::levels`, specified,
+audited and proved on 2026-12-23.
 
 *Sketch (as frozen):*
 
 ```rust
 pub enum Level { All, Mentions, Quiet, Mute }
 pub struct LevelFacts { pub own: Option<Level>, pub rule: Option<RoomMode>, pub direct: bool,
-    pub direct_level: Option<Level>, pub outer: Level, pub pinned: bool }
+    pub direct_level: Option<Level>, pub outer: Level, pub account_muted: bool, pub pinned: bool }
 pub enum LevelFrom { Room, Homeserver, Direct, Outer }
 pub struct RoomLevel { pub level: Level, pub from: LevelFrom }
 pub enum Matched { Nothing, Ordinary, Loud }
@@ -33306,11 +33321,19 @@ asks `notifying`.
 - `own` and `outer` are the values the settings resolver (component 2)
   gives, `own` only where the room itself has one; `pinned` says that a
   policy is what `outer` comes from.
+- `account_muted` says that `notifications.level` resolves to `mute` at
+  account scope. The caller asks for it with
+  `notifications.direct_level` in one lookup. Where it is on, `outer` is
+  `mute` unless a space the room is in, or a condition block of the
+  settings that fits the room, says something else: the lookup for the
+  account meets no block.
 - `rule` is the room's own rule while it is turned on. matrix-sdk 0.20.1
   reads a rule of the room kind as the room's mode also when it is off,
-  so the caller asks for that too. It reads an override that names the
-  room among other conditions as a mute of the whole room, and kyubi
-  follows it there. The homeserver's defaults are not in `rule`.
+  so the caller asks for that too. It also reads an override that names
+  the room among other conditions as a mute of the whole room; the
+  caller does not, and leaves such a rule among those it asks about each
+  message, since it is about some of the room's messages. The
+  homeserver's defaults are not in `rule`.
 - The rule given to `matched` and `why_rule` was found in the account's
   rules without those for the message's room alone, and with the default
   rules for ordinary messages on and notifying. `predefined` is the flag
@@ -33326,9 +33349,15 @@ asks `notifying`.
 - NL-1. Which level applies: what a policy says, where one does; else
   the first there is of the room's own, that of its push rule on the
   homeserver, `notifications.direct_level` in a direct room, and what is
-  set outside the room. With it goes where it came from. Second
-  statements: the literal clauses of `room_level`, and
-  `lemma_nl1_a_room_defers_outward`.
+  set outside the room. In a muted account a room without a level of its
+  own is at `mute`, whatever its push rule says, unless what is set
+  outside it is louder; and a direct room is at `mute` even then, unless
+  direct rooms have no level of their own (D504). With it goes where it
+  came from. Second statements: the literal clauses of `room_level`,
+  `lemma_nl1_a_room_defers_outward`, for a muted account
+  `lemma_nl1_a_muted_account_is_silent`, and
+  `lemma_nl1_muting_makes_nothing_louder`, a relation: with the same
+  facts else, muting the account gives no room a louder level.
 - NL-2. What a rule makes of a message: nothing where none matches or it
   says nothing; an ordinary message for a default rule asked last
   (underride) or one about following a thread; and a loud one for any
@@ -33366,7 +33395,8 @@ All eight functions are total: none has a precondition or panics.
 **Readings chosen**, where D500 to D502 are silent:
 
 1. **A direct room in a space** takes the default for direct messages,
-   not the space's level.
+   not the space's level. In a muted account it is silent, whatever the
+   space's level.
 2. **A rule of the user's own** counts as loud, whatever its kind. One
    that does not highlight is not in matrix-sdk's count of mentions, so
    it brings a notification and a dot, not a number, and `notifying`
@@ -33382,9 +33412,12 @@ All eight functions are total: none has a precondition or panics.
 6. **A muted room's message** that a rule leaves out anyway is said to
    be silent for the mute, which is what the user can change here.
 
-**Not proved.** What is assumed, above. That the actor removes the right
-rules, and that every place that draws the marks of a room the account
-is in asks `level_marks`: tests of the shell check both.
+**Not proved.** What is assumed, above. What a level that could not be
+read counts as: the shell reports nothing new then, so the marks and the
+title keep the levels read last, and an event whose settings cannot be
+read is not reported (NT-12). That the actor removes the right rules,
+and that every place that draws the marks of a room the account is in
+asks `level_marks`: tests of the shell check both.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -34935,13 +34968,13 @@ island lands.
 | What a re-encoded picture is written with | `kyubi-media` | Built for WR-1 to WR-7 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-22, `tests/written.rs`), written from D290 without reading `written`'s specification functions: `clear_hidden` over random pixels against a walk over the pixels; `kept_name` over random stems and extensions in random case, for JPEG and WebP, against the standard library's `Path::extension`; and pictures sent through the re-encode and decoded again, with no colour under a pixel of alpha 0. AT-20, AT-21, AT-23 and AT-32 go through the real decoder and encoder in `tests/pipeline.rs` since the same day, and a still image's re-encode is clean and gets a permit with no question |
 | Message text, typed Matrix names | `kyubi-ui` | Not built: `matrix_names` and `name_target` of `kyubi-core::message_text` are specified, frozen and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("Matrix names typed as text, component 112"), for neither Verus role ([D77](architecture.md#decision-records)), written from D269 without reading the specification functions. Names: random texts put together from sigils, colons, server names with and without dots, digits, ports, `matrix:` URIs of every type in mixed case, web addresses, brackets, the characters that D269 names and those beside them, and Japanese text, against a reference written with a regular expression over the text's parts between the addresses that `addresses` finds; and D269's examples, each with the text of its link. Targets: each name found is given to ruma's own parsers (`UserId`, `RoomAliasId`, `MatrixUri`, `MatrixToUri`), and the target of a user ID or an alias, read by ruma, names the text of the link; a name with no target is one that ruma refuses, or one of kyubi's own restrictions |
 | Names of saved layouts | `kyubi-ui` | Built 2026-12-23 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `workspace/saved_layout_name_tests.rs`, from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It asks through the shell's own `typed`, `folded` and `reserved`: a table of names by hand, names one in case alone (ΟΔΟΣ and οδος, STRASSE and straße, with the capital ẞ), every character against the fold of its upper and its lower case, each preset and `previous` reserved, a full profile, a damaged list, and random runs of saves, renames and deletions against a model that keeps plain text. It found B430 in the shell's fold and nothing in the core. Its mutation pass by someone who wrote neither ([D84](architecture.md#decision-records)) is open |
+| Notification levels | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the notification levels"), by neither Verus role ([D77](architecture.md#decision-records)), from D500 to D502 without reading the specification functions: every combination of an own level, a rule, a direct room and its default against the order D500 lists; every level against every kind of rule and thread; and random lists of rooms against a sum of their mentions |
 | Sealed settings | `kyubi-settings` for an account's files, `kyubi-ui` for the editing session | Not built: `kyubi-core::sealed_settings` is specified (2026-12-23) and not proved. The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D620, D622 and the prose of [section 129](#129-sealed-settings) without reading the module's specification functions, and exhaustive, each list built through a `match` with no wildcard: `account_settings_source` over its twelve inputs and `text_edit_step` over its thirty, against tables written by hand. And through the shells: a move cut short before the sealed file is written, before it is read back and before the plain file is deleted, each followed by a start; a sealed file that does not open, with its bytes unchanged afterwards; a session with a save by truncating, one by deleting and creating, one with a mistake and one that cannot be applied, each followed by "Done" and by the editor closing; and a change made in the app while the file holds the same, a save, a mistake, and is gone |
 | Editing an account | `kyubi-matrix` | Not built: `kyubi-core::account_edit` is specified and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The property test of editing an account"), for neither Verus role ([D77](architecture.md#decision-records)), written from D540 to D544 and accounts-and-crypto.md without reading the specification functions |
 | Encrypted databases | `kyubi-sqlite` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of encrypted databases"), by neither Verus role and by somebody who has not read `database`'s specification functions ([D77](architecture.md#decision-records)), from D630 and the prose of DB-1 to DB-7: the four functions over every input (10, 2,560, 10 and 48), the lists built through a `match` with no wildcard arm, against tables written from D630; and, with real SQLite files, a move stopped after each of its steps, after each of which the next start reads every row of the original, with a copy left over, whole, half written or of another database, beside it, and one whose directory could not be flushed after the rename, which is not opened |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 | Reactions of one meaning | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of merged reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D513 and the prose of RX-1 to RX-7 and not from the specification functions: random reactions of few meanings and few people, empty and repeated ones among them, with the account's user known, unknown and not among them, against a model that groups with the standard library's maps and sets; and random runs of presses and of other people's reactions on a message the test keeps itself, after each of which a press on a marked reaction leaves none of its keys from the account, and one on any other adds exactly one key |
-| Notification levels | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the notification levels"), by neither Verus role ([D77](architecture.md#decision-records)), from D500 to D502 without reading the specification functions: every combination of an own level, a rule, a direct room and its default against the order D500 lists; every level against every kind of rule and thread; and random lists of rooms against a sum of their mentions |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

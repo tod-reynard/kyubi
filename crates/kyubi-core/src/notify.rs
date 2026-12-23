@@ -6,13 +6,13 @@
 //! the badge total.
 //!
 //! Component 10 of [verification.md](../../../docs/verification.md),
-//! properties NT-1 to NT-29. The shell gathers plain facts of the event, the
+//! properties NT-1 to NT-30. The shell gathers plain facts of the event, the
 //! settings resolved for its (account, room) and the records of the
 //! notifications already shown, asks [`decide_notification`], and posts
 //! what it returns (D15):
 //!
-//! - nothing is shown against the push rules, with notifications off, for a
-//!   muted account or one in do-not-disturb, for an event another local
+//! - nothing is shown against the push rules, with notifications off, for
+//!   an account in do-not-disturb, for an event another local
 //!   account sent unless `notifications.from_own_accounts` allows it, or
 //!   for a thread reply the thread rules do not let through
 //!   ([`reply_notifies`]);
@@ -39,12 +39,12 @@
 //! two accounts name one event, or one user, by the same numbers. The sender's name and the message text pass through as text and
 //! are never compared or stored here.
 //!
-//! The submodule `report` holds NT-10 to NT-16, NT-20 and NT-23 to NT-29:
+//! The submodule `report` holds NT-10 to NT-16 and NT-23 to NT-29:
 //! which flagged events are reported at all, and when a room whose sync was
 //! cut short is asked for the rest ([`NotifySession`]), what of the answers
 //! was missed ([`missed_events`]), what an unknown
 //! encryption state ([`counts_as_encrypted`]), the settings as they were
-//! read ([`settings_as_read`], [`muted_as_read`], [`muted_for_badge`]) and
+//! read ([`settings_as_read`]) and
 //! the threads module's activity ([`thread_rules_apply`]) count as, and the
 //! text that is posted ([`posted_text`]).
 use crate::layout::AcctRef;
@@ -59,8 +59,7 @@ pub use report::{
     AccountNames, AsRead, FetchedEvent, FlaggedAs, GAP_EVENTS, GAP_REQUESTS, GapFacts, ListState,
     NamesModel, NotifyReads, NotifySession, Passed, Posted, Read, RoomEncryption,
     START_ALLOWANCE_MS, SessionStep, TitleReader, body_as_markup, counts_as_encrypted,
-    missed_events, muted_as_read, muted_for_badge, posted_text, settings_as_read,
-    thread_rules_apply,
+    missed_events, posted_text, settings_as_read, thread_rules_apply,
 };
 
 verus! {
@@ -130,8 +129,7 @@ pub closed spec fn spec_thread_allows(ev: EventModel) -> bool {
 
 /// NT-1, NT-3, NT-9. Why the event's own account shows nothing for it, or
 /// `None` when it may: the first of the push rules, the thread rules, the
-/// context's `notifications.enabled`, the account's mute, its
-/// do-not-disturb, and a sender that is a local account's user.
+/// context's `notifications.enabled`, the account's do-not-disturb, and a sender that is a local account's user.
 pub closed spec fn spec_silence(ev: EventModel, s: NotifySettings, own: Seq<u64>) -> Option<
     Silence,
 > {
@@ -141,8 +139,6 @@ pub closed spec fn spec_silence(ev: EventModel, s: NotifySettings, own: Seq<u64>
         Some(Silence::Thread)
     } else if !s.enabled {
         Some(Silence::Disabled)
-    } else if s.muted {
-        Some(Silence::Muted)
     } else if s.do_not_disturb {
         Some(Silence::DoNotDisturb)
     } else if spec_own_sender(ev.sender, own) && !s.from_own_accounts {
@@ -338,7 +334,7 @@ pub closed spec fn spec_notification(
         } else {
             None
         },
-        text: if spec_shows_body(level, ev.encrypted, encrypted_text) {
+        text: if spec_shows_body(level, ev.encrypted, encrypted_text) && ev.body.len() > 0 {
             ev.body
         } else {
             spec_fixed_text()
@@ -623,8 +619,6 @@ pub struct NotifySettings {
     pub encrypted_text: bool,
     /// `notifications.show_room`: whether a notification names its room.
     pub show_room: bool,
-    /// Whether the account is muted.
-    pub muted: bool,
     /// Whether the account is in do-not-disturb.
     pub do_not_disturb: bool,
 }
@@ -638,8 +632,6 @@ pub enum Silence {
     Thread,
     /// `notifications.enabled` is off for the context.
     Disabled,
-    /// The account is muted.
-    Muted,
     /// The account is in do-not-disturb.
     DoNotDisturb,
     /// A local account's user sent the event, and
@@ -883,9 +875,6 @@ fn silence(ev: &EventFacts<'_>, s: NotifySettings, own: &[u64]) -> (reason: Opti
     if !s.enabled {
         return Some(Silence::Disabled);
     }
-    if s.muted {
-        return Some(Silence::Muted);
-    }
     if s.do_not_disturb {
         return Some(Silence::DoNotDisturb);
     }
@@ -902,8 +891,8 @@ fn silence(ev: &EventFacts<'_>, s: NotifySettings, own: &[u64]) -> (reason: Opti
 /// returned it.
 ///
 /// - NT-1: a notification is shown only when the push rules say notify,
-///   notifications are enabled for the context, and the account is neither
-///   muted nor in do-not-disturb.
+///   notifications are enabled for the context, and the account is not in
+///   do-not-disturb.
 /// - NT-2: the answer's text is the message text only at the `full` level,
 ///   and the fixed text "New message" otherwise; the sender is named only
 ///   from the `sender` level up. The level is the lowest of the levels of
@@ -940,7 +929,7 @@ pub fn decide_notification<'a>(
     ensures
         answer@ == spec_notify(ev@, s, own@, already@),
         // NT-1. Shown only when allowed.
-        !(answer is Silent) ==> ev.push_notify && s.enabled && !s.muted && !s.do_not_disturb,
+        !(answer is Silent) ==> ev.push_notify && s.enabled && !s.do_not_disturb,
         // NT-3. Own accounts.
         !(answer is Silent) && !s.from_own_accounts ==> forall|i: int|
             0 <= i < own@.len() ==> #[trigger] own@[i] != ev.sender,
@@ -957,12 +946,13 @@ pub fn decide_notification<'a>(
         !(answer is Silent) ==> forall|i: int|
             0 <= i < already@.len() && (#[trigger] already@[i]).event == ev.event
                 ==> already@[i].account != ev.account,
-        // NT-21, NT-22. A new notification: the text is the event's exactly
-        // at `full` and, for an encrypted room, with the context's own
-        // setting on; the room is named exactly when the context allows it
+        // NT-21, NT-22, NT-30. A new notification: the text is the event's
+        // exactly at `full` and, for an encrypted room, with the context's
+        // own setting on, where the event has any; the room is named exactly when the context allows it
         // and the room has a name.
         answer matches NotifyAnswer::Show(shown) ==> {
-            &&& shown@.text == if s.content is Full && (!ev.encrypted || s.encrypted_text) {
+            &&& shown@.text == if s.content is Full && (!ev.encrypted || s.encrypted_text)
+                && ev@.body.len() > 0 {
                 ev@.body
             } else {
                 spec_fixed_text()
@@ -973,6 +963,9 @@ pub fn decide_notification<'a>(
                 None
             }
         },
+        // NT-30. No notification has an empty text.
+        answer matches NotifyAnswer::Show(shown) ==> shown@.text.len() > 0,
+        answer matches NotifyAnswer::Merge(merged) ==> merged@.text.len() > 0,
         // NT-21, NT-22. A merged notification shows neither against the
         // setting of the event's own context, and names no other room.
         answer matches NotifyAnswer::Merge(merged) ==> {
@@ -1056,6 +1049,9 @@ pub fn decide_notification<'a>(
         accounts.as_slice()[0]
     };
     accounts.push(own_named);
+    proof {
+        reveal_strlit("New message");
+    }
     let shows_sender = !matches!(level, ContentLevel::Generic);
     let shows_body = matches!(level, ContentLevel::Full) && (!ev.encrypted || encrypted_text);
     let sender = if shows_sender {
@@ -1063,7 +1059,7 @@ pub fn decide_notification<'a>(
     } else {
         None
     };
-    let text = if shows_body {
+    let text = if shows_body && !ev.body.is_empty() {
         ev.body
     } else {
         "New message"
@@ -1422,7 +1418,7 @@ proof fn lemma_named_of_prefix(a: Seq<Shown>, b: Seq<Shown>, event: SharedEvent,
 
 /// NT-1. Shown only when allowed: a notification is shown, new or merged,
 /// only when the push rules say notify, notifications are enabled for the
-/// context, and the account is neither muted nor in do-not-disturb.
+/// context, and the account is not in do-not-disturb.
 pub proof fn lemma_nt1_shown_only_when_allowed(
     ev: EventModel,
     s: NotifySettings,
@@ -1430,14 +1426,13 @@ pub proof fn lemma_nt1_shown_only_when_allowed(
     already: Seq<Shown>,
 )
     ensures
-        !(spec_notify(ev, s, own, already) is Silent) ==> ev.push_notify && s.enabled && !s.muted
+        !(spec_notify(ev, s, own, already) is Silent) ==> ev.push_notify && s.enabled
             && !s.do_not_disturb,
         !ev.push_notify ==> spec_notify(ev, s, own, already) == AnswerModel::Silent(
             Silence::PushRules,
         ),
         spec_silence(ev, s, own) is None <==> ev.push_notify && spec_thread_allows(ev) && s.enabled
-            && !s.muted && !s.do_not_disturb && !(spec_own_sender(ev.sender, own)
-            && !s.from_own_accounts),
+            && !s.do_not_disturb && !(spec_own_sender(ev.sender, own) && !s.from_own_accounts),
         spec_silence(ev, s, own) matches Some(reason) ==> spec_notify(ev, s, own, already)
             == AnswerModel::Silent(reason),
 {
@@ -1446,13 +1441,12 @@ pub proof fn lemma_nt1_shown_only_when_allowed(
 /// NT-1, NT-3, NT-9, the other way round: what a first event shows. With
 /// nothing shown before, an event is shown as a new notification exactly
 /// when nothing silences it: the push rules say notify, notifications are
-/// enabled for the context, the account is neither muted nor in
-/// do-not-disturb, the sender is no local account's user or those notify,
+/// enabled for the context, the account is not in do-not-disturb, the sender is no local account's user or those notify,
 /// and a thread reply is a mention or in a thread that is followed.
 pub proof fn lemma_nt1_what_a_first_event_shows(ev: EventModel, s: NotifySettings, own: Seq<u64>)
     ensures
         spec_notify(ev, s, own, Seq::empty()) is Show <==> {
-            &&& ev.push_notify && s.enabled && !s.muted && !s.do_not_disturb
+            &&& ev.push_notify && s.enabled && !s.do_not_disturb
             &&& s.from_own_accounts || !own.contains(ev.sender)
             &&& ev.thread matches Some(reply) ==> ev.push_highlight || reply.mode is All || (
             reply.mode is Subscribed && reply.subscription is Subscribed)
@@ -1482,8 +1476,6 @@ pub proof fn lemma_nt1_an_event_that_is_no_exception(
     ensures
         spec_notify(ev, s, own, already) == if !s.enabled {
             AnswerModel::Silent(Silence::Disabled)
-        } else if s.muted {
-            AnswerModel::Silent(Silence::Muted)
         } else if s.do_not_disturb {
             AnswerModel::Silent(Silence::DoNotDisturb)
         } else {
@@ -1530,8 +1522,9 @@ pub proof fn lemma_nt2_content(ev: EventModel, s: NotifySettings, already: Seq<S
 /// encrypted room the setting is not read: the other value gives the same
 /// text. In an encrypted room, the text is the event's exactly when the
 /// event's own context and every record that names the event are at `full`
-/// with the setting on; the hypothesis leaves out an event whose text is
-/// the fixed one, of which the two cannot be told apart.
+/// with the setting on; the hypothesis leaves out an event without a text,
+/// which gets the fixed one (NT-30), and one whose text is the fixed one, of
+/// which the two cannot be told apart.
 pub proof fn lemma_nt21_the_text_of_an_encrypted_room(
     ev: EventModel,
     s: NotifySettings,
@@ -1553,8 +1546,11 @@ pub proof fn lemma_nt21_the_text_of_an_encrypted_room(
             NotifySettings { encrypted_text: !s.encrypted_text, ..s },
             already,
         ).text,
-        ev.encrypted && ev.body != spec_fixed_text() ==> (spec_notification(ev, s, already).text
-            == ev.body <==> s.content is Full && s.encrypted_text && forall|i: int|
+        ev.encrypted && ev.body.len() > 0 && ev.body != spec_fixed_text() ==> (spec_notification(
+            ev,
+            s,
+            already,
+        ).text == ev.body <==> s.content is Full && s.encrypted_text && forall|i: int|
             0 <= i < already.len() && (#[trigger] already[i]).event == ev.event
                 ==> already[i].content is Full && already[i].encrypted_text),
 {
@@ -1620,7 +1616,6 @@ pub proof fn lemma_nt21_nt22_in_values(first: AcctRef, second: AcctRef)
                 from_own_accounts: false,
                 encrypted_text: true,
                 show_room: false,
-                muted: false,
                 do_not_disturb: false,
             };
             let closed = NotifySettings { encrypted_text: false, ..defaults };
@@ -1639,7 +1634,8 @@ pub proof fn lemma_nt21_nt22_in_values(first: AcctRef, second: AcctRef)
         }),
 {
     reveal_strlit("Den");
-    assert("Den"@.len() == 3);
+    reveal_strlit("hi");
+    assert("Den"@.len() == 3 && "hi"@.len() == 2);
 }
 
 /// NT-2, NT-4. A merged notification reveals no more than any account it
@@ -1889,7 +1885,6 @@ pub proof fn lemma_nt4_one_event_has_one_room_and_one_id(first: AcctRef, second:
                 from_own_accounts: false,
                 encrypted_text: true,
                 show_room: false,
-                muted: false,
                 do_not_disturb: false,
             };
             let kept = seq![spec_record(ev, s)];
@@ -1932,6 +1927,7 @@ pub proof fn lemma_nt4_one_event_has_one_room_and_one_id(first: AcctRef, second:
 {
     reveal_with_fuel(spec_named, 2);
     reveal_with_fuel(spec_merged_level, 2);
+    reveal_strlit("pay me");
 }
 
 /// NT-7. Account label and images: each account's label appears exactly

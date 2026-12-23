@@ -8,6 +8,8 @@ PanelSnap {
     label: "Navigator",
     plain_label: true,
     preview: false,
+    unread: false,
+    mentions: 0,
     model: Some(
         Navigator {
             account: Some(
@@ -27,12 +29,16 @@ PanelSnap {
                     space: false,
                     name: "Rooms outside spaces",
                     selected: true,
+                    unread: false,
+                    mentions: 0,
                 },
                 TabSnap {
                     key: "direct",
                     space: false,
                     name: "Direct messages",
                     selected: false,
+                    unread: true,
+                    mentions: 1,
                 },
             ],
             filter: "",
@@ -54,6 +60,7 @@ PanelSnap {
                     count: 0,
                     mentions: 0,
                     muted: false,
+                    level: None,
                     membership: "joined",
                     latest: None,
                 },
@@ -69,6 +76,7 @@ PanelSnap {
                     count: 1,
                     mentions: 1,
                     muted: false,
+                    level: None,
                     membership: "joined",
                     latest: None,
                 },

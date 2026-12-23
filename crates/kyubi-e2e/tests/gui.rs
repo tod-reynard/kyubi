@@ -1192,6 +1192,9 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     accessibility_contract(&ctl, "two timelines and the navigator");
     selecting_through_the_os_tree(&ctl);
 
+    // Of a room's ordinary messages none notifies by default (D500).
+    ctl.act("notifications::SetLevel", Some(json!({ "level": "all" })));
+
     // A scripted peer reads each message with its own sender.
     let read_a = ctl.run(&[
         "peer",
@@ -3502,21 +3505,14 @@ fn nav_entry<'a>(snapshot: &'a Value, account: &str, room: &str) -> Option<&'a V
         .find(|e| e["name"] == room)
 }
 
-/// What a room entry's label says of its badge, from the snapshot's
-/// `unread`, `count` and `mentions` (`labels::entry_label`).
+/// What a room entry's label says of its marks, from the snapshot's
+/// `unread` and `mentions` (`labels::marks_text`, D501).
 fn badge_text(entry: &Value) -> String {
-    let number = |key: &str| entry[key].as_u64().unwrap_or_default();
-    if entry["unread"] != true {
-        return "nothing unread".to_owned();
-    }
-    let unread = match number("count") {
+    match entry["mentions"].as_u64().unwrap_or_default() {
+        0 if entry["unread"] != true => "nothing unread".to_owned(),
         0 => "unread".to_owned(),
-        count => format!("{count} unread"),
-    };
-    match number("mentions") {
-        0 => unread,
-        1 => format!("{unread}, 1 mention"),
-        mentions => format!("{unread}, {mentions} mentions"),
+        1 => "1 mention".to_owned(),
+        mentions => format!("{mentions} mentions"),
     }
 }
 
@@ -3538,7 +3534,7 @@ fn is_row_time(head: &str, ms: u64) -> bool {
 
 /// The labels 11B added, read from GPUI's tree (TODO.md, "Labels that need
 /// data the models lack"): account 1's `archive` entry in the navigator
-/// says its unread count as the snapshot's badge gives it, once the room
+/// says its marks as the snapshot gives them, once the room
 /// has something unread, and the row of `text` in the archive's timeline
 /// reads "sender, time, text", its time the snapshot's in the local zone.
 #[expect(
@@ -3551,7 +3547,7 @@ fn entry_and_row_labels(ctl: &Ctl, sender: &str, text: &str) {
     ctl.act("workspace::OpenNavigator", None);
     ctl.act("navigator::BrowseAccount", Some(json!({ "account": 1 })));
     ctl.until("the archive's entry unread", Duration::from_secs(60), |s| {
-        (nav_entry(s, ACCOUNT, "archive")?["count"].as_u64()? > 0).then_some(())
+        (nav_entry(s, ACCOUNT, "archive")?["unread"] == true).then_some(())
     });
     let mut matched = None;
     let mut seen = Vec::new();
@@ -3646,7 +3642,8 @@ fn entry_and_row_labels(ctl: &Ctl, sender: &str, text: &str) {
 /// lack"). Account 1 alone is in the seeded `archive`, so each message
 /// `peer-a` sends there is one notification, which the automation session
 /// withholds and counts. The archive's timeline is open but not focused,
-/// so nothing reads its messages. At `notifications.content = sender` the
+/// so nothing reads its messages; it is set to "All messages", since by
+/// default only mentions notify (D500). At `notifications.content = sender` the
 /// body is "sender: New message"; at `full` it is "sender: text" (the room
 /// is not encrypted). With do-not-disturb on for one minute a message is
 /// shown in the timeline and not counted; once the minute is over, by the
@@ -3661,6 +3658,7 @@ fn with_the_notifier_the_content_levels_and_do_not_disturb_hold_and_labels_read(
     let ctl = launch_with_account_1(&fixture, "notifier");
     bring_kyubi_a_into(&ctl, ROOM);
     focus_room(&ctl, 1, ROOM);
+    ctl.act("notifications::SetLevel", Some(json!({ "level": "all" })));
     let withheld = |s: &Value| s["notifications"]["withheld"].as_u64().unwrap_or_default();
     let body = |s: &Value| {
         s["notifications"]["latest_body"]

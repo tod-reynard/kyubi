@@ -53,6 +53,9 @@ pub struct LevelFacts {
     /// the room's own: that of the space, the account, the profile or all
     /// profiles, or the default.
     pub outer: Level,
+    /// Whether the account is muted: `notifications.level` is `mute` in the
+    /// account as a whole, by the account's own value or one outside it.
+    pub account_muted: bool,
     /// Whether a policy sets `notifications.level`, so that `outer` is what
     /// it says.
     pub pinned: bool,
@@ -106,12 +109,16 @@ pub closed spec fn spec_mode_level(mode: RoomMode) -> Level {
 /// NL-1. The level that applies in a room: what a policy says, where one
 /// does; else the first there is of the room's own, that of its push rule on
 /// the homeserver, that of direct rooms where it is one, and the one from
-/// outside the room.
+/// outside the room. In a muted account a direct room that would take the
+/// level of direct ones is mute, and so is any room for which the scopes
+/// outside it say no louder level of their own.
 pub closed spec fn spec_room_level(f: LevelFacts) -> RoomLevel {
     if f.pinned {
         RoomLevel { level: f.outer, from: LevelFrom::Outer }
     } else if f.own is Some {
         RoomLevel { level: f.own->0, from: LevelFrom::Room }
+    } else if f.account_muted && (f.outer is Mute || (f.direct && f.direct_level is Some)) {
+        RoomLevel { level: Level::Mute, from: LevelFrom::Outer }
     } else if f.rule is Some {
         RoomLevel { level: spec_mode_level(f.rule->0), from: LevelFrom::Homeserver }
     } else if f.direct && f.direct_level is Some {
@@ -261,7 +268,12 @@ pub closed spec fn spec_room_push(level: Level, all_off: Option<bool>) -> RoomPu
 /// NL-1: a policy decides for every room. Without one the room's own comes
 /// first, then what another client set for the room on the homeserver, then
 /// `notifications.direct_level` in a direct room, and then what the scopes
-/// outside the room give. The function has no precondition and never panics.
+/// outside the room give. Muting an account silences its direct rooms and
+/// those another client set, and leaves alone only a room with a level of its
+/// own in kyubi and the rooms of a space with a louder one, which are as they
+/// were (D504). A direct room takes a space's level only where direct rooms
+/// have no level of their own. The function has no precondition and never
+/// panics.
 pub fn room_level(facts: LevelFacts) -> (r: RoomLevel)
     ensures
         r == spec_room_level(facts),
@@ -275,17 +287,47 @@ pub fn room_level(facts: LevelFacts) -> (r: RoomLevel)
         r.from is Homeserver && facts.rule == Some(RoomMode::Every) ==> r.level is All,
         r.from is Homeserver && facts.rule == Some(RoomMode::Mentions) ==> r.level is Mentions,
         r.from is Homeserver && facts.rule == Some(RoomMode::Nothing) ==> r.level is Mute,
-        r.from is Homeserver <==> !facts.pinned && facts.own is None && facts.rule is Some,
+        r.from is Homeserver <==> !facts.pinned && facts.own is None && facts.rule is Some && !(
+        facts.account_muted && (facts.outer is Mute || (facts.direct
+            && facts.direct_level is Some))),
         // NL-1. Else a direct room has the default of direct ones.
-        r.from is Direct <==> !facts.pinned && facts.own is None && facts.rule is None
-            && facts.direct && facts.direct_level is Some,
+        r.from is Direct <==> !facts.pinned && facts.own is None && !facts.account_muted
+            && facts.rule is None && facts.direct && facts.direct_level is Some,
         r.from is Direct ==> facts.direct_level == Some(r.level),
         // NL-1. Else, unset, the room defers outward.
-        r.from is Outer ==> r.level == facts.outer,
+        r.from is Outer ==> r.level == facts.outer || (facts.account_muted && facts.direct
+            && r.level is Mute),
         facts.own is None && facts.rule is None && (!facts.direct || facts.direct_level is None)
             ==> r.from is Outer,
+        // NL-1. A muted account is silent, but for a room or a space that
+        // sets a level itself, and a space's is not for direct rooms where
+        // those have one.
+        facts.account_muted && facts.outer is Mute && facts.own is None ==> r.level is Mute,
+        facts.account_muted && facts.direct && facts.direct_level is Some && facts.own is None
+            && !facts.pinned ==> r.level is Mute && r.from is Outer,
 {
-    RoomLevel { level: Level::Mute, from: LevelFrom::Outer }
+    if facts.pinned {
+        return RoomLevel { level: facts.outer, from: LevelFrom::Outer };
+    }
+    if let Some(level) = facts.own {
+        return RoomLevel { level, from: LevelFrom::Room };
+    }
+    if facts.account_muted && (matches!(facts.outer, Level::Mute) || (facts.direct
+        && facts.direct_level.is_some())) {
+        return RoomLevel { level: Level::Mute, from: LevelFrom::Outer };
+    }
+    if let Some(mode) = facts.rule {
+        let level = match mode {
+            RoomMode::Every => Level::All,
+            RoomMode::Mentions => Level::Mentions,
+            RoomMode::Nothing => Level::Mute,
+        };
+        return RoomLevel { level, from: LevelFrom::Homeserver };
+    }
+    match facts.direct_level {
+        Some(level) if facts.direct => RoomLevel { level, from: LevelFrom::Direct },
+        _ => RoomLevel { level: facts.outer, from: LevelFrom::Outer },
+    }
 }
 
 /// Decides what a message is by the push rule that matches it, `None` for
@@ -306,7 +348,17 @@ pub fn matched(rule: Option<RuleFacts>, predefined: bool) -> (m: Matched)
         m is Ordinary <==> (rule matches Some(rule) && rule.notifies && predefined && (
         rule.kind is Underride || rule.kind is PostContent)),
 {
-    Matched::Nothing
+    match rule {
+        Some(rule) if rule.notifies => match rule.kind {
+            RuleKind::Underride | RuleKind::PostContent => if predefined {
+                Matched::Ordinary
+            } else {
+                Matched::Loud
+            },
+            _ => Matched::Loud,
+        },
+        _ => Matched::Nothing,
+    }
 }
 
 /// Decides whether a level lets a message through to the decision about its
@@ -328,7 +380,11 @@ pub fn lets_through(level: Level, matched: Matched, in_thread: bool) -> (passes:
         // NL-3. A thread's replies are left to the thread rules.
         in_thread && !(level is Mute) ==> (passes <==> !(matched is Nothing)),
 {
-    false
+    match (level, matched) {
+        (Level::Mute, _) | (_, Matched::Nothing) => false,
+        (_, Matched::Loud) | (Level::All, Matched::Ordinary) => true,
+        (Level::Mentions | Level::Quiet, Matched::Ordinary) => in_thread,
+    }
 }
 
 /// Decides what "Does this notify?" names as the rule for a message. `rule`
@@ -355,7 +411,14 @@ pub fn why_rule(level: Level, rule: Option<RuleFacts>, predefined: bool, in_thre
         // NL-7. What its rule leaves out keeps that rule's own reason.
         !(level is Mute) && (rule is None || !rule->0.notifies) ==> why == spec_classify_rule(rule),
 {
-    PushRule::Unknown
+    let passes = lets_through(level, matched(rule, predefined), in_thread);
+    let left_out = matches!(matched(rule, predefined), Matched::Ordinary) && !passes;
+    match (classify_rule(rule), level) {
+        (PushRule::AllOff, _) => PushRule::AllOff,
+        (_, Level::Mute) => PushRule::RoomMuted,
+        _ if left_out => PushRule::RoomMentionsOnly,
+        (own, _) => own,
+    }
 }
 
 /// Decides what a level lets through of a room's ordinary messages, for the
@@ -379,7 +442,13 @@ pub fn room_push(level: Level, all_off: Option<bool>) -> (push: RoomPush)
         ),
         push is Nothing ==> forall|m: Matched, t: bool| !#[trigger] spec_lets_through(level, m, t),
 {
-    RoomPush::Unknown
+    match (all_off, level) {
+        (None, _) => RoomPush::Unknown,
+        (Some(true), _) => RoomPush::AllOff,
+        (Some(false), Level::All) => RoomPush::Every,
+        (Some(false), Level::Mentions | Level::Quiet) => RoomPush::Mentions,
+        (Some(false), Level::Mute) => RoomPush::Nothing,
+    }
 }
 
 /// Decides the marks a room shows under a level. `badge` is what its unread
@@ -403,7 +472,16 @@ pub fn level_marks(level: Level, badge: RoomBadge) -> (shown: RoomBadge)
         // NL-4. Muted: nothing at all.
         level is Mute ==> !shown.unread && shown.count == 0,
 {
-    RoomBadge { unread: false, count: 0, mentions: 0 }
+    let mentions = badge.mentions;
+    match level {
+        Level::Mute => RoomBadge { unread: false, count: 0, mentions: 0 },
+        Level::Quiet => RoomBadge { unread: mentions > 0, count: mentions, mentions },
+        Level::All | Level::Mentions => RoomBadge {
+            unread: badge.unread || mentions > 0,
+            count: mentions,
+            mentions,
+        },
+    }
 }
 
 /// Decides the marks of several rooms together, for the space or the tab that
@@ -425,7 +503,55 @@ pub fn total_marks(rooms: &[(u64, RoomBadge)]) -> (shown: RoomBadge)
             #[trigger] rooms@[i]).1.mentions,
         rooms@.len() == 0 ==> !shown.unread && shown.count == 0,
 {
-    RoomBadge { unread: true, count: 0, mentions: 0 }
+    let mut unread = false;
+    let mut mentions: u64 = 0;
+    let mut i: usize = 0;
+    while i < rooms.len()
+        invariant
+            i <= rooms@.len(),
+            unread <==> exists|k: int| 0 <= k < i && (#[trigger] rooms@[k]).1.unread,
+            mentions == spec_held(spec_mentions(rooms@, i as nat)),
+            forall|k: int|
+                0 <= k < i && spec_first(rooms@, k) ==> mentions >= (
+                #[trigger] rooms@[k]).1.mentions,
+        decreases rooms@.len() - i,
+    {
+        let (key, badge) = rooms[i];
+        if badge.unread {
+            unread = true;
+        }
+        // Only a room with mentions is looked for among the rows before it.
+
+        if badge.mentions > 0 && stands_first(rooms, i, key) {
+            mentions = mentions.saturating_add(badge.mentions);
+        }
+        i += 1;
+    }
+    RoomBadge { unread, count: mentions, mentions }
+}
+
+/// Whether the room `key`, at place `at`, stands nowhere before it.
+fn stands_first(rooms: &[(u64, RoomBadge)], at: usize, key: u64) -> (first: bool)
+    requires
+        at < rooms@.len(),
+        key == rooms@[at as int].0,
+    ensures
+        first == spec_first(rooms@, at as int),
+{
+    let mut j: usize = 0;
+    while j < at
+        invariant
+            j <= at < rooms@.len(),
+            key == rooms@[at as int].0,
+            forall|k: int| 0 <= k < j ==> (#[trigger] rooms@[k]).0 != key,
+        decreases at - j,
+    {
+        if rooms[j].0 == key {
+            return false;
+        }
+        j += 1;
+    }
+    true
 }
 
 /// Decides how many of a room's unread messages notify at its level, for the
@@ -444,7 +570,15 @@ pub fn notifying(level: Level, messages: u64, mentions: u64) -> (count: u64)
         // NL-6. Nothing that notifies is left out.
         count == 0 <==> level is Mute || (mentions == 0 && (messages == 0 || !(level is All))),
 {
-    messages
+    match level {
+        Level::All => if messages >= mentions {
+            messages
+        } else {
+            mentions
+        },
+        Level::Mentions | Level::Quiet => mentions,
+        Level::Mute => 0,
+    }
 }
 
 /// NL-1 in values. Unset everywhere but outermost, every room that is not
@@ -461,6 +595,7 @@ pub proof fn lemma_nl1_a_room_defers_outward(direct_level: Option<Level>)
                         direct: false,
                         direct_level,
                         outer,
+                        account_muted: false,
                         pinned: false,
                     },
                 ).level;
@@ -477,11 +612,63 @@ pub proof fn lemma_nl1_a_room_defers_outward(direct_level: Option<Level>)
                 direct: true,
                 direct_level,
                 outer: Level::All,
+                account_muted: false,
                 pinned: false,
             };
             &&& spec_room_level(there).level is Mute
             &&& spec_room_level(LevelFacts { own: Some(Level::Quiet), ..there }).level is Quiet
         }),
+{
+}
+
+/// NL-1 in values, for a muted account. A direct room is silent though
+/// direct rooms are at `all`, and so is a room that another client set to
+/// notify of everything. A room's own level still wins. A space's louder
+/// level reaches its rooms, but not a direct one, and not one that another
+/// client muted. A space at `mute` mutes no direct room of an account that is
+/// not muted.
+pub proof fn lemma_nl1_a_muted_account_is_silent(direct: bool, rule: Option<RoomMode>)
+    ensures
+        ({
+            let muted = LevelFacts {
+                own: None,
+                rule,
+                direct,
+                direct_level: Some(Level::All),
+                outer: Level::Mute,
+                account_muted: true,
+                pinned: false,
+            };
+            let in_space = LevelFacts { outer: Level::Mentions, rule: None, ..muted };
+            let hushed = LevelFacts { rule: Some(RoomMode::Nothing), ..in_space };
+            &&& spec_room_level(muted) == RoomLevel { level: Level::Mute, from: LevelFrom::Outer }
+            &&& spec_room_level(LevelFacts { own: Some(Level::All), ..muted }).level is All
+            &&& spec_room_level(LevelFacts { direct: false, ..in_space }).level is Mentions
+            &&& spec_room_level(LevelFacts { direct: true, ..in_space }).level is Mute
+            &&& spec_room_level(hushed).level is Mute
+            &&& spec_room_level(
+                LevelFacts { account_muted: false, direct: true, rule: None, ..muted },
+            ).level is All
+        }),
+{
+}
+
+/// How loud a level is.
+pub open spec fn spec_loudness(level: Level) -> int {
+    match level {
+        Level::Mute => 0,
+        Level::Quiet => 1,
+        Level::Mentions => 2,
+        Level::All => 3,
+    }
+}
+
+/// NL-1. Muting an account makes no room louder: with the same facts else,
+/// a room of a muted account is at the level it would have, or lower.
+pub proof fn lemma_nl1_muting_makes_nothing_louder(f: LevelFacts)
+    ensures
+        spec_loudness(spec_room_level(LevelFacts { account_muted: true, ..f }).level)
+            <= spec_loudness(spec_room_level(LevelFacts { account_muted: false, ..f }).level),
 {
 }
 
@@ -580,6 +767,19 @@ pub proof fn lemma_nl5_a_space_in_values(a: RoomBadge, b: RoomBadge)
             seq![(2u64, b), (1u64, a)],
         ),
 {
+    reveal_with_fuel(spec_mentions, 4);
+    let two = (1u64, RoomBadge { unread: true, count: 2, mentions: 2 });
+    let dot = (2u64, RoomBadge { unread: true, count: 0, mentions: 0 });
+    let one = (3u64, RoomBadge { unread: true, count: 1, mentions: 1 });
+    let none = (4u64, RoomBadge { unread: false, count: 0, mentions: 0 });
+    assert(seq![two, dot, one][0].1.unread);
+    let again = seq![two, one, two];
+    assert(again[0].1.unread);
+    assert(again[0].0 == again[2].0);
+    assert(seq![dot, none][0].1.unread);
+    let ab = seq![(1u64, a), (2u64, b)];
+    let ba = seq![(2u64, b), (1u64, a)];
+    assert(ab[0] == ba[1] && ab[1] == ba[0]);
 }
 
 } // verus!

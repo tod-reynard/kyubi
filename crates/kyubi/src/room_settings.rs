@@ -22,8 +22,8 @@
 
 use gpui::{App, AsyncApp, BorrowAppContext as _};
 use kyubi_matrix::account::room_settings::{
-    RoomEdit, RoomEditKind, RoomLookup, RoomReportRequest, RoomRequest, RoomsGiven, SpaceSetting,
-    SpacesLookup,
+    RoomEdit, RoomEditKind, RoomLookup, RoomReportRequest, RoomRequest, RoomsGiven, RoomsLookup,
+    RoomsOwn, SpaceSetting, SpacesLookup,
 };
 use kyubi_matrix::storage::rooms::RoomsRead;
 use kyubi_settings::edit::EditOp;
@@ -65,6 +65,12 @@ pub(crate) fn serve(mut requests: mpsc::UnboundedReceiver<RoomRequest>, cx: &mut
                 RoomRequest::Spaces(lookup) => {
                     if let Some(settings) = cx.try_global::<SettingsGlobal>() {
                         let values = in_spaces(&settings.0, &lookup);
+                        let _gone = lookup.reply.send(values);
+                    }
+                }
+                RoomRequest::Rooms(lookup) => {
+                    if let Some(settings) = cx.try_global::<SettingsGlobal>() {
+                        let values = in_rooms(&settings.0, &lookup);
                         let _gone = lookup.reply.send(values);
                     }
                 }
@@ -110,6 +116,26 @@ fn in_spaces(settings: &Settings, lookup: &SpacesLookup) -> Vec<SpaceSetting> {
         .in_spaces(&lookup.account, &spaces, &lookup.graph, &lookup.key)
         .into_iter()
         .map(|(own, applies)| SpaceSetting { own, applies })
+        .collect()
+}
+
+/// What a setting is in each of an account's rooms.
+fn in_rooms(settings: &Settings, lookup: &RoomsLookup) -> Vec<Option<RoomsOwn>> {
+    let rooms: Vec<_> = lookup
+        .rooms
+        .iter()
+        .map(|(id, facts)| (id.as_str(), *facts))
+        .collect();
+    settings
+        .in_rooms(&lookup.account, &rooms, &lookup.graph, &lookup.key)
+        .into_iter()
+        .map(|found| {
+            found.map(|found| RoomsOwn {
+                value: found.value,
+                own: found.own,
+                locked: found.locked,
+            })
+        })
         .collect()
 }
 

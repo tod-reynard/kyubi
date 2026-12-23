@@ -1719,14 +1719,26 @@ learns what the notification shows: by default "New message" and the
 account's user ID (since 2026-12-17,
 [D96](architecture.md#decision-records); its label before, and still the
 labels where several accounts share the notification), more only where
-`notifications.content` allows it, and never an encrypted room's text.
-Item 5: row 25. Item 8: nothing is handed to the OS to fetch; there is
-no image path. Item 13: the text is the core's answer; no local time or
-file name is added. Item 15: Windows' toast database (cleared as above),
-the registry entry above, a notification daemon's own history on Linux
-(GNOME keeps one; inferred) and Notification Center's database on macOS
-(inferred). Item 16: the settings editor names the operating system as
-the receiver in `notifications.content`'s description.
+the settings allow it: the sender at `sender`, the message text at
+`full`, and the room's name with `notifications.show_room` on. At `full`
+that includes the decrypted text of encrypted messages, unless
+`notifications.show_encrypted_text` is off
+([D503](architecture.md#decision-records), reviewed again 2026-12-23):
+text that the homeserver cannot read is then in the hands of the
+operating system and of whatever it forwards notifications to. The text
+counts as encrypted where the message came encrypted, whatever the
+room's state says (NT-11). Item 5: row 25. Item 8: nothing is handed to
+the OS to fetch; there is no image path. Item 13: the text is the core's
+answer; no local time or file name is added. Item 15: Windows' toast
+database (cleared as above), the registry entry above, a notification
+daemon's own history on Linux (GNOME keeps one; inferred) and
+Notification Center's database on macOS (inferred). Item 16: the
+settings editor names the operating system as the receiver in the
+descriptions of `notifications.content`,
+`notifications.show_encrypted_text` and `notifications.show_room`, and
+says that it can keep notifications and pass them on. Turning one of
+them off does not take back what was shown before; turning notifications
+off does, on Windows (item 15).
 
 - `notifications.content` (room scope, values `generic`, `sender`,
   `full`, default `generic`). `generic` shows "New message" and the
@@ -1734,6 +1746,12 @@ the receiver in `notifications.content`'s description.
   `notifications.show_account` off leaves the user ID out. Whether a
   notification is shown, and its text, are computed in `kyubi-core`
   (D15); the shell hands the result to the OS.
+- `notifications.show_encrypted_text` (room scope, default `true`).
+  Whether `full` shows the text of encrypted messages; off, their
+  notifications name the sender and say "New message". It reveals
+  nothing under the defaults, since only `full` shows any text.
+- `notifications.show_room` (room scope, default `false`). Whether the
+  title names the room, by its `m.room.name` alone, at every level.
 - `notifications.images` (room scope, default `false`). Showing an
   avatar would mean writing a decrypted image file for the OS to read.
 - The OS is never handed a URL to fetch.
@@ -4123,6 +4141,8 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | Fixed: links | `matrix:` and matrix.to parsed locally, never fetched; other links copy-only on Tor accounts and confirmed with the full URL otherwise; `file:` and UNC paths never linkified | n/a | n/a | P |
 | Fixed: client-side third-party fetches (previews, GIFs, map tiles) | None in the first release. If added: off by default, only on an explicit user action, isolated slot per destination under Tor | n/a | n/a | P |
 | `notifications.content` | `generic` | room | replace\* | P |
+| `notifications.show_encrypted_text` | `true`, which has an effect only where `notifications.content` is `full` | room | replace\* | D78, D503 |
+| `notifications.show_room` | `false` | room | replace\* | D78, D503 |
 | `notifications.images` | `false` | room | replace\* | P |
 | `privacy.at_rest.key_storage` | `keyring`, with automatic passphrase fallback | application | replace | D14 (details P) |
 | `privacy.logs.to_file` | `false`; when `true`, encrypted redacted JSON Lines files under `<cache>/logs/` | application | replace | D22 (P), D74 |
