@@ -21,7 +21,7 @@ use gpui::{
     VisualTestContext, point, px,
 };
 use kyubi_core::layout::OpenKind;
-use kyubi_matrix::account::rows::{RoomKey, TimelineRow};
+use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
 use kyubi_matrix::storage::AcctId;
 
 use super::super::Workspace;
@@ -1181,10 +1181,23 @@ fn successive_messages_of_one_person_have_one_head(cx: &mut TestAppContext) {
     move_to(cx, before[1].center());
     draw(cx);
     assert_eq!(frames(cx), before, "pointing at a row moves nothing");
+    // B710: the pointed row's buttons are on the row, where the pointer
+    // gets to them; those of the row the keys are on leave its words clear.
     let buttons: &'static str = format!("row-buttons-{panel}-2").leak();
-    let buttons = cx.debug_bounds(buttons).expect("the pointed row's buttons");
+    let pointed = cx.debug_bounds(buttons).expect("the pointed row's buttons");
+    let middle = before[1].center().y;
+    assert!(pointed.top() < middle && pointed.bottom() > middle, "on it");
+    workspace.update(cx, |ws, cx| {
+        ws.timeline_ui.entry(panel).or_default().selected = Some(RowKey(3));
+        cx.notify();
+    });
+    cx.simulate_keystrokes("k");
+    draw(cx);
+    let keyed = cx
+        .debug_bounds(buttons)
+        .expect("the selected row's buttons");
     let words = before[1].top() + px(10.);
-    assert!(buttons.bottom() < words, "clear of the message's words");
+    assert!(keyed.bottom() < words, "clear of the message's words");
 
     feed(
         &workspace,

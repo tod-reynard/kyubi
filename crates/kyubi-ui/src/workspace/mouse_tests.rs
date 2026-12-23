@@ -12,7 +12,9 @@ use gpui::{
 };
 use gpui_component::Root;
 use kyubi_core::layout::{Axis, OpenKind, Side};
-use kyubi_matrix::account::rows::{Reaction, RoomKey, RowKey, Shield, TimelineRow, UserKey};
+use kyubi_matrix::account::rows::{
+    Reaction, RoomKey, RowKey, RowReader, Shield, TimelineRow, UserKey,
+};
 use kyubi_settings::groups::KeymapPreset;
 
 use super::Workspace;
@@ -540,6 +542,112 @@ fn the_keys_show_who_reacted(cx: &mut TestAppContext) {
     assert_eq!(selected(cx), Some(RowKey(3)), "the selection stays");
 }
 
+/// The middle of message `row`'s button `name`.
+fn button(cx: &mut VisualTestContext, p: u64, row: u64, name: &str) -> Point<Pixels> {
+    let id = format!("kyubi.panel.timeline.{p}.row.{row}.{name}");
+    cx.update(|window, cx| {
+        let all = Pressables::drawn(window, cx);
+        let button = all.iter().find(|d| d.id.as_ref() == id);
+        button.expect("the button is drawn").bounds.center()
+    })
+}
+
+/// B710, D700: the pointer reaches the buttons of the message it is on by the
+/// straight way from anywhere in it, for a message with a head or without
+/// (D264), the topmost and the last too: on the way the buttons stay where
+/// they are and stay that message's, and a press replies to it.
+#[gpui::test]
+fn the_pointer_reaches_a_message_s_buttons(cx: &mut TestAppContext) {
+    let said = |key: u64, person: u64, minute: u64| {
+        let mut row = message_row(key, false);
+        row.sender = Some(UserKey(person));
+        row.time = Some(1_765_000_000_000 + minute * 60_000);
+        row
+    };
+    // 6 and 9 have a head; 7 and 8 follow 6, and 10 follows 9.
+    let rows = vec![
+        said(6, 1, 0),
+        said(7, 1, 1),
+        said(8, 1, 2),
+        said(9, 2, 3),
+        said(10, 2, 4),
+    ];
+    let (ws, cx, p) = room(cx, rows);
+    for width in [1400., 700., 420.] {
+        cx.simulate_resize(size(px(width), px(700.)));
+        settle(cx);
+        for row in 6..=10 {
+            for selected in [None, Some(row), Some(row + 1), Some(row - 1)] {
+                ws.update(cx, |ws, cx| {
+                    ws.timeline_ui.entry(p).or_default().selected = selected.map(RowKey);
+                    ws.list_keys = Some(p);
+                    cx.notify();
+                });
+                let frame = bounds(cx, &format!("row-{p}-{row}-frame"));
+                for down in [0.15, 0.5, 0.85] {
+                    let from = point(
+                        frame.left() + frame.size.width * 0.2,
+                        frame.top() + frame.size.height * down,
+                    );
+                    let case = format!("{width}, row {row}, {selected:?}, {down}");
+                    point_at(cx, from);
+                    let buttons = bounds(cx, &format!("row-buttons-{p}-{row}"));
+                    let reply = button(cx, p, row, "reply");
+                    for step in 1..=24_u8 {
+                        point_at(cx, from + (reply - from) * (f32::from(step) / 24.));
+                        assert_eq!(
+                            found(cx, &format!("row-buttons-{p}-{row}")),
+                            Some(buttons),
+                            "{case}, step {step}"
+                        );
+                    }
+                    cx.simulate_click(reply, NONE);
+                    settle(cx);
+                    ws.update(cx, |ws, _| {
+                        let shown = ws.timeline_ui.entry(p).or_default();
+                        let to = shown.reply_to.take().map(|reply| reply.0);
+                        assert_eq!(to, Some(RowKey(row)), "{case}");
+                        ws.list_keys = Some(p);
+                    });
+                }
+            }
+        }
+    }
+}
+
+/// The React button opens the emoji picker for its message, which keeps its
+/// buttons where they are while the picker is open, and sends nothing by
+/// itself.
+#[gpui::test]
+fn the_react_button_opens_the_picker(cx: &mut TestAppContext) {
+    let mut follows = message_row(7, false);
+    let mut first = message_row(6, false);
+    for (row, minute) in [(&mut first, 0), (&mut follows, 1)] {
+        row.sender = Some(UserKey(1));
+        row.time = Some(1_765_000_000_000 + minute * 60_000);
+    }
+    let (ws, cx, p) = room(cx, vec![first, follows]);
+    for row in [6, 7] {
+        let frame = bounds(cx, &format!("row-{p}-{row}-frame"));
+        point_at(cx, frame.center());
+        let buttons = bounds(cx, &format!("row-buttons-{p}-{row}"));
+        let react = button(cx, p, row, "react");
+        point_at(cx, react);
+        cx.simulate_click(react, NONE);
+        settle(cx);
+        cx.update(|_, cx| {
+            assert_eq!(ws.read(cx).picking_reaction(p, RowKey(row)), Some(false));
+        });
+        cx.simulate_keystrokes("h e a");
+        settle(cx);
+        let now = found(cx, &format!("row-buttons-{p}-{row}"));
+        assert_eq!(now, Some(buttons), "row {row}");
+        cx.simulate_keystrokes("escape");
+        settle(cx);
+        cx.update(|_, cx| assert!(ws.read(cx).emoji_picker.is_none()));
+    }
+}
+
 /// B216: a message's buttons stand beside every message's notes, time and
 /// readers, whether it is pointed at or selected, in a wide panel and a
 /// narrow one, with a head or without (D264), and the shield's tooltip opens
@@ -559,13 +667,20 @@ fn a_messages_buttons_leave_its_marks_alone(cx: &mut TestAppContext) {
     // The first and the last have a head, and the three between them none.
     let mut last = marked(10, true);
     last.time = Some(1_765_000_900_000);
-    let rows = vec![
+    let mut rows = vec![
         marked(6, true),
         marked(7, true),
         marked(8, false),
         marked(9, true),
         last,
     ];
+    // Somebody read up to 6, 8 and 9, and nobody's place is the others'.
+    for (at, reader) in [(0, 11), (2, 12), (3, 13)] {
+        rows[at].readers.push(RowReader {
+            person: person(reader, Some("Ren"), "@ren:example.org"),
+            at: None,
+        });
+    }
     let (ws, cx, p) = room(cx, rows);
     for width in [1400., 700., 420.] {
         cx.simulate_resize(size(px(width), px(700.)));
@@ -584,9 +699,10 @@ fn a_messages_buttons_leave_its_marks_alone(cx: &mut TestAppContext) {
                     let headed = [6, 10].contains(&other);
                     let avatar = found(cx, &format!("row-{p}-{other}-avatar"));
                     assert_eq!(avatar.is_some(), headed, "{other}");
-                    for part in ["marks", "time", "readers-column"] {
+                    for part in ["marks", "time", "readers"] {
                         let Some(marks) = found(cx, &format!("row-{p}-{other}-{part}")) else {
-                            assert_eq!((other, part), (8, "marks"), "it has no notes");
+                            let none = [(8, "marks"), (7, "readers"), (10, "readers")];
+                            assert!(none.contains(&(other, part)), "{part} of {other}");
                             continue;
                         };
                         assert!(

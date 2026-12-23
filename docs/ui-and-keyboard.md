@@ -4145,8 +4145,10 @@ names the subject by its per-process key and `at` a place in the window.
   the pointer from none, so that a shield's reason opens under it (`g n`
   says it by key). Nothing is selected by pointing. A press on one acts
   on its message and selects it. The selected message keeps its own,
-  with their names and keys drawn. After a key press the message pointed
-  at shows none until the pointer moves.
+  with their names and keys drawn. *React* opens the
+  [emoji picker](#the-emoji-picker), and the buttons stay where they are
+  while it is open (D700). After a key press the message pointed at
+  shows none until the pointer moves.
 - **Scroll bars.** The timeline, a thread, an event panel, the thread
   list, the member list, the navigator's rooms, its rail and its
   *On screen* list, the log and a record's details, the settings, the
@@ -4959,9 +4961,14 @@ it is drawn without its sender's avatar, name and user ID.
   answering nothing, since its row shows no quote.
 - The row's notes stand at the right of its text. Its time shows where
   the avatar would stand while the row is pointed at or selected, and
-  the row's height is the same either way. Its buttons (D206) stand over
-  the end of the row above, clear of its own words and of the notes and
-  readers of both rows (B216).
+  the row's height is the same either way.
+- Its buttons (D206) lie on the row itself while the pointer is used,
+  over the end of its first line and as high as that line, so the
+  pointer gets to them without crossing another message, whose own
+  buttons would take their place (D700). The row above has the selected
+  message's buttons at its end while the keys are used, so that the
+  selected message can be read whole. Either way they are clear of the
+  notes and the readers (B216).
 - The rows of a run stand closer together than two people's messages,
   and the background of one's own messages runs through.
 - The row's label and its snapshot name the sender and the time as

@@ -10548,3 +10548,33 @@ order, in place of the order in which the sets were built.
 
 Reason: a name is what a reader looks for in such a list.
 `named_sets_are_listed_by_name` in `kyubi-settings` checks both.
+
+### D700. A message's buttons are where the pointer can get to them (accepted; the choices listed as proposed are proposed)
+
+The owner reported on 2026-12-23 that the buttons of messages under one
+name could not be clicked, since they moved away, and asked for a button
+that opens the emoji picker instead of one that sends a thumbs-up. This
+adds to D206 and D264.
+
+- **On the message's own row.** A message without a head has no line
+  with a name to put its buttons on. They stood over the row above, so
+  the pointer entered that row on its way, and its buttons, another row
+  further up, took their place. While the pointer is used they now lie
+  over the end of the message's own first line and cover its height: no
+  other row is between them and any place on the message.
+- **They cover little.** Where the row has no notes and nobody's read
+  receipt, they stand at its right edge, mostly beside the words
+  (**proposed**).
+- **With the keys** the selected message's buttons stand over the end of
+  the row above, with their names, so that it can be read whole while
+  the selection moves (**proposed**). Moving the pointer brings them to
+  the row.
+- **The row stays marked as pointed at** while the pointer is on its
+  buttons, so it is plain which message they act on.
+- **React opens the picker** (`timeline::PickReaction`), whose first
+  entries are the common reactions, for the message pointed at and the
+  selected one. The buttons stay as they are while it is open. The
+  letters that react at once (D303) and the menu's entries stay.
+
+Reason: a button that moves away from the pointer cannot be used, and
+one that sends something at a press should say what.

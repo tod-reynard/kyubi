@@ -30,6 +30,7 @@ use gpui::{
     WeakEntity, Window, anchored, deferred, div, list, prelude::*, uniform_list,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
+use kyubi_core::appearance::LastInput;
 use kyubi_core::completion::{GridPlace, GridStep, MenuStep, grid_move, menu_move};
 use kyubi_matrix::account::image_packs::{ImagePack, PackImage};
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
@@ -37,6 +38,7 @@ use kyubi_matrix::account::rows::{RoomKey, RowKey};
 use super::Workspace;
 use super::custom_emoji::{self, from_pack, pack_name, placed, written};
 use super::key_tip::plain_tip;
+use super::keys_mark::last_input;
 use super::messages_at::MessagesAt;
 use super::row_actions::Act;
 use crate::a11y::{Pressable as _, click_handler, shortcut};
@@ -335,6 +337,8 @@ const OVERDRAW: f32 = 100.;
 pub(super) struct OpenPicker {
     at: MessagesAt,
     of: For,
+    /// Whether a key opened it.
+    by_key: bool,
     view: Entity<EmojiPicker>,
 }
 
@@ -1267,10 +1271,18 @@ impl Workspace {
         self.emoji_picker = Some(OpenPicker {
             at,
             of,
+            by_key: last_input(window) == LastInput::Key,
             view: picker,
         });
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// Whether the picker is open for a reaction to message `key` of panel
+    /// `p`, and then whether a key opened it.
+    pub(super) fn picking_reaction(&self, p: u64, key: RowKey) -> Option<bool> {
+        let open = self.emoji_picker.as_ref()?;
+        (open.at.panel.raw() == p && open.of == For::Reaction(key)).then_some(open.by_key)
     }
 
     /// `composer::PickEmoji`: opens the picker for the focused panel's

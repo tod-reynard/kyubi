@@ -105,6 +105,11 @@ impl Pointed {
         self.buttons.or(self.row)
     }
 
+    /// Whether the pointer is on the buttons of message `key`.
+    pub(super) fn at_buttons(self, key: RowKey) -> bool {
+        self.buttons == Some(key)
+    }
+
     /// The pointer reached `at` of message `key` (`over`) or left it.
     /// Whether another message is pointed at now.
     ///

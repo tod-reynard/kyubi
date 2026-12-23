@@ -24,6 +24,7 @@ use gpui::{
 };
 use gpui_base::ElementExt as _;
 use gpui_base::input::{Textarea, TextareaState};
+use kyubi_core::appearance::LastInput;
 use kyubi_core::layout::{NodeView, PanelId};
 use kyubi_core::renderer::UnsupportedEvents;
 use kyubi_core::room_sidebar::SidebarList;
@@ -1505,6 +1506,8 @@ impl Workspace {
             label.push_str(&text);
         }
         let run = drawn_rows.runs.get(ix).copied().unwrap_or(Run::ALONE);
+        let readers = row_readers::at_row(rows, places, ix);
+        let read = readers.len() > 0;
         let frame = RowFrame {
             view: "timeline",
             id: format!("row-{p}"),
@@ -1516,7 +1519,7 @@ impl Workspace {
             selected,
             shown,
             label,
-            readers: Some(row_readers::at_row(rows, places, ix)),
+            readers: Some(readers),
             run,
             select: Box::new(accounts::SelectRow { row: r.key.0 }),
         };
@@ -1526,26 +1529,42 @@ impl Workspace {
         self.row_frame(frame, below)
             .on_hover(Self::pointed_at(p, r.key, PointedAt::Row, cx))
             .map(|d| {
-                let pointed = self.timeline_ui.get(&p).and_then(|u| u.pointed.message());
-                // The keys act on the selected message, so its buttons name
-                // them; those of the one pointed at are icons alone.
-                let named = selected && shown;
-                if named || pointed == Some(r.key) {
-                    // How many notes the row above has beside its text, for
-                    // a message without a head (D264).
-                    let above = (!run.head).then(|| {
-                        let above = drawn_rows.runs.get(..ix)?.iter().rposition(|r| r.goes_on)?;
-                        let beside = !drawn_rows.runs.get(above)?.head;
-                        let notes = self.row_notes(Reader::Eye, rows.get(above)?).len();
-                        beside.then_some(notes)
-                    });
-                    let above = above.map(Option::unwrap_or_default);
-                    d.child(self.render_row_buttons(p, account, r, (named, above), cx))
-                } else {
-                    d
+                match self.row_buttons_as(p, r.key, selected && shown, run.head) {
+                    Some(as_) => {
+                        // How many notes the row above has beside its text.
+                        let above = (as_ == ButtonsAs::Above).then(|| {
+                            let above =
+                                drawn_rows.runs.get(..ix)?.iter().rposition(|r| r.goes_on)?;
+                            let beside = !drawn_rows.runs.get(above)?.head;
+                            let notes = self.row_notes(Reader::Eye, rows.get(above)?).len();
+                            beside.then_some(notes)
+                        });
+                        let above = above.flatten().unwrap_or_default();
+                        d.child(self.render_row_buttons(p, account, r, (as_, above, read), cx))
+                    }
+                    None => d,
                 }
             })
             .into_any_element()
+    }
+
+    /// Whether message `key` of panel `p` has its buttons drawn, and how.
+    /// `keyed` says whether it is the selected message and the panel's list
+    /// holds the keys, `head` whether it has a head (D264).
+    fn row_buttons_as(&self, p: u64, key: RowKey, keyed: bool, head: bool) -> Option<ButtonsAs> {
+        let by_key = self.frame_keys.last_input == Some(LastInput::Key);
+        let keys_lead = by_key && self.list_keys == Some(p);
+        // While its reactions are picked they stay as they were (B710).
+        let picking = self.picking_reaction(p, key);
+        let pointed = self.timeline_ui.get(&p).and_then(|u| u.pointed.message()) == Some(key);
+        // The keys act on the selected message, so its buttons name them;
+        // those of the one pointed at are icons alone.
+        let named = picking.unwrap_or(keyed && (head || by_key));
+        (picking.is_some() || keyed || (pointed && !keys_lead)).then_some(match (head, named) {
+            (true, named) => ButtonsAs::OnHead { named },
+            (false, true) => ButtonsAs::Above,
+            (false, false) => ButtonsAs::OnLine,
+        })
     }
 
     /// The hover handler of a message's row or of its buttons, which shows
@@ -1812,6 +1831,13 @@ impl Workspace {
         };
         // Drawn as selected only while the panel's list holds the keys.
         let marked = selected && shown;
+        // The buttons take the pointer from the row they lie on, which
+        // still looks pointed at.
+        let on_buttons = self
+            .timeline_ui
+            .get(&p)
+            .is_some_and(|ui| ui.pointed.at_buttons(r.key))
+            && self.frame_keys.last_input != Some(LastInput::Key);
         // D125: every text of the head stands at the head's top and is
         // painted with its baseline on one device pixel row; the sender
         // line takes the free space, and the notes and the time stand at
@@ -1861,7 +1887,7 @@ impl Workspace {
                 .text_color(t.text_muted)
                 .line_height(scaled(TEXT * BODY_LINE))
                 .text_size(scaled(size))
-                .when(!marked, |d| {
+                .when(!marked && !on_buttons, |d| {
                     d.invisible()
                         .group_hover(group.clone(), gpui::Styled::visible)
                 })
@@ -1931,6 +1957,7 @@ impl Workspace {
                     // Every row but one drawn as selected, an own or a
                     // mention row too.
                     .when(!marked, |d| d.hover(|d| d.bg(t.hover)))
+                    .when(!marked && on_buttons, |d| d.bg(t.hover))
                     .children(edge.map(|(colour, width)| account_edge(colour, width)))
                     .child(beside)
                     .child(
@@ -2130,23 +2157,29 @@ impl Workspace {
         p: u64,
         account: usize,
         r: &TimelineRow,
-        (named, above): (bool, Option<usize>),
+        (as_, above, read): (ButtonsAs, usize, bool),
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let t = &self.tokens;
         let row = r.key.0;
         let pointed = Self::pointed_at(p, r.key, PointedAt::Buttons, cx);
+        let named = matches!(as_, ButtonsAs::OnHead { named: true } | ButtonsAs::Above);
         let wide = self.row_buttons(p, account, r, named);
         let narrow = self.row_buttons(p, account, r, false);
         let back = t.overlay;
         let edge = t.divider;
         // As wide as the marks drawn there, and drawn nowhere: the head's,
-        // or those beside the text of this row and of the one above, since
+        // or those beside the text of this row, and of the one above where
         // the buttons reach into both.
         let own = self.row_notes(Reader::Eye, r).len();
-        let marks = match above {
-            None => row_notes::marks_apart(own, r.time.and_then(labels::clock)),
-            Some(above) => row_notes::marks_apart(own.max(above), None).child(row_readers::apart()),
+        let marks = match as_ {
+            ButtonsAs::OnHead { .. } => row_notes::marks_apart(own, r.time.and_then(labels::clock)),
+            // Nothing stands at the row's end: they cover as little of its
+            // words as they can.
+            ButtonsAs::OnLine if own == 0 && !read => div(),
+            ButtonsAs::Above | ButtonsAs::OnLine => {
+                row_notes::marks_apart(own.max(above), None).child(row_readers::apart())
+            }
         };
         container_query(move |size, window, _| {
             let buttons = if size.width < ROW_BUTTONS.to_pixels(window.rem_size()) {
@@ -2180,15 +2213,12 @@ impl Workspace {
                 .child(marks)
         })
         .absolute()
-        // On the line of the sender's name, clear of the message's first
-        // line. A message without a head has no such line (D264), so there
-        // they stand over the row above, which is not the one pointed at.
         // Their right edge is the head's.
-        .top(scaled(if above.is_none() { 5. } else { -22. }))
+        .top(scaled(as_.top()))
         .left(scaled(16.))
         .right(scaled(20.))
         .w_auto()
-        .h(scaled(26.))
+        .h(scaled(ButtonsAs::HIGH))
         .into_any_element()
     }
 
@@ -2303,7 +2333,7 @@ impl Workspace {
                 RowButton::Thread,
             ));
         }
-        buttons.push(button("react", "Thumbs up", Icon::React, RowButton::React));
+        buttons.push(button("react", "React", Icon::React, RowButton::React));
         buttons.push(button("source", "Source", Icon::Source, RowButton::Source));
         // Any other file has the button on its card.
         if super::media::file_of(r).is_some_and(|file| file.kind == FileKind::Image) {
@@ -2388,6 +2418,36 @@ pub(super) fn account_edge(colour: Hsla, width: f32) -> Div {
         .bg(colour)
 }
 
+/// Where a message's buttons are drawn, and whether they name their keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ButtonsAs {
+    /// On the line of the sender's name, clear of the message's words.
+    OnHead { named: bool },
+    /// For a message without a head (D264), which has no such line, while
+    /// the keys are used: with their names, over the row above, so that the
+    /// selected message's words can be read.
+    Above,
+    /// For such a message while the pointer is used: over the end of its
+    /// first line. They cover the row's whole height, so the pointer gets
+    /// to them without crossing another row, whose own buttons would take
+    /// their place (B710).
+    OnLine,
+}
+
+impl ButtonsAs {
+    /// How high the buttons are.
+    const HIGH: f32 = 22.;
+
+    /// Where they start below the row's top.
+    const fn top(self) -> f32 {
+        match self {
+            Self::OnHead { .. } => 5.,
+            Self::Above => -22.,
+            Self::OnLine => RUN_PAD + (TEXT * BODY_LINE - Self::HIGH) / 2.,
+        }
+    }
+}
+
 /// A button of the selected message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RowButton {
@@ -2415,9 +2475,7 @@ impl RowButton {
         Some(match self {
             Self::Reply => Box::new(accounts::Reply),
             Self::Thread => return cx.build_action(OPEN_THREAD, None).ok(),
-            Self::React => Box::new(accounts::React {
-                key: "\u{1f44d}".to_owned(),
-            }),
+            Self::React => Box::new(accounts::PickReaction),
             Self::Source => Box::new(accounts::ViewSource),
             Self::Save => Box::new(super::media::actions::Save::default()),
         })
