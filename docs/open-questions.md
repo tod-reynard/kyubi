@@ -7146,14 +7146,13 @@ document in brackets at the end of an entry is the one that raised it.
 
 ## Waiting on upstream
 
-- **Q6. arti in process.** arti main widened its `rusqlite` range on
-  2026-11-26. It is released since: arti 0.49.0 of 2026-12-01 takes
-  `rusqlite` below 0.43 (read in the crates.io index, 2026-12-23), so
-  kyubi with matrix-sdk 0.20 *could* embed arti in the GUI process.
-  matrix-sdk 0.21.0 needs 0.43, which that range leaves out again. D5
-  keeps the helper anyway, because of arti's `exit(1)` on an obsolete
-  consensus (arti issue #1932). Revisit when that issue is closed
-  (upstream wait `arti-exit`).
+- **Q6. arti in process.** arti 0.49.0 of 2026-12-01 takes `rusqlite`
+  below 0.43, so kyubi *could* embed arti in the GUI process, also with
+  the rusqlite 0.43 of matrix-sdk 0.21 (both are on libsqlite3-sys
+  0.40). The helper stays, because of arti's `exit(1)` on an obsolete
+  consensus (arti issue #1932;
+  [D761](architecture.md#decision-records)). Revisit when that issue is
+  closed (upstream wait `arti-exit`).
 
 - **Q15. An in-memory room-key export and import API.** matrix-sdk
   exposes only file-based `export_room_keys` and `import_room_keys` on

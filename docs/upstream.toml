@@ -61,15 +61,9 @@ for = "arti on rsa 0.10"
 holds_up = "RUSTSEC-2023-0071 is ignored in deny.toml until 2027-03-01, and GitHub's update job for it fails on each push"
 then = "bump tor/, take the ignore out of deny.toml and close the TODO.md item"
 check = [
-  { crate = "tor-llcrypto", after = "0.48.0", dependency = "rsa", allows = "0.10.0" },
-  { crate = "tor-key-forge", after = "0.48.0", dependency = "rsa", allows = "0.10.0" },
+  { crate = "tor-llcrypto", after = "0.49.0", dependency = "rsa", allows = "0.10.0" },
+  { crate = "tor-key-forge", after = "0.49.0", dependency = "rsa", allows = "0.10.0" },
 ]
-
-[arti-rusqlite]
-for = "an arti release that takes rusqlite 0.41"
-holds_up = "RUSTSEC-2026-0459 is ignored in deny.toml until 2027-01-15"
-then = "bump tor/ to that arti and to rusqlite 0.41, and take the ignore out of deny.toml"
-check = [{ crate = "tor-dirmgr", after = "0.48.0", dependency = "rusqlite", allows = "0.41.1" }]
 
 [cargo-checksum-freshness]
 for = "cargo telling a changed file by its checksum, not its time"
@@ -259,9 +253,9 @@ check = [{ issue = "https://github.com/matrix-org/matrix-spec-proposals/pull/402
 [sdk-device-code]
 for = "matrix-sdk logging in with a code that is typed on another device"
 holds_up = "no login through a browser elsewhere, such as Tor Browser (Q64)"
-then = "bump matrix-sdk to it, answer Q64 and build the login"
+then = "bump matrix-sdk to 0.21 as docs/plans/matrix-sdk-0.21.md says, answer Q64 and build the login"
 check = [
-  { crate = "matrix-sdk", after = "0.20.1", file = "src/authentication/oauth/mod.rs", has = "pub fn login_with_device_code" },
+  { crate = "matrix-sdk", after = "0.20.1", file = "src/authentication/oauth/mod.rs", has = "pub (?:async )?fn login_with_device_code" },
 ]
 
 [sdk-event-focused-lookup]
@@ -359,7 +353,7 @@ check = [
 for = "arti without humantime, which nobody maintains"
 holds_up = "the crate stays in tor/ (Q363)"
 then = "bump tor/"
-check = [{ crate = "arti-client", after = "0.48.0", dependency = "humantime" }]
+check = [{ crate = "arti-client", after = "0.49.0", dependency = "humantime" }]
 
 [unmaintained-paste]
 for = "lofty, rav1e and arti without paste, which nobody maintains"
@@ -368,7 +362,7 @@ then = "bump them, and see what else in the lockfiles needs it"
 check = [
   { crate = "lofty", after = "0.25.5", dependency = "paste" },
   { crate = "rav1e", after = "0.8.0", dependency = "paste" },
-  { crate = "tor-error", after = "0.48.0", dependency = "paste" },
+  { crate = "tor-error", after = "0.49.0", dependency = "paste" },
 ]
 
 [unmaintained-ttf-parser]

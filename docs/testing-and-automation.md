@@ -763,14 +763,13 @@ directory that is a third Cargo workspace on a pinned, dated nightly.
 The SOCKS bridge glue around `feed` in `kyubi-tor` is not a `fuzz/`
 target. `kyubi-tor` is a binary that depends on arti, and a fuzz
 workspace that held it beside the `kyubi-ui` and `kyubi-settings`
-targets would also pull in matrix-sdk: the two `libsqlite3-sys` versions
-that [D5](architecture.md#decision-records) keeps in separate workspaces
-both declare `links = "sqlite3"`. Fuzzing the bridge needs a library
-target in `kyubi-tor` and a separate `tor/fuzz/` workspace; until then
-the bridge is covered by its recorded-handshake tests. The step between
-`kyubi-socks` and arti is D18's SOCKS-handshake island candidate
-([verification.md](verification.md#verified-islands)); those tests cover
-what its ledger entry leaves unverified.
+targets would also pull in matrix-sdk, whose patched SQLite cannot serve
+arti too ([D761](architecture.md#decision-records)). Fuzzing the bridge
+needs a library target in `kyubi-tor` and a separate `tor/fuzz/`
+workspace; until then the bridge is covered by its recorded-handshake
+tests. The step between `kyubi-socks` and arti is D18's SOCKS-handshake
+island candidate ([verification.md](verification.md#verified-islands));
+those tests cover what its ledger entry leaves unverified.
 
 Corpora are seeded from recorded fixtures (handshakes from reqwest's
 SOCKS5 client, real-shaped settings files, Matrix spec examples) with

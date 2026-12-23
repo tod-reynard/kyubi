@@ -229,7 +229,8 @@ A second workspace is the answer when two crates link incompatible
 versions of the same native library: two crates with the same `links`
 value cannot resolve in one graph. Example (2026-11): arti-client 0.48
 and matrix-sdk 0.20 link incompatible `libsqlite3-sys` versions, both
-`links = "sqlite3"`.
+`links = "sqlite3"`. A later release may lift such a conflict
+(arti-client 0.49 did for matrix-sdk 0.20), so check it at each bump.
 
 - Keep each side's conflicting crates out of the other workspace.
   `cargo tree -i <native-sys-crate>` in each shows one version.
