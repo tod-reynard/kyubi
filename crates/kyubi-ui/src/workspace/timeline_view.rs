@@ -1599,7 +1599,7 @@ impl Workspace {
                 let pointed = self.timeline_ui.get(&p).and_then(|u| u.pointed.message());
                 // The keys act on the selected message, so its buttons name
                 // them; those of the one pointed at are icons alone.
-                let named = selected && shown;
+                let named = selected && self.selection_shown(p);
                 if named || pointed == Some(r.key) {
                     // How many notes the row above has beside its text, for
                     // a message without a head (D264).
