@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 60,
+  "protocol_version": 61,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1152,7 +1152,7 @@ expression: schema
             ]
           },
           {
-            "description": "A settings editor, for one account or for the window.",
+            "description": "A settings editor: the window's, or one of a room or a space.",
             "type": "object",
             "properties": {
               "kind": {
@@ -1160,7 +1160,7 @@ expression: schema
                 "const": "settings"
               },
               "account": {
-                "description": "`acct:<n>` for an account's editor; none for the window's.",
+                "description": "`acct:<n>` for the account whose tab is shown (protocol 61), or\nwhose room or space it is; none for the other tabs.",
                 "type": [
                   "string",
                   "null"
@@ -1180,7 +1180,7 @@ expression: schema
                 "default": false
               },
               "targets": {
-                "description": "The scopes it can edit: `application`, `profile:<name>` and\n`account`, or `room` or `space` alone (protocol 44).",
+                "description": "Its scope tabs: `application`, `profile:<name>` and `acct:<n>`\nfor each account of the profile (protocol 61), or `room` or\n`space` alone (protocol 44).",
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/SettingsTargetSnapshot"
@@ -3819,7 +3819,7 @@ expression: schema
             ]
           },
           "overridden_by": {
-            "description": "Later layers that win over the edited scope's value.",
+            "description": "Later layers that win over the edited scope's value; on the tabs of\nall profiles and of the profile, also `acct:<n>` for each account\nof the profile whose own value does (protocol 61).",
             "type": "array",
             "items": {
               "type": "string"
@@ -3840,7 +3840,7 @@ expression: schema
             ]
           },
           "also_set_in": {
-            "description": "Other file sections that set it.",
+            "description": "Other file sections that set it: `acct:<n>` for another account of\nthe profile, and `elsewhere` for accounts of other profiles\n(protocol 61).",
             "type": "array",
             "items": {
               "type": "string"

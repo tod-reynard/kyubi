@@ -499,13 +499,12 @@ impl Workspace {
                 Tab::Account(a) => self.accounts.get(a).map(|model| (a, model)),
                 _ => None,
             };
-            let label = match model {
-                Some((_, model)) => Text::new(|reader| model.name(reader).to_owned()),
-                None => {
-                    let targets = subject.targets();
-                    let target = targets.get(tab.target(&subject))?;
-                    settings_editor::target_label(target).into()
-                }
+            let label = if let Some((_, model)) = model {
+                Text::new(|reader| model.name(reader).to_owned())
+            } else {
+                let targets = subject.targets();
+                let target = targets.get(tab.target(&subject))?;
+                settings_editor::target_label(target).into()
             };
             let account = model.map(|(a, model)| {
                 let avatar = self.account_avatar(a, 16., Element::TabAccountAvatar);

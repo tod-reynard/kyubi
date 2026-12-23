@@ -69,8 +69,7 @@ struct Shown {
 
 impl Shown {
     fn here(&self, key: &str) -> Option<&str> {
-        let row = self.rows.iter().find(|r| r.key == key).expect("a row");
-        row.here.as_deref()
+        self.rows.iter().find(|r| r.key == key)?.here.as_deref()
     }
 
     fn said(&self) -> &str {
