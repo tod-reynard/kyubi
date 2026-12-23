@@ -5642,6 +5642,8 @@ message, at the right beside it, under its time.
   never moves that marker, so the line would stand where another client
   left it. The row is drawn as nothing until
   [Q470](open-questions.md#for-the-user) is answered.
+  *Answered 2026-12-23:* [D520](#decision-records) draws a line of
+  kyubi's own.
 - **The core decides** which row a reader stands at, the order, and how
   many are avatars (`kyubi-core::readers`, verification.md section 78).
 
@@ -8715,7 +8717,7 @@ on the screen. The rule looks at the row above and not at the run's
 first message, so that a person who keeps writing is not named again in
 the middle of what they say.
 
-### D265. A button leads back to the newest message (accepted)
+### D265. A button leads back to the newest message (accepted, extended by D521)
 
 Seen in the running app on 2026-12-22: whoever scrolled up in a room had
 `shift-g`, `end` and the wheel to come back to its end, and nothing in
@@ -9973,6 +9975,157 @@ depend on what arrived first. The order is the core's
 Reason: Discord and Cinny users expect both in the emoji picker. One key
 that turns the picker over is one key to learn, and needs no further
 button in a composer that has little room.
+
+### D520. A room opens at the first unread message (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 that rooms open at the unread mark. Until
+this record a timeline opened at its newest message and sent its read
+receipt with the first frame, so a room with a hundred unread messages
+counted as read before one of them was seen, and `g u` led back to where
+they began.
+
+- **What is new** is a message of somebody else after the event the
+  account's own read receipt stands on: a message, one that cannot be
+  decrypted, or what a module or the fallback draws. A change of
+  membership, name or topic is not, and neither is what the account
+  itself sent, from any device. A room with nothing new, or one the
+  account has no receipt in, opens at its newest message as before. A
+  receipt on an event that no row draws counts as standing on the
+  nearest row before it.
+- **Where the view stands.** The first new message is at the top of the
+  view, under a line that says "New messages". Where all that is new
+  fits, the view ends at the newest message, which is then on screen.
+  Nothing is selected, and the focus is where the opening put it (D205).
+- **The line is Kyubi's own.** It is drawn from where the receipt stood
+  when the room was opened, is kept in memory only and stays until the
+  room is closed, or until its panel gets the focus again after the
+  receipt has moved, from here or from another device, with something
+  new after it. A room without a line gets one at the next focus where
+  something new is after the receipt by then, such as what came while
+  another window was in front. What arrives while the panel has the
+  focus gets no line; the number on the Newest button (D521) counts it.
+  `m.fully_read` is neither read nor written. This answers
+  [Q470](open-questions.md#for-the-user) as it recommended.
+- **A mark that is not loaded is looked for.** Kyubi asks for older
+  messages, one page after another, as scrolling up does, for at most
+  ten pages (**proposed**; 200 events). Meanwhile the newest messages
+  are shown. When the mark is found the view goes there, unless the user
+  has scrolled, selected, sent something or gone to a message since.
+  When it is not, the room stays at its newest message, and a button at
+  the top of the messages leads to the first new one: in the timeline
+  where it is loaded by then, and otherwise in an event panel (D68). A
+  receipt that has moved to another event that is not loaded is looked
+  for again, but not while the event it stood on before is still loaded:
+  receipts only move forward, so the new one has not arrived yet, and
+  nothing changes until it has.
+- **When the mark leaves the loaded messages,** because a sync left a
+  gap and the timeline starts over, all that is loaded counts as after
+  it. Too much counted as new costs a glance; too little would mark
+  messages read that nobody saw.
+- **The receipt waits.** While a room is still finding its mark, its
+  panel does not count as showing its newest message, so no receipt goes
+  out (SA-2). After that the rule is the old one: the receipt goes out
+  when the newest message is on screen in the focused panel of an active
+  window. Reading half of what is new and leaving sends nothing. Who
+  ends the search by hand has chosen the room's end, so the receipt goes
+  out from there as it did before this record, and the button to the
+  first new message stays.
+- **Any receipt of the account counts,** public or private, for the main
+  timeline or for all threads at once, whichever client sent it. Of two
+  the one on the later message does, and of two on messages that are not
+  loaded the one sent later. A message of the account's own is no
+  receipt, though matrix-sdk-ui counts it as one: who answers the tenth
+  of a hundred messages has not read the other ninety.
+- **A room waits for what the first sync answers say of it.** A window
+  that comes back with a room open knows the room as it was when the
+  application was closed: nothing would be new in it, and what came in
+  the night would be followed as if it had just arrived. So where the
+  receipt stands is not asked before an answer that speaks of the room
+  is in its timeline, or one has come that would have. The very first
+  need not, since it is about the top of the room list alone. That takes
+  at most ten seconds (**proposed**), and meanwhile no receipt goes out.
+  A computer that wakes with Kyubi running has no such wait yet
+  ([TODO.md](../TODO.md)).
+- **What counts as opening.** A timeline panel that was not there
+  before: a room opened by click, key, palette or link, peeked at from
+  the navigator (D99), or brought back by a restored window, a saved
+  layout or `ReopenClosed`; and a tab that comes to the front and stood
+  at its newest message when it was left (**proposed**). A tab that
+  stood elsewhere keeps its place. A panel that was on screen all along,
+  such as a split beside the focused one, does not move: it gets the
+  line and the button.
+- **A room opened for a message goes to that message,** as from a link,
+  a search or the inbox, and not to the mark. It sends no receipt before
+  it is there. Where the message turns out not to be in the timeline, or
+  was deleted, the room opens as any other.
+- **Nothing new is asked of the homeserver** but the pages, which are
+  the request that scrolling up makes, through the account's own client.
+- **The core decides** (`kyubi_core::reading`,
+  [verification.md §119](verification.md#119-reading-a-room)).
+
+Reason: what one wants from a room with unread messages is the first of
+them, and a receipt should say what was read. Other clients (Discord,
+Element, Sable) do the same or offer it.
+
+### D521. Buttons over the messages lead to the newest, to the next mention and back (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for floating buttons to the newest message
+and to the next mention, and for the "back" they had met in Sable. There
+(read 2026-12-23 at `ae4487b`, `timeline-return-stack.svelte.ts`) a
+click on the quote over a reply goes to the message it answers, and a
+button then leads back to the reply.
+
+- **Where they are.** Side by side over the lower edge of a timeline's
+  messages, in the middle, where the button of [D265](#decision-records)
+  stood: Back, the next mention, the newest message. This extends D265,
+  whose button the last of them is. Each is there only while it leads
+  somewhere, and none takes the keyboard's focus from the composer.
+- **Newest** shows while the newest message is below the view, with the
+  number of new messages down there that are newer than every new one
+  that has been on screen. It goes there and follows new messages again.
+  A line about a membership or a topic after the newest message does not
+  count as one.
+- **Next mention** shows while a message after the unread mark that
+  mentions the user (what the push rules highlight, so keywords too) has
+  not been on screen since the room was opened, with their number. It
+  goes to the first of these below the view, or else to the first of
+  all, and selects it. Being on screen is what counts, however it came
+  there, but going to the newest message does not skip those between.
+- **Back** shows after a jump up to a message from another: from a reply
+  to what it answers, to a thread's root, to a pinned message, over a
+  link to a message of the same room, or to the first unread one. It
+  leads to the message the jump was made from, or, for a jump made from
+  none, to the lowest one that was on screen. Jumps made one after
+  another are gone back one at a time, up to 32 (**proposed**). A place
+  that is on screen or above the view by then is passed over, and
+  reaching the newest message forgets them all, as in Sable.
+- **One back.** `workspace::JumpBack` (`alt-left`, `cmd-[` on macOS, the
+  mouse's back button; D205, D494) first goes back within the focused
+  timeline where Back would show, and only then to the panel before
+  (**proposed**). `JumpForward` stays among panels.
+- **A reply leads to what it answers** (`timeline::GoToReplied`, `g o`,
+  and a click on the quote): in the timeline where it is loaded,
+  otherwise in an event panel (D68).
+- **The message gone to is pointed out.** It is drawn as the selected
+  one though the composer has the keys, until another is selected or a
+  message is sent. Nothing would say which it is otherwise.
+- **Keys** (D25, D200). `timeline::SelectNewestRow` is on `alt-end`, and
+  `timeline::GoToNextMention` on `alt-a` (with `ctrl` as well on macOS,
+  as D119's chords), both in the composer too. Among the messages
+  `shift-g` and `end` lead to the newest one, as before, and `g m` to
+  the next mention.
+- **Sending keeps the place while something new is below**
+  (**proposed**). Otherwise a message sent from further up goes to the
+  newest one, where it appears. Going there past unread messages would
+  mark them read, which cannot be taken back.
+- **Threads and event panels** have none of these yet (TODO.md).
+- **The core decides** which show, their numbers and where they lead
+  (`kyubi_core::reading`,
+  [verification.md §119](verification.md#119-reading-a-room)).
+
+Reason: a room that opens in the middle of its messages needs a short
+way to their end, and a jump that cannot be undone is one people learn
+not to make.
 
 ### D550. The palette finds commands by words, and lists scattered letters only when no word fits (accepted as a feature; the choices listed as proposed are proposed)
 
