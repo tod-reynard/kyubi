@@ -6945,16 +6945,22 @@ nothing said whether the two had ever met.
   events and in the account's store. Showing an invitation sends no
   request for it, since one could tell the sender's server that somebody
   looks at the invitation. The pictures alone may be fetched, and keep
-  to the media rules, as D280 says.
+  to the media rules, as D280 says. The members of a room the account
+  has yet to join are never asked for either, though the SDK would where
+  the invitation says that the room's history can be read (B224). What
+  is shown is read again when the account's rooms change or somebody's
+  identity does.
 - **The sender's profile is one press away** ("Show profile", `u`). It
   opens the person panel (D440, D441), and that is the user's own press,
   so the panel may ask the homeserver.
 - **What is not known is said as such.** The store knows only the
   members the account has met, so where it knows of no shared room the
-  page says that this device knows of none, never that there is none. An
-  invitation that does not mention encryption says so, and does not say
-  that the room is not encrypted: servers should send that event along,
-  and need not.
+  page says that this device knows of none, never that there is none,
+  and that opening the profile asks the server. That is common: a server
+  sends only the members who spoke lately, until a room's member list is
+  read. An invitation that does not mention encryption says so, and does
+  not say that the room is not encrypted: servers should send that event
+  along, and need not.
 - **A room anybody can join proves little**, since a stranger can join
   it for this very purpose. So a public room is marked "Anyone can
   join", and the rooms that take only people somebody let in (`invite`,

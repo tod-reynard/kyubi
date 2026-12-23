@@ -232,6 +232,7 @@ mod select;
 #[cfg(test)]
 mod select_tests;
 mod send_as;
+mod sender_facts;
 mod server_page;
 mod session;
 mod session_file;
@@ -5834,6 +5835,10 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::DatabaseShut => {
                 this.status = Some(StatusLine::failed(DATABASE_SHUT));
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Identities => {
+                this.read_invitations_again(index, cx);
                 None
             }
             // A failed invite waits for the user's choice in its

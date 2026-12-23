@@ -708,9 +708,260 @@ pub fn common(rooms: &[Met]) -> (common: Common)
         // none.
         common.all == 0 <==> forall|i: int| 0 <= i < rooms@.len() ==> !(#[trigger] rooms@[i]).here,
 {
-    // The frozen spec's stub.
-    let _ = rooms;
-    Common { shown: Vec::new(), all: 0 }
+    let mut shown = met(rooms, true);
+    let mut others = met(rooms, false);
+    proof {
+        lemma_the_listed_rooms(rooms@);
+    }
+    shown.append(&mut others);
+    let all = shown.len();
+    proof {
+        assert(shown@.map_values(|place: usize| place as int) =~= spec_listed(rooms@));
+    }
+    let ghost listed = shown@;
+    shown.truncate(COMMON_LISTED);
+    proof {
+        let answer = spec_listed(rooms@);
+        assert forall|k: int| 0 <= k < listed.len() implies (#[trigger] listed[k]) as int
+            == answer[k] by {
+            assert(listed.map_values(|place: usize| place as int)[k] == listed[k] as int);
+        }
+        assert forall|k: int| 0 <= k < shown@.len() implies (#[trigger] shown@[k]) as int
+            == answer[k] by {
+            assert(shown@[k] == listed[k]);
+        }
+        if all <= COMMON_LISTED {
+            assert(shown@.map_values(|place: usize| place as int) =~= answer);
+        } else {
+            assert(shown@.map_values(|place: usize| place as int) =~= answer.take(
+                COMMON_LISTED as int,
+            ));
+        }
+        assert forall|i: int, k: int|
+            0 <= i < rooms@.len() && (#[trigger] rooms@[i]).here && !shown@.contains(i as usize)
+                && 0 <= k < shown@.len() implies {
+            let listed = #[trigger] shown@[k];
+            let first = spec_guarded(rooms@[listed as int].rule);
+            let second = spec_guarded(rooms@[i].rule);
+            first && !second || first == second && listed < i
+        } by {
+            assert(answer.contains(i));
+            let m = choose|m: int| 0 <= m < answer.len() && answer[m] == i;
+            if m < shown@.len() {
+                assert(shown@[m] == i as usize);
+                assert(shown@.contains(i as usize));
+            }
+            assert(k < m);
+            assert(answer[k] == shown@[k] as int);
+            assert(spec_before(rooms@, answer[k], answer[m]));
+        }
+        if all == 0 {
+            assert forall|i: int| 0 <= i < rooms@.len() implies !(#[trigger] rooms@[i]).here by {
+                if rooms@[i].here {
+                    assert(answer.contains(i));
+                }
+            }
+        } else {
+            assert(rooms@[answer[0]].here);
+        }
+        assert forall|j: int, k: int| 0 <= j < k < shown@.len() implies {
+            let one = #[trigger] shown@[j];
+            let other = #[trigger] shown@[k];
+            let first = spec_guarded(rooms@[one as int].rule);
+            let second = spec_guarded(rooms@[other as int].rule);
+            first && !second || first == second && one < other
+        } by {
+            assert(spec_before(rooms@, answer[j], answer[k]));
+        }
+    }
+    Common { shown, all }
+}
+
+/// JL-9. Whether a room with this join rule takes only people somebody let
+/// in.
+fn guarded(rule: JoinRule) -> (guarded: bool)
+    ensures
+        guarded == spec_guarded(rule),
+{
+    match rule {
+        JoinRule::Knock | JoinRule::Invite | JoinRule::Private => true,
+        JoinRule::Public | JoinRule::Restricted | JoinRule::KnockRestricted | JoinRule::Other => {
+            false
+        },
+    }
+}
+
+/// JL-9. The places of the rooms the sender is in that are guarded, or of
+/// those that are not.
+fn met(rooms: &[Met], which: bool) -> (places: Vec<usize>)
+    ensures
+        places@.len() == spec_met(rooms@, which).len(),
+        forall|k: int|
+            0 <= k < places@.len() ==> (#[trigger] places@[k]) as int == spec_met(rooms@, which)[k],
+{
+    let mut places: Vec<usize> = Vec::new();
+    let mut next: usize = 0;
+    while next < rooms.len()
+        invariant
+            next <= rooms@.len(),
+            places@.len() == spec_met(rooms@.subrange(0, next as int), which).len(),
+            forall|k: int|
+                0 <= k < places@.len() ==> (#[trigger] places@[k]) as int == spec_met(
+                    rooms@.subrange(0, next as int),
+                    which,
+                )[k],
+        decreases rooms@.len() - next,
+    {
+        let room = rooms[next];
+        proof {
+            let read = rooms@.subrange(0, next as int);
+            assert(rooms@.subrange(0, next + 1) =~= read.push(room));
+            assert(read.push(room).drop_last() =~= read);
+        }
+        if room.here && guarded(room.rule) == which {
+            places.push(next);
+        }
+        next += 1;
+    }
+    proof {
+        assert(rooms@.subrange(0, next as int) =~= rooms@);
+    }
+    places
+}
+
+/// JL-9. Whether one shared room is listed before another.
+spec fn spec_before(rooms: Seq<Met>, one: int, other: int) -> bool {
+    let first = spec_guarded(rooms[one].rule);
+    let second = spec_guarded(rooms[other].rule);
+    first && !second || first == second && one < other
+}
+
+/// JL-9. What the places of one kind are: rising places of rooms the sender
+/// is in and that are of that kind, and all of them.
+proof fn lemma_the_rooms_of_a_kind(rooms: Seq<Met>, which: bool)
+    ensures
+        forall|k: int|
+            0 <= k < spec_met(rooms, which).len() ==> {
+                let place = #[trigger] spec_met(rooms, which)[k];
+                0 <= place < rooms.len() && rooms[place].here && spec_guarded(rooms[place].rule)
+                    == which
+            },
+        forall|j: int, k: int|
+            0 <= j < k < spec_met(rooms, which).len() ==> (#[trigger] spec_met(rooms, which)[j]) < (
+            #[trigger] spec_met(rooms, which)[k]),
+        forall|i: int|
+            0 <= i < rooms.len() && (#[trigger] rooms[i]).here && spec_guarded(rooms[i].rule)
+                == which ==> spec_met(rooms, which).contains(i),
+    decreases rooms.len(),
+{
+    if rooms.len() > 0 {
+        let read = rooms.drop_last();
+        let before = spec_met(read, which);
+        let after = spec_met(rooms, which);
+        lemma_the_rooms_of_a_kind(read, which);
+        assert forall|k: int| 0 <= k < after.len() implies {
+            let place = #[trigger] after[k];
+            0 <= place < rooms.len() && rooms[place].here && spec_guarded(rooms[place].rule)
+                == which
+        } by {
+            if k < before.len() {
+                assert(after[k] == before[k]);
+                assert(read[before[k]] == rooms[before[k]]);
+            }
+        }
+        assert forall|j: int, k: int| 0 <= j < k < after.len() implies (#[trigger] after[j]) < (
+        #[trigger] after[k]) by {
+            assert(after[j] == before[j]);
+            if k < before.len() {
+                assert(after[k] == before[k]);
+            }
+        }
+        assert forall|i: int|
+            0 <= i < rooms.len() && (#[trigger] rooms[i]).here && spec_guarded(rooms[i].rule)
+                == which implies after.contains(i) by {
+            if i < read.len() {
+                assert(read[i] == rooms[i]);
+                assert(before.contains(i));
+                let k = choose|k: int| 0 <= k < before.len() && before[k] == i;
+                assert(after[k] == i);
+            } else {
+                assert(after[before.len() as int] == i);
+            }
+        }
+    }
+}
+
+/// JL-10. The two kinds are together no more than the rooms.
+proof fn lemma_no_more_than_the_rooms(rooms: Seq<Met>)
+    ensures
+        spec_met(rooms, true).len() + spec_met(rooms, false).len() <= rooms.len(),
+    decreases rooms.len(),
+{
+    if rooms.len() > 0 {
+        lemma_no_more_than_the_rooms(rooms.drop_last());
+    }
+}
+
+/// JL-9 and JL-10. The whole list: rooms the sender is in, each before those
+/// that come after it, and none left out.
+proof fn lemma_the_listed_rooms(rooms: Seq<Met>)
+    ensures
+        spec_listed(rooms).len() <= rooms.len(),
+        forall|k: int|
+            0 <= k < spec_listed(rooms).len() ==> {
+                let place = #[trigger] spec_listed(rooms)[k];
+                0 <= place < rooms.len() && rooms[place].here
+            },
+        forall|j: int, k: int|
+            0 <= j < k < spec_listed(rooms).len() ==> #[trigger] spec_before(
+                rooms,
+                spec_listed(rooms)[j],
+                spec_listed(rooms)[k],
+            ),
+        forall|i: int|
+            0 <= i < rooms.len() && (#[trigger] rooms[i]).here ==> spec_listed(rooms).contains(i),
+{
+    let first = spec_met(rooms, true);
+    let then = spec_met(rooms, false);
+    let listed = spec_listed(rooms);
+    lemma_the_rooms_of_a_kind(rooms, true);
+    lemma_the_rooms_of_a_kind(rooms, false);
+    lemma_no_more_than_the_rooms(rooms);
+    assert(listed =~= first + then);
+    assert forall|k: int| 0 <= k < listed.len() implies {
+        let place = #[trigger] listed[k];
+        0 <= place < rooms.len() && rooms[place].here && spec_guarded(rooms[place].rule) == (k
+            < first.len())
+    } by {
+        if k < first.len() {
+            assert(listed[k] == first[k]);
+        } else {
+            assert(listed[k] == then[k - first.len()]);
+        }
+    }
+    assert forall|j: int, k: int| 0 <= j < k < listed.len() implies #[trigger] spec_before(
+        rooms,
+        listed[j],
+        listed[k],
+    ) by {
+        if k < first.len() {
+            assert(listed[j] == first[j] && listed[k] == first[k]);
+        } else if j >= first.len() {
+            assert(listed[j] == then[j - first.len()] && listed[k] == then[k - first.len()]);
+        }
+    }
+    assert forall|i: int|
+        0 <= i < rooms.len() && (#[trigger] rooms[i]).here implies listed.contains(i) by {
+        if spec_guarded(rooms[i].rule) {
+            assert(first.contains(i));
+            let k = choose|k: int| 0 <= k < first.len() && first[k] == i;
+            assert(listed[k] == i);
+        } else {
+            assert(then.contains(i));
+            let k = choose|k: int| 0 <= k < then.len() && then[k] == i;
+            assert(listed[first.len() + k] == i);
+        }
+    }
 }
 
 /// JL-2, JL-4. What a permit stands for, in literal terms: an invitation
@@ -855,6 +1106,30 @@ pub proof fn lemma_jl9_the_list_by_example(common: Common, most: int)
         most == 1 ==> common.shown@ == seq![2usize],
         most >= 2 ==> common.shown@ == seq![2usize, 0usize],
 {
+    let public = Met { here: true, rule: JoinRule::Public };
+    let elsewhere = Met { here: false, rule: JoinRule::Invite };
+    let invited = Met { here: true, rule: JoinRule::Invite };
+    let rooms = seq![public, elsewhere, invited];
+    assert(rooms.drop_last() =~= seq![public, elsewhere]);
+    assert(seq![public, elsewhere].drop_last() =~= seq![public]);
+    assert(seq![public].drop_last() =~= Seq::<Met>::empty());
+    reveal_with_fuel(spec_met, 4);
+    assert(spec_met(rooms, true) =~= seq![2int]);
+    assert(spec_met(rooms, false) =~= seq![0int]);
+    let listed = spec_listed(rooms);
+    assert(listed =~= seq![2int, 0int]);
+    let shown = common.shown@.map_values(|place: usize| place as int);
+    assert(shown.len() == common.shown@.len());
+    assert forall|k: int| 0 <= k < common.shown@.len() implies (#[trigger] common.shown@[k]) as int
+        == listed[k] by {
+        assert(shown[k] == common.shown@[k] as int);
+    }
+    if most == 1 {
+        assert(common.shown@ =~= seq![2usize]);
+    }
+    if most >= 2 {
+        assert(common.shown@ =~= seq![2usize, 0usize]);
+    }
 }
 
 } // verus!

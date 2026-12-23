@@ -758,6 +758,8 @@ impl AccountModel {
             | AccountEvent::Recovery(_)
             | AccountEvent::Backup(_)
             | AccountEvent::Device(_)
+            // And reads the invitations it shows again (`membership.rs`).
+            | AccountEvent::Identities
             | AccountEvent::IdentityReset(_)
             | AccountEvent::NewRecoveryKey(_)
             | AccountEvent::InviteFailed { .. }
