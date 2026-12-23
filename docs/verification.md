@@ -106,6 +106,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [86. Copied text](#86-copied-text)
   - [95. Joining and leaving a room](#95-joining-and-leaving-a-room)
   - [101. Quiet and its reasons](#101-quiet-and-its-reasons)
+  - [103. Message search](#103-message-search)
   - [104. The quick switcher's order](#104-the-quick-switchers-order)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -190,6 +191,7 @@ attempt, successful or not, is recorded in
 | 86 | Copied text | `kyubi-core::copied` | PC-1 to PC-9 | A copy of a stretch of a block's text is made of pieces that hold each of its offsets once and in order; a text piece holds no offset a mask hides, whatever the masks are, and a masked piece no other; where no two masks overlap there is one masked piece for each spoiler taken in, whole or in part; every piece ends at an end of the stretch or of a mask ([D207](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 95 | Joining and leaving a room | `kyubi-core::membership` | JL-1 to JL-7 | An account joins only by accepting an invitation it has, and leaves only by declining one, leaving a room it has joined or withdrawing its request to join; a joined room is never left before the user has confirmed it, and nothing else asks; a leave takes a permit that names the one room and the way; the SDK's own leave, which also leaves the earlier versions a room names, is used only for a room known to name none; a window offers exactly the asks that are not refused; the question before a leave warns of how the account could come back, of a room left empty and of one left with no manager ([D280](architecture.md#decision-records), [D281](architecture.md#decision-records)); specified 2026-12-22, revised after its audit and proved the same day |
 | 101 | Quiet and its reasons | `kyubi-core::quiet` | QT-1 to QT-12 | While an account's timed mute, a room's or quiet hours hold, nothing the notification decision would show is shown, and what it silences keeps its reason; quiet shows nothing of its own and changes nothing that is shown; a mute holds until its end and not at it; a span of quiet hours belongs to the day it begins on; the reason named is one that holds, the account's mute before the room's before quiet hours; a muted room or account is left out of the total; and "Does this notify?" answers for a message with what was decided, of two decisions the one that showed it, else the first, and for a room as the decision would for a message in it; what a push rule and a room's push mode mean is told from plain facts, alike by both ([D340, D341 and D342](architecture.md#decision-records)); specified, audited and proved 2026-12-22 |
+| 103 | Message search | `kyubi-core::message_search` | MS-1 to MS-11 | A search finds exactly the messages every word of the query finds, and none without a word: a word that starts with `from:` or `has:` by a mark that begins with it, any other word by standing in the message's text; the results kept are the newest up to the limit, those of one time in the order found; exactly the places a word covers are highlighted, in spans that rise and do not touch; the part shown of a long text is as long as fits and begins a quarter of that before the first span, as far as the text allows; the valid edit with the greatest time stands, of equal times the last listed; and older messages are asked for until a page brings a message the search did not hold, the room's start, a page that fails or the last page allowed ([D360, D361](architecture.md#decision-records)); specified 2026-12-22, not proved yet |
 | 104 | The quick switcher's order | `kyubi-core::switcher` | QS-1 to QS-8 | The switcher lists exactly the places a query finds in their name or their words, `#` among rooms and `@` among direct messages, each once; with nothing typed, the five focused last come first, the latest ahead, then those with a mention, those with something unread and the rest as given, and the place the focus is in is last; with something typed, places found by name come before those found by other words, each part by score, and ties stand as with nothing typed ([D370](architecture.md#decision-records)); specified and proved 2026-12-22 |
 
 Components 8 to 39 are decisions that
@@ -25744,6 +25746,247 @@ and which push rule matched, and what matrix-sdk says of a room's mode.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 103. Message search
+
+**Purpose.** A search reads the messages the account's event cache holds
+and shows those the query finds, the newest first, with what was found
+highlighted ([D360, D361](architecture.md#decision-records)). Which
+messages a query finds, which of a message's edits stands, which results
+are kept, what is highlighted, which part of a long message is shown and
+when a search stops loading older messages are choices over plain data,
+so under D15 the core makes them: `kyubi-core::message_search`,
+specified and frozen on 2026-12-22 by the verus-specifier, audited (D89)
+and amended in MS-10 the same day (ledger entry "Message search"); its
+proof is to come.
+
+*Sketch (as frozen):*
+
+```rust
+pub struct Hit { pub time: u64, pub message: u64 }
+pub struct Span { pub start: usize, pub end: usize }
+pub struct EditSeen { pub valid: bool, pub time: u64 }
+pub fn message_found(query: &[u32], text: &[u32], marks: &[Vec<u32>]) -> (found: bool)
+    ensures found == spec_found(query@, text@, spec_marks(marks@)), /* and the clauses below */;
+pub fn hit_put(hits: &mut Vec<Hit>, hit: Hit, limit: usize)
+    ensures final(hits)@ == spec_first(spec_put(old(hits)@, hit), limit as nat), /* and below */;
+pub fn text_spans(query: &[u32], text: &[u32]) -> (spans: Vec<Span>)
+    ensures spec_spans(query@, text@, spans@), /* and below */;
+pub fn excerpt(len: usize, first: Option<Span>, width: usize) -> (part: Span)
+    ensures part.start == spec_excerpt_start(len as int, first, width as int), /* and below */;
+pub fn standing_edit(edits: &[EditSeen]) -> (standing: Option<usize>)
+    ensures standing matches Some(at) ==> spec_standing(edits@) == Some(at as int),
+            standing is None ==> spec_standing(edits@) is None, /* and below */;
+pub fn loads_on(brought: bool, reached_start: bool, failed: bool, left: u32) -> (asks: bool)
+    ensures asks == spec_loads_on(brought, reached_start, failed, left), /* and below */;
+```
+
+**What the shell supplies** (`kyubi-matrix`'s `account/search.rs`, being
+written at the same time as this specification):
+
+- `query`: the search field's text; `text`: what D361 says is searched
+  of one message; `marks`: what its filters read, each with the filter's
+  name and colon: `from:` with the sender's display name, with each word
+  of it and with the user ID, and `has:` with each kind the message has.
+  All with their case folded by one and the same folding, character by
+  character, and passed as code points, with every other Unicode white
+  space turned into a space before the call (EX-3). Folding one
+  character may give several; the places in the answers of `text_spans`
+  and `excerpt` are places of the text as passed, and the shell maps
+  them back to the text it draws;
+- one message at a time, so that no more than one is held for the
+  decision. `hits` is the shell's list, empty at first and changed by
+  `hit_put` alone; `Hit::message` is a number the shell gives a message;
+- `edits`: the edits of one message sorted by event ID, each valid when
+  matrix-sdk's `check_validity_of_replacement_events` (matrix-sdk-common
+  0.20.1) accepts it against its original and its `m.new_content` parses
+  as a message. `RoomEventCache::find_event_with_relations` gives them
+  in the timeline's order, those without a known place in it first
+  (matrix-sdk 0.20.1, `event_cache/persistence.rs`), so the shell sorts
+  them; it gives the edits of edits too, whose validity against the
+  message is asked like any other's;
+- `brought`: whether a page asked for since the user's request held a
+  searchable message the search did not hold before; `reached_start`:
+  whether the room's start was reached (matrix-sdk 0.20.1 says so with
+  each page, `BackPaginationOutcome::reached_start`); `failed`: whether
+  the last page could not be loaded; `left`: how many pages the request
+  may still ask for. A new request starts with nothing brought and
+  nothing failed.
+
+A *word* is a longest run of the query's code points that holds neither
+a space (`U+0020`) nor a tab (`U+0009`).
+
+**Properties.**
+
+- MS-1. Found. A message is found exactly when the query has at least
+  one word and every word finds the message. Second statement: the
+  literal clause that a query without a word finds nothing,
+  `lemma_ms1_a_cut_query_finds_what_both_parts_find`, and the queries of
+  several words in `lemma_ms4_words_in_values` and
+  `lemma_ms3_filters_in_values`.
+- MS-2. Words. The query is split at `U+0020` and `U+0009` and at no
+  other code point; several in a row, or at either end, make no word.
+  Second statement: the same lemma on a cut, for each of the two, and
+  the cases of `lemma_ms4_words_in_values` with tabs, a no-break space
+  and a line feed.
+- MS-3. Filters. A word that begins with `from:` or with `has:` finds a
+  message exactly when one of its marks begins with the whole word; it
+  does not read the text. Second statement: the literal clause for a
+  query of one such word (some mark is the word and what follows it),
+  and `lemma_ms3_filters_in_values`.
+- MS-4. Text. Any other word finds a message exactly when it stands in
+  the message's text as one unbroken run; it does not read the marks.
+  Second statement: the literal clause for a query of one such word (the
+  text is something, the word, and something), and
+  `lemma_ms4_words_in_values`.
+- MS-5. The results kept. After `hit_put` the list is the first `limit`
+  hits of the old list with the new hit put right after the last hit
+  that is not older than it, or at the front when every one is older.
+  This holds for every list and every limit. From an empty list on, the
+  list is therefore the newest `limit` of all the hits put in, the
+  newest first and those of one time in the order they were put in.
+  Second statement: the clauses on the length, on a hit no newer than
+  the last, on a hit newer than all, and, for a list in order, on every
+  place of the result and that it is in order;
+  `lemma_ms5_a_cut_list_keeps_what_the_whole_would`; and
+  `lemma_ms5_lists_in_values`, which has a list out of order and lists
+  longer than the limit.
+- MS-6. What is highlighted. The places in the spans are exactly the
+  places of the text that an occurrence of a word of the query covers,
+  over all words but filters and all occurrences, overlapping ones too.
+  Second statement: the literal clauses for a query without a word, of
+  one filter and of one other word,
+  `lemma_ms6_a_cut_query_highlights_what_either_part_does`,
+  `lemma_ms6_what_is_found_by_its_text_is_highlighted`, and
+  `lemma_ms7_spans_in_values`.
+- MS-7. The spans' shape. Each span holds at least one place and ends
+  within the text; they rise, and between one and the next stands at
+  least one place that is not highlighted. Second statement: the literal
+  clauses, `lemma_ms7_the_spans_are_the_only_ones`, that two answers to
+  one question are the same, and `lemma_ms7_spans_in_values`.
+- MS-8. The part shown. All of a text that fits the width; otherwise a
+  part exactly as long as the width: from the text's start when nothing
+  is highlighted, else from a quarter of the width, rounded down, before
+  the first span's start, or as near to that as the text's own start and
+  end allow. The span's start is in the part whenever the width is not 0
+  and the start lies in the text. Second statement: the literal clauses
+  on the part's length; that a part that does not begin at the text's
+  start has at least a quarter of the width before the span, and one
+  that does not end at the text's end at most that, which leave one part
+  for every input; that the span's start is shown; and
+  `lemma_ms8_parts_in_values`.
+- MS-9. The edit that stands. Of the valid edits the one with the
+  greatest time, and of those with that time the last listed; none
+  exactly when no edit is valid. Second statement: the literal clauses
+  (the edit is valid, no valid one is later, none after it is as late;
+  none only when none is valid), which fix the answer without
+  `spec_standing`, and `lemma_ms9_edits_in_values`.
+- MS-10. Loading older messages. Another page is asked for exactly when
+  no page asked for since the user's request brought a searchable
+  message the search did not hold before, the room's start was not
+  reached, the last page did not fail, and at least one page is left. No
+  time a message states takes part: its sender chooses it. Second
+  statement: the five literal clauses, one for each of the four that
+  ends the loading alone and one that nothing else does, which between
+  them decide every input.
+- MS-11. Totality. None of the six functions has a precondition, none
+  panics, and each answer depends on its arguments alone. The signatures
+  say so; the lemmas and clauses above leave nothing of an answer open.
+
+*Determinacy.* The literal clauses of MS-1, MS-3 and MS-4 say what a
+query of one word and of none finds, and MS-1's lemma takes any longer
+query apart into those; MS-6's do the same for the spans. A stub that
+finds nothing fails MS-3 and MS-4, one that finds everything MS-1; one
+that highlights nothing fails MS-6; one that leaves the list as it is
+fails MS-5's length; an empty part fails MS-8's; one that answers no
+edit fails MS-9, and one that never loads MS-10. The specifier ran the
+literal clauses and the value lemmas against a model written apart in
+Python, over every small input (2026-12-22): for MS-5's lists in order,
+MS-8, MS-9 and MS-10 the clauses left exactly one answer each time, the
+model's.
+
+**Readings chosen**, where D360 and D361 are silent. Those marked
+*brief* came with the task, from the session that wrote D361:
+
+- *Brief.* A tab parts words as a space does. No other white space does,
+  so the shell turns it into `U+0020` before the call.
+- *Brief.* A query without a word finds nothing, where the settings
+  search (component 55) lists everything: a search of a year's messages
+  has no use for all of them.
+- `from:` or `has:` alone is a filter: it finds every message with a
+  mark of that kind, so `has:` finds whatever has any attachment, link,
+  poll or sticker. This is D361's "the beginning of either is enough"
+  taken to its end.
+- Since a filter reads marks and another word the text, the colon typed
+  after `from` or `has` can add messages: `from` is looked for in the
+  text and `from:` is not. Any other code point typed at the end of a
+  query that has a word only narrows (tried on the model, not stated as
+  a lemma). A caller that searches only the last results when the query
+  grows must start over at that colon, and at the first word.
+- There is no way to look for `from:x` as text, to ask for a phrase with
+  a space, or to exclude a word. A sender whose name holds a space is
+  found by any one word of it: the space ends the filter, and the rest
+  is looked for in the text.
+- Of hits of one time, the one put in earlier stands earlier. Which that
+  is depends on the order the shell reads rooms and messages in: read
+  from the newest message back, the later of two messages of one time
+  stands first, as in the order of the list.
+- The core does not compare `Hit::message`: a message put in twice
+  stands in the list twice.
+- A list out of order does not become ordered, and one longer than the
+  limit is cut to it. Neither happens to a list only `hit_put` changes
+  under one limit.
+- *Brief.* Spans that touch are one span, so a reader cannot tell from
+  the highlight that `ab cd` found `abcd` as two words.
+- *Brief.* The quarter of the width, which D361 does not name. The end
+  of the first span is not read, so a word longer than three quarters of
+  the width is cut at its end.
+- The part is counted in code points and may begin or end inside a
+  grapheme cluster; the shell widens or narrows what it draws.
+- *Brief.* Edits are compared by the time their events state, as Matrix
+  has it, and equal times go to the last listed. The shell lists them
+  sorted by event ID, so of equal times the greatest event ID stands,
+  which is Matrix's rule and what
+  `kyubi-core::custom_event::applied_edit` (CE-) does. One known
+  difference: matrix-sdk-ui's timeline takes the edit that stands last
+  in the timeline and reads no time (0.20.1, `resolve_edits` in
+  `timeline/controller/aggregations.rs`). So where two edits state one
+  time, or a sender's clock ran backwards between them, the search can
+  read another edit than the timeline shows.
+- *Brief.* A page without a new searchable message (state events,
+  reactions, messages that could not be decrypted, or messages the
+  search held already) does not end the loading. One new searchable
+  message does, also when the query does not find it. A page that fails
+  ends the request; the user may ask again.
+
+**Cost.** `message_found` looks for each word in the text or the marks:
+at most the query's length times the length of both. `text_spans` the
+same for the text, and is asked only for the results shown. `hit_put`
+reads the last hit alone when the list is full and the new hit is no
+newer, which is the usual case once a room is read from its newest
+message back.
+
+**Not proved.** That the shell folds the query, the texts and the marks
+alike (EX-3), puts into a text what D361 says is searched and gives a
+message the marks that are true of it; that it asks `standing_edit`
+before `message_found`, with the edits sorted by event ID, and searches
+that edit's text alone, and leaves out a deleted message; that the same
+limit is passed each time and the number found is counted; that
+`brought` and `failed` are told truly and `left` falls with every page
+asked for; and that the query is in no log line and no request.
+
+Three of the shell's obligations the proof takes for granted, and the
+property test below checks them:
+
+- every Unicode white space, such as U+3000, U+00A0, U+2028 and the line
+  breaks, reaches the core as U+0020, in the query and in the text;
+- the parts of one message (body, caption, file name, a poll's question
+  and its answers) are joined with U+0020, so that no word matches
+  across two parts;
+- the places in the answers of `text_spans` and `excerpt` are places in
+  the folded text, and the shell maps them back to the text it draws.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 104. The quick switcher's order
 
 **Purpose.** `secondary-k` opens a list of the rooms, spaces, open
@@ -26055,6 +26298,7 @@ island lands.
 | Quiet and its reasons | `kyubi-ui` | Not built: `kyubi-core::quiet` is specified, audited and proved (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D340 to D342 without reading `quiet`'s specification functions: quiet hours at every minute of a week, for spans within a day, over midnight and of equal times, against a week of 10,080 minutes painted span by span; mutes around their ends and at the largest time; `next_end` against a sorted list; `decide_with_quiet` over every setting, mute and quiet hours on and off, against `decide_notification` and the first line of a table of reasons that holds; `room_outlook` against `decide_with_quiet` for a plain message, for every push rule state, setting and quiet, with settings and a local time that are not known; "do not disturb" as the window passes it, by its own name; `keep_outcome` over every run of three outcomes; `why_message` over every outcome and push rule; and `classify_rule` and `classify_room` over every input and, in `kyubi-matrix`, over rule sets that ruma and matrix-sdk evaluate themselves (the server's defaults, a muted room, mentions only, a muted sender, the master rule on), each list built through a `match` with no wildcard |
 | Joining and leaving a room, and a space not joined on the tabs (RL-24) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of joining and leaving a room, and of an invitation to a space"), by neither Verus role ([D77](architecture.md#decision-records)): each of the four asks for a room of each membership and an unknown one, confirmed or not, with and without a possible predecessor (96 inputs), with the room and the way its permit names, the offers for each membership, and the notice for each join rule with members unknown, none, one and several, managing or not, against the sentences of D280 and D281, as a `match` with no wildcard arm; what each step sends, against the mock homeserver; and the tab that lists a space of each membership |
 | The quick switcher's order | `kyubi-ui` | Built 2026-12-22 by the switcher's implementer, from D370 and the prose of QS-1 to QS-8 ([D77](architecture.md#decision-records)). `src/switcher_order_tests.rs`: a table of eight places read off D370; random lists of up to eight places of every kind, with a mention, something unread, both or neither, against an order written with the standard library's stable sort, for nothing typed, a sigil, a word and a word after a sigil, with visits repeated, past the end and to the place the focus is in (2,000 cases; how well a text matches is `rank`'s, component 15); and `enter` twice, which comes back. `src/workspace/view_tests/switcher.rs`, `the_layout_names_the_rooms_in_the_order_visited`: rooms focused one after another, which `Layout::visited` names in that order (LT-58) |
+| Message search | `kyubi-matrix` | Not built: `kyubi-core::message_search` is specified (2026-12-22) and not proved. The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The message search's property test"), for neither Verus role ([D77](architecture.md#decision-records)), written from D361 without reading the specification functions: random queries of words, `from:` and `has:` over random messages with small alphabets, against a reference with the standard library (`split`, `str::contains`, `str::starts_with`), and the places highlighted against the same reference's; random hits put in one by one, against a stable sort cut to the limit; every part of a text of up to thirteen code points; every list of up to four edits, against the standard library's greatest by time and place; and every input of `loads_on` with `left` at 0, 1, 2 and the greatest, against the sentence of MS-10. It also checks the shell's three obligations of section 103: every Unicode white space reaches the core as U+0020, in query and text; the parts of one message are joined with U+0020, so no word matches across two; and the places answered, which are places in the folded text, are mapped back to the text drawn |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real
