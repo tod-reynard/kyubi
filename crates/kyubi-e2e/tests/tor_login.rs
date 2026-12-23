@@ -244,6 +244,72 @@ async fn a_tor_account_logs_in_waits_out_a_dead_helper_and_lets_it_go() {
         .expect("the service is there");
 }
 
+/// The path matrix-sdk asks for users' keys at.
+const KEYS_QUERY: &str = "/_matrix/client/v3/keys/query";
+
+/// An account whose helper came back is online again, although its state never
+/// was offline: it asks for its own user's keys once more, as after any other
+/// return (D396, B458).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_returned_helper_brings_the_account_online_again() {
+    let end = HelperEnd::new("online");
+    let fixture = fixture("online", Environment::Plain, &end.helper()).await;
+    for (at, answer) in [
+        (
+            KEYS_QUERY,
+            serde_json::json!({ "device_keys": { "@example:hs.test": {} } }),
+        ),
+        (
+            "/_matrix/client/v3/keys/upload",
+            serde_json::json!({ "one_time_key_counts": { "signed_curve25519": 50 } }),
+        ),
+    ] {
+        Mock::given(method("POST"))
+            .and(path(at))
+            .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+            .mount(fixture.server.server())
+            .await;
+    }
+    let asked = async || {
+        let requests = fixture.server.server().received_requests().await;
+        let requests = requests.expect("requests are recorded");
+        requests
+            .iter()
+            .filter(|r| r.url.path() == KEYS_QUERY)
+            .count()
+    };
+    let mut started = tokio::time::timeout(STEP, fixture.login().outcome)
+        .await
+        .expect("the add ends")
+        .expect("answered")
+        .expect("the account is added");
+    until(&mut started, AccountState::Syncing).await;
+    // Past the question of its start, 5 seconds after the first answer.
+    tokio::time::sleep(Duration::from_secs(8)).await;
+    let before = asked().await;
+    assert!(before > 0, "it asked after its start");
+    end.end();
+    until(&mut started, AccountState::WaitingForTor).await;
+    until(&mut started, AccountState::Syncing).await;
+    assert_eq!(asked().await, before, "nothing else asks at the return");
+    // Five seconds after the return. This server keeps no signature, so the
+    // account asks some 35 seconds after its start in any case (D393).
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while asked().await == before {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    })
+    .await
+    .expect("it asks after the return");
+
+    let (done, stopped) = tokio::sync::oneshot::channel();
+    started
+        .handle
+        .command(Command::Stop { done })
+        .expect("the actor runs");
+    stopped.await.expect("the actor stopped");
+}
+
 /// NP-5: on Tails, whose traffic goes over Tor already, a `tor` login is
 /// refused and starts no helper.
 #[tokio::test(flavor = "multi_thread")]
