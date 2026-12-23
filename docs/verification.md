@@ -177,7 +177,7 @@ attempt, successful or not, is recorded in
 | 19 | Data root and automation gate | `kyubi-core::dirs`, `kyubi-core::action_answer` | DR-1 to DR-4, AG-1 to AG-12 | An override always shows the portable indicator, the environment never redirects a release build, the automation endpoint never starts outside an isolated harness root, and it shows text, log values, pixels, the OS accessibility tree or the status line's text in clear only under a `RevealPermit`, issued only while every account the session holds is on the harness allowlist. Specified and proved 2026-12-15 (AG-9 to AG-12): a `do` answers `Refused` or `Failed` only for a text put in the status line since its action was dispatched, by that text's kind, and never for an earlier action's text or one that reports a success |
 | 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-22 | ACLs are accepted only when owner-only, and a Unix mode only when neither the group nor everyone else has a permission bit; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry, and neither a harness file nor a passphrase ever moves one; a session never goes to a `keys.enc`; a `keys.enc` is used wherever there is one, a registry without it is never given up for a new passphrase, and Argon2id never runs with a file's numbers outside the bounds ([D392](architecture.md#decision-records); ST-4, ST-8, ST-9 and ST-18 as amended and ST-19 to ST-22 specified, frozen and proved on 2026-12-22); one removal runs at a time, for one account, in a fixed order with the secrets first among the deletions and the registry entry last, a failed step ends it, and "Remove account" does not begin with the keys at stake unless the user confirmed ([D11](architecture.md#decision-records)) |
 | 21 | Log filter source | `kyubi-core::logs` | LF-1 to LF-4 | The launch flag wins in every build; `RUST_LOG` counts only in a development build; otherwise the setting |
-| 22 | Account markers and selection moves | `kyubi-core::navigator` (`kyubi-core::markers` until D140) | NV-1 to NV-7 (MK-1 to MK-3 retired by [D140](architecture.md#decision-records), 2026-12-21) | A navigator list's selection stays in the list, moves by one and clamps without wrapping; the n-th room is the room row with n - 1 room rows above it, space rows not counted (NV-6, NV-7, specified 2026-12-18, interim reading of [Q344](open-questions.md#for-the-user)). The `auto` account marker colour by registry position, which MK-1 to MK-3 specified, is gone: an account is in its identity colour or neutral (D140) |
+| 22 | Account markers and selection moves | `kyubi-core::navigator` (`kyubi-core::markers` until D140) | NV-1 to NV-12 (MK-1 to MK-3 retired by [D140](architecture.md#decision-records), 2026-12-21) | A navigator list's selection stays in the list, moves by one and clamps without wrapping; the n-th room is the room row with n - 1 room rows above it, space rows not counted (NV-6, NV-7, specified 2026-12-18, interim reading of [Q344](open-questions.md#for-the-user)); when the room tree's rows change, the selection stays on its room, under the same subspace where that still lists it, and when the room is gone it goes to the closest row above it that is left, or else below ([D824](architecture.md#decision-records); NV-8 to NV-12, specified 2026-12-23, not proved). The `auto` account marker colour by registry position, which MK-1 to MK-3 specified, is gone: an account is in its identity colour or neutral (D140) |
 | 23 | Screen-capture exclusion | `kyubi-core::capture` | SC-1 to SC-8 | A failed read of the setting hides the window from capture, and a value that was read decides ([D42](architecture.md#decision-records)). Specified and verified 2026-12-23 (SC-5 to SC-8): a failed read is always said and never with the advice to change the setting, the window is called hidden only where the call hid it, and the first-hidden notice is given once in a process and stays owed until then |
 | 24 | Pending invites | `kyubi-core::invite` | IV-1 to IV-10 | An invite goes out without its history share only by the user's choice for an invite that failed and was reported; nothing is sent again on its own; a failed invite keeps its room and user, and a key never names two invites ([D46](architecture.md#decision-records)) |
 | 25 | Verification actions | `kyubi-core::key_verification` | KV-1 to KV-22 | The emoji are confirmed only while they are shown; a flow that has ended on either side takes no action, and every step before that can be cancelled ([D25](architecture.md#decision-records)); one of the user's accounts asks for another's identity only for a pair listed in `accounts.cross_verify`, with a second confirmation when either is routed through Tor, and signs the other's master key only when the key its homeserver returned equals, byte for byte, the key the other account holds for itself; no account asks another of the user's accounts to verify, and a flow with one takes `Cancel` alone, also while the list of the user's accounts cannot be read (KV-13 to KV-16, specified and proved on 2026-12-12; the actor asks `request_permit`, `party` and `permits_with` since 2026-12-12, the panel not yet `allowed_with`; the rule holds of the accounts the actor lists, which leave out locked and paused accounts and other profiles, and the actor never gives the list as not read: V-7, [Q258](open-questions.md#for-the-user)); a permit for a request is one account's, for one of its three steps (KV-14 as amended and KV-17, specified and proved 2026-12-22); when a room key comes late, a room's last messages are read again from the first one that is worth it and has no harmful request after it, so that no reading, as far as the account knew when it asked, asks the user again about a verification that has ended or has the SDK cancel one that runs (KV-18 to KV-22, specified and proved 2026-12-23) |
@@ -16422,18 +16422,31 @@ frozen that day by the verus-specifier (ledger entry "Selection moves
 (the n-th room)"), not yet proved. `kyubi-ui`'s `workspace/navigator.rs`
 calls it from `navigator::OpenNthRoom`, written the same day.
 
-*Sketch (as verified):*
+Since 2026-12-23 it also says where the room tree's selection goes when
+the rows change under it ([D824](architecture.md#decision-records)):
+NV-8 to NV-12, `follow_selection`, specified and frozen that day by the
+verus-specifier (ledger entry "Selection moves (after the rows
+change)"). Not audited and not proved: the body is a stub.
+
+*Sketch (as verified, but for `follow_selection`):*
 
 ```rust
 pub enum Step { Next, Prev, First, Last, To(u32) }
 pub fn move_selection(current: Option<u32>, len: u32, step: Step) -> (r: Option<u32>);
 pub fn nth_room(spaces: &[bool], nth: usize) -> (r: Option<usize>);  // as specified, 2026-12-18
+pub struct Row { pub room: u64, pub parent: Option<u64> }            // as frozen, 2026-12-23
+pub fn follow_selection(before: &[Row], selected: usize, now: &[Row]) -> (r: Option<usize>);
 ```
 
 `current` is a list's selection, an index counting from 0 or `None`, and
 `len` is the list's length. `spaces` holds, for each row the room tree
 draws, from the top, whether it is a space (a subspace's row); `nth`
-counts rooms from 1, and the answer is a row's index, counting from 0.
+counts rooms from 1, and the answer is a row's index, counting from 0. A
+`Row` is a row of the room tree as a selection remembers it: its room
+(or the subspace whose own row it is) and the subspace it stands under,
+which together name a row (RT-4). `before` holds the rows the selection
+was last settled on, `selected` its place among them, and `now` the rows
+as they are; the answer is a place in `now`.
 
 - NV-1. In the list. The result is `None` exactly when `len` is 0, and
   otherwise is below `len`, whatever `current` and `step` are.
@@ -16469,11 +16482,50 @@ counts rooms from 1, and the answer is a row's index, counting from 0.
   stated with `spec_room_rows`, the literal clause for rows that are all
   spaces, `lemma_nv6_nv7_the_walk_counts_room_rows` and the worked
   examples.
+- NV-8. A place in the rows (added 2026-12-23, as are NV-9 to NV-12).
+  `follow_selection` answers `None` exactly when `now` has no rows, and
+  otherwise a place in `now`. After `None` the caller keeps `before` and
+  `selected` and asks again with the next rows, so the selection is not
+  lost while a list is being replaced. Second statement: the two literal
+  clauses after the one that names `spec_follow_selection`, and the last
+  line of each lemma in values.
+- NV-9. Its own row. Where `now` holds the row that was selected, the
+  same room under the same subspace, the answer is that row's place, the
+  first of them if there are two alike. So a new order never moves the
+  selection off its row, and where nothing changed it stays. Second
+  statements: the literal clause over `spec_is_on`,
+  `lemma_nv9_an_unchanged_list_moves_nothing` and the two lemmas in
+  values.
+- NV-10. Its room elsewhere. Where `now` does not hold that row but
+  holds another of the same room, the answer is the first row of the
+  room. Second statements: the literal clause, which compares the answer
+  with every row of the room, and `lemma_nv8_nv11_a_tree_in_values`.
+- NV-11. The nearest row that is left. Where the room has no row in
+  `now`, the answer is the place in `now` of the closest row above the
+  selection in `before` that `now` still holds, however far above; and
+  only where none above is left, of the closest below. A row is *left*
+  where `now` holds the same room under the same subspace. So when one
+  row goes, the selection goes to the row above it, and from the first
+  row to the new first; and when a subspace is folded round the
+  selection, it goes to the subspace. Second statements: the two literal
+  clauses, one for each side, `lemma_nv11_a_fold_selects_its_subspace`,
+  `lemma_nv11_one_row_goes` and the two lemmas in values.
+- NV-12. Nothing to go by. Where no row of `before` is left and the room
+  has no other, or `selected` is no place of `before`, the answer is
+  `selected` itself while `now` is long enough, and otherwise the last
+  row. Second statements: the literal clause and
+  `lemma_nv9_nv12_flat_lists_in_values`.
 
-The worked examples, rows drawn as a space, a room, a space, a room and
-a room (a room in two open subspaces looks so, once under each): the
-first room is row 1, the second row 3, the third row 4; there is no
-fourth and no room 0. Two room rows: the second room is row 1.
+`follow_selection` has no precondition and never panics. Its literal
+clauses alone, without the one that names the specification function,
+leave one answer for each input. The stub, which always answers `None`,
+fails NV-8 on any `now` that has a row.
+
+The worked examples of NV-6 and NV-7, rows drawn as a space, a room, a
+space, a room and a room (a room in two open subspaces looks so, once
+under each): the first room is row 1, the second row 3, the third row 4;
+there is no fourth and no room 0. Two room rows: the second room is row
+1.
 
 The three functions of NV-1 to NV-7 have no precondition and never
 panic. Together NV-6 and NV-7 determine `nth_room`'s answer, since two
@@ -16501,27 +16553,93 @@ answers:
   chord does nothing rather than open the nearest room. `nth` is not
   bounded by 9: `kyubi-ctl do` may ask for any place.
 
+D824 leaves to this section which row is the nearest. The readings of
+2026-12-23, for NV-8 to NV-12:
+
+- **Above goes before below, however far.** A folded subspace as a rule
+  takes away everything between its own row and the selection, so the
+  closest row above that is left is the subspace, which is where a
+  tree's selection goes. By distance alone the selection could go to a
+  row below, in another subspace.
+- **The room itself goes before any neighbour**, as D824 has it. So
+  where a subspace is folded round a room that also stands under another
+  open one, the selection goes to the room's other row and not to the
+  folded subspace.
+- **A neighbour is a row, not a room.** One whose room now stands under
+  another subspace only is not left, and is passed over. A row that is
+  left is gone to wherever it stands now.
+- **The folded subspace is not always the answer.** A subspace inside it
+  that another open one holds too gets its place there, with its rows
+  (RT-7), and these are the same rows as before. If they stood between
+  the folded subspace and the selection, the closest of them is
+  selected. `lemma_nv11_a_fold_selects_its_subspace` speaks of a fold
+  that only takes rows away.
+- **The selection does not come back.** Once it has gone to a neighbour,
+  that row is what the next change starts from, also when the room is
+  listed again.
+- **Nothing is selected anew.** `selected` past the end of `before` says
+  that no row was selected, and is only brought into range, also where
+  `before` and `now` are the same.
+- A pair of room and subspace stands in one row (RT-4); no precondition
+  asks for it, and of two rows alike the first counts.
+
+**What a caller of `follow_selection` must give.** No precondition can
+say these:
+
+- **`before` and `selected` belong together**: the rows as they were
+  when the selection was last chosen by the user or last answered here.
+  Both are kept when the answer is `None`, and both replaced otherwise.
+- **`before` and `now` are of one account, one tab and one text in the
+  filter.** Where one of these changes the selection starts at the first
+  row, as it does today, and nothing is asked. For a tab whose rooms are
+  not here yet `before` is then empty and `selected` 0, and the first
+  rows that come select the first (NV-12).
+- **`now` is empty while a part of the tree is being replaced.** The
+  tree is made of two lists that come in separate events, the tab's
+  rooms and all the account's rooms, and of the spaces' children. A
+  child that the second list does not hold has no row (RT-5). So while
+  the second list is empty for a moment and the first is not, the tree
+  has rows and lacks the selected child; asked with these rows, the
+  selection would go to a subspace and stay there. The caller passes no
+  rows, or does not ask, while the account's rooms are empty. A list cut
+  short in another way is taken as it is.
+- **An act on the selected row may meet another room than the user
+  chose**, after NV-11 or NV-12, and after nothing else: the answer's
+  room is then not the room that was selected. An answer to an
+  invitation is sent at once, without a question, so the refusal that
+  [ui-and-keyboard.md](ui-and-keyboard.md) promises "when another entry
+  has moved under the navigator's selection" still has these cases.
+
+How the lists arrive, as read on 2026-12-23: a change of the SDK's
+filter gives one `Reset` with the whole list (matrix-sdk-ui 0.20.1,
+`RoomList::entries_with_dynamic_adapters`), which is never seen half
+done. That a list which starts again is cleared first and filled by a
+later batch is what the shell's own code and the session that asked for
+this function say; the SDK's source was not read for it.
+
 **Not proved.** That the shell passes the list's true length and its
 selection, and stores the answer; the conversion of `usize` lengths to
-`u32`. For NV-6 and NV-7: that the shell passes the rows it draws, in
-the order it draws them, with each row's space flag as `tree_rows` gave
-it (`NavRow::space`), and opens the row answered, through the browsed
-account, as the navigator's preview (D99); which navigator and which
-account the chord reaches; that it counts only once the browsed tab's
-rooms are here, and refuses the chord until then or when no navigator is
-open; and the readings above, which rest on Q344. Not specified here,
-because each is an existing decision of the core used as it stands: the
-n-th space tab (`navigator::ShowNthTab`) is place `n - 1` of the tabs
-`room_list::nav_tabs` lists (RL-10; the tab of direct messages is the
-second), and since D119 the n-th space (`secondary-1` … `secondary-8`,
-`navigator::ShowNthSpace`) is place `n - 1` of that list's space tabs
-and `secondary-9` the last of them; the n-th tab of the focused group
-(`secondary-shift-1` … `secondary-shift-9` since D119) is
-`Layout::activate(group, n - 1)`, which refuses with `OutOfRange` a
-place the group lacks, and the n-th centre group
-(`workspace::FocusGroup`, the palette's in `kyubi` since D119) is place
-`n - 1` of `Layout::reading_order`. Turning a chord's `n` into `n - 1`
-and refusing 0 there is the shell's.
+`u32`. For NV-8 to NV-12: what a caller must give, as listed above; that
+every change of the list, the folds and the order asks; and that the
+view scrolls to the row answered. For NV-6 and NV-7: that the shell
+passes the rows it draws, in the order it draws them, with each row's
+space flag as `tree_rows` gave it (`NavRow::space`), and opens the row
+answered, through the browsed account, as the navigator's preview (D99);
+which navigator and which account the chord reaches; that it counts only
+once the browsed tab's rooms are here, and refuses the chord until then
+or when no navigator is open; and the readings above, which rest on
+Q344. Not specified here, because each is an existing decision of the
+core used as it stands: the n-th space tab (`navigator::ShowNthTab`) is
+place `n - 1` of the tabs `room_list::nav_tabs` lists (RL-10; the tab of
+direct messages is the second), and since D119 the n-th space
+(`secondary-1` … `secondary-8`, `navigator::ShowNthSpace`) is place
+`n - 1` of that list's space tabs and `secondary-9` the last of them;
+the n-th tab of the focused group (`secondary-shift-1` …
+`secondary-shift-9` since D119) is `Layout::activate(group, n - 1)`,
+which refuses with `OutOfRange` a place the group lacks, and the n-th
+centre group (`workspace::FocusGroup`, the palette's in `kyubi` since
+D119) is place `n - 1` of `Layout::reading_order`. Turning a chord's `n`
+into `n - 1` and refusing 0 there is the shell's.
 
 ### 23. Screen-capture exclusion
 
@@ -34009,6 +34127,7 @@ island lands.
 | Cross-verifying own accounts (KV-9 to KV-12) | `kyubi-matrix` | The default and an unread setting permitting nothing; a pair listed in either order and at any place; all sixteen pairs of policies with and without the second confirmation; one account, one user, and the order of the reasons; equal keys, an absent key beside every other, keys of five other lengths, and a difference at each of the 32 bytes (`tests/cross_verify.rs`, 2026-12-07; nothing cross-verifies yet). Open: the key query and the signing call taking their permits |
 | The marker position (MK-2, MK-3) | none | Retired with MK-1 to MK-3 by [D140](architecture.md#decision-records) (2026-12-21): `tests/core/markers.rs` (2026-12-07) and the test of `Marker::new` in `kyubi-ui`'s `accounts.rs` are removed with the functions they checked |
 | The n-th room (NV-6, NV-7) | `kyubi-ui` | Not built (2026-12-18, [TODO.md](../TODO.md), "The n-th room's test"), for neither Verus role ([D77](architecture.md#decision-records)), from D104 and Q344's interim reading: every list of up to eight rows, each a space or a room, under every `nth` from 0 to 10, against the rule written apart with the standard library (the `nth - 1`-th of the indices whose row is a room); and through `nav_rows`, a tree with folded and open subspaces and a room under two of them, and the filter's matches, where `alt-n` previews the room the user counts |
+| The selection after a change of the rows (NV-8 to NV-12) | `kyubi-ui` | Not built (2026-12-23, [TODO.md](../TODO.md), "The test of the navigator's selection after a change"), for neither Verus role ([D77](architecture.md#decision-records)), from [D824](architecture.md#decision-records) and the prose of section 22, without reading the `spec_` functions of `navigator.rs`: random trees through `tree_rows` with rooms and subspaces under several spaces, changed by a fold, an unfold, a new order, a room that goes or comes and a list that empties, against the rule written with the standard library's `position` and `rposition`; every pair of lists of up to four rows over three rooms and two subspaces under every `selected` up to 5; and through `nav_rows`, that the row drawn as selected is the one the rule names |
 | Account removal (ST-13 to ST-17) | `kyubi-matrix` | Each of the four removals run to its end against the order of the design's numbered list; a second removal refused while one runs; a ticket of another run, account or step changing nothing; a failure at every step of every plan ending the run there; every combination of the key-loss facts (`tests/removal.rs`, 2026-12-07). Each effect path taking its ticket and refusing another step's or another account's handle; a removal deleting the account's secrets, directories, settings and entry and nothing of another account, whose `order` stays; a removal run again over what is gone; a built client's directories deleted once it is dropped (`tests/removal_effects.rs`, 2026-12-07, M6 R6-A) |
 | The passphrase (ST-4, ST-8, ST-9 and ST-18 as amended, ST-19 to ST-22) | `kyubi-matrix` or `kyubi` | Not built: specified, frozen and proved 2026-12-22, for neither Verus role ([D77](architecture.md#decision-records)), from [D392](architecture.md#decision-records) and [privacy-and-security.md](privacy-and-security.md#passphrase-fallback): every build, root, harness file, setting, keyring and `keys.enc`, built through a `match` with no wildcard; the four roots with and without file and registry, end to end, with a refused start changing nothing in the root; a file that opens without a state key beside a registry, refused the same way; a session stored, refreshed and loaded with each store, with `keys.enc` unchanged byte for byte; each bound of the Argon2id numbers from both sides, each number that is accepted taken by `argon2::Params::new`; and new passphrases of 0 to 9 characters, some of several bytes each, typed alike and not |
 | Account state | `kyubi-matrix` | Every state under every step against tables written from the prose; every run of four events from every state for AS-4 and AS-8; the states entered from `Starting`; the actor's `StateCell` driven through soft and hard rejections from every state the actor enters, publishing the core's answer each time (`tests/account_state.rs`, 2026-12-05); for AS-9 to AS-15, every state under every edge against tables written from the States diagram, and every run of four edges from every state: only an unlock, a resume or a login starts an account, a signed-out account leaves by a login alone, a paused one by a resume, a rejected token or a stop, and no account under another policy than `tor` waits for Tor (`tests/account_edges.rs`, 2026-12-07); the restore at application start takes `at_restore`, `after_bridge` and `after_server_check`, with every entry listed in the state `at_restore` gives it, a paused entry's keys unread, and a `tor` account that holds no lease waiting for Tor once its delay passed (`tests/restore.rs`, 2026-12-07); no actor takes the other edges yet. For AS-5 as changed and AS-16 (D107, 2026-12-18): `Running` leaves `Offline` and `Error`, no report moves `WaitingForTor`, and a response makes `Starting`, `Syncing`, `Offline` and `Error` `Syncing`, against tables written from D107, and every run of four events with the response among them for AS-4 and AS-8, in `tests/account_state.rs`, amended by the shell's author in the same branch. For AS-6 as changed (2026-12-19, the audit's V-3): none yet; `a_stop_keeps_a_signed_out_account_signed_out` in `tests/account_state.rs` still encodes the old rule (`Stopped` for every state but the signed-out two) and fails once the body is proved, and no test walks the audit's runs of V-1 and V-3 through the stepping rule ([TODO.md](../TODO.md)). Open: a running actor against a mock server whose `UnknownToken`, soft and hard, stops sync and sending |

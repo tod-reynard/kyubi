@@ -58061,3 +58061,133 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: DB-6 is an induction over the run with its own `ensures` as
   the invariant, so the proof needed no helper.
+
+### 2026-12-23, Selection moves (after the rows change), not verified
+
+- **Component and properties**:
+  [22. Account markers and selection moves](verification.md#22-account-markers-and-selection-moves),
+  NV-8 to NV-12, new (`follow_selection` and `Row` in
+  `kyubi-core::navigator`: where the room tree's selection goes when the
+  rows change under it), from [D824](architecture.md#decision-records).
+  Specified and frozen with a stub body, in the commit that adds this
+  entry; not audited, not proved. NV-1 to NV-7 are unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds D824 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8;
+  the agent definition names Opus 5.5 at `high`. No switch of model; no
+  subagent was started. Prover: not yet.
+
+- **Size**: `navigator.rs` goes from 497 to 826 lines: one struct, five
+  closed specification functions, two open ones for the second
+  statements alone, one exec function, a stub, and five lemmas with
+  empty bodies. Exec and proof lines were not counted apart.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. The frozen text, `cargo verus focus` on the module
+  `navigator` alone and with `--check-toolchain`: 21 verified, 6 errors,
+  `follow_selection` and the five lemmas, all postconditions and none a
+  type or well-formedness error. Without `--no-cheating`, which refuses
+  to be combined with one module, and not on the whole crate; the text
+  holds no assumption. The API scan is clean. Clippy, rustdoc and
+  verusfmt were not run: the container has no verusfmt, and the module
+  is formatted by hand.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: NV-8: the clauses on `None` and on the range.
+  NV-9: the clause over `spec_is_on`,
+  `lemma_nv9_an_unchanged_list_moves_nothing` and both lemmas in values.
+  NV-10: the clause on every row of the room, and
+  `lemma_nv8_nv11_a_tree_in_values`. NV-11: the two clauses, above and
+  below, `lemma_nv11_a_fold_selects_its_subspace`,
+  `lemma_nv11_one_row_goes` and both lemmas in values. NV-12: its clause
+  and `lemma_nv9_nv12_flat_lists_in_values`. None of the literal clauses
+  names one of the five closed functions.
+
+- **Mutants**: planned for the independent mutation pass (D84). The
+  specifier ran those not marked otherwise once, in a copy of the module
+  outside the tree with a body and proofs written for that and not kept,
+  which verified unchanged: Verus refused all but (18). Misreadings,
+  applied to the body and to the specification functions together, with
+  what failed:
+  - (1) NV-9, the room's first row, whatever subspace it was selected
+    under: the clause of NV-9, the lemma on an unchanged list, the tree
+    in values;
+  - (2) NV-10, a room listed elsewhere is not followed: the clause of
+    NV-10, the tree in values;
+  - (3) NV-11, below before above: the clause on the row above, the
+    lemmas on a fold and on one row that goes, both lemmas in values;
+  - (4) NV-11, no neighbour is looked for and the place is kept: both
+    clauses of NV-11, the same lemmas;
+  - (5) NV-12, the first row where no row is left or none was selected:
+    the clause of NV-12, the flat lists in values;
+  - (6) NV-12, no answer where nothing was selected: the clauses of NV-8
+    and NV-12, the flat lists;
+  - (7) NV-12, one place past the end: the clause on the range, that of
+    NV-12, the flat lists;
+  - (8) NV-11, the topmost row left and not the closest: both lemmas in
+    values;
+  - (9) NV-11, a neighbour is left where its room has any row: both
+    lemmas in values;
+  - (10) NV-9, the last of two rows alike: the flat lists in values;
+  - (11) NV-10, the last row of the room: the tree in values;
+  - (12) NV-11, the nearest by distance, above only where the two are as
+    far: not run; the clause on the row above and the first of the flat
+    lists are meant to refuse it.
+
+  In (8) to (11) the specification functions alone were changed, which
+  is enough to break the lemmas named. Slips, the body alone, each
+  refused in `follow_selection` but the last:
+  - (13) the search above begins two rows above the selection;
+  - (14) the search below begins two rows below it;
+  - (15) the room is looked for before the row;
+  - (16) the place a neighbour had in `before` is answered, not the one
+    it has in `now`;
+  - (17) a place past the end is answered as it is;
+  - (18) the search above begins at the selected row itself: accepted,
+    and rightly, since that row is never left when the search begins.
+
+- **Second check**: missing, the `TODO.md` item "The test of the
+  navigator's selection after a change", for neither Verus role (D77);
+  the row "The selection after a change of the rows (NV-8 to NV-12)" of
+  *Property tests in the shell* says so.
+
+- **Human help**: none. The launching session's brief gave the function
+  and its order of steps: the row, the room, the closest above, the
+  closest below, the place.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D824, the answer to
+  Q322 and the brief. In the copy named under *Mutants* Verus proved a
+  body against the contract, the five lemmas, and that the literal
+  clauses alone leave one answer for each input; the stub fails NV-8.
+  Read for the caller: `nav_rows`, `nav_place`, `note_strayed`,
+  `keep_selected` and `set_fold` of `kyubi-ui`'s
+  `workspace/navigator.rs` and `nav_style.rs`, the event handler of
+  `workspace.rs`, `membership.rs`, and how the actor sends the two lists
+  a tree is made of. What that asks of the caller is in section 22. The
+  shell's rule of that day after a change of order, the row and then its
+  first row elsewhere, agrees with NV-9 and NV-10; NV-11 and NV-12 are
+  new. The audit (D89) is still to come. Not on the high-stakes list: it
+  decides which row is selected. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body and the lemmas, the verus-prover's; what
+  section 22 lists under *Not proved*.
+
+- **Notes**: until the body is written the function never names a row,
+  so the shell must not call it before the proof lands. Its planned
+  caller is the one function that is to replace `note_strayed`,
+  `nav_place`, `keep_selected` and `nav_row_of`, in the same feature.
+  For the prover: `rows[i] == row` on `Row` needs the comparison of the
+  two fields in exec code, or what `vstd` says of a derived `==`.
