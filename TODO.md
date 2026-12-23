@@ -3150,6 +3150,15 @@ What M6 built is under Done. What is left of the rules in
       variation selectors for
       [Q861](docs/open-questions.md#for-the-user).
 
+- [ ] The property test of the feature switches (SW-1 to SW-6, component
+      133;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by an agent that has not read the
+      specification functions of `kyubi-core::switch` (D77). What it
+      covers is in that table's row, "What a feature switch turns off".
+      Done when it stands in `kyubi-ui` and `kyubi-feature-api` and
+      passes on the proved bodies.
+
 - [ ] **Turning off what notifications show leaves what was shown.** On
       Windows, with `notifications.content` at `full`, turning off
       `notifications.show_encrypted_text`, choosing a lower content or
@@ -3276,15 +3285,6 @@ What M6 built is under Done. What is left of the rules in
       every input (AP-7, AP-8), each list built through a `match` with
       no wildcard; and `can_jump` in `tests/layout/jumps.rs` against
       what a jump then does (LT-60).
-
-- [ ] The property test of the feature switches (SW-1 to SW-6, component
-      133;
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
-      by neither Verus role and by an agent that has not read the
-      specification functions of `kyubi-core::switch` (D77). What it
-      covers is in that table's row, "What a feature switch turns off".
-      Done when it stands in `kyubi-ui` and `kyubi-feature-api` and
-      passes on the proved bodies.
 
 ## Testing and automation
 
@@ -3909,6 +3909,17 @@ registries, flag macro, widget-kit trait), the freeze in
 `kyubi-ui/src/features.rs`
 ([features-and-mscs.md](docs/features-and-mscs.md#the-featuremodule-trait)).
 What is left:
+
+- [ ] An open thread panel when threads are switched off. Turning
+      `features.threads` off closes nothing: a thread panel that is open
+      stays, can still send a reply into its thread, and its module's
+      keys do nothing. The switch's rule wants all of it gone at once
+      ([D650](docs/architecture.md#decision-records)), and
+      features-and-mscs.md says so as an exception. Such a panel could
+      become the placeholder a restored layout shows ("Threads are
+      off"), with its draft kept. Done when a thread panel open at the
+      change shows that, sends nothing, and comes back with its draft
+      when threads are on again, by a view test.
 
 - [ ] A capability at its spec default reads as not advertised.
       `kyubi_matrix::account::facts::server_facts` reads the keys a
@@ -5996,6 +6007,19 @@ to a verified rule begins with the verus-specifier.
       `kyubi-core`; tested apart from the specification in
       `kyubi-matrix`'s `tests/policy.rs` and `kyubi-net`'s
       `tests/client.rs` and `tests/route.rs`.
+
+- [x] Feature switches that mean what they say
+      ([D650](docs/architecture.md#decision-records)). Done 2026-12-23:
+      spaces have no switch, pins, polls, threads, reporting and
+      broadcast keep theirs, and what off left behind is gone (B650 to
+      B654). Evidence: `kyubi`'s
+      `features::tests::a_switch_says_what_off_means_and_basic_parts_have_none`
+      over the linked modules, `kyubi-ui`'s
+      `workspace::view_tests::switches`, and
+      `a_setting_that_is_gone_leaves_its_file_readable` in
+      `kyubi-settings` for a value of `features.spaces` left in a file.
+      The one exception, an open thread panel, is an item under Feature
+      modules.
 
 - [x] Profiles hold accounts
       ([D37](docs/architecture.md#decision-records)). The property is

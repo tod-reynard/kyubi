@@ -8,20 +8,22 @@
 //! Every decision is `kyubi_core::renderer`'s (D15, RN-1 to RN-11): the key
 //! a row is looked up by (`renderer_key`), whether its holder draws it
 //! (`render_with`, asked before the renderer is called and again when it
-//! reports a parse failure) and which row of the fallback's table applies
-//! (`fallback_row`). This module converts the row and the registry into
+//! reports a parse failure), which row of the fallback's table applies
+//! (`fallback_row`), and that an event whose module is not active leaves a
+//! row under every setting (`kyubi_core::switch::fallback_setting`, SW-4). This module converts the row and the registry into
 //! the core's inputs and hands back the answer; `kyubi-ui` draws it.
 
-use kyubi_core::gate::Resolution;
+use kyubi_core::gate::{GateReason, Resolution};
 use kyubi_core::renderer::{
     FallbackFacts, FallbackReason, FallbackRow, Holder, Rendering, RowShape, UnsupportedEvents,
     fallback_row, render_with, renderer_key,
 };
+use kyubi_core::switch::fallback_setting;
 use kyubi_matrix::account::rows::{FallbackText, RowContent, TimelineRow};
 
-use crate::ModuleId;
 use crate::registry::Modules;
 use crate::render::RendererEntry;
+use crate::{ItemName, ModuleId};
 
 /// The note the fallback adds when a renderer could not parse its row.
 pub const PARSE_NOTE: &str = "could not parse";
@@ -50,6 +52,27 @@ impl std::fmt::Debug for Choice<'_> {
     }
 }
 
+/// Why a module that would draw an event does not, in the row's context.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Absent {
+    /// Its switch is off there.
+    Off,
+    /// Nothing is resolved there yet.
+    NotYet,
+    /// The server, the network policy or the room does not allow it.
+    Unavailable,
+}
+
+/// An event of a kind Kyubi knows, whose module is not active: what its
+/// kind is called, and why the module does not draw it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Known {
+    /// What the module calls the events it draws.
+    pub name: ItemName,
+    /// Why it does not draw this one.
+    pub absent: Absent,
+}
+
 /// The generic fallback's row for an event, with its note.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Fallback {
@@ -57,6 +80,8 @@ pub struct Fallback {
     pub row: FallbackRow,
     /// The note, after a failed parse.
     pub note: Option<&'static str>,
+    /// What the event is, when a module that is not active here knows it.
+    pub known: Option<Known>,
 }
 
 impl std::fmt::Debug for Fallback {
@@ -71,6 +96,7 @@ impl std::fmt::Debug for Fallback {
         f.debug_struct("Fallback")
             .field("row", &row)
             .field("note", &self.note)
+            .field("known", &self.known)
             .finish()
     }
 }
@@ -116,12 +142,13 @@ pub fn fallback_facts(row: &TimelineRow) -> FallbackFacts {
 }
 
 /// The fallback's row for `row`, for `reason`, under the resolved
-/// `timeline.unsupported_events`. Only a failed parse adds the note
-/// (RN-3).
+/// `timeline.unsupported_events`, which hides no event whose module is only
+/// inactive (SW-4, SW-5). Only a failed parse adds the note (RN-3).
 pub fn fallback(row: &TimelineRow, reason: FallbackReason, setting: UnsupportedEvents) -> Fallback {
     Fallback {
-        row: fallback_row(&fallback_facts(row), setting),
+        row: fallback_row(&fallback_facts(row), fallback_setting(reason, setting)),
         note: (reason == FallbackReason::ParseFailed).then_some(PARSE_NOTE),
+        known: None,
     }
 }
 
@@ -169,6 +196,18 @@ impl Modules {
         }
     }
 
+    /// What an event is that module `id` would draw where it were active,
+    /// from the module's resolution in the row's context.
+    fn known(&self, id: ModuleId, resolution: Option<Resolution>) -> Option<Known> {
+        let name = self.get(id.as_str())?.module.item_name()?;
+        let absent = match resolution.map(|r| r.reason) {
+            None => Absent::NotYet,
+            Some(GateReason::Flag) => Absent::Off,
+            Some(_) => Absent::Unavailable,
+        };
+        Some(Known { name, absent })
+    }
+
     /// What draws `row` in a context with these resolutions: `None` when
     /// the core timeline draws it, else the renderer the core chose or the
     /// fallback's row. A row the key pool shows is the fallback's whatever
@@ -191,7 +230,10 @@ impl Modules {
             (Rendering::Renderer, Some((entry, Some(resolution)))) => {
                 Choice::Renderer { entry, resolution }
             }
-            (Rendering::Fallback(reason), _) => Choice::Fallback(fallback(row, reason, setting)),
+            (Rendering::Fallback(reason), found) => Choice::Fallback(Fallback {
+                known: found.and_then(|(entry, resolution)| self.known(entry.module, resolution)),
+                ..fallback(row, reason, setting)
+            }),
             // A module renderer draws only with its module's resolution,
             // which `render_with` was told is active.
             (Rendering::Renderer, _) => {
