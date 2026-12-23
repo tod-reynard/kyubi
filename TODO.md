@@ -1802,6 +1802,35 @@ What M6 built is under Done. What is left of the rules in
       (2026-12-22). Done when the tests exist, fail on the frozen spec's
       stubs and pass on the proved bodies.
 
+- [ ] The tests of moderation (MO-1 to MO-23;
+      [verification.md](docs/verification.md#property-tests-in-the-shell)),
+      for neither Verus role (D77), written from
+      [D470 to D473](docs/architecture.md#decision-records) and the
+      authorization rules of room version 12 without reading the
+      specification functions of `moderation`. In `kyubi-matrix`: each
+      act by an account in the room or not, at a level below, at and
+      above what is asked and as a creator, on itself and on a person of
+      each membership and of none, below, at and above it, with and
+      without an entry of their own, against ruma-events'
+      `RoomPowerLevels::user_can_do_to_user` and the memberships the
+      rules name, as a `match` with no wildcard arm; the reason given
+      when several hold; which acts ask, with every mix of a pattern,
+      many, `--yes` and an agreement, and with agreements given for
+      another room, person, act or membership; each setting and its
+      warning; changed levels, `users_default` absent, added, taken out
+      and changed among them, against the rules, the permissions
+      everyone newly gets and the fall of the account's own level, with
+      agreements that name all, some and none of them, and one for
+      another room, as for the servers shut out; `admits` against ruma's
+      `RoomServerAclEventContent::is_allowed` over random lists and
+      names, and in bounded time for an entry of a thousand `*` on the
+      longest name; `entry_fault` against the names ruma's `ServerName`
+      accepts; an edited list against the design's words; and the actor
+      against the mock homeserver, where a list that shuts the account's
+      own server out, a refused act and an act that waits for the user
+      send nothing. Done when the tests exist, fail on the frozen spec's
+      stubs and pass on the proved bodies.
+
 - [ ] A row's head in a very narrow timeline (B121,
       [bug-ledger.md](docs/bug-ledger.md)). At about 150 text units a
       sender's server name is drawn over the time. Outcome: the time

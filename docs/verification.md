@@ -119,6 +119,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [109. The status bar](#109-the-status-bar)
   - [110. The inbox](#110-the-inbox)
   - [113. A space's own room order](#113-a-spaces-own-room-order)
+  - [115. Moderation](#115-moderation)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -216,6 +217,7 @@ attempt, successful or not, is recorded in
 | 109 | The status bar | `kyubi-core::status_bar` | BA-1 to BA-9 | A message stays 60 ms for each character, at least 6 s and at most 20 s, and a failure or a message that is kept has no limit; a hidden bar is drawn while it has a message; an account that syncs is fine, one that connects, waits for Tor or is paused waits, and any other is in trouble; routes are said for all accounts once one does not go directly; at most six accounts are drawn, in the list's order, those in trouble chosen first, then those that wait ([D420](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 110 | The inbox | `kyubi-core::inbox` | IB-1 to IB-14 | The inbox lists what the notification decision would show with notifications on and do-not-disturb off, one event once, under the account that received it first, or the first that it mentions; an (account, room) has at most one group, a muted one none, with the newest five messages the filter wants; invitations stand first, then rooms with an unread mention, the other unread rooms and the rest, the latest first in each; the next unread room is the first of these that is not focused; when rows leave, the selection goes to the next row still there ([D430, D431](architecture.md#decision-records)); specified and verified on 2026-12-22, IB-2 changed and verified again the same day |
 | 113 | A space's own room order | `kyubi-core::space_order` | SO-1 to SO-8 | A change of the navigator's order goes to the space while its tab is shown, else to the file component 70 names; the way back to the usual order is offered exactly on the tab of a space that has an own value; a change shows at once and only the answer to the newest one counts, a refusal going back to what the account last said; a space without an own value shows the usual order, and one with an own value the order the account reports to apply; that something else decides over an own value is said at most once for each accepted change ([D450](architecture.md#decision-records)); specified and proved 2026-12-22 |
+| 115 | Moderation | `kyubi-core::moderation` | MO-1 to MO-23 | A person is invited, removed, banned, unbanned or given a power level only as the authorization rules of room version 12 allow it, never by an account outside the room, and a creator is never acted on but by an invitation; a removal, a ban, many acts, a list from a pattern and what the account could not take back ask first, `--yes` never answers the last two, and what became lasting after the user agreed is asked again; an agreement to an act answers only for the room, person, act and membership it was given for, and one to opened permissions or shut out servers only for its room; an act, an edit of a setting, of the permissions and of the server access list each take a permit that holds what may be sent; encryption, a room opened to anyone or read by anyone, a permission for everyone, a fall of the account's own level and servers shut out are each asked about, exactly; no permit exists for a server access list that does not let the account's own server in; an entry has a fault exactly when no server's name could match it ([D470](architecture.md#decision-records), [D471](architecture.md#decision-records), [D472](architecture.md#decision-records), [D473](architecture.md#decision-records)); specified 2026-12-22, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -543,6 +545,9 @@ existing one:
 | Which message may be edited, which one `up` in an empty composer edits, which text an edit starts from, what becomes of the draft it puts aside and what sending it does; whether a message may be deleted, and whether by a redaction or from the send queue; which request holds back a room's sends; what of a message is forwarded, and what becomes of it in the chosen room's panel | [93. Message edits and deletions](#93-message-edits-and-deletions) | [ui-and-keyboard.md](ui-and-keyboard.md#the-composer), [D250](architecture.md#decision-records), [D251](architecture.md#decision-records), [D252](architecture.md#decision-records) |
 | Which places the quick switcher and a new-tab panel list for a query, and in which order | [104. The quick switcher's order](#104-the-quick-switchers-order) | [D370](architecture.md#decision-records) |
 | Where a change of the navigator's order goes, when `navigator::UseUsualOrder` is offered, and which order a space shows before and after the account's answers and reports | [113. A space's own room order](#113-a-spaces-own-room-order) | [D450](architecture.md#decision-records) |
+| What an account may do to a person in a room, why not, and whether it asks first | [115. Moderation](#115-moderation), MO-1 to MO-10 | [D470](architecture.md#decision-records), [D473](architecture.md#decision-records) |
+| Whether an edit of a room's settings or permissions may be sent, and what it asks first | [115. Moderation](#115-moderation), MO-11 to MO-15 and MO-22 | [D471](architecture.md#decision-records) |
+| Which servers an access list lets in, what an edit makes of it, and whether it may be sent | [115. Moderation](#115-moderation), MO-16 to MO-20 and MO-23 | [D472](architecture.md#decision-records) |
 | What an account may do where it is read-only, or where that cannot be read; whether a paste asks first because its text was copied as another account | [102. Wrong-account guards](#102-wrong-account-guards) | [D350, D351](architecture.md#decision-records) |
 | When an account's send queue is switched on again after a failed send | [99. Kept sends](#99-kept-sends) | [D320](architecture.md#decision-records) |
 | Which samples of a re-encoded picture are cleared before it is written, whether a pixel of it is transparent, and what a kept original name becomes | [96. What a re-encoded picture is written with](#96-what-a-re-encoded-picture-is-written-with) | [D290](architecture.md#decision-records) |
@@ -29514,6 +29519,436 @@ test is to check it.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 115. Moderation
+
+**Purpose.** What an account does to other people in a room, or to the
+room itself, is seen by everyone there and partly cannot be undone
+([D470](architecture.md#decision-records)). So what it may do, what asks
+first, and what a server access list lets in are the core's:
+`kyubi-core::moderation` and its submodule `server_acl`, specified on
+2026-12-22 by the verus-specifier for D470 to D473, repaired the same
+day after each of two audits, and not proved yet (ledger entry
+"Moderation"). The callers are being written in the same change:
+`kyubi_matrix::account::moderation` asks `act_step`, and
+`kyubi_matrix::account::room_admin` asks `edit_step`, `levels_step` and
+`acl_step`. `entry_fault`, `edited` and `admits` have no caller yet:
+they are for the Manage view, which checks an entry as it is typed and
+marks the servers the list as edited would shut out (D472).
+
+*Sketch (as frozen):*
+
+```rust
+pub enum Power { Creator, Level(i64) }
+pub struct Own { pub joined: bool, pub power: Power }
+pub struct Person { pub own: bool, pub membership: Option<Membership>, pub power: Power, pub listed: bool }
+pub struct Needs { pub invite: i64, pub kick: i64, pub ban: i64, pub power_levels: i64 }
+pub enum Act { Invite, Remove, Ban, Unban, SetLevel(i64) }
+pub enum Refusal { NotInRoom, Yourself, Creator, Level(i64), Rank, AboveOwn,
+                   NotThere, AlreadyIn, IsBanned, AlreadyBanned, NotBanned, Unchanged }
+pub enum Lasting { Equal, OwnLevel, NoUnban }
+pub struct ActQuestion { pub room: u64, pub user: u64, pub act: Act,
+                         pub membership: Option<Membership>, pub lasting: Option<Lasting> }
+pub struct Asked { pub agreed: Option<ActQuestion>, pub many: bool, pub pattern: bool, pub yes: bool }
+pub struct ActPermit { room: u64, user: u64, act: Act, .. }   // token
+pub enum ActStep { Refuse(Refusal), Ask(ActQuestion), Do(ActPermit) }
+pub fn act_step(room: u64, user: u64, act: Act, own: Own, needs: Needs, person: Person, asked: Asked)
+    -> (answer: ActStep)
+    ensures answer@ == spec_act_step(room, user, act, own, needs, person, asked),
+            answer matches ActStep::Do(permit) ==> /* names these, issued under these facts */,
+            /* MO-1 to MO-3 and MO-7 to MO-9 again */;
+
+pub enum History { World, Shared, Invited, Joined, Other }
+pub enum Edit { Name, Topic, Encrypt, Join(JoinRule), History(History), Listed(bool) }
+pub struct RoomNow { pub encrypted: bool, pub join: JoinRule, pub history: History, pub listed: bool }
+pub enum EditRefusal { NotInRoom, Level(i64), Unchanged }
+pub enum Warning { CannotUndo, AnyoneJoins, AnyoneReads }
+pub struct EditPermit { room: u64, edit: Edit, .. }           // token
+pub enum EditStep { Refuse(EditRefusal), Ask(Warning), Do(EditPermit) }
+pub fn edit_step(room: u64, edit: Edit, own: Own, needed: i64, now: RoomNow, agreed: Option<Warning>)
+    -> (answer: EditStep)
+    ensures answer@ == spec_edit_step(..), /* MO-11 to MO-13 again */;
+
+pub struct LevelEdit { pub old: Option<i64>, pub new: Option<i64> }
+pub enum LevelRefusal { HeldAbove, AboveOwn }
+pub struct Need { pub name: Vec<u8>, pub before: i64, pub after: i64 }
+pub struct LevelsAgreed { pub room: u64, pub opens: Vec<Vec<u8>>, pub own_falls: bool }
+pub struct LevelsPermit { room: u64, default: LevelEdit, edits: Vec<LevelEdit>, .. }  // token
+pub enum LevelsStep { Refuse(EditRefusal), Entry(Option<usize>, LevelRefusal), Ask(Vec<usize>, bool), Do(LevelsPermit) }
+pub fn levels_step(room: u64, own: Own, needed: i64, listed: bool, default: LevelEdit,
+                   edits: &[LevelEdit], needs: &[Need], agreed: Option<&LevelsAgreed>) -> (answer: LevelsStep)
+    ensures answer@ == spec_levels_step(..),
+            answer matches LevelsStep::Do(permit) ==> /* this room, this default, these edits, under these facts */,
+            /* MO-14, MO-15 and MO-22 again */;
+
+// server_acl
+pub struct ServerAcl { pub allow: Vec<Vec<u8>>, pub deny: Vec<Vec<u8>>, pub ip_literals: bool }
+pub struct Host { pub name: Vec<u8>, pub ip: bool }
+fn glob_matches(pattern: &[u8], name: &[u8]) -> (matches: bool)
+    ensures matches == spec_glob(pattern@, name@),
+            matches <==> exists|ends| spec_shares(pattern@, name@, ends);
+pub fn admits(acl: Option<&ServerAcl>, host: &Host) -> (admitted: bool)
+    ensures admitted == spec_admits(spec_acl(acl), host@), /* MO-17 again */;
+pub enum EntryFault { Empty, Port, Character }
+pub fn entry_fault(entry: &[u8]) -> (fault: Option<EntryFault>)
+    ensures fault == spec_entry_fault(entry@), /* .. */;
+pub struct AclEdit { pub allow_add: Vec<Vec<u8>>, pub allow_remove: Vec<Vec<u8>>,
+                     pub deny_add: Vec<Vec<u8>>, pub deny_remove: Vec<Vec<u8>>, pub ip_literals: Option<bool> }
+pub fn edited(acl: Option<&ServerAcl>, edit: &AclEdit) -> (new: ServerAcl)
+    ensures new@ == spec_edited(spec_acl(acl), edit@), /* .. */;
+pub struct AclPermit { room: u64, list: ServerAcl, .. }       // token
+impl AclPermit {
+    pub fn list(&self) -> (list: &ServerAcl)
+        ensures list@ == spec_edited(self.issued_under().acl, self.issued_under().edit),
+                spec_admits(Some(list@), self.issued_under().host);
+}
+pub enum AclHalf { Allow, Deny }
+pub struct ServersAgreed { pub room: u64, pub names: Vec<Vec<u8>> }
+pub enum AclStep { Refuse(EditRefusal), Entry(AclHalf, usize, EntryFault), ShutsOutOwn, Ask(Vec<usize>), Do(AclPermit) }
+pub fn acl_step(room: u64, own: Own, needed: i64, acl: Option<&ServerAcl>, edit: &AclEdit, host: &Host,
+                servers: &[Host], agreed: Option<&ServersAgreed>) -> (answer: AclStep)
+    ensures answer@ == spec_acl_step(..),
+            answer matches AclStep::Do(permit) ==> /* this room, the edited list, under these facts */,
+            /* MO-18, MO-20 and MO-23 again */;
+```
+
+`Membership` is [component 14](#14-room-list)'s and `JoinRule`
+[component 95](#95-joining-and-leaving-a-room)'s.
+
+**What the shell supplies.** The rules rest on the authorization rules
+of [room version 12](https://spec.matrix.org/v1.18/rooms/v12/) and on
+the evaluation order of
+[`m.room.server_acl`](https://spec.matrix.org/v1.18/client-server-api/#mroomserver_acl),
+both read on 2026-12-22 at the specification's `v1.18` tag, and on
+ruma-events 0.36.0 (`room/power_levels.rs`, `room/server_acl.rs`), read
+the same day.
+
+- Every fact is read just before the request it is for: `act_step` is
+  asked once for each (room, person) pair, right before that pair's
+  request, and again after each question.
+- `Power` is `RoomPowerLevels::for_user`: `Creator` for ruma's
+  `Infinite`, and otherwise the number. That covers older room versions
+  too, where a creator has a number.
+- `listed` is whether `RoomPowerLevels::users` holds the person.
+- `Needs` are ruma's `invite`, `kick` and `ban`, and `for_state` of
+  `m.room.power_levels`. ruma puts the defaults in.
+- `person.own` holds exactly when the person is the account, and then
+  `person.power` is `own.power`.
+- `Asked::agreed` is a question `act_step` asked before and the user
+  agreed to, unchanged. It names its room, person, act and membership,
+  so one that is handed to another pair answers nothing (MO-9).
+- `LevelsAgreed` and `ServersAgreed` name the room the question was
+  about, and one for another room answers nothing. The `Warning` given
+  to `edit_step` names no room: the shell gives it only for the room the
+  question was about.
+- `needed` is `for_state` of the edit's event. Whether a room is in the
+  public list is no event: the homeserver decides who may change it, and
+  the shell gives the level it takes that to be.
+- `default` is the event's `users_default` before and after the edit,
+  `None` where the event has none and the same twice where it stays. The
+  other `LevelEdit`s are of every entry but that one and those of
+  `users`: the other six numbers, `events` and `notifications`. A
+  person's own level is an act (`SetLevel`).
+- The `Need`s are of every permission the event decides but
+  `users_default`, with the default that stands in for an absent entry
+  put in before and after the edits, and no two have the same name.
+  `default`, the `Need`s and the `LevelEdit`s speak of the same edit.
+  `listed` is whether `users` holds the account.
+- A `Host` is a server's name without its port, an IPv6 address with its
+  brackets, as ruma's `ServerName::host` gives it, and `ip` its
+  `is_ip_literal`. The account's own server is the one its user ID
+  names.
+- A list's `ip_literals` is `true`, and its `allow` empty, where the
+  event leaves them out, as ruma reads it.
+
+**Properties.**
+
+- MO-1. Being there, and oneself. `act_step` refuses with `NotInRoom`
+  exactly when the account has not joined the room, and with `Yourself`
+  exactly when it has and the person is the account, unless the act is
+  `SetLevel`. Second statements: the two literal clauses.
+- MO-2. Creators. A person whose power is `Creator` is not removed,
+  banned or unbanned and gets no level (`Creator`). One who is not in
+  the room can be invited. Second statements: the literal clause, and
+  `lemma_mo5_the_authorization_rules`.
+- MO-3. Nothing to do. An invitation is refused for someone who has
+  joined or is invited (`AlreadyIn`) or is banned (`IsBanned`); a
+  removal for someone who left or was never there (`NotThere`) or is
+  banned (`IsBanned`), and not for someone who asked to join or is
+  invited; a ban for someone who is banned (`AlreadyBanned`), and for
+  nobody else, someone never there included; its lifting for everyone
+  who is not banned (`NotBanned`); and a level for someone whose
+  effective level it is (`Unchanged`), whatever their membership. Second
+  statements: the six literal clauses, and
+  `lemma_mo5_the_authorization_rules`.
+- MO-4. The level asked for. The account's power reaches what the room
+  asks for: its invite, kick or ban level, for lifting a ban both the
+  ban and the kick level, and for a level that of `m.room.power_levels`.
+  Otherwise the act is refused with `Level` and the level that would be
+  enough, for lifting a ban the higher of the two. Second statements:
+  `lemma_mo6_which_power_is_lacking`, and
+  `lemma_mo5_the_authorization_rules`.
+- MO-5. Rank. A removal, a ban and its lifting need more power than the
+  person has; so does a level for someone else who has an entry of their
+  own, and not for someone at the room's default (`Rank`). Nobody gives
+  a level above their own (`AboveOwn`). A creator is above every number
+  and nobody is above a creator. Second statements:
+  `lemma_mo5_the_authorization_rules`, which writes the servers' rules
+  out act by act in numbers, and `lemma_mo5_power_in_values`.
+- MO-6. The first reason. Of several refusals the first of this order is
+  given: `NotInRoom`, `Yourself`, `Creator`, the reason of MO-3,
+  `Level`, `Rank`, `AboveOwn`. The user hears first what they can do
+  least about: outside the room nothing can be done at all; what the
+  person is or already has would refuse a creator too; a level the room
+  asks for stands in the way with everyone in the room, a person's rank
+  with that one person; and another number answers `AboveOwn`. Second
+  statements: `lemma_mo6_what_no_power_changes_is_said_first`, which
+  also says that more power never takes an act away, and
+  `lemma_mo6_which_power_is_lacking`.
+- MO-7. What cannot be taken back. A level the account gives someone
+  else is `Equal` when it is the account's own, never for a creator;
+  every level it gives itself is `OwnLevel`; and a ban is `NoUnban` when
+  the account's power does not reach what lifting it asks for, the ban
+  and the kick level. The question carries it beside the room, the
+  person, the act and the membership the person has. Second statements:
+  four literal clauses; `lemma_mo7_lasting_is_what_cannot_be_taken_back`
+  and `lemma_mo7_a_ban_lasts_where_it_cannot_be_lifted`, which give the
+  old level back, or lift the ban, and see that refused exactly when the
+  act was lasting; and `lemma_mo7_lasting_in_values`.
+- MO-8. What asks first: a removal, a ban, one act of more than one
+  pair, one whose list came from a pattern or "everywhere", and one that
+  is lasting, and nothing else. Second statements:
+  `lemma_mo8_what_asks_first`, case by case, and four literal clauses.
+- MO-9. What answers. The user's agreement does when it was given to a
+  question about the same room, person and act, with the membership the
+  person has now, unless something is lasting now that the question did
+  not warn of. So what became lasting meanwhile is asked again, and what
+  is no longer lasting is not; and an agreement to anything else is as
+  good as none and never leads to the act where something is asked.
+  Someone who has joined since is not removed by the answer that turned
+  their request down. `--yes` does for a removal, a ban and many, and
+  never for a pattern or for what is lasting. Second statements:
+  `lemma_mo9_agreeing_answers_what_was_asked`,
+  `lemma_mo9_an_agreement_to_something_else_is_none`,
+  `lemma_mo9_a_request_turned_down_removes_no_member`, in values,
+  `lemma_mo8_what_asks_first`, and MO-8's four clauses.
+- MO-10. The permit. `Do` carries an `ActPermit`, which names the room,
+  the person and the act `act_step` was asked about, and which nothing
+  but `act_step` makes and nothing copies. Its type invariant says that
+  the facts it was issued under lead to this act. Second statements: the
+  literal clause, and `lemma_mo10_what_a_permit_stands_for`.
+- MO-11. Refused edits. `edit_step` refuses with `NotInRoom` exactly
+  outside the room; else with `Unchanged` exactly for turning on
+  encryption that is on, and for a join rule, a history setting or a
+  listing the room has; else with `Level(needed)` exactly when the
+  account's power does not reach that. The order is MO-6's. Second
+  statements: five literal clauses, and
+  `lemma_mo13_what_an_edit_permit_stands_for`.
+- MO-12. Warnings. Turning on encryption asks with `CannotUndo`, a room
+  opened to anyone with `AnyoneJoins`, and a room anyone could read with
+  `AnyoneReads`, until the user agreed to that very warning. No other
+  setting asks. Second statements: `lemma_mo12_the_warnings`, over every
+  join rule and history setting,
+  `lemma_mo12_agreeing_answers_what_was_asked`, and four literal
+  clauses.
+- MO-13. The edit's permit, as MO-10's. Second statements: the literal
+  clause, and `lemma_mo13_what_an_edit_permit_stands_for`.
+- MO-14. Changed levels. `levels_step` answers `Entry` with the first
+  entry that changes and whose old value (`HeldAbove`) or else new value
+  (`AboveOwn`) is above the account's own level. `users_default` is
+  judged by the same rule, before the others, and named by `None`; the
+  others by their place. Equal is allowed both ways, an absent entry is
+  above nobody, and a creator is refused no entry. Second statements:
+  four clauses in numbers, one of them exactly when `users_default` is
+  what is refused, `lemma_mo14_entries_in_values`,
+  `lemma_mo14_a_change_can_be_taken_back`, and
+  `lemma_mo22_the_default_in_values`.
+- MO-15. What everyone gets, and the account loses. `Ask` holds exactly
+  the places of the permissions the room's default level reaches after
+  the edit and did not reach before, each once, in order, and whether
+  the account's own level falls: it has a number, no entry of its own,
+  and the default is lowered. The default level is `users_default`, and
+  0 where the event has none. It is asked exactly when there is one or
+  the other. An agreement answers when it is for this room and names
+  every permission that is newly open now, and the fall where there is
+  one now. Second statements: three literal clauses,
+  `lemma_mo15_newly_open_in_values`, `lemma_mo15_only_loosening_opens`,
+  `lemma_mo15_when_the_own_level_falls`, which compares the account's
+  level before and after, `lemma_mo22_the_default_in_values`, and
+  `lemma_mo15_agreeing_answers_what_was_asked`.
+- MO-16. Matching. An entry matches a name exactly when the whole name
+  can be shared out among the entry's bytes: any run, none included, for
+  a `*`, one byte for a `?`, and the same byte but for the case of an
+  ASCII letter for any other. Second statements: the contract's own
+  second clause, by the shares and not by recursion, with
+  `lemma_mo16_a_match_shares_the_name_out`;
+  `lemma_mo16_without_wildcards_only_the_name_itself`,
+  `lemma_mo16_a_star_takes_any_run`, `lemma_mo16_folding_in_values`, and
+  `lemma_mo16_matching_in_values`, with D472's worked cases.
+- MO-17. Who is let in. Without a list everyone. With one, a server that
+  is no IP address or where those are let in, that no entry of `deny`
+  matches and an entry of `allow` does. Second statements: the literal
+  clauses of `admits`, `lemma_mo17_who_is_let_in` and
+  `lemma_mo17_more_allowed_and_more_denied`.
+- MO-18. Typed entries. `entry_fault` finds a fault exactly when no
+  server's name could match the entry: `Empty` for an empty one; `Port`
+  for a colon with no `[` before it, or anything but a `*` after a pair
+  of brackets, where no character is wrong anywhere; and `Character` for
+  the rest. Second statements:
+  `lemma_mo18_a_fault_is_an_entry_no_host_matches`, which ties it to
+  MO-16 over every name a server could have, and
+  `lemma_mo18_faults_in_values`.
+- MO-19. Edited lists. `edited` takes out of each half every entry its
+  removals name, in any case, and then puts each addition that is not
+  there by then after the rest, in the order given. What stays keeps its
+  order and spelling, and `ip_literals` changes only when set. A room
+  without a list starts from `*` allowed, nothing denied and IP
+  addresses let in. Second statements:
+  `lemma_mo19_what_an_edited_list_holds`,
+  `lemma_mo19_what_stays_stays_as_it_is`, `lemma_mo19_edits_in_values`
+  and `lemma_mo19_a_room_without_a_list`.
+- MO-20. What an edited list does. `acl_step` answers `Unchanged` for a
+  list that is the one the room holds, entry by entry; else
+  `ShutsOutOwn` where it does not let the account's own server in; and
+  `Ask` holds exactly the places of the members' servers let in now and
+  not by the edited list, rising, and only where there is one. Second
+  statements: the literal clauses, among them that the account's own
+  server is never among the places, `lemma_mo20_newly_out_in_values` and
+  `lemma_mo20_what_shuts_a_server_out`.
+- MO-21. Totality. No function has a precondition, and none panics on
+  any input.
+- MO-22. The permissions' decision. Of several answers `levels_step`
+  gives the first of this order: `NotInRoom`; `Level(needed)`; `Entry`;
+  `Unchanged`, where neither `users_default` nor any other entry
+  changes; `Ask`; `Do`. The `LevelsPermit` holds the room,
+  `users_default` and the very edits that were judged, and its type
+  invariant says that the facts it was issued under lead to them. Second
+  statements: the literal clauses, `lemma_mo22_the_default_in_values`,
+  and `lemma_mo22_what_a_levels_permit_stands_for`.
+- MO-23. The server list's decision. Of several answers `acl_step` gives
+  the first of this order: `NotInRoom`; `Level(needed)`; `Entry`, with
+  the half and the place among its additions of the first addition with
+  a fault (MO-18), those to `allow` before those to `deny`; `Unchanged`;
+  `ShutsOutOwn`; `Ask`; `Do`. An agreement answers when it is for this
+  room and holds the name of every server newly shut out now. The
+  `AclPermit` holds the room and the list `edited` makes, and what it
+  lets out states that the list lets the account's own server in: for
+  one that does not no permit exists. Second statements: the literal
+  clauses, `lemma_mo23_the_first_reason`,
+  `lemma_mo23_no_answer_shuts_the_own_server_out`,
+  `lemma_mo23_agreeing_answers_what_was_asked` and
+  `lemma_mo23_what_a_list_permit_stands_for`.
+
+**Readings chosen**, where D470 to D473 are silent or leave a choice:
+
+- *Inviting a creator.* D470 says a creator "is never acted on". The
+  servers let one who left be invited like anyone, and nothing is done
+  to them against their will by it, so an invitation is allowed.
+- *A second invitation.* The servers would accept one. kyubi answers
+  `AlreadyIn`.
+- *Rank is not asked for someone the power levels do not name.* Rule
+  10.9 of room version 12 compares the sender's level with an entry that
+  is changed or removed. Someone at the room's default has none, so
+  their level may be set even where the default is the account's own
+  level or more; only the level given is bounded (rule 10.10).
+- *What cannot be taken back* is D470's list: the account's own level
+  given to someone, a lower level of its own, by name (MO-7) or by the
+  default (MO-15), and a ban it could not lift. Three more acts fit
+  D470's words and carry no warning, and `--yes` answers them where they
+  ask at all: a removal where the account cannot invite, an invitation
+  where it cannot remove, and a lower level for someone whose default
+  was above the account's own. Whether they should is Q770.
+- *An absent `users_default` that becomes 0*, or the other way, changes
+  the event and nobody's level. It counts as a change, is judged like
+  one, and asks nothing.
+- *An agreement is for a membership, too.* A changed one is asked about
+  again even where the act is the same to the servers, such as a ban of
+  someone who left meanwhile. A level somebody got meanwhile is not:
+  rank and the levels asked for are judged anew.
+- *An agreement covers less than it warned of.* D470 asks again when
+  something becomes lasting after the user agreed. When it stops being
+  lasting, nothing is asked again.
+- *A level for oneself* is always `OwnLevel`: a higher one is refused
+  and the same one is `Unchanged`, so what is left is lower.
+- *An unchanged entry* given to `levels_step` is refused nothing, as the
+  servers look only at entries that change.
+- *`Level` before `Unchanged`* in `levels_step` and `acl_step`, and
+  after it in `edit_step`. A setting the room has already is so for
+  everyone; what a change of levels or of the list comes to is worked
+  out only for someone who may make it.
+- *The account's own level falls* only with the default, since the
+  entries of `users` are not edited here. It is asked about though it
+  opens nothing, as lowering one's own level is (MO-7).
+- *Changing the list of a restricted join rule* is no edit here:
+  `Join(Restricted)` in a restricted room is `Unchanged`. Nor is a rule
+  or history setting kyubi does not know (`Other`) an edit the shell
+  asks for; the core would answer it like any other.
+- *Joining by asking* (`Knock`) and putting a room on the public list
+  warn of nothing, since D471 lists what is warned of.
+- *Names match without regard to ASCII case.* D472 says so and the
+  specification does not. ruma-events 0.36.0 (`WildMatch`'s
+  case-insensitive form) and Synapse (`rust/src/acl/mod.rs`, read on its
+  `develop` branch on 2026-12-22) do the same. A server that compares
+  case would let in or keep out another server than kyubi says, for an
+  entry or a name with a capital letter.
+- *Agreed names are compared byte for byte*, those of servers as those
+  of permissions. A name in other letters is asked about again.
+- *`*:*` is no fault.* D472 refuses an entry with a port because it
+  "never matches anything". A few entries with a colon outside brackets
+  do match: a wildcard can stand for a bracket, so `*:*` matches every
+  IPv6 address. Those are let through, and so is `[2001:db8:*`. An IPv6
+  address without its brackets matches nothing and is `Port`; the
+  shell's words for `Port` name both.
+- *`https://evil.example`* is `Character` and not `Port`: the characters
+  no name has are reported before a colon is.
+- *A name's length* is not looked at, nor whether an address is a valid
+  one.
+- *Entries held twice* stay twice, unless they are taken out, and then
+  all of them go. An entry both taken out and added stands at the end,
+  spelled as added.
+- *`Unchanged` compares the lists as written.* One that differs only in
+  order or in the case of a letter counts as a change, though it lets in
+  the same servers. It comes before `ShutsOutOwn`: an edit of nothing is
+  not blamed for what the room's list does already.
+- *`edited` looks for no fault* in the additions; `acl_step` does, for
+  one that was typed and one from a command alike. Removals are not
+  checked, so that a faulty entry the room holds can be taken out.
+
+**The cost of matching.** The administrators of any room write its list,
+and it can hold thousands of entries, so a matcher that tried every way
+to share a name out among several `*` could be made to hang. The body
+must take at most about the entry's length times the name's steps, as
+one that goes back only to the last `*` does. Verus does not state it;
+the property test below holds the body to it, through `admits`.
+
+**Not proved.** What still rests on the caller:
+
+- that it asks with what the room's state is at that moment, and that
+  the state is still the same when the request arrives. The homeserver
+  judges each event again;
+- that `Asked::agreed`, and each other agreement, is one the user gave,
+  and that the `Warning` given to `edit_step` is given for the room it
+  was agreed to for;
+- that `many` and `pattern` say how the list came about, and that a pair
+  is not in it twice;
+- that the keys mean the same room and person throughout;
+- that it sends what the permit names, once, in the room it names, and
+  nothing without one; that a name and a topic, which `EditPermit` does
+  not hold, are the ones the user typed and are changes;
+- that `default` is `users_default` and the `LevelEdit`s are of the
+  entries it writes, each at its place, that the `Need`s follow from the
+  same edits and leave no permission out, that each has its own name,
+  and that `listed` is true only of an account with an entry of its own;
+- that `host` is the account's own server, `ip` is set where the name is
+  an address, and `servers` leaves out no member's server. A list that
+  shuts out a server not given is not asked about;
+- that the question shows the user what `Ask` holds;
+- that a dry run sends nothing.
+
+Nor is the number of steps `glob_matches` takes, or that other servers
+keep to the list.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -29719,6 +30154,7 @@ island lands.
 | Joining and leaving a room, and a space not joined on the tabs (RL-24) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of joining and leaving a room, and of an invitation to a space"), by neither Verus role ([D77](architecture.md#decision-records)): each of the four asks for a room of each membership and an unknown one, confirmed or not, with and without a possible predecessor (96 inputs), with the room and the way its permit names, the offers for each membership, and the notice for each join rule with members unknown, none, one and several, managing or not, against the sentences of D280 and D281, as a `match` with no wildcard arm; what each step sends, against the mock homeserver; and the tab that lists a space of each membership |
 | The quick switcher's order | `kyubi-ui` | Built 2026-12-22 by the switcher's implementer, from D370 and the prose of QS-1 to QS-8 ([D77](architecture.md#decision-records)). `src/switcher_order_tests.rs`: a table of eight places read off D370; random lists of up to eight places of every kind, with a mention, something unread, both or neither, against an order written with the standard library's stable sort, for nothing typed, a sigil, a word and a word after a sigil, with visits repeated, past the end and to the place the focus is in (2,000 cases; how well a text matches is `rank`'s, component 15); and `enter` twice, which comes back. `src/workspace/view_tests/switcher.rs`, `the_layout_names_the_rooms_in_the_order_visited`: rooms focused one after another, which `Layout::visited` names in that order (LT-58) |
 | A space's own room order | `kyubi-ui` | Built 2026-12-22 in `tests/core/space_order.rs`, by the shell's author and not by a Verus role ([D77](architecture.md#decision-records)), from D450's sentences, though the author had seen the contracts: the eight cases of `change_place`; D450's own runs, with the way back; and random runs of presses, answers and reports against a model of an account that carries changes out in order, whose answers arrive in any order and reports in theirs, after which the space shows what the account holds, and what decides over it was said at most once for each accepted change. Its three tests fail on the frozen spec's stubs and pass on the proved bodies |
+| Moderation | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of moderation"), by neither Verus role ([D77](architecture.md#decision-records)), from D470 to D473 and the authorization rules of room version 12: every act by an account of each standing on a person of each membership, power and entry, against ruma-events' `RoomPowerLevels::user_can_do_to_user` and the memberships the rules name; the questions, and agreements given for another pair, act or membership; the settings and their warnings; the changed levels, `users_default` among them, against the rules, what everyone newly may do and the fall of the account's own level; agreements to these and to servers given for another room; `admits` against ruma's `RoomServerAclEventContent::is_allowed` over random lists and names, and in bounded time for entries of many `*`; `entry_fault` against the names `ServerName` accepts; and that no list that shuts the account's own server out is sent, against the mock homeserver |
 | Wrong-account guards | `kyubi-matrix` for the acts, `kyubi-ui` for the paste | Not built: `kyubi-core::wrong_account` is specified, audited and proved (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D350 and D351 without reading the module's specification functions, and exhaustive, with each list built through a `match` with no wildcard: `act_check` over every act and every read of the setting; `check` over two accounts of one profile and one of another as copier and paster, the text on the clipboard or not, every read of the setting, and each set of accounts allowed before; and a note made for the next copy asking again. And in the actor's tests, that each command of the window counts as the act D350 names, that a private answer reaches the SDK as a private receipt, and that a typing notice that is on is ended when the room becomes read-only |
 | Kept sends | `kyubi-matrix` | Built in part, 2026-12-22, in `tests/send_queue.rs`, by neither Verus role ([D77](architecture.md#decision-records)), written from D320 and not from the specification functions: counts 0 to 39, with and without a seed, against D107's windows written out in milliseconds; `switches_on` over every pair of states and `switch_due` over every state; and random runs of reports with a timer that ends or stays, for what arms it and how the count moves. In `kyubi-e2e`'s `outage` module: messages sent while the network is cut go out once after it is back (B39), one refused with a server error while sync runs goes out without a step of the state, and what an earlier run left goes out once the room list is complete. Not built: the simulated queue, which would ask at the end of a random run of failures, reports, steps, timers and late switches whether what is kept still goes out, and that nothing went out in a state other than `Syncing` and `Error` |
 | What a re-encoded picture is written with | `kyubi-media` | Built for WR-1 to WR-7 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-22, `tests/written.rs`), written from D290 without reading `written`'s specification functions: `clear_hidden` over random pixels against a walk over the pixels; `kept_name` over random stems and extensions in random case, for JPEG and WebP, against the standard library's `Path::extension`; and pictures sent through the re-encode and decoded again, with no colour under a pixel of alpha 0. AT-20, AT-21, AT-23 and AT-32 go through the real decoder and encoder in `tests/pipeline.rs` since the same day, and a still image's re-encode is clean and gets a permit with no question |

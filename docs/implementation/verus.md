@@ -71,12 +71,12 @@ and time is never read.
 `log_filter`, `id_escape`, `emoji`, `log_order`, `settings_search`,
 `room_order`, `readers`, `broadcast`, `readers`, `copied`,
 `identity_reset`, `status_bar`, `message_search`, `quiet`, `membership`,
-`switcher`, `space_order`, `profiles`, `wrong_account`, plus `trusted`.
-The names for components 8 to 18 are **proposed**. A new decision gets
-its own module, or a fold into an existing one as verification.md
-proposes, never a helper in the shell crate that needed it. Kept sends
-(component 99) are `send_queue`'s. Message edits and forwarding
-(component 93) are `message_edit`'s.
+`switcher`, `space_order`, `moderation`, `profiles`, `wrong_account`,
+plus `trusted`. The names for components 8 to 18 are **proposed**. A new
+decision gets its own module, or a fold into an existing one as
+verification.md proposes, never a helper in the shell crate that needed
+it. Kept sends (component 99) are `send_queue`'s. Message edits and
+forwarding (component 93) are `message_edit`'s.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -223,10 +223,10 @@ From
   (the identity reset), `BR-` (sending to several rooms), `AA-` (adding
   an account), `BA-` (the status bar), `MS-` (message search), `QT-`
   (quiet and its reasons), `JL-` (joining and leaving a room), `QS-`
-  (the quick switcher's order), `SO-` (a space's own room order), `IB-`
-  (the inbox, in `inbox`), `PF-` (profiles), `RF-` (received files),
-  `WR-` (what a re-encoded picture is written with, in `attachment`),
-  `WA-` (wrong-account guards). The ranges are in the
+  (the quick switcher's order), `SO-` (a space's own room order), `MO-`
+  (moderation), `IB-` (the inbox, in `inbox`), `PF-` (profiles), `RF-`
+  (received files), `WR-` (what a re-encoded picture is written with, in
+  `attachment`), `WA-` (wrong-account guards). The ranges are in the
   [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
@@ -289,12 +289,15 @@ connect gate), `EgressPermit` (a route off the machine),
 `AttachmentPermit` (an upload), `Plan` (a message to several rooms, in
 `broadcast`), `HierarchyPermit` (a page of a space's hierarchy),
 `SpaceEditPermit` (an edit of a space's children), `LeavePermit`
-(leaving one room, one way), `RevealPermit` (something the automation
-endpoint shows in clear) and `Authorized` (a SOCKS connection). Each has
-private fields, no public constructor other than its verified decision
-function and no `Clone`, and the shell's effect function takes it by
-value. The core cannot make the shell ask for a token, so a shell
-integration test checks each effect path
+(leaving one room, one way), `ActPermit` (one act on one person in one
+room), `EditPermit` (one edit of a room's settings), `LevelsPermit` (one
+edit of its power levels), `AclPermit` (one server access list for one
+room), `RevealPermit` (something the automation endpoint shows in clear)
+and `Authorized` (a SOCKS connection). Each has private fields, no
+public constructor other than its verified decision function and no
+`Clone`, and the shell's effect function takes it by value. The core
+cannot make the shell ask for a token, so a shell integration test
+checks each effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
 
@@ -1541,10 +1544,10 @@ that every other statement named. What that means in kyubi:
   switch), 106 (identity reset), 98 (adding an account: AA-1 to AA-3,
   what an add undoes and leaves on the server, AA-7 to AA-9, the login
   page and a proxy's address, and AA-11, when OAuth may be used), 95
-  (joining and leaving a room) and 96 (what a re-encoded picture is
-  written with) and 102 (wrong-account guards). A new component that
-  decides what leaves the machine, what is shown in clear, or what is
-  kept secret joins the list.
+  (joining and leaving a room), 115 (moderation) and 96 (what a
+  re-encoded picture is written with) and 102 (wrong-account guards). A
+  new component that decides what leaves the machine, what is shown in
+  clear, or what is kept secret joins the list.
 
 ### Checking a spec by mutating it
 

@@ -8089,3 +8089,143 @@ encrypted, do not line up from row to row.
   unread; keeping an empty column for it in every row would cost each
   room's name that width. The bell of a room muted for a while
   ([D340](#decision-records)) stands in the same way before the lock.
+
+### D470. One checked path for moderation, in the core, one act or many (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-22 for an interface for the administrators
+and moderators of rooms and spaces, server access lists included, and in
+another request for slash commands with bulk actions. Until this record
+kyubi could do none of it: it showed roles and could edit a space's
+rooms.
+
+- **One path.** What an account may do to a person in a room, or to the
+  room itself, and which steps ask first, is `kyubi_core::moderation`
+  ([verification.md §115](verification.md#115-moderation)). The members
+  view, a message's menu, the Manage view (D471) and the slash commands
+  hand their acts to `kyubi_matrix::account::moderation`, which asks the
+  core and is the only place that sends one.
+- **The acts on a person** are: invite them (which is also how a request
+  to join is granted), remove them (which also takes back an invitation
+  or turns a request down), ban, unban, and set their power level. What
+  is allowed follows the authorization rules of the room's version
+  ([room version 12](https://spec.matrix.org/v1.18/rooms/v12/), read
+  2026-12-22): a person is removed, banned or unbanned only by someone
+  whose power is above theirs and reaches the level the room asks for;
+  unbanning asks for the levels of both a ban and a removal; nobody
+  gives a power level above their own, or changes that of another person
+  who has their own level or more; and a creator of a room whose version
+  gives creators unlimited power is above every number and is never
+  acted on.
+- **Many at once.** An ask is a list of (room, person) pairs of one
+  account, one act and one reason. The list is fixed when the question
+  is shown: whoever joins afterwards is not added, and a pair that
+  changed meanwhile is judged again and refused, never widened. The
+  requests go out one after another, wait as long as the homeserver says
+  when it wants a pause, and can be stopped. The end is a count of what
+  was done, what was refused and why, and what is not known.
+- **What asks first.** Removing and banning always ask (**proposed**),
+  and there the reason is typed. So does any act on more than one pair,
+  any list that came from a pattern or from "everywhere" rather than
+  from names, and anything the account could not take back itself.
+  Inviting, unbanning or changing the role of one person does not. A
+  command's `--yes` stands for the answer, except for a pattern and for
+  what cannot be taken back, which are always asked.
+- **What cannot be taken back** is said in the question, in its own
+  line: giving someone the account's own power level or more, since only
+  someone above both can lower it again; and lowering one's own. If this
+  becomes true only after the user agreed, because the room changed
+  meanwhile, it is asked again.
+- **A dry run** gives the same answers and sends nothing.
+
+Reason: these acts are done by one person to others, in the open, and
+several cannot be undone. A rule kept in each screen and each command
+would be kept differently in one of them.
+
+### D471. The Manage view: what everyone in the room sees, edited in one place and saved together (accepted; the choices listed as proposed are proposed)
+
+- **A view of its own**, `kyubi.panel.manage`, of (account, room), for
+  rooms and spaces alike. `manage::Open` (`space o e`) opens it for the
+  room in focus; a room's, a space's and a panel's menu have "Manage
+  room" or "Manage space". Someone without the power to change anything
+  can open it and read it: each control they cannot use says which role
+  can.
+- **Not kyubi's settings.** Kyubi's own settings of a room (D145, D146)
+  are private to the user. What this view edits is the room's state,
+  which everyone in it sees and is told of. The head of the view says so
+  in one line, and links to the other. The two are never on one screen.
+- **Four sections** (**proposed**): *Overview* (name, topic,
+  encryption), *Access* (who can join, who can read earlier messages,
+  whether the room is in the homeserver's public list), *Permissions*
+  (which power level each thing takes) and *Servers* (the access list,
+  D472). People are not a section: the members view does that (D473),
+  and the head of this view has a button to it.
+- **Edits wait for Save** (**proposed**). A change is marked where it
+  was made, and a bar at the foot says how many there are, with "Save"
+  and "Discard" (`secondary-s`, `escape` `escape`). Several permissions
+  then make one event, not one each. Leaving the panel with unsaved
+  changes keeps them until the panel closes.
+- **An edit is a change, not a copy.** The actor reads the room's state
+  from the homeserver just before it writes, and applies only what the
+  user changed, so an edit another administrator made meanwhile is kept.
+- **Permissions in words.** Each is a sentence ("Remove people") with
+  the role it takes: Everyone, Moderators, Admins, or a number. The
+  numbers are there for whoever wants them and are not needed.
+- **What is warned of**: a permission that everyone in the room would
+  get by the edit; opening the room to anyone; letting anyone read it
+  without joining; and turning on encryption, which cannot be turned off
+  again.
+- **For a space**, *Servers* can apply its change to the rooms of the
+  space the account may edit as well, each on top of that room's own
+  list.
+
+Reason: a newcomer looks for this screen. The owner named Sable's (AGPL)
+as a reference; it was read for ideas on 2026-12-22 and nothing was
+taken over. Staging is what Discord does and what lets a matrix of
+permissions be one event.
+
+### D472. A server access list that would shut out the account's own server is refused (accepted)
+
+`m.room.server_acl` says which homeservers may take part in a room
+([specification](https://spec.matrix.org/latest/client-server-api/)).
+A list that leaves out the account's own homeserver takes effect on the
+other servers at once: they drop everything the account sends after it,
+the correction included.
+
+- **Refused, not asked.** The core refuses an edit whose result does not
+  let the account's own server in, which covers one that lets no server
+  in. There is no answer that does it anyway: nobody means it, and
+  nobody on that server could undo it.
+- **What it does is shown before it is sent.** The view lists the
+  servers of the room's members with how many are on each, and marks the
+  ones the list as edited would shut out. An edit that newly shuts out a
+  server with members in the room asks first, and names those servers.
+- **The matching is the core's**: `*` for any run of characters, `?` for
+  exactly one, without regard to ASCII case, over the server's name
+  without its port, and deny before allow, as the servers do it. A list
+  that is absent lets everyone in; one that is present with nothing
+  allowed lets nobody in.
+- **An entry is checked as it is typed.** An entry with a port never
+  matches anything, so it is refused with that reason. `evil.example`
+  does not cover `matrix.evil.example`; the field offers to add
+  `*.evil.example` too.
+- **Shutting a server out does not remove its members.** They stay
+  listed, and see and send nothing new. The question says so and offers
+  nothing more; removing them is an act of its own.
+
+### D473. Moderation in the members view, and requests to join (accepted; the choices listed as proposed are proposed)
+
+- The members view and its sidebar get the acts on what is selected:
+  `members::Remove` (`shift-x`), `Ban` (`shift-b`), `Unban` (`shift-u`),
+  `SetRole` (`shift-r`) and `Invite` (`i`), each in the member's menu
+  and in the palette, where the core lets the account do it.
+- `x` (`members::Mark`), or `secondary` and a click, marks people, and
+  `secondary-a` marks everyone the list shows under its filter. An act
+  then takes all of them, in one question that lists them. A bar over
+  the list says how many are marked and has the acts as buttons.
+- People who asked to join are a fifth list, *Asking to join*, where `a`
+  lets the selected or marked ones in and `shift-x` turns them down.
+- A message's menu has "Remove from room" and "Ban from room" for its
+  sender, where the account may (**proposed**).
+- In a space, the question of a removal or a ban has a box "Also in the
+  rooms of this space", which adds the pairs of the rooms the account
+  knows and may act in, and counts them (**proposed**).

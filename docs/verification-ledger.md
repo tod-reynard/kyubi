@@ -47132,6 +47132,294 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   about a misreading: what guards against one is the second statements,
   the audit, and the mutation pass and property test still to come.
 
+### 2026-12-22, Moderation, not verified
+
+- **Component and properties**:
+  [115. Moderation](verification.md#115-moderation), a new component,
+  MO-1 to MO-23, in a new module, `kyubi-core::moderation` (`act_step`
+  and its `ActPermit`, `edit_step` and its `EditPermit`, `levels_step`
+  and its `LevelsPermit`) with the submodule `server_acl` (`acl_step`
+  and its `AclPermit`, `entry_fault`, `edited`, `admits`, and the
+  private `glob_matches`), for
+  [D470 to D473](architecture.md#decision-records). Specified and frozen
+  in the commit "Freeze the spec of moderation (MO-1 to MO-21)"
+  (`6ee8da6f`), audited, frozen again in the commit "Freeze the repaired
+  spec of moderation (MO-1 to MO-23)" (`2799709a`), audited again, and
+  frozen a third time in the commit "Freeze the spec of moderation after
+  its second audit (MO-1 to MO-23)"; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D470 to D473
+  (Claude Code harness, at a reasoning-effort setting of 8). The repair
+  after the audit, the same model and setting as the verus-specifier,
+  another subagent of that session, which decided the repairs; and so
+  the repair after the second audit. No switch of model; no subagent was
+  started.
+
+- **Size**: as frozen the third time, `moderation.rs` 2,201 lines and
+  `moderation/server_acl.rs` 1,380: eight exec functions with stub
+  bodies, ten accessors of the four permits with their two-line proofs,
+  and 42 public lemmas with empty bodies, 23 of them in `moderation.rs`.
+  And `Debug` of the 32 types in `fmt.rs`.
+
+- **Effort**: one session for each of the three freezes. In the
+  container, the focused run of the two modules, as frozen the third
+  time, is well formed, 57 verified and 27 errors in 70 s, every error
+  "postcondition not satisfied" and none of names or types: the eight
+  stubs, sixteen of the nineteen lemmas of `server_acl.rs`, and
+  `lemma_mo15_agreeing_answers_what_was_asked`,
+  `lemma_mo22_the_default_in_values` and
+  `lemma_mo22_what_a_levels_permit_stands_for`. The other twenty lemmas
+  of `moderation.rs`, `lemma_mo16_folding_in_values`,
+  `lemma_mo18_faults_in_values` and
+  `lemma_mo23_no_answer_shuts_the_own_server_out` verify with their
+  empty bodies. The gate with `--no-cheating` was not run on the frozen
+  spec, which fails it. For `kyubi-core` alone, plain clippy with
+  warnings denied and `scripts/verus-api-check.py` pass, and `cargo doc`
+  did at the second freeze; `kyubi-matrix` was not built, since its half
+  was still being written.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named with each property in section 115. Beside
+  the literal clauses of the contracts, those that say the rule in
+  another form: MO-1 to MO-5, `lemma_mo5_the_authorization_rules`, the
+  servers' rules act by act; MO-4 to MO-6,
+  `lemma_mo6_which_power_is_lacking` and
+  `lemma_mo6_what_no_power_changes_is_said_first`; MO-7,
+  `lemma_mo7_lasting_is_what_cannot_be_taken_back` and
+  `lemma_mo7_a_ban_lasts_where_it_cannot_be_lifted`; MO-8 and MO-9,
+  `lemma_mo8_what_asks_first` and the three of MO-9; MO-10, MO-13, MO-22
+  and MO-23, the four lemmas on what a permit stands for; MO-12, its
+  two; MO-14, one in values and one relational; MO-14, MO-15 and MO-22,
+  `lemma_mo22_the_default_in_values`; MO-15, the same,
+  `lemma_mo15_when_the_own_level_falls` and
+  `lemma_mo15_agreeing_answers_what_was_asked`; MO-16, `spec_shares` and
+  four lemmas; MO-17, two; MO-18, the lemma that ties a fault to MO-16;
+  MO-19, four; MO-20, two; MO-23, three more.
+
+- **Mutants**: planned for the independent mutation pass (D84). The
+  misreadings marked *run* were also applied by the specifier to the
+  specification function of the frozen module alone, with stub bodies,
+  and each failed the lemmas named. Acts: (1) *run*, equal power is
+  above: `lemma_mo5_power_in_values` and five more; (2) *run*, lifting a
+  ban asks for the ban level alone: `lemma_mo5_the_authorization_rules`,
+  `lemma_mo6_which_power_is_lacking`; (3) *run*, a level is reached only
+  from one above it: the same two and the values; (4) *run*, someone
+  without an entry of their own is outranked too: the same two; (5)
+  *run*, only an agreement to exactly what is lasting now counts:
+  `lemma_mo9_agreeing_answers_what_was_asked`; (6) *run*, any agreement
+  counts: the same and `lemma_mo10_what_a_permit_stands_for`; (7) *run*,
+  `--yes` answers a pattern, or (8) *run*, what is lasting:
+  `lemma_mo8_what_asks_first`; (9) *run*, a creator is not invited
+  either: `lemma_mo5_the_authorization_rules`; (10) *run*, lifting one
+  ban asks: `lemma_mo8_what_asks_first`; (11) *run*, a level above one's
+  own is given: three lemmas; (12) *run*, someone who asked to join
+  cannot be removed, or (13) *run*, someone never there cannot be
+  banned: `lemma_mo5_the_authorization_rules`; (14) *run*, lowering
+  one's own level is not lasting: the two lemmas of MO-7; (15) *run*,
+  `Level` before the reasons of MO-3:
+  `lemma_mo6_what_no_power_changes_is_said_first`; (16) *run*, `Rank`
+  before `Level`: `lemma_mo6_which_power_is_lacking`. Edits: (17) *run*,
+  a room that takes requests to join warns, or (18) *run*, history for
+  all members does: `lemma_mo12_the_warnings`; (19) *run*, agreeing to
+  one warning answers another:
+  `lemma_mo12_agreeing_answers_what_was_asked`; (20) *run*, an entry at
+  the account's own level is refused: both lemmas of MO-14; (21) *run*,
+  a permission everyone had already is listed, or (22) *run*, the
+  default before the edit is taken for the one after: both lemmas of
+  MO-15. Server lists, to be run once their lemmas are proved: (23) the
+  case of letters counts; (24) `*` needs one character; (25) `?` stands
+  for none too; (26) an entry matches a name that begins with it: the
+  values of MO-16 and `spec_shares`; (27) a `[` is folded like a letter:
+  `lemma_mo16_folding_in_values`; (28) `allow` before `deny`; (29) an IP
+  address that `allow` names is let in all the same; (30) no list lets
+  nobody in: the lemmas of MO-17 and the clause of `admits`; (31) every
+  colon outside brackets is a port; (32) anything may follow a bracket;
+  (33) `_` may stand in a name:
+  `lemma_mo18_a_fault_is_an_entry_no_host_matches` and the values; (34)
+  additions before removals; (35) removals by exact spelling; (36) an
+  addition that is there goes in again; (37) the additions of one half
+  go into the other: the lemmas of MO-19; (38) a room without a list
+  starts from an empty one: `lemma_mo19_a_room_without_a_list`; (39) a
+  server shut out already is named again:
+  `lemma_mo20_newly_out_in_values`. Slips, the body alone: (40) the
+  permit names room 0; (41) `many` not read; (42) `levels_step` answers
+  the last refused entry; (43) its `Ask` leaves out the last place; (44)
+  `acl_step` asks, with no places, where the own server is shut out;
+  (45) `edited` leaves `ip_literals` as it was.
+
+  Added with the repair. The misreadings marked *run* were applied to
+  the specification function alone, on a copy with the trial bodies and
+  proofs named under *Spec review*, and each failed the lemmas named
+  beside the changed function's contract. (46) *run*, an agreement is
+  not held to the membership:
+  `lemma_mo9_a_request_turned_down_removes_no_member`,
+  `lemma_mo9_an_agreement_to_something_else_is_none` and
+  `lemma_mo10_what_a_permit_stands_for`; (47) *run*, nor to the act,
+  (48) *run*, the room, or (49) *run*, the person: the last two of
+  these; (50) *run*, a ban is never lasting, or (51) *run*, only the ban
+  level counts for lifting it: both of MO-7's that speak of a ban, and
+  `lemma_mo10_what_a_permit_stands_for`; (52) *run*, the account's own
+  level falls with the default though it has an entry, or (53) *run*, is
+  a creator, or (54) *run*, when the default rises:
+  `lemma_mo15_when_the_own_level_falls`; (55) *run*, the fall need not
+  be in the agreement, or (56) *run*, one permission named is enough:
+  `lemma_mo15_agreeing_answers_what_was_asked` and
+  `lemma_mo22_what_a_levels_permit_stands_for`; (57) *run*, the level
+  asked for is not looked at, or (58) *run*, an edit of nothing is sent:
+  the latter; (59) *run*, any agreement answers for servers:
+  `lemma_mo23_agreeing_answers_what_was_asked` and
+  `lemma_mo23_what_a_list_permit_stands_for`; (60) *run*, the own server
+  may be shut out where the user agreed to it, or (61) *run*, where it
+  is shut out already: `lemma_mo23_no_answer_shuts_the_own_server_out`,
+  `lemma_mo23_what_a_list_permit_stands_for` and the contract of
+  `AclPermit::list`; (62) *run*, `Unchanged` before `Entry`, (63) *run*,
+  `ShutsOutOwn` before `Unchanged`, or (64) *run*, the level asked for a
+  list is not looked at: `lemma_mo23_the_first_reason`; (65) *run*,
+  additions to `deny` are not checked: the same and
+  `lemma_mo23_what_a_list_permit_stands_for`. Slips: (66) `levels_step`
+  gives the permit no edits; (67) `acl_step` gives it the list the room
+  held; (68) `Entry` counts the additions to `deny` on from those to
+  `allow`; (69) the question carries `membership: None`.
+
+  Added after the second audit, the misreadings *run* in the same way.
+  (70) *run*, `users_default` is judged after the other entries, or (71)
+  *run*, is never refused, or (72) *run*, a change of it alone is
+  `Unchanged`, or (73) *run*, an absent one is 50:
+  `lemma_mo22_the_default_in_values`, and for (71)
+  `lemma_mo22_what_a_levels_permit_stands_for` too; (74) *run*, an
+  agreement about permissions counts in every room:
+  `lemma_mo15_agreeing_answers_what_was_asked` and
+  `lemma_mo22_what_a_levels_permit_stands_for`; (75) *run*, one about
+  servers does: `lemma_mo23_agreeing_answers_what_was_asked` and
+  `lemma_mo23_what_a_list_permit_stands_for`; (76) *run*, a faulty
+  addition to `deny` is named before one to `allow`:
+  `lemma_mo23_the_first_reason`. Each failed the body of its step as
+  well. Slips: (77) the permit holds `users_default` as it was, before
+  and after; (78) `Entry` names the wrong half.
+
+- **Second check**: missing. The component's row in verification.md's
+  *Property tests in the shell* describes it, and `TODO.md`'s "The tests
+  of moderation" holds it, for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. `x matches P <==> y` needs the
+  left side in parentheses, `-1` in a specification is an `int` and
+  needs `as i64`, and `Seq` has no "is a subsequence of" in vstd, so
+  `spec_stays` names the places.
+
+- **Trusted assumptions added**: none, and none is expected.
+
+- **Spec review**: checked by the specifier against D470 to D473, the
+  authorization rules of room version 12 and the schema of
+  `m.room.server_acl` (matrix-spec at `v1.18`), and ruma-events 0.36.0's
+  `RoomPowerLevels` and `is_allowed`, which agree with MO-4, MO-5 and
+  MO-17 where they speak. Outside the tree and not committed: bodies
+  written for `act_step` and `edit_step` met every clause of their
+  contracts, so the clauses contradict neither each other nor the
+  specification functions; proofs written for seven of the lemmas of
+  `server_acl.rs` (`lemma_mo16_a_match_shares_the_name_out`,
+  `lemma_mo16_matching_in_values`, the two of MO-17,
+  `lemma_mo19_what_an_edited_list_holds`,
+  `lemma_mo19_a_room_without_a_list` and
+  `lemma_mo20_what_shuts_a_server_out`, the last three over two helpers
+  about `filter` that were left open); and a model of the server lists
+  in Python, in which every statement of the lemmas of MO-16 to MO-20
+  holds, but for `lemma_mo16_folding_in_values`, which Verus proves:
+  those over any list, entry or name over at least 100,000 random ones,
+  and MO-18 over all 4,681 entries of up to four of eight characters.
+  The review found two weak statements before the freeze, both changed:
+  no lemma said that an agreement which warned of more than is lasting
+  still counts, and the lemmas of MO-19 spoke of the halves and not of
+  `spec_edited`, so that (34) and (37) would have passed. A stub that
+  always refuses, or changes nothing, fails each contract.
+
+  On the high-stakes list, since it decides what is done to other people
+  and what is sent into a room for them; the specifier's report quotes
+  the top-level clauses, and the owner has not read them.
+
+  Audited (D89) the same day, on the spec of `6ee8da6f`, by the
+  verus-auditor; the specifier who made the repair had its findings from
+  the session that launched both, and not its report. Its model was the
+  one the agent's definition names, Fable 5.2 at `high`. It found no
+  wrong rule, and that what an agreement and a permit cover rested on
+  the caller. What was changed, as that session decided it:
+
+  1. An agreement did not say which room, person or act it was given
+     for, nor that a request to join had become a membership. Changed:
+     `ActQuestion`, MO-9 and its two new lemmas.
+  2. A ban the account cannot lift was answered by `--yes`, against
+     D470's rule. Changed: `Lasting::NoUnban`, MO-7. The other three
+     cases of that kind stay readings, for the owner (Q770).
+  3. `edit_step` took from the caller whether an edit of the power
+     levels opened a permission and whether a list shut servers out, and
+     its permit for them held no content. Changed: these edits are
+     `levels_step` (MO-14, MO-15, MO-22) and `acl_step` (MO-18, MO-20,
+     MO-23), whose permits hold the edits and the list, and whose
+     agreements name what was agreed to. `level_refused`, `newly_open`
+     and `judge` with its `Verdict` went into their contracts and are no
+     functions any more; `glob_matches` is private.
+  4. The fall of the account's own level by a lower default was not
+     asked about. Changed: MO-15.
+  5. Rank for someone the power levels do not name, the case of letters
+     and what rests on the caller were not written down. Changed:
+     section 115's readings and "Not proved".
+
+  Checked with the repair, outside the tree and not committed: bodies
+  written for `act_step`, `edit_step`, `levels_step` and `acl_step` met
+  every clause of their contracts, and proofs written for the five new
+  lemmas that do not verify with an empty body went through, without an
+  assumption. The clauses of `edited`, `admits` and `entry_fault` that
+  `acl_step` rests on are unchanged.
+
+  Audited a second time the same day, on the spec of `2799709a`, by the
+  verus-auditor; the specifier had its findings from the same session,
+  which decided the repairs, and was not told its model. It found no
+  wrong rule and three gaps, all changed:
+
+  1. `levels_step` took the default level as two numbers beside the
+     edits, so nothing tied them to the entry `users_default` that was
+     judged, and an account could not be told that this entry is what it
+     may not change. Changed: `default`, one `LevelEdit`, from which
+     both numbers follow, judged first, counted for `Unchanged` and held
+     by the permit (MO-14, MO-15, MO-22).
+  2. The agreements about permissions and about servers did not name
+     their room. Changed: `LevelsAgreed::room` and `ServersAgreed`; one
+     for another room answers nothing (MO-15, MO-23).
+  3. The place in `AclStep::Entry` counted over both halves, a sum that
+     a `usize` need not hold. Changed: `AclHalf` and the place within
+     that half (MO-23).
+
+  Checked with this repair, outside the tree and not committed: the
+  bodies of the four steps, brought to the new signatures, meet every
+  clause of their contracts, and with them and proofs of the three
+  lemmas that need one the whole of `moderation.rs` verifies, 60
+  verified and none failing; in `server_acl.rs`, where `acl_step` rests
+  on the contracts of the open stubs, its body and the four lemmas of
+  MO-23 do. No assumption was used. The third freeze has not been
+  audited.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies, the verus-prover's; the shell's
+  calls, being written on the same branch; the number of steps
+  `glob_matches` takes.
+
+- **Notes**: for the prover. `glob_matches` must not recurse as
+  `spec_glob` does, nor try both ways at each `*`: two places, one of
+  the last `*` and one of the name's byte after it, are enough, since
+  what an earlier `*` takes need never grow once a later one is reached.
+  `==` between two values of `JoinRule`, `History` or `Option<Warning>`
+  was not seen by the solver in the trial body of `edit_step`; a `match`
+  over the pair was. `spec_glob` over literals is proved by `compute`.
+
 ### 2026-12-22, The inbox, not verified
 
 - **Component and properties**:
