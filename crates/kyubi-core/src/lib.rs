@@ -60,7 +60,9 @@
 //! the media viewer fetches an image whole, which body is accepted, and its
 //! zoom ([`received`]). For a room an account is invited to, has joined or has
 //! asked to join: what it may do about it, which way it is left, and what
-//! leaving it warns of ([`membership`]). For the quick switcher and the new-tab
+//! leaving it warns of ([`membership`]). Against acting
+//! as the wrong account: what an account may do where it is read-only, and when a
+//! paste asks first ([`wrong_account`]). For the quick switcher and the new-tab
 //! panel: which places a query lists, and in which order ([`switcher`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
@@ -206,5 +208,7 @@ pub mod timeline;
 pub mod timeline_list;
 
 pub mod timing;
+
+pub mod wrong_account;
 
 } // verus!

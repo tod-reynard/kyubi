@@ -107,6 +107,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [95. Joining and leaving a room](#95-joining-and-leaving-a-room)
   - [96. What a re-encoded picture is written with](#96-what-a-re-encoded-picture-is-written-with)
   - [101. Quiet and its reasons](#101-quiet-and-its-reasons)
+  - [102. Wrong-account guards](#102-wrong-account-guards)
   - [103. Message search](#103-message-search)
   - [104. The quick switcher's order](#104-the-quick-switchers-order)
   - [99. Kept sends](#99-kept-sends)
@@ -196,6 +197,7 @@ attempt, successful or not, is recorded in
 | 95 | Joining and leaving a room | `kyubi-core::membership` | JL-1 to JL-7 | An account joins only by accepting an invitation it has, and leaves only by declining one, leaving a room it has joined or withdrawing its request to join; a joined room is never left before the user has confirmed it, and nothing else asks; a leave takes a permit that names the one room and the way; the SDK's own leave, which also leaves the earlier versions a room names, is used only for a room known to name none; a window offers exactly the asks that are not refused; the question before a leave warns of how the account could come back, of a room left empty and of one left with no manager ([D280](architecture.md#decision-records), [D281](architecture.md#decision-records)); specified 2026-12-22, revised after its audit and proved the same day |
 | 96 | What a re-encoded picture is written with | `kyubi-core::attachment` | WR-1 to WR-8 | The colour of a pixel nobody can see (alpha 0) is written as transparent black, no other sample changes, and whether a pixel is transparent is read off the samples that are written; an original name the user keeps says the format that is sent, changing no more than an image extension and only when it names another format ([D290](architecture.md#decision-records)); specified and verified 2026-12-22 |
 | 101 | Quiet and its reasons | `kyubi-core::quiet` | QT-1 to QT-12 | While an account's timed mute, a room's or quiet hours hold, nothing the notification decision would show is shown, and what it silences keeps its reason; quiet shows nothing of its own and changes nothing that is shown; a mute holds until its end and not at it; a span of quiet hours belongs to the day it begins on; the reason named is one that holds, the account's mute before the room's before quiet hours; a muted room or account is left out of the total; and "Does this notify?" answers for a message with what was decided, of two decisions the one that showed it, else the first, and for a room as the decision would for a message in it; what a push rule and a room's push mode mean is told from plain facts, alike by both ([D340, D341 and D342](architecture.md#decision-records)); specified, audited and proved 2026-12-22 |
+| 102 | Wrong-account guards | `kyubi-core::wrong_account` | WA-1 to WA-8 | Where `composer.read_only` is on, or cannot be read, an account's messages, reactions, polls, pins, invitations, space edits and new rooms are refused, its read receipts go out private and its typing notices are withheld, while joining, leaving, reporting and verifying stay allowed; where it is off nothing is held back. A paste asks first exactly when the clipboard still holds text copied as another account, that account has not been allowed this copy, and `composer.paste_check` asks: always under `other-account` or when it cannot be read, between two profiles under `other-profile`, never under `never` ([D350, D351](architecture.md#decision-records)); specified 2026-12-22, not proved yet |
 | 103 | Message search | `kyubi-core::message_search` | MS-1 to MS-11 | A search finds exactly the messages every word of the query finds, and none without a word: a word that starts with `from:` or `has:` by a mark that begins with it, any other word by standing in the message's text; the results kept are the newest up to the limit, those of one time in the order found; exactly the places a word covers are highlighted, in spans that rise and do not touch; the part shown of a long text is as long as fits and begins a quarter of that before the first span, as far as the text allows; the valid edit with the greatest time stands, of equal times the last listed; and older messages are asked for until a page brings a message the search did not hold, the room's start, a page that fails or the last page allowed ([D360, D361](architecture.md#decision-records)); specified and proved 2026-12-22 (ledger) |
 | 104 | The quick switcher's order | `kyubi-core::switcher` | QS-1 to QS-8 | The switcher lists exactly the places a query finds in their name or their words, `#` among rooms and `@` among direct messages, each once; with nothing typed, the five focused last come first, the latest ahead, then those with a mention, those with something unread and the rest as given, and the place the focus is in is last; with something typed, places found by name come before those found by other words, each part by score, and ties stand as with nothing typed ([D370](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 99 | Kept sends | `kyubi-core::send_queue` | SQ-1 to SQ-9 | What an account's send queue kept after a failure goes again after each step of the account into `Syncing`, and, after a failed send or reports that were missed, when the account's one timer ends; a report starts that timer only while none is pending, with a delay from the sync restarts' window for the timers armed since a request was last sent (1–2 s to 30–60 s, never at once), so rooms that fail together count once; the state is read when the switch is made, for a step as for the timer, and only `Syncing` and `Error` pass, so no signed-out, paused, stopped, locked or unsupported account sends anything again and none waiting for its Tor bridge; over any run, while something is kept either its report is still to come, or the timer is pending, or a switch a step asked for is, or the account is not `Syncing`, so nothing is forgotten ([D320](architecture.md#decision-records), [D11](architecture.md#decision-records), [D6](architecture.md#decision-records)); specified 2026-12-22, amended after the audit and verified the same day |
@@ -521,6 +523,7 @@ existing one:
 | Whether a timed mute or quiet hours hold, what they silence and leave out of the total, and why a message or a room does or does not notify | [101. Quiet and its reasons](#101-quiet-and-its-reasons) | [accounts-and-crypto.md](accounts-and-crypto.md#timed-mutes-quiet-hours-and-reasons), [D340, D341, D342](architecture.md#decision-records), [Q640](open-questions.md#for-the-user) |
 | Which places the quick switcher and a new-tab panel list for a query, and in which order | [104. The quick switcher's order](#104-the-quick-switchers-order) | [D370](architecture.md#decision-records) |
 | When an account's send queue is switched on again after a failed send | [99. Kept sends](#99-kept-sends) | [D320](architecture.md#decision-records) |
+| What an account may do where it is read-only, or where that cannot be read; whether a paste asks first because its text was copied as another account | [102. Wrong-account guards](#102-wrong-account-guards) | [D350, D351](architecture.md#decision-records) |
 | Which samples of a re-encoded picture are cleared before it is written, whether a pixel of it is transparent, and what a kept original name becomes | [96. What a re-encoded picture is written with](#96-what-a-re-encoded-picture-is-written-with) | [D290](architecture.md#decision-records) |
 
 #### Decisions without a section yet
@@ -26137,6 +26140,144 @@ and which push rule matched, and what matrix-sdk says of a room's mode.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 102. Wrong-account guards
+
+**Purpose.** "With several accounts in one window, the costly mistake is
+to act as the wrong one" ([D350](architecture.md#decision-records)), and
+"a pasted message is the easiest way to link two accounts by hand"
+([D351](architecture.md#decision-records)). Two decisions over plain
+data, which under D15 are the core's: what an account may do where it is
+read-only, and whether a paste asks first. They are
+`kyubi-core::wrong_account`, specified on 2026-12-22 by the
+verus-specifier (ledger entry "Wrong-account guards"); not audited or
+proved yet. D350 and D351 are proposed, and so is this component.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum Act { Message, Reaction, Poll, Pin, Invite, SpaceEdit, NewRoom, Join, Leave, Report, Verify, ReadReceipt, Typing }
+pub enum ActAnswer { Allowed, Private, Withheld, Refused(ActRefusal) } // ReadOnly, Unread
+pub fn act_check(act: Act, read: PrivacyRead) -> (answer: ActAnswer)
+    ensures answer == spec_act_answer(act, read), /* and the clauses below */;
+
+pub struct Place { pub profile: u64, pub account: AcctId }
+pub enum PasteRead { Value(PasteCheck), Failed } // OtherAccount, OtherProfile, Never
+pub enum PasteAnswer { Paste, Ask }
+impl CopyNote {
+    pub fn new(from: Place) -> (note: CopyNote);
+    pub fn source(&self) -> (from: Place);
+    pub fn check(&self, into: Place, holds: bool, read: PasteRead) -> (answer: PasteAnswer)
+        ensures answer is Ask <==> self.spec_asks(into, holds, read), /* and the clauses below */;
+    pub fn allow(&mut self, into: Place);
+}
+```
+
+**What the shell supplies**, assumed and not proved:
+
+- The act a command is. The account's actor maps every command of the
+  window to an `Act`, or to none where nothing leaves for the room
+  (opening, paging, loading), through a `match` with no wildcard. It
+  asks before it carries the command out and before the send-as check,
+  whose refusals stay as they are.
+- What reading `composer.read_only` gave, for the act's room and as the
+  acting account; for the account where the act has no room (a new room,
+  verifying a device). `send::PrivacyRead` is the type SA-9 reads a
+  boolean setting with: `Value`, `Failed`, or `Absent` for an actor
+  without settings.
+- What it does with the answer. `Private` is a private receipt whatever
+  was asked for. That matters for a thread's receipt:
+  `ThreadCommand::MarkRead` carries `public`, which the window worked
+  out before the actor's gate, so the gate has to overrule it.
+  `Withheld` must still end a notice that is on, as `send::typing_step`
+  (SA-10) does when it is given a setting that is off.
+  `ReceiptCommand::StopTyping` is no act and is never held back.
+- `Place::profile`, a key equal for two places exactly when their
+  profiles are one, and `holds`, whether the clipboard's text is the one
+  noted, by the keyed hash of D351. Two texts with one hash are taken
+  for one.
+- One note, replaced at each copy made in kyubi. With no note there is
+  nothing to ask about, and the shell pastes. `allow` is called only
+  after a yes.
+
+**Properties.**
+
+- WA-1. The acts refused. Where the setting is on, a message, a
+  reaction, a poll, a pin, an invitation, a change to a space's list of
+  rooms and a new room are refused as `ReadOnly`, and no other act is
+  refused. Second statement: the literal clause of `act_check` that
+  names the seven acts and the two reads, as "exactly when", and the
+  clause on the reason.
+- WA-2. Receipts and typing notices. There a read receipt is `Private`
+  and a typing notice `Withheld`, and nothing else is. Second statement:
+  a literal clause for each answer, as "exactly when".
+- WA-3. What stays possible. Joining, leaving, reporting and verifying
+  are allowed however the setting reads, and every act is allowed where
+  the setting is off or there are no settings, its default being off.
+  Allowed, for a receipt or a typing notice, leaves the decision to its
+  own setting (SA-9, SA-10). Second statement: a literal clause for the
+  four acts and one for the two reads.
+- WA-4. Unread fails closed. A setting that cannot be read holds back
+  what it does when it is on, and refuses as `Unread`. Second
+  statements: the literal clauses of WA-1 and WA-2, which name both
+  reads; and `lemma_wa4_unread_holds_back_what_on_does`, that the two
+  differ in the reason alone and that whatever is allowed unread is
+  allowed under every read.
+- WA-5. When a paste may ask. Only while the clipboard holds the noted
+  text, only about another account than the copy's, and not about an
+  account the user has allowed this copy. Second statements: a literal
+  clause of `check` for each of the three, and
+  `lemma_wa6_pastes_in_values`.
+- WA-6. The setting. Of such a paste, `other-account` and a setting that
+  cannot be read ask always, `other-profile` exactly when the profiles
+  differ, `never` not at all. Second statements: five literal clauses of
+  `check`; `lemma_wa6_pastes_in_values`, a copy in one profile pasted as
+  the same account, one beside it and one of another profile, under each
+  value; and `lemma_wa6_a_safer_value_asks_no_less`, the setting's order
+  from the safest to the least safe.
+- WA-7. What a note remembers. A new note holds the copy's place and
+  allows no account. `allow` allows the account pasted as and changes
+  nothing for any other, nor the copy's place; `source` gives that
+  place. Second statements, in what the note asks: a new note asks about
+  a paste as any other account under `other-account`; after `allow` no
+  paste as that account asks, and every paste as another asks as it did
+  before.
+- WA-8. Totality. The functions have no precondition and never panic.
+
+The literal clauses determine each answer without the specification
+functions. The stubs of the frozen spec fail them: `act_check` refuses
+every act, `check` always asks, `new` and `source` name profile 0, and
+`allow` changes nothing.
+
+**Readings chosen**, where D350 and D351 are silent:
+
+- Joining, leaving and verifying are allowed though other members can
+  see them: "nobody else in the room sees anything it does" is read with
+  the list of what stays possible, which names them.
+- Changing or taking back a message already sent is `Message`; kyubi has
+  no such command yet. Unpinning is `Pin`, a step of a verification
+  `Verify`, declining an invitation `Leave`.
+- The refusal of an act with an unread setting has its own reason, so
+  that the window need not claim that the room is read-only.
+- The account decides, not the profile: the same account in another
+  profile than at the copy, which has moved in between, is not asked
+  about, under any value.
+- A yes is for an account and this copy, in all of the account's rooms
+  and whatever the setting is there. A no is not remembered: the next
+  paste asks again.
+- `composer.paste_check` is read for the room pasted into, never for the
+  one copied from.
+- Once the clipboard holds something else nothing is asked, and when it
+  holds the noted text again the same note, with what it allowed, counts
+  again.
+
+**Not proved.** What the shell supplies, above: above all that every
+command passes the gate and is named the right act. That a message
+queued before the setting was turned on still goes out (D350): it passed
+the gate when it was given. That a paste into something other than a
+composer is not asked about.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 103. Message search
 
 **Purpose.** A search reads the messages the account's event cache holds
@@ -27120,6 +27261,7 @@ island lands.
 | Joining and leaving a room, and a space not joined on the tabs (RL-24) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of joining and leaving a room, and of an invitation to a space"), by neither Verus role ([D77](architecture.md#decision-records)): each of the four asks for a room of each membership and an unknown one, confirmed or not, with and without a possible predecessor (96 inputs), with the room and the way its permit names, the offers for each membership, and the notice for each join rule with members unknown, none, one and several, managing or not, against the sentences of D280 and D281, as a `match` with no wildcard arm; what each step sends, against the mock homeserver; and the tab that lists a space of each membership |
 | The quick switcher's order | `kyubi-ui` | Built 2026-12-22 by the switcher's implementer, from D370 and the prose of QS-1 to QS-8 ([D77](architecture.md#decision-records)). `src/switcher_order_tests.rs`: a table of eight places read off D370; random lists of up to eight places of every kind, with a mention, something unread, both or neither, against an order written with the standard library's stable sort, for nothing typed, a sigil, a word and a word after a sigil, with visits repeated, past the end and to the place the focus is in (2,000 cases; how well a text matches is `rank`'s, component 15); and `enter` twice, which comes back. `src/workspace/view_tests/switcher.rs`, `the_layout_names_the_rooms_in_the_order_visited`: rooms focused one after another, which `Layout::visited` names in that order (LT-58) |
 | Kept sends | `kyubi-matrix` | Built in part, 2026-12-22, in `tests/send_queue.rs`, by neither Verus role ([D77](architecture.md#decision-records)), written from D320 and not from the specification functions: counts 0 to 39, with and without a seed, against D107's windows written out in milliseconds; `switches_on` over every pair of states and `switch_due` over every state; and random runs of reports with a timer that ends or stays, for what arms it and how the count moves. In `kyubi-e2e`'s `outage` module: messages sent while the network is cut go out once after it is back (B39), one refused with a server error while sync runs goes out without a step of the state, and what an earlier run left goes out once the room list is complete. Not built: the simulated queue, which would ask at the end of a random run of failures, reports, steps, timers and late switches whether what is kept still goes out, and that nothing went out in a state other than `Syncing` and `Error` |
+| Wrong-account guards | `kyubi-matrix` for the acts, `kyubi-ui` for the paste | Not built: `kyubi-core::wrong_account` is specified, not proved. The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D350 and D351 without reading the module's specification functions, and exhaustive, with each list built through a `match` with no wildcard: `act_check` over every act and every read of the setting; `check` over two accounts of one profile and one of another as copier and paster, the text on the clipboard or not, every read of the setting, and each set of accounts allowed before; and a note made for the next copy asking again. And in the actor's tests, that each command of the window counts as the act D350 names, that a private answer reaches the SDK as a private receipt, and that a typing notice that is on is ended when the room becomes read-only |
 | What a re-encoded picture is written with | `kyubi-media` | Built for WR-1 to WR-7 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-22, `tests/written.rs`), written from D290 without reading `written`'s specification functions: `clear_hidden` over random pixels against a walk over the pixels; `kept_name` over random stems and extensions in random case, for JPEG and WebP, against the standard library's `Path::extension`; and pictures sent through the re-encode and decoded again, with no colour under a pixel of alpha 0. AT-20, AT-21, AT-23 and AT-32 go through the real decoder and encoder in `tests/pipeline.rs` since the same day, and a still image's re-encode is clean and gets a permit with no question |
 
 Each trusted library specification of a verified island is exercised the

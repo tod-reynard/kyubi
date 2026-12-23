@@ -5797,6 +5797,71 @@ impl fmt::Debug for crate::readers::Readers {
     }
 }
 
+debug_variants!(crate::wrong_account::Act {
+    Message,
+    Reaction,
+    Poll,
+    Pin,
+    Invite,
+    SpaceEdit,
+    NewRoom,
+    Join,
+    Leave,
+    Report,
+    Verify,
+    ReadReceipt,
+    Typing,
+});
+debug_variants!(crate::wrong_account::ActRefusal { ReadOnly, Unread });
+debug_variants!(crate::wrong_account::PasteCheck {
+    OtherAccount,
+    OtherProfile,
+    Never
+});
+debug_variants!(crate::wrong_account::PasteAnswer { Paste, Ask });
+
+impl fmt::Debug for crate::wrong_account::ActAnswer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Allowed => f.write_str("Allowed"),
+            Self::Private => f.write_str("Private"),
+            Self::Withheld => f.write_str("Withheld"),
+            Self::Refused(why) => f.debug_tuple("Refused").field(why).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::wrong_account::PasteRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Value(check) => f.debug_tuple("Value").field(check).finish(),
+            Self::Failed => f.write_str("Failed"),
+        }
+    }
+}
+
+// A copy or a composer (WA-5): the shell's key of a profile, never its name,
+// and an `acct-id`.
+impl fmt::Debug for crate::wrong_account::Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Place")
+            .field("profile", &self.profile)
+            .field("account", &self.account)
+            .finish()
+    }
+}
+
+// A copy's note (WA-7). Which accounts were allowed to paste it links them:
+// how many is printed, never which.
+impl fmt::Debug for crate::wrong_account::CopyNote {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CopyNote")
+            .field("from", &self.from)
+            .field("allowed", &self.allowed.len())
+            .finish()
+    }
+}
+
 // A message a search found (MS-5). Its time says when somebody sent a
 // message, so it is left out; the number is the shell's own.
 impl fmt::Debug for crate::message_search::Hit {

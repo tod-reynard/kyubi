@@ -48206,3 +48206,118 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   D77 asks. On the bodies as frozen 7 of the first 13 fail, those for
   B272 and B273 among them (the fourteenth, a docked timeline with a
   place the user linked, came after that run).
+
+### 2026-12-22, Wrong-account guards, not verified
+
+- **Component and properties**:
+  [102. Wrong-account guards](verification.md#102-wrong-account-guards),
+  a new component, WA-1 to WA-8, in a new module,
+  `kyubi-core::wrong_account` (`act_check`, and `CopyNote` with `new`,
+  `source`, `check` and `allow`). Specified and frozen; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D350 and D351
+  (Claude Code harness). The agent definition names Opus 5.5 at `high`;
+  the session ran as Opus 5.6 and is not shown its effort setting. No
+  switch of model; no subagent was started.
+
+- **Size**: `wrong_account.rs` 457 lines, 283 without blank and comment
+  lines; eight specification functions, three lemmas with empty bodies,
+  five exec functions, all stubs. And `Debug` impls in `fmt.rs`:
+  `CopyNote`'s says how many accounts were allowed and never which,
+  since that links them.
+
+- **Effort**: one session. Drafts were run on CI from the throwaway
+  branch `ci/wa-spec`, through `on-ci.yml`. The first draft, run
+  51106274711: well formed, 5,522 verified and 5 errors, and clippy
+  refused three stubs (`vec_init_then_push`, `unused_self` twice), which
+  were changed. The second, run 51107965120, is the frozen commit's
+  `kyubi-core`: clippy and rustdoc passed with warnings denied, the API
+  scan found nothing, and Verus found it well formed, 5,522 verified and
+  5 errors, every one in `wrong_account.rs`: the five stubs, each
+  failing its first clause on the answer or the note, and `act_check`,
+  `check` and `allow` a literal one too. The three lemmas verified with
+  their empty bodies. verusfmt 0.7.4, run 51108048553, left the files as
+  they are. No run failed on a type, a mode, a trigger or a parse.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  WA-1: the clause that names the seven acts and the two reads, and the
+  two on the reason. WA-2: the clauses on `Private` and on `Withheld`.
+  WA-3: the clause on the four acts and the one on the two reads. WA-4:
+  the same clauses, and `lemma_wa4_unread_holds_back_what_on_does`.
+  WA-5: three clauses of `check`, and `lemma_wa6_pastes_in_values`.
+  WA-6: five clauses of `check`, the same values lemma, and
+  `lemma_wa6_a_safer_value_asks_no_less`. WA-7: `new`'s clause on what a
+  new note asks, and `allow`'s two on what the note asks afterwards.
+  WA-8: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs. Misreadings, applied to the specification function and
+  the body together: (1) WA-1, a vote let through, or any other of the
+  seven acts: the clause that names them; (2) WA-1, joining or leaving
+  refused too: the same clause and WA-3's; (3) WA-2, a read receipt
+  refused, not private: the clauses on `Refused` and on `Private`; (4)
+  WA-2, a typing notice refused, or allowed for its own setting to
+  decide: the clause on `Withheld`; (5) WA-3, `Absent` read as unread:
+  the clause on the two reads; (6) WA-4, an unread setting read as its
+  default, off: the clause that names the seven acts, and
+  `lemma_wa4_unread_holds_back_what_on_does`; (7) WA-4, an unread
+  setting refused as `ReadOnly`: the clause on that reason; (8) WA-5,
+  the clipboard's text not asked about: the clause on `holds`, and the
+  values; (9) WA-5, the copy's own account asked about: its clause, and
+  the values; (10) WA-5, a yes not kept: the clause on an allowed
+  account, `allow`'s, and the values; (11) WA-6, `other-profile` asking
+  within one profile, or only there: its two clauses, and the values;
+  (12) WA-6, an unread setting read as its default, `other-profile`: the
+  clause on `Failed`, the values for the account beside, and
+  `lemma_wa6_a_safer_value_asks_no_less`; (13) WA-6, `other-account`
+  asking only between profiles: its clause, and the values; (14) WA-7, a
+  yes for one account allowing its whole profile (the note keeps
+  profiles, and `spec_allows` reads them): `allow`'s clauses on the
+  other accounts. Slips, the body alone: (15) `act_check` with the two
+  reasons swapped; (16) `check` comparing profiles where it should
+  compare accounts; (17) `check` with `holds` inverted; (18) `new`
+  keeping an account; (19) `allow` keeping the copy's account, not the
+  one pasted as; (20) `allow` keeping the last account alone: its clause
+  on the accounts allowed before; (21) `allow` moving the copy's place
+  to the one pasted into.
+
+- **Second check**: missing. The test that does not come from the
+  specification is described in the component's row in verification.md's
+  *Property tests in the shell*, for neither Verus role (D77), and is an
+  open item of `TODO.md`.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D350 and D351, with
+  each wrong rule of *Mutants* traced to the clause that rejects it, and
+  against the trivial bodies: the stubs, a check that never asks, and an
+  `act_check` that allows everything each fail a literal clause. Read
+  for the callers: `Command` and its parts in `kyubi-matrix`'s actor,
+  `account/receipts.rs`, `ThreadCommand::MarkRead`, and `kyubi-ui`'s
+  `clipboard.rs`; the gate and the note are written in parallel against
+  this API. On the high-stakes list from the start: it decides what an
+  account may send. The owner has not read the top-level statements, and
+  has not chosen D350 and D351 yet. Not audited yet (D89).
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies, the verus-prover's; the shell's
+  naming of each command as an act, its reading of the two settings, the
+  hash of the copied text, and what it does with an answer.
+
+- **Notes**: for the prover. `AcctId` has no `==` in exec code by
+  convention: `AcctId::same` compares two. `allow` may push an account
+  that is there already; the contract does not say how often one is
+  kept, so looking first keeps the list short but is not asked for.
