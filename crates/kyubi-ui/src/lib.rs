@@ -52,11 +52,14 @@ mod log_filter_tests;
 #[cfg(test)]
 mod log_order_tests;
 pub mod logs;
+mod matching;
 #[cfg(test)]
 mod member_order_tests;
 #[cfg(test)]
 mod message_edit_tests;
 mod module_rows;
+#[cfg(test)]
+mod name_rank_tests;
 pub mod notify;
 pub mod os_contrast;
 pub mod paint;

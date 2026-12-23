@@ -5881,7 +5881,8 @@ scrolling. With a room open that was about 320 entries, and of the first
 - **Order** (**proposed**). With nothing typed, the table's order: what
   a newcomer looks for (find a room, open settings, open a new tab, open
   accounts, add an account), then the focused panel's commands, then the
-  layout's. A query is ranked by the core as before (KT-9 to KT-11).
+  layout's. A query is ranked by the core as before (KT-9 to KT-11;
+  superseded by D550 and D551).
 - **Appearance** (**proposed**). The list scrolls, with twelve entries
   in view. An entry shows its title, its group and its key; the action's
   name is no longer drawn, but still finds the entry and is its
@@ -7811,7 +7812,8 @@ made so that they can be changed after the owner has used it.
   the ones ahead of it. With something typed, the places whose *name*
   has the query stand before those found by other words (the account's
   label and the room's alias), each part by the core's `rank` score
-  (KT-11), and equal scores in the order above.
+  (KT-11), and equal scores in the order above. (Superseded by D551:
+  names and other words stand in one order, by how well they fit.)
 - **`#` and `@` narrow it** (**proposed**). A query that starts with `#`
   lists only rooms that are not direct messages, and one that starts
   with `@` only direct messages, as Discord has it; what follows is the
@@ -10018,7 +10020,7 @@ order with nothing typed stands.
   shell folds case and cuts the texts into words (EX-3).
 - **Other lists keep their order.** The quick switcher, the navigator's
   filter and the pickers match one short name, where a name that has the
-  letters together already comes first (KT-11).
+  letters together already comes first (KT-11). (Superseded by D551.)
 
 Reason: the owner's report. VS Code's palette also matches words and
 runs of letters and not scattered ones. Hidden words were added so that
@@ -10090,13 +10092,17 @@ of names standing before other words whatever the match is worth.
   typed in full stands before a name that has the letters somewhere, and
   an account's label, which finds all its rooms, stands behind the names
   that hold what is typed.
+- **Signs before a name** (**proposed**). When what is typed begins with
+  a letter or a digit, a name is read from its first letter or digit on,
+  so that `gen` starts "#general" and a name with an emoji before it.
 - **Equal matches** keep the order they are given in, which is by recent
   use: people by when they last wrote, rooms as with nothing typed
-  (QS-4).
-- **When somebody last wrote** is read from the messages this device
-  holds of the room, those not loaded in the panel included, and from no
-  server (**proposed**). It is the time the message states, and one that
-  lies in the future counts as now.
+  (QS-4). There "the rest as given" is the rooms of all accounts
+  together, the one written in last first, where it was each account's
+  rooms after another's.
+- **When somebody last wrote** is read from the messages the panel has
+  loaded, as before. The owner confirmed this on 2026-12-23. People who
+  wrote nothing there follow by name.
 - **Where it holds.** Every list that asks `kyubi_core::keys`: the
   switcher, the new-tab panel, the navigator's filter, the pickers of
   rooms, layouts and profiles, the composer's menus, the emoji, and the

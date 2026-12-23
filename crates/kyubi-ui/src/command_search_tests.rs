@@ -115,8 +115,8 @@ fn a_table_by_hand() {
         ("open the", vec![2, 5, 1]),
         // One letter is not looked for inside words.
         ("g", vec![3, 5]),
-        // Nothing fits: the letters, scattered.
-        ("opnlg", vec![0, 1, 2, 5]),
+        // Nothing fits: the letters, scattered, the closest together first.
+        ("opnlg", vec![2, 5, 0, 1]),
         ("zzz", vec![]),
         ("", vec![0, 1, 2, 3, 4, 5, 6]),
     ] {

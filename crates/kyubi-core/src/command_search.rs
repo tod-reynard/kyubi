@@ -13,12 +13,12 @@
 //!
 //! What is typed and the titles may hold a user's names: nothing here is
 //! written to a log.
-use crate::keys::highest_first;
+use crate::keys::{Fit, fit_of, highest_first, ranked};
 #[cfg(verus_only)]
 use crate::keys::{
-    is_subsequence, lemma_kt23_nothing_typed_fits_every_entry, lemma_strictly_ordered_lists_agree,
-    marked_before, spec_alone, spec_ranked, spec_ranking, spec_ranks_before, spec_spelled,
-    spec_spread, spec_step, spec_within,
+    is_subsequence, lemma_a_ranking_by_pieces, lemma_kt23_nothing_typed_fits_every_entry,
+    lemma_strictly_ordered_lists_agree, marked_before, spec_alone, spec_is_fit, spec_ranked,
+    spec_ranking, spec_ranks_before, spec_spelled, spec_spread, spec_step, spec_within,
 };
 use vstd::prelude::*;
 
@@ -599,6 +599,35 @@ fn word_marks(terms: &[Vec<u32>], commands: &[Command]) -> (marks: Vec<Option<u1
     marks
 }
 
+/// PA-6. How the one text of each command fits what is typed.
+fn text_fits(typed: &[u32], commands: &[Command]) -> (fits: Vec<Fit>)
+    ensures
+        fits@.len() == commands@.len(),
+        forall|i: int|
+            0 <= i < fits@.len() ==> spec_is_fit(
+                #[trigger] fits@[i],
+                typed@,
+                spec_texts(commands@)[i],
+            ),
+{
+    let mut fits: Vec<Fit> = Vec::with_capacity(commands.len());
+    let mut i: usize = 0;
+    while i < commands.len()
+        invariant
+            i <= commands@.len(),
+            fits@.len() == i,
+            forall|k: int|
+                0 <= k < i ==> spec_is_fit(#[trigger] fits@[k], typed@, spec_texts(commands@)[k]),
+        decreases commands@.len() - i,
+    {
+        let nothing: &[u32] = &[];
+        assert(nothing@ =~= Seq::empty());
+        fits.push(fit_of(typed, commands[i].text.as_slice(), nothing));
+        i += 1;
+    }
+    fits
+}
+
 /// Whether there is a mark among them.
 fn has_mark(marks: &[Option<u128>]) -> (r: bool)
     ensures
@@ -708,8 +737,12 @@ pub fn command_order(terms: &[Vec<u32>], typed: &[u32], commands: &[Command]) ->
         }
     }
     if !some_fits {
-        let _ = typed;
-        return Vec::new();
+        let fits = text_fits(typed, commands);
+        let order = ranked(fits.as_slice(), Ghost(typed@), Ghost(spec_texts(commands@)));
+        proof {
+            lemma_the_order_in_other_words(terms@, typed@, commands@, order@);
+        }
+        return order;
     }
     let order = highest_first(marks.as_slice());
     proof {
@@ -1016,6 +1049,13 @@ proof fn lemma_the_order_in_other_words(
     }
     if terms.len() == 0 && typed.len() == 0 {
         lemma_nothing_typed_lists_all(terms, typed, commands, order);
+    }
+    if !spec_found(terms, commands) {
+        let texts = spec_texts(commands);
+        assert(spec_ranking(typed, texts, order));
+        lemma_a_ranking_by_pieces(typed, texts, order);
+        assert(forall|j: int|
+            0 <= j < commands.len() ==> (#[trigger] commands[j]).text@ == texts[j].0);
     }
     if spec_found(terms, commands) {
         assert forall|a: int, b: int|

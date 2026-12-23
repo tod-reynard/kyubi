@@ -56349,6 +56349,252 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+### 2026-12-23, How well a text fits what is typed, not verified
+
+- **Component and properties**:
+  [15. Keyboard tools](verification.md#15-keyboard-tools), KT-23 to
+  KT-27, new, in place of KT-9 to KT-11 (`kyubi-core::keys`: `rank`,
+  `rank_named`, `Named`); with them QS-2, QS-5 and QS-6 of
+  [104](verification.md#104-the-quick-switchers-order) (`switcher`) and
+  PA-6 of [122](verification.md#122-the-palettes-order)
+  (`command_search`), amended. For
+  [D551](architecture.md#decision-records). Specified and frozen; not
+  proved. The other properties of the three components stand as they
+  were; those of `switcher_order` and `command_order` are proved again
+  with the new bodies.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D551 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model; no subagent was started.
+- **Size**: `keys.rs` goes from 1,661 to 1,510 lines, `switcher.rs` from
+  1,608 to 1,616 and `command_search.rs` from 1,847 to 1,794. The score,
+  its table, `best_total` and their lemmas are gone. New in `keys.rs`:
+  22 specification functions, five of them for the second statements
+  alone and one moved from `command_search`, a ghost enum, six lemmas
+  with empty bodies, one type and two exec stubs. Exec and proof lines
+  were not counted apart.
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. The first run found eight clauses that passed a `nat` for
+  an `int`; the second found the text well formed. The whole crate with
+  `--no-cheating` and `--check-toolchain`: 7,835 verified and 19 errors,
+  8 in `keys` (the two stubs and six lemmas), 9 in `switcher` and 2 in
+  `command_search`, all in functions this entry leaves to the prover.
+  Clippy with warnings denied, rustdoc, rustfmt, verusfmt 0.7.4 and the
+  API scan passed.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: KT-23: the clauses of `rank` and `rank_named`
+  on order, over `spec_reaches`, those for nothing typed, and
+  `lemma_kt23_where_a_word_starts_in_values`. KT-24: the clauses of
+  `rank` over `spec_within`, on what is listed and on every two entries.
+  KT-25: the clauses on what is listed, on indices and on repeats, and
+  `lemma_kt25_logs_in_values`. KT-26: the clause of `rank` on every two
+  entries, `lemma_kt27_the_steps_in_values` and
+  `lemma_kt27_loose_steps_in_values` for ties and spans, and
+  `lemma_kt26_the_ranking_is_the_only_one`. KT-27: the clause of
+  `rank_named` on order and the same two lemmas. QS-2: the three clauses
+  over `spec_finds_among`. QS-5: the clause on every two places and
+  `lemma_qs5_typing_in_values`. QS-6:
+  `lemma_qs6_ties_stand_as_with_nothing_typed`. PA-6: the clause over
+  `spec_within` and `lemma_pa6_the_last_resort_is_rank`.
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs, which list nothing and fail. Misreadings, applied to
+  the specification function and the body together: (1) KT-24, the span
+  of the matching that takes each letter as early as it can and not of
+  the best one: the clauses on what is listed; (2) KT-24, close below
+  twice the length and not at it: the same; (3) KT-24, the letters
+  between counted against twice the length, and not the whole span: the
+  same, and the three lemmas in values; (4) KT-23, no later word, or
+  only after a space, or also after a digit or any character that is not
+  ASCII: the lemma on where a word starts; (5) KT-23, "is it" worth no
+  more than "starts with it": the clause on order, the steps in values;
+  (6) KT-26, scattered letters of one step by index: `rank`'s clause on
+  every two entries, both lemmas of KT-27; (7) KT-26, the span always
+  read from the name: the loose steps in values; (8) KT-26, the shorter
+  text first of two that fit alike: the steps in values, the clause for
+  nothing typed; (9) KT-25, loose matches always listed, at the end: the
+  clause on what is listed, `logs`; (10) KT-25, close ones left out too
+  where a piece is found: the same clause, the steps in values; (11)
+  KT-23, nothing typed is an entry with an empty name before the others:
+  the clause for nothing typed; (12) KT-27, all of the name before all
+  of the other text, or two neighbouring steps the other way round, 2
+  and 3, 3 and 4, 4 and 5, 6 and 7: the clause on order, the steps in
+  values; (13) QS-2, a loose place hidden by a better one that the sigil
+  does not admit: the clauses for `#` and `@`; (14) QS-5, the step read
+  from the words alone: the clause on every two places; (15) PA-6, the
+  loose commands listed beside better ones: the clause over
+  `spec_within`. Slips, the body alone: (16) the table's row walked from
+  the first cell on, so that one code point of the entry places two of
+  the query; (17) the span one short; (18) the later word not tried at
+  the last place it can stand; (19) the step and the span packed so that
+  a long span reaches into the next step; (20) equal numbers by the
+  higher index; (21) "a better one exists" read before the last entry is
+  seen.
+- **Second check**: missing, a `TODO.md` item ("The second check of how
+  well a name fits what is typed"), for neither Verus role (D77):
+  `crates/kyubi-ui/src/name_rank_tests.rs`. `switcher_order_tests` holds
+  the order this replaces and fails against the new rule once it is
+  proved.
+- **Human help**: none. The launching session's brief gave the readings
+  on the empty query, on where a word starts and on what is loose.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: checked by the specifier against D551 and the brief.
+  A script outside the tree, not committed, held the specification
+  functions, with every way of placing the letters tried one by one,
+  against the literal clauses on 20,000 seeded lists of up to four
+  entries and against the lemmas in values, which agreed. With each of
+  the misreadings (1) to (12) in its specification functions, a clause
+  or a lemma in values disagreed; for (7) only after the loose steps in
+  values had got a second entry found by its other text. (13) to (15)
+  were not tried. It was the specifier's own and is no second check. The
+  audit (D89) is still to come. Not on the high-stakes list: it decides
+  the order of a list. Not reviewed by a person.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what sections 15, 104 and 122 list under *Not proved*.
+- **Notes**: retired with KT-9 to KT-11, since the new rule makes them
+  false or empty: `lemma_kt9_empty_query_matches_every_entry` (now
+  `lemma_kt23_nothing_typed_fits_every_entry`),
+  `lemma_kt10_order_depends_only_on_inputs` (now
+  `lemma_kt26_the_ranking_is_the_only_one`),
+  `lemma_kt11_score_is_best_total`, `lemma_kt11_prefix_scores_highest`,
+  `lemma_rank_order_unfolds`, and in `command_search`
+  `lemma_number_where_some_fits` (now `lemma_number_by_words`). For the
+  prover: `spec_ranking`, `spec_ranked` and `spec_ranks_before` are
+  open, so the two other modules see them; `spec_step` and `spec_spread`
+  are closed there. One exported lemma that an entry's step is at most
+  `step` exactly when `spec_reaches` holds, for something typed and
+  `step` from 1 to 12, gives most of the literal clauses and the lemmas
+  in values of all three modules. The least span is at most the text's
+  length, a `usize`, so step and span fit a `u128`. `switcher`'s
+  `spec_stands` says each listed place among the first has its stand;
+  with the loose places taken out at the end it wants the places found
+  at all instead, and `Stand`, the sort and its lemmas can stay.
+  `command_order` leaves the last resort at once with nothing, where
+  `scattered_marks` was.
+
+### 2026-12-23, How well a text fits what is typed, verified
+
+- **Component and properties**:
+  [15. Keyboard tools](verification.md#15-keyboard-tools), KT-23 to
+  KT-27 (`kyubi-core::keys`: `rank`, `rank_named`), QS-2, QS-5 and QS-6
+  of [104](verification.md#104-the-quick-switchers-order)
+  (`switcher_order`) and PA-6 of
+  [122](verification.md#122-the-palettes-order) (`command_order`),
+  against the spec frozen in `321b62d4` (the entry of this day with the
+  same name). Proved: the whole contracts of the four functions and all
+  their lemmas, so KT-8, QS-1, QS-3, QS-4, QS-7, QS-8 and the other
+  properties of 122 with them. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specifier: `claude-opus-5-6`, as in the frozen spec's entry. The
+    audit (D89): Fable 5.2 (`claude-fable-5-2`) at `high`.
+  - Prover: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D551 (Claude Code harness, cloud container), at a
+    reasoning-effort setting of 8. No switch of model; no subagent was
+    started; no escalation to the specifier.
+
+- **Size**: two new files, `keys/fits.rs` (944 lines: how one entry
+  fits, about 250 of them exec functions with their contracts and
+  invariants) and `keys/sorting.rs` (235 lines: the switcher's merge
+  sort with its lemma, now over any type of a trait `Leads`). `keys.rs`
+  grows from 1,510 to 2,384 lines, `switcher.rs` from 1,616 to 1,729 and
+  `command_search.rs` from 1,794 to 1,834. Exec and proof lines were not
+  counted apart.
+
+- **Effort**: one session. Verus ran in the session's own container, as
+  the launching session asked, and not on CI, on the modules touched,
+  two to three minutes a run. The exec bodies were written first and
+  compiled with plain cargo. Failed runs, by cause: two that Verus
+  refused before proving, an `open` specification of a private struct's
+  fields and a public lemma that named a private function; one with five
+  errors in `fits`, a slice's length not known to fit a `usize` (twice),
+  a missing bound on the best way so far, a missing fact on the
+  beginnings not found yet, and a resource limit in the lemma that puts
+  all ways in other words, which was split in two with `hide`; one more
+  for the slice's length; one because `hide` did not stand first; one
+  because `by (compute_only)` cannot turn a `char` into a number, so
+  `separates_by` says the marks by numbers; one with two errors in
+  `rank` and `rank_named`, an empty slice's view and a trigger; and two
+  in `switcher` and `command_search`, with eight and four functions,
+  mostly where facts about nothing typed were known for one place and
+  are now said for every two. Then clippy refused eight forms, rewritten
+  without a change of what they answer. The hints were not trimmed one
+  by one, and other seeds of the solver were not tried. The gate on the
+  final text,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  7,917 verified, 0 errors, 8 min 40 s with other work on the same four
+  cores. `scripts/verus-api-check.py`: 694 files, 0 findings. Clippy of
+  `kyubi-core` with all targets and warnings denied, rustdoc with
+  warnings denied, rustfmt and verusfmt pass.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the frozen spec's entry; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands in
+  the frozen spec's entry. The body keeps the step and the span in two
+  fields and compares them in turn, so slip (19), packing them in one
+  number, has nothing to change.
+
+- **Second check**: missing, as in the frozen spec's entry, with its
+  `TODO.md` item.
+
+- **Human help**: none. The launching session's brief named the one-row
+  table and the switcher's merge sort.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited (D89) by Fable 5.2 at `high`: nothing wrong.
+  One weak point, in a caller and not in the spec: the emoji picker
+  chained two rankings; the shell makes one `rank_named` call instead.
+  Two doubts. A leading sign before a name ("#general", an emoji) keeps
+  the name from counting as the start; answer: the shell passes names
+  without leading signs when what is typed starts with a letter or a
+  digit. U+30FB, U+00A0 and other marks end no word; answer: kept as a
+  reading, the harm is low. Both are readings of section 15 now, and
+  what the callers pass as the other text was written out in sections 15
+  and 104, an alias in step 5 with it. The prover changed no `requires`,
+  `ensures` or public signature, and no specification function that says
+  a property. Private helpers of the switcher's sort (`spec_leads`,
+  `spec_apart`, `spec_in_order`, `spec_before_rest`, `spec_sorted`)
+  moved to `keys/sorting.rs`, where they say the same of any type. It
+  found no statement false and noticed no misreading that the spec lets
+  through. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what sections 15, 104 and 122 list under
+  *Not proved*. How long it takes is measured, not proved.
+
+- **Notes**: the plan of the proof. `fits.rs` says the rule a second
+  time as the code works it out, in recursive functions named `_by`; the
+  loops keep to those, `lemma_step_by` proves them equal to `spec_step`
+  and `spec_spread`, and the lemmas in values compute with them.
+  `lemma_latest` and `lemma_least` carry KT-24: a matching that ends at
+  a letter starts no later than the latest one of the letters before it.
+  `lemma_steps_in_other_words` is the bridge to `spec_reaches` for all
+  three modules. Z3 warns in `switcher` that `or`, `and` and `if` cannot
+  stand in a pattern. The cause was not looked for; the likely one is
+  QS-5's clause, whose `typed` holds an `if` inside its trigger. A
+  program outside the tree, not committed and no second check, ran the
+  plain build: `rank_named` agreed with a model that tries every place
+  on 200,000 seeded lists of four entries. In a release build on one
+  core of the container (Xeon, 2.8 GHz), the fastest of 50 runs over
+  5,000 entries, each text 20 letters: `rank` 0.3 to 0.6 ms,
+  `rank_named` 0.3 to 1.3 ms, and `switcher_order`, whose words are 41
+  letters, 0.4 to 1.9 ms. An earlier run took up to twice as long.
+
 ### 2026-12-23, Asking for the own user's keys after coming online, not verified
 
 - **Component and properties**: an amendment of
@@ -57815,130 +58061,3 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: DB-6 is an induction over the run with its own `ensures` as
   the invariant, so the proof needed no helper.
-
-### 2026-12-23, How well a text fits what is typed, not verified
-
-- **Component and properties**:
-  [15. Keyboard tools](verification.md#15-keyboard-tools), KT-23 to
-  KT-27, new, in place of KT-9 to KT-11 (`kyubi-core::keys`: `rank`,
-  `rank_named`, `Named`); with them QS-2, QS-5 and QS-6 of
-  [104](verification.md#104-the-quick-switchers-order) (`switcher`) and
-  PA-6 of [122](verification.md#122-the-palettes-order)
-  (`command_search`), amended. For
-  [D551](architecture.md#decision-records). Specified and frozen; not
-  proved. The other properties of the three components stand as they
-  were; those of `switcher_order` and `command_order` are proved again
-  with the new bodies.
-- **Kind**: core (`kyubi-core`).
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-- **Model and effort**: the specification, `claude-opus-5-6`, as the
-  verus-specifier, a subagent of the session that wrote D551 (Claude
-  Code harness, cloud container), at a reasoning-effort setting of 8. No
-  switch of model; no subagent was started.
-- **Size**: `keys.rs` goes from 1,661 to 1,510 lines, `switcher.rs` from
-  1,608 to 1,616 and `command_search.rs` from 1,847 to 1,794. The score,
-  its table, `best_total` and their lemmas are gone. New in `keys.rs`:
-  22 specification functions, five of them for the second statements
-  alone and one moved from `command_search`, a ghost enum, six lemmas
-  with empty bodies, one type and two exec stubs. Exec and proof lines
-  were not counted apart.
-- **Effort**: one session, with Verus in the session's own container and
-  not on CI. The first run found eight clauses that passed a `nat` for
-  an `int`; the second found the text well formed. The whole crate with
-  `--no-cheating` and `--check-toolchain`: 7,835 verified and 19 errors,
-  8 in `keys` (the two stubs and six lemmas), 9 in `switcher` and 2 in
-  `command_search`, all in functions this entry leaves to the prover.
-  Clippy with warnings denied, rustdoc, rustfmt, verusfmt 0.7.4 and the
-  API scan passed.
-- **Exec bugs a failed proof exposed**: none. No body is written.
-- **Second statements**: KT-23: the clauses of `rank` and `rank_named`
-  on order, over `spec_reaches`, those for nothing typed, and
-  `lemma_kt23_where_a_word_starts_in_values`. KT-24: the clauses of
-  `rank` over `spec_within`, on what is listed and on every two entries.
-  KT-25: the clauses on what is listed, on indices and on repeats, and
-  `lemma_kt25_logs_in_values`. KT-26: the clause of `rank` on every two
-  entries, `lemma_kt27_the_steps_in_values` and
-  `lemma_kt27_loose_steps_in_values` for ties and spans, and
-  `lemma_kt26_the_ranking_is_the_only_one`. KT-27: the clause of
-  `rank_named` on order and the same two lemmas. QS-2: the three clauses
-  over `spec_finds_among`. QS-5: the clause on every two places and
-  `lemma_qs5_typing_in_values`. QS-6:
-  `lemma_qs6_ties_stand_as_with_nothing_typed`. PA-6: the clause over
-  `spec_within` and `lemma_pa6_the_last_resort_is_rank`.
-- **Mutants**: planned for the independent mutation pass (D84); none run
-  but the stubs, which list nothing and fail. Misreadings, applied to
-  the specification function and the body together: (1) KT-24, the span
-  of the matching that takes each letter as early as it can and not of
-  the best one: the clauses on what is listed; (2) KT-24, close below
-  twice the length and not at it: the same; (3) KT-24, the letters
-  between counted against twice the length, and not the whole span: the
-  same, and the three lemmas in values; (4) KT-23, no later word, or
-  only after a space, or also after a digit or any character that is not
-  ASCII: the lemma on where a word starts; (5) KT-23, "is it" worth no
-  more than "starts with it": the clause on order, the steps in values;
-  (6) KT-26, scattered letters of one step by index: `rank`'s clause on
-  every two entries, both lemmas of KT-27; (7) KT-26, the span always
-  read from the name: the loose steps in values; (8) KT-26, the shorter
-  text first of two that fit alike: the steps in values, the clause for
-  nothing typed; (9) KT-25, loose matches always listed, at the end: the
-  clause on what is listed, `logs`; (10) KT-25, close ones left out too
-  where a piece is found: the same clause, the steps in values; (11)
-  KT-23, nothing typed is an entry with an empty name before the others:
-  the clause for nothing typed; (12) KT-27, all of the name before all
-  of the other text, or two neighbouring steps the other way round, 2
-  and 3, 3 and 4, 4 and 5, 6 and 7: the clause on order, the steps in
-  values; (13) QS-2, a loose place hidden by a better one that the sigil
-  does not admit: the clauses for `#` and `@`; (14) QS-5, the step read
-  from the words alone: the clause on every two places; (15) PA-6, the
-  loose commands listed beside better ones: the clause over
-  `spec_within`. Slips, the body alone: (16) the table's row walked from
-  the first cell on, so that one code point of the entry places two of
-  the query; (17) the span one short; (18) the later word not tried at
-  the last place it can stand; (19) the step and the span packed so that
-  a long span reaches into the next step; (20) equal numbers by the
-  higher index; (21) "a better one exists" read before the last entry is
-  seen.
-- **Second check**: missing, a `TODO.md` item ("The second check of how
-  well a name fits what is typed"), for neither Verus role (D77):
-  `crates/kyubi-ui/src/name_rank_tests.rs`. `switcher_order_tests` holds
-  the order this replaces and fails against the new rule once it is
-  proved.
-- **Human help**: none. The launching session's brief gave the readings
-  on the empty query, on where a word starts and on what is loose.
-- **Unsupported features met**: none.
-- **Trusted assumptions added**: none.
-- **Spec review**: checked by the specifier against D551 and the brief.
-  A script outside the tree, not committed, held the specification
-  functions, with every way of placing the letters tried one by one,
-  against the literal clauses on 20,000 seeded lists of up to four
-  entries and against the lemmas in values, which agreed. With each of
-  the misreadings (1) to (12) in its specification functions, a clause
-  or a lemma in values disagreed; for (7) only after the loose steps in
-  values had got a second entry found by its other text. (13) to (15)
-  were not tried. It was the specifier's own and is no second check. The
-  audit (D89) is still to come. Not on the high-stakes list: it decides
-  the order of a list. Not reviewed by a person.
-- **Upgrade breakage**: none yet.
-- **Left unverified**: the bodies and the lemmas, the verus-prover's;
-  what sections 15, 104 and 122 list under *Not proved*.
-- **Notes**: retired with KT-9 to KT-11, since the new rule makes them
-  false or empty: `lemma_kt9_empty_query_matches_every_entry` (now
-  `lemma_kt23_nothing_typed_fits_every_entry`),
-  `lemma_kt10_order_depends_only_on_inputs` (now
-  `lemma_kt26_the_ranking_is_the_only_one`),
-  `lemma_kt11_score_is_best_total`, `lemma_kt11_prefix_scores_highest`,
-  `lemma_rank_order_unfolds`, and in `command_search`
-  `lemma_number_where_some_fits` (now `lemma_number_by_words`). For the
-  prover: `spec_ranking`, `spec_ranked` and `spec_ranks_before` are
-  open, so the two other modules see them; `spec_step` and `spec_spread`
-  are closed there. One exported lemma that an entry's step is at most
-  `step` exactly when `spec_reaches` holds, for something typed and
-  `step` from 1 to 12, gives most of the literal clauses and the lemmas
-  in values of all three modules. The least span is at most the text's
-  length, a `usize`, so step and span fit a `u128`. `switcher`'s
-  `spec_stands` says each listed place among the first has its stand;
-  with the loose places taken out at the end it wants the places found
-  at all instead, and `Stand`, the sort and its lemmas can stay.
-  `command_order` leaves the last resort at once with nothing, where
-  `scattered_marks` was.
