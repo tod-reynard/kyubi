@@ -36,9 +36,11 @@ use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::Workspace;
 use super::custom_emoji::{self, from_pack, pack_name, placed, written};
+use super::emoji_large::Large;
 use super::key_tip::plain_tip;
 use super::messages_at::MessagesAt;
 use super::row_actions::Act;
+use super::who_reacted::{LARGE, key_drawn};
 use crate::a11y::{Pressable as _, click_handler, shortcut};
 use crate::assets::{Icon, icon};
 use crate::emoji_table::{self, TONES};
@@ -1024,7 +1026,7 @@ impl EmojiPicker {
         div()
             .id("emoji-selected")
             .flex_none()
-            .h(scaled(38.))
+            .h(scaled(58.))
             .px(scaled(6.))
             .flex()
             .flex_row()
@@ -1041,7 +1043,7 @@ impl EmojiPicker {
                     .text_color(t.text_muted)
                     .child(self.nothing(cx)),
                 Some(cell @ Cell::Picture(..)) => {
-                    d.child(self.face(cell, 28., cx))
+                    d.child(self.face(cell, LARGE, cx))
                         .children(self.offered.picture(cell).map(|(pack, image)| {
                             // A picture is fetched as it is, whoever may read the
                             // messages around it (D512).
@@ -1071,26 +1073,11 @@ impl EmojiPicker {
                                 )
                         }))
                 }
-                Some(Cell::Emoji(emoji)) => d
-                    .child(div().flex_none().text_size(scaled(22.)).child(
-                        crate::emoji::reaction_key(emoji_table::toned(emoji, self.tone).as_str()),
-                    ))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(scaled(12.5))
-                            .child(emoji.name()),
-                    )
-                    .children(emoji.shortcode().map(|code| {
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(scaled(11.5))
-                            .text_color(t.text_muted)
-                            .child(format!(":{code}:"))
-                    })),
+                Some(Cell::Emoji(emoji)) => {
+                    let large = Large::called_as(emoji_table::toned(emoji, self.tone), emoji);
+                    d.child(key_drawn(&large.key, LARGE))
+                        .children(large.words(t))
+                }
             })
     }
 }
@@ -1191,7 +1178,7 @@ impl Render for EmojiPicker {
             }))
             .on_action(cx.listener(|this, _: &actions::Close, w, cx| this.close(w, cx)))
             .w(scaled(CELL.mul_add(9., 18.)))
-            .h(scaled(if self.of == For::Composer { 434. } else { 400. }))
+            .h(scaled(if self.of == For::Composer { 454. } else { 420. }))
             .p(scaled(8.))
             .flex()
             .flex_col()

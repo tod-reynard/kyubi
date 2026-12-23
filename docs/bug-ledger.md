@@ -7981,6 +7981,43 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `test_additions` in `scripts/land-test.py`.
 - **Fixed by**: this entry's commit: a line has one way to be cut.
 
+### B517. 2026-12-23, asking for a message's emoji fetches one that a spoiler hides
+
+- **Found by**: the shell-reviewer, reading the change before it landed.
+- **Where**: `Block::emoji` in `kyubi-ui`'s `workspace/rich_rows.rs`,
+  unverified shell.
+- **What goes wrong**: `g e` on a message with a custom emoji in a
+  masked spoiler asked the account for its picture, and dropped it from
+  the list only then. The homeserver learned that the message was looked
+  at, and the card said nothing of it.
+- **Since**: the card of a message's emoji (D514), not landed before.
+- **Would have caught it first**: a property test over the commands a
+  fake account gets: whatever the keys do, no picture is asked for that
+  no frame draws.
+- **Regression test**:
+  `view_tests::custom_emoji::a_custom_emoji_is_asked_for_when_it_is_drawn`.
+- **Fixed by**: this entry's commit.
+
+### B518. 2026-12-23, taking back a reaction of two forms can stop half-way or send one
+
+- **Found by**: the shell-reviewer, reading the change before it landed.
+- **Where**: `press_reaction` in `kyubi-matrix`'s `account/actor.rs`,
+  unverified shell.
+- **What goes wrong**: the forms were taken back one after the other,
+  each waiting for the homeserver. The reaction stood on the row until
+  the last went, so that a second click, meant to help, sent it anew; a
+  timeline that was emptied in between ended the press as done with a
+  form left; and the step that was to undo a wrong send could send
+  another.
+- **Since**: merged reactions (D513), not landed before.
+- **Would have caught it first**: a mock-server test with a homeserver
+  that is slow and refuses, for every action of several requests
+  ([E](#checks-the-entries-call-for)).
+- **Regression test**:
+  `readers::a_form_that_is_not_taken_back_is_shown_again` in
+  `kyubi-matrix`.
+- **Fixed by**: this entry's commit: all forms go together.
+
 ### B540. 2026-12-23, an account that connects directly is said to use new Tor circuits
 
 - **Found by**: the `shell-reviewer`, before the landing of D540 to

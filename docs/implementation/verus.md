@@ -1459,6 +1459,27 @@ release.
   The lemma that says what the walk finds, called for each entry, gives
   the values (`image_packs::lemma_ip1_to_ip3_by_example`).
 
+### Findings of 2026-12-23, merged reactions
+
+Found while reactions of one meaning (component 132) were proved, at the
+pinned release.
+
+- **A field of a list's item is borrowed mutably as it stands.**
+  `merged[at].keys.push(i)`, `merged[at].own = ..` and a call with
+  `&mut merged[at].people, &mut known[at]`, over a `Vec` of structs and
+  a `Vec` of `BTreeSet`s, verify without taking the item out, and the
+  other items are known to be unchanged (`reactions::merge_reactions`).
+- **A clause of a two-variable `forall` that names one variable gets a
+  `forall` of its own.** With the triggers `joined[a], joined[b]`,
+  `!list.contains(joined[b])` was proved in an `assert forall` and not
+  found by the same clause of the `ensures`: `--expand-errors` showed
+  the goal split into its parts, and that part has no `joined[a]`, so
+  most likely nothing matched the trigger (`reactions::lemma_joined`).
+- **A specification that recurs from the end is carried over
+  `take(i)`.** Each step needs one hint,
+  `s.take(i + 1).drop_last() =~= s.take(i)`, and the end one,
+  `s.take(s.len()) =~= s`.
+
 ### The rustc argument file on Windows (2026-12-13)
 
 CI's first `just verify-heavy` on Windows (run 47910437402, job

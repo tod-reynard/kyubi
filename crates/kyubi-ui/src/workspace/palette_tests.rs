@@ -189,7 +189,10 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("source::ScrollToBottom", &[]),
     ("message_text::Copy", &[]),
     ("message_text::Close", &[]),
-    ("reactions::Close", &["timeline::ShowReactions"]),
+    (
+        "reactions::Close",
+        &["timeline::ShowReactions", "timeline::ShowEmoji"],
+    ),
     ("reactions::ScrollDown", &[]),
     ("reactions::ScrollUp", &[]),
     ("pooled_row::Continue", &[]),

@@ -100,6 +100,7 @@ use super::pins::{PinCommand, PinEvent, Pins};
 use super::polls::{PollCommand, PollWatch, Polls};
 use super::previews::{PreviewAnswer, PreviewKey, PreviewWant, Previews};
 use super::quiet::{self, Mutes, Quiet, QuietCommand, Shown};
+use super::reactions::{self, Reacted};
 use super::read_only::{self, ReadOnly};
 use super::readers::{MemberChanges, ReadBy, next_members, person_in};
 use super::receipts::{ReceiptCommand, Receipts};
@@ -480,8 +481,8 @@ pub enum Command {
         /// Answered when queued.
         done: oneshot::Sender<Result<(), SendError>>,
     },
-    /// Toggle a reaction on a row (`Timeline::toggle_reaction`), asking the
-    /// core as [`Command::SendReply`] does.
+    /// Send a reaction to a row, or take back the account's own that mean
+    /// the same (D513), asking the core as [`Command::SendReply`] does.
     React {
         /// The panel's account, and the user's confirmation.
         send_as: SendAs,
@@ -4861,13 +4862,39 @@ impl Actor {
                     .map(|_handle| ())
                     .map_err(|e| SendError::Queue(Box::new(e)))
             }
-            RowAction::React(key) => open
-                .timeline
-                .toggle_reaction(&item.identifier(), &key)
-                .await
-                .map(|_added| ())
-                .map_err(|e| SendError::Queue(Box::new(e))),
+            RowAction::React(key) => self.press_reaction(open, (room, row), &key).await,
         }
+    }
+
+    /// Carries out a press on the reaction `key` to `row` of `open`: sends
+    /// the plain key, or takes back each of the account's reactions that mean
+    /// the same (D513).
+    async fn press_reaction(
+        &self,
+        open: &OpenTimeline,
+        (room, row): (RoomKey, RowKey),
+        key: &str,
+    ) -> Result<(), SendError> {
+        // The SDK can only toggle a reaction, and would send one that is gone,
+        // so what the account sent is read with nothing awaited but the
+        // timeline until each toggle has looked too.
+        let item = self.event_of_row(open, room, row).await;
+        let item = item.ok_or(SendError::NoSuchRow)?;
+        let target = item.identifier();
+        let toggle = async |key: &str| {
+            let toggled = open.timeline.toggle_reaction(&target, key).await;
+            toggled.map_err(|e| SendError::Queue(Box::new(e)))
+        };
+        let taken = Reacted::to(&item, self.client.user_id()).taken_back(key);
+        if taken.is_empty() {
+            return toggle(reactions::plain(key)).await.map(|_added| ());
+        }
+        // Together: each leaves the row before its request goes, so the
+        // reaction is seen to go at once, as one of a single form is, and a
+        // second press does not find half of it there. The others go on where
+        // one fails, and that one stands on the row again.
+        let gone = futures_util::future::join_all(taken.into_iter().map(toggle)).await;
+        gone.into_iter().try_for_each(|one| one.map(|_added| ()))
     }
 }
 

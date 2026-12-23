@@ -1089,7 +1089,7 @@ impl MediaViewer {
                     move |_, window, cx| window.dispatch_action(react.boxed_clone(), cx),
                 )
         });
-        let has = |key: &str| row.reactions.iter().any(|r| same_emoji(&r.key, key));
+        let has = |key: &str| row.reactions.iter().any(|r| r.key == key);
         let quick = accounts::QUICK_REACTIONS
             .iter()
             .filter(|quick| !has(quick.reaction))
@@ -1278,12 +1278,6 @@ impl MediaViewer {
             ))
             .into_any_element()
     }
-}
-
-/// Whether two reactions are one emoji. Some clients send it without the
-/// selector that asks for its picture.
-fn same_emoji(a: &str, b: &str) -> bool {
-    a.trim_end_matches('\u{fe0f}') == b.trim_end_matches('\u{fe0f}')
 }
 
 /// The scale `zoom` shows, where `fitted` is the one that fits.

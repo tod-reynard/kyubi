@@ -247,7 +247,7 @@ attempt, successful or not, is recorded in
 | 128 | The room's sidebar | `kyubi-core::room_sidebar` | RB-1 to RB-7 | A timeline panel's one sidebar, its room's members or threads, is drawn beside the messages where both fit and over them only while it has the panel's keys; a list's button is on exactly while its list is drawn, and a press on it hides a list that is drawn and shows one that is not, with the keys only where both do not fit; the keys' own action shows its list with them; giving or taking the keys changes no list; a thread's new split leaves the sidebar beside the messages where the thread still gets its least width ([D610, D611, D613](architecture.md#decision-records)) |
 | 129 | Sealed settings | `kyubi-core::sealed_settings` | SD-1 to SD-8 | An account's settings count as unread wherever a file that is there could not be read or the plain and the sealed one say different things, a sealed file that did not open is never written over, and the old plain file goes only when the sealed one holds the same; while sealed settings are edited as text, every new text without a mistake is taken and no other, the session ends only when asked to, "Done" keeps a file that holds a mistake, a text that could not be applied, or something that could not be read, and a change made in the app is written to the file only where that writes over no save ([D620, D622](architecture.md#decision-records)); specified 2026-12-23 and revised after its audit and verified the same day |
 | 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
-| 132 | Reactions of one meaning | `kyubi-core::reactions` | RX-1 to RX-7 | Keys that mean one emoji are shown as one reaction, where the first of them stands; whoever sent any of them is counted once; it is marked as the account's own exactly if the account sent one of its keys, and a press then takes back each that the account sent, and else sends the emoji ([D513](architecture.md#decision-records)); specified 2026-12-23, not proved |
+| 132 | Reactions of one meaning | `kyubi-core::reactions` | RX-1 to RX-7 | Keys that mean one emoji are shown as one reaction, where the first of them stands; whoever sent any of them is counted once; it is marked as the account's own exactly if the account sent one of its keys, and a press then takes back each that the account sent, and else sends the emoji ([D513](architecture.md#decision-records)); specified and proved 2026-12-23 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -34460,7 +34460,8 @@ database that is not encrypted.
 reaction, who is counted for it, and what a press on one does
 ([D513](architecture.md#decision-records)) are choices over plain data,
 so under D15 the core makes them: `kyubi-core::reactions`, specified on
-2026-12-23 by the verus-specifier, not proved.
+2026-12-23 by the verus-specifier and proved the same day by the
+verus-prover, all seven properties.
 
 *Sketch (as frozen):*
 
@@ -34481,15 +34482,22 @@ pub fn press(sent: &[SentKey], meaning: u64, own: Option<u64>) -> (r: Press);
   for all keys of one emoji of Unicode, one of its own for every other
   key. Each user gets a number too. Both callers of `merge_reactions`
   ask with the same keys, so that names and counts belong together.
-- **What it shows is read off the answer**: the plain key of the first
-  of `keys`, the length of `people` as the count, `own` as the mark.
-- **It carries `TakeBack` out key by key, and never sends by it.**
-  matrix-sdk-ui 0.20.1 has only `toggle_reaction`, which sends the key
-  where the account's reaction with it is gone, and a call that takes
-  back a reaction the server has waits for the server. A reaction taken
-  back meanwhile on another device would then be sent again, perhaps as
-  a short code. So before each call the actor reads the message's
-  reactions anew and leaves out a key the account no longer has.
+- **What it shows is read off the answer**: the plain key of the
+  reaction, the length of `people` as the count, `own` as the mark. The
+  plain key is the emoji as the picker sends it where the meaning is an
+  emoji of Unicode, whatever the texts of its keys are, and the key's
+  own text elsewhere.
+- **It carries `TakeBack` out with every key at once.** matrix-sdk-ui
+  0.20.1 has only `toggle_reaction`, which sends the key where the
+  account's reaction with it is gone. So the actor reads the message's
+  reactions right before the calls, awaits nothing from the network in
+  between, and starts all of them together: each takes its reaction off
+  the row before its request goes, and puts it back if that fails. A
+  reaction that another device took back in the moment between the look
+  and the call would be sent again; the SDK gives no way to rule that
+  out, and a press on a reaction of one form has always had it. The
+  indices are into the keys `press` was asked with; the SDK's own places
+  change with each call, so the actor goes by the key's text.
 - **`Send` is one call with the plain key.** `toggle_reaction` compares
   keys as they are, and `press` answers `Send` only where the account
   has reacted with none of the meaning.
@@ -34542,14 +34550,18 @@ the row again, so `merge_reactions` is to take a time near linear in the
 number of reactions: a `BTreeSet` of the people met so far for each
 reaction, and a `BTreeMap` from meaning to place, both of which `vstd`
 specifies. `press` is one pass. No input is larger than what the SDK
-already holds for the message.
+already holds for the message. The bodies are written so, read and not
+proved: `merge_reactions` walks the keys once, with one lookup in the
+map for each key and one insertion into a set for each person of it, so
+a message with n reactions costs O(n log n).
 
 **Readings chosen**, where D513 is silent:
 
-- **People stand in the order of the keys, not of time.** D267 lists
-  them "in the order their reactions came". Under one key that is the
-  SDK's order, as before. Under two, all who sent the first key stand
-  before those who sent only the second, whoever was earlier.
+- **People stand in the order of the keys, not of time.** D513 says so
+  since the audit; D267 lists them "in the order their reactions came".
+  Under one key that is the SDK's order, as before. Under two, all who
+  sent the first key stand before those who sent only the second,
+  whoever was earlier.
 - **The account may be unknown** (`own` is `None`), as the row
   converter's own user is until it is set: no reaction is then its own,
   and a press sends.

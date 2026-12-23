@@ -9,7 +9,9 @@
 //! same of the selected message in a card under the panel's rows
 //! (`timeline::ShowReactions`): every reaction at once, with the digit that
 //! adds or takes back each of the first nine. The card takes no keys from
-//! the rows, so it follows the selection, and `escape` closes it.
+//! the rows, so it follows the selection, and `escape` closes it. The card
+//! of the message's emoji (`emoji_large.rs`, D514) is one of the same kind,
+//! and only one of them is open in a panel.
 //!
 //! A person is drawn by their display name and their user ID (D123); a
 //! label holds display names alone (D92).
@@ -26,6 +28,7 @@ use unicode_segmentation::UnicodeSegmentation as _;
 
 use super::Workspace;
 use super::custom_emoji::ReactionKey;
+use super::emoji_large::Large;
 use super::id_draw::{self, Drawn};
 use super::key_tip::key_cap;
 use super::navigator_view::Tip;
@@ -41,11 +44,11 @@ pub mod actions {
     gpui::actions!(
         reactions,
         [
-            /// Close the card of who reacted.
+            /// Close the card of who reacted, or of the message's emoji.
             Close,
-            /// Scroll the card of who reacted down.
+            /// Scroll that card down.
             ScrollDown,
-            /// Scroll the card of who reacted up.
+            /// Scroll that card up.
             ScrollUp,
         ]
     );
@@ -55,7 +58,7 @@ pub mod actions {
 const NAMED: usize = 20;
 
 /// The size of the emoji in the tooltip, and in the card, in design pixels.
-const LARGE: f32 = 44.;
+pub(super) const LARGE: f32 = 44.;
 const IN_CARD: f32 = 26.;
 
 /// The text size of a reaction that is words and not one character, which
@@ -72,6 +75,21 @@ const NAMES_WIDEST: f32 = 360.;
 
 /// The tallest the card's list is drawn, in design pixels.
 const CARD_TALLEST: f32 = 220.;
+
+/// What a card under the rows shows of the selected message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CardOf {
+    /// Who reacted to it (D267).
+    Reactions,
+    /// Its emoji, large (D514).
+    Emoji,
+}
+
+/// The open card of a panel, and how far it is scrolled.
+pub(super) struct Card {
+    of: CardOf,
+    scroll: ScrollHandle,
+}
 
 /// How many of those who sent `reaction` are not among the ones named: past
 /// [`NAMED`], or not read from the store yet.
@@ -143,7 +161,7 @@ fn names(drawn: Drawn, muted: Hsla) -> gpui::Div {
 
 /// A reaction's key drawn `size` large where it is one character, as an
 /// emoji is, and as a text that wraps where it is more.
-fn key_drawn(key: &ReactionKey, size: f32) -> gpui::Div {
+pub(super) fn key_drawn(key: &ReactionKey, size: f32) -> gpui::Div {
     let one = key.is_picture() || key.name.graphemes(true).nth(1).is_none();
     div()
         .flex_none()
@@ -182,7 +200,7 @@ impl Workspace {
         let own = self.focus_handles.get(&p).cloned().filter(|_| selected);
         let tokens = self.tokens.clone();
         let reaction = reaction.clone();
-        let key = self.reaction_of(p, &reaction);
+        let large = Large::of(self.reaction_of(p, &reaction));
         move |window, cx| {
             let keys = own
                 .as_ref()
@@ -194,7 +212,7 @@ impl Workspace {
                 "adds yours"
             };
             let who = named(&reaction, "\n").tip();
-            let (tokens, key) = (tokens.clone(), key.clone());
+            let (tokens, large) = (tokens.clone(), large.clone());
             let tooltip = Tooltip::element(move |_, _| {
                 div()
                     .flex()
@@ -203,7 +221,10 @@ impl Workspace {
                     .gap(scaled(12.))
                     .p(scaled(4.))
                     .debug_selector(|| "reaction-tip".to_owned())
-                    .child(key_drawn(&key, LARGE).debug_selector(|| "reaction-tip-key".to_owned()))
+                    .child(
+                        key_drawn(&large.key, LARGE)
+                            .debug_selector(|| "reaction-tip-key".to_owned()),
+                    )
                     .child(
                         div()
                             .flex()
@@ -211,13 +232,8 @@ impl Workspace {
                             .min_w_0()
                             .max_w(scaled(NAMES_WIDEST))
                             .gap(scaled(6.))
-                            // A picture says no name of its own.
-                            .children(key.is_picture().then(|| {
-                                div()
-                                    .truncate()
-                                    .text_color(tokens.text_muted)
-                                    .child(crate::emoji::text(key.name.clone()))
-                            }))
+                            // What it is called (D514).
+                            .children(large.words(&tokens))
                             .child(names(who.clone(), tokens.text_muted))
                             .children(keys.as_ref().map(|keys| {
                                 div()
@@ -247,38 +263,69 @@ impl Workspace {
         }
     }
 
-    /// Whether panel `panel` shows who reacted.
-    pub(super) fn reactions_open(&self, panel: u64) -> bool {
+    /// Whether panel `panel` shows a card about its selected message.
+    pub(super) fn card_open(&self, panel: u64) -> bool {
         self.timeline_ui
             .get(&panel)
-            .is_some_and(|ui| ui.reacted.is_some())
+            .is_some_and(|ui| ui.card.is_some())
     }
 
-    /// `timeline::ShowReactions`: shows who reacted to the selected message,
-    /// or closes that where it is open.
-    pub(super) fn show_reactions(&mut self, cx: &mut Context<'_, Self>) {
+    /// How far the card `of` panel `panel` is scrolled, where it is open.
+    pub(super) fn card(&self, panel: u64, of: CardOf) -> Option<&ScrollHandle> {
+        let card = self.timeline_ui.get(&panel)?.card.as_ref()?;
+        (card.of == of).then_some(&card.scroll)
+    }
+
+    /// The message a card of panel `p` is about: the selected one.
+    pub(super) fn card_row(&self, p: u64, account: usize, room: RoomKey) -> Option<&TimelineRow> {
+        let key = self.timeline_ui.get(&p)?.selected?;
+        let rows = self.accounts.get(account)?.timelines.get(&room)?;
+        rows.iter().find(|row| row.key == key)
+    }
+
+    /// Opens the card `of` the selected message, in place of the other one,
+    /// or closes it where it is open. `has` says why the message has nothing
+    /// to show there.
+    pub(super) fn show_card(
+        &mut self,
+        of: CardOf,
+        cx: &mut Context<'_, Self>,
+        has: impl FnOnce(&Self, u64, &TimelineRow) -> Result<(), &'static str>,
+    ) {
         let panel = self.layout.focused_panel().raw();
-        if self.reactions_open(panel) {
+        if self.card(panel, of).is_some() {
             self.close_reactions(cx);
             return;
         }
         let Some(row) = self.chosen_row(cx) else {
             return;
         };
-        if row.reactions.is_empty() {
-            self.status = Some("Nobody has reacted to the selected message".into());
+        if let Err(why) = has(self, panel, &row) {
+            self.status = Some(why.into());
         } else {
-            self.timeline_ui.entry(panel).or_default().reacted = Some(ScrollHandle::new());
+            let scroll = ScrollHandle::new();
+            self.timeline_ui.entry(panel).or_default().card = Some(Card { of, scroll });
             self.data_revision += 1;
         }
         cx.notify();
+    }
+
+    /// `timeline::ShowReactions`: shows who reacted to the selected message,
+    /// or closes that where it is open.
+    pub(super) fn show_reactions(&mut self, cx: &mut Context<'_, Self>) {
+        self.show_card(CardOf::Reactions, cx, |_, _, row| {
+            let none = row.reactions.is_empty();
+            (!none)
+                .then_some(())
+                .ok_or("Nobody has reacted to the selected message")
+        });
     }
 
     /// `reactions::Close`.
     pub(super) fn close_reactions(&mut self, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel().raw();
         if let Some(ui) = self.timeline_ui.get_mut(&panel)
-            && ui.reacted.take().is_some()
+            && ui.card.take().is_some()
         {
             self.data_revision += 1;
             cx.notify();
@@ -292,7 +339,8 @@ impl Workspace {
         let Some(scroll) = self
             .timeline_ui
             .get(&panel)
-            .and_then(|ui| ui.reacted.as_ref())
+            .and_then(|ui| ui.card.as_ref())
+            .map(|card| &card.scroll)
         else {
             return;
         };
@@ -310,27 +358,22 @@ impl Workspace {
         account: usize,
         room: RoomKey,
     ) -> Option<AnyElement> {
-        let ui = self.timeline_ui.get(&p)?;
-        let scroll = ui.reacted.as_ref()?;
+        let scroll = self.card(p, CardOf::Reactions)?;
         let t = &self.tokens;
-        let reactions: &[Reaction] = ui
-            .selected
-            .and_then(|key| {
-                let rows = self.accounts.get(account)?.timelines.get(&room)?;
-                rows.iter().find(|row| row.key == key)
-            })
+        let reactions: &[Reaction] = self
+            .card_row(p, account, room)
             .map_or(&[], |row| row.reactions.as_slice());
         let base = format!("kyubi.panel.timeline.{p}.reacted");
         let keys = reactions
             .iter()
-            .map(|r| self.reaction_key(account, room, r));
-        let keys: Vec<ReactionKey> = keys.collect();
+            .map(|r| Large::of(self.reaction_key(account, room, r)));
+        let keys: Vec<Large> = keys.collect();
         let count = reactions.len();
-        let entry = |(i, (reaction, key)): (usize, (&Reaction, ReactionKey))| {
+        let entry = |(i, (reaction, large)): (usize, (&Reaction, Large))| {
             div()
                 .id(SharedString::from(format!("reacted-{p}-{i}")))
                 .role(Role::ListItem)
-                .aria_label(label(&key.name, reaction))
+                .aria_label(label(&large.key.name, reaction))
                 .aria_position_in_set(i + 1)
                 .aria_size_of_set(count)
                 .accessibility_id(format!("{base}.{}", i + 1))
@@ -347,7 +390,7 @@ impl Workspace {
                         .w(scaled(18.))
                         .children(toggle(i).map(|a| key_cap(t, &a.nth.to_string()))),
                 )
-                .child(key_drawn(&key, IN_CARD).min_w(scaled(36.)))
+                .child(key_drawn(&large.key, IN_CARD).min_w(scaled(36.)))
                 .child(
                     div()
                         .flex_none()
@@ -359,13 +402,40 @@ impl Workspace {
                     div()
                         .flex_1()
                         .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(scaled(2.))
+                        .children(large.line(t))
                         .child(names(named(reaction, ", ").drawn(), t.text_muted)),
                 )
+                .into_any_element()
         };
+        let title = if count == 0 {
+            "Nobody has reacted to this message"
+        } else {
+            "Who reacted"
+        };
+        let entries = reactions.iter().zip(keys).enumerate().map(entry);
+        Some(self.card_drawn(p, &base, title, "Who reacted", scroll, entries.collect()))
+    }
+
+    /// The card `base` of panel `p`, named `label`, with `title` over its
+    /// `entries`.
+    pub(super) fn card_drawn(
+        &self,
+        p: u64,
+        base: &str,
+        title: &'static str,
+        label: &'static str,
+        scroll: &ScrollHandle,
+        entries: Vec<AnyElement>,
+    ) -> AnyElement {
+        let t = &self.tokens;
+        let any = !entries.is_empty();
         let list = div()
-            .id(SharedString::from(format!("reacted-{p}")))
+            .id(SharedString::from(format!("{base}.list")))
             .role(Role::List)
-            .aria_label("Reactions")
+            .aria_label(label)
             .accessibility_id(format!("{base}.list"))
             .track_scroll(scroll)
             .overflow_y_scroll()
@@ -374,50 +444,44 @@ impl Workspace {
             .flex_col()
             .gap(scaled(4.))
             .pr(scaled(12.))
-            .children(reactions.iter().zip(keys).enumerate().map(entry));
-        Some(
-            div()
-                .id(SharedString::from(format!("who-reacted-{p}")))
-                .role(Role::Group)
-                .aria_label("Who reacted")
-                .accessibility_id(base.clone())
-                .debug_selector(|| format!("who-reacted-{p}"))
-                .my(scaled(6.))
-                .p(scaled(8.))
-                .flex()
-                .flex_col()
-                .gap(scaled(6.))
-                .rounded(RADIUS_CONTROL)
-                .border_1()
-                .border_color(t.border)
-                .bg(t.surface_raised)
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .text_size(scaled(12.))
-                        .text_color(t.text_muted)
-                        .child(if count == 0 {
-                            "Nobody has reacted to this message"
-                        } else {
-                            "Who reacted"
-                        })
-                        .child(self.icon_button(
-                            format!("{base}.close"),
-                            Icon::Close,
-                            "Close",
-                            false,
-                            Some(p),
-                            Box::new(actions::Close),
-                        )),
-                )
-                .when(count > 0, |d| {
-                    d.child(div().relative().child(list).child(scroll_bar(scroll)))
-                })
-                .into_any_element(),
-        )
+            .children(entries);
+        div()
+            .id(SharedString::from(base.to_owned()))
+            .role(Role::Group)
+            .aria_label(label)
+            .accessibility_id(base.to_owned())
+            .debug_selector(|| base.to_owned())
+            .my(scaled(6.))
+            .p(scaled(8.))
+            .flex()
+            .flex_col()
+            .gap(scaled(6.))
+            .rounded(RADIUS_CONTROL)
+            .border_1()
+            .border_color(t.border)
+            .bg(t.surface_raised)
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .text_size(scaled(12.))
+                    .text_color(t.text_muted)
+                    .child(title)
+                    .child(self.icon_button(
+                        format!("{base}.close"),
+                        Icon::Close,
+                        "Close",
+                        false,
+                        Some(p),
+                        Box::new(actions::Close),
+                    )),
+            )
+            .when(any, |d| {
+                d.child(div().relative().child(list).child(scroll_bar(scroll)))
+            })
+            .into_any_element()
     }
 }
 

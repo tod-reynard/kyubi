@@ -138,6 +138,9 @@ actions!(
         /// Show who reacted to the selected row, and each reaction large,
         /// or close that again.
         ShowReactions,
+        /// Show the emoji of the selected message large, each with its name
+        /// and its short codes, or close that again.
+        ShowEmoji,
         /// Pick a reaction to the selected row in the emoji picker.
         PickReaction,
     ]

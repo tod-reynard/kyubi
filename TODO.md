@@ -685,7 +685,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   - loading by hand a custom emoji the media settings hold back;
   - the name of a custom reaction
     ([MSC4027](https://github.com/matrix-org/matrix-spec-proposals/pull/4027)'s
-    `shortcode`), for which matrix-sdk 0.20.1 has no way in or out.
+    `shortcode`), which matrix-sdk 0.20.1 can send
+    (`toggle_reaction_with_extra_content`) but whose timeline does not
+    give it out.
 
   Done when each is built with its view test or turned down.
 

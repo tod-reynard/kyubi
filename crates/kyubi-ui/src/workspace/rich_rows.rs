@@ -45,7 +45,7 @@
 //! its text (`previews.rs`).
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -74,7 +74,8 @@ use kyubi_matrix::account::rows::{
 use kyubi_matrix::markdown::emoji_text;
 use kyubi_matrix::typed_links::typed_links;
 
-use super::custom_emoji::over_text;
+use super::custom_emoji::{ReactionKey, over_text};
+use super::emoji_large::{self, Large};
 use super::focused_row::{PanelRow, Shows};
 use super::identity::Element;
 use super::key_tip::Words;
@@ -526,6 +527,30 @@ impl Block {
         out
     }
 
+    /// The emoji of the text that are not `masked`, in order: the place of
+    /// each, what tells it from others, and how it is shown large, a custom
+    /// one with the picture `shown` has for it.
+    fn emoji(
+        &self,
+        masked: &dyn Fn(&Range<usize>) -> bool,
+        shown: impl Fn(&InlinePicture) -> Shown,
+    ) -> Vec<(Range<usize>, Arc<str>, Large)> {
+        let mut all: Vec<_> = emoji_large::emoji_in(&self.text)
+            .into_iter()
+            .filter(|(range, _)| !masked(range))
+            .map(|(range, emoji)| (range, Arc::from(emoji.as_str()), large_of(emoji)))
+            .collect();
+        // `shown` asks for a picture, so a masked one never gets there.
+        let pictures = self.pictures.iter().filter(|p| !masked(&p.range));
+        all.extend(pictures.map(|picture| {
+            let name = SharedString::from(&*picture.name);
+            let large = Large::of(ReactionKey::custom(name, shown(picture)));
+            (picture.range.clone(), Arc::clone(&picture.uri), large)
+        }));
+        all.sort_by_key(|(range, ..)| range.start);
+        all
+    }
+
     /// Appends what is shown of the text at `range` to `out`: each masked
     /// spoiler it takes in, whole or in part, as [`SPOILER_MASK_TEXT`], and
     /// the rest as [`Block::push_said`] has it. Which part is which the core
@@ -564,6 +589,11 @@ impl Block {
             }
         }
     }
+}
+
+/// An emoji of Unicode's as it is shown large.
+fn large_of(emoji: &emojis::Emoji) -> Large {
+    Large::of(ReactionKey::text(emoji.as_str().to_owned()))
 }
 
 /// A message's rich text, ready to draw.
@@ -2075,8 +2105,12 @@ impl Workspace {
                 Some(lead) => format!("{lead}{text}"),
                 None => text,
             });
+            let emoji = emoji_large::emoji_in(&text).into_iter();
+            let emoji = emoji.map(|(range, one)| (range, large_of(one)));
+            let tips = self.emoji_tips((p, row.key, 0), &text, emoji.collect());
             let styled =
                 crate::emoji::styled(text.clone(), named.into_iter().collect(), Vec::new());
+            let tips = tips.map(|tips| tips(styled.layout().clone()));
             let whole = text.clone();
             let said: Said = Rc::new(move |r| whole.get(r.clone()).unwrap_or_default().to_owned());
             let over = selectable(0, text, &styled, said);
@@ -2090,6 +2124,7 @@ impl Workspace {
                 })
                 .child(styled)
                 .child(over)
+                .children(tips)
                 .into_any_element()
         };
         let Some(source) = RichSource::of(row) else {
@@ -2142,14 +2177,7 @@ impl Workspace {
             let mut loaded: HashMap<Arc<str>, Rc<Picture>> = HashMap::new();
             let mut gone = Vec::new();
             for picture in block.pictures.iter().filter(|p| !hidden(&p.range)) {
-                let known = row.source.as_deref().and_then(|source| {
-                    let mut emoji = source.emoji.iter();
-                    emoji.find(|emoji| emoji.uri == picture.uri)
-                });
-                match known.map(|emoji| {
-                    let place = (account, room, emoji.preview);
-                    self.previews.draw(place, self.frames)
-                }) {
+                match self.emoji_picture((account, room), row, &picture.uri) {
                     Some(Shown::Picture(pixels)) => {
                         loaded.insert(Arc::clone(&picture.uri), pixels);
                     }
@@ -2235,9 +2263,8 @@ impl Workspace {
                 .absolute()
                 .inset_0()
             });
-            // What each link names, but for those a spoiler still hides, and
-            // then what each custom emoji is called.
-            let mut named: Vec<(Range<usize>, SharedString)> = block
+            // What each link names, but for those a spoiler still hides.
+            let named: Vec<(Range<usize>, SharedString)> = block
                 .links
                 .iter()
                 .filter(|(r, _)| !masked(r))
@@ -2247,8 +2274,17 @@ impl Workspace {
                     Some((r.clone(), said.into()))
                 })
                 .collect();
-            let emoji = block.pictures.iter().filter(|p| !masked(&p.range));
-            named.extend(emoji.map(|p| (p.range.clone(), SharedString::from(&*p.name))));
+            // The emoji outside those, which show themselves large (D514).
+            let linked = |r: &Range<usize>| named.iter().any(|(l, _)| l.contains(&r.start));
+            let emoji = block.emoji(&masked, |picture| {
+                let pixels = loaded.get(&picture.uri).cloned();
+                pixels.map_or(Shown::Loading, Shown::Picture)
+            });
+            let emoji = emoji.into_iter().filter(|(range, ..)| !linked(range));
+            let emoji = emoji.map(|(range, _, large)| (range, large)).collect();
+            let text = SharedString::from(block.text.clone());
+            let tips = self.emoji_tips((p, key, at), &text, emoji);
+            let tips = tips.map(|tips| tips(styled.layout().clone()));
             // A click runs the listener for every range that holds it, so a
             // link that a spoiler still hides gives none: the first click
             // reveals and never opens what is hidden (B38).
@@ -2311,7 +2347,8 @@ impl Workspace {
                 .children(pictures)
                 .child(over)
                 .child(clicks)
-                .child(pressed);
+                .child(pressed)
+                .children(tips);
             line = match block.kind {
                 BlockKind::Heading => line.font_weight(FontWeight::BOLD),
                 BlockKind::Quote => line
@@ -2386,6 +2423,82 @@ impl Workspace {
             );
         }
         column.into_any_element()
+    }
+
+    /// The tooltips of the `emoji` of the drawn `text` of block `at` of row
+    /// `key` in panel `p`, to be put over its layout; none without emoji.
+    fn emoji_tips(
+        &self,
+        (p, key, at): (u64, RowKey, usize),
+        text: &SharedString,
+        emoji: Vec<(Range<usize>, Large)>,
+    ) -> Option<impl FnOnce(TextLayout) -> AnyElement + use<>> {
+        let (text, tokens) = (text.clone(), self.tokens.clone());
+        (!emoji.is_empty()).then_some({
+            move |layout| {
+                let name = format!("emoji-{p}-{}-{at}", key.0);
+                emoji_large::tips(name, layout, text, emoji, &tokens).into_any_element()
+            }
+        })
+    }
+
+    /// What is shown for the custom emoji at `uri` in `row`; none where the
+    /// row has no such picture.
+    fn emoji_picture(
+        &self,
+        (account, room): (usize, RoomKey),
+        row: &TimelineRow,
+        uri: &str,
+    ) -> Option<Shown> {
+        let mut emoji = row.source.as_deref()?.emoji.iter();
+        let emoji = emoji.find(|emoji| &*emoji.uri == uri)?;
+        Some(
+            self.previews
+                .draw((account, room, emoji.preview), self.frames),
+        )
+    }
+
+    /// The emoji that `row` of `place` shows in panel `p`, each once, in the
+    /// order they stand in (D514): none of a masked spoiler or a closed
+    /// `details`.
+    pub(super) fn emoji_of(
+        &self,
+        p: u64,
+        place: (usize, RoomKey),
+        row: &TimelineRow,
+    ) -> Vec<Large> {
+        let RowContent::Message { body, .. } = &row.content else {
+            return Vec::new();
+        };
+        let parsed = RichSource::of(row)
+            .and_then(|source| cached(&source.text, reading(&self.tokens)))
+            .and_then(|slot| match slot {
+                Slot::Done(rich) => rich,
+                Slot::Pending => None,
+            });
+        let mut seen = HashSet::new();
+        let Some(rich) = parsed else {
+            let text = self.shown_body(p, row, body);
+            let emoji = emoji_large::emoji_in(&text).into_iter();
+            return emoji
+                .filter(|(_, emoji)| seen.insert(Arc::from(emoji.as_str())))
+                .map(|(_, emoji)| large_of(emoji))
+                .collect();
+        };
+        let revealed = self.spoilers_revealed(p, row.key);
+        let mut all = Vec::new();
+        for block in rich.drawn(revealed) {
+            let open = |d: &usize| self.details_open(p, row.key, *d);
+            if block.fold.inside.iter().all(open) {
+                let masked = |r: &Range<usize>| !revealed && block.meets_spoiler(r);
+                all.extend(block.emoji(&masked, |picture| {
+                    let shown = self.emoji_picture(place, row, &picture.uri);
+                    shown.unwrap_or(Shown::Failed)
+                }));
+            }
+        }
+        all.retain(|(_, which, _)| seen.insert(Arc::clone(which)));
+        all.into_iter().map(|(.., large)| large).collect()
     }
 
     /// A `details`' summary line, `(p, key, d)` naming the panel, the row
