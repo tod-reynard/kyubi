@@ -4600,7 +4600,8 @@ impl Actor {
                     });
                     (text, event)
                 });
-                let _gone = done.send(self.drafts.store(place, draft).await && whole);
+                self.drafts.give(place, draft, whole, done);
+                self.drafts.write_given().await;
             }
             // Commands are carried out one after another.
             DraftCommand::Settle { done } => {

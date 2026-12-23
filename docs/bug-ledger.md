@@ -65,7 +65,7 @@ found is answered under I or V, which would have come before it.
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 45: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B430 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 13: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 3: B1, B91, B251 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 9: B7, B51, B130, B141, B240, B262, B300, B356, B380 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
+| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 10: B7, B51, B130, B141, B240, B262, B300, B356, B380, B490 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 7: B6, B80, B127, B220, B302, B320, B321 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 6: B52, B53, B54, B55, B193, B195 | no; `TODO.md`, "Account timing under D11's budget" |
@@ -6686,3 +6686,24 @@ found is answered under I or V, which would have come before it.
   `walk_tests::a_list_at_a_new_width_keeps_its_scroll_bar`.
 - **Fixed by**: the bar, laid out after the list, asks once more, in
   this entry's commit.
+
+### B490. 2026-12-23, a draft is lost when the account stops while the first one is written
+
+- **Found by**: `message_edits::drafts_given_before_a_stop_are_written`
+  on Windows, in the CI run of another change's landing.
+- **Where**: `kyubi-matrix`'s `account/drafts.rs` and the end of its
+  actor, unverified shell.
+- **What goes wrong**: a stop drops the command being carried out. A
+  draft whose store was being read for the first time was kept nowhere
+  else, so it was not written and its answer never came. Where it was
+  the only one, the last words typed before a profile was disconnected
+  or the app closed were gone at the next start.
+- **Since**: stored drafts (D412).
+- **Would have caught it first**: every interleaving of a command with
+  the stop that drops it ([C](#checks-the-entries-call-for)). The test
+  below runs them all for this one: it drops the write at each point
+  where it waits.
+- **Regression test**: `account::drafts::tests`'
+  `a_draft_cut_short_is_written_at_the_end`.
+- **Fixed by**: this entry's commit: a draft stays in the store's line
+  until its write has ended, and the end of the account writes the rest.
