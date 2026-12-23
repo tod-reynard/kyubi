@@ -707,9 +707,17 @@ impl Work {
             work@.wish is Go,
             !work@.cut,
     {
-        // Unproved: the prover writes the body.
-        let _unread = items;
-        Work { items: Vec::new(), kind, wish: Wish::Go, cut: false }
+        let mut waiting: Vec<Item> = Vec::new();
+        while waiting.len() < items
+            invariant
+                waiting@.len() <= items,
+                forall|i: int| 0 <= i < waiting@.len() ==> #[trigger] waiting@[i] is Waiting,
+            decreases items - waiting@.len(),
+        {
+            waiting.push(Item::Waiting);
+        }
+        assert(waiting@ =~= spec_begun(kind, items as nat).items);
+        Work { items: waiting, kind, wish: Wish::Go, cut: false }
     }
 
     /// A task that is read back after a restart, from its kind and what was kept
@@ -741,9 +749,32 @@ impl Work {
                 0 <= i < work@.items.len() && (#[trigger] work@.items[i] is Unclear
                     || work@.items[i] is NotSent),
     {
-        // Unproved: the prover writes the body.
-        let _unread = items;
-        Work { items: Vec::new(), kind, wish: Wish::Go, cut: false }
+        let ghost back = spec_read_back(kind, items@);
+        let mut cut = false;
+        let mut at: usize = 0;
+        while at < items.len()
+            invariant
+                at <= items@.len(),
+                cut <==> exists|i: int|
+                    0 <= i < at && {
+                        ||| spec_goes_on(#[trigger] items@[i])
+                        ||| items@[i] is Unclear
+                        ||| items@[i] is NotSent
+                    },
+            decreases items.len() - at,
+        {
+            match items[at] {
+                Item::Waiting | Item::Out | Item::Unclear | Item::NotSent => cut = true,
+                Item::Done | Item::Refused | Item::Failed => {},
+            }
+            at += 1;
+        }
+        proof {
+            assert forall|i: int| 0 <= i < items@.len() implies back.items[i] == spec_item_cut(
+                #[trigger] items@[i],
+            ) by {}
+        }
+        Work { items: items_cut(items), kind, wish: Wish::Go, cut }
     }
 
     /// What the task does, as it was begun with.
@@ -784,9 +815,18 @@ impl Work {
             final(self)@.kind == old(self)@.kind,
             final(self)@.cut == old(self)@.cut,
     {
-        // Unproved: the prover writes the body.
-        let _unread = (at, item);
-        false
+        if at >= self.items.len() || !may_move(self.items[at], item) {
+            return false;
+        }
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut work = Work { items: Vec::new(), kind: self.kind, wish: Wish::Go, cut: false };
+        core::mem::swap(self, &mut work);
+        let mut items = work.items;
+        items.set(at, item);
+        *self = Work { items, ..work };
+        true
     }
 
     /// The user pauses the task. Says whether that was offered.
@@ -807,8 +847,14 @@ impl Work {
             final(self)@.kind == old(self)@.kind,
             final(self)@.cut == old(self)@.cut,
     {
-        // Unproved: the prover writes the body.
-        false
+        proof {
+            use_type_invariant(&*self);
+        }
+        if !self.offers().hold {
+            return false;
+        }
+        self.wish = Wish::Hold;
+        true
     }
 
     /// The user goes on with a paused task. Says whether that was offered.
@@ -829,8 +875,14 @@ impl Work {
             final(self)@.kind == old(self)@.kind,
             final(self)@.cut == old(self)@.cut,
     {
-        // Unproved: the prover writes the body.
-        false
+        proof {
+            use_type_invariant(&*self);
+        }
+        if !self.offers().go_on {
+            return false;
+        }
+        self.wish = Wish::Go;
+        true
     }
 
     /// The user cancels the task. Says whether that was offered.
@@ -852,8 +904,14 @@ impl Work {
             final(self)@.kind == old(self)@.kind,
             final(self)@.cut == old(self)@.cut,
     {
-        // Unproved: the prover writes the body.
-        false
+        proof {
+            use_type_invariant(&*self);
+        }
+        if !self.offers().end {
+            return false;
+        }
+        self.wish = Wish::End;
+        true
     }
 
     /// The task's worker is gone: its account stopped, or all of a broadcast's
@@ -880,7 +938,15 @@ impl Work {
             final(self)@.wish == old(self)@.wish,
             final(self)@.kind == old(self)@.kind,
     {
-        // Unproved: the prover writes the body.
+        if self.is_over() {
+            return;
+        }
+        proof {
+            use_type_invariant(&*self);
+            lemma_bt2_the_end_is_for_good(self@, Act::Cut);
+        }
+        self.items = items_cut(self.items.as_slice());
+        self.cut = true;
     }
 
     /// What the user wants of the task, for [`gate`].
@@ -901,8 +967,14 @@ impl Work {
                 0 <= i < self@.items.len() && (#[trigger] self@.items[i] is Waiting
                     || self@.items[i] is Out)) ==> wish == self@.wish,
     {
-        // Unproved: the prover writes the body.
-        self.wish
+        proof {
+            use_type_invariant(self);
+        }
+        if self.is_over() {
+            Wish::End
+        } else {
+            self.wish
+        }
     }
 
     /// How the task stands.
@@ -943,8 +1015,65 @@ impl Work {
                     0 <= i < self@.items.len() && #[trigger] self@.items[i] is NotSent
             },
     {
-        // Unproved: the prover writes the body.
-        Phase::Running
+        proof {
+            use_type_invariant(self);
+        }
+        let tally = self.tally();
+        proof {
+            lemma_tallied(tally, self@);
+        }
+        self.stands(tally)
+    }
+
+    /// BT-2. Whether no step goes on.
+    fn is_over(&self) -> (over: bool)
+        ensures
+            over == spec_over(self@),
+    {
+        let mut at: usize = 0;
+        while at < self.items.len()
+            invariant
+                at <= self@.items.len(),
+                forall|i: int| 0 <= i < at ==> spec_ended(#[trigger] self@.items[i]),
+            decreases self.items.len() - at,
+        {
+            if matches!(self.items[at], Item::Waiting | Item::Out) {
+                return false;
+            }
+            at += 1;
+        }
+        true
+    }
+
+    /// BT-2. How the task stands, from its counts.
+    fn stands(&self, tally: Tally) -> (phase: Phase)
+        requires
+            spec_tallied(tally, self@.items, self@.items.len() as int),
+        ensures
+            phase == spec_phase(self@),
+    {
+        proof {
+            lemma_tallied(tally, self@);
+        }
+        if tally.waiting > 0 || tally.out > 0 {
+            match self.wish {
+                Wish::Go => Phase::Running,
+                Wish::Hold => if tally.out > 0 {
+                    Phase::Holding
+                } else {
+                    Phase::Held
+                },
+                Wish::End => Phase::Ending,
+            }
+        } else if self.cut {
+            Phase::Over(Over::Cut)
+        } else if tally.done == self.items.len() {
+            Phase::Over(Over::Done)
+        } else if matches!(self.wish, Wish::End) && tally.not_sent > 0 {
+            Phase::Over(Over::Stopped)
+        } else {
+            Phase::Over(Over::Missed)
+        }
     }
 
     /// What the task offers the user now.
@@ -982,8 +1111,38 @@ impl Work {
             // Going on is offered only where pausing was.
             offers.go_on ==> !(self@.kind is Save || self@.kind is Images),
     {
-        // Unproved: the prover writes the body.
-        Offers { hold: false, go_on: false, end: false, again: false }
+        proof {
+            use_type_invariant(self);
+        }
+        let tally = self.tally();
+        proof {
+            assert(self.items.len() == self@.items.len());
+            lemma_tallied(tally, self@);
+            lemma_something_left(tally, self@);
+        }
+        let can = can(self.kind);
+        let left = match self.kind {
+            Kind::People | Kind::Rooms | Kind::Settings => tally.failed > 0 || tally.unclear > 0
+                || tally.not_sent > 0,
+            Kind::Broadcast => tally.failed > 0,
+            Kind::Save | Kind::Images => false,
+        };
+        match self.stands(tally) {
+            Phase::Running => Offers {
+                hold: can.hold && tally.waiting > 0,
+                go_on: false,
+                end: can.end,
+                again: false,
+            },
+            Phase::Holding | Phase::Held => Offers {
+                hold: false,
+                go_on: true,
+                end: can.end,
+                again: false,
+            },
+            Phase::Ending => Offers { hold: false, go_on: false, end: false, again: false },
+            Phase::Over(_) => Offers { hold: false, go_on: false, end: false, again: left },
+        }
     }
 
     /// How many steps are in each state.
@@ -1003,8 +1162,34 @@ impl Work {
             tally.waiting + tally.out + tally.done + tally.refused + tally.failed + tally.unclear
                 + tally.not_sent == self@.items.len(),
     {
-        // Unproved: the prover writes the body.
-        Tally { waiting: 0, out: 0, done: 0, refused: 0, failed: 0, unclear: 0, not_sent: 0 }
+        let mut tally = Tally {
+            waiting: 0,
+            out: 0,
+            done: 0,
+            refused: 0,
+            failed: 0,
+            unclear: 0,
+            not_sent: 0,
+        };
+        let mut at: usize = 0;
+        while at < self.items.len()
+            invariant
+                at <= self@.items.len(),
+                spec_tallied(tally, self@.items, at as int),
+            decreases self.items.len() - at,
+        {
+            match self.items[at] {
+                Item::Waiting => tally.waiting += 1,
+                Item::Out => tally.out += 1,
+                Item::Done => tally.done += 1,
+                Item::Refused => tally.refused += 1,
+                Item::Failed => tally.failed += 1,
+                Item::Unclear => tally.unclear += 1,
+                Item::NotSent => tally.not_sent += 1,
+            }
+            at += 1;
+        }
+        tally
     }
 
     /// How the step at a place stands, or none where there is none.
@@ -1016,9 +1201,11 @@ impl Work {
                 None
             },
     {
-        // Unproved: the prover writes the body.
-        let _unread = at;
-        None
+        if at < self.items.len() {
+            Some(self.items[at])
+        } else {
+            None
+        }
     }
 
     /// The places that "Go on" and "Try again" ask about, rising.
@@ -1052,9 +1239,96 @@ impl Work {
                         self@.items[i] is Out)
                 },
     {
-        // Unproved: the prover writes the body.
-        Vec::new()
+        let mut left: Vec<usize> = Vec::new();
+        if !self.is_over() {
+            return left;
+        }
+        let mut at: usize = 0;
+        while at < self.items.len()
+            invariant
+                at <= self@.items.len(),
+                left@ == spec_left_first(self@.kind, self@.items, at as int),
+            decreases self.items.len() - at,
+        {
+            if asked_again(self.kind, self.items[at]) {
+                left.push(at);
+            }
+            at += 1;
+        }
+        proof {
+            lemma_left_first(self@.kind, self@.items, at as int);
+        }
+        left
     }
+}
+
+/// BT-1. Whether a step may go from one state to another.
+fn may_move(from: Item, to: Item) -> (may: bool)
+    ensures
+        may == spec_may_move(from, to),
+{
+    match from {
+        Item::Waiting => !matches!(to, Item::Waiting),
+        Item::Out => matches!(to, Item::Waiting | Item::Done | Item::Failed | Item::Unclear),
+        Item::Done | Item::Refused | Item::Failed | Item::Unclear | Item::NotSent => false,
+    }
+}
+
+/// BT-7. Whether a step that ended so may be asked about again.
+fn asked_again(kind: Kind, item: Item) -> (again: bool)
+    ensures
+        again == spec_asked_again(kind, item),
+{
+    match kind {
+        Kind::People
+        | Kind::Rooms
+        | Kind::Settings => matches!(
+            item,
+            Item::Failed | Item::Unclear | Item::NotSent
+        ),
+        Kind::Broadcast => matches!(item, Item::Failed),
+        Kind::Save | Kind::Images => false,
+    }
+}
+
+/// BT-5. What a cut makes of the steps.
+fn items_cut(items: &[Item]) -> (cut: Vec<Item>)
+    ensures
+        cut@ == spec_items_cut(items@),
+{
+    let mut cut: Vec<Item> = Vec::new();
+    let mut at: usize = 0;
+    while at < items.len()
+        invariant
+            at <= items@.len(),
+            cut@.len() == at,
+            forall|i: int| 0 <= i < at ==> #[trigger] cut@[i] == spec_item_cut(items@[i]),
+        decreases items.len() - at,
+    {
+        cut.push(
+            match items[at] {
+                Item::Waiting => Item::NotSent,
+                Item::Out => Item::Unclear,
+                ended => ended,
+            },
+        );
+        at += 1;
+    }
+    assert(cut@ =~= spec_items_cut(items@));
+    cut
+}
+
+/// BT-6. Whether the seven counts are those of the first `n` steps.
+spec fn spec_tallied(tally: Tally, items: Seq<Item>, n: int) -> bool {
+    &&& tally.waiting as nat == spec_count(items, Item::Waiting, n)
+    &&& tally.out as nat == spec_count(items, Item::Out, n)
+    &&& tally.done as nat == spec_count(items, Item::Done, n)
+    &&& tally.refused as nat == spec_count(items, Item::Refused, n)
+    &&& tally.failed as nat == spec_count(items, Item::Failed, n)
+    &&& tally.unclear as nat == spec_count(items, Item::Unclear, n)
+    &&& tally.not_sent as nat == spec_count(items, Item::NotSent, n)
+    &&& tally.waiting + tally.out + tally.done + tally.refused + tally.failed + tally.unclear
+        + tally.not_sent == n
 }
 
 /// What a kind of task can do at all.
@@ -1069,9 +1343,14 @@ pub fn can(kind: Kind) -> (can: Can)
         !can.hold <==> kind is Save || kind is Images,
         !can.end <==> kind is Images,
 {
-    // Unproved: the prover writes the body.
-    let _unread = kind;
-    Can { hold: false, end: false }
+    match kind {
+        Kind::People | Kind::Rooms | Kind::Settings | Kind::Broadcast => Can {
+            hold: true,
+            end: true,
+        },
+        Kind::Save => Can { hold: false, end: true },
+        Kind::Images => Can { hold: false, end: false },
+    }
 }
 
 /// Whether a task is listed only once it is slow, from its kind and the number
@@ -1087,9 +1366,7 @@ pub fn quiet(kind: Kind, steps: usize) -> (quiet: bool)
         !quiet <==> steps >= 2 && (kind is People || kind is Rooms || kind is Settings
             || kind is Broadcast),
 {
-    // Unproved: the prover writes the body.
-    let _unread = (kind, steps);
-    false
+    matches!(kind, Kind::Save | Kind::Images) || steps < 2
 }
 
 /// Whether a task is written to the session file, from its kind and how it
@@ -1107,9 +1384,10 @@ pub fn kept(kind: Kind, phase: Phase) -> (kept: bool)
         kind is People || kind is Rooms ==> (!kept <==> phase == Phase::Over(Over::Done) || phase
             == Phase::Over(Over::Missed) || phase == Phase::Over(Over::Stopped)),
 {
-    // Unproved: the prover writes the body.
-    let _unread = (kind, phase);
-    false
+    matches!(kind, Kind::People | Kind::Rooms) && match phase {
+        Phase::Over(over) => matches!(over, Over::Cut),
+        Phase::Running | Phase::Holding | Phase::Held | Phase::Ending => true,
+    }
 }
 
 /// What becomes of a request that the homeserver put off, and until when the
@@ -1154,9 +1432,22 @@ pub fn put_off(now_ms: u64, before: Option<u64>, asked_ms: Option<u64>, had: u32
             Some(ms) => ms <= 3_600_000,
         },
 {
-    // Unproved: the prover writes the body.
-    let _unread = (before, asked_ms, had);
-    PutOff { until_ms: now_ms, again: false }
+    let (pause_ms, short) = match asked_ms {
+        None => (UNNAMED_PAUSE_MS, true),
+        Some(ms) => if ms < LEAST_PAUSE_MS {
+            (LEAST_PAUSE_MS, true)
+        } else if ms > LONGEST_PAUSE_MS {
+            (LONGEST_PAUSE_MS, false)
+        } else {
+            (ms, true)
+        },
+    };
+    let own_ms = now_ms.saturating_add(pause_ms);
+    let until_ms = match before {
+        Some(until_ms) if until_ms > own_ms => until_ms,
+        _ => own_ms,
+    };
+    PutOff { until_ms, again: had < PAUSES && short }
 }
 
 /// Whether the worker may go on with a step, asked before it begins one, which
@@ -1178,9 +1469,14 @@ pub fn gate(wish: Wish, now_ms: u64, until_ms: Option<u64>) -> (gate: Gate)
         },
         gate matches Gate::Wait(ms) ==> ms > 0 && until_ms is Some && now_ms + ms == until_ms->0,
 {
-    // Unproved: the prover writes the body. Nothing begins meanwhile.
-    let _unread = (wish, now_ms, until_ms);
-    Gate::Hold
+    match wish {
+        Wish::End => Gate::End,
+        Wish::Hold => Gate::Hold,
+        Wish::Go => match until_ms {
+            Some(until) if until > now_ms => Gate::Wait(until - now_ms),
+            _ => Gate::Go,
+        },
+    }
 }
 
 /// Whether a task is on the list now.
@@ -1200,9 +1496,98 @@ pub fn on_list(entry: Entry, now_ms: u64) -> (listed: bool)
         entry.quiet && entry.over is Some ==> (listed <==> (entry.over->0).0 - entry.began_ms
             >= 5_000 && now_ms - entry.began_ms < 7_000),
 {
-    // Unproved: the prover writes the body.
-    let _unread = (entry, now_ms);
-    false
+    if !entry.quiet {
+        return true;
+    }
+    match entry.over {
+        None => been(entry.began_ms, now_ms, SLOW_MS),
+        Some((over_ms, _)) => been(entry.began_ms, over_ms, SLOW_MS) && !been(
+            entry.began_ms,
+            now_ms,
+            SLOW_MS + LINGER_MS,
+        ),
+    }
+}
+
+/// BT-9. Whether so many milliseconds have passed from one time to another,
+/// which may also be before it.
+fn been(from_ms: u64, to_ms: u64, wait_ms: u64) -> (passed: bool)
+    ensures
+        passed == (to_ms - from_ms >= wait_ms),
+{
+    to_ms >= from_ms && to_ms - from_ms >= wait_ms
+}
+
+/// BT-10. Whether the entry at place `a` stands before the one at place `b`.
+fn before(entries: &[Entry], a: usize, b: usize) -> (first: bool)
+    requires
+        a < entries@.len(),
+        b < entries@.len(),
+    ensures
+        first == spec_before(entries@, a as int, b as int),
+{
+    match (entries[a].over, entries[b].over) {
+        (None, None) => entries[a].began_ms < entries[b].began_ms || (entries[a].began_ms
+            == entries[b].began_ms && a < b),
+        (None, Some(_)) => true,
+        (Some(_), None) => false,
+        (Some((one, _)), Some((other, _))) => one > other || (one == other && a < b),
+    }
+}
+
+/// BT-10. Whether some places are of the entries, and each stands before every
+/// later one.
+spec fn spec_ranked(entries: Seq<Entry>, places: Seq<usize>) -> bool {
+    &&& forall|p: int| 0 <= p < places.len() ==> #[trigger] places[p] < entries.len()
+    &&& forall|p: int, q: int|
+        #![trigger places[p], places[q]]
+        0 <= p < q < places.len() ==> spec_before(entries, places[p] as int, places[q] as int)
+}
+
+/// BT-10 and BT-12. Puts a place that is not there yet among some that stand in
+/// the list's order. It looks for where by halves.
+fn put_in(entries: &[Entry], places: &mut Vec<usize>, place: usize)
+    requires
+        spec_ranked(entries@, old(places)@),
+        !old(places)@.contains(place),
+        place < entries@.len(),
+    ensures
+        spec_ranked(entries@, final(places)@),
+        forall|at: usize| #[trigger]
+            final(places)@.contains(at) <==> at == place || old(places)@.contains(at),
+{
+    let ghost was = places@;
+    let mut low: usize = 0;
+    let mut high: usize = places.len();
+    while low < high
+        invariant
+            places@ == was,
+            low <= high <= was.len(),
+            place < entries@.len(),
+            !was.contains(place),
+            spec_ranked(entries@, was),
+            forall|p: int|
+                0 <= p < low ==> spec_before(entries@, #[trigger] was[p] as int, place as int),
+            forall|p: int|
+                high <= p < was.len() ==> spec_before(
+                    entries@,
+                    place as int,
+                    #[trigger] was[p] as int,
+                ),
+        decreases high - low,
+    {
+        let middle = low + (high - low) / 2;
+        assert(was.contains(was[middle as int]));
+        if before(entries, places[middle], place) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    proof {
+        lemma_put_in(entries@, was, was.insert(low as int, place), low as int, place);
+    }
+    places.insert(low, place);
 }
 
 /// The places of the entries on the list, in the order they are drawn.
@@ -1228,9 +1613,68 @@ pub fn order(entries: &[Entry], now_ms: u64) -> (order: Vec<usize>)
                     ==> order@[p] < order@[q]
             },
 {
-    // Unproved: the prover writes the body.
-    let _unread = (entries, now_ms);
-    Vec::new()
+    let mut order: Vec<usize> = Vec::new();
+    let mut at: usize = 0;
+    while at < entries.len()
+        invariant
+            at <= entries@.len(),
+            spec_ranked(entries@, order@),
+            forall|place: usize| #[trigger]
+                order@.contains(place) <==> place < at && spec_on_list(
+                    entries@[place as int],
+                    now_ms as int,
+                ),
+        decreases entries.len() - at,
+    {
+        if on_list(entries[at], now_ms) {
+            put_in(entries, &mut order, at);
+        }
+        at += 1;
+    }
+    order
+}
+
+/// BT-11. When an entry comes on the list or leaves it, if it does after a
+/// time though nothing is told, by a clock that has no end.
+spec fn spec_turn(entry: Entry, now_ms: u64) -> Option<int> {
+    let turns_ms = if entry.over is None {
+        spec_comes(entry)
+    } else {
+        spec_comes(entry) + LINGER_MS
+    };
+    if entry.quiet && now_ms < turns_ms && (entry.over is Some ==> spec_comes(entry) <= (
+    entry.over->0).0) {
+        Some(turns_ms)
+    } else {
+        None
+    }
+}
+
+/// BT-11. How many milliseconds from now an entry comes on the list or leaves
+/// it, if the clock gets there.
+fn turn(entry: Entry, now_ms: u64) -> (turns: Option<u64>)
+    ensures
+        turns matches Some(after) ==> after > 0 && now_ms + after <= u64::MAX && spec_turn(
+            entry,
+            now_ms,
+        ) == Some(now_ms + after),
+        turns is None ==> (spec_turn(entry, now_ms) matches Some(ms) ==> ms > u64::MAX),
+{
+    if !entry.quiet {
+        return None;
+    }
+    let wait_ms = match entry.over {
+        None => SLOW_MS,
+        Some((over_ms, _)) => if been(entry.began_ms, over_ms, SLOW_MS) {
+            SLOW_MS + LINGER_MS
+        } else {
+            return None;
+        },
+    };
+    match entry.began_ms.checked_add(wait_ms) {
+        Some(ms) if ms > now_ms => Some(ms - now_ms),
+        _ => None,
+    }
 }
 
 /// How many milliseconds from now the list changes though nothing is reported,
@@ -1266,9 +1710,35 @@ pub fn turns_in(entries: &[Entry], now_ms: u64) -> (turns: Option<u64>)
                 < entries@[i].began_ms + 7_000 <= u64::MAX ==> turns is Some && now_ms + turns->0
                 <= entries@[i].began_ms + 7_000,
 {
-    // Unproved: the prover writes the body.
-    let _unread = (entries, now_ms);
-    None
+    let mut turns: Option<u64> = None;
+    let mut at: usize = 0;
+    while at < entries.len()
+        invariant
+            at <= entries@.len(),
+            turns matches Some(after) ==> after > 0 && now_ms + after <= u64::MAX && exists|i: int|
+                0 <= i < at && spec_turn(#[trigger] entries@[i], now_ms) == Some(now_ms + after),
+            forall|i: int|
+                0 <= i < at ==> (spec_turn(#[trigger] entries@[i], now_ms) matches Some(ms) ==> ms
+                    > u64::MAX || (turns is Some && now_ms + turns->0 <= ms)),
+        decreases entries.len() - at,
+    {
+        let own = turn(entries[at], now_ms);
+        turns =
+        match (turns, own) {
+            (Some(first), Some(after)) if after >= first => Some(first),
+            (Some(first), None) => Some(first),
+            _ => own,
+        };
+        at += 1;
+    }
+    proof {
+        assert forall|after: u64| #[trigger]
+            spec_turned(entries@, now_ms, after) <==> turns is Some && turns->0 <= after && now_ms
+                + after <= u64::MAX by {
+            lemma_turned(entries@, now_ms, after);
+        }
+    }
+    turns
 }
 
 /// The places of the entries the shell forgets, rising.
@@ -1311,9 +1781,101 @@ pub fn outlived(entries: &[Entry], now_ms: u64) -> (gone: Vec<usize>)
                 && entries@[b as int].over is Some && !((entries@[b as int].over->0).1 is Cut) ==> (
             entries@[a as int].over->0).0 <= (entries@[b as int].over->0).0,
 {
-    // Unproved: the prover writes the body.
-    let _unread = (entries, now_ms);
-    Vec::new()
+    // The places of those of which fifty are kept, the last ended first.
+    let mut stay: Vec<usize> = Vec::new();
+    let mut at: usize = 0;
+    while at < entries.len()
+        invariant
+            at <= entries@.len(),
+            spec_ranked(entries@, stay@),
+            forall|place: usize| #[trigger]
+                stay@.contains(place) <==> place < at && spec_stays(entries@[place as int]),
+        decreases entries.len() - at,
+    {
+        if stays(entries[at]) {
+            put_in(entries, &mut stay, at);
+        }
+        at += 1;
+    }
+    // The last of the fifty. Those behind it go.
+    let last = if stay.len() < KEPT {
+        None
+    } else {
+        Some(stay[KEPT - 1])
+    };
+    let mut gone: Vec<usize> = Vec::new();
+    let mut at: usize = 0;
+    while at < entries.len()
+        invariant
+            at <= entries@.len(),
+            spec_ranked(entries@, stay@),
+            forall|place: usize| #[trigger]
+                stay@.contains(place) <==> place < entries@.len() && spec_stays(
+                    entries@[place as int],
+                ),
+            last == if stay@.len() < KEPT {
+                None
+            } else {
+                Some(stay@[KEPT - 1])
+            },
+            forall|i: int| 0 <= i < gone@.len() ==> #[trigger] gone@[i] < at,
+            forall|i: int, j: int|
+                #![trigger gone@[i], gone@[j]]
+                0 <= i < j < gone@.len() ==> gone@[i] < gone@[j],
+            forall|place: usize| #[trigger]
+                gone@.contains(place) <==> place < at && spec_outlived(
+                    entries@,
+                    place as int,
+                    now_ms as int,
+                ),
+        decreases entries.len() - at,
+    {
+        let goes = if entries[at].quiet {
+            entries[at].over.is_some() && !on_list(entries[at], now_ms)
+        } else if stays(entries[at]) {
+            proof {
+                lemma_behind_the_last(entries@, stay@, at);
+            }
+            match last {
+                Some(last) => before(entries, last, at),
+                None => false,
+            }
+        } else {
+            false
+        };
+        proof {
+            broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+        }
+        if goes {
+            gone.push(at);
+        }
+        at += 1;
+    }
+    proof {
+        assert forall|a: usize, b: usize|
+            #![trigger gone@.contains(a), gone@.contains(b)]
+            gone@.contains(a) && b < entries@.len() && !gone@.contains(b)
+                && !entries@[a as int].quiet && !entries@[b as int].quiet
+                && entries@[b as int].over is Some && !((
+            entries@[b as int].over->0).1 is Cut) implies (entries@[a as int].over->0).0 <= (
+        entries@[b as int].over->0).0 by {
+            lemma_behind_the_last(entries@, stay@, a);
+            lemma_behind_the_last(entries@, stay@, b);
+        }
+    }
+    gone
+}
+
+/// BT-12. Whether an entry is one of those of which fifty are kept.
+fn stays(entry: Entry) -> (stays: bool)
+    ensures
+        stays == spec_stays(entry),
+{
+    !entry.quiet && match entry.over {
+        Some((_, over)) => !matches!(over, Over::Cut),
+        None => false,
+    }
 }
 
 /// What the button in the status bar counts.
@@ -1336,9 +1898,36 @@ pub fn summary(entries: &[Entry], now_ms: u64) -> (summary: Summary)
                 ==> entries@[i].seen,
         summary.active + summary.missed <= entries@.len(),
 {
-    // Unproved: the prover writes the body.
-    let _unread = (entries, now_ms);
-    Summary { active: 0, missed: 0 }
+    let mut active: usize = 0;
+    let mut missed: usize = 0;
+    let mut at: usize = 0;
+    while at < entries.len()
+        invariant
+            at <= entries@.len(),
+            active as nat == spec_summed(entries@, now_ms as int, at as int).0,
+            missed as nat == spec_summed(entries@, now_ms as int, at as int).1,
+            active + missed <= at,
+            active == 0 <==> forall|i: int|
+                0 <= i < at ==> !spec_active(#[trigger] entries@[i], now_ms as int),
+            missed == 0 <==> forall|i: int| 0 <= i < at ==> !spec_unseen(#[trigger] entries@[i]),
+        decreases entries.len() - at,
+    {
+        let entry = entries[at];
+        match entry.over {
+            None => if on_list(entry, now_ms) {
+                active += 1;
+            },
+            Some((_, over)) => if !entry.quiet && !entry.seen
+                && matches!(
+                over,
+                Over::Missed | Over::Cut
+            ) {
+                missed += 1;
+            },
+        }
+        at += 1;
+    }
+    Summary { active, missed }
 }
 
 /// Whether a screen reader is told that a task ended. `before` is its entry as
@@ -1359,9 +1948,11 @@ pub fn spoken(before: Entry, now_ms: u64, over: Over) -> (said: bool)
             &&& before.quiet ==> (said <==> now_ms - before.began_ms >= 5_000 && over != Over::Done)
         },
 {
-    // Unproved: the prover writes the body.
-    let _unread = (before, now_ms, over);
-    false
+    before.over.is_none() && (!before.quiet || (on_list(before, now_ms)
+        && !matches!(
+        over,
+        Over::Done
+    )))
 }
 
 /// BT-1, in values: where a step may go from each state.
@@ -2344,6 +2935,67 @@ proof fn lemma_left_first(kind: Kind, items: Seq<Item>, n: int)
     }
 }
 
+/// BT-2 and BT-6. What the counts say of the steps.
+proof fn lemma_tallied(tally: Tally, work: WorkModel)
+    requires
+        spec_tallied(tally, work.items, work.items.len() as int),
+    ensures
+        spec_over(work) <==> tally.waiting == 0 && tally.out == 0,
+        tally.waiting == 0 <==> forall|i: int|
+            0 <= i < work.items.len() ==> !(#[trigger] work.items[i] is Waiting),
+        tally.out == 0 <==> forall|i: int|
+            0 <= i < work.items.len() ==> !(#[trigger] work.items[i] is Out),
+        tally.failed == 0 <==> forall|i: int|
+            0 <= i < work.items.len() ==> !(#[trigger] work.items[i] is Failed),
+        tally.unclear == 0 <==> forall|i: int|
+            0 <= i < work.items.len() ==> !(#[trigger] work.items[i] is Unclear),
+        tally.not_sent == 0 <==> forall|i: int|
+            0 <= i < work.items.len() ==> !(#[trigger] work.items[i] is NotSent),
+        tally.done == work.items.len() <==> forall|i: int|
+            0 <= i < work.items.len() ==> #[trigger] work.items[i] is Done,
+{
+    let n = work.items.len() as int;
+    lemma_count_bounds(work.items, Item::Waiting, n);
+    lemma_count_bounds(work.items, Item::Out, n);
+    lemma_count_bounds(work.items, Item::Failed, n);
+    lemma_count_bounds(work.items, Item::Unclear, n);
+    lemma_count_bounds(work.items, Item::NotSent, n);
+    lemma_count_bounds(work.items, Item::Done, n);
+}
+
+/// BT-3 and BT-7. Something is left exactly where a count of what may be asked
+/// about again is not 0.
+proof fn lemma_something_left(tally: Tally, work: WorkModel)
+    requires
+        spec_tallied(tally, work.items, work.items.len() as int),
+        work.items.len() <= usize::MAX,
+    ensures
+        spec_over(work) ==> (spec_left(work).len() > 0 <==> {
+            ||| spec_asked_again(work.kind, Item::Failed) && tally.failed > 0
+            ||| spec_asked_again(work.kind, Item::Unclear) && tally.unclear > 0
+            ||| spec_asked_again(work.kind, Item::NotSent) && tally.not_sent > 0
+        }),
+{
+    let n = work.items.len() as int;
+    lemma_count_bounds(work.items, Item::Failed, n);
+    lemma_count_bounds(work.items, Item::Unclear, n);
+    lemma_count_bounds(work.items, Item::NotSent, n);
+    let left = spec_left(work);
+    if left.len() > 0 {
+        lemma_left_first(work.kind, work.items, n);
+        assert(left.contains(left[0]));
+    } else if spec_over(work) {
+        assert forall|i: int| 0 <= i < n implies !spec_asked_again(
+            work.kind,
+            #[trigger] work.items[i],
+        ) by {
+            if spec_asked_again(work.kind, work.items[i]) {
+                lemma_left_some(work.kind, work.items, i, n);
+            }
+        }
+    }
+}
+
 /// BT-7. Something is left where a step was not done and may be asked again.
 proof fn lemma_left_some(kind: Kind, items: Seq<Item>, i: int, n: int)
     requires
@@ -2356,6 +3008,130 @@ proof fn lemma_left_some(kind: Kind, items: Seq<Item>, i: int, n: int)
     if i < n - 1 {
         lemma_left_some(kind, items, i, n - 1);
     }
+}
+
+/// BT-10. A place that goes in between those that stand before it and those that
+/// stand behind it leaves the places in order.
+proof fn lemma_put_in(entries: Seq<Entry>, was: Seq<usize>, now: Seq<usize>, at: int, place: usize)
+    requires
+        spec_ranked(entries, was),
+        place < entries.len(),
+        0 <= at <= was.len(),
+        now.len() == was.len() + 1,
+        now[at] == place,
+        forall|p: int| 0 <= p < at ==> #[trigger] now[p] == was[p],
+        forall|p: int| at < p < now.len() ==> #[trigger] now[p] == was[p - 1],
+        forall|p: int| 0 <= p < at ==> spec_before(entries, #[trigger] was[p] as int, place as int),
+        forall|p: int|
+            at <= p < was.len() ==> spec_before(entries, place as int, #[trigger] was[p] as int),
+    ensures
+        spec_ranked(entries, now),
+        forall|x: usize| #[trigger] now.contains(x) <==> x == place || was.contains(x),
+{
+    assert forall|x: usize| #[trigger] now.contains(x) <==> x == place || was.contains(x) by {
+        if was.contains(x) {
+            let p = choose|p: int| 0 <= p < was.len() && was[p] == x;
+            assert(now[if p < at {
+                p
+            } else {
+                p + 1
+            }] == x);
+        }
+    }
+}
+
+/// BT-12. As many entries stand before one as the places say that hold them all
+/// in order.
+proof fn lemma_ahead_is_a_place(entries: Seq<Entry>, places: Seq<usize>, at: int, p: int, n: int)
+    requires
+        0 <= n <= entries.len() <= usize::MAX,
+        0 <= at < entries.len(),
+        spec_ranked(entries, places),
+        forall|x: usize| #[trigger] places.contains(x) <==> x < n && spec_stays(entries[x as int]),
+        0 <= p <= places.len(),
+        forall|q: int| 0 <= q < p ==> spec_before(entries, #[trigger] places[q] as int, at),
+        forall|q: int|
+            p <= q < places.len() ==> !spec_before(entries, #[trigger] places[q] as int, at),
+    ensures
+        spec_ahead(entries, at, n) == p,
+    decreases n,
+{
+    if n == 0 {
+        if places.len() > 0 {
+            assert(places.contains(places[0]));
+        }
+    } else {
+        let own = (n - 1) as usize;
+        if spec_stays(entries[n - 1]) {
+            assert(places.contains(own));
+            let q = choose|q: int| 0 <= q < places.len() && places[q] == own;
+            let less = places.remove(q);
+            assert forall|x: usize| #[trigger]
+                less.contains(x) <==> x < n - 1 && spec_stays(entries[x as int]) by {
+                if less.contains(x) {
+                    let k = choose|k: int| 0 <= k < less.len() && less[k] == x;
+                    let from = if k < q {
+                        k
+                    } else {
+                        k + 1
+                    };
+                    assert(places[from] == x);
+                    assert(places.contains(x));
+                    assert(places[q] == own);
+                }
+                if x < n - 1 && spec_stays(entries[x as int]) {
+                    assert(places.contains(x));
+                    let k = choose|k: int| 0 <= k < places.len() && places[k] == x;
+                    assert(less[if k < q {
+                        k
+                    } else {
+                        k - 1
+                    }] == x);
+                }
+            }
+            lemma_ahead_is_a_place(
+                entries,
+                less,
+                at,
+                if q < p {
+                    p - 1
+                } else {
+                    p
+                },
+                n - 1,
+            );
+        } else {
+            lemma_ahead_is_a_place(entries, places, at, p, n - 1);
+        }
+    }
+}
+
+/// BT-12. Fifty or more stand before an entry exactly where it stands behind the
+/// fiftieth.
+proof fn lemma_behind_the_last(entries: Seq<Entry>, stay: Seq<usize>, at: usize)
+    requires
+        entries.len() <= usize::MAX,
+        spec_ranked(entries, stay),
+        forall|x: usize| #[trigger]
+            stay.contains(x) <==> x < entries.len() && spec_stays(entries[x as int]),
+        at < entries.len(),
+        spec_stays(entries[at as int]),
+    ensures
+        spec_ahead(entries, at as int, entries.len() as int) >= KEPT <==> stay.len() >= KEPT
+            && spec_before(entries, stay[KEPT - 1] as int, at as int),
+{
+    assert(stay.contains(at));
+    let p = choose|p: int| 0 <= p < stay.len() && stay[p] == at;
+    lemma_ahead_is_a_place(entries, stay, at as int, p, entries.len() as int);
+}
+
+/// BT-11. The list has turned exactly when the turn of some entry has come.
+proof fn lemma_turned(entries: Seq<Entry>, now_ms: u64, after_ms: u64)
+    ensures
+        spec_turned(entries, now_ms, after_ms) <==> now_ms + after_ms <= u64::MAX && exists|i: int|
+            0 <= i < entries.len() && (spec_turn(#[trigger] entries[i], now_ms) matches Some(ms)
+                && ms <= now_ms + after_ms),
+{
 }
 
 /// BT-12. How many ended loud entries stand before one, where they ended one
