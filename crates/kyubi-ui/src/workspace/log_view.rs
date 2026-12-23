@@ -17,6 +17,11 @@
 //!   accessibility tree nor the snapshot holds one, and nothing here logs.
 //! - **The order.** `kyubi_core::log_order` decides the rows' order and
 //!   what a press on a column's header sorts by (LO-1 to LO-8).
+//! - **The selection.** `kyubi_core::log_select` decides which rows are
+//!   chosen after a click, a key or a new listing (LS-1 to LS-11, D157): a
+//!   click with `ctrl` (`cmd` on macOS) adds or removes one row, and one
+//!   with `shift` draws a range. The panel keeps the chosen records by
+//!   sequence number.
 //! - **The filter.** The query line's text goes to
 //!   `kyubi_core::log_filter::parse`, and each record's shape, which holds
 //!   no value but the account's `acct-id`, to `keeps` (D15). The panel
@@ -36,7 +41,7 @@
 //!   reloads the running filter, and `log::ResetSessionFilter` goes back to
 //!   what the run started with (Q361).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::ops::Range;
 use std::rc::Rc;
@@ -53,6 +58,7 @@ use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::{DOCK_MIN_LINES, Dest, OpenKind, Region};
 use kyubi_core::log_filter::{self, Level, Query};
 use kyubi_core::log_order::{self, Column, LogRow, Sort};
+use kyubi_core::log_select::{self, Act, Row, Selection};
 use zeroize::Zeroizing;
 
 use super::status::StatusLine;
@@ -143,6 +149,11 @@ pub mod actions {
             ReverseSort,
             /// Start or end a range of records at the selected one.
             SelectRange,
+            /// Mark the selected record, or take the mark off: a copy takes
+            /// every marked record. A range that is open is kept as marked.
+            Mark,
+            /// Take every mark off.
+            ClearMarks,
             /// Show or hide the selected record's fields.
             ToggleDetail,
             /// Select the next record.
@@ -214,12 +225,26 @@ pub mod actions {
         pub column: ColumnArg,
     }
 
-    /// Select the records from the selected one to the one numbered.
+    /// Mark a record by its sequence number, or take the mark off, and leave
+    /// the others as they are: what a click with `ctrl` (`cmd` on macOS)
+    /// does.
+    #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = log)]
+    pub struct MarkRecord {
+        /// The record's sequence number.
+        pub seq: u64,
+    }
+
+    /// Select the records from the selected one to the one numbered, in
+    /// place of the others or beside them.
     #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = log)]
     pub struct SelectTo {
         /// The record's sequence number.
         pub seq: u64,
+        /// Whether the records selected before stay selected.
+        #[serde(default)]
+        pub beside: bool,
     }
 
     /// Put the detail's cursor on a field of the selected record.
@@ -360,10 +385,17 @@ struct LogPanel {
     sort: Sort,
     /// The ring's counter when the panel last read it.
     scanned: u64,
-    /// The selected record.
+    /// The record the keys move from, and the one whose fields the detail
+    /// lists.
     selected: Option<u64>,
-    /// The other end of a range, once `log::SelectRange` started one.
-    anchor: Option<u64>,
+    /// The chosen records, which a copy takes.
+    chosen: BTreeSet<u64>,
+    /// Those of them that are chosen beside the open range.
+    beside: BTreeSet<u64>,
+    /// Where the open range starts, while one is open.
+    start: Option<u64>,
+    /// Whether records were marked, so that the keys leave the chosen ones.
+    marking: bool,
     /// Whether the newest record stays selected and in view.
     follow: bool,
     /// Whether the selected record's fields are listed under the rows.
@@ -381,18 +413,80 @@ impl LogPanel {
         self.order.iter().position(|s| *s == seq)
     }
 
-    /// The first and last place of the selected records.
-    fn chosen(&self) -> Option<(usize, usize)> {
-        let to = self.place(self.selected?)?;
-        let from = self.anchor.and_then(|a| self.place(a)).unwrap_or(to);
-        Some((from.min(to), from.max(to)))
+    /// The selection as the core reads it, over the rows listed now.
+    fn selection(&self) -> Selection {
+        Selection {
+            rows: self
+                .order
+                .iter()
+                .map(|seq| Row {
+                    chosen: self.chosen.contains(seq),
+                    beside: self.beside.contains(seq),
+                })
+                .collect(),
+            cursor: self.selected.and_then(|seq| self.place(seq)),
+            start: self.start.and_then(|seq| self.place(seq)),
+            marking: self.marking,
+        }
     }
 
-    /// The numbers of the selected records, in the table's order.
-    fn selection(&self) -> &[u64] {
-        self.chosen()
-            .and_then(|(from, to)| self.order.get(from..=to))
-            .unwrap_or_default()
+    /// Does `act` to the selection, as the core decides it (LS-1 to LS-9).
+    fn select(&mut self, act: Act) {
+        let next = log_select::after(&self.selection(), act);
+        let which = |of: fn(&Row) -> bool| {
+            self.order
+                .iter()
+                .zip(&next.rows)
+                .filter(|(_, row)| of(row))
+                .map(|(seq, _)| *seq)
+                .collect()
+        };
+        let seq = |at: Option<usize>| at.and_then(|at| self.order.get(at)).copied();
+        let (chosen, beside) = (which(|row| row.chosen), which(|row| row.beside));
+        let (selected, start) = (seq(next.cursor), seq(next.start));
+        self.chosen = chosen;
+        self.beside = beside;
+        self.selected = selected;
+        self.start = start;
+        self.marking = next.marking;
+    }
+
+    /// Lists the rows `order`, of the records `kept`. The chosen ones stay
+    /// chosen where they are still listed (LS-9).
+    fn list(&mut self, kept: Vec<u64>, order: Vec<u64>, sorted: bool) {
+        self.kept = kept;
+        self.order = order;
+        let start_left = self.start.is_some_and(|seq| self.place(seq).is_none());
+        self.select(Act::Relist { start_left, sorted });
+        // The keys go on from a row while any is chosen (LS-11).
+        let at = log_select::rests(&self.selection());
+        self.selected = at.and_then(|at| self.order.get(at)).copied();
+    }
+
+    /// The numbers of the chosen records, in the table's order.
+    fn chosen_seqs(&self) -> Vec<u64> {
+        self.order
+            .iter()
+            .copied()
+            .filter(|seq| self.chosen.contains(seq))
+            .collect()
+    }
+
+    /// The first and last record of the open range, in the table's order.
+    fn range(&self) -> Option<(u64, u64)> {
+        let (from, to) = (self.start?, self.selected?);
+        Some(if self.place(from)? <= self.place(to)? {
+            (from, to)
+        } else {
+            (to, from)
+        })
+    }
+
+    /// Whether the panel goes on following the newest record, after an act
+    /// of the user's (LS-10).
+    fn still_follows(&self) -> bool {
+        let newest = self.kept.last().and_then(|seq| self.place(*seq));
+        log_select::follows(&self.selection(), self.by_time(), newest)
     }
 
     /// Whether the table is sorted by time: following the newest record is
@@ -402,37 +496,12 @@ impl LogPanel {
         self.sort.column == Column::Time
     }
 
-    /// A selected range whose end is not in `kept` ends at the nearest row of
-    /// it that is. Read before the rows change.
-    fn keep_range(&mut self, kept: &[u64]) {
-        if let Some((from, to)) = self
-            .anchor
-            .and_then(|a| self.place(a))
-            .zip(self.selected.and_then(|s| self.place(s)))
-        {
-            let left: Vec<u64> = self
-                .order
-                .get(from.min(to)..=from.max(to))
-                .unwrap_or_default()
-                .iter()
-                .copied()
-                .filter(|seq| kept.binary_search(seq).is_ok())
-                .collect();
-            let (first, last) = (left.first().copied(), left.last().copied());
-            (self.anchor, self.selected) = if from <= to {
-                (first, last)
-            } else {
-                (last, first)
-            };
-        }
-    }
-
-    /// Lists `kept` in the order the core gives it.
-    fn arrange(&mut self, kept: Vec<u64>, ring: &LogRing, names: &AccountNames) {
-        let order = table_order(ring, &kept, self.sort, names);
-        self.keep_range(&kept);
-        self.kept = kept;
-        self.order = order;
+    /// Lists `kept` in the order the core gives it under `sort`.
+    fn arrange(&mut self, kept: Vec<u64>, sort: Sort, ring: &LogRing, names: &AccountNames) {
+        let order = table_order(ring, &kept, sort, names);
+        let sorted = sort != self.sort;
+        self.sort = sort;
+        self.list(kept, order, sorted);
     }
 
     /// Keeps the rows `kept` alone, those the ring still holds, in the order
@@ -444,9 +513,7 @@ impl LogPanel {
             .copied()
             .filter(|seq| kept.binary_search(seq).is_ok())
             .collect();
-        self.keep_range(&kept);
-        self.kept = kept;
-        self.order = left;
+        self.list(kept, left, false);
     }
 
     /// Scrolls to the selected row.
@@ -643,8 +710,9 @@ impl Workspace {
                 let kept = state.kept.split_off(gone);
                 // The rows that are left keep their order, so nothing is
                 // read or sorted again here.
+                let before = state.selected;
                 state.drop_rows(kept);
-                Self::settle_log_selection(state);
+                Self::settle_log_selection(state, before);
             }
         }
         for panel in &open {
@@ -664,7 +732,10 @@ impl Workspace {
                     sort: log_order::first_sort(Column::Time),
                     scanned: 0,
                     selected: None,
-                    anchor: None,
+                    chosen: BTreeSet::new(),
+                    beside: BTreeSet::new(),
+                    start: None,
+                    marking: false,
                     follow: true,
                     detail: false,
                     field: 0,
@@ -773,11 +844,11 @@ impl Workspace {
             return;
         };
         let Some(ring) = log_ring(cx) else {
-            state.kept.clear();
-            state.order.clear();
+            state.list(Vec::new(), Vec::new(), false);
             return;
         };
         let now = now_ms();
+        let before = state.selected;
         // The counter is read from what was scanned, under the one lock: a
         // record stored after the read is the next pass's, never kept twice.
         let shapes = ring.shapes_since(0);
@@ -787,23 +858,17 @@ impl Workspace {
             .filter(|shape| log_filter::keeps(&state.query, shape, now))
             .map(|shape| shape.seq)
             .collect();
-        state.arrange(kept, &ring, &names);
-        Self::settle_log_selection(state);
+        state.arrange(kept, state.sort, &ring, &names);
+        Self::settle_log_selection(state, before);
     }
 
-    /// Keeps a selection that names a kept record, or the newest while the
-    /// panel follows, and scrolls to it.
-    fn settle_log_selection(state: &mut LogPanel) {
-        let before = state.selected;
-        if state.follow {
-            state.selected = state.kept.last().copied();
-            state.anchor = None;
-        } else if state
-            .selected
-            .is_some_and(|seq| state.kept.binary_search(&seq).is_err())
+    /// Selects the newest record while the panel follows. Where the listing
+    /// moved the selection from `before`, scrolls to it.
+    fn settle_log_selection(state: &mut LogPanel, before: Option<u64>) {
+        if state.follow
+            && let Some(at) = state.kept.last().and_then(|seq| state.place(*seq))
         {
-            state.selected = None;
-            state.anchor = None;
+            state.select(Act::Alone(at));
         }
         if state.selected == before {
             // A scroll away from the selected row stays where the user put it.
@@ -861,8 +926,9 @@ impl Workspace {
                 state.scanned = shape.seq;
             }
             if kept != state.kept {
-                state.arrange(kept, &ring, &names);
-                Self::settle_log_selection(state);
+                let before = state.selected;
+                state.arrange(kept, state.sort, &ring, &names);
+                Self::settle_log_selection(state, before);
                 changed = true;
             }
         }
@@ -884,7 +950,8 @@ impl Workspace {
     }
 
     /// `log::SelectNext`, `SelectPrev` and `SelectFirst`: moves the
-    /// selection among the rows; selecting the newest record follows it.
+    /// cursor among the rows, and with it the selection where nothing is
+    /// marked; selecting the newest record follows it.
     pub(super) fn step_log(&mut self, by: Option<bool>, cx: &mut Context<'_, Self>) {
         let Some(panel) = self.focused_log(cx) else {
             return;
@@ -903,63 +970,65 @@ impl Workspace {
             (Some(false), Some(i)) => i.saturating_sub(1),
             (Some(_), None) => len - 1,
         };
-        let seq = state.order.get(to).copied();
-        self.choose_log(panel, seq, cx);
+        self.choose_log(panel, Act::Move(to), cx);
     }
 
-    /// Puts log panel `panel`'s selection on the record numbered `seq`. A
-    /// range held open stops the panel following, so a rescan keeps it.
-    fn choose_log(&mut self, panel: u64, seq: Option<u64>, cx: &mut Context<'_, Self>) {
+    /// Does `act` to log panel `panel`'s selection. The panel follows the
+    /// newest record only where that leaves it alone selected.
+    fn choose_log(&mut self, panel: u64, act: Act, cx: &mut Context<'_, Self>) {
         if let Some(state) = self.log.panels.get_mut(&panel) {
-            state.selected = seq;
-            state.follow =
-                state.anchor.is_none() && state.by_time() && seq == state.kept.last().copied();
-            state.field = 0;
-            state.show_selected();
+            let before = state.selected;
+            state.select(act);
+            state.follow = state.still_follows();
+            if state.selected != before {
+                state.field = 0;
+            }
+            // Every row is chosen from where the user is looking.
+            if act != Act::All {
+                state.show_selected();
+            }
         }
         self.status = None;
         self.data_revision += 1;
         cx.notify();
     }
 
-    /// `log::Select`: selects the record numbered `seq` alone, where the
-    /// focused log panel keeps it.
+    /// Does what `act` gives for the row of the record numbered `seq`, where
+    /// the focused log panel lists it.
+    fn choose_log_record(&mut self, seq: u64, act: fn(usize) -> Act, cx: &mut Context<'_, Self>) {
+        let Some(panel) = self.log_keeping(seq, cx) else {
+            return;
+        };
+        let at = self.log.panels.get(&panel).and_then(|s| s.place(seq));
+        if let Some(at) = at {
+            self.choose_log(panel, act(at), cx);
+        }
+    }
+
+    /// `log::Select`: selects the record numbered `seq` alone.
     pub(super) fn select_log(&mut self, seq: u64, cx: &mut Context<'_, Self>) {
-        let Some(panel) = self.log_keeping(seq, cx) else {
-            return;
-        };
-        if let Some(state) = self.log.panels.get_mut(&panel) {
-            state.anchor = None;
-        }
-        self.choose_log(panel, Some(seq), cx);
+        self.choose_log_record(seq, Act::Alone, cx);
     }
 
-    /// `log::SelectTo`: selects the rows from the selected one, or from the
-    /// other end of the range there is, to the record numbered `seq`.
-    pub(super) fn select_log_to(&mut self, seq: u64, cx: &mut Context<'_, Self>) {
-        let Some(panel) = self.log_keeping(seq, cx) else {
-            return;
-        };
-        if let Some(state) = self.log.panels.get_mut(&panel) {
-            state.anchor = state.anchor.or(state.selected).or(Some(seq));
-        }
-        self.choose_log(panel, Some(seq), cx);
+    /// `log::MarkRecord`: adds the record numbered `seq` to the selected
+    /// ones, or takes it off.
+    pub(super) fn mark_log(&mut self, seq: u64, cx: &mut Context<'_, Self>) {
+        self.choose_log_record(seq, Act::Toggle, cx);
     }
 
-    /// `log::SelectAll`: selects every record the filter keeps.
-    pub(super) fn select_all_log(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(panel) = self.focused_log(cx) else {
-            return;
-        };
-        if let Some(state) = self.log.panels.get_mut(&panel) {
-            state.anchor = state.order.first().copied();
-            state.selected = state.order.last().copied();
-            state.follow = false;
-            state.field = 0;
+    /// `log::SelectTo`: selects the rows from the start of the open range, or
+    /// from the selected one, to the record numbered `seq`, and with `beside`
+    /// keeps those selected before.
+    pub(super) fn select_log_to(&mut self, seq: u64, beside: bool, cx: &mut Context<'_, Self>) {
+        self.choose_log_record(seq, if beside { Act::AddTo } else { Act::To }, cx);
+    }
+
+    /// `log::SelectAll`, `SelectRange`, `Mark` and `ClearMarks`: does `act`
+    /// to the focused log panel's selection.
+    pub(super) fn select_log_by_key(&mut self, act: Act, cx: &mut Context<'_, Self>) {
+        if let Some(panel) = self.focused_log(cx) {
+            self.choose_log(panel, act, cx);
         }
-        self.status = None;
-        self.data_revision += 1;
-        cx.notify();
     }
 
     /// The focused log panel, where it keeps the record numbered `seq`, or a
@@ -1005,13 +1074,9 @@ impl Workspace {
         let (Some(state), Some(ring)) = (self.log.panels.get_mut(&panel), log_ring(cx)) else {
             return;
         };
-        state.sort = sort;
-        state.follow &= state.by_time();
-        // The rows between a range's ends are others under another order, so
-        // the range goes and its last row stays selected.
-        state.anchor = None;
         let kept = std::mem::take(&mut state.kept);
-        state.arrange(kept, &ring, &names);
+        state.arrange(kept, sort, &ring, &names);
+        state.follow &= state.by_time();
         if state.selected.is_some() {
             state.show_selected();
         } else {
@@ -1031,29 +1096,8 @@ impl Workspace {
         }
         if let Some(state) = self.log.panels.get_mut(&panel) {
             state.follow = !state.follow;
-            if state.follow {
-                state.anchor = None;
-            }
-            Self::settle_log_selection(state);
-        }
-        self.data_revision += 1;
-        cx.notify();
-    }
-
-    /// `log::SelectRange`: starts a range at the selected record, or ends
-    /// the one started.
-    pub(super) fn log_range(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(panel) = self.focused_log(cx) else {
-            return;
-        };
-        if let Some(state) = self.log.panels.get_mut(&panel) {
-            state.anchor = match state.anchor {
-                Some(_) => None,
-                None => state.selected,
-            };
-            if state.anchor.is_some() {
-                state.follow = false;
-            }
+            let before = state.selected;
+            Self::settle_log_selection(state, before);
         }
         self.data_revision += 1;
         cx.notify();
@@ -1231,13 +1275,15 @@ impl Workspace {
         let write = if redacted { to_json } else { to_json_clear };
         let lines: Vec<Zeroizing<String>> = log_ring(cx)
             .map_or_default(|ring| {
-                ring.read(state.selection(), |r| Zeroizing::new(write(r).to_string()))
+                ring.read(&state.chosen_seqs(), |r| {
+                    Zeroizing::new(write(r).to_string())
+                })
             })
             .into_iter()
             .flatten()
             .collect();
         if lines.is_empty() {
-            self.refuse("Refused: no log records to copy", cx);
+            self.refuse("Refused: no log record is selected", cx);
             return;
         }
         let mut text = Zeroizing::new(String::with_capacity(
@@ -1471,6 +1517,7 @@ impl Workspace {
                     target: r.target.clone(),
                     name: r.name.clone(),
                     fields: field_names(r),
+                    chosen: state.chosen.contains(&r.seq),
                 })
             })
             .into_iter()
@@ -1488,10 +1535,9 @@ impl Workspace {
             dropped: ring.and_then(|r| r.first_seq()).map_or(0, |f| f - 1),
             rows,
             selected: state.selected,
-            range: state
-                .anchor
-                .and(state.selection().first().copied())
-                .zip(state.selection().last().copied()),
+            range: state.range(),
+            chosen: state.chosen.len(),
+            marking: state.marking,
             follow: state.follow,
             detail: state.detail,
             field,
@@ -1517,8 +1563,8 @@ impl Workspace {
             .and_then(LogRing::first_seq)
             .map_or(0, |f| f - 1);
         let mut summary = format!("{} records", state.kept.len());
-        let chosen = state.selection().len();
-        if chosen > 1 {
+        let chosen = state.chosen.len();
+        if chosen > 1 || state.marking {
             let _infallible = write!(summary, ", {chosen} selected");
         }
         if state.follow {
@@ -1677,7 +1723,6 @@ impl Workspace {
             .order
             .get(range.start..range.end.min(state.order.len()))
             .unwrap_or_default();
-        let chosen = state.chosen();
         let names = self.log_accounts();
         let texts = log_ring(cx).map_or_else(
             || vec![None; seqs.len()],
@@ -1689,34 +1734,38 @@ impl Workspace {
             .map(|(i, (seq, text))| {
                 let at = range.start + i;
                 let text = text.unwrap_or_else(RowText::dropped);
-                let chosen = chosen.is_some_and(|(from, to)| (from..=to).contains(&at));
-                // The keys move one end of the selection, or go through the
-                // record's fields.
-                let under = state.selected == Some(*seq) && state.field == 0;
-                self.log_row(p, *seq, text, (at, state.order.len()), (chosen, under))
+                let here = state.selected == Some(*seq);
+                let drawn = RowState {
+                    at,
+                    of: state.order.len(),
+                    chosen: state.chosen.contains(seq),
+                    // The keys move the cursor among the rows, or go through
+                    // the record's fields.
+                    under: here && state.field == 0,
+                    barred: here && state.marking,
+                };
+                self.log_row(p, *seq, text, drawn)
             })
             .collect()
     }
 
     /// One record's row. Its accessible label is the outline alone; the
     /// values and the user ID are drawn as text with no role or label.
-    fn log_row(
-        &self,
-        p: u64,
-        seq: u64,
-        text: RowText,
-        (at, of): (usize, usize),
-        (chosen, under): (bool, bool),
-    ) -> AnyElement {
+    fn log_row(&self, p: u64, seq: u64, text: RowText, drawn: RowState) -> AnyElement {
         let t = &self.tokens;
+        let RowState {
+            at,
+            of,
+            chosen,
+            under,
+            barred,
+        } = drawn;
         let level_colour = match text.level {
             "error" => t.danger,
             "warn" => t.warning,
             _ => t.text_muted,
         };
         let action = Box::new(actions::Select { seq });
-        let click = crate::a11y::click_handler(None, action.boxed_clone());
-        let extend = crate::a11y::click_handler(None, Box::new(actions::SelectTo { seq }));
         let [time, level, account, event, source, details] =
             COLUMNS.map(|(_, _, width)| cell(width));
         div()
@@ -1734,11 +1783,16 @@ impl Workspace {
             .pressable(
                 format!("kyubi.panel.{}.{p}.record.{seq}", ViewKind::Log.name()),
                 move |event, window, cx| {
-                    if event.modifiers().shift {
-                        extend(event, window, cx);
+                    let held = event.modifiers();
+                    let beside = held.secondary(cx);
+                    let act: Box<dyn Action> = if held.shift {
+                        Box::new(actions::SelectTo { seq, beside })
+                    } else if beside {
+                        Box::new(actions::MarkRecord { seq })
                     } else {
-                        click(event, window, cx);
-                    }
+                        Box::new(actions::Select { seq })
+                    };
+                    window.dispatch_action(act, cx);
                 },
             )
             .cursor_pointer()
@@ -1753,6 +1807,19 @@ impl Workspace {
                 } else {
                     d.hover(|d| d.bg(t.hover))
                 }
+            })
+            // While records are marked, the row the keys are on need not be
+            // a selected one.
+            .when(barred, |d| {
+                d.relative().child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .bottom_0()
+                        .w(scaled(3.))
+                        .bg(t.accent),
+                )
             })
             .child(time.text_color(t.text_muted).child(text.time))
             .child(level.text_color(level_colour).child(text.level))
@@ -1830,6 +1897,21 @@ fn cell(width: f32) -> gpui::Div {
     } else {
         cell.flex_1().min_w(px(0.))
     }
+}
+
+/// Where a row stands in the table, and how the selection draws it.
+#[derive(Clone, Copy)]
+struct RowState {
+    /// Its place, from 0.
+    at: usize,
+    /// How many rows the table has.
+    of: usize,
+    /// Whether it is chosen.
+    chosen: bool,
+    /// Whether the keys are on it, and not on one of its fields.
+    under: bool,
+    /// Whether it has the cursor's bar.
+    barred: bool,
 }
 
 /// What a row shows of a record: its accessible label, which is the

@@ -5803,3 +5803,31 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test counts half a second after the stop, in this
   entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, clippy on the proof of the log table's selection, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets`, after the
+  module had verified.
+- **Change under test**: the bodies of `log_select.rs` (component 59).
+- **What failed**: `ptr_arg` on a private function that took a `&Vec`,
+  and `manual_map` on a `match` over an option.
+- **Cause**: the prover ran clippy once, at the end.
+- **Bug**: none.
+- **Follow-up**: both written as clippy asks; the module verified again.
+- **Model**: `claude-opus-5-6`, as the verus-prover, in Claude Code.
+
+### 2026-12-23, the accessibility contract on a filtered log, gap in the design
+
+- **Check**: `a_new_listing_keeps_the_selected_records`, a new view test
+  of the log viewer, whose frames the accessibility contract judges.
+- **Change under test**: records of the log selected one by one (D157).
+- **What failed**: "the focus on TabPanel "Log" says nothing of the
+  selected ListItem", once the filter had dropped the record the keys
+  were on and kept another selected one.
+- **Cause**: D157 and the specification said what stays selected under a
+  new listing, and not where the keys go. Before, a selection was one
+  range that always held that record.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: LS-11: the keys go on from the first selected record
+  left.
+- **Model**: `claude-opus-5-6`, in Claude Code.

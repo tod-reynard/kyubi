@@ -2616,7 +2616,8 @@ the others, and with `secondary` and `shift` beside them
 after which they move without changing the selection until `u`. The row
 the keys are on has a bar at its left edge while it may differ from the
 selection. Records keep their selection under another sort; one the
-filter or the ring drops loses it.
+filter or the ring drops loses it, and where it was the one the keys are
+on, they go on from the first selected one left.
 
 | Keys | Action | Not in text |
 |---|---|---|

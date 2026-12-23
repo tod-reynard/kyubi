@@ -10014,19 +10014,19 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       the ring by hand); the table's columns have fixed widths, which
       the user cannot change; the mutation pass (D84) over LO-1 to LO-8
       and LR-13 has not run; no test reads the rendered accessibility
-      tree of a log panel to show that no value is in it; and two small
-      decisions stand in `log_view.rs` and not in the core (D15), found
-      by the shell review of 2026-12-22: which ends of a selected range
-      survive when its records leave the ring (`keep_range`), and the
-      dock height `open_log` asks for. The values in the clear are wiped
-      on eviction (D155); wiping the ring on lock belongs to the D74
-      item above. *Intended outcome:* the e2e test; a test that the poll
+      tree of a log panel to show that no value is in it; and one small
+      decision stands in `log_view.rs` and not in the core (D15), found
+      by the shell review of 2026-12-22: the dock height `open_log` asks
+      for. (The other it found, what is left of a selected range, went
+      to the core with D157.) The values in the clear are wiped on
+      eviction (D155); wiping the ring on lock belongs to the D74 item
+      above. *Intended outcome:* the e2e test; a test that the poll
       picks up a record and stops when the last log panel closes;
       columns that can be made wider by a drag and by an action; the
-      pass's kills written down; a test over the tree; both decisions in
-      the core with contracts. *Done when:* the e2e test and the tree's
+      pass's kills written down; a test over the tree; that decision in
+      the core with a contract. *Done when:* the e2e test and the tree's
       pass on CI, the poll has a test, the widths can be changed, the
-      pass is in the verification ledger, and both decisions are proved.
+      pass is in the verification ledger, and the decision is proved.
 
 - [ ] User-visible words for the window's parts
       ([plan](docs/plans/terminology.md),
@@ -10053,6 +10053,16 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       whose steps are a test now, and a button of the space rail not
       drawn hovered (B314), which B347's commit fixed. The walk passes
       at 200 cases from seeds 1 and 3.
+
+- [x] Records of the log viewer that do not stand together could not be
+      copied at once (asked for and done 2026-12-23,
+      [D157](docs/architecture.md#decision-records)). A click with
+      `ctrl` (`cmd` on macOS) adds a row or takes it off, `shift` draws
+      a range and both together add one, as in a file list; `x`, `v` and
+      `u` do the same by key. Evidence: component 59 (LS-1 to LS-11)
+      proved, and `kyubi-ui`'s `view_tests/log_view.rs`, among them
+      `rows_are_clicked_as_in_a_file_list` with real clicks and
+      `records_are_marked_by_the_keys`.
 
 - [x] Verifying another user stood still for up to 30 seconds at a step,
       or for good (found and fixed 2026-12-23,

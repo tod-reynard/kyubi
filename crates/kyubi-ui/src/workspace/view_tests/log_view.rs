@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{App, Entity, TestAppContext, VisualTestContext};
+use gpui::{App, Entity, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_core::layout::{OpenKind, Region};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::storage::AcctId;
@@ -27,12 +27,14 @@ use kyubi_settings::store::{Options, Settings};
 use zeroize::Zeroizing;
 
 use super::super::log_view::actions::{
-    self as log, ApplySessionFilter, ColumnArg, LevelArg, Select, SelectTo, SetLevel, SortBy,
+    self as log, ApplySessionFilter, ColumnArg, LevelArg, MarkRecord, Select, SelectTo, SetLevel,
+    SortBy,
 };
 use super::super::{PanelKind, Workspace};
 use super::rich::Quiet;
 use super::source::status;
 use super::workspace;
+use crate::a11y::Pressables;
 use crate::actions::OpenLog;
 use crate::clipboard::{Clipboard, ClipboardError, ClipboardGlobal, Copied};
 use crate::logs::{
@@ -161,6 +163,8 @@ fn model(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (PanelKin
                 rows,
                 selected,
                 range,
+                chosen,
+                marking,
                 follow,
                 sort_column,
                 descending,
@@ -176,6 +180,8 @@ fn model(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (PanelKin
                     rows,
                     selected,
                     range,
+                    chosen,
+                    marking,
                     follow,
                     sort: (sort_column, descending),
                     session_filter,
@@ -196,6 +202,8 @@ struct LogModel {
     rows: Vec<LogRowSnap>,
     selected: Option<u64>,
     range: Option<(u64, u64)>,
+    chosen: usize,
+    marking: bool,
     follow: bool,
     /// The column sorted by, and whether its order is reversed.
     sort: (&'static str, bool),
@@ -206,6 +214,18 @@ struct LogModel {
 /// The sequence numbers of a model's rows.
 fn seqs(model: &LogModel) -> Vec<u64> {
     model.rows.iter().map(|r| r.seq).collect()
+}
+
+/// The numbers of the chosen rows, in the table's order.
+fn chosen(model: &LogModel) -> Vec<u64> {
+    let seqs: Vec<u64> = model
+        .rows
+        .iter()
+        .filter(|r| r.chosen)
+        .map(|r| r.seq)
+        .collect();
+    assert_eq!(seqs.len(), model.chosen, "the count says what the rows do");
+    seqs
 }
 
 /// A plain clipboard that takes every copy and keeps it.
@@ -398,7 +418,10 @@ fn an_unredacted_copy_is_marked_or_refused(cx: &mut TestAppContext) {
         column: ColumnArg::Time,
     });
     cx.dispatch_action(Select { seq: 3 });
-    cx.dispatch_action(SelectTo { seq: 2 });
+    cx.dispatch_action(SelectTo {
+        seq: 2,
+        beside: false,
+    });
     cx.run_until_parked();
     assert_eq!(model(&workspace, cx).1.range, Some((3, 2)));
     let snapshot = cx.update(|_, cx| {
@@ -543,14 +566,17 @@ fn a_record_dropped_between_polls_leaves_the_list(cx: &mut TestAppContext) {
     assert_eq!(ring.first_seq(), Some(7));
     assert_eq!(drawn.selected, Some(4101), "it follows the newest kept");
 
-    // A range that began at a dropped record begins at the oldest left.
+    // A selection that began at a dropped record holds those that are left,
+    // and no record that came after it.
     workspace.update(cx, Workspace::refresh_log_panels);
     cx.dispatch_action(log::SelectAll);
     cx.run_until_parked();
     ring.push(filler());
     workspace.update(cx, Workspace::refresh_log_panels);
     cx.run_until_parked();
-    assert_eq!(model(&workspace, cx).1.range, Some((8, 4102)));
+    let left = model(&workspace, cx).1;
+    assert_eq!((left.chosen, left.range), (4095, None));
+    assert_eq!((left.selected, left.follow), (Some(4102), false));
 }
 
 /// A term the core ignores is named on the status line and in the
@@ -762,4 +788,142 @@ fn a_field_is_selected_by_its_place(cx: &mut TestAppContext) {
     cx.dispatch_action(log::PrevField);
     cx.run_until_parked();
     assert_eq!(field(cx), Some(0));
+}
+
+/// Clicks the row of the record numbered `seq` with `held` pressed.
+fn click(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    seq: u64,
+    held: Modifiers,
+) -> Vec<u64> {
+    let at = cx.update(|window, cx| {
+        let panel = workspace.read(cx).layout.focused_panel().raw();
+        let id = format!("kyubi.panel.log.{panel}.record.{seq}");
+        let drawn = Pressables::drawn(window, cx);
+        let row = drawn.iter().find(|d| d.id.as_ref() == id);
+        row.expect("the row is drawn").bounds.center()
+    });
+    cx.simulate_click(at, held);
+    cx.run_until_parked();
+    chosen(&model(workspace, cx).1)
+}
+
+/// D157: the clicks of a file list. `ctrl` (`cmd` on macOS) adds or removes
+/// one record and leaves the others, `shift` selects from the record clicked
+/// last in place of the others, and both do so beside them; a copy takes
+/// the selected records alone, in the table's order.
+#[gpui::test]
+fn rows_are_clicked_as_in_a_file_list(cx: &mut TestAppContext) {
+    let (workspace, cx, ring, _) = logging(cx);
+    let none = Modifiers::default();
+    let ctrl = cx.update(|_, cx| Modifiers::secondary_key(cx));
+    let shift = Modifiers::shift();
+    let both = Modifiers {
+        shift: true,
+        ..ctrl
+    };
+    assert_eq!(click(&workspace, cx, 4, none), [4]);
+    assert_eq!(click(&workspace, cx, 1, ctrl), [1, 4]);
+    assert_eq!(click(&workspace, cx, 3, ctrl), [1, 3, 4]);
+
+    let (plain, _) = clipboards(cx, false);
+    cx.dispatch_action(log::CopySelectedRedacted);
+    cx.run_until_parked();
+    let expected = ring.read(&[1, 3, 4], |r| crate::logs::to_json(r).to_string());
+    let expected: Vec<String> = expected.into_iter().flatten().collect();
+    assert_eq!(
+        plain.given.borrow()[0].lines().collect::<Vec<_>>(),
+        expected
+    );
+
+    // A second click takes the row off, and a range starts at it.
+    assert_eq!(click(&workspace, cx, 4, ctrl), [1, 3]);
+    assert_eq!(click(&workspace, cx, 5, both), [1, 3, 4, 5]);
+    assert_eq!(click(&workspace, cx, 2, shift), [2, 3, 4]);
+    assert_eq!(click(&workspace, cx, 5, shift), [4, 5], "drawn anew");
+    assert_eq!(click(&workspace, cx, 5, ctrl), [4]);
+    assert_eq!(click(&workspace, cx, 4, ctrl), [0_u64; 0]);
+    cx.dispatch_action(log::CopySelectedRedacted);
+    cx.run_until_parked();
+    assert_eq!(
+        status(&workspace, cx).as_deref(),
+        Some("Refused: no log record is selected")
+    );
+    assert_eq!(plain.given.borrow().len(), 1);
+    assert_eq!(click(&workspace, cx, 2, none), [2]);
+}
+
+/// D157: `x` marks the record the keys are on, and the keys then move
+/// without changing the selection; `v` draws a range beside the marked
+/// records, which `x` keeps and a second `v` drops; `u` takes the marks off.
+#[gpui::test]
+fn records_are_marked_by_the_keys(cx: &mut TestAppContext) {
+    let (workspace, cx, _, _) = logging(cx);
+    let press = |keys: &str, cx: &mut VisualTestContext| {
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+        let model = model(&workspace, cx).1;
+        (chosen(&model), model.selected, model.marking)
+    };
+    assert_eq!(press("g g", cx), (vec![1], Some(1), false));
+    assert_eq!(press("x j j", cx), (vec![1], Some(3), true));
+    assert_eq!(press("x", cx), (vec![1, 3], Some(3), true));
+    assert_eq!(press("x j", cx), (vec![1], Some(4), true));
+    assert_eq!(press("v j", cx), (vec![1, 4, 5], Some(5), true));
+    assert_eq!(press("v", cx), (vec![1], Some(5), true));
+    assert_eq!(press("v k x k", cx), (vec![1, 4, 5], Some(3), true));
+    assert_eq!(press("u", cx), (vec![3], Some(3), false));
+    assert_eq!(press("j", cx), (vec![4], Some(4), false));
+}
+
+/// D157: under another sort, and when records arrive, the selected records
+/// stay the selected ones; one that the filter drops is no longer selected,
+/// also when the filter lists it again; and the newest record is followed
+/// only while it is the one selected by itself.
+#[gpui::test]
+fn a_new_listing_keeps_the_selected_records(cx: &mut TestAppContext) {
+    let (workspace, cx, ring, _) = logging(cx);
+    let now = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        let model = model(&workspace, cx).1;
+        (chosen(&model), model.follow)
+    };
+    assert_eq!(now(cx), (vec![5], true));
+    cx.dispatch_action(MarkRecord { seq: 5 });
+    assert_eq!(now(cx), (vec![], false), "none selected follows nothing");
+    cx.dispatch_action(MarkRecord { seq: 2 });
+    cx.dispatch_action(MarkRecord { seq: 5 });
+    assert_eq!(now(cx), (vec![2, 5], false));
+    ring.push(record("info", "kyubi_ui", "zz.last", None, vec![]));
+    workspace.update(cx, Workspace::refresh_log_panels);
+    assert_eq!(now(cx), (vec![2, 5], false));
+
+    // By level: 3, 2, 4, 1, 6, 5. A range opened under the sort by time
+    // keeps its records and is no longer drawn.
+    cx.dispatch_action(Select { seq: 2 });
+    cx.dispatch_action(SelectTo {
+        seq: 4,
+        beside: false,
+    });
+    cx.dispatch_action(SortBy {
+        column: ColumnArg::Level,
+    });
+    assert_eq!(now(cx), (vec![3, 2, 4], false));
+    assert_eq!(model(&workspace, cx).1.range, None);
+
+    cx.dispatch_action(SetLevel {
+        level: LevelArg::Error,
+    });
+    assert_eq!(now(cx), (vec![3], false));
+    assert_eq!(
+        model(&workspace, cx).1.selected,
+        Some(3),
+        "the keys go on from the first selected record left"
+    );
+    cx.dispatch_action(log::ClearFilter);
+    assert_eq!(now(cx), (vec![3], false));
+
+    cx.dispatch_action(log::ToggleFollow);
+    assert_eq!(now(cx), (vec![6], true));
 }
