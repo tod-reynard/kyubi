@@ -9632,6 +9632,53 @@ encrypted, do not line up from row to row.
   room's name that width. The bell of a room muted for a while
   ([D340](#decision-records)) stands in the same way before the lock.
 
+### D452. The line under a room's name says who wrote it (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for the preview rows of the navigator
+(`navigator.rows` = `preview`, [D175](#decision-records)) to show who
+sent the latest message, and for the account's own messages to show the
+account's own display name, as others see it. This record amends D175,
+whose line began the account's own messages with "You:" and named no
+other sender.
+
+- **A message has its sender before it**, "name: message". Where it has
+  no text the line says what it is: "name: Image", "name: Sticker",
+  "name: Poll" and the poll's question.
+- **Every room alike.** The other person of a direct room is named too,
+  although the row has their name already (the owner, 2026-12-23): a
+  line that names nobody there would leave open who wrote it.
+- **An emote begins with the name**, "name waves", in every room, so the
+  name is there exactly once. So does what is told of a person: "name
+  joined" for the account, "name asks to join". An invitation still says
+  only that (**proposed**).
+- **The account's own name** is its display name in that room, which may
+  differ from room to room. The line never says "You".
+- **Names come from the account's own store.** Each time the SDK's room
+  list reports a room, the sender's profile in that room is read from
+  the store, and no server is asked. The SDK reports a room after every
+  sync that brings something for it and after its member list is read
+  whole, both once the store has the new profiles (matrix-sdk-base
+  0.20.1, `save_and_apply`), so a name that becomes known or changes
+  shows by itself.
+- **Without a display name** the line shows the local part of the user
+  ID, in the monospace face and escaped as other identifiers are
+  ([D124, D130](#decision-records)). Labels, the screen reader's text
+  and snapshots say "A sender without a display name" instead (D92).
+- **Little room** (**proposed**). The name takes at most two fifths of
+  the line and is cut with an ellipsis there, so the message has the
+  larger part however long the name. In a list so narrow that little of
+  the message would be left, the name goes first.
+- **Two people with one name** in a room are not told apart on this
+  line, which has no room for it (**proposed**). The room itself shows
+  the user ID beside the name (D123).
+- **The inbox** shows a room's latest message by the same rule.
+- **The core decides** who is named and where the name stands
+  (`kyubi_core::room_order::latest_names`, RO-9,
+  [verification.md §70](verification.md#70-room-order)).
+
+Reason: the owner's request. In a room of many, a message without its
+sender says little.
+
 ### D460. A slash command is read as a shell command with `getopt_long` flags (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-22 for the slash commands people expect, made
