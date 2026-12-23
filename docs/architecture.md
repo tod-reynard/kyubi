@@ -11125,7 +11125,8 @@ privacy scene).
 
 - **The status bar** says how many High findings are open, in the
   warning colour, and nothing at zero (**proposed**; the plan's first
-  open question). It opens the dashboard.
+  open question). A press opens the dashboard with those findings
+  listed.
 
 - **The core decides** what is a finding, how serious it is, what a
   dismissal covers (D593) and what the status bar counts, from numbers
@@ -11178,7 +11179,10 @@ D92).
   up. What a policy, the command line or a session toggle holds is left,
   and the answer says so: a toggle holds for the whole process, so
   clearing it would reach other profiles. Rooms' own values are taken
-  out by a button of their own, since each was a choice for that room.
+  out by a button of their own, since each was a choice for that room;
+  `enter` never presses that button. A room that sets such a value in
+  two places, one of them a text file or a condition, is left to the
+  user.
 
 ### D593. A finding can be dismissed until it gets worse (accepted; the choices listed as proposed are proposed)
 
@@ -11192,12 +11196,13 @@ D92).
   what the accounts have in common is another address, name or
   homeserver than before, or, for a device, when its name changes or it
   has a reason it did not have. That accounts share more rooms than
-  before does not bring it back (**proposed**): that number changes with
-  every room joined.
+  before, or share them with another account of another profile, does
+  not bring it back (**proposed**): that changes with every room joined.
 - **Kept with the profile's window** in the sealed `windows.enc` (D32),
-  by `acct-id` and by hashes of what they are about: a device's ID and
-  name, or the address, name or homeserver in common. An account that is
-  removed or moved to another profile takes its dismissals with it.
+  by hashes alone: of the accounts' `acct-id`s, and of what they are
+  about, a device's ID and name, or the address, name or homeserver in
+  common. An account that is removed or moved to another profile takes
+  its dismissals with it.
 
 ### D600. How thick the icons' lines are is a setting (accepted)
 

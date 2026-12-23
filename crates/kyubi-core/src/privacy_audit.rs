@@ -19,14 +19,38 @@
 //! What is not known is never a reason for a finding. What the shell forgot
 //! to pass is read as the worse case, so that a mistake shows a finding too
 //! many and not one too few.
+//!
+//! The types, the specification and the smaller decisions are here; `walk`
+//! goes through the lists for [`audit`], `names` holds the words for apps and
+//! systems, and `found`, `order` and `places` hold lemmas alone.
+mod found;
+mod names;
+mod order;
+mod places;
+mod walk;
+
 #[cfg(verus_only)]
-use crate::device_name::{spec_flags, spec_texts};
+use self::found::{lemma_audit_holds_what_is_found, lemma_counted_elsewhere};
+use self::names::{blank, holds_software};
+#[cfg(verus_only)]
+use self::order::lemma_audit_in_order;
+#[cfg(verus_only)]
+use self::places::{lemma_exactly_the_places, lemma_places};
+use self::walk::walk;
+use crate::device_name::Verdict;
+#[cfg(verus_only)]
+use crate::device_name::{
+    lemma_dn6_what_flags_a_name, lemma_dn6_what_occurs, spec_flags, spec_fold, spec_occurs_at,
+    spec_texts,
+};
 #[cfg(verus_only)]
 use crate::settings::ValueModel;
 #[cfg(verus_only)]
 use crate::settings::at_least_as_safe;
 use crate::settings::{SafeOrder, Value};
 use vstd::prelude::*;
+#[cfg(verus_only)]
+use vstd::utf8::is_ascii_chars_encode_utf8;
 
 verus! {
 
@@ -1733,8 +1757,22 @@ pub fn audit(facts: &Facts) -> (listed: Vec<Listed>)
                 (#[trigger] listed@[k])@,
             ),
 {
-    let _ = facts;
-    Vec::new()
+    let listed = walk(facts);
+    proof {
+        assert forall|line: ListedModel| #[trigger]
+            spec_views(listed@).contains(line) <==> spec_is_found(*facts, line) by {
+            lemma_audit_holds_what_is_found(*facts, line);
+        }
+        lemma_audit_in_order(*facts);
+        assert forall|j: int, k: int| 0 <= j < k < listed@.len() implies spec_before(
+            (#[trigger] listed@[j])@,
+            (#[trigger] listed@[k])@,
+        ) by {
+            assert(spec_views(listed@)[j] == listed@[j]@);
+            assert(spec_views(listed@)[k] == listed@[k]@);
+        }
+    }
+    listed
 }
 
 /// Says which part of the dashboard a finding stands in.
@@ -1753,8 +1791,70 @@ pub fn section(finding: &Finding) -> (part: Section)
         part is Profile <==> finding is TimeZone || finding is Bound || finding is Pictures,
         part is Settings <==> finding is PlainChats || finding is Relaxed,
 {
-    let _ = finding;
-    Section::Between
+    match finding {
+        Finding::Common { .. }
+        | Finding::SharedRooms { .. }
+        | Finding::RoomsElsewhere { .. }
+        | Finding::KeyPool { .. } => Section::Between,
+        Finding::Device { .. } => Section::Devices,
+        Finding::TimeZone { .. } | Finding::Bound { .. } | Finding::Pictures { .. } => {
+            Section::Profile
+        },
+        Finding::PlainChats { .. } | Finding::Relaxed { .. } => Section::Settings,
+    }
+}
+
+/// The models of a list's elements.
+spec fn spec_members(list: Seq<Value>) -> Seq<ValueModel> {
+    Seq::new(list.len(), |i: int| list[i]@)
+}
+
+/// Whether every member of one list is a member of the other.
+fn all_members(these: &[Value], those: &[Value]) -> (all: bool)
+    ensures
+        all == forall|e: ValueModel| #[trigger]
+            spec_members(these@).contains(e) ==> spec_members(those@).contains(e),
+{
+    let ghost members = spec_members(these@);
+    let ghost others = spec_members(those@);
+    let mut i: usize = 0;
+    while i < these.len()
+        invariant
+            i <= these@.len(),
+            members == spec_members(these@),
+            others == spec_members(those@),
+            forall|m: int| 0 <= m < i ==> others.contains(#[trigger] members[m]),
+        decreases these@.len() - i,
+    {
+        let member = &these[i];
+        let mut found = false;
+        let mut j: usize = 0;
+        while j < those.len() && !found
+            invariant
+                j <= those@.len(),
+                others == spec_members(those@),
+                found ==> others.contains(member@),
+                !found ==> forall|m: int| 0 <= m < j ==> #[trigger] others[m] != member@,
+            decreases those@.len() - j,
+        {
+            found = those[j].same(member);
+            proof {
+                assert(others[j as int] == those@[j as int]@);
+            }
+            j += 1;
+        }
+        proof {
+            assert(members[i as int] == member@);
+        }
+        if !found {
+            proof {
+                assert(members.contains(member@));
+            }
+            return false;
+        }
+        i += 1;
+    }
+    true
 }
 
 /// Decides whether a value of a setting is looser than the setting's default:
@@ -1792,8 +1892,28 @@ pub fn is_looser(order: SafeOrder, value: &Value, default: &Value) -> (looser: b
             SafeOrder::Subset | SafeOrder::Superset => default@ is List,
         }),
 {
-    let _ = (order, value, default);
-    false
+    proof {
+        if let Value::List(list) = value {
+            assert(value@->List_0 =~= spec_members(list@));
+        }
+        if let Value::List(list) = default {
+            assert(default@->List_0 =~= spec_members(list@));
+        }
+    }
+    match (order, value, default) {
+        (SafeOrder::Bool(safe), Value::Bool(now), Value::Bool(set)) => *set == safe && *now != safe,
+        (SafeOrder::Enum, Value::Enum(now), Value::Enum(set)) => *now > *set,
+        (SafeOrder::Lower, Value::Int(now), Value::Int(set)) => *now > *set,
+        (SafeOrder::Higher, Value::Int(now), Value::Int(set)) => *now < *set,
+        (SafeOrder::Subset, Value::List(now), Value::List(set)) => !all_members(now, set),
+        (SafeOrder::Superset, Value::List(now), Value::List(set)) => !all_members(set, now),
+        // A value of another shape than the order's is the least safe.
+        (SafeOrder::Bool(_), _, Value::Bool(_))
+        | (SafeOrder::Enum, _, Value::Enum(_))
+        | (SafeOrder::Lower | SafeOrder::Higher, _, Value::Int(_))
+        | (SafeOrder::Subset | SafeOrder::Superset, _, Value::List(_)) => true,
+        _ => false,
+    }
 }
 
 /// Says what a device's public name gives away. `own` holds the user's own
@@ -1821,8 +1941,28 @@ pub fn name_kind(name: Option<&str>, own: &[String]) -> (kind: DeviceName)
         kind is Software ==> exists|k: int| #[trigger] spec_flags(name->0@, spec_software(), k),
         kind is Other ==> forall|k: int| !#[trigger] spec_flags(name->0@, spec_software(), k),
 {
-    let _ = (name, own);
-    DeviceName::Unnamed
+    let Some(name) = name else {
+        return DeviceName::Unnamed;
+    };
+    if blank(name) {
+        return DeviceName::Unnamed;
+    }
+    match crate::device_name::check_typed(name, own) {
+        Verdict::Flagged(_) => DeviceName::Reveals,
+        Verdict::Clear => if holds_software(name) {
+            DeviceName::Software
+        } else {
+            DeviceName::Other
+        },
+    }
+}
+
+/// Whether a place sets a value that is looser.
+fn is_yes(place: Option<bool>) -> (yes: bool)
+    ensures
+        yes == (place == Some(true)),
+{
+    matches!(place, Some(true))
 }
 
 /// Decides what "restore the default" does to a setting for one account of
@@ -1861,8 +2001,78 @@ pub fn undo(places: Places, in_profile: bool) -> (undoing: Undoing)
         undoing.held ==> places.command_line == Some(true) || places.session == Some(true)
             || places.policy == Some(true) || (!in_profile && places.application == Some(true)),
 {
-    let _ = (places, in_profile);
-    Undoing { profile: OwnValue::Keep, account: false, held: false }
+    let inherits_looser = match places.base {
+        Some(looser) => looser,
+        None => is_yes(places.application),
+    };
+    let over = inherits_looser && !matches!(places.profile, Some(false));
+    let profile = if over && in_profile {
+        OwnValue::SetDefault
+    } else if is_yes(places.profile) {
+        OwnValue::Remove
+    } else {
+        OwnValue::Keep
+    };
+    let held = is_yes(places.policy) || is_yes(places.session) || is_yes(places.command_line) || (
+    !in_profile && is_yes(places.application));
+    Undoing { profile, account: is_yes(places.account), held }
+}
+
+/// The stable numbers of the accounts at these places, if each has one.
+fn numbers_of(places: &[usize], ids: &[u64]) -> (numbers: Option<Vec<u64>>)
+    ensures
+        numbers is Some <==> spec_numbered(spec_ints(places@), ids@),
+        numbers is Some <==> forall|i: int|
+            0 <= i < places@.len() ==> (#[trigger] places@[i]) < ids@.len(),
+        numbers matches Some(numbers) ==> {
+            &&& numbers@ == spec_ids(ids@, spec_ints(places@))
+            &&& numbers@.len() == places@.len()
+            &&& forall|i: int|
+                0 <= i < places@.len() ==> numbers@[i] == ids@[#[trigger] places@[i] as int]
+        },
+{
+    let ghost ints = spec_ints(places@);
+    let mut numbers: Vec<u64> = Vec::new();
+    let mut i: usize = 0;
+    while i < places.len()
+        invariant
+            i <= places@.len(),
+            ints == spec_ints(places@),
+            numbers@.len() == i,
+            forall|j: int| 0 <= j < i ==> (#[trigger] places@[j]) < ids@.len(),
+            forall|j: int| 0 <= j < i ==> numbers@[j] == ids@[#[trigger] places@[j] as int],
+        decreases places@.len() - i,
+    {
+        let place = places[i];
+        proof {
+            assert(ints[i as int] == place);
+        }
+        if place >= ids.len() {
+            return None;
+        }
+        numbers.push(ids[place]);
+        i += 1;
+    }
+    Some(numbers)
+}
+
+/// The stable number of one account, if it has one.
+fn number_of(place: usize, ids: &[u64]) -> (numbers: Option<Vec<u64>>)
+    ensures
+        numbers is Some <==> spec_numbered(seq![place as int], ids@),
+        numbers is Some <==> place < ids@.len(),
+        numbers matches Some(numbers) ==> numbers@ == spec_ids(ids@, seq![place as int]) && numbers@
+            == seq![ids@[place as int]],
+{
+    proof {
+        assert(seq![place as int][0] == place);
+    }
+    if place < ids.len() {
+        let numbers = vec![ids[place]];
+        Some(numbers)
+    } else {
+        None
+    }
 }
 
 /// Makes the mark by which a finding is known again: what a dismissal of it
@@ -1993,8 +2203,143 @@ pub fn mark(listed: &Listed, ids: &[u64], subject: u64) -> (mark: Option<Mark>)
             }
         },
 {
-    let _ = (listed, ids, subject);
-    None
+    let mut mark = Mark {
+        kind: Kind::Address,
+        subject: 0,
+        accounts: Vec::new(),
+        room_accounts: Vec::new(),
+        severity: listed.severity,
+        count: 0,
+        others: 0,
+        name: false,
+        stale: false,
+        unsigned: false,
+    };
+    proof {
+        assert(mark.room_accounts@ =~= spec_ids(ids@, Seq::empty()));
+    }
+    match &listed.finding {
+        Finding::Common { what, accounts, elsewhere } => {
+            mark.kind = match what {
+                Shared::Address => Kind::Address,
+                Shared::Name => Kind::Name,
+                Shared::Server => Kind::Server,
+            };
+            mark.subject = subject;
+            mark.accounts = numbers_of(accounts, ids)?;
+            mark.count = *elsewhere;
+        },
+        Finding::SharedRooms { accounts, .. } => {
+            mark.kind = Kind::SharedRooms;
+            mark.accounts = numbers_of(accounts, ids)?;
+        },
+        Finding::RoomsElsewhere { account, .. } => {
+            mark.kind = Kind::RoomsElsewhere;
+            mark.accounts = number_of(*account, ids)?;
+        },
+        Finding::KeyPool { accounts } => {
+            mark.kind = Kind::KeyPool;
+            mark.accounts = numbers_of(accounts, ids)?;
+        },
+        Finding::Device { account, name, stale, unsigned, .. } => {
+            mark.kind = Kind::Device;
+            mark.subject = subject;
+            mark.accounts = number_of(*account, ids)?;
+            mark.name = *name;
+            mark.stale = *stale;
+            mark.unsigned = *unsigned;
+        },
+        Finding::TimeZone { account } => {
+            mark.kind = Kind::TimeZone;
+            mark.accounts = number_of(*account, ids)?;
+        },
+        Finding::Bound { account, count } => {
+            mark.kind = Kind::Bound;
+            mark.accounts = number_of(*account, ids)?;
+            mark.count = *count;
+        },
+        Finding::PlainChats { account, count } => {
+            mark.kind = Kind::PlainChats;
+            mark.accounts = number_of(*account, ids)?;
+            mark.count = *count;
+        },
+        Finding::Pictures { account, places, others } => {
+            mark.kind = Kind::Pictures;
+            mark.accounts = number_of(*account, ids)?;
+            mark.count = *places;
+            mark.others = *others;
+        },
+        Finding::Relaxed { accounts, room_accounts, in_rooms, .. } => {
+            mark.kind = Kind::Relaxed;
+            mark.subject = subject;
+            mark.accounts = numbers_of(accounts, ids)?;
+            mark.room_accounts = numbers_of(room_accounts, ids)?;
+            mark.count = *in_rooms;
+        },
+    }
+    Some(mark)
+}
+
+/// How serious a severity is, as a number.
+fn weight(severity: Severity) -> (weight: u8)
+    ensures
+        weight == spec_weight(severity),
+{
+    match severity {
+        Severity::High => 3,
+        Severity::Medium => 2,
+        Severity::Info => 1,
+    }
+}
+
+/// Whether two kinds are the same.
+fn same_kind(a: Kind, b: Kind) -> (same: bool)
+    ensures
+        same == (a == b),
+{
+    matches!(
+        (a, b),
+        (Kind::Address, Kind::Address) | (Kind::Name, Kind::Name) | (Kind::Server, Kind::Server)
+            | (Kind::SharedRooms, Kind::SharedRooms) | (Kind::RoomsElsewhere, Kind::RoomsElsewhere)
+            | (Kind::KeyPool, Kind::KeyPool) | (Kind::Device, Kind::Device)
+            | (Kind::TimeZone, Kind::TimeZone) | (Kind::Bound, Kind::Bound)
+            | (Kind::PlainChats, Kind::PlainChats) | (Kind::Pictures, Kind::Pictures)
+            | (Kind::Relaxed, Kind::Relaxed)
+    )
+}
+
+/// Whether every one of these numbers is one of those.
+fn among(these: &[u64], those: &[u64]) -> (all: bool)
+    ensures
+        all == spec_among(these@, those@),
+        all == forall|i: int| 0 <= i < these@.len() ==> those@.contains(#[trigger] these@[i]),
+{
+    let mut i: usize = 0;
+    while i < these.len()
+        invariant
+            i <= these@.len(),
+            forall|m: int| 0 <= m < i ==> those@.contains(#[trigger] these@[m]),
+        decreases these@.len() - i,
+    {
+        let id = these[i];
+        let mut j: usize = 0;
+        while j < those.len() && those[j] != id
+            invariant
+                j <= those@.len(),
+                forall|m: int| 0 <= m < j ==> #[trigger] those@[m] != id,
+            decreases those@.len() - j,
+        {
+            j += 1;
+        }
+        if j == those.len() {
+            proof {
+                assert(these@.contains(id));
+            }
+            return false;
+        }
+        i += 1;
+    }
+    true
 }
 
 /// Decides whether a dismissal covers a finding as it is now, both by their
@@ -2028,8 +2373,14 @@ pub fn covers(dismissed: &Mark, now: &Mark) -> (covered: bool)
         now.stale && !dismissed.stale ==> !covered,
         now.unsigned && !dismissed.unsigned ==> !covered,
 {
-    let _ = (dismissed, now);
-    false
+    same_kind(dismissed.kind, now.kind) && dismissed.subject == now.subject && among(
+        &now.accounts,
+        &dismissed.accounts,
+    ) && among(&now.room_accounts, &dismissed.room_accounts) && weight(now.severity) <= weight(
+        dismissed.severity,
+    ) && now.count <= dismissed.count && now.others <= dismissed.others && (!now.name
+        || dismissed.name) && (!now.stale || dismissed.stale) && (!now.unsigned
+        || dismissed.unsigned)
 }
 
 /// Decides whether a finding is dismissed: some dismissal covers it. `now` is
@@ -2045,7 +2396,22 @@ pub fn is_dismissed(dismissals: &[Mark], now: Option<&Mark>) -> (dismissed: bool
         now is None ==> !dismissed,
         dismissals@.len() == 0 ==> !dismissed,
 {
-    let _ = (dismissals, now);
+    let Some(mark) = now else {
+        return false;
+    };
+    let mut i: usize = 0;
+    while i < dismissals.len()
+        invariant
+            i <= dismissals@.len(),
+            now == Some(mark),
+            forall|j: int| 0 <= j < i ==> !spec_covers(#[trigger] dismissals@[j]@, mark@),
+        decreases dismissals@.len() - i,
+    {
+        if covers(&dismissals[i], mark) {
+            return true;
+        }
+        i += 1;
+    }
     false
 }
 
@@ -2074,8 +2440,46 @@ pub fn open_high(listed: &[Listed], dismissed: &[bool]) -> (open: usize)
             0 <= i < listed@.len() && (#[trigger] listed@[i]).severity is High ==> i
                 < dismissed@.len() && dismissed@[i],
 {
-    let _ = (listed, dismissed);
-    0
+    let ghost counts = |i: int| spec_open_at(listed@, dismissed@, i);
+    let mut open: usize = 0;
+    let mut i: usize = 0;
+    while i < listed.len()
+        invariant
+            i <= listed@.len(),
+            counts == |i: int| spec_open_at(listed@, dismissed@, i),
+            open == spec_places(counts, i as int).len(),
+            open <= i,
+        decreases listed@.len() - i,
+    {
+        let is_dismissed = i < dismissed.len() && dismissed[i];
+        if matches!(listed[i].severity, Severity::High) && !is_dismissed {
+            open += 1;
+        }
+        i += 1;
+    }
+    proof {
+        let all = listed@.len() as int;
+        lemma_places(counts, all);
+        lemma_exactly_the_places(
+            Seq::empty(),
+            all,
+            counts,
+            |i: int|
+                listed@[i].severity == Severity::High && (i >= dismissed@.len() || !dismissed@[i]),
+        );
+        let places = spec_places(counts, all);
+        if open == 0 {
+            assert forall|i: int|
+                0 <= i < listed@.len() && (#[trigger] listed@[i]).severity is High implies i
+                < dismissed@.len() && dismissed@[i] by {
+                if counts(i) {
+                    assert(places.contains(i));
+                }
+            }
+        } else {
+        }
+    }
+    open
 }
 
 // ---------------------------------------------------------------------------
@@ -2087,6 +2491,7 @@ pub proof fn lemma_pa7_everything_and_nothing_else(facts: Facts, line: ListedMod
     ensures
         spec_audit(facts).contains(line) <==> spec_is_found(facts, line),
 {
+    lemma_audit_holds_what_is_found(facts, line);
 }
 
 /// PD-7. The list is in order: each line stands before every later one, and
@@ -2100,6 +2505,7 @@ pub proof fn lemma_pa7_in_order(facts: Facts)
             ),
         forall|line: ListedModel| !#[trigger] spec_before(line, line),
 {
+    lemma_audit_in_order(facts);
 }
 
 /// An account of a homeserver of its own, over Tor, of which nothing is
@@ -2173,6 +2579,13 @@ pub proof fn lemma_pa1_in_common_in_values(facts: Facts)
             },
         ],
 {
+    reveal_with_fuel(spec_collect, 9);
+    reveal_with_fuel(spec_places, 9);
+    assert(spec_holders(facts, Shared::Name, 1, 3) =~= seq![2int]);
+    assert(spec_holders(facts, Shared::Address, 7, 3) =~= seq![0int, 2]);
+    assert(spec_holders(facts, Shared::Server, 1, 3) =~= seq![0int, 1]);
+    assert(spec_holders(facts, Shared::Server, 2, 3) =~= seq![2int]);
+    assert(spec_devices(facts) =~= Seq::empty());
 }
 
 /// PD-2, PD-6 and PD-7 in values, of four accounts and six rooms: one with
@@ -2222,6 +2635,26 @@ pub proof fn lemma_pa2_rooms_in_values(facts: Facts)
             },
         ],
 {
+    reveal_with_fuel(spec_collect, 9);
+    reveal_with_fuel(spec_places, 9);
+    assert forall|r: int, a: int| 0 <= r < 6 implies #[trigger] spec_in_room(facts, r, a) == ((r
+        == 0 && (a == 0 || a == 1)) || (r == 1 && a == 1) || (r == 2 && a == 0) || (r == 3 && a
+        == 2) || (r == 4 && (a == 0 || a == 1))) by {
+        let list = facts.rooms@[r].accounts@;
+        if 0 < list.len() {
+            assert(spec_ints(list)[0] == list[0]);
+        }
+        if 1 < list.len() {
+            assert(spec_ints(list)[1] == list[1]);
+        }
+    }
+    assert(spec_in_room(facts, 0, 0) && spec_in_room(facts, 0, 1));
+    assert(spec_in_room(facts, 4, 0) && spec_in_room(facts, 4, 1));
+    assert(!spec_shared_room(facts, 1) && !spec_shared_room(facts, 2));
+    assert(!spec_sharer(facts, 2) && !spec_sharer(facts, 3));
+    assert(spec_places(|a: int| spec_sharer(facts, a), 4) =~= seq![0int, 1]);
+    assert(spec_key_pool(facts) is None);
+    assert(spec_profile(facts) =~= Seq::empty());
 }
 
 /// PD-2, PD-6 and PD-7 in values, of three accounts, by how many have the key
@@ -2252,6 +2685,13 @@ pub proof fn lemma_pa2_key_pool_in_values(facts: Facts, third: bool)
             Seq::empty()
         },
 {
+    reveal_with_fuel(spec_collect, 9);
+    reveal_with_fuel(spec_places, 9);
+    assert(spec_places(|a: int| facts.accounts@[a].pool, 3) =~= if third {
+        seq![0int, 2]
+    } else {
+        seq![0int]
+    });
 }
 
 /// PD-3, PD-6 and PD-7 in values, asked for 100 days after the epoch. This
@@ -2305,6 +2745,8 @@ pub proof fn lemma_pa3_devices_in_values(facts: Facts)
             ]
         }),
 {
+    reveal_with_fuel(spec_collect, 9);
+    reveal_with_fuel(spec_places, 9);
 }
 
 /// PD-4, PD-5, PD-6 and PD-7 in values, of two accounts. The first has two
@@ -2347,6 +2789,8 @@ pub proof fn lemma_pa4_profiles_in_values(facts: Facts)
             },
         ],
 {
+    reveal_with_fuel(spec_collect, 9);
+    reveal_with_fuel(spec_places, 9);
 }
 
 /// PD-5, PD-6 and PD-7 in values, of two accounts and five settings: one
@@ -2396,6 +2840,45 @@ pub proof fn lemma_pa5_settings_in_values(facts: Facts)
             ]
         }),
 {
+    reveal_with_fuel(spec_collect, 9);
+    reveal_with_fuel(spec_places, 9);
+    reveal_with_fuel(spec_looser_rooms_of, 4);
+    assert(spec_devices(facts) =~= Seq::empty());
+    assert(spec_relaxed_at(facts, 0) == Some(
+        FindingModel::Relaxed {
+            setting: 0,
+            accounts: seq![0int, 1],
+            room_accounts: Seq::<int>::empty(),
+            in_rooms: 0,
+        },
+    )) by {
+        let setting = facts.settings@[0];
+        assert(spec_places(|a: int| spec_looser_at(setting, a), 2) =~= seq![0int, 1]);
+    }
+    assert(spec_relaxed_at(facts, 2) == Some(
+        FindingModel::Relaxed {
+            setting: 2,
+            accounts: seq![1int],
+            room_accounts: seq![0int, 1],
+            in_rooms: 0xffff_ffff,
+        },
+    ));
+    assert(spec_relaxed_at(facts, 3) == Some(
+        FindingModel::Relaxed {
+            setting: 3,
+            accounts: Seq::<int>::empty(),
+            room_accounts: seq![0int],
+            in_rooms: 2,
+        },
+    ));
+    assert(spec_relaxed_at(facts, 4) == Some(
+        FindingModel::Relaxed {
+            setting: 4,
+            accounts: seq![1int],
+            room_accounts: Seq::<int>::empty(),
+            in_rooms: 0,
+        },
+    ));
 }
 
 /// PD-6. The account of another profile alone makes a finding between
@@ -2412,6 +2895,16 @@ pub proof fn lemma_pa6_only_another_profile_makes_it_serious(facts: Facts, line:
     ensures
         line.severity is Info,
 {
+    lemma_audit_holds_what_is_found(facts, line);
+    if let FindingModel::Common { what, accounts, .. } = line.finding {
+        lemma_counted_elsewhere(facts, what, spec_value(facts, what, accounts[0])->0);
+    }
+    if let FindingModel::RoomsElsewhere { account, .. } = line.finding {
+        let there = |r: int| spec_in_room(facts, r, account) && facts.rooms@[r].elsewhere;
+        lemma_places(there, facts.rooms@.len() as int);
+        let rooms = spec_places(there, facts.rooms@.len() as int);
+        assert(there(rooms[0]));
+    }
 }
 
 /// PD-8 in values: a public receipt over its default of none and the other
@@ -2440,6 +2933,11 @@ pub proof fn lemma_pa8_looser_in_values(order: SafeOrder, value: ValueModel)
             ValueModel::List(seq![ValueModel::Int(1), ValueModel::Int(2)]),
         ),
 {
+    let one = seq![ValueModel::Int(1), ValueModel::Int(3)];
+    let other = seq![ValueModel::Int(1), ValueModel::Int(2)];
+    assert(one.contains(ValueModel::Int(3)) && !other.contains(ValueModel::Int(3)));
+    assert(other.contains(ValueModel::Int(2)) && !one.contains(ValueModel::Int(2)));
+    assert(ValueModel::List(one)->List_0 == one && ValueModel::List(other)->List_0 == other);
 }
 
 /// PD-9 in values, for a user whose own string is `sam`. No name, an empty
@@ -2479,6 +2977,76 @@ pub proof fn lemma_pa9_names_in_values()
             &&& spec_name_kind(Some(seq!['o', 'k']), own) is Other
         }),
 {
+    let own = seq![seq!['s', 'a', 'm']];
+    let none = Seq::<Seq<char>>::empty();
+    let words = spec_software();
+    let element = seq![
+        'E',
+        'l',
+        'e',
+        'm',
+        'e',
+        'n',
+        't',
+        ' ',
+        'o',
+        'n',
+        ' ',
+        'L',
+        'I',
+        'N',
+        'U',
+        'X',
+    ];
+    let sams = seq!['S', 'a', 'm', 's', ' ', 'L', 'i', 'n', 'u', 'x'];
+    let ok = seq!['o', 'k'];
+    reveal(spec_software_0);
+    reveal(spec_software_1);
+    reveal_strlit("element");
+    reveal_strlit("linux");
+    let bytes = |text: Seq<char>| vstd::utf8::encode_utf8(text);
+    is_ascii_chars_encode_utf8(element);
+    is_ascii_chars_encode_utf8(sams);
+    is_ascii_chars_encode_utf8(ok);
+    is_ascii_chars_encode_utf8(own[0]);
+    is_ascii_chars_encode_utf8(words[0]);
+    is_ascii_chars_encode_utf8(words[31]);
+    lemma_dn6_what_occurs(bytes(sams), bytes(own[0]), 0);
+    lemma_dn6_what_flags_a_name(sams, own, 0);
+    assert(spec_occurs_at(bytes(sams), bytes(own[0]), 0));
+    lemma_dn6_what_occurs(bytes(element), bytes(words[0]), 0);
+    lemma_dn6_what_flags_a_name(element, words, 0);
+    lemma_dn6_what_occurs(bytes(sams), bytes(words[31]), 5);
+    lemma_dn6_what_flags_a_name(sams, words, 31);
+    assert(spec_occurs_at(bytes(sams), bytes(words[31]), 5));
+    // No byte of `Element on LINUX` is an S of either case.
+    assert forall|k: int| !#[trigger] spec_flags(element, own, k) by {
+        lemma_dn6_what_flags_a_name(element, own, k);
+        assert forall|at: int| !#[trigger] spec_occurs_at(bytes(element), bytes(own[0]), at) by {
+            lemma_dn6_what_occurs(bytes(element), bytes(own[0]), at);
+        }
+    }
+    assert forall|k: int| !#[trigger] spec_flags(sams, none, k) by {
+        lemma_dn6_what_flags_a_name(sams, none, k);
+    }
+    // `ok` is shorter than every entry.
+    assert(bytes(ok).len() == 2 && bytes(own[0]).len() == 3);
+    assert forall|k: int| !#[trigger] spec_flags(ok, own, k) by {
+        lemma_dn6_what_flags_a_name(ok, own, k);
+        assert forall|at: int| !#[trigger] spec_occurs_at(bytes(ok), bytes(own[0]), at) by {
+            lemma_dn6_what_occurs(bytes(ok), bytes(own[0]), at);
+        }
+    }
+    assert forall|k: int| !#[trigger] spec_flags(ok, words, k) by {
+        lemma_dn6_what_flags_a_name(ok, words, k);
+        if 0 <= k < 48 {
+            lemma_pa9_the_words(k);
+            is_ascii_chars_encode_utf8(words[k]);
+            assert forall|at: int| !#[trigger] spec_occurs_at(bytes(ok), bytes(words[k]), at) by {
+                lemma_dn6_what_occurs(bytes(ok), bytes(words[k]), at);
+            }
+        }
+    }
 }
 
 /// PD-9. No word of the list is so short that it stands in names by chance:
@@ -2494,6 +3062,57 @@ pub proof fn lemma_pa9_the_words(i: int)
             0 <= k < spec_software()[i].len() ==> 'a' <= #[trigger] spec_software()[i][k] <= 'z'
                 || spec_software()[i][k] == ' ',
 {
+    reveal(spec_software_0);
+    reveal(spec_software_1);
+    reveal(spec_software_2);
+    reveal_strlit("element");
+    reveal_strlit("schildi");
+    reveal_strlit("fluffychat");
+    reveal_strlit("nheko");
+    reveal_strlit("neochat");
+    reveal_strlit("cinny");
+    reveal_strlit("fractal");
+    reveal_strlit("quaternion");
+    reveal_strlit("gomuks");
+    reveal_strlit("iamb");
+    reveal_strlit("hydrogen");
+    reveal_strlit("syphon");
+    reveal_strlit("beeper");
+    reveal_strlit("commet");
+    reveal_strlit("thunderbird");
+    reveal_strlit("kyubi");
+    reveal_strlit("firefox");
+    reveal_strlit("chrome");
+    reveal_strlit("chromium");
+    reveal_strlit("safari");
+    reveal_strlit("vivaldi");
+    reveal_strlit("mozilla");
+    reveal_strlit("webkit");
+    reveal_strlit("electron");
+    reveal_strlit("browser");
+    reveal_strlit("windows");
+    reveal_strlit("macos");
+    reveal_strlit("mac os");
+    reveal_strlit("macbook");
+    reveal_strlit("macintosh");
+    reveal_strlit("imac");
+    reveal_strlit("linux");
+    reveal_strlit("ubuntu");
+    reveal_strlit("debian");
+    reveal_strlit("fedora");
+    reveal_strlit("nixos");
+    reveal_strlit("freebsd");
+    reveal_strlit("whonix");
+    reveal_strlit("android");
+    reveal_strlit("grapheneos");
+    reveal_strlit("lineageos");
+    reveal_strlit("sailfish");
+    reveal_strlit("iphone");
+    reveal_strlit("ipad");
+    reveal_strlit("ios");
+    reveal_strlit("samsung");
+    reveal_strlit("galaxy");
+    reveal_strlit("pixel");
 }
 
 /// PD-10. What restoring the default comes to, with the values themselves in
@@ -2667,6 +3286,11 @@ pub proof fn lemma_pa12_what_brings_a_finding_back(subject: u64, other: u64)
             &&& !covers(bound(2), rooms(two, 1))
         }),
 {
+    let ids = seq![10u64, 20, 30];
+    let two = spec_ids(ids, seq![0int, 1]);
+    let three = spec_ids(ids, seq![0int, 1, 2]);
+    assert(three[0] == 10 && three[1] == 20 && three[2] == 30);
+    assert(three.contains(10) && three.contains(20) && three.contains(30));
 }
 
 /// PD-11 and PD-12 for a device and a setting. A device that was dismissed
@@ -2720,6 +3344,11 @@ pub proof fn lemma_pa12_devices_and_settings_come_back(one: u64, other: u64)
             )
         }),
 {
+    let ids = seq![10u64, 20];
+    let first = spec_ids(ids, seq![0int]);
+    let second = spec_ids(ids, seq![1int]);
+    assert(first[0] == 10 && second[0] == 20);
+    assert(first.contains(10) && second.contains(20) && !second.contains(10));
 }
 
 /// PD-11. An account without a stable number leaves the finding without a
