@@ -5615,3 +5615,16 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the start leaves the accounts for `main` once they are
   shown.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, clippy's doc_markdown on a format's name, slip
+
+- **Check**: clippy with warnings denied on `kyubi-core`, `on-ci` run
+  51329526758, Linux.
+- **Change under test**: the third freeze of component 125's
+  specification, before its commit.
+- **What failed**: `clippy::doc_markdown`, "item in documentation is
+  missing backticks", on "QuickTime" in a doc comment.
+- **Cause**: the lint takes a name with a capital inside for code.
+- **Bug**: none.
+- **Follow-up**: backticks, in the commit that adds this entry.
+- **Model**: `claude-opus-5-6`, in Claude Code.

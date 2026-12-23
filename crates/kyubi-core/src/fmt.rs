@@ -7840,6 +7840,18 @@ debug_variants!(crate::exposure::TagGroup {
     Interop,
     Thumbnail
 });
+debug_variants!(crate::exposure::TrackTag {
+    Make,
+    Model,
+    Software,
+    CreateDate,
+    DurationMs,
+    Width,
+    Height,
+    Place,
+    Author,
+    Unknown
+});
 
 impl fmt::Debug for crate::exposure::Checks {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

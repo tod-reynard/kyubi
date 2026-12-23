@@ -54083,12 +54083,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   [125. What a file gives away](verification.md#125-what-a-file-gives-away),
   a new component, MX-1 to MX-11, in a new module,
   `kyubi-core::exposure` (`value_shown`, `look`, `warns`, `marks`,
-  `may_tell`, `tally`, and since the second freeze `exif_kind`, `Checks`
-  with `want`, `next` and `ended`, and `check_wait_ms`), for
+  `may_tell`, `tally`, since the second freeze `exif_kind`, `Checks`
+  with `want`, `next` and `ended`, and `check_wait_ms`, and since the
+  third `track_kind`), for
   [D580, D581 and D582](architecture.md#decision-records). Specified and
   frozen with stub bodies in the commit "Freeze the spec of what a file
-  gives away" (`3fb1e4b`), and after its audit a second time in "Freeze
-  the spec of what a file gives away again after its audit"; not proved.
+  gives away" (`3fb1e4b`), after its audit a second time in "Freeze the
+  spec of what a file gives away again after its audit" (`333aca6`), and
+  after that one's audit a third time in "Freeze the spec of what a file
+  gives away a third time, after its second audit"; not proved.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -54098,13 +54101,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Model and effort**: the specification, `claude-opus-5-6`, as the
   verus-specifier, a subagent of the session that builds the shell
   (Claude Code harness, cloud container), at a reasoning-effort setting
-  of 8; the second freeze by the same model at the same setting, in
-  another run. No switch of model; no subagent was started.
+  of 8; the second and the third freeze by the same model at the same
+  setting, each in another run. No switch of model; no subagent was
+  started.
 
-- **Size**: `exposure.rs` 1,292 lines, 925 without blank and comment
-  lines: twenty-five specification functions, eighteen lemmas with empty
-  bodies and eleven exec functions and `Checks::new`, all stubs but
-  `new`. In `fmt.rs` 61 lines of `Debug`.
+- **Size**: `exposure.rs` 1,476 lines, 1,044 without blank and comment
+  lines: twenty-eight specification functions, nineteen lemmas with
+  empty bodies and twelve exec functions and `Checks::new`, all stubs
+  but `new`. In `fmt.rs` 73 lines of `Debug`.
 
 - **Effort**: one session, with Verus on CI. The first run was well
   formed (`on-ci` 51314735960): the module alone, 13 verified and 11
@@ -54123,7 +54127,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the specification function and a literal one. `is_bidi` of component
   17 verifies with its added clause, its body unchanged. Clippy with
   warnings denied, rustdoc and the API scan passed in the same run, and
-  verusfmt ran in 51324163765.
+  verusfmt ran in 51324163765. The third freeze was well formed at its
+  first run (`on-ci` 51329526758, and 51330427170 after a comment that
+  clippy refused): the module alone, 24 verified and 21 errors, all of
+  them postconditions of the twelve stubs and of nine of the nineteen
+  lemmas; the lemmas of MX-9 and MX-11 verify with empty bodies. Each
+  stub fails as before. Clippy with warnings denied, rustdoc, the API
+  scan and verusfmt passed in the second run.
 
 - **Exec bugs a failed proof exposed**: none. No body is written.
 
@@ -54143,7 +54153,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   is none or all, `lemma_mx7_two_parts_add_up` and
   `lemma_mx7_a_tally_in_values`. MX-8: the signatures. MX-9: ten literal
   clauses of `exif_kind`, one for each kind but `Other` and one for
-  `None`, `lemma_mx9_only_listed_tags_are_shown` and
+  `None`, seven of `track_kind`, one for each kind it gives and one for
+  `None`, `lemma_mx9_only_listed_tags_are_shown`,
+  `lemma_mx9_a_video_is_named_as_a_picture` and
   `lemma_mx9_tags_in_values`. MX-10: the literal clauses of `want`,
   `next` and `ended`,
   `lemma_mx10_first_in_first_out_and_nothing_is_lost`,
@@ -54195,18 +54207,33 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   0xa402 to 0xa40c or 0xa432 to 0xa435: the clause of that kind; (31)
   MX-9, the directories exchanged, so that the GPS 0x2 is none: the
   clause on `Place`; (32) MX-9, the altitude is a place: the same; (33)
-  MX-9, the thumbnail's own make is a camera: the clauses on `Camera`
-  and `Thumbnail`; (34) MX-10, the server may be asked for a file again,
-  so that `ended` records nothing: the clause of `ended` on `asked`;
-  (35) MX-10, a file the rules refused after the wait is known for good:
-  the same; (36) MX-10, a file is forgotten while it is under way, so
-  that `want` queues it again: the clause of `want` on `queued`; (37)
-  MX-10, last in, first out: the clause of `next` on the order, and its
-  lemma; (38) MX-11, the wait goes up to 299,999, or starts at 0: the
-  clauses of `check_wait_ms`, and its lemma. Slips: (39) `next` gives a
-  second file while one is under way; (40) `next` leaves the file it
-  gives in the queue; (41) `ended` empties the queue; (42) `want` puts a
-  file at the front.
+  MX-9, the thumbnail's own make is a camera: the clause on `Camera`;
+  (34) MX-10, the server may be asked for a file again, so that `ended`
+  records nothing: the clause of `ended` on `asked`; (35) MX-10, a file
+  the rules refused after the wait is known for good: the same; (36)
+  MX-10, a file is forgotten while it is under way, so that `want`
+  queues it again: the clause of `want` on `queued`; (37) MX-10, last
+  in, first out: the clause of `next` on the order, and its lemma; (38)
+  MX-11, the wait goes up to 299,999, or starts at 0: the clauses of
+  `check_wait_ms`, and its lemma. Slips: (39) `next` gives a second file
+  while one is under way; (40) `next` leaves the file it gives in the
+  queue; (41) `ended` empties the queue; (42) `want` puts a file at the
+  front. Added with the third freeze, misreadings: (43) MX-9, every tag
+  of a later directory is the small copy, whatever its number: the
+  clauses on `Thumbnail` and `None`; (44) MX-9, a later directory is
+  read as the first one, so that its maker is a camera: the clause on
+  `Camera`, and `lemma_mx9_only_listed_tags_are_shown`; (45) MX-9, the
+  first directory's 0x201, or its strips, say nothing: the clauses on
+  `Thumbnail` and `None`, and the values; (46) MX-9, a video's author is
+  the software, or an entry kyubi does not know says nothing: the
+  clauses of `track_kind`, and
+  `lemma_mx9_a_video_is_named_as_a_picture`; (47) MX-10, `ended` ends
+  whatever is under way: its clause for another file, the values, and
+  `lemma_mx10_one_at_a_time`; (48) MX-10, `ended` of a file that is not
+  under way still records it as downloaded: the same clause, and the
+  values. Slips: (49) `ended` records the file when no download was
+  started, and not when one was; (50) `track_kind` with `Place` and
+  `Author` exchanged.
 
 - **Second check**: none yet: an item of [TODO.md](../TODO.md), "The
   property test of what a file gives away", for neither Verus role
@@ -54229,28 +54256,55 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   breaks at least one. It is the specifier's own and no second check.
   The verus-auditor audited the first freeze, `3fb1e4b`, before any
   proof (D89); its findings reached the specifier as instructions of the
-  session that builds the shell, not as its report, and its model was
-  not told. *Answered*, after D580 and D581 were made plainer in
-  `b8facd8`: (1) the table from a tag to a kind carries MX-1 and stood
-  outside the core: MX-9; (2) `may_tell` did not ask whether the details
-  are open: it does; (3) `look` could say `Fetch` where media waits for
-  a click or the message is still being sent: `loads` and `pending`; (4)
-  "once, one at a time, after a wait" was the shell's to decide: MX-10
-  and MX-11; (5) what the shell supplies was too loosely named: section
-  125 names a file that cannot be read, one of a type not covered, who
-  computes `own`, whose cache counts, both levels behind `may_delete`,
-  that marks follow the room, the limit on the body that arrives, and
-  shown text. *Kept*: marks never on own messages (D582); an undeclared
-  size is not fetched (D581); a `check_own` that cannot be read counts
-  as `downloaded`. A second script outside the tree, not committed, held
-  the specification functions of MX-9 against the literal clauses and
-  against the brief's own lists for all 65,536 numbers in the five
-  directories, the 58 values against both, and a transcription of MX-10
-  against its three relations over the 335,923 runs of up to seven calls
-  with three files: no difference. The numbers were read in kamadak-exif
-  0.6.2 and ExifTool's `Exif.pm` 4.68 and `GPS.pm`. On the high-stakes
-  list (MX-1 to MX-3, and MX-9). The second freeze is not audited by
-  itself. Not read by the owner.
+  session that builds the shell, not as its report. It ran by the same
+  agent definition as the second audit, below. *Answered*, after D580
+  and D581 were made plainer in `b8facd8`: (1) the table from a tag to a
+  kind carries MX-1 and stood outside the core: MX-9; (2) `may_tell` did
+  not ask whether the details are open: it does; (3) `look` could say
+  `Fetch` where media waits for a click or the message is still being
+  sent: `loads` and `pending`; (4) "once, one at a time, after a wait"
+  was the shell's to decide: MX-10 and MX-11; (5) what the shell
+  supplies was too loosely named: section 125 names a file that cannot
+  be read, one of a type not covered, who computes `own`, whose cache
+  counts, both levels behind `may_delete`, that marks follow the room,
+  the limit on the body that arrives, and shown text. *Kept*: marks
+  never on own messages (D582); an undeclared size is not fetched
+  (D581); a `check_own` that cannot be read counts as `downloaded`. A
+  second script outside the tree, not committed, held the specification
+  functions of MX-9 against the literal clauses and against the brief's
+  own lists for all 65,536 numbers in the five directories, the 58
+  values against both, and a transcription of MX-10 against its three
+  relations over the 335,923 runs of up to seven calls with three files:
+  no difference. The numbers were read in kamadak-exif 0.6.2 and
+  ExifTool's `Exif.pm` 4.68 and `GPS.pm`. On the high-stakes list (MX-1
+  to MX-3, and MX-9). The verus-auditor, on Claude Fable 5.2
+  (`claude-fable-5-2`), audited the second freeze, `333aca6`, too; its
+  findings came the same way. *Answered* in the third: (1) the kind of a
+  video's entry carries MX-1 as a tag's does and was left to the shell:
+  `TrackTag` and `track_kind`; (2) `ended` ended whatever was under way:
+  it names its file; (3) what `asked_server` means when no server was
+  reached: a download was started, whatever came of it; (4) every tag of
+  the second directory was the small copy, so that a block without one
+  was said to hold one: four tags name it, and the group is every
+  directory after the first; (5) the first directory left tags unnamed
+  that point to data: 0x201 and 0x202 are the small copy, 0x111, 0x117,
+  0x144, 0x145 and 0xa005 other data; (6) the comment of
+  `lemma_mx9_only_listed_tags_are_shown` said that a shown tag names no
+  camera and holds no free text, which is false of the maker and the
+  model; (7) what a picture is for the download: the types kyubi reads,
+  in `LookFacts::image` and D581; (8) duties of the shell that section
+  125 did not name: a file already known, `loads` while the details are
+  open, the directional marks and line separators, and one `Checks` for
+  each actor. *Kept*: `loads` stays a truth value; the references and
+  the datum of a GPS directory stay unnamed; `Checks` tells nobody which
+  files it knows. A third script outside the tree, not committed, read
+  the specification functions and the literal clauses of MX-9 out of the
+  file itself and held one against the other for all 65,536 numbers in
+  the five directories, with the relations and the 78 values, and a
+  transcription of MX-10 against its three relations over 78,432 runs of
+  up to five calls from four states, with the sixteen calls: no
+  difference. It is the specifier's own. The third freeze is not audited
+  by itself. Not read by the owner.
 
 - **Upgrade breakage**: none yet.
 
@@ -54268,5 +54322,6 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   if a file is under way, and that of the values needs
   `reveal_with_fuel` or a step for each call.
   `lemma_mx10_never_asked_for_again` asks nothing of the file under way.
-  In `next`, the clause that a file is no longer queued comes from the
-  type invariant.
+  In that of one at a time, the case with a file under way needs that it
+  stays the one under way. In `next`, the clause that a file is no
+  longer queued comes from the type invariant.

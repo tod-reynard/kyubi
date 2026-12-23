@@ -11,7 +11,8 @@
 //! - puts each picture that is to be downloaded into the account's [`Checks`],
 //!   takes one at a time out of it, waits [`check_wait_ms`], and asks [`look`]
 //!   again before it downloads;
-//! - asks [`exif_kind`] for the kind of each EXIF tag a file holds;
+//! - asks [`exif_kind`] for the kind of each EXIF tag a file holds, and
+//!   [`track_kind`] for that of each entry of a video's track metadata;
 //! - asks [`value_shown`] of each thing found, in the account's actor, so that
 //!   a value that may not be shown never reaches the window;
 //! - asks [`warns`] for the line under a message of the user's own, [`marks`]
@@ -68,7 +69,26 @@ pub closed spec fn spec_exposure_tag(tag: u16) -> bool {
     ||| tag == 0xa40c
 }
 
-/// MX-9. The kinds in the picture's own directory.
+/// MX-9. The tags that say nothing of anybody, in the picture's own directory
+/// as in one after it: its size, its colours, its orientation, its resolution,
+/// and where the EXIF and GPS directories stand.
+pub closed spec fn spec_unnamed_tag(tag: u16) -> bool {
+    ||| 0x100 <= tag <= 0x103
+    ||| tag == 0x106
+    ||| tag == 0x112
+    ||| 0x115 <= tag <= 0x116
+    ||| 0x11a <= tag <= 0x11c
+    ||| tag == 0x128
+    ||| tag == 0x12d
+    ||| 0x13d <= tag <= 0x13f
+    ||| 0x142 <= tag <= 0x143
+    ||| 0x211 <= tag <= 0x214
+    ||| tag == 0x8769
+    ||| tag == 0x8825
+}
+
+/// MX-9. The kinds in the picture's own directory. A small copy may be named
+/// there too, by where it stands and how long it is.
 pub closed spec fn spec_image_kind(tag: u16) -> Option<TraceKind> {
     if tag == 0x10f || tag == 0x110 || tag == 0xc614 || tag == 0xc615 {
         Some(TraceKind::Camera)
@@ -82,10 +102,9 @@ pub closed spec fn spec_image_kind(tag: u16) -> Option<TraceKind> {
         Some(TraceKind::Serial)
     } else if spec_exposure_tag(tag) {
         Some(TraceKind::Exposure)
-    } else if 0x100 <= tag <= 0x103 || tag == 0x106 || 0x111 <= tag <= 0x112 || 0x115 <= tag
-        <= 0x117 || 0x11a <= tag <= 0x11c || tag == 0x128 || tag == 0x12d || 0x13d <= tag <= 0x13f
-        || 0x142 <= tag <= 0x145 || 0x201 <= tag <= 0x202 || 0x211 <= tag <= 0x214 || tag == 0x8769
-        || tag == 0x8825 || tag == 0xa005 {
+    } else if 0x201 <= tag <= 0x202 {
+        Some(TraceKind::Thumbnail)
+    } else if spec_unnamed_tag(tag) {
         None
     } else {
         Some(TraceKind::Other)
@@ -140,6 +159,18 @@ pub closed spec fn spec_interop_kind(tag: u16) -> Option<TraceKind> {
     }
 }
 
+/// MX-9. The kinds in a directory after the first and in what hangs from one.
+/// The small copy is there where its data is: its strips, or its JPEG.
+pub closed spec fn spec_later_kind(tag: u16) -> Option<TraceKind> {
+    if tag == 0x111 || tag == 0x117 || 0x201 <= tag <= 0x202 {
+        Some(TraceKind::Thumbnail)
+    } else if spec_unnamed_tag(tag) {
+        None
+    } else {
+        Some(TraceKind::Other)
+    }
+}
+
 /// MX-9. The kind of an EXIF tag, by the directory it stands in; `None` for a
 /// tag that says nothing of anybody.
 pub closed spec fn spec_exif_kind(group: TagGroup, tag: u16) -> Option<TraceKind> {
@@ -148,7 +179,21 @@ pub closed spec fn spec_exif_kind(group: TagGroup, tag: u16) -> Option<TraceKind
         TagGroup::Exif => spec_exif_directory_kind(tag),
         TagGroup::Gps => spec_gps_kind(tag),
         TagGroup::Interop => spec_interop_kind(tag),
-        TagGroup::Thumbnail => Some(TraceKind::Thumbnail),
+        TagGroup::Thumbnail => spec_later_kind(tag),
+    }
+}
+
+/// MX-9. The kind of an entry of a video's track metadata; `None` for one that
+/// says nothing of anybody.
+pub closed spec fn spec_track_kind(tag: TrackTag) -> Option<TraceKind> {
+    match tag {
+        TrackTag::Make | TrackTag::Model => Some(TraceKind::Camera),
+        TrackTag::Software => Some(TraceKind::Software),
+        TrackTag::CreateDate => Some(TraceKind::Time),
+        TrackTag::DurationMs | TrackTag::Width | TrackTag::Height => None,
+        TrackTag::Place => Some(TraceKind::Place),
+        TrackTag::Author => Some(TraceKind::Person),
+        TrackTag::Unknown => Some(TraceKind::Other),
     }
 }
 
@@ -257,7 +302,7 @@ pub closed spec fn spec_others(files: Seq<Seq<TraceKind>>) -> nat
 }
 
 /// MX-10. The queue after a file was asked for: at its end, unless the queue
-/// holds it, it is under way, or the server was asked for it before.
+/// holds it, it is under way, or a download was started for it before.
 pub closed spec fn spec_after_want(checks: ChecksModel, id: u64) -> ChecksModel {
     if checks.queued.contains(id) || checks.asked.contains(id) || checks.running == Some(id) {
         checks
@@ -284,15 +329,15 @@ pub closed spec fn spec_after_next(checks: ChecksModel) -> ChecksModel {
     }
 }
 
-/// MX-10. The queue after the file under way has ended.
-pub closed spec fn spec_after_end(checks: ChecksModel, asked_server: bool) -> ChecksModel {
-    match checks.running {
-        Some(id) if asked_server => ChecksModel {
-            running: None,
-            asked: checks.asked.push(id),
-            ..checks
-        },
-        _ => ChecksModel { running: None, ..checks },
+/// MX-10. The queue after a file was said to have ended: the same, unless it is
+/// the one under way.
+pub closed spec fn spec_after_end(checks: ChecksModel, id: u64, asked_server: bool) -> ChecksModel {
+    if checks.running != Some(id) {
+        checks
+    } else if asked_server {
+        ChecksModel { running: None, asked: checks.asked.push(id), ..checks }
+    } else {
+        ChecksModel { running: None, ..checks }
     }
 }
 
@@ -307,7 +352,7 @@ pub closed spec fn spec_after(checks: ChecksModel, calls: Seq<CheckCall>) -> Che
         match calls.last() {
             CheckCall::Want(id) => spec_after_want(before, id),
             CheckCall::Next => spec_after_next(before),
-            CheckCall::Ended(asked_server) => spec_after_end(before, asked_server),
+            CheckCall::Ended(id, asked_server) => spec_after_end(before, id, asked_server),
         }
     }
 }
@@ -393,9 +438,35 @@ pub enum TagGroup {
     Gps,
     /// The interoperability directory.
     Interop,
-    /// The second directory (IFD1), which describes the small copy of the
-    /// picture: every tag of it, whatever its number.
+    /// Every directory after the first, and what hangs from one: IFD1, which
+    /// describes the small copy of the picture, any that follows it, and an
+    /// EXIF, GPS or interoperability directory that one of them points to.
     Thumbnail,
+}
+
+/// An entry of a video's track metadata (MP4 and `QuickTime`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TrackTag {
+    /// The maker of the camera or phone.
+    Make,
+    /// Its model.
+    Model,
+    /// The software that wrote it.
+    Software,
+    /// When it was made.
+    CreateDate,
+    /// How long it is.
+    DurationMs,
+    /// How wide it is.
+    Width,
+    /// How high it is.
+    Height,
+    /// Where it was made.
+    Place,
+    /// Who made it.
+    Author,
+    /// Any other entry.
+    Unknown,
 }
 
 /// What `privacy.media.check_own` says of the account's own files (D581).
@@ -422,12 +493,15 @@ pub struct LookFacts {
     pub mark: Option<bool>,
     /// The account may delete other people's messages in the room.
     pub may_delete: bool,
-    /// The message is an image message, or a file message that declares an
-    /// image type.
+    /// The message is a picture: an image message, or a file message that
+    /// declares an image type, unless it declares a type kyubi does not read
+    /// for this. It reads JPEG, PNG, WebP, HEIC and AVIF. An image message that
+    /// declares no type counts.
     pub image: bool,
     /// The size its event declares, in bytes; `None` when it declares none.
     pub size: Option<u64>,
-    /// `egress::media_loads` lets the room's media load without a click.
+    /// `egress::media_loads` lets the room's media load without a click. It is
+    /// asked with `clicked: false`, also while the details are open.
     pub loads: bool,
     /// The message is still being sent, so that the server has nothing to
     /// download yet.
@@ -457,15 +531,16 @@ pub struct Tally {
 }
 
 /// The account's own pictures that are to be downloaded to be looked at
-/// (D581): those that wait, the one under way, and those the server was asked
-/// for since kyubi started. Each account has one. A file is named by a number
-/// that the shell gives it, the same one for as long as kyubi runs.
+/// (D581): those that wait, the one under way, and those a download was started
+/// for. Each account has one for as long as its actor lives, and a new one
+/// starts empty. A file is named by a number that the shell gives it, the same
+/// one for as long as the `Checks` lives.
 pub struct Checks {
     /// Those that wait, the oldest first.
     queued: Vec<u64>,
     /// The one under way.
     running: Option<u64>,
-    /// Those the server was asked for, in the order in which that ended.
+    /// Those a download was started for, in the order in which that ended.
     asked: Vec<u64>,
 }
 
@@ -476,7 +551,7 @@ pub ghost struct ChecksModel {
     pub queued: Seq<u64>,
     /// The one under way.
     pub running: Option<u64>,
-    /// Those the server was asked for.
+    /// Those a download was started for.
     pub asked: Seq<u64>,
 }
 
@@ -486,8 +561,8 @@ pub ghost enum CheckCall {
     Want(u64),
     /// [`Checks::next`].
     Next,
-    /// [`Checks::ended`], with whether the server was asked.
-    Ended(bool),
+    /// [`Checks::ended`], of this file, with whether a download was started.
+    Ended(u64, bool),
 }
 
 impl View for Checks {
@@ -500,8 +575,8 @@ impl View for Checks {
 
 impl Checks {
     /// MX-10. No file is queued twice, and none is queued that is under way or
-    /// that the server was asked for. The one under way was not asked for
-    /// before.
+    /// that a download was started for. None was started before for the one
+    /// under way.
     #[verifier::type_invariant]
     closed spec fn inv(&self) -> bool {
         &&& self@.queued.no_duplicates()
@@ -527,7 +602,7 @@ impl Checks {
     /// Asks for a file to be downloaded, when its turn comes.
     ///
     /// - MX-10: it goes to the end of the queue, unless it is queued already,
-    ///   is under way, or the server was asked for it before. Nothing else
+    ///   is under way, or a download was started for it before. Nothing else
     ///   changes.
     /// - MX-8: the function has no precondition and never panics.
     pub fn want(&mut self, id: u64)
@@ -548,11 +623,11 @@ impl Checks {
     /// Takes the file whose turn it is. The shell then waits
     /// [`check_wait_ms`], asks [`look`] and `egress::media_loads` once more,
     /// downloads the file if they still allow it, and calls [`Checks::ended`]
-    /// once, whatever came of it.
+    /// with the same number, whatever came of it.
     ///
     /// - MX-10: `None` while one is under way, and when nothing is queued.
-    ///   Otherwise the one that was queued first, which is then under way. The
-    ///   server was never asked for it before.
+    ///   Otherwise the one that was queued first, which is then under way. No
+    ///   download was ever started for it before.
     /// - MX-8: the function has no precondition and never panics.
     #[expect(
         clippy::should_implement_trait,
@@ -571,7 +646,7 @@ impl Checks {
             // The oldest, and the others stay in their order.
             r matches Some(id) ==> old(self)@.queued == seq![id] + final(self)@.queued
                 && final(self)@.running == Some(id),
-            // Never one the server was asked for, and never one still queued.
+            // Never one a download was started for, and never one still queued.
             r matches Some(id) ==> !old(self)@.asked.contains(id) && !final(self)@.queued.contains(
                 id,
             ),
@@ -581,25 +656,34 @@ impl Checks {
         None
     }
 
-    /// Says that the file under way has ended. `asked_server` says that a
-    /// request for it was made, whether or not it succeeded.
+    /// Says that the file `id` has ended. `asked_server` says that a download
+    /// was started for it, whatever came of it, also when no server was reached.
+    /// It is false only when none was started, because the rules had changed or
+    /// the file was here after all.
     ///
-    /// - MX-10: nothing is under way any more. If the server was asked, the
-    ///   file is never given out again; otherwise it is forgotten, and may be
-    ///   asked for once more. What is queued stays. With nothing under way,
-    ///   nothing changes.
+    /// - MX-10: nothing changes unless `id` is the one under way. If it is,
+    ///   nothing is under way any more. If a download was started, the file is
+    ///   never given out again; otherwise it is forgotten, and may be asked for
+    ///   once more. What is queued stays.
     /// - MX-8: the function has no precondition and never panics.
-    pub fn ended(&mut self, asked_server: bool)
+    pub fn ended(&mut self, id: u64, asked_server: bool)
         ensures
-            final(self)@ == spec_after_end(old(self)@, asked_server),
-            final(self)@.running is None,
-            final(self)@.queued == old(self)@.queued,
-            old(self)@.running matches Some(id) ==> asked_server ==> final(self)@.asked == old(
+            final(self)@ == spec_after_end(old(self)@, id, asked_server),
+            // MX-10. Another file, or none under way: nothing changes.
+            old(self)@.running != Some(id) ==> final(self)@.running == old(self)@.running
+                && final(self)@.asked == old(self)@.asked,
+            // The one under way.
+            old(self)@.running == Some(id) ==> final(self)@.running is None,
+            old(self)@.running == Some(id) && asked_server ==> final(self)@.asked == old(
                 self,
             )@.asked.push(id),
-            old(self)@.running is None || !asked_server ==> final(self)@.asked == old(self)@.asked,
+            old(self)@.running == Some(id) && !asked_server ==> final(self)@.asked == old(
+                self,
+            )@.asked,
+            // What is queued stays in any case.
+            final(self)@.queued == old(self)@.queued,
     {
-        let _ = (&self.queued, self.running, &self.asked, asked_server);
+        let _ = (&self.queued, self.running, &self.asked, id, asked_server);
     }
 }
 
@@ -666,16 +750,20 @@ pub fn exif_kind(group: TagGroup, tag: u16) -> (r: Option<TraceKind>)
             ||| group is Image && (tag == 0x131 || tag == 0x13c)
             ||| group is Exif && (tag == 0xa439 || tag == 0xa43a || tag == 0xa43b || tag == 0xa43c)
         },
-        r == Some(TraceKind::Thumbnail) <==> group is Thumbnail,
+        // The small copy, where its data is said to be. Everything else of a
+        // directory after the first is `Other` or says nothing.
+        r == Some(TraceKind::Thumbnail) <==> {
+            ||| group is Image && (tag == 0x201 || tag == 0x202)
+            ||| group is Thumbnail && (tag == 0x111 || tag == 0x117 || tag == 0x201 || tag == 0x202)
+        },
         // What says nothing of anybody. Every other tag is `Other`.
         r is None <==> {
-            ||| group is Image && (tag == 0x100 || tag == 0x101 || tag == 0x102 || tag == 0x103
-                || tag == 0x106 || tag == 0x111 || tag == 0x112 || tag == 0x115 || tag == 0x116
-                || tag == 0x117 || tag == 0x11a || tag == 0x11b || tag == 0x11c || tag == 0x128
-                || tag == 0x12d || tag == 0x13d || tag == 0x13e || tag == 0x13f || tag == 0x142
-                || tag == 0x143 || tag == 0x144 || tag == 0x145 || tag == 0x201 || tag == 0x202
-                || tag == 0x211 || tag == 0x212 || tag == 0x213 || tag == 0x214 || tag == 0x8769
-                || tag == 0x8825 || tag == 0xa005)
+            ||| (group is Image || group is Thumbnail) && (tag == 0x100 || tag == 0x101 || tag
+                == 0x102 || tag == 0x103 || tag == 0x106 || tag == 0x112 || tag == 0x115 || tag
+                == 0x116 || tag == 0x11a || tag == 0x11b || tag == 0x11c || tag == 0x128 || tag
+                == 0x12d || tag == 0x13d || tag == 0x13e || tag == 0x13f || tag == 0x142 || tag
+                == 0x143 || tag == 0x211 || tag == 0x212 || tag == 0x213 || tag == 0x214 || tag
+                == 0x8769 || tag == 0x8825)
             ||| group is Exif && (tag == 0x9000 || tag == 0x9101 || tag == 0x9102 || tag == 0xa000
                 || tag == 0xa001 || tag == 0xa002 || tag == 0xa003 || tag == 0xa005 || tag == 0xa217
                 || tag == 0xa300 || tag == 0xa301 || tag == 0xa302 || tag == 0xa401 || tag
@@ -688,6 +776,31 @@ pub fn exif_kind(group: TagGroup, tag: u16) -> (r: Option<TraceKind>)
         },
 {
     let _ = (group, tag);
+    None
+}
+
+/// Decides which kind of thing an entry of a video's track metadata gives away.
+/// The shell drops an entry without a value before it asks.
+///
+/// - MX-9: `None` only for how long, how wide and how high the video is. An
+///   entry kyubi does not know is [`TraceKind::Other`].
+/// - MX-8: the function has no precondition and never panics.
+pub fn track_kind(tag: TrackTag) -> (r: Option<TraceKind>)
+    ensures
+        r == spec_track_kind(tag),
+        // MX-9. The one kind whose value is shown of somebody else's file.
+        r == Some(TraceKind::Camera) <==> tag == TrackTag::Make || tag == TrackTag::Model,
+        // The kinds that are held back.
+        r == Some(TraceKind::Place) <==> tag == TrackTag::Place,
+        r == Some(TraceKind::Time) <==> tag == TrackTag::CreateDate,
+        r == Some(TraceKind::Person) <==> tag == TrackTag::Author,
+        r == Some(TraceKind::Software) <==> tag == TrackTag::Software,
+        r == Some(TraceKind::Other) <==> tag == TrackTag::Unknown,
+        // What says nothing of anybody.
+        r is None <==> tag == TrackTag::DurationMs || tag == TrackTag::Width || tag
+            == TrackTag::Height,
+{
+    let _ = tag;
     None
 }
 
@@ -1080,11 +1193,14 @@ pub proof fn lemma_mx7_a_tally_in_values()
 {
 }
 
-/// MX-9, by MX-1. A tag whose value is shown of somebody else's file stands in
-/// the picture's own directory or in the EXIF one, and is none of those that name
-/// a camera or hold free text. No tag of the GPS directory, of the interoperability one or of the small copy is
-/// ever shown, whatever its number.
-pub proof fn lemma_mx9_only_listed_tags_are_shown(group: TagGroup, tag: u16)
+/// MX-9, by MX-1. An EXIF tag whose value is shown of somebody else's file
+/// stands in the picture's own directory or in the EXIF one, and is not the
+/// maker's note, the comment or a serial number. What the maker and the model of
+/// a camera or a lens say is shown, and is text the file's writer chose. No tag
+/// of the GPS directory, of the interoperability one or of a directory after the
+/// first is ever shown, whatever its number. Of a video's track metadata the
+/// maker and the model are shown, and nothing else.
+pub proof fn lemma_mx9_only_listed_tags_are_shown(group: TagGroup, tag: u16, entry: TrackTag)
     ensures
         spec_exif_kind(group, tag) matches Some(kind) ==> spec_value_shown(kind, false) ==> {
             &&& group is Image || group is Exif
@@ -1098,6 +1214,36 @@ pub proof fn lemma_mx9_only_listed_tags_are_shown(group: TagGroup, tag: u16)
             TagGroup::Exif,
             tag,
         ) == Some(TraceKind::Exposure),
+        // What says nothing in the first directory says nothing in a later one.
+        spec_exif_kind(TagGroup::Image, tag) is None <==> spec_exif_kind(
+            TagGroup::Thumbnail,
+            tag,
+        ) is None,
+        spec_track_kind(entry) is Some && spec_value_shown(spec_track_kind(entry)->0, false)
+            <==> entry is Make || entry is Model,
+{
+}
+
+/// MX-9. An entry of a video's track metadata has the kind of the EXIF tag that
+/// says the same of a picture: Make, Model, Software, DateTime and
+/// DateTimeOriginal, ImageWidth and ImageLength, GPSLatitude, Artist, and a tag
+/// nobody has defined.
+pub proof fn lemma_mx9_a_video_is_named_as_a_picture()
+    ensures
+        ({
+            let image = |tag: u16| spec_exif_kind(TagGroup::Image, tag);
+            &&& spec_track_kind(TrackTag::Make) == image(271)
+            &&& spec_track_kind(TrackTag::Model) == image(272)
+            &&& spec_track_kind(TrackTag::Software) == image(305)
+            &&& spec_track_kind(TrackTag::CreateDate) == image(306)
+            &&& spec_track_kind(TrackTag::CreateDate) == spec_exif_kind(TagGroup::Exif, 36867)
+            &&& spec_track_kind(TrackTag::Width) == image(256)
+            &&& spec_track_kind(TrackTag::Height) == image(257)
+            &&& spec_track_kind(TrackTag::DurationMs) is None
+            &&& spec_track_kind(TrackTag::Place) == spec_exif_kind(TagGroup::Gps, 2)
+            &&& spec_track_kind(TrackTag::Author) == image(315)
+            &&& spec_track_kind(TrackTag::Unknown) == image(65535)
+        }),
 {
 }
 
@@ -1109,6 +1255,7 @@ pub proof fn lemma_mx9_tags_in_values()
             let image = |tag: u16| spec_exif_kind(TagGroup::Image, tag);
             let exif = |tag: u16| spec_exif_kind(TagGroup::Exif, tag);
             let gps = |tag: u16| spec_exif_kind(TagGroup::Gps, tag);
+            let later = |tag: u16| spec_exif_kind(TagGroup::Thumbnail, tag);
             // Make, Model, Orientation, XResolution, DateTime, Artist, Copyright,
             // XPAuthor, HostComputer, CameraSerialNumber.
             &&& image(271) == Some(TraceKind::Camera)
@@ -1135,6 +1282,19 @@ pub proof fn lemma_mx9_tags_in_values()
             &&& image(33723) == Some(TraceKind::Other)
             &&& image(65535) == Some(
                 TraceKind::Other,
+            )
+            // StripOffsets, StripByteCounts, TileOffsets, TileByteCounts and
+            // InteroperabilityIFDPointer, which have no place there, and
+            // JPEGInterchangeFormat and its length, which name a small copy.
+            &&& image(273) == Some(TraceKind::Other)
+            &&& image(279) == Some(TraceKind::Other)
+            &&& image(324) == Some(TraceKind::Other)
+            &&& image(325) == Some(TraceKind::Other)
+            &&& image(40965) == Some(TraceKind::Other)
+            &&& exif(40965) is None
+            &&& image(513) == Some(TraceKind::Thumbnail)
+            &&& image(514) == Some(
+                TraceKind::Thumbnail,
             )
             // ExposureTime, FNumber, PhotographicSensitivity, FocalLength,
             // Flash, FocalLengthIn35mmFilm, SubjectDistanceRange.
@@ -1193,8 +1353,26 @@ pub proof fn lemma_mx9_tags_in_values()
             &&& spec_exif_kind(TagGroup::Interop, 2) is None
             &&& image(2) == Some(TraceKind::Other)
             &&& exif(2) == Some(TraceKind::Other)
-            &&& spec_exif_kind(TagGroup::Thumbnail, 2) == Some(TraceKind::Thumbnail)
-            &&& spec_exif_kind(TagGroup::Thumbnail, 271) == Some(TraceKind::Thumbnail)
+            &&& later(2) == Some(
+                TraceKind::Other,
+            )
+            // In a directory after the first: Compression, Orientation,
+            // XResolution and ExifIFDPointer; the four that say where the small
+            // copy is; and Make, DateTime, TileOffsets, ExposureTime and
+            // InteroperabilityIFDPointer.
+            &&& later(259) is None
+            &&& later(274) is None
+            &&& later(282) is None
+            &&& later(34665) is None
+            &&& later(273) == Some(TraceKind::Thumbnail)
+            &&& later(279) == Some(TraceKind::Thumbnail)
+            &&& later(513) == Some(TraceKind::Thumbnail)
+            &&& later(514) == Some(TraceKind::Thumbnail)
+            &&& later(271) == Some(TraceKind::Other)
+            &&& later(306) == Some(TraceKind::Other)
+            &&& later(324) == Some(TraceKind::Other)
+            &&& later(33434) == Some(TraceKind::Other)
+            &&& later(40965) == Some(TraceKind::Other)
         }),
 {
 }
@@ -1213,7 +1391,7 @@ pub proof fn lemma_mx10_first_in_first_out_and_nothing_is_lost(
 {
 }
 
-/// MX-10. A file the server was asked for is never given out again, whatever is
+/// MX-10. A file a download was started for is never given out again, whatever is
 /// called afterwards.
 pub proof fn lemma_mx10_never_asked_for_again(checks: ChecksModel, calls: Seq<CheckCall>, id: u64)
     requires
@@ -1227,11 +1405,14 @@ pub proof fn lemma_mx10_never_asked_for_again(checks: ChecksModel, calls: Seq<Ch
 {
 }
 
-/// MX-10. At most one is under way: until one is said to have ended, calls give
-/// out one file at the most, and none if one was under way before.
+/// MX-10. At most one is under way: until the one under way is said to have
+/// ended, calls give out one file at the most, and none if one was under way
+/// before, whatever is said of other files.
 pub proof fn lemma_mx10_one_at_a_time(checks: ChecksModel, calls: Seq<CheckCall>)
     requires
-        forall|i: int| 0 <= i < calls.len() ==> !(#[trigger] calls[i] is Ended),
+        forall|i: int|
+            0 <= i < calls.len() ==> ((#[trigger] calls[i]) matches CheckCall::Ended(id, _)
+                ==> checks.running is Some && checks.running != Some(id)),
     ensures
         spec_all_given(checks, calls).len() <= 1,
         checks.running is Some ==> spec_all_given(checks, calls).len() == 0,
@@ -1239,10 +1420,11 @@ pub proof fn lemma_mx10_one_at_a_time(checks: ChecksModel, calls: Seq<CheckCall>
 {
 }
 
-/// MX-10, in values. Two files, the first asked for three times: before, while
-/// and after the server was asked for it. The second is not downloaded at its
-/// first turn, since the rules had changed, and is given out again when it is
-/// asked for again.
+/// MX-10, in values. Two files, the first asked for before, while and after it
+/// is downloaded. That the second has ended is said too early, and that the first
+/// has is said twice: neither changes anything. No download is started for the
+/// second at its first turn, since the rules had changed, and it is given out
+/// again when it is asked for again.
 pub proof fn lemma_mx10_a_queue_in_values()
     ensures
         ({
@@ -1257,10 +1439,12 @@ pub proof fn lemma_mx10_a_queue_in_values()
                 CheckCall::Want(7),
             ];
             let then = seq![
-                CheckCall::Ended(true),
+                CheckCall::Ended(9, true),
+                CheckCall::Ended(7, true),
                 CheckCall::Want(7),
                 CheckCall::Next,
-                CheckCall::Ended(false),
+                CheckCall::Ended(7, true),
+                CheckCall::Ended(9, false),
                 CheckCall::Next,
                 CheckCall::Want(9),
                 CheckCall::Next,

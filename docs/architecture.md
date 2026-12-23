@@ -9145,7 +9145,10 @@ showing nothing, since then nobody warns anybody.
   of a preview: `media_loads` without a click, and at most 8 MiB, both
   as the event declares and as it arrives; one that declares no size is
   not fetched. A picture is an image message, or a file message that
-  declares an image type, which is how a client sends an original.
+  declares an image type, which is how a client sends an original,
+  unless it declares a type kyubi does not read for this: it reads JPEG,
+  PNG, WebP, HEIC and AVIF. An image message that declares no type
+  counts.
 - **Deleting** is the ordinary question before a deletion (D250). The
   details say that whoever has saved the file keeps it.
 - **Telling the sender.** `media::TellSender` opens the direct chat with
