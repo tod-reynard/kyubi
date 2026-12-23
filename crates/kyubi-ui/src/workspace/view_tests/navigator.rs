@@ -1462,4 +1462,5 @@ pub(super) fn settings(dir: &std::path::Path) -> Settings {
         new_file_format: FileFormat::Jsonc,
     })
     .expect("the settings load")
+    .with_memory_accounts()
 }

@@ -297,7 +297,8 @@ fn the_secret_clear_step_reads_its_setting(cx: &mut TestAppContext) {
         },
         new_file_format: FileFormat::Jsonc,
     })
-    .expect("the settings load");
+    .expect("the settings load")
+    .with_memory_accounts();
     cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
     let handle: Arc<dyn AccountHandle> = Arc::new(Verifying {
         acct: AcctId::new_random(),

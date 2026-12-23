@@ -4462,7 +4462,10 @@ document in brackets at the end of an entry is the one that raised it.
   account's rooms, to a file the user names, with a warning that it
   holds room IDs. The alternatives are a text view of the whole sealed
   file inside the app, or nothing.
-  [plans/settings-scopes.md](plans/settings-scopes.md)
+  [plans/settings-scopes.md](plans/settings-scopes.md) *Answered by the
+  user, 2026-12-23 ([D622](architecture.md#decision-records)):* one
+  account, room or space at a time, in the user's own editor, through a
+  temporary file that names nobody and keeps comments and formatting.
 
 - **Q423. What happens to a room's settings when the room is upgraded?**
   (Raised 2026-12-21, [D146](architecture.md#decision-records).) An
