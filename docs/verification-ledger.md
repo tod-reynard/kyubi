@@ -59009,3 +59009,92 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - The trim script lost its last minutes to a comparison of texts it
     made for each line. It should make that once for each accepted
     change.
+
+### 2026-12-23, Background tasks (what is kept, after a second audit), not verified
+
+- **Component and properties**:
+  [138. Background tasks](verification.md#138-background-tasks), BT-17
+  alone, in `kyubi-core::tasks`: `kept` takes the number of steps too,
+  and an act on one person or room is not written to the session file
+  ([D682](architecture.md#decision-records)). Specified and frozen
+  again. Not proved: the contract of `kept`. Every other function and
+  every lemma of the module is as proved in the entry above. BT-5 and
+  what the shell supplies are worded anew, with no change of the spec.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entry above.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes the shell
+  (Claude Code harness, a cloud container, Verus run there), at a
+  reasoning-effort setting of 8. The agent definition names Opus 5.5 at
+  `high`. No switch of model; no subagent was started. No proof role
+  yet.
+
+- **Size**: one line in the specification function, one clause in the
+  contract, and the two lemmas of BT-17 restated. The body of `kept` is
+  the prover's of before and leaves the number of steps out, so the
+  plain build warns of an argument that is not used.
+
+- **Effort**: one session. The frozen module, with
+  `cargo verus focus -p kyubi-core --locked -- --verify-module tasks`:
+  111 verified and 1 error, that of `kept`, in 2 min 29 s with the
+  build. Two of its clauses fail: the equality with the specification
+  function, and the one on fewer than two steps. The whole crate was not
+  run.
+
+- **Exec bugs a failed proof exposed**: none by a proof. The audit found
+  that `kept` kept an act on one person, which the contract of before
+  asked for.
+
+- **Second statements**: the clauses of `kept` by the kinds, by the
+  number of steps and by the ends, none of which names `quiet`;
+  `lemma_bt17_kept_in_values`, with an act on one person and on one room
+  that waits, is on its way or was cut off; and
+  `lemma_bt17_what_is_kept_can_be_gone_on_with`. Both lemmas are proved.
+
+- **Mutants**: (42) to (44) and (59) of the entry "Background tasks
+  (amended after its audit)" still hold. New misreadings, for the
+  specification function and the body together: (61) `kept` does not ask
+  for the number of steps; (62) a command on two is not kept. New slip:
+  (63) the body leaves out one step and not none. The specifier ran the
+  three on a copy outside the tree, with a throw-away body on which the
+  whole module verified (112 and 0). Verus refused each: (61) and (62)
+  by a literal clause and by the lemma in values, (63) by two clauses. A
+  body that always answers no is refused too. That is no independent
+  check (D84).
+
+- **Second check**: missing, as in the entries above. The row
+  "Background tasks" in verification.md's *Property tests in the shell*
+  asks for `kept` over every kind, every phase and up to three steps,
+  which covers the change; the item of `TODO.md` stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: this entry answers the second audit, of the freeze
+  `4da3417`, made on the same day after the proof. The specifier had its
+  points from the session that writes the shell and not its report; the
+  auditor's model is not known here. Accepted: `kept` and D682 (BT-17);
+  what a step is read back as; what is told of a broadcast whose account
+  stopped; when a task that was cut off goes; and a pause or a cancel
+  that crosses the gate's `Go`. In that last one the section says more
+  than the point did: a paused task says `Held`, not `Holding`, until
+  the worker's `Out` is heard, since the step still waits. Checked
+  against D680 to D682 and against the shell: `kyubi-matrix`'s
+  `account/steer.rs`, and `kyubi-ui`'s `tasks.rs`, `broadcast.rs` and
+  `acting.rs` in `workspace`. `kept` has no caller yet; it is planned in
+  `kyubi-ui`, for the session file. This freeze is not audited. On the
+  high-stakes list, BT-17 included; the owner has not read the top-level
+  statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body of `kept`, the verus-prover's; and what
+  the shell supplies and does, listed in the section.
+
+- **Notes**: `quiet` has the clause that the body of `kept` needs.

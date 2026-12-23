@@ -48,10 +48,11 @@ pub closed spec fn spec_quiet(kind: Kind, steps: nat) -> bool {
     kind is Save || kind is Images || steps < 2
 }
 
-/// BT-17. Whether a task is written to the session file: one on people or
-/// rooms that has not ended, or was cut off.
-pub closed spec fn spec_kept(kind: Kind, phase: Phase) -> bool {
+/// BT-17. Whether a task is written to the session file: one on more than one
+/// person or room that has not ended, or was cut off.
+pub closed spec fn spec_kept(kind: Kind, steps: nat, phase: Phase) -> bool {
     &&& kind is People || kind is Rooms
+    &&& !spec_quiet(kind, steps)
     &&& match phase {
         Phase::Over(over) => over is Cut,
         _ => true,
@@ -1368,21 +1369,25 @@ pub fn quiet(kind: Kind, steps: usize) -> (quiet: bool)
     matches!(kind, Kind::Save | Kind::Images) || steps < 2
 }
 
-/// Whether a task is written to the session file, from its kind and how it
-/// stands.
+/// Whether a task is written to the session file, from its kind, how many
+/// steps it has and how it stands.
 ///
-/// - BT-17: one on people or rooms, while it is not over and when it was cut
-///   off. No other ever: a broadcast's rooms would link the accounts it goes
-///   through.
+/// - BT-17: one on two people or rooms or more, while it is not over and when
+///   it was cut off. No other ever: an act on one is quiet, and a broadcast's
+///   rooms would link the accounts it goes through.
 /// - BT-15: the function has no precondition and never panics.
-pub fn kept(kind: Kind, phase: Phase) -> (kept: bool)
+pub fn kept(kind: Kind, steps: usize, phase: Phase) -> (kept: bool)
     ensures
-        kept == spec_kept(kind, phase),
+        kept == spec_kept(kind, steps as nat, phase),
         // Never, and else by the end alone.
         kind is Settings || kind is Broadcast || kind is Save || kind is Images ==> !kept,
-        kind is People || kind is Rooms ==> (!kept <==> phase == Phase::Over(Over::Done) || phase
-            == Phase::Over(Over::Missed) || phase == Phase::Over(Over::Stopped)),
+        steps == 0 || steps == 1 ==> !kept,
+        steps >= 2 && (kind is People || kind is Rooms) ==> (!kept <==> phase == Phase::Over(
+            Over::Done,
+        ) || phase == Phase::Over(Over::Missed) || phase == Phase::Over(Over::Stopped)),
 {
+    // Unproved: the body from before `steps` was asked for. The prover writes
+    // what it leaves out.
     matches!(kind, Kind::People | Kind::Rooms) && match phase {
         Phase::Over(over) => matches!(over, Over::Cut),
         Phase::Running | Phase::Holding | Phase::Held | Phase::Ending => true,
@@ -2727,36 +2732,42 @@ pub proof fn lemma_bt16_what_is_listed_at_once_can_be_stopped(kind: Kind, steps:
 pub proof fn lemma_bt17_what_is_kept_can_be_gone_on_with(work: WorkModel)
     requires
         spec_holds(work),
-        spec_kept(work.kind, spec_phase(work)),
+        spec_kept(work.kind, work.items.len(), spec_phase(work)),
     ensures
         ({
             let back = spec_read_back(work.kind, work.items);
             &&& spec_phase(back) == Phase::Over(Over::Cut)
-            &&& spec_kept(back.kind, spec_phase(back))
+            &&& spec_kept(back.kind, back.items.len(), spec_phase(back))
             &&& spec_offers(back).again
-            &&& spec_kept(work.kind, spec_phase(spec_after(work, Act::Cut)))
+            &&& spec_kept(work.kind, work.items.len(), spec_phase(spec_after(work, Act::Cut)))
         }),
 {
     lemma_bt5_a_restart_is_a_cut(work);
 }
 
 /// BT-17, in values: commands on people and rooms with one step done and one
-/// that waits, is on its way or has ended, whatever the user wants of them; and
-/// the same of settings and of a broadcast, which are never kept.
+/// that waits, is on its way or has ended, whatever the user wants of them; the
+/// same of settings and of a broadcast, which are never kept; and an act on one
+/// person or room, which is not either, however it stands.
 pub proof fn lemma_bt17_kept_in_values(wish: Wish)
     ensures
         ({
-            let work = |kind: Kind, last: Item, cut: bool|
-                WorkModel { items: seq![Item::Done, last], kind, wish, cut };
-            &&& spec_kept(Kind::Rooms, spec_phase(work(Kind::Rooms, Item::Waiting, false)))
-            &&& spec_kept(Kind::People, spec_phase(work(Kind::People, Item::Out, false)))
-            &&& spec_kept(Kind::Rooms, spec_phase(work(Kind::Rooms, Item::NotSent, true)))
-            &&& !spec_kept(Kind::Rooms, spec_phase(work(Kind::Rooms, Item::Done, false)))
-            &&& !spec_kept(Kind::Rooms, spec_phase(work(Kind::Rooms, Item::Failed, false)))
-            &&& !spec_kept(Kind::Rooms, spec_phase(work(Kind::Rooms, Item::NotSent, false)))
-            &&& !spec_kept(Kind::Settings, spec_phase(work(Kind::Settings, Item::Waiting, false)))
-            &&& !spec_kept(Kind::Broadcast, spec_phase(work(Kind::Broadcast, Item::Waiting, false)))
-            &&& !spec_kept(Kind::Broadcast, spec_phase(work(Kind::Broadcast, Item::NotSent, true)))
+            let kept = |kind: Kind, items: Seq<Item>, cut: bool|
+                spec_kept(kind, items.len(), spec_phase(WorkModel { items, kind, wish, cut }));
+            &&& kept(Kind::Rooms, seq![Item::Done, Item::Waiting], false)
+            &&& kept(Kind::People, seq![Item::Done, Item::Out], false)
+            &&& kept(Kind::Rooms, seq![Item::Done, Item::NotSent], true)
+            &&& !kept(Kind::Rooms, seq![Item::Done, Item::Done], false)
+            &&& !kept(Kind::Rooms, seq![Item::Done, Item::Failed], false)
+            &&& !kept(Kind::Rooms, seq![Item::Done, Item::NotSent], false)
+            &&& !kept(Kind::Settings, seq![Item::Done, Item::Waiting], false)
+            &&& !kept(Kind::Broadcast, seq![Item::Done, Item::Waiting], false)
+            &&& !kept(Kind::Broadcast, seq![Item::Done, Item::NotSent], true)
+            &&& !kept(Kind::People, seq![Item::Waiting], false)
+            &&& !kept(Kind::People, seq![Item::Out], false)
+            &&& !kept(Kind::People, seq![Item::Unclear], true)
+            &&& !kept(Kind::Rooms, seq![Item::Waiting], false)
+            &&& !kept(Kind::Rooms, seq![Item::NotSent], true)
         }),
 {
     assert(seq![Item::Done, Item::Waiting][1] is Waiting);

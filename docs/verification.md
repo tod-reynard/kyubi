@@ -245,7 +245,7 @@ attempt, successful or not, is recorded in
 | 128 | The room's sidebar | `kyubi-core::room_sidebar` | RB-1 to RB-7 | A timeline panel's one sidebar, its room's members or threads, is drawn beside the messages where both fit and over them only while it has the panel's keys; a list's button is on exactly while its list is drawn, and a press on it hides a list that is drawn and shows one that is not, with the keys only where both do not fit; the keys' own action shows its list with them; giving or taking the keys changes no list; a thread's new split leaves the sidebar beside the messages where the thread still gets its least width ([D610, D611, D613](architecture.md#decision-records)) |
 | 129 | Sealed settings | `kyubi-core::sealed_settings` | SD-1 to SD-8 | An account's settings count as unread wherever a file that is there could not be read or the plain and the sealed one say different things, a sealed file that did not open is never written over, and the old plain file goes only when the sealed one holds the same; while sealed settings are edited as text, every new text without a mistake is taken and no other, the session ends only when asked to, "Done" keeps a file that holds a mistake, a text that could not be applied, or something that could not be read, and a change made in the app is written to the file only where that writes over no save ([D620, D622](architecture.md#decision-records)); specified 2026-12-23 and revised after its audit and verified the same day |
 | 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
-| 138 | Background tasks | `kyubi-core::tasks` | BT-1 to BT-18 | A task is one step for each person, room or setting; a step whose end is known never changes again, and one that was sent is never said not to have been; the task is over exactly when no step waits or is on its way, and says how; it offers to pause, go on, cancel and try again only where that does something, and says that it is paused only once nothing is on its way; no request begins while it is paused, after it was cancelled, once it is over, or before the pause the homeserver asked for has passed, up to an hour; one that was cut off, by a stop or by a restart, says so, and nothing of it goes on by itself; what is left to ask about leaves out what was done, what the rules refused and a message that may still go out by itself; only commands on people and rooms are kept over a restart; a slow task is listed after five seconds and for two at least, others at once and until cleared, fifty at most beside those that were cut off ([D680, D681, D682](architecture.md#decision-records)); specified, audited, revised, frozen again and verified 2026-12-23 |
+| 138 | Background tasks | `kyubi-core::tasks` | BT-1 to BT-18 | A task is one step for each person, room or setting; a step whose end is known never changes again, and one that the task was told is on its way is never said not to have been sent; the task is over exactly when no step waits or is on its way, and says how; it offers to pause, go on, cancel and try again only where that does something, and says that it is paused only once nothing is on its way; no request begins while it is paused, after it was cancelled, once it is over, or before the pause the homeserver asked for has passed, up to an hour; one that was cut off, by a stop or by a restart, says so, and nothing of it goes on by itself; what is left to ask about leaves out what was done, what the rules refused and a message that may still go out by itself; only commands on more than one person or room are kept over a restart; a slow task is listed after five seconds and for two at least, others at once and until cleared, fifty at most beside those that were cut off ([D680, D681, D682](architecture.md#decision-records)); specified, audited, revised, frozen again and verified 2026-12-23; `kept` (BT-17) narrowed after a second audit the same day and not proved again yet |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -34178,8 +34178,12 @@ same day, and revised and frozen again after that (ledger entries
 "Background tasks", "The audit of background tasks and of a run that is
 held" and "Background tasks (amended after its audit)"). All of it is
 proved since the same day against that second freeze (ledger entry
-"Background tasks and a run that is held, verified"). The revision had
-not been audited when it was proved. It is on the
+"Background tasks and a run that is held, verified"). That freeze was
+audited on the same day too, but only after it was proved. The answer to
+that audit changed one function, `kept` (BT-17), and the words of this
+section (ledger entry "Background tasks (what is kept, after a second
+audit)"). The body of `kept` is not proved against its new contract yet;
+everything else is. The component is on the
 [high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule):
 it decides whether another ban goes out after a cancel.
 
@@ -34190,7 +34194,7 @@ pub enum Kind { People, Rooms, Settings, Broadcast, Save, Images }
 pub struct Can { pub hold: bool, pub end: bool }
 pub fn can(kind: Kind) -> Can;
 pub fn quiet(kind: Kind, steps: usize) -> bool;
-pub fn kept(kind: Kind, phase: Phase) -> bool;
+pub fn kept(kind: Kind, steps: usize, phase: Phase) -> bool;
 
 pub enum Item { Waiting, Out, Done, Refused, Failed, Unclear, NotSent }
 pub enum Wish { Go, Hold, End }
@@ -34269,6 +34273,12 @@ does not prove:
   the time of the answer as `now_ms`, and how often this step was put
   off before as `had`. `asked_ms` is none where the homeserver named no
   time, or a date, which is what its own clock says.
+- **A pause or a cancel may cross the gate's `Go`.** It can come after
+  that answer and before the worker's `Out` is heard. The request then
+  still goes out, and nothing takes it back. Until `Out` is heard the
+  step still waits, so a cancelled task says `Ending` and a paused one
+  says `Held` for that moment. From `Out` until the answer the task says
+  `Ending` or `Holding`.
 - Once the gate says `End`, the worker reports each step that waits as
   `NotSent`, and a request it gave up as `Unclear`. Until it has, the
   task says that it is ending.
@@ -34280,8 +34290,11 @@ does not prove:
   [49. Sending to several rooms](#49-sending-to-several-rooms) says when
   the next message goes, and not `gate`. When one of its accounts stops
   midway the others go on, so the steps of that account are told by
-  `hear`, as `NotSent` or `Unclear`. `cut` is only for the end of kyubi
-  or of all its accounts.
+  `hear`: one that was not reached as `Failed`, since nothing was sent
+  and it can be sent again, and one that may still go out by itself as
+  `Unclear`. `NotSent` is told only of the steps that were left when the
+  user stopped the broadcast. `cut` is only for the end of kyubi or of
+  all its accounts.
 - The times of an `Entry` and `now_ms` come from one clock that does not
   go back within a run of kyubi.
 - An `Entry`'s `quiet` is the answer of `quiet` for the task, `over` is
@@ -34289,11 +34302,18 @@ does not prove:
   `seen` when the view was on screen since. `spoken` is asked with the
   entry as it stood right before the end was entered, and with the time
   that is entered.
-- What `kept` says is asked whenever a task's phase changed. A task that
-  `outlived` names or that the user cleared goes from the session file
-  too. What is read back is what was written last: a step that ended
-  after that is asked about again, and one that went out after it is
-  called never sent. How often the shell writes is its own choice.
+- What `kept` says is asked whenever a task's phase changed, with the
+  number of its steps. How often the shell writes is its own choice.
+- **What is read back is what was written last.** A step whose end was
+  not written yet comes back by the state that was: one written as `Out`
+  as `Unclear`, though its end may have been known, and one written as
+  waiting as `NotSent`, though its request may have gone out since, and
+  may have been carried out. Both are asked about again, in the
+  command's own question, which reads the rooms afresh.
+- **A cut-off task goes as a whole**, its entry in the list and what is
+  kept of it in the session file: when the user agrees to its question
+  again (opening the question is not enough), when they clear it, or
+  when its account is removed.
 
 **Properties.** The seven states of a step: it waits; its request is on
 its way (`Out`); it is done, refused, failed or unclear; or it was never
@@ -34311,14 +34331,15 @@ sent. The last five are ends.
   `lemma_bt2_a_command_in_values`, a whole command.
 - BT-2. Phases. A task is over exactly when no step waits or is on its
   way. Until then it is, by what the user wants, running, ending, or
-  paused, which it is said to be (`Held`) only once no request that acts
-  is on its way, and until then `Holding`. One that is over was cut off
-  (`Cut`); else it is done, when every step is; else it was stopped,
-  when the user cancelled it and a step was never sent; else it has
-  missed something. A task that is over does not change any more. Second
-  statements: the clauses of `phase`, by the steps themselves; the two
-  lemmas in values, `lemma_bt2_a_command_in_values` and
-  `lemma_bt2_ends_in_values`; and `lemma_bt2_the_end_is_for_good`.
+  paused, which it is said to be (`Held`) only where no request that
+  acts is on its way, as far as the task was told, and until then
+  `Holding`. One that is over was cut off (`Cut`); else it is done, when
+  every step is; else it was stopped, when the user cancelled it and a
+  step was never sent; else it has missed something. A task that is over
+  does not change any more. Second statements: the clauses of `phase`,
+  by the steps themselves; the two lemmas in values,
+  `lemma_bt2_a_command_in_values` and `lemma_bt2_ends_in_values`; and
+  `lemma_bt2_the_end_is_for_good`.
 - BT-3. Offers. To pause: when the kind of task can (BT-16), it was
   neither paused nor cancelled, and a step waits. To go on: when it is
   paused and not over. To cancel: when the kind can, it is not over and
@@ -34337,10 +34358,14 @@ sent. The last five are ends.
   request crosses the cancel.
 - BT-5. Cut off. When the worker is gone, a step that waited was never
   sent, one on its way is unclear, and the others are as they were. A
-  task that was over already stays as it was. After a restart, what was
-  kept of a task gives the same task, cut off: whenever it was kept,
-  before the worker was gone or after, and also when it is read back a
-  second time. Second statements: the clauses of `cut` and `cut_off`,
+  task that was over already stays as it was. After a restart the same
+  holds of the states that were written last: a step written as waiting
+  comes back as never sent, one written as on its way as unclear, and
+  one written with its end has that end. So what is read back is the
+  task as a cut at the moment of writing would have left it, whether it
+  was written before the worker was gone or after, and also when it is
+  read back a second time. What became of a step after the last writing
+  is not in it. Second statements: the clauses of `cut` and `cut_off`,
   state by state; `lemma_bt5_a_restart_is_a_cut` and
   `lemma_bt5_a_cut_in_values`.
 - BT-6. Tally. Each step is counted once, by its state. Second
@@ -34411,11 +34436,12 @@ sent. The last five are ends.
   than two steps. Second statements: the clauses of `can` and `quiet`,
   by the kinds; `lemma_bt16_kinds_in_values`; and
   `lemma_bt16_what_is_listed_at_once_can_be_stopped`.
-- BT-17. What is kept. A command on people or on rooms is written to the
-  session file while it is not over, paused or being cancelled too, and
-  when it was cut off; not once it ended otherwise. No other kind ever
-  is. Second statements: the clauses of `kept`, one by the kinds and one
-  by the ends; `lemma_bt17_kept_in_values`; and
+- BT-17. What is kept. A command on more than one person or room is
+  written to the session file while it is not over, paused or being
+  cancelled too, and when it was cut off; not once it ended otherwise.
+  An act on one person or room never is, and no other kind ever is.
+  Second statements: the clauses of `kept`, one by the kinds, one by the
+  number of steps and one by the ends; `lemma_bt17_kept_in_values`; and
   `lemma_bt17_what_is_kept_can_be_gone_on_with`: read back, it is cut
   off, is kept still and has something left to ask about.
 - BT-18. The homeserver's pause. The account's bulk work waits from the
@@ -34455,8 +34481,9 @@ sent. The last five are ends.
    stopped, or when kyubi quit, says that it was cut off, and is offered
    again.
 8. **A step can be reported as never sent without a cancel.** The task
-   is then `Missed`, not `Stopped`. That is how a message to several
-   rooms ends when one of its accounts stopped.
+   is then `Missed`, not `Stopped`. A message to several rooms does not
+   end so: when one of its accounts stopped, the steps that were not
+   reached have failed, and it is `Missed` for that.
 9. **`left` holds what is unclear, but for a message.** Asked about
    again, such a person or room is read and judged afresh. For a message
    that is no help.
@@ -34476,11 +34503,9 @@ sent. The last five are ends.
     at its last millisecond.
 15. **The fifty are of all tasks that are not quiet, have ended and were
     not cut off**, those nobody has looked at included.
-16. **A quiet task that was cut off is forgotten like any quiet one.**
-    `kept` does not ask how many a command is about, so an act on one
-    person that was under way when kyubi quit is written to the session
-    file; read back it is quiet and over, so it is never listed, and
-    `outlived` names it at once.
+16. **A quiet task that was cut off is forgotten like any quiet one**,
+    and is not written to the session file: an act on one person that
+    was under way when kyubi quit is not heard of again.
 17. **"Put off five times" are five that were sent again.** The sixth
     answer in a row that asks for a pause ends the step, as the code
     before this did.
@@ -34519,6 +34544,15 @@ to F14:
   is in D681 now. F14: a reading of
   [component 49](#49-sending-to-several-rooms) on when a run is held was
   wrong, and is corrected there.
+
+**What the second audit changed.** The second freeze was audited after
+its proof. `kept` could not see how many steps a task has, so an act on
+one person was written to the session file, against
+[D682](architecture.md#decision-records): BT-17 and reading 16. The rest
+is in the words of this section: what a step is read back as (BT-5),
+what is told of a broadcast whose account stopped (reading 8), when a
+task that was cut off goes, and a pause or a cancel that crosses the
+gate's `Go`.
 
 **Not proved.** Everything under *What the shell supplies*, above all
 that a worker asks the gate before each step and before each act and
