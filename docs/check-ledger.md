@@ -5685,6 +5685,20 @@ Backfilled on 2026-12-19 (issue 2).
   it makes.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, the palette's entries for a room's level, slip
+
+- **Check**: `kyubi-ui`'s `every_entry_does_something_from_*`, before
+  any push.
+- **Change under test**: `notifications::Levels` and `SetLevel` (D500).
+- **What failed**: each new entry said "Refused: the account has
+  stopped".
+- **Cause**: the test's stand-in for an account dropped the question for
+  a room's settings unanswered, which nothing in the palette had asked
+  before.
+- **Bug**: none.
+- **Follow-up**: the stand-in answers both room settings commands.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, verusfmt on the frozen spec of `image_packs`, slip
 
 - **Check**: `check.yml`'s `fmt-check-changed` (`verusfmt --check`
@@ -5715,6 +5729,24 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the start leaves the accounts for `main` once they are
   shown.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, two tests of the marks after their last changes, slip
+
+- **Check**: the whole workspace's tests in the cloud container, before
+  the landing.
+- **Change under test**: the marks by level (D501) and the round number
+  on the space rail.
+- **What failed**: `kyubi-ctl`'s
+  `snapshot_as_aria_text_is_ascii_and_names_refs`, which looked for the
+  room's old number, and `kyubi-ui`'s
+  `a_space_s_unread_dot_takes_its_colour`, which looked for the number's
+  colour where only its edge is drawn.
+- **Cause**: only the tests of the modules concerned had been run after
+  each change.
+- **Bug**: none.
+- **Follow-up**: the first expects the new number; the number's name is
+  on the number again.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-23, four slips in custom emoji and stickers, slip
@@ -5854,3 +5886,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test asks for the new rule, in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, clippy of the feature switches, slip
+
+- **Check**: clippy, `check` on CI (run 51342160453), and the same in
+  the cloud container over the whole workspace, to see every finding at
+  once.
+- **Change under test**: a feature's switch turns all of it off (D650).
+- **What failed**: `assertions_on_result_states` in a settings test,
+  `unwrap_in_result` in a view test's stand-in for an actor, and
+  `too_many_arguments` for `flag_meta`, whose eighth is the flag's
+  widest scope.
+- **Cause**: the tests had run in the container, and clippy had not.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.

@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 62;
+pub const PROTOCOL_VERSION: u32 = 63;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -542,6 +542,10 @@ pub struct QuietDialogSnapshot {
     pub text: String,
     /// Its buttons, by the last part of their IDs, `kyubi.quiet.choice.<id>`.
     pub choices: Vec<String>,
+    /// The button of the level that is set, in the dialog of the levels
+    /// (protocol 62, D500).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<String>,
     /// Which button is selected, from 0.
     pub selected: usize,
 }
@@ -768,7 +772,7 @@ pub enum PanelModel {
         #[serde(default)]
         members: Option<Box<PanelModel>>,
         /// The room's threads at the timeline's side, while they are drawn: a
-        /// `ThreadList` model of the panel's room (protocol 62).
+        /// `ThreadList` model of the panel's room (protocol 63).
         #[serde(default)]
         threads: Option<Box<PanelModel>>,
     },
@@ -1614,7 +1618,7 @@ pub struct ThreadEntrySnapshot {
     pub mentioned: bool,
     /// Whether it is selected.
     pub selected: bool,
-    /// Whether a thread panel shows the thread (protocol 62).
+    /// Whether a thread panel shows the thread (protocol 63).
     #[serde(default)]
     pub open: bool,
 }
@@ -1826,6 +1830,14 @@ pub struct TabSnapshot {
     pub name: String,
     /// Whether it is the chosen tab.
     pub selected: bool,
+    /// Whether anything unread in its rooms shows a mark (protocol 62,
+    /// D501).
+    #[serde(default)]
+    pub unread: bool,
+    /// The number it shows: the mentions and keywords in its rooms
+    /// (protocol 62, D501).
+    #[serde(default)]
+    pub mentions: u64,
 }
 
 /// One room entry of the navigator's tree.
@@ -1849,18 +1861,24 @@ pub struct EntrySnapshot {
     pub open: bool,
     /// Whether it is selected.
     pub selected: bool,
-    /// Whether the room shows as unread (the core's room badge, TH-7).
+    /// Whether it shows a mark: something unread that the room's level does
+    /// not hide, or that a folded subspace hides (D501).
     #[serde(default)]
     pub unread: bool,
-    /// The badge's count (TH-6).
+    /// The number it shows, which since protocol 62 is that of its
+    /// mentions (D501).
     #[serde(default)]
     pub count: u64,
-    /// The badge's unread mentions (TH-6).
+    /// The unread mentions and keywords.
     #[serde(default)]
     pub mentions: u64,
     /// Whether the room is muted for a while (protocol 42, D340).
     #[serde(default)]
     pub muted: bool,
+    /// How much the room notifies, as `notifications.level` names it; none
+    /// for a space, and before the account has said (protocol 62, D500).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<String>,
     /// The account's membership where it is not joined: `invited`, or
     /// `asked` for its request to join (protocol 39).
     #[serde(default, skip_serializing_if = "Option::is_none")]

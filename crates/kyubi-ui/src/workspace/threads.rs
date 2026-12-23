@@ -767,7 +767,7 @@ pub(super) fn room_badge_text(badge: RoomBadge) -> String {
 }
 
 /// How many mentions, in words.
-fn mentions_text(count: u64) -> String {
+pub(super) fn mentions_text(count: u64) -> String {
     match count {
         1 => "1 mention".to_owned(),
         _ => format!("{count} mentions"),

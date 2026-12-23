@@ -1186,6 +1186,7 @@ proptest! {
 /// rules flag (D62). Every identifier is synthetic.
 mod facts {
     use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
     use futures_util::{Stream, StreamExt as _};
@@ -1195,19 +1196,22 @@ mod facts {
     };
     use kyubi_matrix::account::Threading;
     use kyubi_matrix::account::actor::AccountEvent;
+    use kyubi_matrix::account::levels::Levels;
     use kyubi_matrix::account::notify::{
         NotifyFacts, ProfileIds, ReadPart, ThreadsActive, Watch, watch_from,
     };
     use kyubi_matrix::account::own_users::{OwnUsers, ProfileUsers};
-    use kyubi_matrix::account::room_settings::RoomSettingsLookups;
+    use kyubi_matrix::account::room_settings::{RoomRequest, RoomSettingsLookups, RoomsOwn};
     use kyubi_matrix::account::rows::Keys;
     use kyubi_matrix::storage::AcctId;
     use matrix_sdk::Client;
     use matrix_sdk::ruma::events::receipt::{ReceiptThread, ReceiptType};
     use matrix_sdk::ruma::events::{AnySyncStateEvent, AnySyncTimelineEvent, AnyTimelineEvent};
+    use matrix_sdk::ruma::push::Ruleset;
     use matrix_sdk::ruma::serde::Raw;
-    use matrix_sdk::ruma::{RoomId, event_id, room_id, user_id};
+    use matrix_sdk::ruma::{RoomId, device_id, event_id, room_id, user_id};
     use matrix_sdk::test_utils::mocks::{MatrixMockServer, RoomMessagesResponseTemplate};
+    use matrix_sdk_base::crypto::{EncryptionSettings, OlmMachine};
     use matrix_sdk_test::JoinedRoomBuilder;
     use matrix_sdk_test::event_factory::EventFactory;
     use serde_json::{Value, json};
@@ -1223,13 +1227,17 @@ mod facts {
         room_id!("!notify:hs.test")
     }
 
+    /// A message that mentions the account, so that it notifies at the level
+    /// a room has where nothing is set (D500).
     fn message(id: &str, sender: &str, body: &str) -> Raw<AnySyncTimelineEvent> {
         serde_json::from_value(json!({
             "type": "m.room.message",
             "event_id": id,
             "sender": sender,
             "origin_server_ts": 1_000,
-            "content": { "msgtype": "m.text", "body": body },
+            "content": {
+                "msgtype": "m.text", "body": body, "m.mentions": { "user_ids": [OWN] },
+            },
         }))
         .expect("a raw event")
     }
@@ -1261,33 +1269,314 @@ mod facts {
     }
 
     /// A settings route that answers each key from `values`, and nothing
-    /// for a key it does not hold, except that quiet hours it does not name
-    /// have their defaults.
-    fn lookups(mut values: HashMap<&'static str, Value>) -> RoomSettingsLookups {
+    /// for a key it does not hold, except that quiet hours and levels it does
+    /// not name have their defaults.
+    fn lookups(values: HashMap<&'static str, Value>) -> RoomSettingsLookups {
+        let values = with_defaults(values);
+        let (route, mut asked) = RoomSettingsLookups::channel();
+        tokio::spawn(async move {
+            while let Some(request) = asked.recv().await {
+                answer(request, &values);
+            }
+        });
+        route
+    }
+
+    /// `values`, with the defaults of the settings every lookup asks for.
+    fn with_defaults(mut values: HashMap<&'static str, Value>) -> HashMap<&'static str, Value> {
         for (key, default) in [
             ("notifications.quiet_hours", json!(false)),
             ("notifications.quiet_from", json!("22:00")),
             ("notifications.quiet_to", json!("08:00")),
             ("notifications.quiet_days", json!(["monday"])),
             ("notifications.quiet_whole_days", json!([])),
+            ("notifications.level", json!("mentions")),
+            ("notifications.direct_level", json!("all")),
         ] {
             values.entry(key).or_insert(default);
         }
+        values
+    }
+
+    /// Answers a lookup from `values`.
+    fn answer(request: RoomRequest, values: &HashMap<&'static str, Value>) {
+        let request = match request {
+            RoomRequest::Rooms(lookup) => {
+                let level = RoomsOwn {
+                    value: values["notifications.level"].clone(),
+                    own: false,
+                    locked: false,
+                };
+                let _answered = lookup.reply.send(vec![Some(level); lookup.rooms.len()]);
+                return;
+            }
+            other => other,
+        };
+        let Some(lookup) = request.into_lookup() else {
+            return;
+        };
+        let answer = lookup
+            .keys
+            .iter()
+            .map(|k| values.get(k.as_str()).cloned())
+            .collect();
+        let _answered = lookup.reply.send(answer);
+    }
+
+    /// A route on which each setting has its default, and every room `level`,
+    /// set outside of it.
+    fn at_level(level: &str) -> RoomSettingsLookups {
+        lookups(values_at(level))
+    }
+
+    /// The settings behind [`at_level`].
+    fn values_at(level: &str) -> HashMap<&'static str, Value> {
+        HashMap::from([
+            ("notifications.enabled", json!(true)),
+            ("notifications.content", json!("generic")),
+            ("notifications.images", json!(false)),
+            ("notifications.show_account", json!(true)),
+            ("notifications.from_own_accounts", json!(false)),
+            ("notifications.muted", json!(false)),
+            ("notifications.level", json!(level)),
+        ])
+    }
+
+    /// Carol's machine, which encrypts for the room and hands its keys over
+    /// when the test says.
+    struct Carol(OlmMachine);
+
+    impl Carol {
+        async fn new() -> Self {
+            let machine = OlmMachine::new(user_id!("@carol:hs.test"), device_id!("CAROL")).await;
+            machine
+                .share_room_key(room(), std::iter::empty(), EncryptionSettings::default())
+                .await
+                .expect("a session");
+            Self(machine)
+        }
+
+        /// A message of hers, encrypted.
+        async fn says(&self, id: &str, mention: bool) -> Raw<AnySyncTimelineEvent> {
+            let users: &[&str] = if mention { &[OWN] } else { &[] };
+            let content = json!({
+                "msgtype": "m.text", "body": id, "m.mentions": { "user_ids": users },
+            });
+            let content = Raw::from_json_string(content.to_string()).expect("content");
+            let encrypted = self
+                .0
+                .encrypt_room_event_raw(room(), "m.room.message", &content)
+                .await
+                .expect("encrypted");
+            serde_json::from_value(json!({
+                "type": "m.room.encrypted", "event_id": id, "sender": SENDER,
+                "origin_server_ts": 1_000, "content": encrypted.content,
+            }))
+            .expect("a raw event")
+        }
+
+        /// Gives the client her keys.
+        async fn gives_keys(&self, client: &Client) {
+            let keys = self.0.store().export_room_keys(|_| true).await;
+            let machine = client.olm_machine_for_testing().await;
+            let store = machine.as_ref().expect("a machine").store();
+            store
+                .import_exported_room_keys(keys.expect("her keys"), |_, _| {})
+                .await
+                .expect("imported");
+        }
+    }
+
+    /// D500: at "Mentions and keywords" a message that comes before its key
+    /// is asked about once it is decrypted, so a mention still notifies, and
+    /// says that it is one; another message stays silent. What the user has
+    /// read or somebody deleted by then does not.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_mention_notifies_when_its_key_comes_late() {
+        for gone in ["", "read", "deleted"] {
+            let server = Server::new().await;
+            let ids = ProfileIds::default();
+            let route = Some(at_level("mentions"));
+            let (client, mut rx) = account(&server, &ids, route, synced()).await;
+            let carol = Carol::new().await;
+            server
+                .sync_room(
+                    &client,
+                    JoinedRoomBuilder::new(room())
+                        .add_state_event(member(OWN, "Me"))
+                        .add_state_event(encryption())
+                        .add_timeline_event(carol.says("$mention:hs.test", true).await)
+                        .add_timeline_event(carol.says("$plain:hs.test", false).await),
+                )
+                .await;
+            assert!(next(&mut rx).await.is_none(), "nobody can say yet");
+            let factory = EventFactory::new();
+            let after = JoinedRoomBuilder::new(room());
+            match gone {
+                "read" => {
+                    let receipt = factory.read_receipts().add(
+                        event_id!("$plain:hs.test"),
+                        client.user_id().expect("logged in"),
+                        ReceiptType::ReadPrivate,
+                        ReceiptThread::Unthreaded,
+                    );
+                    server
+                        .sync_room(&client, after.add_receipt(receipt.into_event()))
+                        .await;
+                }
+                "deleted" => {
+                    let redaction = factory
+                        .redaction(event_id!("$mention:hs.test"))
+                        .sender(user_id!("@carol:hs.test"))
+                        .event_id(event_id!("$gone:hs.test"));
+                    server
+                        .sync_room(&client, after.add_timeline_event(redaction))
+                        .await;
+                }
+                _ => {}
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            carol.gives_keys(&client).await;
+            let told = next(&mut rx).await;
+            if gone.is_empty() {
+                let told = told.expect("the mention notifies");
+                assert!(told.push_highlight && told.body == "$mention:hs.test");
+            } else {
+                assert!(told.is_none(), "{gone}");
+            }
+            assert!(next(&mut rx).await.is_none(), "the other one does not");
+        }
+    }
+
+    /// An event that a sync brings again, as when a room is opened, is not
+    /// asked about again: a level raised since does not make old messages
+    /// notify.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_event_heard_before_does_not_notify_at_a_new_level() {
+        let server = Server::new().await;
+        let ids = ProfileIds::default();
+        let level = Arc::new(Mutex::new("mentions"));
         let (route, mut asked) = RoomSettingsLookups::channel();
+        let now = Arc::clone(&level);
         tokio::spawn(async move {
             while let Some(request) = asked.recv().await {
-                let Some(lookup) = request.into_lookup() else {
-                    continue;
-                };
-                let answer = lookup
-                    .keys
-                    .iter()
-                    .map(|k| values.get(k.as_str()).cloned())
-                    .collect();
-                let _answered = lookup.reply.send(answer);
+                let values = with_defaults(values_at(*now.lock().expect("the level")));
+                answer(request, &values);
             }
         });
-        route
+        let (client, mut rx) = account(&server, &ids, Some(route), synced()).await;
+        let plain = |id: &str| -> Raw<AnySyncTimelineEvent> {
+            serde_json::from_value(json!({
+                "type": "m.room.message", "event_id": id, "sender": SENDER,
+                "origin_server_ts": 1_000, "content": { "msgtype": "m.text", "body": id },
+            }))
+            .expect("a raw event")
+        };
+        let part = || JoinedRoomBuilder::new(room()).add_state_event(member(OWN, "Me"));
+        let old = "$old:hs.test";
+        server
+            .sync_room(&client, part().add_timeline_event(plain(old)))
+            .await;
+        assert!(next(&mut rx).await.is_none(), "no mention");
+        *level.lock().expect("the level") = "all";
+        let again = part()
+            .add_timeline_event(plain(old))
+            .add_timeline_event(plain("$new:hs.test"));
+        server.sync_room(&client, again).await;
+        let told = next(&mut rx).await.expect("the new one notifies");
+        assert_eq!(told.body, "$new:hs.test");
+        assert!(next(&mut rx).await.is_none(), "the old one does not");
+    }
+
+    /// NL-3 in the actor: what each level lets through of an ordinary
+    /// message, a mention, a notice, a reply in a thread and a mention
+    /// deleted since. A rule another client made for the room comes before
+    /// the level set outside it, and what it holds back is heard of where
+    /// the room is set to more (D500).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_level_lets_through_what_it_names() {
+        let id = room().as_str();
+        let muted = json!({ "override": [{
+            "rule_id": id, "default": false, "enabled": true, "actions": [],
+            "conditions": [{ "kind": "event_match", "key": "room_id", "pattern": id }],
+        }] });
+        let mentions = json!({ "room": [{
+            "rule_id": id, "default": false, "enabled": true, "actions": [],
+        }] });
+        let every: &[&str] = &["plain", "mention", "reply"];
+        let few: &[&str] = &["mention", "reply"];
+        let cases = [
+            ("all", Value::Null, every),
+            ("mentions", Value::Null, few),
+            ("quiet", Value::Null, few),
+            ("mute", Value::Null, &[]),
+            ("all", muted, &[]),
+            ("all", mentions, few),
+        ];
+        for (level, more, expected) in cases {
+            let server = Server::new().await;
+            let ids = ProfileIds::default();
+            let threads = ThreadsActive::default();
+            threads.set(true);
+            let route = Some(at_level(level));
+            let (client, mut rx) =
+                account_from(&server, &ids, route, synced(), Some(0), threads).await;
+            if let Some(more) = more.as_object() {
+                let own = client.user_id().expect("logged in");
+                let mut rules =
+                    serde_json::to_value(Ruleset::server_default(own)).expect("the defaults");
+                for (kind, more) in more {
+                    let defaults = rules[kind].as_array().cloned().unwrap_or_default();
+                    let more = more.as_array().cloned().expect("a list");
+                    rules[kind] = more.into_iter().chain(defaults).collect();
+                }
+                let rules = json!({ "type": "m.push_rules", "content": { "global": rules } });
+                server
+                    .mock_sync()
+                    .ok_and_run(&client, |builder| {
+                        builder.add_custom_global_account_data(rules);
+                    })
+                    .await;
+            }
+            let event = |name: &str, content: Value| -> Raw<AnySyncTimelineEvent> {
+                serde_json::from_value(json!({
+                    "type": "m.room.message", "event_id": format!("${name}:hs.test"),
+                    "sender": SENDER, "origin_server_ts": 1_000, "content": content,
+                }))
+                .expect("a raw event")
+            };
+            let text = |body: &str| json!({ "msgtype": "m.text", "body": body });
+            let notice = json!({ "msgtype": "m.notice", "body": "notice" });
+            let mut reply = text("reply");
+            reply["m.relates_to"] = json!({ "rel_type": "m.thread", "event_id": "$root:hs.test" });
+            let gone: Raw<AnySyncTimelineEvent> = serde_json::from_value(json!({
+                "type": "m.room.message", "event_id": "$gone:hs.test", "sender": SENDER,
+                "origin_server_ts": 1_000, "content": {},
+                "unsigned": { "redacted_because": {
+                    "type": "m.room.redaction", "event_id": "$why:hs.test", "sender": SENDER,
+                    "origin_server_ts": 1_000, "content": { "redacts": "$gone:hs.test" },
+                } },
+            }))
+            .expect("a raw event");
+            server
+                .sync_room(
+                    &client,
+                    JoinedRoomBuilder::new(room())
+                        .add_state_event(member(OWN, "Me"))
+                        .add_timeline_event(event("plain", text("plain")))
+                        .add_timeline_event(message("$mention:hs.test", SENDER, "mention"))
+                        .add_timeline_event(event("notice", notice))
+                        .add_timeline_event(gone)
+                        .add_timeline_event(event("reply", reply)),
+                )
+                .await;
+            let mut heard = Vec::new();
+            while let Some(facts) = next(&mut rx).await {
+                assert_eq!(facts.push_highlight, facts.body == "mention");
+                heard.push(facts.body);
+            }
+            assert_eq!(heard, expected, "{level}, {more}");
+        }
     }
 
     /// The states of a room list whose first sync has completed, and
@@ -1414,14 +1703,16 @@ mod facts {
     ) -> (Client, mpsc::UnboundedReceiver<AccountEvent>) {
         let client = server.client_builder().build().await;
         let (events, rx) = mpsc::unbounded_channel();
+        let acct = AcctId::new_random();
         let task = watch_from(
             Watch {
-                acct: AcctId::new_random(),
+                acct,
                 client: client.clone(),
                 keys: Keys::default(),
                 ids: ids.clone(),
                 own_users,
-                lookups: route,
+                lookups: route.clone(),
+                levels: Levels::new(client.clone(), acct, route),
                 threads,
                 threading: Threading::On {
                     subscriptions: false,
@@ -1430,8 +1721,7 @@ mod facts {
             },
             states,
             started,
-        )
-        .await;
+        );
         tokio::spawn(task);
         // The task hears the list's state before the test's first sync.
         tokio::time::sleep(Duration::from_millis(200)).await;
@@ -1729,6 +2019,7 @@ mod facts {
             "content": {
                 "msgtype": "m.text",
                 "body": body,
+                "m.mentions": { "user_ids": [OWN] },
                 "m.relates_to": {
                     "rel_type": "m.thread",
                     "event_id": root,
@@ -1949,7 +2240,8 @@ mod facts {
         server: &MatrixMockServer,
         ids: &ProfileIds,
     ) -> (Client, mpsc::UnboundedReceiver<AccountEvent>) {
-        let (client, mut rx) = account(server, ids, None, synced()).await;
+        let route = at_level("all");
+        let (client, mut rx) = account(server, ids, Some(route), synced()).await;
         for heard in ["beginning", "heard"] {
             server.sync_room(&client, whole(room(), heard)).await;
             let facts = next(&mut rx).await.expect("it is reported");

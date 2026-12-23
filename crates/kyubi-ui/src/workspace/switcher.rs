@@ -21,11 +21,12 @@ use gpui::{
 };
 use kyubi_core::layout::{Axis, OpenKind, Side};
 use kyubi_core::switcher::{Place, PlaceKind, switcher_order};
+use kyubi_core::thread_rules::RoomBadge;
 use kyubi_matrix::account::actor::Tab;
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
 
 use super::identity::Element;
-use super::labels::{entry_badge, entry_calls, entry_label, entry_marks, membership_mark};
+use super::labels::{entry_badge, entry_label, entry_marks, membership_mark};
 use super::navigator_view::id_line;
 use super::{PanelKind, Workspace};
 use crate::accounts::{Reader, Text};
@@ -241,7 +242,8 @@ impl Workspace {
                     &[alias(entry), &model.label],
                 );
                 if let Some(facts) = places.facts.last_mut() {
-                    (facts.unread, facts.mentions) = entry_marks(entry);
+                    let marks = entry_marks(model, entry);
+                    (facts.unread, facts.mentions) = (marks.unread, marks.mentions > 0);
                 }
             }
         }
@@ -413,6 +415,15 @@ impl Workspace {
         model.rooms.iter().find(|r| r.room == room)
     }
 
+    /// The marks of a place that is a room, an invitation's dot too.
+    fn place_marks(&self, to: Destination) -> Option<RoomBadge> {
+        let Destination::Room(account, _) = to else {
+            return None;
+        };
+        let model = self.accounts.get(account)?;
+        Some(entry_marks(model, self.place_entry(to)?))
+    }
+
     /// What a place says it is, beside its name; nothing for a room.
     fn place_kind(to: Destination, entry: Option<&RoomEntry>) -> &'static str {
         match to {
@@ -435,8 +446,10 @@ impl Workspace {
                     .accounts
                     .get(account)
                     .map_or("", |a| a.name(Reader::Tree));
-                match self.place_entry(to) {
-                    Some(e) => entry_label(name, entry_badge(e), membership_mark(e), label),
+                match self.accounts.get(account).zip(self.place_entry(to)) {
+                    Some((model, e)) => {
+                        entry_label(name, entry_badge(model, e), membership_mark(e), label)
+                    }
                     None if matches!(to, Destination::Space(..)) => {
                         format!("{name}, space, as {label}")
                     }
@@ -455,7 +468,7 @@ impl Workspace {
     pub(crate) fn render_place(&self, places: &Places, to: Destination, title: &Text) -> Div {
         let t = &self.tokens;
         let entry = self.place_entry(to);
-        let badge = entry.map(entry_badge);
+        let marks = self.place_marks(to);
         let invited = entry.and_then(membership_mark);
         let (picture, account): (AnyElement, _) = match to {
             Destination::Room(account, room) => {
@@ -512,11 +525,12 @@ impl Workspace {
                 (holder.into_any_element(), None)
             }
         };
-        let unread = badge.filter(|b| b.unread);
+        // An invitation has its word in place of the dot.
+        let unread = marks.filter(|b| b.unread && invited.is_none());
         let address = places
             .namesake(to)
             .then(|| entry.map_or_else(String::new, |e| e.address.clone()));
-        let calls = entry.is_some_and(entry_calls);
+        let calls = marks.is_some_and(|b| b.unread);
         let several = self.live_accounts().len() > 1;
         let marker = account
             .filter(|_| several)
@@ -561,9 +575,9 @@ impl Workspace {
             .children(invited.map(|mark| self.word_pill(mark)))
             .children(unread.map(|b| {
                 if b.count > 0 {
-                    self.count_pill(b.count, b.mentions > 0)
+                    self.count_pill(b.count, true)
                 } else {
-                    self.unread_dot(b.mentions > 0)
+                    self.unread_dot()
                 }
             }))
             .child(

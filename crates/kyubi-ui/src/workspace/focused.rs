@@ -874,6 +874,7 @@ impl Workspace {
     pub(super) fn focused_model(&self, panel: u64, focus: u64, cx: &App) -> Option<ModelSnap> {
         let focused = self.focused.contexts.get(&focus)?;
         let model = self.accounts.get(focused.account)?;
+        let pins = self.pins_shown(focused.account, focused.room);
         let rows = focused
             .rows
             .iter()
@@ -899,7 +900,7 @@ impl Workspace {
                     _ => None,
                 },
                 undecryptable: r.content == RowContent::Undecryptable,
-                pinned: r.pinned,
+                pinned: r.pinned && pins,
                 pool: r.pool.map(|pool| self.pool_snap(pool)),
                 thread: None,
                 rich: Some(self.rich_snap(panel, (focused.account, focused.room), r, cx)),

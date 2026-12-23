@@ -1015,6 +1015,27 @@ pub proof fn lemma_gt4_reason_is_first_failed_check(
 {
 }
 
+/// GT-1, GT-4. The room predicate is the last check: without a room, a module
+/// is active exactly when the checks before it pass, and that is exactly when
+/// it is, in any room, active or stopped by the room predicate alone.
+pub proof fn lemma_gt4_the_room_check_is_last(
+    gate: CoreGate,
+    flag: bool,
+    server: ServerFacts,
+    facts: &RoomFacts,
+)
+    ensures
+        ({
+            let there = spec_resolve(gate, flag, server, Some(facts));
+            let whole = spec_resolve(gate, flag, server, None);
+            let checks = flag && spec_transport_allowed(gate.transport, server.policy) && !(
+            spec_tier(gate.server, server) is Unsupported) && !spec_capability_blocks(gate, server);
+            &&& whole.active <==> checks
+            &&& there.active || there.reason is Room <==> checks
+        }),
+{
+}
+
 /// GT-5. Determinism: the answer does not depend on the order of the
 /// entries in the server's versions, `unstable_features` and capabilities,
 /// nor on an entry being listed twice.

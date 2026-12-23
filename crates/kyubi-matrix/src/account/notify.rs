@@ -6,11 +6,14 @@
 //! [accounts-and-crypto.md, Notifications and unread counts](../../../docs/accounts-and-crypto.md#notifications-and-unread-counts);
 //! [verification.md §10](../../../docs/verification.md#10-notification-decision)).
 //!
-//! matrix-sdk runs the account's push rules over each sync response, on
-//! the sliding-sync path too (`call_sync_response_handlers` in 0.20.0), and
-//! hands every event they flag to the client's notification handlers with
-//! the rule's actions. The actor registers one ([`watch`]). For each event
-//! it reports plain facts in [`AccountEvent::Notification`]: the room's
+//! matrix-sdk hands every event of a sync answer to the client's event
+//! handlers, on the sliding-sync path too (`call_sync_response_handlers` in
+//! 0.20.1). The actor registers one ([`watch`]) and asks the account's push
+//! rules itself, without those for the event's room alone: which of the rest
+//! notify there is the room's level's to say (`super::levels`, D500), and
+//! matrix-sdk's own notification handlers would hear nothing of a room that
+//! another client muted. For each event the level lets through (NL-3) it
+//! reports plain facts in [`AccountEvent::Notification`]: the room's
 //! key, whether the room is encrypted, whether the actions notify and
 //! highlight, the sender's name and the message text, the event and the
 //! sender as identities interned for the whole profile ([`ProfileIds`]),
@@ -22,7 +25,7 @@
 //! says: the UI's notifier asks `kyubi_core::notify::decide_notification`.
 //!
 //! What the task decides on the way is the core's too (NT-10 to NT-16). It
-//! passes each flagged event, with its `origin_server_ts`, and each state
+//! passes each event, with its `origin_server_ts`, and each state
 //! of the account's room list to `NotifySession::step`, in the order they
 //! arrive, and reports an event only when the step says so: a timeline
 //! event, heard after a sync of the session has completed, and not more
@@ -54,7 +57,9 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use futures_util::stream::BoxStream;
 use futures_util::{Stream, StreamExt as _};
+use kyubi_core::levels::{Matched, lets_through};
 use kyubi_core::notify::{
     AsRead, ContentLevel, FlaggedAs, ListState, NotifyReads, NotifySession, NotifySettings, Passed,
     Read as SettingRead, RoomEncryption, SharedEvent, ThreadReply, counts_as_encrypted,
@@ -62,24 +67,25 @@ use kyubi_core::notify::{
 };
 use kyubi_core::quiet::QuietHours;
 use kyubi_core::thread_rules::ThreadNotify;
-use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedTimelineEvent;
+use matrix_sdk::event_cache::RedecryptorReport;
 use matrix_sdk::ruma::events::receipt::{ReceiptThread, ReceiptType, SyncReceiptEvent};
 use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType};
 use matrix_sdk::ruma::events::room::redaction::SyncRoomRedactionEvent;
 use matrix_sdk::ruma::events::{
     AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent,
 };
-use matrix_sdk::ruma::push::Action;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
-use matrix_sdk::sync::{Notification, RoomUpdates};
+use matrix_sdk::sync::RoomUpdates;
 use matrix_sdk::{Client, Room};
 use matrix_sdk_ui::room_list_service::State;
 use serde_json::Value;
 use tokio::sync::{broadcast, mpsc};
 
 use super::actor::AccountEvent;
-use super::missed::{self, Flagged, Found, Gaps, Part};
+use super::late_keys::{LateKeys, id_of, in_clear, is_encrypted};
+use super::levels::{self, Levels};
+use super::missed::{self, Flagged, Found, Gaps, Known, Part};
 use super::own_users::ProfileUsers;
 use super::quiet;
 use super::room_settings::{self, RoomSettingsLookups};
@@ -242,9 +248,10 @@ pub struct NotifyFacts {
     /// Whether the room is encrypted; a room whose state is not known
     /// counts as encrypted.
     pub encrypted: bool,
-    /// Whether the push rules' actions notify.
+    /// Whether the push rules and the room's level let the event through
+    /// (NL-3). An event they hold back is not reported.
     pub push_notify: bool,
-    /// Whether they highlight the event.
+    /// Whether the push rules highlight the event.
     pub push_highlight: bool,
     /// For a reply in a thread, where the threads module is active in the
     /// event's room, what the thread rules read.
@@ -374,6 +381,8 @@ pub struct Watch {
     pub own_users: Option<ProfileUsers>,
     /// The room-scope settings route; `None` reads the registered defaults.
     pub lookups: Option<RoomSettingsLookups>,
+    /// The levels of the account's rooms.
+    pub levels: Levels,
     /// Whether the threads module is active for the account.
     pub threads: ThreadsActive,
     /// The threading support the account's client was built with.
@@ -384,8 +393,8 @@ pub struct Watch {
 
 /// What reaches the notification task, in the order it arrived.
 enum Heard {
-    /// The push rules flagged an event.
-    Flagged(Flagged),
+    /// A sync brought an event.
+    Event(Flagged),
     /// The account's room list reported a state.
     State(ListState),
     /// The account's own receipts in a room, each by the event it names.
@@ -477,15 +486,6 @@ pub fn list_state(state: &State) -> ListState {
     }
 }
 
-/// How the push rules' event was handed over, as the core names it: the
-/// variant of the same name.
-fn flagged_as(event: &RawAnySyncOrStrippedTimelineEvent) -> FlaggedAs {
-    match event {
-        RawAnySyncOrStrippedTimelineEvent::Sync(_) => FlaggedAs::Sync,
-        RawAnySyncOrStrippedTimelineEvent::Stripped(_) => FlaggedAs::Stripped,
-    }
-}
-
 /// The wall clock's time now in milliseconds since the Unix epoch, as the
 /// core's `NotifySession::start` takes it: `None` where the clock stands
 /// before the epoch or past what a `u64` holds. It converts and decides
@@ -512,33 +512,27 @@ pub(super) fn event_time<T>(raw: &Raw<T>) -> Option<u64> {
     Some(not_after_now(at))
 }
 
-/// A flagged event's `origin_server_ts` in milliseconds since the Unix
-/// epoch, as the core's session step takes it: `None` for an invite's
-/// stripped state, which has none, and for a value that is no such number
-/// (EX-5: reading one field of the event's JSON).
-fn sent_at(event: &RawAnySyncOrStrippedTimelineEvent) -> Option<u64> {
-    match event {
-        RawAnySyncOrStrippedTimelineEvent::Sync(raw) => {
-            raw.get_field::<u64>("origin_server_ts").ok().flatten()
-        }
-        RawAnySyncOrStrippedTimelineEvent::Stripped(_) => None,
-    }
+/// An event's `origin_server_ts` in milliseconds since the Unix epoch, as
+/// the core's session step takes it: `None` for a value that is no such
+/// number (EX-5: reading one field of the event's JSON).
+fn sent_at(event: &Raw<AnySyncTimelineEvent>) -> Option<u64> {
+    event.get_field::<u64>("origin_server_ts").ok().flatten()
 }
 
-/// Registers the account's notification handler and returns the task that
+/// Registers the account's event handler and returns the task that
 /// turns what it hands over into [`AccountEvent::Notification`]s, for a
 /// session that starts now: the wall clock is read here, once, before the
 /// account's sync starts (NT-16, D65). See [`watch_from`].
-pub async fn watch(
+pub fn watch(
     watch: Watch,
     states: impl Stream<Item = ListState> + Send + 'static,
 ) -> impl Future<Output = ()> + Send + 'static {
-    watch_from(watch, states, now_ms()).await
+    watch_from(watch, states, now_ms())
 }
 
-/// Registers the account's notification handler and returns the task that
-/// turns what it hands over into [`AccountEvent::Notification`]s. The
-/// handler only passes each notification on: the reading happens in the
+/// Registers the account's event handler and returns the task that turns
+/// what it hands over into [`AccountEvent::Notification`]s. The handler only
+/// passes each event on: the reading happens in the
 /// task, outside the sync loop.
 ///
 /// `states` gives the states of the account's room list as they change.
@@ -554,7 +548,7 @@ pub async fn watch(
 /// back every event whose `origin_server_ts` is more than five minutes
 /// older (NT-16, D69). [`watch`] reads the clock; a test gives the start
 /// itself.
-pub async fn watch_from(
+pub fn watch_from(
     watch: Watch,
     states: impl Stream<Item = ListState> + Send + 'static,
     started: Option<u64>,
@@ -564,14 +558,15 @@ pub async fn watch_from(
     if let Some(own) = watch.client.user_id() {
         watch.ids.add_own(own);
     }
-    let flagged = tx.clone();
+    // An invite's stripped state is no event of these; the core would hold
+    // it back (NT-14).
+    let heard_of = tx.clone();
     watch
         .client
-        .register_notification_handler(move |notification, room, _client| {
-            let _passed = flagged.send(Heard::Flagged(Box::new((notification, room))));
+        .add_event_handler(move |event: Raw<AnySyncTimelineEvent>, room: Room| {
+            let _passed = heard_of.send(Heard::Event(Box::new((event, room))));
             std::future::ready(())
-        })
-        .await;
+        });
     hear_reading(&watch.client, &tx);
     let forward = async move {
         let mut states = std::pin::pin!(states);
@@ -587,7 +582,8 @@ pub async fn watch_from(
     let mut gaps = Gaps::default();
     let ask = missed::ask(watch.client.clone(), gaps.clone(), gaps_rx, found_tx);
     let report = async move {
-        let mut session = NotifySession::start(started);
+        let mut hearing = Hearing::start(&watch, started);
+        let mut decrypted = decryptions(&watch.client);
         while !watch.events.is_closed() {
             let heard = tokio::select! {
                 heard = rx.recv() => heard,
@@ -597,44 +593,56 @@ pub async fn watch_from(
                         let _sent = watch.events.send(AccountEvent::Deleted(event));
                     }
                     let room = &found.room;
-                    for notification in found.flagged {
-                        session = hear_flagged(&watch, session, &notification, room).await;
+                    for event in found.flagged {
+                        hearing.hear(&event, room).await;
                     }
                     for held in gaps.release(room.room_id()) {
-                        session = hear_flagged(&watch, session, &held.0, room).await;
+                        hearing.hear(&held.0, room).await;
                     }
+                    continue;
+                }
+                Some(report) = decrypted.next() => {
+                    hearing.decrypted(report).await;
                     continue;
                 }
                 room = gaps.overdue() => {
                     for held in gaps.release(&room) {
-                        session = hear_flagged(&watch, session, &held.0, &held.1).await;
+                        hearing.hear(&held.0, &held.1).await;
                     }
                     continue;
                 }
             };
             let Some(heard) = heard else { break };
             match heard {
-                Heard::Flagged(flagged) => {
-                    if let Some(flagged) = gaps.hold(flagged) {
-                        session = hear_flagged(&watch, session, &flagged.0, &flagged.1).await;
+                Heard::Event(event) => {
+                    if let Some(event) = gaps.hold(event) {
+                        hearing.hear(&event.0, &event.1).await;
                     }
                 }
-                Heard::State(state) => session = session.step(Passed::State(state), None).session,
+                Heard::State(state) => {
+                    hearing.session = hearing.session.step(Passed::State(state), None).session;
+                }
                 Heard::Receipts(room, receipts) => {
                     for (event, thread) in &receipts {
+                        let id = room.room_id();
+                        hearing
+                            .late
+                            .read(id, thread, |late| gaps.is_since(id, event, late));
                         if let Some(read) = read_up_to(&watch, &room, event, thread).await {
                             let _sent = watch.events.send(read);
                         }
                     }
                 }
                 Heard::Deleted(room, event) => {
+                    hearing.late.deleted(&room, &event);
                     let event = watch.ids.event(&room, &event);
                     let _sent = watch.events.send(AccountEvent::Deleted(event));
                 }
                 Heard::Parts(parts) => {
                     for part in parts {
                         let room = watch.client.get_room(&part.room);
-                        if let Some(gap) = gaps.hear(&part, room, session) {
+                        let level = watch.levels.known(&part.room).map(|room| room.level);
+                        if let Some(gap) = gaps.hear(&part, room, level, hearing.session) {
                             let _asked = gaps_tx.send(gap);
                         }
                     }
@@ -648,23 +656,107 @@ pub async fn watch_from(
     }
 }
 
-/// Passes a flagged event to the session, and reports its facts where the
-/// core's answer is to.
-async fn hear_flagged(
-    watch: &Watch,
-    session: NotifySession,
-    notification: &Notification,
-    room: &Room,
-) -> NotifySession {
-    let sent = sent_at(&notification.event);
-    let stepped = session.step(Passed::Flagged(flagged_as(&notification.event)), sent);
-    if stepped.reports
-        && let Some(facts) = facts(watch, notification, room, sent).await
-    {
-        let told = AccountEvent::Notification(Box::new(facts));
-        let _sent = watch.events.send(told);
+/// matrix-sdk's reports of what it decrypted after its key came late; none
+/// where the client keeps no event cache. Reports that were lost read as
+/// `Lagging`, which says the same.
+fn decryptions(client: &Client) -> BoxStream<'static, RedecryptorReport> {
+    match client.event_cache() {
+        Some(cache) => cache
+            .subscribe_to_decryption_reports()
+            .map(|report| report.unwrap_or(RedecryptorReport::Lagging))
+            .boxed(),
+        None => futures_util::stream::pending().boxed(),
     }
-    stepped.session
+}
+
+/// What the report loop knows of the events it heard.
+struct Hearing<'a> {
+    watch: &'a Watch,
+    session: NotifySession,
+    /// The events it asked about. A sync brings some again, as when a room is
+    /// opened, and by then the room's level may be another.
+    heard: Known,
+    /// Those whose key is not here yet.
+    late: LateKeys,
+}
+
+impl<'a> Hearing<'a> {
+    fn start(watch: &'a Watch, started: Option<u64>) -> Self {
+        Self {
+            watch,
+            session: NotifySession::start(started),
+            heard: Known::default(),
+            late: LateKeys::default(),
+        }
+    }
+
+    /// Passes an event to the session, and reports its facts where the core's
+    /// answer is to and the room's level lets it through. The push rules are
+    /// asked after the session, which holds back what the first sync brings,
+    /// so that a start asks them about none of it. An event heard before is
+    /// passed over.
+    async fn hear(&mut self, event: &Raw<AnySyncTimelineEvent>, room: &Room) {
+        if let Some(id) = id_of(event)
+            && !self.heard.add(room.room_id(), &id)
+        {
+            return;
+        }
+        let stepped = (self.session).step(Passed::Flagged(FlaggedAs::Sync), sent_at(event));
+        self.session = stepped.session;
+        if stepped.reports && self.tell(event, room).await == Told::NotYet {
+            // The key may have come since the sync that brought the event.
+            let clear = match id_of(event) {
+                Some(id) => in_clear(room, &id).await,
+                None => None,
+            };
+            match clear {
+                Some(clear) => {
+                    self.tell(&clear, room).await;
+                }
+                None => self.late.hold(room, event),
+            }
+        }
+    }
+
+    /// Asks again about the messages that matrix-sdk has decrypted since.
+    async fn decrypted(&mut self, report: RedecryptorReport) {
+        let late = match report {
+            RedecryptorReport::ResolvedUtds { room_id, events } => {
+                self.late.decrypted(&room_id, &events)
+            }
+            RedecryptorReport::Lagging => self.late.all(),
+            RedecryptorReport::BackupAvailable => return,
+        };
+        for late in late {
+            match in_clear(&late.room, &late.event).await {
+                Some(clear) => {
+                    self.tell(&clear, &late.room).await;
+                }
+                None => self.late.put_back(late),
+            }
+        }
+    }
+
+    /// Reports an event's facts, if it notifies.
+    async fn tell(&self, event: &Raw<AnySyncTimelineEvent>, room: &Room) -> Told {
+        match facts(self.watch, event, room, sent_at(event)).await {
+            Ok(facts) => {
+                let told = AccountEvent::Notification(Box::new(facts));
+                let _sent = self.watch.events.send(told);
+                Told::Done
+            }
+            Err(told) => told,
+        }
+    }
+}
+
+/// What became of asking about an event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Told {
+    /// It was reported, or does not notify.
+    Done,
+    /// It is encrypted still, and only what is in it can say.
+    NotYet,
 }
 
 /// Passes on what the client's handlers hear, with the parts of each sync
@@ -713,17 +805,10 @@ struct Read {
     sender: OwnedUserId,
     body: String,
     html: Option<String>,
-    thread_root: Option<OwnedEventId>,
 }
 
-/// Reads an event as the push rules received it. An invite's stripped
-/// state has no event ID; the core's session step reports none (NT-14),
-/// so none reaches here.
-fn read(event: &RawAnySyncOrStrippedTimelineEvent) -> Option<Read> {
-    let RawAnySyncOrStrippedTimelineEvent::Sync(raw) = event else {
-        return None;
-    };
-    let thread_root = thread_root(raw);
+/// Reads an event.
+fn read(raw: &Raw<AnySyncTimelineEvent>) -> Option<Read> {
     let event = raw.deserialize().ok()?;
     let (body, html) = match &event {
         AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
@@ -739,14 +824,13 @@ fn read(event: &RawAnySyncOrStrippedTimelineEvent) -> Option<Read> {
         sender: event.sender().to_owned(),
         body,
         html,
-        thread_root,
     })
 }
 
 /// The root of the thread `event` replies in, whatever its type: a sticker,
 /// a poll's start and an event that does not decrypt carry the relation as
 /// a message does, the last in the clear on `m.room.encrypted` (bug B267).
-fn thread_root(event: &Raw<AnySyncTimelineEvent>) -> Option<OwnedEventId> {
+pub(super) fn thread_root(event: &Raw<AnySyncTimelineEvent>) -> Option<OwnedEventId> {
     let content = event.get_field::<Value>("content").ok()??;
     let relates = content.get("m.relates_to")?;
     if relates.get("rel_type")?.as_str()? != "m.thread" {
@@ -930,15 +1014,41 @@ pub(super) async fn settings_of(
         })
 }
 
-/// The facts of one notification, or `None` when it is not reported: an
-/// event that does not parse, or settings the core gives none for.
+/// The facts of one notification, or why it is not reported: an event that
+/// the push rules or the room's level leave out (NL-3) or that does not
+/// parse, or settings the core gives none for. One that is still encrypted
+/// is not left out for good where the level would let a mention through.
 async fn facts(
     watch: &Watch,
-    notification: &Notification,
+    event: &Raw<AnySyncTimelineEvent>,
     room: &Room,
     sent: Option<u64>,
-) -> Option<NotifyFacts> {
-    let read = read(&notification.event)?;
+) -> Result<NotifyFacts, Told> {
+    let key = watch.keys.room(room.room_id());
+    let matches = levels::matches(room, event).await.ok_or(Told::Done)?;
+    let root = thread_root(event);
+    // Whether the event is put to the thread rules is the core's answer
+    // (NT-13), from the gate's answer for the room where it holds one and
+    // the threads module's answer for the account.
+    let applies = thread_rules_apply(root.is_some(), watch.threads.room(key), watch.threads.get());
+    if matches.matched() == Matched::Nothing {
+        return Err(Told::Done);
+    }
+    let Some(level) = watch.levels.of(room).await else {
+        let reason = "level_unread";
+        tracing::warn!(name: log_events::ACCOUNT_NOTIFICATION_SKIPPED, reason);
+        return Err(Told::Done);
+    };
+    let push_notify = lets_through(level.level, matches.matched(), applies);
+    if !push_notify {
+        let a_mention_would = lets_through(level.level, Matched::Loud, applies);
+        return Err(if a_mention_would && is_encrypted(event) {
+            Told::NotYet
+        } else {
+            Told::Done
+        });
+    }
+    let read = read(event).ok_or(Told::Done)?;
     // What the client knows of the room's encryption, as it is: what an
     // unknown state counts as is the core's answer (NT-11).
     let state = room.encryption_state();
@@ -959,19 +1069,10 @@ async fn facts(
         Ok(read) => read,
         Err(reason) => {
             tracing::warn!(name: log_events::ACCOUNT_NOTIFICATION_SKIPPED, reason);
-            return None;
+            return Err(Told::Done);
         }
     };
-    let key = watch.keys.room(room.room_id());
-    // Whether the event is put to the thread rules is the core's answer
-    // (NT-13), from the gate's answer for the room where it holds one and
-    // the threads module's answer for the account.
-    let applies = thread_rules_apply(
-        read.thread_root.is_some(),
-        watch.threads.room(key),
-        watch.threads.get(),
-    );
-    let thread = match &read.thread_root {
+    let thread = match &root {
         Some(root) if applies => Some(ThreadReply {
             mode,
             subscription: threads::subscription_of(&watch.client, room.room_id(), root).await,
@@ -982,18 +1083,18 @@ async fn facts(
         Ok(Some(member)) => (member.name().to_owned(), member.display_name().is_some()),
         _ => (read.sender.to_string(), false),
     };
-    Some(NotifyFacts {
+    Ok(NotifyFacts {
         room: key,
         event: watch.ids.event(room.room_id(), &read.event),
         at: sent.map_or(0, not_after_now),
-        root: match (watch.threading, &read.thread_root) {
+        root: match (watch.threading, &root) {
             (Threading::On { .. }, Some(root)) => Some(watch.ids.event(room.room_id(), root)),
             _ => None,
         },
         sender: watch.ids.user(&read.sender),
         encrypted,
-        push_notify: notification.actions.iter().any(Action::should_notify),
-        push_highlight: notification.actions.iter().any(Action::is_highlight),
+        push_notify,
+        push_highlight: matches.highlight,
         thread,
         sender_name,
         sender_named,

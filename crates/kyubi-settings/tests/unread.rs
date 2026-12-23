@@ -12,6 +12,8 @@ use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::EnvFindings;
 use kyubi_core::settings::{Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph};
 use kyubi_settings::edit::EditOp;
+use kyubi_settings::read::Severity;
+use kyubi_settings::rooms::RoomsText;
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{
     AccountInfo, Context, FileId, Inspection, Options, Origin, Place, Settings,
@@ -702,4 +704,54 @@ fn a_lost_ipv4_only_counts_as_on() {
         let dir = config(test, &[("accounts/acct-a/settings.jsonc", text)]);
         assert_eq!(value(&load(&dir), key), json!(true), "{test}");
     }
+}
+
+/// A key whose setting is gone, as `features.spaces` is since D650, is
+/// unknown and was never in force: each file that still holds it, one
+/// room's sealed file included, draws a warning and is read as if the key
+/// were not there. Nothing counts as its safest value for it.
+#[test]
+fn a_setting_that_is_gone_leaves_its_file_readable() {
+    let gone = r#"{ "features.spaces": false, "[dm]": { "features.spaces": false } }"#;
+    let toml = "[features]\nspaces = false\n";
+    let mut settings = load(&config(
+        "gone",
+        &[
+            ("settings.toml", toml),
+            ("profiles/work/settings.jsonc", gone),
+            ("accounts/acct-a/settings.jsonc", gone),
+        ],
+    ));
+    let table = json!({ "features.spaces": false });
+    let sealed = json!({ "rooms": { ROOM: table }, "spaces": { SPACE: table } });
+    settings
+        .set_rooms(ACCT, RoomsText::Text(sealed.to_string()))
+        .expect("the store takes it");
+    let sealed = &settings.rooms(ACCT).expect("given").diagnostics;
+    assert_eq!(sealed.len(), 2, "the room's and the space's");
+    assert!(sealed.iter().all(|d| d.code == "unknown-key"), "{sealed:?}");
+    for id in [
+        FileId::Application,
+        FileId::Profile("work".to_owned()),
+        FileId::Account(ACCT.to_owned()),
+    ] {
+        let file = settings.file(&id).expect("read");
+        assert!(!file.diagnostics.is_empty(), "{id:?} says so");
+        for found in &file.diagnostics {
+            assert_eq!(found.code, "unknown-key", "{id:?}");
+            assert_eq!(found.severity, Severity::Warning, "{id:?}");
+        }
+    }
+    // As where no file holds the key: the defaults, not the safest values.
+    let without = load(&config("gone-without", &[("settings.toml", "")]));
+    assert_eq!(value(&settings, TOR), json!(false));
+    for key in [TOR, CAPTURE, AUTOLOAD, RECEIPTS] {
+        assert_eq!(value(&settings, key), value(&without, key), "{key}");
+        for direct in [false, true] {
+            let here = in_room(&settings, key, direct);
+            assert_eq!(here, in_room(&without, key, direct), "{key}");
+        }
+    }
+    let stack = settings.stack(&account()).expect("a stack");
+    stack.get("features.spaces").unwrap_err();
 }

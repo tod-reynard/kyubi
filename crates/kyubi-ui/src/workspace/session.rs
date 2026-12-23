@@ -1974,7 +1974,7 @@ impl Workspace {
             .filter_map(|p| self.layout.facts(p).map(|f| f.context.raw()))
             .filter(|context| {
                 self.session.kept.get(context).is_some_and(|k| {
-                    matches!(k.why, Held::ThreadsOff | Held::SpacesOff)
+                    matches!(k.why, Held::ThreadsOff | Held::NoHierarchy)
                         && k.account == Some(a)
                         && k.room.and_then(RoomView::needs).is_some_and(|module| {
                             self.features.account_active(a, module) == Some(true)

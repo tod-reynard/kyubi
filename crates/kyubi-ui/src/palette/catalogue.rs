@@ -25,7 +25,7 @@ use crate::accounts::{self, Text, navigator};
 use crate::actions::{self, RegionArg, Side, Towards, appearance};
 use crate::notify::actions::DoNotDisturb;
 use crate::workspace::layouts::Preset;
-use crate::workspace::quiet_actions::{Mute, Unmute, Why};
+use crate::workspace::quiet_actions::{LevelArg, Levels, Mute, SetLevel, Unmute, Why};
 use crate::workspace::status_bar::actions as status_bar;
 
 /// An entry made from what the workspace offers: the action with its
@@ -233,6 +233,8 @@ pub(crate) const ROWS: &[Row] = &[
     each(ROOM, ANYWHERE, "notifications::Mute", mute),
     each(ROOM, ANYWHERE, "notifications::Unmute", unmute),
     each(ROOM, ANYWHERE, "notifications::Why", why),
+    each(ROOM, ANYWHERE, "notifications::Levels", levels),
+    each(ROOM, ANYWHERE, "notifications::SetLevel", set_level),
     each(APP, ANYWHERE, "appearance::SetMode", theme_modes),
     each(APP, ANYWHERE, "appearance::SetContrast", contrasts),
     found_by(
@@ -270,6 +272,13 @@ pub(crate) const ROWS: &[Row] = &[
         "notifications::OpenInbox",
         "Open the inbox",
         "notifications notification center unread mentions missed catch up",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "notifications::ToggleInbox",
+        "Show or hide the inbox",
+        "notifications notification center toggle",
     ),
     found_by(
         GO,
@@ -333,6 +342,12 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     each(APP, ANYWHERE, "verification::Open", verify),
     one(APP, ANYWHERE, "workspace::OpenLog", "Open the log"),
+    one(
+        APP,
+        ANYWHERE,
+        "workspace::ToggleLog",
+        "Show or hide the log",
+    ),
     one(APP, ANYWHERE, "features::Open", "See which features are on"),
     one(
         APP,
@@ -1512,6 +1527,44 @@ fn why(offer: &Offer) -> Vec<Filled> {
         .mutable
         .then(|| filled(Why { room: true }, "Does this room notify, and why?"));
     message.into_iter().chain(room).collect()
+}
+
+fn levels(offer: &Offer) -> Vec<Filled> {
+    let room = offer
+        .mutable
+        .then(|| filled(Levels::default(), "Notifications in this room"));
+    let space = offer
+        .on_space
+        .then(|| filled(Levels { space: true }, "Notifications in this space"));
+    room.into_iter().chain(space).collect()
+}
+
+fn set_level(offer: &Offer) -> Vec<Filled> {
+    if !offer.mutable {
+        return Vec::new();
+    }
+    [
+        (LevelArg::Default, "Notify in this room: the default"),
+        (LevelArg::All, "Notify in this room: all messages"),
+        (
+            LevelArg::Mentions,
+            "Notify in this room: mentions and keywords",
+        ),
+        (
+            LevelArg::Quiet,
+            "Notify in this room: mentions and keywords, no unread dot",
+        ),
+        (LevelArg::Mute, "Notify in this room: nothing"),
+    ]
+    .into_iter()
+    .map(|(level, title)| {
+        let set = SetLevel {
+            level,
+            space: false,
+        };
+        filled(set, title)
+    })
+    .collect()
 }
 
 fn theme_modes(_: &Offer) -> Vec<Filled> {

@@ -30,6 +30,7 @@ use kyubi_core::attachment::Unstrippable;
 use kyubi_core::identity_reset::OwnKeysInput;
 use kyubi_core::invite::{self, InviteAction, InviteInput, PendingInvites};
 use kyubi_core::key_verification::{self, FlowAction, Party, RequestPermit, RequestStep};
+use kyubi_core::levels::RoomLevel;
 use kyubi_core::notify::SharedEvent;
 use kyubi_core::send::SendPermit;
 use kyubi_core::timeline::{DiffKind, refills_first_screen};
@@ -84,6 +85,7 @@ use super::held::{self, Held, HeldSends};
 use super::identity_reset::{self, RecoveryAct, ResetMove, ResetReport};
 use super::image_packs::{ImagePack, PackImage, Packs};
 use super::late;
+use super::levels::Levels;
 use super::links::{self, LinkCommand};
 use super::mark_read::{MarkRead, MarkReader};
 use super::members::{Members, MembersCommand, MembersEvent};
@@ -1079,6 +1081,12 @@ pub enum AccountEvent {
         /// hold.
         in_thread: RoomSettingValues,
     },
+    /// The notification level of every joined room (D500), when the account
+    /// starts and when one changed. A room that is missing has none that
+    /// could be read. After a change of a room's or a space's settings it
+    /// comes before the change's answer. An account started without a lookup
+    /// route reports none.
+    Levels(Vec<(RoomKey, RoomLevel)>),
     /// What the setting of [`Command::WatchSpaceSetting`] is in each space
     /// the account has joined; a space not named here is no longer one. After
     /// a change of a space's settings it comes before the change's answer.
@@ -1922,6 +1930,8 @@ pub async fn start_prepared(
         }),
     ];
 
+    let threads_active = ThreadsActive::default();
+    let levels = Levels::new(client.clone(), acct, options.room_settings.clone());
     // The mutes are read before any event is reported (D340).
     let quiet = Quiet::start(quiet::Parts {
         client: client.clone(),
@@ -1929,6 +1939,8 @@ pub async fn start_prepared(
         keys: keys.clone(),
         ids: options.notify.clone(),
         lookups: options.room_settings.clone(),
+        levels: levels.clone(),
+        threads: threads_active.clone(),
         events: events.clone(),
         key: Arc::clone(&thread_key),
     })
@@ -1937,7 +1949,6 @@ pub async fn start_prepared(
     // Desktop notifications: the handler is registered before sync starts,
     // so every flagged event reaches the core's session, which reports none
     // that arrives before the session's first completed sync (NT-10).
-    let threads_active = ThreadsActive::default();
     if let Some(ids) = options.notify.clone() {
         // The room list's states tell the core's session when a sync of
         // the session has completed (NT-10).
@@ -1953,13 +1964,13 @@ pub async fn start_prepared(
                 ids,
                 own_users: options.own_users.clone(),
                 lookups: options.room_settings.clone(),
+                levels: levels.clone(),
                 threads: threads_active.clone(),
                 threading: options.threading,
                 events: events.clone(),
             },
             list_states,
-        )
-        .await;
+        );
         tasks.push(tokio::spawn(reported.instrument(span.clone())));
     }
 
@@ -2077,6 +2088,16 @@ pub async fn start_prepared(
         options.room_settings.clone(),
     );
     tasks.push(tokio::spawn(avatars.own_profile().instrument(span.clone())));
+    let mut gate = GateInputs::new(
+        recovered_rx,
+        acct,
+        options.room_settings.clone(),
+        options.facts_timer,
+    );
+    if options.room_settings.is_some() {
+        let _entered = span.enter();
+        gate.watch_levels(levels, keys.clone(), events.clone());
+    }
     spawn_owner(
         serve(Actor {
             client,
@@ -2110,12 +2131,7 @@ pub async fn start_prepared(
             next_key: 0,
             seat,
             rooms,
-            gate: GateInputs::new(
-                recovered_rx,
-                acct,
-                options.room_settings.clone(),
-                options.facts_timer,
-            ),
+            gate,
             hierarchies: Hierarchies::default(),
             spaces,
             pins,
@@ -3472,6 +3488,7 @@ impl Actor {
             .edit(room.room_id().to_owned(), room.is_space(), kind)
             .await?;
         self.gate.refresh_room_settings();
+        self.gate.report_levels().await;
         if room.is_space() {
             self.gate.report_spaces().await;
         }
