@@ -439,8 +439,25 @@ impl Request {
             r is Some ==> r->0 as int == 4 * (width as int) * (height as int) && r->0
                 <= 268_435_456,
     {
-        let _ = (self, width, height);
-        None
+        proof {
+            use_type_invariant(self);
+        }
+        let (shorter, longer) = if width <= height {
+            (width, height)
+        } else {
+            (height, width)
+        };
+        let (most_shorter, most_longer) = match self.bound {
+            Bound::Shorter(0) => (1, 8),
+            Bound::Shorter(side) => (side, 8 * side),
+            Bound::Longer(0) => (1, 1),
+            Bound::Longer(side) => (side, side),
+        };
+        if shorter >= 1 && shorter <= most_shorter && longer <= most_longer {
+            Some(4 * u64::from(width) * u64::from(height))
+        } else {
+            None
+        }
     }
 }
 
@@ -594,8 +611,19 @@ pub fn started(starts: Starts, report: Option<ProcessReport>, now_ms: u64) -> (r
             == starts.spec_failures() + 1,
         r.1 is Err && starts.spec_failures() == u32::MAX ==> r.0.spec_failures() == u32::MAX,
 {
-    let _ = (report, now_ms);
-    (starts, Err(Unfit::NotConfined))
+    let unfit = match report {
+        None => Unfit::NoReport,
+        Some(report) => if report.protocol != PROTOCOL {
+            Unfit::OtherProtocol
+        } else if report.reads_files || report.writes_files || report.network || report.programs
+            || report.parent || report.new_code {
+            Unfit::NotConfined
+        } else {
+            return (Starts::none(), Ok(DecodePermit { _report: Ghost(report) }));
+        },
+    };
+    let failures = starts.failures.saturating_add(1);
+    (Starts { failures, last_ms: now_ms }, Err(unfit))
 }
 
 /// Decides whether a file may be handed to a process now. The process has
@@ -616,8 +644,11 @@ pub fn may_hand_over(in_hand: u32, again_in_hand: bool, again: bool) -> (may: bo
         !again && again_in_hand ==> !may,
         !again && !again_in_hand ==> (may <==> in_hand == 0 || in_hand == 1 || in_hand == 2),
 {
-    let _ = (in_hand, again_in_hand, again);
-    false
+    if again {
+        in_hand == 0
+    } else {
+        in_hand < MOST_IN_HAND && !again_in_hand
+    }
 }
 
 /// Decides whether a file of `bytes` bytes may be asked for at all, from the
@@ -654,8 +685,16 @@ pub fn request(permit: &DecodePermit, bound: Bound, bytes: u64) -> (r: Option<Re
             &&& !report.new_code
         }),
 {
-    let _ = (permit, bound, bytes);
-    None
+    let _ = permit;
+    let fits = match bound {
+        Bound::Shorter(side) => side <= MOST_SHORTER_SIDE,
+        Bound::Longer(side) => side <= MOST_LONGER_SIDE,
+    };
+    if fits && bytes <= MOST_FILE_BYTES {
+        Some(Request { bound, bytes, again: false })
+    } else {
+        None
+    }
 }
 
 /// Makes the second request for a file, to the process that `permit` was issued
@@ -684,8 +723,8 @@ pub fn request_again(permit: &DecodePermit, again: Again) -> (r: Request)
             &&& !report.new_code
         }),
 {
-    let _ = (permit, again.bound, again.bytes);
-    Request { bound: Bound::Longer(0), bytes: 0, again: true }
+    let _ = permit;
+    Request { bound: again.bound, bytes: again.bytes, again: true }
 }
 
 /// Decides what follows a request that ended without a whole answer. The
@@ -695,6 +734,10 @@ pub fn request_again(permit: &DecodePermit, again: Again) -> (r: Request)
 ///   exactly when the process ended or took too long and `request` was a first
 ///   one. What a process refused is not asked again.
 /// - DC-9: no precondition, never panics.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the request is spent, so that nothing is asked of it again"
+)]
 pub fn after_unanswered(why: Unanswered, request: Request) -> (next: NextStep)
     ensures
         match next {
@@ -710,8 +753,14 @@ pub fn after_unanswered(why: Unanswered, request: Request) -> (next: NextStep)
             == Unanswered::TookTooLong),
         next is GiveUp <==> request.spec_again() || why == Unanswered::Refused,
 {
-    let _ = (why, request);
-    NextStep::GiveUp
+    match why {
+        Unanswered::Refused => NextStep::GiveUp,
+        Unanswered::Ended | Unanswered::TookTooLong => if request.again {
+            NextStep::GiveUp
+        } else {
+            NextStep::AskAgain(Again { bound: request.bound, bytes: request.bytes })
+        },
+    }
 }
 
 /// Says for how many milliseconds the process is not to be started yet; 0 when
@@ -738,8 +787,17 @@ pub fn wait_ms(starts: Starts, now_ms: u64) -> (wait: u64)
             - starts.spec_last_ms() >= 64_000),
         wait <= 64_000,
 {
-    let _ = (starts, now_ms);
-    64_000
+    let delay = match starts.failures {
+        0 => 0,
+        1 => FIRST_WAIT_MS,
+        2 => 2_000,
+        3 => 4_000,
+        4 => 8_000,
+        5 => 16_000,
+        6 => 32_000,
+        _ => LONGEST_WAIT_MS,
+    };
+    delay.saturating_sub(now_ms.saturating_sub(starts.last_ms))
 }
 
 /// DC-1, DC-2. Reports, in values: a process that could do nothing is fit, each
