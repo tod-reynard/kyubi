@@ -61583,17 +61583,19 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Component and properties**:
   [160. Bot commands](verification.md#160-bot-commands), a new
-  component, BO-1 to BO-14, in a new module, `kyubi-core::bot_command`
-  (`value_words`, `share`, `parameter_at`, `whole_number`, `fit`,
-  `kept`, `offered`, `resolve`, `written`, `key_typable`,
+  component, BO-1 to BO-15, in a new module, `kyubi-core::bot_command`
+  (`value_words`, `share`, `parameter_at`, `whole_number`, `truth`,
+  `fit`, `kept`, `offered`, `resolve`, `written`, `key_typable`,
   `name_typable`, `takes`, `fill`), for
   [D920](architecture.md#decision-records). Specified and frozen with
   stub bodies in the commit "Freeze the spec of bot commands"
   (5e0f4f7a), audited, and frozen again in "Freeze the spec of bot
-  commands again, after its audit", which adds BO-12 to BO-14; not
-  proved. Thirteen specification functions of component 114 went from
-  `closed` to `open(crate)`, so that this module can unfold them, and
-  five more with the second freeze (`spec_wide`, `spec_wide_three`,
+  commands again, after its audit" (43fb303c), which adds BO-12 to
+  BO-14; audited again, and frozen a third time in "Freeze the spec of
+  bot commands a third time, after its second audit", which adds BO-15;
+  not proved. Thirteen specification functions of component 114 went
+  from `closed` to `open(crate)`, so that this module can unfold them,
+  and five more with the second freeze (`spec_wide`, `spec_wide_three`,
   `spec_behind_wide`, `spec_typable`, `spec_typable_from`); their bodies
   and every contract of 114 are unchanged. 114 has one lemma more,
   `lemma_cl8_no_flags_in_values`, which is proved.
@@ -61607,14 +61609,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   verus-specifier, a subagent of the session that writes the shell's
   side (Claude Code harness, cloud container), at a reasoning-effort
   setting of 8, and the second freeze by the same model in the same role
-  and setting, in a session of its own. The audit, Claude Fable 5.2, as
-  the verus-auditor, at `high`.
+  and setting, in a session of its own, as was the third. Both audits,
+  Claude Fable 5.2, as the verus-auditor, at `high`.
 
-- **Size**: `bot_command.rs` 2166 lines, 1646 without blank and comment
-  lines: 44 specification functions, 22 lemmas, 13 public functions, all
-  stubs (first freeze: 1529, 1171, 32, 16 and eight).
+- **Size**: `bot_command.rs` 2461 lines, 1883 without blank and comment
+  lines: 51 specification functions, 25 lemmas, 14 public functions, all
+  stubs (first freeze: 1529, 1171, 32, 16 and eight; second: 2166, 1646,
+  44, 22 and 13).
 
-- **Effort**: two sessions, the wall-clock time not measured. First
+- **Effort**: three sessions, the wall-clock time not measured. First
   freeze: the module type-checked at its first run. Two runs stopped in
   the evaluation of the lemmas in values, one by a slip in a script that
   wrote their bodies, one because `compute_only` does not evaluate the
@@ -61629,6 +61632,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_bo13_what_is_typable_is_found`). All fifteen lemmas in values
   are proved. `command` and its submodules after the second change of
   visibility: 341 verified, 0 errors.
+
+  Third freeze: two runs, the first stopped by a trigger that was an
+  equation; 46 verified and 22 errors, the 14 stubs and eight general
+  lemmas, the seven above and `lemma_bo12_a_handle_reads_back`. All
+  seventeen lemmas in values are proved.
 
 - **Exec bugs a failed proof exposed**: none. No body is written.
 
@@ -61649,13 +61657,16 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_bo7_marks_and_mentions_in_values`; BO-8 the literal clauses of
   `kept` and `lemma_bo8_kept_in_values`; BO-9 `spec_is_offered` in the
   contract and `lemma_bo9_offered_in_values`; BO-10 the literal clauses
-  of `resolve`, `lemma_bo10_no_bot_stands_in_the_way` and
-  `lemma_bo10_names_in_values`; BO-11 the signatures; BO-12 the relation
-  with `resolve` in the contract of `written` and
-  `lemma_bo12_forms_in_values`; BO-13 the quantified clauses of the two
-  functions, `lemma_bo13_what_is_typable_is_found` and
+  of `resolve`, `lemma_bo10_no_bot_stands_in_the_way`,
+  `lemma_bo10_names_in_values` and
+  `lemma_bo10_only_what_is_offered_in_values`; BO-11 the signatures;
+  BO-12 the relation with `resolve` in the contract of `written`,
+  `lemma_bo12_forms_in_values` and `lemma_bo12_a_handle_reads_back`;
+  BO-13 the quantified clauses of the two functions,
+  `lemma_bo13_what_is_typable_is_found` and
   `lemma_bo13_typable_in_values`; BO-14 the literal clauses of `takes`
-  and `fill`. For the table the shell makes,
+  and `fill`; BO-15 the literal clauses of `truth` and
+  `lemma_bo15_booleans_in_values`. For the table the shell makes,
   `lemma_cl8_no_flags_in_values`.
 
 - **Mutants**: planned for the independent mutation pass (D84); none run
@@ -61688,11 +61699,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   (22) BO-10, two of one bot are ambiguous: the clause on `Ambiguous`;
   (32) BO-10, `/name@localpart` is the first bot with that localpart:
   the clause on `Ambiguous`; (33) BO-10, a bot that has left still makes
-  a name ambiguous, `joined` dropped from `spec_meant`: the clause that
-  the answer is offered, and the values; (34) BO-12, any name that Kyubi
-  or another bot has is written whole: the relation, no shorter form;
-  (35) BO-12, an unusable command of another bot takes the short form
-  away: the same; (36) BO-5, `first` is the first array wherever it
+  a name ambiguous, `joined` dropped from what is offered: the clauses
+  over `spec_is_offered`, and the values; (34) BO-12, any name that
+  Kyubi or another bot has is written whole: the relation, no shorter
+  form; (35) BO-12, an unusable command of another bot takes the short
+  form away: the same; (36) BO-5, `first` is the first array wherever it
   stands: the literal `first <= last`; (37) BO-5, `first` is `last`
   where there are fewer words than parameters: the relation; (38) BO-7,
   a quoted word reads a fixed number: the literal clause on
@@ -61702,17 +61713,27 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   (41) BO-8, a required one with such a key is left out: the same; (42)
   BO-13, only the white space of CL-1 is looked for: the quantified
   clause and the values; (43) BO-13, `_` is allowed in a key: the same;
-  (44) BO-14, a boolean never takes a value: the clause on `Nothing`.
-  Slips, the body alone: (23) the last word of the draft is left out;
-  (24) `before` counts the broken word; (25) the share of the parameter
-  behind the array starts one word early; (26) `word` compared with the
-  parameters where it is compared with the words; (27) the amount
-  overflows on twenty digits, or on zeros in front; (28) of two alike,
-  the last listed; (29) `default_fits` read of a parameter that is not
-  readable; (30) `joined` not looked at; (31) the names compared and the
-  bots not, where a bot is named; (45) the place given among the offered
-  and not in `described`; (46) `written` looks for other bots behind
-  `at` only; (47) the last byte of a name not looked at.
+  (44) BO-14, a boolean never takes a value: the clause on `Nothing`;
+  (48) BO-10, every usable description of a bot in the room can be
+  meant, also one that is not offered: the clauses on `Unknown` and
+  `Ambiguous`, and the bot with two localparts in values; (49) BO-13,
+  only white space and controls of ASCII are looked for, as in the
+  second freeze: the quantified clause and the values; (50) BO-13, a
+  joiner is allowed: the same; (51) BO-13, letters of other scripts are
+  refused: the same; (52) BO-15, `1` and `on` are true: the literal
+  clause; (53) BO-15, only lower case is read: the literal clause and
+  the values. Slips, the body alone: (23) the last word of the draft is
+  left out; (24) `before` counts the broken word; (25) the share of the
+  parameter behind the array starts one word early; (26) `word` compared
+  with the parameters where it is compared with the words; (27) the
+  amount overflows on twenty digits, or on zeros in front; (28) of two
+  alike, the last listed; (29) `default_fits` read of a parameter that
+  is not readable; (30) `joined` not looked at; (31) the names compared
+  and the bots not, where a bot is named; (45) the place given among the
+  offered and not in `described`; (46) `written` looks for other bots
+  behind `at` only; (47) the last byte of a name not looked at; (54) the
+  third byte of a character of four is not compared; (55) the last
+  letter of `false` not looked at.
 
 - **Second check**: missing. The test owed is described in the
   component's row in verification.md's *Property tests in the shell*,
@@ -61777,12 +61798,65 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
      offered, in the places of `described`, and the numbers are handed
      out and never hashed, which is a duty of the shell.
 
-  The second freeze has not been audited. On the high-stakes list since
+  The verus-auditor, Claude Fable 5.2, audited the second freeze
+  (43fb303c) on 2026-12-25, with nine findings, the first of them WRONG.
+  Again the session that builds the shell decided the answers, and the
+  specifier worked from its summary of each:
+
+  1. Wrong: `resolve` could not be met where one bot has two numbers for
+     its localpart. For descriptions of bot 1 with the localparts 5 and
+     6 and one name, `Local(6)` was `Bot(1)` by `spec_resolve`, while
+     the last clauses asked that the answer be offered, which the second
+     is not. Accepted: only what is offered can be meant, in the walk
+     and in the clauses on `Unknown` and `Ambiguous`, and the list is in
+     `lemma_bo10_only_what_is_offered_in_values`. `written` and BO-12
+     hold on it: the first has a form and the second none (BO-10).
+  2. A name could look like one of Kyubi's. Accepted: `name_typable`
+     refuses characters that are not seen or that turn the direction of
+     text; `own` is asked of the name in lower case; and the shell asks
+     `name_typable` of the bot's localpart, so that a handle reads back,
+     which `lemma_bo12_a_handle_reads_back` states. Letters that look
+     alike are not looked for, a reading (BO-12, BO-13).
+  3. The duties said that the hint completes for `last`. A slip:
+     corrected to every parameter from `first` to `last`.
+  4. The shell passed `resolve` and `written` only what is offered, and
+     not the one list. Accepted: the shell changes, and the duty stands.
+  5. `Local` is ambiguous only where two bots share both the localpart
+     and the name, and the plan said the localpart. Kept, as the shorter
+     handle has one meaning there. A reading, and the plan is reworded.
+  6. The numbers of keys are of the typed form, in which two keys the
+     bot tells apart may be one. Kept: section 160 states the shell's
+     rule, and that this hides the command also where one of the two is
+     required, a reading (BO-8).
+  7. The duty for a draft that cannot be cut into words was not what the
+     shell does. Restated by where the caret stands to the break. The
+     shell stays.
+  8. The shell set `quoted` for a mixed word too. The duty now says that
+     it is only for a span that holds text, and the shell changes.
+  9. What is a boolean was decided in the shell. Accepted: `truth`
+     (BO-15). That a fixed whole number is equal by its value is a
+     reading.
+
+  For the third freeze a program outside the tree, not committed, held a
+  transcription of every function's walk against one of all its literal
+  clauses, to find a contradiction such as that of finding 1: names over
+  every character there is, every three bytes and up to five of 29
+  bytes; booleans over up to five of 23 bytes; words over texts of up to
+  five of five bytes with up to two mentions, fitting or not, at each
+  offset, and longer ones without; numbers; `offered`, `resolve` and
+  `written` over all lists of up to four of 26 descriptions, in which a
+  bot's localpart is free; `share` and `parameter_at` over up to five
+  parameters and nine words; `fit` over up to four kinds and every
+  combination of facts; `kept` over up to three parameters; and `takes`
+  and `fill`. None failed, and the second freeze's `resolve` fails on
+  the list of finding 1. It is the specifier's own and no second check.
+
+  The third freeze has not been audited. On the high-stakes list since
   then; the owner has not read the clauses.
 
 - **Upgrade breakage**: none yet.
 
-- **Left unverified**: the bodies and seven lemmas, the verus-prover's;
+- **Left unverified**: the bodies and eight lemmas, the verus-prover's;
   what section 160 lists under *Not proved*.
 
 - **Notes**: for the prover. The helpers of `command.rs` that

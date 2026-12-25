@@ -9022,7 +9022,7 @@ impl fmt::Debug for crate::room_sidebar::RoomSidebar {
     }
 }
 
-// The commands of bots (BO-1 to BO-14): places, numbers that the shell gave
+// The commands of bots (BO-1 to BO-15): places, numbers that the shell gave
 // out, and flags, which name nothing.
 debug_variants!(crate::bot_command::Fill { One, Many, Text });
 debug_variants!(crate::bot_command::Written { Name, Local, Whole });

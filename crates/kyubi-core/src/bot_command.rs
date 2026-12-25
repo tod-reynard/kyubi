@@ -4,12 +4,12 @@
 //! which one a name means, and which parameter each word behind it is for.
 //!
 //! Component 160 of [verification.md](../../../docs/verification.md),
-//! properties BO-1 to BO-14. A bot command's optional parameters are flags,
+//! properties BO-1 to BO-15. A bot command's optional parameters are flags,
 //! which [`read`](crate::command::read) takes first; the rest of the draft, its
 //! `rest`, is this module's. The shell asks:
 //!
-//! - [`name_typable`] and [`key_typable`] for whether a name and a key can be
-//!   typed;
+//! - [`name_typable`] for whether a command's name can be typed, and its bot's
+//!   localpart behind an `@`, and [`key_typable`] for whether a key can;
 //! - [`kept`] once for each description: whether the command may be shown,
 //!   and which of its parameters Kyubi knows how to fill;
 //! - [`takes`] and [`fill`] for what an optional and a required parameter take;
@@ -20,7 +20,7 @@
 //! - [`value_words`] and [`share`] for the values of the required parameters,
 //!   and [`parameter_at`] for those that a word may belong to;
 //! - [`fit`] for the variant of a parameter's type a word is, and
-//!   [`whole_number`] for whether it is an integer.
+//!   [`whole_number`] and [`truth`] for whether it is an integer or a boolean.
 //!
 //! A bot's strings are a stranger's. But for a name and a key as they are typed
 //! they stay in the shell, which gives each bot, localpart, name and key a
@@ -329,6 +329,35 @@ pub open spec fn spec_written(number: nat) -> Seq<u8>
     }
 }
 
+/// BO-15. Whether a word is this one, which is in lower case, with its letters
+/// in any case.
+pub closed spec fn spec_says(word: Seq<u8>, lower: Seq<u8>) -> bool
+    decreases word.len(),
+{
+    word.len() == lower.len() && (word.len() == 0 || spec_says(word.drop_last(), lower.drop_last())
+        && (word.last() == lower.last() || b'A' <= word.last() <= b'Z' && word.last() + 0x20
+        == lower.last()))
+}
+
+/// BO-15. The boolean a word says.
+pub closed spec fn spec_truth(word: Seq<u8>) -> Option<bool> {
+    if spec_says(word, seq![b't', b'r', b'u', b'e']) || spec_says(word, seq![b'y', b'e', b's']) {
+        Some(true)
+    } else if spec_says(word, seq![b'f', b'a', b'l', b's', b'e']) || spec_says(
+        word,
+        seq![b'n', b'o'],
+    ) {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// BO-15, in literal terms: the byte is one of the two of a letter.
+pub open spec fn spec_either(byte: u8, large: u8, small: u8) -> bool {
+    byte == large || byte == small
+}
+
 /// BO-7. Whether a word can be read as a kind.
 pub open spec fn spec_reads(kind: Kind, word: WordFacts) -> bool {
     match kind {
@@ -499,55 +528,69 @@ pub open spec fn spec_is_offered(described: Seq<Described>, at: int) -> bool {
             != described[at].command.name
 }
 
-/// BO-10. Whether what was typed can mean the command described: its bot is in
-/// the room, it is usable and has this name, and it is the bot's that was named,
-/// if one was.
-pub open spec fn spec_meant(described: Described, asked: Asked, name: u64) -> bool {
-    &&& described.joined && described.usable && described.command.name == name
+/// BO-10. Whether what was typed fits a command: it has this name, and it is
+/// the bot's that was named, if one was.
+pub open spec fn spec_meant(command: BotCommand, asked: Asked, name: u64) -> bool {
+    &&& command.name == name
     &&& match asked {
         Asked::Plain => true,
-        Asked::Local(local) => described.command.local == local,
-        Asked::Bot(bot) => described.command.bot == bot,
+        Asked::Local(local) => command.local == local,
+        Asked::Bot(bot) => command.bot == bot,
         Asked::Nobody => false,
     }
 }
 
-/// BO-10. The first description from `at` on that can be meant.
-pub closed spec fn spec_first_meant(
+/// BO-10, in literal terms: the command described at `at` is offered, and what
+/// was typed fits it.
+pub open spec fn spec_is_meant(
     described: Seq<Described>,
+    at: int,
     asked: Asked,
     name: u64,
-    at: int,
+) -> bool {
+    spec_is_offered(described, at) && spec_meant(described[at].command, asked, name)
+}
+
+/// BO-10. The first of `places`, from the one at `from` on, whose command can
+/// be meant. `places` are those that are offered.
+pub closed spec fn spec_first_meant(
+    described: Seq<Described>,
+    places: Seq<usize>,
+    asked: Asked,
+    name: u64,
+    from: int,
 ) -> Option<int>
-    decreases described.len() - at,
+    decreases places.len() - from,
 {
-    if !(0 <= at < described.len()) {
+    if !(0 <= from < places.len()) {
         None
-    } else if spec_meant(described[at], asked, name) {
-        Some(at)
+    } else if spec_meant(described[places[from] as int].command, asked, name) {
+        Some(places[from] as int)
     } else {
-        spec_first_meant(described, asked, name, at + 1)
+        spec_first_meant(described, places, asked, name, from + 1)
     }
 }
 
-/// BO-10 and BO-12. Whether a description from `at` on can be meant and is not
-/// `bot`'s.
+/// BO-10 and BO-12. Whether the command at one of `places`, from the one at
+/// `from` on, can be meant and is not `bot`'s.
 pub closed spec fn spec_another_meant(
     described: Seq<Described>,
+    places: Seq<usize>,
     asked: Asked,
     name: u64,
     bot: u64,
-    at: int,
+    from: int,
 ) -> bool
-    decreases described.len() - at,
+    decreases places.len() - from,
 {
-    0 <= at < described.len() && (spec_meant(described[at], asked, name)
-        && described[at].command.bot != bot || spec_another_meant(
+    0 <= from < places.len() && (spec_meant(described[places[from] as int].command, asked, name)
+        && described[places[from] as int].command.bot != bot || spec_another_meant(
         described,
+        places,
         asked,
         name,
         bot,
-        at + 1,
+        from + 1,
     ))
 }
 
@@ -561,14 +604,16 @@ pub closed spec fn spec_resolve(
     if own && asked is Plain {
         Resolved::Own
     } else {
-        match spec_first_meant(described, asked, name, 0) {
+        let places = spec_offered(described);
+        match spec_first_meant(described, places, asked, name, 0) {
             None => Resolved::Unknown,
             Some(at) => if spec_another_meant(
                 described,
+                places,
                 asked,
                 name,
                 described[at].command.bot,
-                at + 1,
+                0,
             ) {
                 Resolved::Ambiguous
             } else {
@@ -592,17 +637,27 @@ pub open spec fn spec_asked(form: Written, command: BotCommand) -> Asked {
 /// stands in its way.
 pub closed spec fn spec_form(own: bool, at: int, described: Seq<Described>) -> Option<Written> {
     let command = described[at].command;
+    let places = spec_offered(described);
     if !(0 <= at < described.len()) || spec_first_meant(
         described,
+        places,
         Asked::Bot(command.bot),
         command.name,
         0,
     ) != Some(at) {
         None
-    } else if !own && !spec_another_meant(described, Asked::Plain, command.name, command.bot, 0) {
+    } else if !own && !spec_another_meant(
+        described,
+        places,
+        Asked::Plain,
+        command.name,
+        command.bot,
+        0,
+    ) {
         Some(Written::Name)
     } else if !spec_another_meant(
         described,
+        places,
         Asked::Local(command.local),
         command.name,
         command.bot,
@@ -628,35 +683,89 @@ pub closed spec fn spec_key_typable(key: Seq<u8>) -> bool {
     key.len() > 0 && key[0] != b'-' && spec_key_from(key, 0)
 }
 
+/// BO-13. Whether a character starts at `at` that is not seen or that turns the
+/// direction of the text about it, by its bytes in UTF-8. Those that are white
+/// space too are also in component 114's list.
+pub closed spec fn spec_hides(name: Seq<u8>, at: int) -> bool {
+    ||| at + 1 < name.len() && {
+        ||| name[at] == 0xc2u8 && (0x80u8 <= name[at + 1] <= 0x9fu8 || name[at + 1] == 0xadu8)
+        ||| name[at] == 0xd8u8 && name[at + 1] == 0x9cu8
+    }
+    ||| at + 2 < name.len() && {
+        ||| name[at] == 0xe1u8 && name[at + 1] == 0xa0u8 && name[at + 2] == 0x8eu8
+        ||| name[at] == 0xe2u8 && name[at + 1] == 0x80u8 && (0x8bu8 <= name[at + 2] <= 0x8fu8
+            || 0xa8u8 <= name[at + 2] <= 0xaeu8)
+        ||| name[at] == 0xe2u8 && name[at + 1] == 0x81u8 && 0xa0u8 <= name[at + 2] <= 0xafu8
+        ||| name[at] == 0xefu8 && name[at + 1] == 0xb8u8 && 0x80u8 <= name[at + 2] <= 0x8fu8
+        ||| name[at] == 0xefu8 && name[at + 1] == 0xbbu8 && name[at + 2] == 0xbfu8
+    }
+    ||| at + 3 < name.len() && name[at] == 0xf3u8 && name[at + 1] == 0xa0u8 && 0x80u8 <= name[at
+        + 2] <= 0xbfu8 && 0x80u8 <= name[at + 3] <= 0xbfu8
+}
+
 /// BO-13. Whether a name holds from `at` on no `@`, no white space of either
-/// sort that component 114 knows, and no control byte.
+/// sort that component 114 knows, no control byte and none of the characters of
+/// [`spec_hides`].
 pub closed spec fn spec_name_from(name: Seq<u8>, at: int) -> bool
     decreases name.len() - at,
 {
     at >= name.len() || name[at] != b'@' && !spec_space(name[at]) && spec_wide(name, at) == 0
-        && 0x20u8 <= name[at] && name[at] != 0x7fu8 && spec_name_from(name, at + 1)
+        && !spec_hides(name, at) && 0x20u8 <= name[at] && name[at] != 0x7fu8 && spec_name_from(
+        name,
+        at + 1,
+    )
 }
 
-/// BO-13. Whether a command's name can be typed.
+/// BO-13. Whether a command's name, or a bot's localpart, can be typed.
 pub closed spec fn spec_name_typable(name: Seq<u8>) -> bool {
     name.len() > 0 && name[0] != b'/' && spec_name_from(name, 0)
 }
 
-/// BO-13, in literal terms: a character of white space of more than one byte
-/// starts at `at`: U+00A0, U+1680, U+2000 to U+200B, U+2028, U+2029, U+202F,
-/// U+205F, U+3000 or U+FEFF, in UTF-8.
-pub open spec fn spec_wide_character(name: Seq<u8>, at: int) -> bool {
-    ||| at + 1 < name.len() && name[at] == 0xc2u8 && name[at + 1] == 0xa0u8
-    ||| at + 2 < name.len() && {
-        ||| name[at] == 0xe1u8 && name[at + 1] == 0x9au8 && name[at + 2] == 0x80u8
-        ||| name[at] == 0xe2u8 && name[at + 1] == 0x80u8 && 0x80u8 <= name[at + 2] <= 0x8bu8
-        ||| name[at] == 0xe2u8 && name[at + 1] == 0x80u8 && name[at + 2] == 0xa8u8
-        ||| name[at] == 0xe2u8 && name[at + 1] == 0x80u8 && name[at + 2] == 0xa9u8
-        ||| name[at] == 0xe2u8 && name[at + 1] == 0x80u8 && name[at + 2] == 0xafu8
-        ||| name[at] == 0xe2u8 && name[at + 1] == 0x81u8 && name[at + 2] == 0x9fu8
-        ||| name[at] == 0xe3u8 && name[at + 1] == 0x80u8 && name[at + 2] == 0x80u8
-        ||| name[at] == 0xefu8 && name[at + 1] == 0xbbu8 && name[at + 2] == 0xbfu8
+/// BO-13. Whether the byte at `at` is one of those that follow the first of a
+/// character in UTF-8.
+pub open spec fn spec_follows(name: Seq<u8>, at: int) -> bool {
+    at < name.len() && 0x80 <= name[at] <= 0xbf
+}
+
+/// BO-13, in literal terms: the number of the character that starts at `at`, by
+/// UTF-8's rule, and none where none does.
+pub open spec fn spec_character(name: Seq<u8>, at: int) -> Option<int> {
+    let first = name[at];
+    if first < 0x80 {
+        Some(first as int)
+    } else if 0xc2 <= first <= 0xdf && spec_follows(name, at + 1) {
+        Some((first - 0xc0) * 0x40 + (name[at + 1] - 0x80))
+    } else if 0xe0 <= first <= 0xef && spec_follows(name, at + 1) && spec_follows(name, at + 2) && (
+    first == 0xe0 ==> name[at + 1] >= 0xa0) {
+        Some((first - 0xe0) * 0x1000 + (name[at + 1] - 0x80) * 0x40 + (name[at + 2] - 0x80))
+    } else if 0xf0 <= first <= 0xf4 && spec_follows(name, at + 1) && spec_follows(name, at + 2)
+        && spec_follows(name, at + 3) && (first == 0xf0 ==> name[at + 1] >= 0x90) {
+        Some(
+            (first - 0xf0) * 0x40000 + (name[at + 1] - 0x80) * 0x1000 + (name[at + 2] - 0x80) * 0x40
+                + (name[at + 3] - 0x80),
+        )
+    } else {
+        None
     }
+}
+
+/// BO-13, in literal terms: the character of this number is a control, white
+/// space, or one of those that are not seen or that turn the direction of the
+/// text about them.
+pub open spec fn spec_not_in_a_name(character: int) -> bool {
+    ||| character <= 0x20
+    ||| 0x7f <= character <= 0xa0
+    ||| character == 0xad
+    ||| character == 0x61c
+    ||| character == 0x1680
+    ||| character == 0x180e
+    ||| 0x2000 <= character <= 0x200f
+    ||| 0x2028 <= character <= 0x202f
+    ||| 0x205f <= character <= 0x206f
+    ||| character == 0x3000
+    ||| 0xfe00 <= character <= 0xfe0f
+    ||| character == 0xfeff
+    ||| 0xe0000 <= character <= 0xe0fff
 }
 
 /// BO-14. What an optional parameter takes as a flag.
@@ -783,7 +892,8 @@ pub const LARGEST_WHOLE: i64 = 9_007_199_254_740_991;
 pub enum Kind {
     /// One fixed value.
     Literal {
-        /// Whether the word is that value.
+        /// Whether the word is that value: a text by its bytes, a number by what
+        /// [`whole_number`] reads and a boolean by what [`truth`] reads.
         equal: bool,
         /// Whether that value is a text, and no number and no boolean.
         text: bool,
@@ -809,7 +919,8 @@ pub enum Kind {
 /// What a word can be read as.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct WordFacts {
-    /// Whether it was typed in quotation marks.
+    /// Whether it was typed in quotation marks. Never of a word that is a
+    /// mention or has a part of one.
     pub quoted: bool,
     /// Whether it is a mention ([`Holds::Mention`](crate::command::Holds)).
     pub mentioned: bool,
@@ -819,7 +930,7 @@ pub struct WordFacts {
     pub mixed: bool,
     /// Whether its text is a whole number ([`whole_number`]).
     pub integer: bool,
-    /// Whether its text is a boolean.
+    /// Whether its text is a boolean ([`truth`]).
     pub boolean: bool,
     /// Whether it is a user's mention, or its text a user ID.
     pub user: bool,
@@ -836,8 +947,9 @@ pub struct WordFacts {
 /// What a description says of one parameter.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ParameterFacts {
-    /// The shell's number for its key as it is typed, in which `_` and white
-    /// space are `-`. Two keys that are typed alike have one number.
+    /// The shell's number for its key as it is typed, in which every byte that
+    /// is no letter, no digit and no `-` of ASCII is a `-`, and the `-` in front
+    /// are left out. Two keys that are typed alike have one number.
     pub key: u64,
     /// Whether the command does without it.
     pub optional: bool,
@@ -857,10 +969,11 @@ pub struct BotCommand {
     /// The shell's number for the bot, one for each user ID.
     pub bot: u64,
     /// The shell's number for the localpart of the bot's user ID. Two bots of
-    /// two servers may share one.
+    /// two servers may share one, and one bot has one.
     pub local: u64,
     /// The shell's number for the name as it is typed. Two names that are
-    /// typed alike have one number.
+    /// typed alike have one number, and two that differ in the case of a letter
+    /// have two.
     pub name: u64,
 }
 
@@ -895,7 +1008,8 @@ pub struct Described {
     pub command: BotCommand,
     /// Whether the bot is joined to the room.
     pub joined: bool,
-    /// Whether [`kept`] had an answer and [`name_typable`] is true of its name.
+    /// Whether [`kept`] had an answer and [`name_typable`] is true of its name
+    /// and of the bot's localpart.
     pub usable: bool,
 }
 
@@ -1050,6 +1164,44 @@ pub fn whole_number(bytes: &[u8]) -> (r: Option<i64>)
     None
 }
 
+/// Reads a boolean, by the text a word stands for.
+///
+/// BO-15: `true` and `yes`, `false` and `no`, with the letters of ASCII in any
+/// case, and nothing else. BO-11: no precondition and no panic.
+pub fn truth(word: &[u8]) -> (r: Option<bool>)
+    ensures
+        r == spec_truth(word@),
+        // BO-15. In plain terms, by the letters: `true` or `yes`.
+        r == Some(true) <==> {
+            ||| word@.len() == 4 && spec_either(word@[0], 0x54, 0x74) && spec_either(
+                word@[1],
+                0x52,
+                0x72,
+            ) && spec_either(word@[2], 0x55, 0x75) && spec_either(word@[3], 0x45, 0x65)
+            ||| word@.len() == 3 && spec_either(word@[0], 0x59, 0x79) && spec_either(
+                word@[1],
+                0x45,
+                0x65,
+            ) && spec_either(word@[2], 0x53, 0x73)
+        },
+        // `false` or `no`.
+        r == Some(false) <==> {
+            ||| word@.len() == 5 && spec_either(word@[0], 0x46, 0x66) && spec_either(
+                word@[1],
+                0x41,
+                0x61,
+            ) && spec_either(word@[2], 0x4c, 0x6c) && spec_either(word@[3], 0x53, 0x73)
+                && spec_either(word@[4], 0x45, 0x65)
+            ||| word@.len() == 2 && spec_either(word@[0], 0x4e, 0x6e) && spec_either(
+                word@[1],
+                0x4f,
+                0x6f,
+            )
+        },
+{
+    None
+}
+
 /// Says which variant of a parameter's type a word is, by its place in `kinds`.
 ///
 /// BO-7: the literal it equals; else, for a word in quotation marks, text; else
@@ -1147,30 +1299,30 @@ pub fn offered(described: &[Described]) -> (list: Vec<usize>)
 }
 
 /// Says which command a name means. `own` is whether Kyubi or one of its
-/// modules has a command of that name, whether it can be used here or not.
-/// `asked` is the bot named behind it, and `described` what [`offered`] takes,
-/// whole: the answer is a place in it, always of a command that is offered.
+/// modules has a command of that name with its letters of ASCII in lower case,
+/// whether it can be used here or not. `asked` is the bot named behind it, and
+/// `described` what [`offered`] takes, whole: the answer is a place in it,
+/// always of a command that is offered.
 ///
 /// BO-10: without a bot, Kyubi's own command wherever there is one. Else the
 /// command of that name of the bot named, of a bot with that localpart, or of
-/// any bot, and with two bots that have one nothing is guessed. BO-11: no
-/// precondition and no panic.
+/// any bot, and with two bots that have one nothing is guessed. What is not
+/// offered is never meant and stands in nobody's way. BO-11: no precondition
+/// and no panic.
 pub fn resolve(own: bool, asked: Asked, name: u64, described: &[Described]) -> (r: Resolved)
     ensures
         r == spec_resolve(own, asked, name, described@),
         // BO-10. In plain terms, one clause for each answer.
         r is Own <==> own && asked is Plain,
         r is Ambiguous <==> !(own && asked is Plain) && exists|i: int, j: int|
-            0 <= i < j < described@.len() && spec_meant(#[trigger] described@[i], asked, name)
-                && spec_meant(#[trigger] described@[j], asked, name) && described@[i].command.bot
-                != described@[j].command.bot,
+            0 <= i < j < described@.len() && #[trigger] spec_is_meant(described@, i, asked, name)
+                && #[trigger] spec_is_meant(described@, j, asked, name),
         r is Unknown <==> !(own && asked is Plain) && forall|i: int|
-            0 <= i < described@.len() ==> !spec_meant(#[trigger] described@[i], asked, name),
-        r matches Resolved::Bot(at) ==> at < described@.len() && spec_meant(
-            described@[at as int],
-            asked,
-            name,
-        ) && forall|i: int| 0 <= i < at ==> !spec_meant(#[trigger] described@[i], asked, name),
+            0 <= i < described@.len() ==> !#[trigger] spec_is_meant(described@, i, asked, name),
+        r matches Resolved::Bot(at) ==> spec_is_meant(described@, at as int, asked, name) && forall|
+            i: int,
+        | #[trigger]
+            spec_is_meant(described@, i, asked, name) ==> i == at,
         // BO-10. In plain terms: what is answered is offered, and is the bot's
         // that was named; and a bot that nobody knows has no command.
         r matches Resolved::Bot(at) ==> spec_is_offered(described@, at as int)
@@ -1224,18 +1376,23 @@ pub fn key_typable(key: &[u8]) -> (r: bool)
     false
 }
 
-/// Says whether a command's name, as it is typed, can stand behind a `/`.
+/// Says whether a command's name, as it is typed, can stand behind a `/`, and a
+/// bot's localpart behind the `@` after it.
 ///
 /// BO-13: it is not empty, does not start with `/`, and holds no `@`, no white
-/// space, also none that parts no words, and no control byte. BO-11: no
-/// precondition and no panic.
+/// space, also none that parts no words, no control, and none of the characters
+/// that are not seen or that turn the direction of text. Letters of every script
+/// may stand in it, also ones that look like others. BO-11: no precondition and
+/// no panic.
 pub fn name_typable(name: &[u8]) -> (r: bool)
     ensures
         r == spec_name_typable(name@),
-        // BO-13. In plain terms, by the bytes of ASCII and the characters.
+        // BO-13. In plain terms, by the numbers of the characters.
         r <==> name@.len() > 0 && name@[0] != 0x2f && forall|i: int|
-            0 <= i < name@.len() ==> (#[trigger] name@[i]) > 0x20 && name@[i] != 0x7f && name@[i]
-                != 0x40 && !spec_wide_character(name@, i),
+            0 <= i < name@.len() ==> (#[trigger] name@[i]) != 0x40 && (spec_character(
+                name@,
+                i,
+            ) matches Some(character) ==> !spec_not_in_a_name(character)),
 {
     false
 }
@@ -1708,6 +1865,40 @@ pub proof fn lemma_bo6_numbers_in_values()
     reveal_with_fuel(spec_amount, 4);
 }
 
+/// BO-15, in values.
+pub proof fn lemma_bo15_booleans_in_values()
+    ensures
+// `true`, `YES`, `Yes`, `False` and `nO`.
+
+        spec_truth(seq![b't', b'r', b'u', b'e']) == Some(true),
+        spec_truth(seq![b'Y', b'E', b'S']) == Some(true),
+        spec_truth(seq![b'Y', b'e', b's']) == Some(true),
+        spec_truth(seq![b'F', b'a', b'l', b's', b'e']) == Some(false),
+        spec_truth(seq![b'n', b'O']) == Some(false),
+        // Nothing, `1`, `on`, `y`, `yes.`, `not` and `ye\u{17f}`, whose last
+        // letter is an `s` in lower case only.
+        spec_truth(Seq::empty()) is None,
+        spec_truth(seq![b'1']) is None,
+        spec_truth(seq![b'o', b'n']) is None,
+        spec_truth(seq![b'y']) is None,
+        spec_truth(seq![b'y', b'e', b's', b'.']) is None,
+        spec_truth(seq![b'n', b'o', b't']) is None,
+        spec_truth(seq![b'y', b'e', 0xc5, 0xbf]) is None,
+{
+    assert(spec_truth(seq![b't', b'r', b'u', b'e']) == Some(true)) by (compute_only);
+    assert(spec_truth(seq![b'Y', b'E', b'S']) == Some(true)) by (compute_only);
+    assert(spec_truth(seq![b'Y', b'e', b's']) == Some(true)) by (compute_only);
+    assert(spec_truth(seq![b'F', b'a', b'l', b's', b'e']) == Some(false)) by (compute_only);
+    assert(spec_truth(seq![b'n', b'O']) == Some(false)) by (compute_only);
+    assert(spec_truth(Seq::empty()) is None) by (compute_only);
+    assert(spec_truth(seq![b'1']) is None) by (compute_only);
+    assert(spec_truth(seq![b'o', b'n']) is None) by (compute_only);
+    assert(spec_truth(seq![b'y']) is None) by (compute_only);
+    assert(spec_truth(seq![b'y', b'e', b's', b'.']) is None) by (compute_only);
+    assert(spec_truth(seq![b'n', b'o', b't']) is None) by (compute_only);
+    assert(spec_truth(seq![b'y', b'e', 0xc5, 0xbf]) is None) by (compute_only);
+}
+
 /// BO-7, in values: what a word is that could be several.
 pub proof fn lemma_bo7_variants_in_values()
     ensures
@@ -2091,6 +2282,76 @@ pub proof fn lemma_bo12_forms_in_values()
     })) by (compute_only);
 }
 
+/// BO-10 and BO-12, in values: one bot has two numbers for its localpart, which
+/// the shell never gives it. Its first description is offered and the other is
+/// not, so the other is not meant, by no name, and has no form.
+pub proof fn lemma_bo10_only_what_is_offered_in_values()
+    ensures
+        ({
+            let one = Described {
+                command: BotCommand { bot: 1, local: 5, name: 7 },
+                joined: true,
+                usable: true,
+            };
+            let odd = Described { command: BotCommand { local: 6, ..one.command }, ..one };
+            let two = Described { command: BotCommand { bot: 2, ..odd.command }, ..one };
+            &&& spec_resolve(false, Asked::Local(6), 7, seq![one, odd]) is Unknown
+            &&& spec_resolve(false, Asked::Local(5), 7, seq![one, odd]) == Resolved::Bot(0)
+            &&& spec_resolve(false, Asked::Bot(1), 7, seq![one, odd]) == Resolved::Bot(0)
+            &&& spec_resolve(false, Asked::Plain, 7, seq![one, odd]) == Resolved::Bot(0)
+            &&& spec_form(false, 0, seq![one, odd]) == Some(Written::Name)
+            &&& spec_form(true, 0, seq![one, odd]) == Some(Written::Local)
+            &&& spec_form(
+                false,
+                1,
+                seq![one, odd],
+            ) is None
+            // It stands in no other bot's way.
+            &&& spec_resolve(false, Asked::Local(6), 7, seq![one, odd, two]) == Resolved::Bot(2)
+            &&& spec_form(false, 2, seq![one, odd, two]) == Some(Written::Local)
+        }),
+{
+    assert(({
+        let one = Described {
+            command: BotCommand { bot: 1, local: 5, name: 7 },
+            joined: true,
+            usable: true,
+        };
+        let odd = Described { command: BotCommand { local: 6, ..one.command }, ..one };
+        let two = Described { command: BotCommand { bot: 2, ..odd.command }, ..one };
+        &&& spec_resolve(false, Asked::Local(6), 7, seq![one, odd]) is Unknown
+        &&& spec_resolve(false, Asked::Local(5), 7, seq![one, odd]) == Resolved::Bot(0)
+        &&& spec_resolve(false, Asked::Bot(1), 7, seq![one, odd]) == Resolved::Bot(0)
+        &&& spec_resolve(false, Asked::Plain, 7, seq![one, odd]) == Resolved::Bot(0)
+        &&& spec_form(false, 0, seq![one, odd]) == Some(Written::Name)
+        &&& spec_form(true, 0, seq![one, odd]) == Some(Written::Local)
+        &&& spec_form(false, 1, seq![one, odd]) is None
+        &&& spec_resolve(false, Asked::Local(6), 7, seq![one, odd, two]) == Resolved::Bot(2)
+        &&& spec_form(false, 2, seq![one, odd, two]) == Some(Written::Local)
+    })) by (compute_only);
+}
+
+/// BO-12 and BO-13. A handle reads back: with a name and a localpart that can be
+/// typed, `/name@localpart` is one word, and so is `/name@localpart:server`,
+/// where `server` is what follows the localpart, its colon with it; and the only
+/// `@` in it is the one between the name and the bot.
+pub proof fn lemma_bo12_a_handle_reads_back(name: Seq<u8>, local: Seq<u8>, server: Seq<u8>)
+    requires
+        spec_name_typable(name),
+        spec_name_typable(local),
+        forall|i: int|
+            0 <= i < server.len() ==> 0x21 <= #[trigger] server[i] <= 0x7e && server[i] != 0x40,
+    ensures
+        ({
+            let text = seq![b'/'] + name + seq![b'@'] + local + server;
+            &&& spec_word_start(text, Seq::empty(), 0) == 0
+            &&& spec_word_end(text, Seq::empty(), 0) == text.len()
+            &&& forall|i: int|
+                0 <= i < text.len() ==> (#[trigger] text[i] == 0x40 <==> i == 1 + name.len())
+        }),
+{
+}
+
 /// BO-13. What the rules are for: a key that can be typed is a long name that
 /// component 114 finds, with no white space in it that hides a flag (CL-2 and
 /// CL-8); and a name that can be typed is one word.
@@ -2121,11 +2382,13 @@ pub proof fn lemma_bo13_typable_in_values()
         !spec_key_typable(seq![b'a', b'=', b'b']),
         !spec_key_typable(seq![b'a', b' ', b'b']),
         !spec_key_typable(seq![0xc3, 0xa9]),
-        // `rooms-add`, `a/b`, `\u{e9}` and `-`.
+        // `rooms-add`, `a/b`, `\u{e9}`, `-`, and `\u{430}`, which looks like an
+        // `a`.
         spec_name_typable(seq![b'r', b'o', b'o', b'm', b's', b'-', b'a', b'd', b'd']),
         spec_name_typable(seq![b'a', b'/', b'b']),
         spec_name_typable(seq![0xc3, 0xa9]),
         spec_name_typable(seq![b'-']),
+        spec_name_typable(seq![0xd0, 0xb0]),
         // Nothing, `/a`, `a@b`, `a b`, a tab, a DEL, and `a` with U+00A0,
         // U+200B or U+3000 behind it.
         !spec_name_typable(Seq::empty()),
@@ -2137,6 +2400,23 @@ pub proof fn lemma_bo13_typable_in_values()
         !spec_name_typable(seq![b'a', 0xc2, 0xa0]),
         !spec_name_typable(seq![b'a', 0xe2, 0x80, 0x8b]),
         !spec_name_typable(seq![b'a', 0xe3, 0x80, 0x80]),
+        // `a` with U+0085, U+00AD, U+061C, U+180E, U+200D, U+202E, U+2066,
+        // U+FE0F, U+FEFF or U+E0061 behind it.
+        !spec_name_typable(seq![b'a', 0xc2, 0x85]),
+        !spec_name_typable(seq![b'a', 0xc2, 0xad]),
+        !spec_name_typable(seq![b'a', 0xd8, 0x9c]),
+        !spec_name_typable(seq![b'a', 0xe1, 0xa0, 0x8e]),
+        !spec_name_typable(seq![b'a', 0xe2, 0x80, 0x8d]),
+        !spec_name_typable(seq![b'a', 0xe2, 0x80, 0xae]),
+        !spec_name_typable(seq![b'a', 0xe2, 0x81, 0xa6]),
+        !spec_name_typable(seq![b'a', 0xef, 0xb8, 0x8f]),
+        !spec_name_typable(seq![b'a', 0xef, 0xbb, 0xbf]),
+        !spec_name_typable(seq![b'a', 0xf3, 0xa0, 0x81, 0xa1]),
+        // `a` with U+00AE, U+2010, U+2070 or U+FE10, which are seen.
+        spec_name_typable(seq![b'a', 0xc2, 0xae]),
+        spec_name_typable(seq![b'a', 0xe2, 0x80, 0x90]),
+        spec_name_typable(seq![b'a', 0xe2, 0x81, 0xb0]),
+        spec_name_typable(seq![b'a', 0xef, 0xb8, 0x90]),
 {
     assert(spec_key_typable(seq![b'd', b'r', b'y', b'-', b'r', b'u', b'n'])) by (compute_only);
     assert(spec_key_typable(seq![b'7'])) by (compute_only);
@@ -2152,6 +2432,7 @@ pub proof fn lemma_bo13_typable_in_values()
     assert(spec_name_typable(seq![b'a', b'/', b'b'])) by (compute_only);
     assert(spec_name_typable(seq![0xc3, 0xa9])) by (compute_only);
     assert(spec_name_typable(seq![b'-'])) by (compute_only);
+    assert(spec_name_typable(seq![0xd0, 0xb0])) by (compute_only);
     assert(!spec_name_typable(Seq::empty())) by (compute_only);
     assert(!spec_name_typable(seq![b'/', b'a'])) by (compute_only);
     assert(!spec_name_typable(seq![b'a', b'@', b'b'])) by (compute_only);
@@ -2161,6 +2442,20 @@ pub proof fn lemma_bo13_typable_in_values()
     assert(!spec_name_typable(seq![b'a', 0xc2, 0xa0])) by (compute_only);
     assert(!spec_name_typable(seq![b'a', 0xe2, 0x80, 0x8b])) by (compute_only);
     assert(!spec_name_typable(seq![b'a', 0xe3, 0x80, 0x80])) by (compute_only);
+    assert(!spec_name_typable(seq![b'a', 0xc2, 0x85])) by (compute_only);
+    assert(!spec_name_typable(seq![b'a', 0xc2, 0xad])) by (compute_only);
+    assert(!spec_name_typable(seq![b'a', 0xd8, 0x9c])) by (compute_only);
+    assert(!spec_name_typable(seq![b'a', 0xe1, 0xa0, 0x8e])) by (compute_only);
+    assert(!spec_name_typable(seq![b'a', 0xe2, 0x80, 0x8d])) by (compute_only);
+    assert(!spec_name_typable(seq![b'a', 0xe2, 0x80, 0xae])) by (compute_only);
+    assert(!spec_name_typable(seq![b'a', 0xe2, 0x81, 0xa6])) by (compute_only);
+    assert(!spec_name_typable(seq![b'a', 0xef, 0xb8, 0x8f])) by (compute_only);
+    assert(!spec_name_typable(seq![b'a', 0xef, 0xbb, 0xbf])) by (compute_only);
+    assert(!spec_name_typable(seq![b'a', 0xf3, 0xa0, 0x81, 0xa1])) by (compute_only);
+    assert(spec_name_typable(seq![b'a', 0xc2, 0xae])) by (compute_only);
+    assert(spec_name_typable(seq![b'a', 0xe2, 0x80, 0x90])) by (compute_only);
+    assert(spec_name_typable(seq![b'a', 0xe2, 0x81, 0xb0])) by (compute_only);
+    assert(spec_name_typable(seq![b'a', 0xef, 0xb8, 0x90])) by (compute_only);
 }
 
 } // verus!

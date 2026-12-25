@@ -263,7 +263,7 @@ attempt, successful or not, is recorded in
 | 133 | What a feature switch turns off | `kyubi-core::switch` | SW-1 to SW-6 | A module without a switch is on, whatever a settings file holds, and one with a switch only when it was read as `true`; what a module shows in a room, beyond acting there, is offered exactly where every check of the gate but the room predicate passes, so never in a room known to have its switch off; and `timeline.unsupported_events = hide` leaves a stub of an event whose module is not active ([D650](architecture.md#decision-records)); verified 2026-12-23 |
 | 139 | The message a reply answers | `kyubi-core::replied` | RP-1 to RP-12 | Over any run of inputs the account's homeserver is asked for the message that a reply answers at most once, and once more for each press of *Try again* and each return of the account, never two at once if the shell says truly whether one is out, and only when the device does not hold it and it is on screen at its account's turn or the user pressed; a deleted message stays deleted, whatever answer was on its way, and what was found or refused is never asked for again; of a list's rows exactly the ones on screen are asked for, each message once; the quote says that the message was deleted before anything else and shows nothing of a person the account ignores, and another account's text only as the key pool's; and a stored draft goes out only as the reply it is, asking first for a pooled message ([D690, D691, D692](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); verified 2026-12-23 |
-| 160 | Bot commands | `kyubi-core::bot_command` | BO-1 to BO-14 | A bot's command never takes a name of Kyubi's own, two bots' commands of one name are never guessed between, and each command offered can be run by naming its bot, which the menu does in the shortest form that means it; the words behind the name are shared among the required parameters in order, all of them and each at least one, or the command is refused with the first parameter without a word or the first word too many, and what the hint says of a word, now and at the earliest once more words follow, is what running does with it; any text can be given as a value; and what a mention says is never read as a number, a boolean, a server or a fixed value ([D920](architecture.md#decision-records)); specified and audited 2026-12-25, not proved |
+| 160 | Bot commands | `kyubi-core::bot_command` | BO-1 to BO-15 | A bot's command never takes a name of Kyubi's own, two bots' commands of one name are never guessed between, and each command offered can be run by naming its bot, which the menu does in the shortest form that means it, and no name holds a character that is not seen; the words behind the name are shared among the required parameters in order, all of them and each at least one, or the command is refused with the first parameter without a word or the first word too many, and what the hint says of a word, now and at the earliest once more words follow, is what running does with it; any text can be given as a value; and what a mention says is never read as a number, a boolean, a server or a fixed value ([D920](architecture.md#decision-records)); specified and audited twice 2026-12-25, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -36473,13 +36473,15 @@ names and keys can be typed, which commands are offered, which one a
 name means and how the menu writes it, which words belong to which
 required parameter and what a word is. But for a name and a key as they
 are typed, the bots' strings, which are a stranger's, stay in the shell,
-which gives each bot, localpart, name and key a number.
+which gives each bot, localpart, name and key a number; and for a
+localpart, which is typed too, and a word that may be a boolean.
 
 **Status.** Specified and frozen on 2026-12-25 with stub bodies (ledger
 entry "Bot commands, not verified"), audited by the verus-auditor the
-same day, and frozen again with what followed from its nine findings.
-Not proved. It decides which command runs and what is sent to whom, so
-it belongs on the
+same day, and frozen again with what followed from its nine findings;
+audited a second time, and frozen a third time with what followed from
+nine more. Not proved. It decides which command runs and what is sent to
+whom, so it belongs on the
 [high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule).
 
 *Sketch (as frozen):*
@@ -36510,6 +36512,7 @@ pub fn value_words(text: &[u8], mentions: &[Mention], from: usize)
 pub fn share(words: usize, parameters: &[Fill]) -> Result<Vec<Share>, Misfit>;
 pub fn parameter_at(word: usize, words: usize, parameters: &[Fill]) -> Option<Reach>;
 pub fn whole_number(bytes: &[u8]) -> Option<i64>;
+pub fn truth(word: &[u8]) -> Option<bool>;
 pub fn fit(kinds: &[Kind], word: WordFacts) -> Option<usize>;
 pub fn kept(parameters: &[ParameterFacts]) -> Option<Vec<usize>>;
 pub fn offered(described: &[Described]) -> Vec<usize>;
@@ -36532,20 +36535,28 @@ is to do:
   bot's user ID, for each localpart, for each name and for each key.
   With a hash, two bots could be one.
 - **Names and keys are numbered as they are typed.** White space in a
-  name becomes a hyphen, so "rooms add" and "rooms-add" are one name; in
-  a key `_` and white space do, so two keys that are typed alike are one
-  key twice and hide the command.
+  name becomes a hyphen, so "rooms add" and "rooms-add" are one name. In
+  a key every byte that is no letter, no digit and no `-` of ASCII
+  becomes a `-`, and then those in front are dropped: `a_b` and `a.b`
+  are both typed `--a-b`, one key twice, which hides the command. Two
+  names that differ in the case of a letter are two names.
 - **What was typed behind an `@`**, from the first one on, is
   `Asked::Local` where it is a localpart of a bot of the room,
   `Asked::Bot` where it is such a bot's whole ID, and else
   `Asked::Nobody`. Never `Asked::Plain`, with which `/ban@nobody` would
   run Kyubi's own `/ban`.
 - **`own` is of every command Kyubi and its modules have**, also one
-  that is switched off or cannot be used in this room.
+  that is switched off or cannot be used in this room, and is asked of
+  the name with its letters of ASCII in lower case. So a bot's `Ban`
+  never looks like Kyubi's `/ban`: the menu writes `/Ban@bot`.
 - **One list.** `offered`, `resolve` and `written` get the same
-  `described`, whole, and each place they give is one in it.
-- **`usable`** is `kept(..).is_some()` and `name_typable` of the typed
-  name.
+  `described`, whole, with the descriptions that are not offered too,
+  and each place they give is one in it.
+- **`usable`** is `kept(..).is_some()`, `name_typable` of the typed name
+  and `name_typable` of the bot's localpart. A bot whose localpart fails
+  has no command here, so what `written` says always reads back
+  (`lemma_bo12_a_handle_reads_back`; the server's name, by its grammar,
+  has only seen characters of ASCII and no `@`).
 - **The menu writes what `written` says**, for the description that was
   chosen, and shows a name that is `Ambiguous` as one that needs a bot.
 - **The command's table.** The flags are the optional parameters of
@@ -36568,22 +36579,27 @@ is to do:
   also those behind the caret, from `value_words` over the whole draft.
   A caret between two words, or behind the last one, asks for the new
   word that would start there: `words + 1`, and `word` counts those
-  before it. Only where the whole draft cannot be cut into words is it
-  cut at the caret; if that text ends in an open quotation, `word` is
-  the `before` of `BrokenWords::Unclosed`, of `before + 1`.
+  before it.
+- **A draft that cannot be cut whole** is cut into words from `from` as
+  far as it goes. For `BrokenWords::Unclosed` and `Behind`, a caret at
+  or behind `start` is in the word `before` of `before + 1`, and in
+  front of `start` the words before the break are all there are.
 - **The hint shows the parameters from `first` to `last`**, and
-  completes for `last`.
+  completes for every parameter from `first` to `last`.
 - **The bytes of a parameter.** A word stands for what `unquote` gives.
   A `Text` that got several words is the draft as written, from the
   first word's start to the last one's end, quotation marks included, as
   D460 treats a message. A `Text` of one word is what `unquote` gives.
 - **The facts of a word** are of the bytes `unquote` gives. A word that
-  is exactly one mention (`Holds::Mention`) is what that mention names,
-  and `quoted` is not set. A word that is a part of a mention, or holds
-  one with something beside it (`Holds::Mixed`), sets `mixed`. A link to
-  an event sets `event` and not `room`.
+  is exactly one mention (`Holds::Mention`) is what that mention names.
+  `quoted` is set only where the span holds text (`Holds::Text`), never
+  for a mention or `Holds::Mixed`. `boolean` is `truth(..).is_some()`,
+  and the value sent is `truth`'s. A word that is a part of a mention,
+  or holds one with something beside it (`Holds::Mixed`), sets `mixed`.
+  A link to an event sets `event` and not `room`.
 - **A literal's `text`** is whether the bot's fixed value is a JSON
-  string.
+  string, and `equal` is by the bytes for a string, by `whole_number`
+  for a number and by `truth` for a boolean.
 - **A description that cannot be read at all** is left out before.
 
 **Properties.**
@@ -36657,26 +36673,36 @@ is to do:
   localpart it is the command of the only bot with that localpart that
   has one, and with a whole ID that bot's; never Kyubi's. Where two bots
   have one, nothing is guessed. A bot that is not in the room has no
-  command. Only a description that is offered is answered. Second
-  statements: literal clauses of `resolve` for each answer, among them
-  that what it answers is offered;
-  `lemma_bo10_no_bot_stands_in_the_way`, that no list of commands
-  changes what Kyubi's own name means and that every command offered can
-  be run by its bot's whole ID; and `lemma_bo10_names_in_values`.
-- BO-11. Totality. The thirteen functions have no precondition and never
+  command. Only what is offered can be meant: any other description is
+  neither answered nor in another's way. Second statements: literal
+  clauses of `resolve` for each answer, over `spec_is_offered`, beside
+  the walk over what is offered;
+  `lemma_bo10_only_what_is_offered_in_values`, a bot with two numbers
+  for its localpart; `lemma_bo10_no_bot_stands_in_the_way`, that no list
+  of commands changes what Kyubi's own name means and that every command
+  offered can be run by its bot's whole ID; and
+  `lemma_bo10_names_in_values`.
+- BO-11. Totality. The fourteen functions have no precondition and never
   panic. The signatures carry it.
 - BO-12. Forms. The menu writes a command that is offered in the
   shortest of the three forms that means it, and gives none for any
   other. Second statements: the relation with `resolve` in `written`'s
   contract, that this form gives `Bot(at)` and no shorter one does,
   beside the walks of `spec_form`, which look for the bots in the way;
-  and `lemma_bo12_forms_in_values`.
+  `lemma_bo12_a_handle_reads_back`, in the strings, that a handle of a
+  name and a localpart that can be typed is one word with one `@`; and
+  `lemma_bo12_forms_in_values`.
 - BO-13. Typed. A key can be typed as a flag if it is letters, digits
   and `-` of ASCII, at least one, with no `-` in front. A command's name
-  can be typed if it is not empty, does not start with `/`, and holds no
-  `@`, no white space of CL-1 or CL-8, and no control byte. Second
-  statements: the quantified clauses of the two contracts, in terms of
-  bytes and characters, beside the walks;
+  and a bot's localpart can be typed if they are not empty, do not start
+  with `/`, and hold no `@`, no white space of CL-1 or CL-8, no control,
+  and none of these characters, which are not seen or turn the direction
+  of the text about them: U+0080 to U+009F, U+00AD, U+061C, U+180E,
+  U+200B to U+200F, U+2028 to U+202E, U+2060 to U+206F, U+FE00 to
+  U+FE0F, U+FEFF, and U+E0000 to U+E0FFF. Second statements: the
+  quantified clauses of the two contracts, for a name by the numbers of
+  its characters (`spec_character`, `spec_not_in_a_name`) beside a walk
+  that goes by their bytes in UTF-8 (`spec_hides`);
   `lemma_bo13_what_is_typable_is_found`, that such a key is a long name
   by CL-2 and hides no flag, and such a name one word; and
   `lemma_bo13_typable_in_values`.
@@ -36686,6 +36712,11 @@ is to do:
   or all that are left, and everything else one. Second statements: one
   literal clause for each answer of `takes` and `fill`, which cover all
   sixteen shapes.
+- BO-15. Booleans. A word is true if it is `true` or `yes` and false if
+  it is `false` or `no`, with its letters of ASCII in any case, and
+  nothing else is a boolean. Second statements: the literal clauses of
+  `truth`, letter by letter, beside a walk that compares with the word
+  in lower case; and `lemma_bo15_booleans_in_values`.
 
 Each contract determines its answer, and each stub of the frozen spec
 fails it.
@@ -36729,10 +36760,15 @@ fails it.
 - **A server name stands behind the IDs**, last before text: `42` and
   `true` are server names by their grammar. Of the others no word can be
   two.
-- **Zeros in front and `-0` are read by their value**: `007` is 7. `+5`
-  is no number.
+- **Zeros in front and `-0` are read by their value**: `007` is 7, also
+  where 7 is a fixed value that the bot lists. `+5` is no number.
+- **`yes` and `no` are booleans**, in any case, also where the bot lists
+  a fixed `true` or `false`; `1`, `on` and `y` are not.
 - **A key given twice hides the command also where one of the two would
-  be left out**, as MSC4391 calls such a description invalid.
+  be left out**, as MSC4391 calls such a description invalid. Two keys
+  are the same if they are typed alike, although the bot can tell them
+  apart, and also where one of them is required and so never typed: a
+  hint that shows one key for two parameters says nothing.
 - **The default of a parameter whose type is not known is not judged.**
   That of an optional one whose key cannot be typed is, as its type is
   known.
@@ -36745,6 +36781,21 @@ fails it.
 - **The bot is the user ID's number, and its localpart follows from
   it.** Two descriptions are of one command if the bots and the names
   are the same; `local` is not compared.
+- **A localpart is asked together with the name.** `/name@localpart` is
+  refused as ambiguous where two bots have both that localpart and a
+  command of that name. Where only one of the two has the name, it is
+  meant, and the menu writes no server.
+- **Letters that look alike are not looked for.** Every script may stand
+  in a name, so a bot's `ban` with a Cyrillic letter in it is a command
+  of its own. The menu shows it under the bot's name.
+- **A joiner or a variation selector hides the command**, also where a
+  script or an emoji needs it (U+200C, U+200D, U+FE0F): a name with one
+  looks like the name without it.
+- **The list of characters that are not seen is the one in BO-13.** It
+  is shorter than the one of [TF-12](#124-text-files): U+034F, U+115F,
+  U+1160, U+17B4, U+17B5, U+180B to U+180D, U+180F, U+3164, U+FFA0,
+  U+FFF0 to U+FFFB, U+1BCA0 to U+1BCA3 and U+1D173 to U+1D17A may stand
+  in a name.
 - **A hidden description does not stand in the way** of a usable one of
   the same command.
 - **Two commands of one bot that are typed alike**: the first is offered
@@ -36758,9 +36809,9 @@ changes, over as many entries as a bot or a server sends.
 
 **Not proved.** What the shell owes, above; that the numbers tell bots,
 localparts, names and keys apart; that `readable`, `default_fits`, a
-`Shape` and the facts of a word are true; that a bot's user ID can be
-typed behind the `@`; that what is sent is what the shares say; and the
-time the functions take.
+`Shape` and the facts of a word are true; that a server's name has only
+seen characters of ASCII; that what is sent is what the shares say; and
+the time the functions take.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -36994,7 +37045,7 @@ island lands.
 | Editing an account | `kyubi-matrix` | Not built: `kyubi-core::account_edit` is specified and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The property test of editing an account"), for neither Verus role ([D77](architecture.md#decision-records)), written from D540 to D544 and accounts-and-crypto.md without reading the specification functions |
 | Encrypted databases | `kyubi-sqlite` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of encrypted databases"), by neither Verus role and by somebody who has not read `database`'s specification functions ([D77](architecture.md#decision-records)), from D630 and the prose of DB-1 to DB-7: the four functions over every input (10, 2,560, 10 and 48), the lists built through a `match` with no wildcard arm, against tables written from D630; and, with real SQLite files, a move stopped after each of its steps, after each of which the next start reads every row of the original, with a copy left over, whole, half written or of another database, beside it, and one whose directory could not be flushed after the rename, which is not opened |
 | Where a closed panel goes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a closed panel goes"), by neither Verus role ([D77](architecture.md#decision-records)). `workspace/home_tests.rs` holds what the shell does with the answer |
-| Bot commands | `kyubi-ui`, or `kyubi-matrix` for what it calls | Not built: an open item of [TODO.md](../TODO.md) ("The property test of bot commands"), by neither Verus role ([D77](architecture.md#decision-records)), from D920, MSC4391 and the prose of BO-1 to BO-14 and not from the specification functions: `value_words` against a second reader that goes over the draft's characters, each of which knows its mention, on every line of a few pieces and on random drafts; `share` against every way to part up to seven words among up to four parameters, of which it must pick the one the prose names, and `parameter_at` for every word of each, with `share` asked again for up to seven words more; `whole_number` against `str::parse::<i128>` on text of digits and `-`; `fit` for every pair and triple of kinds and each combination of facts, through a `match` with no wildcard; `kept` and `offered` against `HashSet`-based models; `resolve` over all lists of up to four descriptions of three bots, two of one localpart, and two names, and `written` for each of these by typing its three forms; `key_typable` and `name_typable` on every byte and on every character of white space Rust knows; `takes` and `fill` on all sixteen shapes; a command's draft through `read` and then `share`, with something like a flag at each place; and arbitrary bytes, offsets and mention lists for the absence of a panic |
+| Bot commands | `kyubi-ui`, or `kyubi-matrix` for what it calls | Not built: an open item of [TODO.md](../TODO.md) ("The property test of bot commands"), by neither Verus role ([D77](architecture.md#decision-records)), from D920, MSC4391 and the prose of BO-1 to BO-15 and not from the specification functions: `value_words` against a second reader that goes over the draft's characters, each of which knows its mention, on every line of a few pieces and on random drafts; `share` against every way to part up to seven words among up to four parameters, of which it must pick the one the prose names, and `parameter_at` for every word of each, with `share` asked again for up to seven words more; `whole_number` against `str::parse::<i128>` on text of digits and `-`; `fit` for every pair and triple of kinds and each combination of facts, through a `match` with no wildcard; `kept` and `offered` against `HashSet`-based models; `resolve` over all lists of up to four descriptions of three bots, two of one localpart, and two names, hidden ones among them, and `written` for each of these by typing its three forms, also as a string that is parted at its `@`; `key_typable` on every byte, and `name_typable` on every character there is, against the list in BO-13 as ranges of `char`; `truth` on every way to write its four words and on every text of up to three letters beside; `takes` and `fill` on all sixteen shapes; a command's draft through `read` and then `share`, with something like a flag at each place; and arbitrary bytes, offsets and mention lists for the absence of a panic |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 | Reactions of one meaning | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of merged reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D513 and the prose of RX-1 to RX-7 and not from the specification functions: random reactions of few meanings and few people, empty and repeated ones among them, with the account's user known, unknown and not among them, against a model that groups with the standard library's maps and sets; and random runs of presses and of other people's reactions on a message the test keeps itself, after each of which a press on a marked reaction leaves none of its keys from the account, and one on any other adds exactly one key |
