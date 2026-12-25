@@ -61669,3 +61669,82 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: for the prover. The recursion of `spec_shown_from` goes
   forward, so a loop invariant of the kind "what is shown from here is
   what is shown from the start" fits it.
+
+### 2026-12-25, Which form of a room's topic is shown, verified
+
+- **Component and properties**:
+  [163. Which form of a room's topic is shown](verification.md#163-which-form-of-a-rooms-topic-is-shown),
+  `kyubi-core::topic`, against the spec frozen in `1bced339` (the entry
+  of this day with the same name). Proved: TP-1 to TP-4, the whole
+  contract of `topic_shown`. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry of the frozen spec.
+  - Audit: `claude-fable-5-2`, `high`, as the verus-auditor.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent (Claude
+    Code harness, cloud container), at a reasoning-effort setting of 8.
+    No switch of model; no subagent was started; no escalation to the
+    specifier.
+
+- **Size**: the stub's 3 lines became 23: 17 exec lines, one loop with
+  its early returns, and 6 proof lines, its invariant and `decreases`.
+  No lemma and no `assert` was added. Counted by hand over the formatted
+  source.
+
+- **Effort**: one session, two attempts. Verus ran in the session's own
+  container, as the launching session asked, and not on CI.
+  - Failed run 1: a missing invariant. The loop did not state
+    `!topic_blank`, so at the return of a form the first clause and the
+    one on `Unset` failed.
+  - Run 2 went through: the module, 7 verified, 0 errors.
+
+  The gate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  8,852 verified, 0 errors, 7 min 2 s. Clippy of `kyubi-core` with all
+  targets, rustdoc, both with warnings denied, `verusfmt --check` of the
+  file and `scripts/verus-api-check.py` (801 files, 0 findings) pass.
+
+- **Exec bugs a failed proof exposed**: none. The body of the failed run
+  is the body that verified.
+
+- **Second statements**: as in the entry of the frozen spec; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet, as in the entry of the frozen spec; the
+  `TODO.md` item stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor audited `1bced339` before the proof
+  (D89), and the launching session answered; both are recorded here as
+  that session reported them. No finding that a clause is wrong. Two
+  remarks, neither of which changed the spec:
+  - A doubt: a `topic` of white space alone counts as unset, where the
+    specification says "absent, null, or empty". Kept, since the shell
+    does so everywhere; D950 is being reworded to say it.
+  - A weakness, low: the caller judges the `mimetype` and what is blank,
+    so the core proves nothing of either. Kept: section 163 has the
+    reading of the event under *Not proved*, and the caller's tests are
+    to pin both.
+
+  The prover changed no specification function, `ensures` or public
+  signature, and found no statement false or unprovable. Not on the
+  high-stakes list. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 163 lists under *Not proved*.
+
+- **Notes**: the specifier's hint, an invariant that what is shown from
+  here is what is shown from the start, was used as given.

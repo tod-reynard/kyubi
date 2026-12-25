@@ -103,9 +103,29 @@ pub fn topic_shown(topic_blank: bool, forms: &[TopicText]) -> (shown: TopicShown
         shown is Topic <==> !topic_blank && forall|i: int|
             0 <= i < forms@.len() ==> (#[trigger] forms@[i]).form is Other || forms@[i].blank,
 {
-    // Stub of the frozen spec: no topic. The prover writes the body.
-    let _ = (topic_blank, forms);
-    TopicShown::Unset
+    if topic_blank {
+        return TopicShown::Unset;
+    }
+    let mut at = 0;
+    while at < forms.len()
+        invariant
+            !topic_blank,
+            at <= forms@.len(),
+            spec_shown_from(forms@, 0) == spec_shown_from(forms@, at as int),
+            forall|i: int| 0 <= i < at ==> (#[trigger] forms@[i]).form is Other || forms@[i].blank,
+        decreases forms@.len() - at,
+    {
+        let text = forms[at];
+        let understood = match text.form {
+            TopicForm::Plain | TopicForm::Html => true,
+            TopicForm::Other => false,
+        };
+        if understood && !text.blank {
+            return TopicShown::Form(at);
+        }
+        at += 1;
+    }
+    TopicShown::Topic
 }
 
 /// TP-1 to TP-3 in values. The list of the example in Matrix 1.20 is HTML
