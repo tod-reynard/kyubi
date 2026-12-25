@@ -33,6 +33,7 @@ use super::super::acting::{Target, Wanted};
 use super::super::context_menu_tests::{click, drawn};
 use super::super::manage::{Line, actions as manage};
 use super::super::members::actions as members;
+use super::super::one_place_tests::only_when_asked;
 use super::super::{PanelKind, Workspace};
 use super::navigator::entry;
 use super::workspace;
@@ -1013,6 +1014,63 @@ fn a_change_keeps_the_manage_view_open(cx: &mut TestAppContext) {
     let view = managed(&workspace, cx);
     assert!(view.line("topic").changed, "the field has the keys");
     assert!(!previewed(cx));
+}
+
+/// Where only asking makes a tab, changes that are not saved wait while a
+/// room takes the view's place, and a view of the room opened again goes on
+/// with them. Its fields are the new panel's.
+#[gpui::test]
+fn changes_wait_for_the_next_manage_view(cx: &mut TestAppContext) {
+    only_when_asked(cx);
+    let (workspace, _heard, cx) = open(cx);
+    cx.dispatch_action(crate::actions::OpenNavigator);
+    let manage = |cx: &mut VisualTestContext| {
+        workspace.update_in(cx, |ws, window, cx| {
+            ws.open_manage(0, RoomKey(1), window, cx);
+        });
+        cx.run_until_parked();
+        deliver(&workspace, cx, room(100));
+    };
+    manage(cx);
+    let first = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    let at = drawn(cx, "kyubi.panel.manage.", ".topic.field");
+    click(cx, at);
+    cx.simulate_input("x");
+    let at = drawn(cx, "kyubi.panel.manage.", ".encrypt.toggle");
+    click(cx, at);
+    assert_eq!(managed(&workspace, cx).changes, 2);
+
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.preview_room(0, RoomKey(2), true, window, cx);
+    });
+    cx.run_until_parked();
+    let views = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            let panels = ws.layout.panels().into_iter();
+            panels
+                .filter(|p| matches!(ws.panel_kind(*p), PanelKind::Manage(..)))
+                .count()
+        })
+    };
+    assert_eq!(views(cx), 0, "no tab was made of it");
+
+    manage(cx);
+    let now = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    assert_ne!(now, first);
+    let view = managed(&workspace, cx);
+    assert_eq!(view.changes, 2);
+    assert!(view.line("topic").changed && view.line("encrypt").changed);
+    let start = format!("kyubi.panel.manage.{}.", now.raw());
+    let at = drawn(cx, &start, ".topic.field");
+    click(cx, at);
+    cx.simulate_keystrokes("backspace");
+    cx.run_until_parked();
+    let view = managed(&workspace, cx);
+    assert!(
+        !view.line("topic").changed,
+        "the new panel hears its fields"
+    );
 }
 
 /// What is drawn stays where it is as a server's name is typed, so that the

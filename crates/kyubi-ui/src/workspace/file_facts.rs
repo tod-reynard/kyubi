@@ -45,7 +45,7 @@ use super::media::file_of;
 use super::page_turns::AskedBy;
 use super::saved_layouts::PanelAt;
 use super::staged::InPlace as _;
-use super::{OpenKind, PanelKind, Workspace, labels};
+use super::{PanelKind, Workspace, labels};
 use crate::assets::{Icon, icon};
 use crate::snapshot::MetadataSnap;
 use crate::theme::{RADIUS_CONTROL, scaled};
@@ -1200,7 +1200,7 @@ impl Workspace {
         const NOT_OPEN: &str = "The direct chat is not in the room list yet. Tell the sender once \
                                 more when it is";
         self.status = None;
-        self.open_room(account, room, OpenKind::Target, window, cx);
+        self.show_room(account, room, window, cx);
         let panel = self.layout.focused_panel();
         if self.panel_kind(panel) != PanelKind::Timeline(account, room) {
             return self.say(NOT_OPEN, cx);
@@ -1250,7 +1250,7 @@ impl Workspace {
         draft.mentions = mentions.cloned().collect();
         self.put_draft(&composer, at.account, &draft, window, cx);
         // A draft keeps the panel (D99).
-        self.keep_preview(at.panel, cx);
+        self.keep_used(at.panel, cx);
         self.focus_composer_of(at.panel, window, cx);
         self.say(
             "Not sent yet: read the draft, and send it if you want to",
@@ -1335,7 +1335,7 @@ impl Workspace {
             );
         };
         self.status = None;
-        self.open_room(account, room, OpenKind::Target, window, cx);
+        self.show_room(account, room, window, cx);
         let panel = self.layout.focused_panel();
         if self.panel_kind(panel) != PanelKind::Timeline(account, room)
             || !self.select_key(panel, row, AskedBy::Press, cx)

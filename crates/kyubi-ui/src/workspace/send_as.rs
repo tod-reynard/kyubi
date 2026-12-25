@@ -235,7 +235,7 @@ impl Workspace {
             return;
         }
         // Sending from a preview keeps it (D99).
-        self.keep_preview(panel, cx);
+        self.keep_used(panel, cx);
         let Some(model) = self.accounts.get(account) else {
             return;
         };

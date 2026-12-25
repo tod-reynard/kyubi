@@ -30,11 +30,13 @@
 //! Server names are identifiers: they are drawn, and are in no label,
 //! snapshot, accessibility ID or log (D92).
 
+use std::cell::Cell;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
 
 use gpui::{
-    AppContext as _, Context, Entity, Focusable as _, InteractiveElement, Role, ScrollHandle,
+    App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement, Role, ScrollHandle,
     Subscription, Window,
 };
 use gpui_base::input::{InputAccessibility, InputEvent, InputState, TextareaState};
@@ -667,6 +669,9 @@ pub(super) struct PanelState {
     pub(super) saving: Option<Saving>,
     /// Why the last save did not do everything.
     pub(super) problems: Vec<String>,
+    /// The panel's number, for what listens to the fields: another panel
+    /// takes the state over when a preview is opened again (D960).
+    panel: Rc<Cell<u64>>,
     _changes: [Subscription; 3],
 }
 
@@ -682,6 +687,10 @@ pub(super) struct ManageUi {
     rooms: HashMap<(usize, RoomKey), Read>,
     /// Each Manage panel's state, by `PanelId`.
     panels: HashMap<u64, PanelState>,
+    /// The state of previews that made way for another with changes not
+    /// saved, by the room: the next Manage view of it goes on with them
+    /// (D960).
+    aside: HashMap<(usize, RoomKey), PanelState>,
     /// Counts saves, and never starts again.
     runs: u64,
     /// Saves whose answers are not all in, for the idle signal.
@@ -693,6 +702,14 @@ impl PanelState {
         if let Some(saving) = &self.saving {
             saving.drop_check();
         }
+    }
+
+    /// Whether something was changed and not saved.
+    fn is_changed(&self, cx: &App) -> bool {
+        self.draft != Draft::default()
+            || self.filled.as_ref().is_some_and(|(name, topic)| {
+                *self.name.read(cx).value() != *name || *self.topic.read(cx).value() != *topic
+            })
     }
 
     /// The room it is of.
@@ -719,6 +736,27 @@ impl ManageUi {
         for (_, state) in self.panels.drain() {
             state.drop_check();
         }
+    }
+
+    /// Whether panel `panel` has changes that are not saved.
+    pub(super) fn is_changed(&self, panel: u64, cx: &App) -> bool {
+        self.panels.get(&panel).is_some_and(|s| s.is_changed(cx))
+    }
+
+    /// Keeps the changes made in panel `panel`, a preview that made way for
+    /// another panel. A question before a save goes with the panel. What is
+    /// being saved goes on, and the status bar says how it ends.
+    pub(super) fn set_aside(&mut self, panel: u64) {
+        if let Some(mut state) = self.panels.remove(&panel) {
+            state.drop_check();
+            state.saving = None;
+            self.aside.insert(state.at, state);
+        }
+    }
+
+    /// Drops the changes set aside in `account`'s rooms.
+    pub(super) fn forget_account(&mut self, account: usize) {
+        self.aside.retain(|(of, _), _| *of != account);
     }
 
     pub(super) fn panel(&self, panel: u64) -> Option<&PanelState> {
@@ -947,7 +985,10 @@ impl Workspace {
                 self.follow_manage(at.0, at.1);
             }
             if let Entry::Vacant(state) = self.manage.panels.entry(panel) {
-                state.insert(new_panel(panel, at, window, cx));
+                state.insert(match self.manage.aside.remove(&at) {
+                    Some(state) => state.brought_to(panel, cx),
+                    None => new_panel(panel, at, window, cx),
+                });
             }
             let stale = self.manage.panels.get_mut(&panel);
             if stale.is_some_and(|state| std::mem::take(&mut state.stale)) {
@@ -1038,7 +1079,7 @@ impl Workspace {
 
     /// Makes panel `panel`'s lines again, with how each server among them
     /// stands. The selection stays on its line where that is still there.
-    fn relist(&mut self, panel: u64, cx: &gpui::App) {
+    fn relist(&mut self, panel: u64, cx: &App) {
         let Some(state) = self.manage.panels.get_mut(&panel) else {
             return;
         };
@@ -1205,7 +1246,7 @@ impl Workspace {
     /// with it.
     fn keep_changed(&mut self, panel: u64, cx: &mut Context<'_, Self>) {
         if self.manage_count(panel, cx) > 0 {
-            self.keep_preview(panel, cx);
+            self.keep_used(panel, cx);
         }
     }
 
@@ -1548,7 +1589,7 @@ impl Workspace {
     }
 
     /// The changes panel `panel` holds, those of a space's rooms last.
-    pub(super) fn manage_changes(&self, panel: u64, cx: &gpui::App) -> Vec<RoomChange> {
+    pub(super) fn manage_changes(&self, panel: u64, cx: &App) -> Vec<RoomChange> {
         let Some(state) = self.manage.panels.get(&panel) else {
             return Vec::new();
         };
@@ -1615,7 +1656,7 @@ impl Workspace {
 
     /// How many things panel `panel` would change in its own room, each
     /// permission and each entry counted.
-    pub(super) fn manage_count(&self, panel: u64, cx: &gpui::App) -> usize {
+    pub(super) fn manage_count(&self, panel: u64, cx: &App) -> usize {
         let Some(state) = self.manage.panels.get(&panel) else {
             return 0;
         };
@@ -1940,7 +1981,7 @@ impl Workspace {
     }
 
     /// What the palette offers in the focused Manage view.
-    pub(super) fn manage_offers(&self, cx: &gpui::App) -> Offers {
+    pub(super) fn manage_offers(&self, cx: &App) -> Offers {
         let Some((panel, account, room)) = self.managed() else {
             return Offers::default();
         };
@@ -1985,7 +2026,7 @@ impl Workspace {
         panel: u64,
         account: usize,
         room: RoomKey,
-        cx: &gpui::App,
+        cx: &App,
     ) -> Option<ModelSnap> {
         let model = self.accounts.get(account)?;
         let admin = self.admin_of(account, room);
@@ -2032,7 +2073,7 @@ impl Workspace {
 
     /// A line's value for a snapshot: what is chosen, without anything
     /// another person wrote.
-    fn line_value(&self, panel: u64, line: &Line, cx: &gpui::App) -> String {
+    fn line_value(&self, panel: u64, line: &Line, cx: &App) -> String {
         let Some(state) = self.manage.panels.get(&panel) else {
             return String::new();
         };
@@ -2080,7 +2121,7 @@ impl Workspace {
     }
 
     /// Whether a line holds a change that waits to be saved.
-    pub(super) fn line_changed(&self, panel: u64, line: &Line, cx: &gpui::App) -> bool {
+    pub(super) fn line_changed(&self, panel: u64, line: &Line, cx: &App) -> bool {
         let Some(state) = self.manage.panels.get(&panel) else {
             return false;
         };
@@ -2351,6 +2392,54 @@ fn lines(admin: &RoomAdmin, draft: &Draft, part: &str) -> (Vec<Line>, usize) {
     (lines, unlisted)
 }
 
+/// Says to assistive technology what the four fields of panel `panel` are.
+fn describe_fields(
+    panel: u64,
+    name: &Entity<InputState>,
+    topic: &Entity<TextareaState>,
+    entry: &Entity<InputState>,
+    number: &Entity<InputState>,
+    cx: &mut App,
+) {
+    let of = |role: Role, label: &'static str, part: &str| {
+        let id = format!("kyubi.panel.{MANAGE_VIEW}.{panel}.{part}.field");
+        InputAccessibility::new(Some(role))
+            .with_label(Some(label.into()))
+            .with_accessibility_id(Some(id.into()))
+            .with_value_exposed(false)
+    };
+    for (field, label, part) in [
+        (name, "Name", "name"),
+        (entry, "Server or pattern", "new_entry"),
+        (number, "Power level", "number"),
+    ] {
+        field.update(cx, |state, _| {
+            state.set_accessibility(of(Role::TextInput, label, part));
+        });
+    }
+    topic.update(cx, |state, _| {
+        state.set_accessibility(of(Role::MultilineTextInput, "Topic", "topic"));
+    });
+}
+
+impl PanelState {
+    /// The state, for panel `panel` to go on with (D960). The room is read
+    /// again, since nobody followed it meanwhile.
+    fn brought_to(mut self, panel: u64, cx: &mut App) -> Self {
+        self.panel.set(panel);
+        self.stale = true;
+        describe_fields(
+            panel,
+            &self.name,
+            &self.topic,
+            &self.entry,
+            &self.number,
+            cx,
+        );
+        self
+    }
+}
+
 /// The state of a Manage panel that was just opened.
 fn new_panel(
     panel: u64,
@@ -2358,40 +2447,22 @@ fn new_panel(
     window: &mut Window,
     cx: &mut Context<'_, Workspace>,
 ) -> PanelState {
-    let id = |part: &str| format!("kyubi.panel.{MANAGE_VIEW}.{panel}.{part}.field");
-    let mut field = |label: &'static str, placeholder: &'static str, part: &str| {
-        let id = id(part);
-        cx.new(|cx| {
-            let mut state = InputState::new(window, cx).placeholder(placeholder);
-            state.set_accessibility(
-                InputAccessibility::new(Some(Role::TextInput))
-                    .with_label(Some(label.into()))
-                    .with_accessibility_id(Some(id.into()))
-                    .with_value_exposed(false),
-            );
-            state
-        })
+    let mut field = |placeholder: &'static str| {
+        cx.new(|cx| InputState::new(window, cx).placeholder(placeholder))
     };
-    let name = field("Name", "No name", "name");
-    let entry = field(
-        "Server or pattern",
-        "example.org or *.example.org",
-        "new_entry",
-    );
-    let number = field("Power level", "50", "number");
+    let name = field("No name");
+    let entry = field("example.org or *.example.org");
+    let number = field("50");
     let topic = cx.new(|cx| {
-        let mut state = TextareaState::new(window, cx)
+        TextareaState::new(window, cx)
             .auto_grow(1, 6)
-            .placeholder("What is it about?");
-        state.set_accessibility(
-            InputAccessibility::new(Some(Role::MultilineTextInput))
-                .with_label(Some("Topic".into()))
-                .with_accessibility_id(Some(id("topic").into()))
-                .with_value_exposed(false),
-        );
-        state
+            .placeholder("What is it about?")
     });
+    describe_fields(panel, &name, &topic, &entry, &number, cx);
+    let shown_in = Rc::new(Cell::new(panel));
+    let listener = Rc::clone(&shown_in);
     let changed = move |this: &mut Workspace, kind: EditKind, cx: &mut Context<'_, Workspace>| {
+        let panel = listener.get();
         if let Some(state) = this.manage.panels.get_mut(&panel) {
             let filled = state.filled.as_ref();
             let same = match kind {
@@ -2409,9 +2480,11 @@ fn new_panel(
         this.data_revision += 1;
         cx.notify();
     };
+    let changed = Rc::new(changed);
+    let renamed = Rc::clone(&changed);
     let on_name = cx.subscribe(&name, move |this, _, event: &InputEvent, cx| {
         if matches!(event, InputEvent::Change) {
-            changed(this, EditKind::Name, cx);
+            renamed(this, EditKind::Name, cx);
         }
     });
     let on_topic = cx.subscribe(&topic, move |this, _, event: &InputEvent, cx| {
@@ -2420,9 +2493,10 @@ fn new_panel(
         }
     });
     // The part of a server's name typed so far narrows the lists.
+    let listener = Rc::clone(&shown_in);
     let on_entry = cx.subscribe(&entry, move |this, _, event: &InputEvent, cx| {
         if matches!(event, InputEvent::Change) {
-            this.relist(panel, cx);
+            this.relist(listener.get(), cx);
             this.data_revision += 1;
             cx.notify();
         }
@@ -2446,6 +2520,7 @@ fn new_panel(
         saved: Vec::new(),
         saving: None,
         problems: Vec::new(),
+        panel: shown_in,
         _changes: [on_name, on_topic, on_entry],
     }
 }

@@ -569,7 +569,7 @@ impl Workspace {
                     let draft = super::draft_text::behind(&format!("{quoted}\n"), draft);
                     self.put_draft(&composer, account, &draft, window, cx);
                     // A draft keeps the panel, and this one was not typed.
-                    self.keep_preview(panel, cx);
+                    self.keep_used(panel, cx);
                 }
                 self.focus_composer(window, cx);
             }

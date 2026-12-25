@@ -5284,7 +5284,9 @@ document in brackets at the end of an entry is the one that raised it.
   *Answered by the user, 2026-12-22:* D99's rules stay, with one change:
   a click on a room in the navigator focuses that room's composer. A
   click on a message still goes to the rows, and writing still keeps a
-  preview. Recorded in D200.
+  preview. Recorded in D200. *Added by the user, 2026-12-25*
+  ([D960](architecture.md#decision-records)): a setting with which
+  writing does not keep a preview, off by default.
 
 - **Q501. Are the gaps for mouse-only use part of M6?** (Raised
   2026-12-22, [D200](architecture.md#decision-records).) M6 is the first

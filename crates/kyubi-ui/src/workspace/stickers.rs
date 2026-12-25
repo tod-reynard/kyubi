@@ -144,7 +144,7 @@ impl Workspace {
             return self.refuse("Refused: the account has stopped", cx);
         }
         // Sending from a preview keeps it (D99).
-        self.keep_preview(at.panel.raw(), cx);
+        self.keep_used(at.panel.raw(), cx);
         self.drafts
             .begin_send(at.account, at.place(), sticker.reply);
         cx.spawn_in(window, async move |this, cx| {

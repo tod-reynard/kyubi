@@ -630,7 +630,7 @@ impl Workspace {
         }
         self.put_draft(&composer, at.account, &draft, window, cx);
         // A draft keeps the panel (D99).
-        self.keep_preview(at.panel, cx);
+        self.keep_used(at.panel, cx);
         self.data_revision += 1;
         cx.notify();
     }
@@ -675,7 +675,7 @@ impl Workspace {
         });
         // Another room must not take the panel's place before the file is
         // there.
-        self.keep_preview(to.panel, cx);
+        self.keep_used(to.panel, cx);
         self.say("Fetching the file to forward", cx);
     }
 

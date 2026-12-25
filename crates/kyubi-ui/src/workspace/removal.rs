@@ -597,6 +597,8 @@ impl Workspace {
         self.file_facts.forget_account(index);
         self.packs.forget_account(index);
         self.drafts.forget_account(index);
+        self.edits.forget_account(index);
+        self.manage.forget_account(index);
         self.completion.forget_account(index);
         self.vim.forget_account(acct);
         self.room_commands.forget_account(index);

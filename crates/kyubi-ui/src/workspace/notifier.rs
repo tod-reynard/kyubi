@@ -50,7 +50,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use gpui::{App, Context, Global, SharedString, Subscription, SystemNotification, Task, Window};
-use kyubi_core::layout::{AcctRef, OpenKind};
+use kyubi_core::layout::AcctRef;
 use kyubi_core::notify::{AccountCounts, DoNotDisturb, badge_total, dnd_holds};
 use kyubi_core::notify::{AccountNames, EventFacts, SharedEvent, Shown, TitleReader, posted_text};
 use kyubi_core::quiet::{Outcome, QuietAnswer, QuietFacts, Reason, decide_with_quiet};
@@ -406,7 +406,7 @@ impl Workspace {
             cx.notify();
             return;
         };
-        self.open_room(account, room, OpenKind::Target, window, cx);
+        self.show_room(account, room, window, cx);
         self.data_revision += 1;
         cx.notify();
     }

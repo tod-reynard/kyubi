@@ -61,7 +61,6 @@ use super::typed_in::TypedIn;
 use super::{Workspace, id_draw};
 use crate::assets::MONO;
 use crate::theme::scaled;
-use kyubi_core::layout::OpenKind;
 
 /// The question's actions (D25).
 pub mod actions {
@@ -627,7 +626,7 @@ impl Workspace {
             match which.clone() {
                 Which::Room(room) => {
                     self.take_command(typed, window, cx);
-                    self.open_room(account, room, OpenKind::Target, window, cx);
+                    self.show_room(account, room, window, cx);
                 }
                 Which::Link { href, .. } => {
                     self.join_one(account, href, Reason::given(why), typed, window, cx);
@@ -674,7 +673,7 @@ impl Workspace {
                         let goes_on = this.goes_on(&typed, window, cx);
                         this.take_command(typed, window, cx);
                         if goes_on {
-                            this.open_room(account, room, OpenKind::Target, window, cx);
+                            this.show_room(account, room, window, cx);
                         } else {
                             this.notice = Some("Joined the room".into());
                         }
@@ -1080,7 +1079,7 @@ impl Workspace {
                     Some(Ok(_)) if !this.goes_on(&typed, window, cx) => this.went_on("msg", cx),
                     Some(Ok(LinkTarget::Room { room, .. })) => {
                         this.take_command(typed, window, cx);
-                        this.open_room(account, room, OpenKind::Target, window, cx);
+                        this.show_room(account, room, window, cx);
                         this.carry(account, room, message, cx);
                     }
                     Some(Ok(LinkTarget::AskChat | LinkTarget::AskJoin)) => {
@@ -1222,7 +1221,7 @@ impl Workspace {
                 mention
             }));
         self.put_draft(&composer, to.account, &draft, window, cx);
-        self.keep_preview(to.panel, cx);
+        self.keep_used(to.panel, cx);
         self.data_revision += 1;
         cx.notify();
     }

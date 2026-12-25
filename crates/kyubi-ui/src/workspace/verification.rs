@@ -276,6 +276,9 @@ struct AccountCrypto {
     /// Whether a panel on screen has shown that key. One that came while
     /// none was is kept until one has.
     key_seen: bool,
+    /// Whether the panel that showed the key was a preview that made way
+    /// for another: the key then waits for the next one (D960).
+    key_waits: bool,
     /// The reset of the account's identity, and the panel's questions.
     reset: reset::ResetUi,
     /// The recovery-key field, while it is open.
@@ -326,6 +329,7 @@ impl Default for AccountCrypto {
             backup: BackupStatus::Unknown,
             key: None,
             key_seen: false,
+            key_waits: false,
             reset: reset::ResetUi::default(),
             entry: None,
             task: None,
@@ -663,6 +667,7 @@ impl Workspace {
                 backup: state.backup,
                 key: state.key.take(),
                 key_seen: state.key_seen,
+                key_waits: state.key_waits,
                 entry: state.entry.take(),
                 ..AccountCrypto::default()
             };
@@ -746,6 +751,10 @@ impl Workspace {
             self.keep_verification(account, cx);
             return;
         }
+        // It would be a tab nobody asked for: the notice says it alone.
+        if self.tabs_only_when_asked(cx) {
+            return;
+        }
         let Some(facts) = self.verification_facts(account) else {
             return;
         };
@@ -762,6 +771,24 @@ impl Workspace {
             .panels()
             .into_iter()
             .any(|p| self.panel_kind(p) == PanelKind::Verification(account) && self.on_screen(p))
+    }
+
+    /// Has the recovery key that account `account`'s panel shows wait for
+    /// the next panel, since this one made way for another, and says so.
+    pub(super) fn key_waits(&mut self, account: usize) {
+        if let Some(state) = self.verification.accounts.get_mut(&account)
+            && state.key.is_some()
+        {
+            state.key_waits = true;
+            self.notice = Some(
+                format!(
+                    "The recovery key still waits in the verification panel of account {} on the \
+                     rail",
+                    account + 1
+                )
+                .into(),
+            );
+        }
     }
 
     /// Whether a panel shows account `account`'s verifications.
@@ -800,7 +827,7 @@ impl Workspace {
             .into_iter()
             .find(|p| self.panel_kind(*p) == PanelKind::Verification(account));
         if let Some(panel) = panel {
-            self.keep_preview(panel.raw(), cx);
+            self.keep_used(panel.raw(), cx);
         }
     }
 
@@ -1303,10 +1330,11 @@ impl Workspace {
         for (account, state) in &mut self.verification.accounts {
             if drawn.contains(account) {
                 state.key_seen = state.key.is_some();
+                state.key_waits = false;
                 state.reset.end_seen = state.reset.ended();
             }
             if !shown.contains(account) {
-                if state.key_seen {
+                if state.key_seen && !state.key_waits {
                     state.key = None;
                     state.key_seen = false;
                 }

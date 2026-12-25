@@ -838,7 +838,7 @@ impl Workspace {
                 .map(|r| r.room),
         };
         match room {
-            Some(room) => self.open_room(whom.0, room, OpenKind::Target, window, cx),
+            Some(room) => self.show_room(whom.0, room, window, cx),
             None => self.say("Refused: no room selected", cx),
         }
     }
@@ -946,7 +946,7 @@ impl Workspace {
                 match outcome {
                     Ok(Ok(room)) if here => {
                         this.status = None;
-                        this.open_room(account, room, OpenKind::Target, window, cx);
+                        this.show_room(account, room, window, cx);
                     }
                     Ok(Ok(_)) if create => {
                         this.status = Some("The direct chat was started".into());

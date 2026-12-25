@@ -30,6 +30,7 @@ use tokio::sync::oneshot;
 use super::super::Workspace;
 use super::super::context_menu_tests::{click, drawn, pick, right_click};
 use super::super::layouts::EDIT_ENDED;
+use super::super::one_place_tests::only_when_asked;
 use super::super::open_by_mouse_tests::{BACK, FORWARD, side_button};
 use super::super::read_only::REFUSED;
 use super::super::unsent::said;
@@ -927,6 +928,98 @@ fn an_edit_left_behind_ends(cx: &mut TestAppContext) {
     assert_eq!(state(&workspace, cx, edited).0, None);
     assert_eq!(draft(&workspace, cx, edited, false), "half a thought");
     assert_eq!(sent(&changes), []);
+}
+
+/// Room 1 as the preview, where message 1 is edited to say "better" over a
+/// draft.
+fn edited_preview(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+    cx.dispatch_action(actions::OpenNavigator);
+    show(workspace, cx, 1);
+    let rows = vec![own(1)].into_iter().collect();
+    feed(workspace, cx, vec![VectorDiff::Reset { values: rows }]);
+    cx.simulate_keystrokes("i");
+    cx.simulate_input("half a thought");
+    cx.simulate_keystrokes("escape");
+    select(workspace, cx, 1);
+    cx.simulate_keystrokes("e ctrl-a");
+    cx.simulate_input("better");
+    cx.run_until_parked();
+}
+
+/// Goes to room `room` as a click on it does, and gives its panel.
+fn show(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, room: u64) -> PanelId {
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.preview_room(0, RoomKey(room), true, window, cx);
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        assert_eq!(ws.layout.panels().len(), 2, "the navigator and the room");
+        ws.layout.focused_panel()
+    })
+}
+
+/// Where only asking makes a tab, an edit waits in its room while another
+/// takes the room's place, follows its message to another row, and goes on
+/// when the room is back, with the draft it had put aside behind it.
+#[gpui::test]
+fn an_edit_waits_in_its_room(cx: &mut TestAppContext) {
+    only_when_asked(cx);
+    let (handle, changes) = Changing::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    edited_preview(&workspace, cx);
+    let other = show(&workspace, cx, 2);
+    assert_eq!(state(&workspace, cx, other).0, None);
+    assert_eq!(draft(&workspace, cx, other, false), "");
+    workspace.update(cx, |ws, _| {
+        let carried = std::iter::once((1, 9)).collect();
+        ws.edits.carry(0, RoomKey(1), &carried);
+    });
+    let back = show(&workspace, cx, 1);
+    assert_eq!(state(&workspace, cx, back).0, Some(9));
+    assert_eq!(draft(&workspace, cx, back, false), "better");
+    cx.simulate_keystrokes("i enter");
+    cx.run_until_parked();
+    assert_eq!(sent(&changes), [(None, 9, edit_to("better"), false)]);
+    assert_eq!(state(&workspace, cx, back).0, None);
+    assert_eq!(draft(&workspace, cx, back, false), "half a thought");
+}
+
+/// An edit that was sent before another room took the place is over once it
+/// is queued, and waits on when it is refused. One in a preview that the
+/// user closes ends with it.
+#[gpui::test]
+fn an_edit_left_on_its_way_ends_with_its_answer(cx: &mut TestAppContext) {
+    only_when_asked(cx);
+    let (handle, _, owed) = Changing::slow();
+    let (workspace, cx) = workspace(cx, handle);
+    let answer = |cx: &mut VisualTestContext, answer| {
+        let done = owed.lock().expect("the answers").pop();
+        let _heard = done.expect("an edit waits for its answer").send(answer);
+        cx.run_until_parked();
+    };
+    edited_preview(&workspace, cx);
+    cx.simulate_keystrokes("enter");
+    show(&workspace, cx, 2);
+    answer(cx, Err(SendError::NotEditable));
+    let back = show(&workspace, cx, 1);
+    assert_eq!(state(&workspace, cx, back).0, Some(1));
+    assert_eq!(draft(&workspace, cx, back, false), "better");
+
+    cx.simulate_keystrokes("i enter");
+    show(&workspace, cx, 2);
+    answer(cx, Ok(()));
+    let back = show(&workspace, cx, 1);
+    assert_eq!(state(&workspace, cx, back).0, None);
+    assert_eq!(draft(&workspace, cx, back, false), "half a thought");
+
+    select(&workspace, cx, 1);
+    cx.simulate_keystrokes("e");
+    cx.run_until_parked();
+    cx.dispatch_action(actions::Close);
+    cx.run_until_parked();
+    let back = show(&workspace, cx, 1);
+    assert_eq!(state(&workspace, cx, back).0, None, "closed, so ended");
 }
 
 /// A deletion that has to be confirmed after another layout was opened asks

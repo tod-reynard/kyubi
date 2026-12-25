@@ -2189,7 +2189,7 @@ impl Workspace {
             return;
         }
         // Sending from a preview keeps it (D99).
-        self.keep_preview(raw, cx);
+        self.keep_used(raw, cx);
         let composer = self
             .composers
             .get(&raw)

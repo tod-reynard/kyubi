@@ -288,7 +288,7 @@ impl Workspace {
                             this.receipts.typed = Some(raw);
                             // A draft in a preview keeps it (D99).
                             if !composer.read(cx).value().is_empty() {
-                                this.keep_preview(raw, cx);
+                                this.keep_used(raw, cx);
                             }
                         }
                         cx.notify();

@@ -548,7 +548,7 @@ impl Workspace {
         }
         self.show_vim(field, window, cx);
         if done.changed {
-            self.keep_preview(panel.raw(), cx);
+            self.keep_used(panel.raw(), cx);
         }
         match done.then {
             // A message's text ends in no messages above it, and `escape`

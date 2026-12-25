@@ -184,6 +184,9 @@ mod navigator_view;
 mod new_tab;
 mod notifier;
 pub use notifier::end_if_over as end_dnd_if_over;
+mod one_place;
+#[cfg(test)]
+mod one_place_tests;
 #[cfg(test)]
 mod open_by_mouse_tests;
 mod page_turns;
@@ -1756,7 +1759,9 @@ impl Workspace {
             .layout
             .facts(focused)
             .is_some_and(|f| f.role == PanelRole::Navigation);
-        let from = if lists {
+        // Where only asking makes a tab there is one preview, the
+        // navigator's, whichever list asks (D960).
+        let from = if lists && !self.tabs_only_when_asked(cx) {
             Some(focused)
         } else {
             self.layout.find(ViewKind::Navigator.key())
@@ -2116,8 +2121,13 @@ impl Workspace {
         self.keep_removal(&live);
         for panel in panels {
             match self.panel_kind(panel) {
-                PanelKind::Timeline(..) if !self.composers.contains_key(&panel.raw()) => {
-                    let state = cx.new(|cx| composer_marks::new_composer(window, cx));
+                PanelKind::Timeline(account, room)
+                    if !self.composers.contains_key(&panel.raw()) =>
+                {
+                    let state = self
+                        .edits
+                        .bring_back(account, room, panel)
+                        .unwrap_or_else(|| cx.new(|cx| composer_marks::new_composer(window, cx)));
                     self.composers.insert(panel.raw(), state);
                 }
                 PanelKind::Settings(of) if !self.editors.contains_key(&panel.raw()) => {
@@ -2366,11 +2376,13 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
         f: impl FnOnce(&mut Layout) -> Result<T, EditError>,
     ) -> Option<T> {
+        let leaving = self.leaving(cx);
         let made = match f(&mut self.layout) {
             Ok(made) => {
-                self.layout_changed(cx);
                 self.status = None;
                 self.notice = None;
+                self.set_aside(&leaving, cx);
+                self.layout_changed(cx);
                 Some(made)
             }
             Err(err) => {
