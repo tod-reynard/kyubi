@@ -5,9 +5,10 @@
 //! that stands there takes a press on the last pixel, the window bar's by
 //! being as high as the bar and the rest through [`super::edges`].
 
+#[cfg(target_os = "linux")]
+use gpui::{Decorations, Tiling};
 use gpui::{
-    Decorations, Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, Tiling,
-    VisualTestContext, point, px,
+    Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, px,
 };
 use kyubi_core::layout::Region;
 use kyubi_matrix::account::actor::Tab;

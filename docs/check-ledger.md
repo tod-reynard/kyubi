@@ -6513,3 +6513,15 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: written as clippy asks, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, a test's imports on Windows, slip
+
+- **Check**: `kyubi-ui`'s build for its tests, on-ci run 51846060462 on
+  Windows.
+- **Change under test**: controls that reach the window's edge (D812).
+- **What failed**: `unused_imports`, which CI denies.
+- **Cause**: two imports serve a test that is built on Linux only.
+- **Bug**: none.
+- **Follow-up**: the imports carry the test's `cfg`, in this entry's
+  commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
