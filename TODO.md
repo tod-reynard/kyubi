@@ -481,9 +481,20 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     would give how many messages a search found with the words redacted,
     so guesses typed one letter after another would tell what they say.
     The same holds for the member list's filter;
-  - the place where reading stopped in a thread panel, and the line
-    above the first unread message
-    ([Q470](docs/open-questions.md#for-the-user));
+  - the line "New messages" and the buttons to the newest message, the
+    next mention and back in a thread panel and in an event panel, which
+    a room's timeline has
+    ([D520, D521](docs/architecture.md#decision-records)). A thread has
+    a receipt of its own to open at. Done when both panels have what
+    `view_tests/reading.rs` asks of a room;
+  - what a feature module sends (a poll, for one) does not bring the
+    view to the end, as a message, a picture and a sticker do (D521).
+    Done when it does, asked through one function of the workspace;
+  - a line above what came in while the computer slept with the room at
+    its end. The rows come in as if they had just been written, and the
+    room follows them (D520 waits for the first sync answers only at the
+    start). Done when a room that was at its end before a resume stands
+    at its first new message after it;
   - changing a room's avatar, where the account may. Its name and topic
     are in the Manage view (D471), which room info has a button to.
 
@@ -1066,6 +1077,13 @@ What M6 built is under Done. What is left of the rules in
 - [ ] The mutation pass of component 96 (verification.md section 96,
       [D84](docs/architecture.md#decision-records)): mutants 14 to 22
       have not been run. Done when each is killed or explained.
+
+- [ ] The mutation pass of component 119 (verification.md section 119,
+      [D84](docs/architecture.md#decision-records)), by neither Verus
+      role. The independent test caught 32 planted faults of the code
+      (2026-12-23); whether the proof catches each of the specifier's
+      planned mutants has not been run. Done when each is killed or
+      explained.
 
 - [ ] The independent test of sealed settings (SD-1 to SD-7, component
       129;
@@ -7749,8 +7767,8 @@ to a verified rule begins with the verus-specifier.
       closes) and `kyubi-ui`'s `view_tests::readers`, `row_readers` and
       `typing` (the column under the time at two widths, no row or
       composer moved, no user ID said). The independent test of the core
-      is open under *Verified core*, and the "New messages" line is
-      [Q470](docs/open-questions.md#for-the-user).
+      is open under *Verified core*, and the "New messages" line came
+      with [D520](docs/architecture.md#decision-records).
 
 - [x] A message's `details` collapsed until opened
       ([D139](docs/architecture.md#decision-records)). Done 2026-12-21:
