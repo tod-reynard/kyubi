@@ -1034,6 +1034,17 @@ What M6 built is under Done. What is left of the rules in
       that table. Done when it passes on the proved bodies, fails on the
       frozen spec's stubs, and the row says so.
 
+- [ ] The independent test of whom a message to several rooms notifies
+      (BR-15, component 49;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::broadcast`'s specification functions (D77), written
+      from [D236](docs/architecture.md#decision-records). It takes
+      `calls_unseen` over all 20 cases, in `kyubi-ui`'s
+      `broadcast_rules_tests`. Done when it passes on the proved body,
+      fails on the frozen spec's stub, and the row "Sending to several
+      rooms" says so.
+
 - [ ] The mutation pass of component 96 (verification.md section 96,
       [D84](docs/architecture.md#decision-records)): mutants 14 to 22
       have not been run. Done when each is killed or explained.
