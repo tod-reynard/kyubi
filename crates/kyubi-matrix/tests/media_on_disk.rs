@@ -262,8 +262,7 @@ async fn show(client: &Client, source: &MediaSource) -> Vec<Vec<u8>> {
             _ => None,
         }
         .expect("the avatar is shown");
-        let decoded = image::load_from_memory(&image.0).expect("a PNG kyubi wrote");
-        pixels.push(decoded.into_rgba8().into_raw());
+        pixels.push(rgba(&image.0));
         pixels.push(image.0.to_vec());
         avatars.stop().await;
     }
@@ -340,13 +339,22 @@ async fn no_picture_that_arrives_is_on_disk_in_the_clear() {
     look();
 }
 
+/// The pixels in a PNG.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test decodes a picture it or kyubi made"
+)]
+fn rgba(png: &[u8]) -> Vec<u8> {
+    let decoded = image::load_from_memory(png).expect("a PNG");
+    decoded.into_rgba8().into_raw()
+}
+
 /// The search above finds what is there: a picture the user saves is in the
 /// clear, as a file and, uncompressed, as pixels.
 #[test]
 fn the_search_finds_a_picture_in_the_clear() {
     let bytes = picture(99, ImageFormat::Png);
-    let decoded = image::load_from_memory(&bytes).expect("it is read");
-    let rgba = decoded.into_rgba8().into_raw();
+    let rgba = rgba(&bytes);
     let mut pieces = Pieces::default();
     pieces.of("the file", &bytes);
     pieces.of_pixels("its pixels", &rgba);

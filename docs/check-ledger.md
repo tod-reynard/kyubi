@@ -6981,7 +6981,7 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: both are mended, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
-### 2026-12-25, the list of writers does not know the decoding process, wrong check
+### 2026-12-25, two lists do not know the decoding process, wrong check
 
 - **Check**: `inventory::every_place_that_writes_a_file_is_listed`, on
   the tree that holds both this and the permits for received files
@@ -6991,7 +6991,9 @@ Backfilled on 2026-12-19 (issue 2).
 - **What failed**: `kyubi-platform`'s `confined.rs` holds a call that
   makes a file and was not listed.
 - **Cause**: that is the confined process's attempt, which must fail.
-  The list and the attempt came from two branches.
+  The list and the attempt came from two branches. Clippy found the same
+  of `media_on_disk.rs`, which reads a picture back with a call that is
+  only allowed where it is listed.
 - **Bug**: none.
-- **Follow-up**: the file is listed with that reason.
+- **Follow-up**: both are listed with their reason.
 - **Model**: Claude Opus 5.6 in Claude Code.
