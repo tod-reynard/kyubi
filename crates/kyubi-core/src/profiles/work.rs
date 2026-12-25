@@ -13,7 +13,7 @@
 //! step ended. The answer is the next ticket or the end of the run. While a
 //! run is under way nothing else begins, and [`Work::may_start_or_stop`]
 //! tells the shell that the user may start or stop no profile.
-use super::{Profiles, Table};
+use super::{Phase, Profiles, Table};
 #[cfg(verus_only)]
 use super::{spec_move, spec_phase, spec_shown};
 use crate::layout::ProfileRef;
@@ -1028,7 +1028,6 @@ pub enum WorkNext {
 }
 
 /// What a run does.
-#[expect(dead_code, reason = "the bodies that begin and end runs are not written yet")]
 enum Task {
     Rename(RenameRun),
     Deletion { accounts: Vec<LeavingAccount>, plan: Vec<WorkStep>, at: usize, moved: bool },
@@ -1036,7 +1035,6 @@ enum Task {
 }
 
 /// The run a [`Work`] holds.
-#[expect(dead_code, reason = "the bodies that begin and end runs are not written yet")]
 struct Run {
     profile: ProfileRef,
     task: Task,
@@ -1054,6 +1052,34 @@ impl Run {
                 ),
                 Task::Move => Job::Move,
             },
+        }
+    }
+
+    /// Whether the parts of the run fit each other, as [`Work`]'s invariant
+    /// has it.
+    spec fn fits(self) -> bool {
+        match self.task {
+            Task::Rename(rename) => spec_rename_wf(rename),
+            Task::Deletion { accounts, plan, at, moved } => {
+                &&& plan@ == spec_deletion_plan(accounts@)
+                &&& at < plan@.len()
+                &&& moved <==> exists|k: int| 0 <= k < at && #[trigger] plan@[k] is MoveAll
+            },
+            Task::Move => true,
+        }
+    }
+
+    /// The step the run is at.
+    fn current(&self) -> (r: WorkStep)
+        requires
+            self.fits(),
+        ensures
+            r == spec_current(self.read()),
+    {
+        match &self.task {
+            Task::Rename(rename) => rename.step,
+            Task::Deletion { plan, at, .. } => plan[*at],
+            Task::Move => WorkStep::MoveAccount,
         }
     }
 }
@@ -1086,6 +1112,486 @@ spec fn spec_rename_wf(run: RenameRun) -> bool {
     }
 }
 
+/// Whether a run may go on from the step `step`, which ended so, to `next`:
+/// what [`Work::done`] says of which report each step waits for.
+spec fn spec_follows(step: WorkStep, end: StepEnd, next: WorkStep) -> bool {
+    match next {
+        WorkStep::Copy => step is Disconnect && end is Done,
+        WorkStep::WriteRegistry => step is Copy && end is Done,
+        WorkStep::References => step is WriteRegistry && end is Done,
+        WorkStep::DropOld => step is References,
+        WorkStep::TakeCopyAway => (step is Copy || step is WriteRegistry) && end is Failed,
+        WorkStep::Reconnect { renamed, .. } => if renamed {
+            step is DropOld
+        } else {
+            step is TakeCopyAway
+        },
+        WorkStep::Remove { account, .. } => end is Done && (step matches WorkStep::Remove {
+            account: before,
+            ..
+        } && before < account),
+        WorkStep::Disconnect => step is Remove && end is Done,
+        WorkStep::MoveAll => step is Disconnect && end is Done,
+        WorkStep::EraseLayout => (step is Disconnect || step is MoveAll) && end == (StepEnd::Done {
+            left: 0,
+        }),
+        WorkStep::ClearStart => step is EraseLayout && end == (StepEnd::Done { left: 0 }),
+        WorkStep::EraseSettings => step is ClearStart && end == (StepEnd::Done { left: 0 }),
+        WorkStep::MoveAccount => false,
+    }
+}
+
+/// Whether a run may end so after the step `step`, which ended so: what
+/// [`Work::done`] says of which report each end comes from.
+spec fn spec_ends(
+    t: Table,
+    profile: ProfileRef,
+    step: WorkStep,
+    end: StepEnd,
+    how: WorkEnd,
+) -> bool {
+    match how {
+        WorkEnd::Renamed { references_left, old_left, not_reconnected } => {
+            ||| step is WriteRegistry && end is Done && references_left && old_left
+            ||| step is References && (references_left <==> end is Failed) && old_left
+            ||| step is DropOld && (old_left <==> end is Failed)
+            ||| step == (WorkStep::Reconnect { shown: true, renamed: true }) && not_reconnected == (
+            end is Failed)
+            ||| step == (WorkStep::Reconnect { shown: false, renamed: true }) && not_reconnected
+                == (end is Failed)
+        },
+        WorkEnd::NotRenamed { why, copy_left, not_reconnected } => match step {
+            WorkStep::Disconnect => !copy_left && (end is Failed <==> why == WorkHalt::Failed(
+                WorkStep::Disconnect,
+            )) && (end is Done <==> not_reconnected),
+            WorkStep::Copy => copy_left && why == (if end is Failed {
+                WorkHalt::Failed(WorkStep::Copy)
+            } else {
+                WorkHalt::NotInactive
+            }),
+            WorkStep::WriteRegistry => copy_left && end is Failed && why == WorkHalt::Failed(
+                WorkStep::WriteRegistry,
+            ),
+            WorkStep::TakeCopyAway => copy_left <==> end is Failed,
+            WorkStep::Reconnect { renamed, .. } => !renamed && (not_reconnected <==> end is Failed),
+            _ => false,
+        },
+        WorkEnd::Deleted { .. } => step is EraseSettings && end == (StepEnd::Done { left: 0 }),
+        WorkEnd::DeletedWithAccountsLeft { left, .. } => step is EraseSettings && end == (
+        StepEnd::Done { left }) && left > 0,
+        WorkEnd::NotDeleted { why, moved } => {
+            &&& match why {
+                WorkHalt::Failed(failed) => end is Failed && failed == step,
+                WorkHalt::NotInactive => end is Done && (t.active.contains(profile)
+                    || t.stopping.contains(profile)),
+                WorkHalt::TargetStopping => end is Done && step is Disconnect && !moved,
+                WorkHalt::AccountsLeft { left } => end == (StepEnd::Done { left }) && left > 0 && !(
+                step is Remove),
+            }
+            &&& step is MoveAll ==> (moved <==> end is Done)
+        },
+        WorkEnd::Moved => step is MoveAccount && end is Done,
+        WorkEnd::NotMoved => step is MoveAccount && end is Failed,
+        WorkEnd::GivenUp { .. } => false,
+    }
+}
+
+/// Whether two steps are the same.
+fn same_step(a: WorkStep, b: WorkStep) -> (r: bool)
+    ensures
+        r == (a == b),
+{
+    match (a, b) {
+        (WorkStep::Disconnect, WorkStep::Disconnect)
+        | (WorkStep::Copy, WorkStep::Copy)
+        | (WorkStep::WriteRegistry, WorkStep::WriteRegistry)
+        | (WorkStep::References, WorkStep::References)
+        | (WorkStep::DropOld, WorkStep::DropOld)
+        | (WorkStep::TakeCopyAway, WorkStep::TakeCopyAway)
+        | (WorkStep::MoveAll, WorkStep::MoveAll)
+        | (WorkStep::EraseLayout, WorkStep::EraseLayout)
+        | (WorkStep::ClearStart, WorkStep::ClearStart)
+        | (WorkStep::EraseSettings, WorkStep::EraseSettings)
+        | (WorkStep::MoveAccount, WorkStep::MoveAccount) => true,
+        (
+            WorkStep::Reconnect { shown: a, renamed: c },
+            WorkStep::Reconnect { shown: b, renamed: d },
+        ) => a == b && c == d,
+        (
+            WorkStep::Remove { account: a, loss_confirmed: c },
+            WorkStep::Remove { account: b, loss_confirmed: d },
+        ) => a == b && c == d,
+        _ => false,
+    }
+}
+
+/// The step of a rename after `step`, if one is left.
+fn rename_next(was: Option<bool>, step: WorkStep, ok: bool) -> (r: Option<WorkStep>)
+    ensures
+        r == spec_rename_next(was, step, ok),
+{
+    match step {
+        WorkStep::Disconnect if ok => Some(WorkStep::Copy),
+        WorkStep::Copy if ok => Some(WorkStep::WriteRegistry),
+        WorkStep::WriteRegistry if ok => Some(WorkStep::References),
+        WorkStep::Copy | WorkStep::WriteRegistry => Some(WorkStep::TakeCopyAway),
+        WorkStep::References => Some(WorkStep::DropOld),
+        WorkStep::DropOld => Some(WorkStep::Reconnect { shown: was?, renamed: true }),
+        WorkStep::TakeCopyAway => Some(WorkStep::Reconnect { shown: was?, renamed: false }),
+        _ => None,
+    }
+}
+
+/// How a rename ends if it ends now that `step` was done or failed.
+fn rename_so_far(before: WorkEnd, step: WorkStep, ok: bool) -> (r: WorkEnd)
+    ensures
+        r == spec_rename_so_far(before, step, ok),
+{
+    match before {
+        WorkEnd::NotRenamed { why, copy_left, not_reconnected } => {
+            let because = if ok {
+                why
+            } else {
+                WorkHalt::Failed(step)
+            };
+            match step {
+                WorkStep::Disconnect => WorkEnd::NotRenamed {
+                    why: because,
+                    copy_left,
+                    not_reconnected: ok,
+                },
+                WorkStep::Copy => WorkEnd::NotRenamed {
+                    why: because,
+                    copy_left: true,
+                    not_reconnected,
+                },
+                WorkStep::WriteRegistry => if ok {
+                    WorkEnd::Renamed { references_left: true, old_left: true, not_reconnected }
+                } else {
+                    WorkEnd::NotRenamed { why: because, copy_left, not_reconnected }
+                },
+                WorkStep::TakeCopyAway => WorkEnd::NotRenamed {
+                    why,
+                    copy_left: !ok,
+                    not_reconnected,
+                },
+                WorkStep::Reconnect { .. } => WorkEnd::NotRenamed {
+                    why,
+                    copy_left,
+                    not_reconnected: !ok,
+                },
+                _ => before,
+            }
+        },
+        WorkEnd::Renamed { references_left, old_left, not_reconnected } => match step {
+            WorkStep::References => WorkEnd::Renamed {
+                references_left: !ok,
+                old_left,
+                not_reconnected,
+            },
+            WorkStep::DropOld => WorkEnd::Renamed {
+                references_left,
+                old_left: !ok,
+                not_reconnected,
+            },
+            WorkStep::Reconnect { .. } => WorkEnd::Renamed {
+                references_left,
+                old_left,
+                not_reconnected: !ok,
+            },
+            _ => before,
+        },
+        _ => before,
+    }
+}
+
+/// What a report does to a rename: the run with its next step, or how it
+/// ended.
+fn rename_done(table: &Profiles, profile: ProfileRef, run: RenameRun, end: StepEnd) -> (r: Result<
+    RenameRun,
+    WorkEnd,
+>)
+    requires
+        spec_rename_wf(run),
+    ensures
+        r == spec_rename_done(spec_phase(table@, profile) is Inactive, run, end is Done),
+        r matches Ok(next) ==> spec_rename_wf(next) && spec_follows(run.step, end, next.step),
+        r matches Err(how) ==> spec_ends(table@, profile, run.step, end, how),
+{
+    let ok = matches!(end, StepEnd::Done { .. });
+    let so_far = rename_so_far(run.so_far, run.step, ok);
+    match rename_next(run.was, run.step, ok) {
+        Some(step) if matches!(table.phase(profile), Phase::Inactive) => Ok(
+            RenameRun { was: run.was, step, so_far },
+        ),
+        _ => Err(so_far),
+    }
+}
+
+/// What may be true of an account of a profile that is to be deleted.
+#[derive(Clone, Copy)]
+enum Mark {
+    /// It has no fate yet.
+    Unchosen,
+    /// It is signed out.
+    Removed,
+    /// It moves.
+    Moved,
+    /// It moves to this profile.
+    MovedTo(ProfileRef),
+    /// It moves to a profile that is still being disconnected.
+    MovedToStopping,
+    /// Signing it out loses its keys, and the user did not confirm that.
+    Unconfirmed,
+}
+
+/// Whether this is true of an account.
+spec fn spec_marked(t: Table, account: LeavingAccount, mark: Mark) -> bool {
+    match mark {
+        Mark::Unchosen => account.fate is Unchosen,
+        Mark::Removed => account.fate is Remove,
+        Mark::Moved => account.fate is Move,
+        Mark::MovedTo(to) => account.fate == AccountFate::Move(to),
+        Mark::MovedToStopping => account.fate matches AccountFate::Move(to) && spec_phase(
+            t,
+            to,
+        ) is Stopping,
+        Mark::Unconfirmed => account.fate is Remove && account.keys_at_stake
+            && !account.loss_confirmed,
+    }
+}
+
+/// Whether this is true of an account.
+fn marked(table: &Profiles, account: LeavingAccount, mark: Mark) -> (r: bool)
+    ensures
+        r == spec_marked(table@, account, mark),
+{
+    match (mark, account.fate) {
+        (Mark::Unchosen, AccountFate::Unchosen)
+        | (Mark::Removed, AccountFate::Remove)
+        | (Mark::Moved, AccountFate::Move(_)) => true,
+        (Mark::MovedTo(profile), AccountFate::Move(to)) => to.same(profile),
+        (
+            Mark::MovedToStopping,
+            AccountFate::Move(to),
+        ) => matches!(table.phase(to), Phase::Stopping),
+        (Mark::Unconfirmed, AccountFate::Remove) => account.keys_at_stake
+            && !account.loss_confirmed,
+        _ => false,
+    }
+}
+
+/// Whether this is true of an account of the list.
+fn any_marked(table: &Profiles, accounts: &[LeavingAccount], mark: Mark) -> (r: bool)
+    ensures
+        r <==> exists|i: int|
+            0 <= i < accounts@.len() && spec_marked(table@, #[trigger] accounts@[i], mark),
+{
+    let mut i = 0;
+    while i < accounts.len()
+        invariant
+            i <= accounts@.len(),
+            forall|k: int| 0 <= k < i ==> !spec_marked(table@, #[trigger] accounts@[k], mark),
+        decreases accounts@.len() - i,
+    {
+        if marked(table, accounts[i], mark) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// How many accounts of a list have no fate yet.
+fn unsettled(table: &Profiles, accounts: &[LeavingAccount]) -> (left: usize)
+    ensures
+        left == spec_unsettled(accounts@),
+{
+    let mut left = 0;
+    let mut i = 0;
+    while i < accounts.len()
+        invariant
+            left <= i <= accounts@.len(),
+            left == spec_unsettled(accounts@.take(i as int)),
+        decreases accounts@.len() - i,
+    {
+        assert(accounts@.take(i + 1).drop_last() =~= accounts@.take(i as int));
+        if marked(table, accounts[i], Mark::Unchosen) {
+            left += 1;
+        }
+        i += 1;
+    }
+    assert(accounts@.take(i as int) =~= accounts@);
+    left
+}
+
+/// Why a deletion does not begin while no other work runs.
+fn deletion_refusal(
+    table: &Profiles,
+    profile: ProfileRef,
+    facts: DeletionFacts,
+    accounts: &[LeavingAccount],
+) -> (r: Option<WorkRefusal>)
+    ensures
+        r == spec_deletion_refusal(false, table@, profile, facts, accounts@),
+        r matches Some(WorkRefusal::Unsettled { left }) ==> 0 < left <= accounts@.len(),
+        r is None <==> {
+            &&& !facts.is_default
+            &&& !facts.extended
+            &&& !facts.accounts_busy
+            &&& !table@.stopping.contains(profile)
+            &&& forall|i: int|
+                0 <= i < accounts@.len() ==> match (#[trigger] accounts@[i]).fate {
+                    AccountFate::Unchosen => false,
+                    AccountFate::Move(to) => to != profile && !table@.stopping.contains(to),
+                    AccountFate::Remove => table@.active.contains(profile) && (
+                    accounts@[i].keys_at_stake ==> accounts@[i].loss_confirmed),
+                }
+        },
+{
+    proof {
+        use_type_invariant(table);
+        lemma_unsettled(accounts@);
+    }
+    let phase = table.phase(profile);
+    let left = unsettled(table, accounts);
+    if facts.is_default {
+        Some(WorkRefusal::IsDefault)
+    } else if facts.extended {
+        Some(WorkRefusal::Extended)
+    } else if matches!(phase, Phase::Stopping) {
+        Some(WorkRefusal::Stopping)
+    } else if facts.accounts_busy {
+        Some(WorkRefusal::AccountsBusy)
+    } else if left > 0 {
+        Some(WorkRefusal::Unsettled { left })
+    } else if !matches!(phase, Phase::Active) && any_marked(table, accounts, Mark::Removed) {
+        Some(WorkRefusal::NotConnected)
+    } else if any_marked(table, accounts, Mark::MovedTo(profile)) {
+        Some(WorkRefusal::MoveToItself)
+    } else if any_marked(table, accounts, Mark::MovedToStopping) {
+        Some(WorkRefusal::MoveToStopping)
+    } else if any_marked(table, accounts, Mark::Unconfirmed) {
+        Some(WorkRefusal::KeyLossUnconfirmed)
+    } else {
+        None
+    }
+}
+
+/// The steps of a deletion, in order.
+fn deletion_plan(table: &Profiles, accounts: &[LeavingAccount]) -> (plan: Vec<WorkStep>)
+    ensures
+        plan@ == spec_deletion_plan(accounts@),
+{
+    let mut plan: Vec<WorkStep> = Vec::new();
+    let mut i = 0;
+    while i < accounts.len()
+        invariant
+            i <= accounts@.len(),
+            plan@ == spec_removals(accounts@.take(i as int)),
+        decreases accounts@.len() - i,
+    {
+        assert(accounts@.take(i + 1).drop_last() =~= accounts@.take(i as int));
+        if marked(table, accounts[i], Mark::Removed) {
+            plan.push(WorkStep::Remove { account: i, loss_confirmed: accounts[i].loss_confirmed });
+        }
+        i += 1;
+    }
+    assert(accounts@.take(i as int) =~= accounts@);
+    plan.push(WorkStep::Disconnect);
+    if any_marked(table, accounts, Mark::Moved) {
+        plan.push(WorkStep::MoveAll);
+    }
+    plan.push(WorkStep::EraseLayout);
+    plan.push(WorkStep::ClearStart);
+    plan.push(WorkStep::EraseSettings);
+    plan
+}
+
+/// Why the step `next` of a deletion may not be taken now, if it may not.
+fn deletion_halt(
+    table: &Profiles,
+    profile: ProfileRef,
+    accounts: &[LeavingAccount],
+    next: WorkStep,
+    left: usize,
+) -> (r: Option<WorkHalt>)
+    ensures
+        r == spec_deletion_halt(table@, profile, accounts@, next, left),
+{
+    if matches!(next, WorkStep::Remove { .. } | WorkStep::Disconnect | WorkStep::MoveAccount) {
+        None
+    } else if !matches!(table.phase(profile), Phase::Inactive) {
+        Some(WorkHalt::NotInactive)
+    } else if matches!(next, WorkStep::MoveAll) {
+        if any_marked(table, accounts, Mark::MovedToStopping) {
+            Some(WorkHalt::TargetStopping)
+        } else {
+            None
+        }
+    } else if left != 0 {
+        Some(WorkHalt::AccountsLeft { left })
+    } else {
+        None
+    }
+}
+
+/// What a report does to a deletion at the place `at` of its plan: whether
+/// the moves were reported done, with which it goes on to the next place, or
+/// how it ended.
+fn deletion_done(
+    table: &Profiles,
+    profile: ProfileRef,
+    accounts: &[LeavingAccount],
+    plan: &[WorkStep],
+    at: usize,
+    moved: bool,
+    end: StepEnd,
+) -> (r: Result<bool, WorkEnd>)
+    requires
+        plan@ == spec_deletion_plan(accounts@),
+        at < plan@.len(),
+        moved <==> exists|k: int| 0 <= k < at && #[trigger] plan@[k] is MoveAll,
+    ensures
+        spec_deletion_done(
+            table@,
+            profile,
+            DeletionRun { accounts: accounts@, at: at as nat, moved },
+            end,
+        ) == match r {
+            Ok(moved) => Ok(DeletionRun { accounts: accounts@, at: (at + 1) as nat, moved }),
+            Err(how) => Err::<DeletionRun, WorkEnd>(how),
+        },
+        r is Ok ==> at + 1 < plan@.len() <= usize::MAX,
+        r matches Ok(after) ==> after == (moved || plan@[at as int] is MoveAll) && spec_follows(
+            plan@[at as int],
+            end,
+            plan@[at + 1],
+        ),
+        r matches Err(how) ==> spec_ends(table@, profile, plan@[at as int], end, how),
+{
+    proof {
+        assert(accounts.len() == accounts@.len());
+        lemma_removals(accounts@);
+    }
+    let step = plan[at];
+    let left = match end {
+        StepEnd::Failed => return Err(WorkEnd::NotDeleted { why: WorkHalt::Failed(step), moved }),
+        StepEnd::Done { left } => left,
+    };
+    let moved = moved || matches!(step, WorkStep::MoveAll);
+    if at + 1 < plan.len() {
+        match deletion_halt(table, profile, accounts, plan[at + 1], left) {
+            Some(why) => Err(WorkEnd::NotDeleted { why, moved }),
+            None => Ok(moved),
+        }
+    } else if left == 0 {
+        Err(WorkEnd::Deleted { moved })
+    } else {
+        Err(WorkEnd::DeletedWithAccountsLeft { left, moved })
+    }
+}
+
 /// The work on whole profiles in this process: a rename, a deletion or the
 /// move of one account, at most one at a time (PF-22). Its fields are
 /// private: it starts from [`Work::idle`] and changes only by its functions.
@@ -1109,6 +1615,24 @@ impl View for Work {
 }
 
 impl Work {
+    /// Holds the run, and gives the ticket for its current step.
+    fn go_on(&mut self, run: Run) -> (r: WorkTicket)
+        requires
+            run.fits(),
+        ensures
+            final(self)@.run == Some(run.read()),
+            final(self)@.given_up == old(self)@.given_up,
+            r@ == spec_ticket(old(self)@.given_up, run.read()),
+    {
+        let ticket = WorkTicket {
+            given_up: self.given_up,
+            profile: run.profile,
+            step: run.current(),
+        };
+        *self = Work { run: Some(run), given_up: self.given_up };
+        ticket
+    }
+
     /// A deletion's plan is its accounts', its place is inside it, and it
     /// knows whether the moves stand before that place; and a rename's parts
     /// fit each other.
@@ -1143,8 +1667,11 @@ impl Work {
             r matches Some((profile, step)) ==> self@.run matches Some(run) && run.profile
                 == profile && spec_current(run) == step,
     {
-        let _ = (&self.run, self.given_up);
-        None
+        proof {
+            use_type_invariant(self);
+        }
+        let run = self.run.as_ref()?;
+        Some((run.profile, run.current()))
     }
 
     /// PF-22. Whether the user may start or stop a profile now: not while any
@@ -1156,8 +1683,7 @@ impl Work {
         ensures
             r <==> self@.run is None,
     {
-        let _ = &self.run;
-        false
+        self.run.is_none()
     }
 
     /// Begins the rename of `profile`.
@@ -1208,8 +1734,33 @@ impl Work {
             },
             !(r matches Ok(RenameStart::Do(_))) ==> final(self)@ == old(self)@,
     {
-        let _ = (&self.run, self.given_up, table, profile, facts);
-        Err(WorkRefusal::Busy)
+        if self.run.is_some() {
+            return Err(WorkRefusal::Busy);
+        }
+        if !facts.name_changes {
+            return Ok(RenameStart::LabelOnly);
+        }
+        let (was, step) = match table.phase(profile) {
+            Phase::Stopping => return Err(WorkRefusal::Stopping),
+            Phase::Active => {
+                let shown = match table.shown() {
+                    Some(shown) => shown.same(profile),
+                    None => false,
+                };
+                (Some(shown), WorkStep::Disconnect)
+            },
+            Phase::Inactive => (None, WorkStep::Copy),
+        };
+        if facts.accounts_busy {
+            return Err(WorkRefusal::AccountsBusy);
+        }
+        let so_far = WorkEnd::NotRenamed {
+            why: WorkHalt::NotInactive,
+            copy_left: false,
+            not_reconnected: false,
+        };
+        let task = Task::Rename(RenameRun { was, step, so_far });
+        Ok(RenameStart::Do(self.go_on(Run { profile, task })))
     }
 
     /// Begins the deletion of `profile`, and answers the ticket for its first
@@ -1302,8 +1853,30 @@ impl Work {
             r is Ok ==> final(self)@.run is Some,
             r is Err ==> final(self)@ == old(self)@,
     {
-        let _ = (&self.run, self.given_up, table, profile, facts, accounts);
-        Err(WorkRefusal::Busy)
+        if self.run.is_some() {
+            return Err(WorkRefusal::Busy);
+        }
+        if let Some(why) = deletion_refusal(table, profile, facts, accounts) {
+            return Err(why);
+        }
+        let plan = deletion_plan(table, accounts);
+        let mut kept: Vec<LeavingAccount> = Vec::new();
+        let mut i = 0;
+        while i < accounts.len()
+            invariant
+                i <= accounts@.len(),
+                kept@ =~= accounts@.take(i as int),
+            decreases accounts@.len() - i,
+        {
+            kept.push(accounts[i]);
+            i += 1;
+        }
+        proof {
+            assert(kept@ =~= accounts@);
+            lemma_removals(accounts@);
+        }
+        let task = Task::Deletion { accounts: kept, plan, at: 0, moved: false };
+        Ok(self.go_on(Run { profile, task }))
     }
 
     /// Begins the move of one account from one profile to another, whose only
@@ -1350,8 +1923,22 @@ impl Work {
             },
             r is Err ==> final(self)@ == old(self)@,
     {
-        let _ = (&self.run, self.given_up, table, from, to, accounts_busy);
-        Err(WorkRefusal::Busy)
+        if self.run.is_some() {
+            return Err(WorkRefusal::Busy);
+        }
+        if matches!(table.phase(from), Phase::Stopping) {
+            return Err(WorkRefusal::Stopping);
+        }
+        if accounts_busy {
+            return Err(WorkRefusal::AccountsBusy);
+        }
+        if from.same(to) {
+            return Err(WorkRefusal::MoveToItself);
+        }
+        if matches!(table.phase(to), Phase::Stopping) {
+            return Err(WorkRefusal::MoveToStopping);
+        }
+        Ok(self.go_on(Run { profile: from, task: Task::Move }))
     }
 
     /// Takes back the ticket of a step with how the step ended, and answers
@@ -1469,9 +2056,47 @@ impl Work {
                 WorkEnd::GivenUp { .. } => false,
             },
     {
-        let _ = (&self.run, self.given_up, table);
-        let _ = (ticket.given_up, ticket.profile, ticket.step, end);
-        WorkNext::NotRunning
+        proof {
+            use_type_invariant(&*self);
+        }
+        let given_up = self.given_up;
+        let counts = match &self.run {
+            Some(run) => ticket.given_up == given_up && ticket.profile.same(run.profile)
+                && same_step(ticket.step, run.current()),
+            None => false,
+        };
+        if !counts {
+            return WorkNext::NotRunning;
+        }
+        let mut held = Work { run: None, given_up };
+        core::mem::swap(self, &mut held);
+        proof {
+            use_type_invariant(&held);
+        }
+        let Some(run) = held.run else {
+            return WorkNext::NotRunning;
+        };
+        let profile = run.profile;
+        let task = match run.task {
+            Task::Rename(rename) => match rename_done(table, profile, rename, end) {
+                Ok(next) => Task::Rename(next),
+                Err(how) => return WorkNext::Ended(how),
+            },
+            Task::Deletion { accounts, plan, at, moved } => {
+                match deletion_done(table, profile, &accounts, &plan, at, moved, end) {
+                    Ok(moved) => Task::Deletion { accounts, plan, at: at + 1, moved },
+                    Err(how) => return WorkNext::Ended(how),
+                }
+            },
+            Task::Move => return WorkNext::Ended(
+                if matches!(end, StepEnd::Done { .. }) {
+                    WorkEnd::Moved
+                } else {
+                    WorkEnd::NotMoved
+                },
+            ),
+        };
+        WorkNext::Do(self.go_on(Run { profile, task }))
     }
 
     /// PF-24. Ends the run whose ticket was lost, and answers the step nobody
@@ -1501,9 +2126,527 @@ impl Work {
             },
             r is None ==> final(self)@ == old(self)@,
     {
-        let _ = (&self.run, self.given_up);
-        None
+        proof {
+            use_type_invariant(&*self);
+        }
+        let given_up = self.given_up;
+        let end = match &self.run {
+            Some(run) if given_up < u64::MAX => WorkEnd::GivenUp {
+                step: run.current(),
+                moved: matches!(run.task, Task::Deletion { moved: true, .. }),
+            },
+            _ => return None,
+        };
+        *self = Work { run: None, given_up: given_up + 1 };
+        Some(end)
     }
+}
+
+/// How many accounts have no fate, against what the list holds.
+proof fn lemma_unsettled(accounts: Seq<LeavingAccount>)
+    ensures
+        spec_unsettled(accounts) <= accounts.len(),
+        spec_unsettled(accounts) == 0 <==> forall|i: int|
+            0 <= i < accounts.len() ==> !((#[trigger] accounts[i]).fate is Unchosen),
+    decreases accounts.len(),
+{
+    if accounts.len() > 0 {
+        let before = accounts.drop_last();
+        lemma_unsettled(before);
+        assert(forall|i: int| 0 <= i < before.len() ==> #[trigger] accounts[i] == before[i]);
+    }
+}
+
+/// Where the steps of a deletion stand in its plan.
+proof fn lemma_plan(accounts: Seq<LeavingAccount>)
+    ensures
+        ({
+            let removals = spec_removals(accounts);
+            let plan = spec_deletion_plan(accounts);
+            let k = removals.len() as int;
+            let moves = exists|i: int|
+                0 <= i < accounts.len() && (#[trigger] accounts[i]).fate is Move;
+            let erase = if moves {
+                k + 2
+            } else {
+                k + 1
+            };
+            &&& plan.len() == erase + 3
+            &&& forall|j: int| 0 <= j < k ==> #[trigger] plan[j] == removals[j] && plan[j] is Remove
+            &&& plan[k] is Disconnect
+            &&& moves ==> plan[k + 1] is MoveAll
+            &&& plan[erase] is EraseLayout
+            &&& plan[erase + 1] is ClearStart
+            &&& plan[erase + 2] is EraseSettings
+        }),
+{
+    lemma_only_removals(accounts);
+}
+
+/// The removals of a deletion are nothing but removals.
+proof fn lemma_only_removals(accounts: Seq<LeavingAccount>)
+    ensures
+        forall|j: int|
+            0 <= j < spec_removals(accounts).len() ==> #[trigger] spec_removals(
+                accounts,
+            )[j] is Remove,
+    decreases accounts.len(),
+{
+    if accounts.len() > 0 {
+        lemma_only_removals(accounts.drop_last());
+    }
+}
+
+/// Whether `removals` are the removals of these accounts: each of an account
+/// to be removed, with the user's word on it, in the accounts' order, and
+/// none missing.
+spec fn spec_removals_of(accounts: Seq<LeavingAccount>, removals: Seq<WorkStep>) -> bool {
+    &&& forall|j: int|
+        0 <= j < removals.len() ==> (#[trigger] removals[j] matches WorkStep::Remove {
+            account,
+            loss_confirmed,
+        } && account < accounts.len() && accounts[account as int].fate is Remove && loss_confirmed
+            == accounts[account as int].loss_confirmed)
+    &&& forall|i: int, j: int|
+        0 <= i < j < removals.len() ==> (#[trigger] removals[i])->account < (
+        #[trigger] removals[j])->account
+    &&& forall|i: int|
+        0 <= i < accounts.len() && (#[trigger] accounts[i]).fate is Remove ==> exists|j: int|
+            0 <= j < removals.len() && (#[trigger] removals[j])->account == i
+}
+
+/// The removals of a deletion, against what the list holds.
+proof fn lemma_removals(accounts: Seq<LeavingAccount>)
+    requires
+        accounts.len() <= usize::MAX,
+    ensures
+        spec_removals_of(accounts, spec_removals(accounts)),
+    decreases accounts.len(),
+{
+    if accounts.len() > 0 {
+        let before = accounts.drop_last();
+        let removals = spec_removals(accounts);
+        let earlier = spec_removals(before);
+        lemma_removals(before);
+        assert forall|i: int|
+            0 <= i < accounts.len() && (#[trigger] accounts[i]).fate is Remove implies exists|
+            j: int,
+        |
+            0 <= j < removals.len() && (#[trigger] removals[j])->account == i by {
+            if i < before.len() {
+                assert(before[i] == accounts[i]);
+                let j = choose|j: int|
+                    0 <= j < earlier.len() && (#[trigger] earlier[j])->account == i;
+                assert(removals[j] == earlier[j]);
+            } else {
+                assert(removals[removals.len() - 1]->account == i);
+            }
+        }
+    }
+}
+
+/// What one more event does: the state before it, the event, the state after
+/// it and the answer are one step of [`spec_work`].
+proof fn lemma_event(events: Seq<WorkEvent>, n: int)
+    requires
+        0 <= n < events.len(),
+    ensures
+        spec_work(spec_state_after(events.take(n)), events[n]) == (
+            spec_state_after(events.take(n + 1)),
+            spec_answer_at(events, n),
+        ),
+{
+    assert(events.take(n + 1).drop_last() =~= events.take(n));
+}
+
+/// What every step of [`spec_work`] keeps, whatever the event.
+proof fn lemma_work(state: WorkState, event: WorkEvent)
+    ensures
+        ({
+            let (after, answer) = spec_work(state, event);
+            &&& after.given_up >= state.given_up
+            &&& answer matches WorkAnswer::Do(ticket) ==> (after.run matches Some(run) && ticket
+                == spec_ticket(after.given_up, run) && (state.run is Some <==> event is Done))
+            &&& answer is Ended ==> after.run is None && state.run is Some
+            &&& !(answer is Do) && !(answer is Ended) ==> after == state
+        }),
+{
+}
+
+/// What a step that is handed out says of the run after it.
+proof fn lemma_handed(events: Seq<WorkEvent>, at: int, profile: ProfileRef, step: WorkStep)
+    requires
+        spec_handed(events, at, profile, step),
+    ensures
+        spec_state_after(events.take(at + 1)).run matches Some(run) && run.profile == profile
+            && spec_current(run) == step,
+{
+    lemma_event(events, at);
+}
+
+/// Whether the event at place `j` reported `step` done for `profile`, and
+/// counted.
+spec fn spec_report_at(
+    events: Seq<WorkEvent>,
+    j: int,
+    profile: ProfileRef,
+    step: WorkStep,
+) -> bool {
+    !(spec_answer_at(events, j) is NotRunning) && (events[j] matches WorkEvent::Done {
+        ticket,
+        end,
+        ..
+    } && ticket.profile == profile && ticket.step == step && end is Done)
+}
+
+/// What one more event adds to the steps reported done.
+proof fn lemma_reported(events: Seq<WorkEvent>, from: int, to: int)
+    requires
+        from < to,
+    ensures
+        forall|profile: ProfileRef, step: WorkStep| #[trigger]
+            spec_reported_done(events, from, to, profile, step) <==> spec_reported_done(
+                events,
+                from,
+                to - 1,
+                profile,
+                step,
+            ) || spec_report_at(events, to, profile, step),
+{
+    assert forall|profile: ProfileRef, step: WorkStep| #[trigger]
+        spec_reported_done(events, from, to, profile, step) <==> spec_reported_done(
+            events,
+            from,
+            to - 1,
+            profile,
+            step,
+        ) || spec_report_at(events, to, profile, step) by {
+        if spec_report_at(events, to, profile, step) {
+            assert(!(spec_answer_at(events, to) is NotRunning));
+        }
+    }
+}
+
+/// What is known of a deletion that is under way after the first `n` events
+/// and that the event at place `begun` began: every step before its current
+/// one was reported done since, and it knows whether the moves were.
+spec fn spec_deletion_so_far(events: Seq<WorkEvent>, begun: int, n: int, run: WorkRun) -> bool {
+    &&& run.job matches Job::Deletion(deletion) && {
+        let plan = spec_deletion_plan(deletion.accounts);
+        &&& spec_one_deletion(events, begun, n - 1, run.profile, deletion.accounts)
+        &&& events[begun] matches WorkEvent::BeginDeletion { table, facts, .. }
+            && spec_deletion_refusal(false, table, run.profile, facts, deletion.accounts) is None
+        &&& deletion.at < plan.len()
+        &&& deletion.moved <==> spec_reported_done(
+            events,
+            begun,
+            n - 1,
+            run.profile,
+            WorkStep::MoveAll,
+        )
+        &&& forall|j: int|
+            0 <= j < deletion.at ==> spec_reported_done(
+                events,
+                begun,
+                n - 1,
+                run.profile,
+                #[trigger] plan[j],
+            )
+    }
+}
+
+/// Where a deletion that is under way began, and what was reported since.
+proof fn lemma_deletion_so_far(events: Seq<WorkEvent>, n: int) -> (begun: int)
+    requires
+        0 <= n <= events.len(),
+        spec_state_after(events.take(n)).run matches Some(run) && run.job is Deletion,
+    ensures
+        spec_deletion_so_far(events, begun, n, spec_state_after(events.take(n)).run->0),
+    decreases n,
+{
+    hide(spec_deletion_refusal);
+    hide(spec_deletion_plan);
+    if n == 0 {
+        return 0;
+    }
+    let before = spec_state_after(events.take(n - 1));
+    let run = spec_state_after(events.take(n)).run->0;
+    lemma_event(events, n - 1);
+    lemma_work(before, events[n - 1]);
+    if before.run is None {
+        if let Job::Deletion(deletion) = run.job {
+            lemma_plan(deletion.accounts);
+        }
+        return n - 1;
+    }
+    let begun = lemma_deletion_so_far(events, n - 1);
+    lemma_reported(events, begun, n - 1);
+    begun
+}
+
+/// What is known of a rename that is under way after the first `n` events
+/// and that the event at place `begun` began: which steps were reported done
+/// since, by the step it is at.
+spec fn spec_rename_steps(events: Seq<WorkEvent>, begun: int, n: int, run: WorkRun) -> bool {
+    &&& run.job matches Job::Rename(rename) && {
+        let done = |step: WorkStep| spec_reported_done(events, begun, n - 1, run.profile, step);
+        &&& spec_one_rename(events, begun, n - 1, run.profile)
+        &&& rename.so_far is Renamed || rename.so_far is NotRenamed
+        &&& rename.was is Some <==> spec_table_at(events, begun).active.contains(run.profile)
+        &&& rename.was is Some ==> rename.step is Disconnect || done(WorkStep::Disconnect)
+        &&& match rename.step {
+            WorkStep::Disconnect | WorkStep::Copy | WorkStep::TakeCopyAway => !done(
+                WorkStep::WriteRegistry,
+            ),
+            WorkStep::WriteRegistry => done(WorkStep::Copy) && !done(WorkStep::WriteRegistry),
+            WorkStep::References | WorkStep::DropOld => done(WorkStep::Copy) && done(
+                WorkStep::WriteRegistry,
+            ),
+            WorkStep::Reconnect { .. } => true,
+            _ => false,
+        }
+    }
+}
+
+/// Where a rename that is under way began, and what was reported since.
+proof fn lemma_rename_steps(events: Seq<WorkEvent>, n: int) -> (begun: int)
+    requires
+        0 <= n <= events.len(),
+        spec_state_after(events.take(n)).run matches Some(run) && run.job is Rename,
+    ensures
+        spec_rename_steps(events, begun, n, spec_state_after(events.take(n)).run->0),
+    decreases n,
+{
+    if n == 0 {
+        return 0;
+    }
+    let before = spec_state_after(events.take(n - 1));
+    lemma_event(events, n - 1);
+    if before.run is None {
+        return n - 1;
+    }
+    let begun = lemma_rename_steps(events, n - 1);
+    lemma_reported(events, begun, n - 1);
+    begun
+}
+
+/// A run at a step that only a rename has is a rename.
+proof fn lemma_a_rename_step_is_a_renames(run: WorkRun, events: Seq<WorkEvent>, n: int)
+    requires
+        0 <= n <= events.len(),
+        spec_state_after(events.take(n)).run == Some(run),
+        spec_current(run) is WriteRegistry || spec_current(run) is DropOld || spec_current(
+            run,
+        ) is TakeCopyAway,
+    ensures
+        run.job is Rename,
+{
+    hide(spec_state_after);
+    hide(spec_deletion_refusal);
+    hide(spec_deletion_plan);
+
+    if let Job::Deletion(deletion) = run.job {
+        let _ = lemma_deletion_so_far(events, n);
+        lemma_plan(deletion.accounts);
+    }
+}
+
+/// A run at a step that only a deletion has is a deletion.
+proof fn lemma_a_deletion_step_is_a_deletions(run: WorkRun, events: Seq<WorkEvent>, n: int)
+    requires
+        0 <= n <= events.len(),
+        spec_state_after(events.take(n)).run == Some(run),
+        spec_current(run) is Remove || spec_current(run) is MoveAll || spec_current(
+            run,
+        ) is EraseLayout || spec_current(run) is ClearStart || spec_current(run) is EraseSettings,
+    ensures
+        run.job is Deletion,
+{
+    if run.job is Rename {
+        let _ = lemma_rename_steps(events, n);
+    }
+}
+
+/// The table and the report a step that erases is handed out on.
+proof fn lemma_erased_on_a_report(state: WorkState, event: WorkEvent)
+    ensures
+        spec_work(state, event).1 matches WorkAnswer::Do(ticket) ==> (ticket.step is EraseLayout
+            || ticket.step is ClearStart || ticket.step is EraseSettings) ==> (
+        event matches WorkEvent::Done { table, end, .. } && end == (StepEnd::Done { left: 0 })
+            && !table.active.contains(ticket.profile) && !table.stopping.contains(ticket.profile)),
+{
+    if let WorkEvent::BeginDeletion { accounts, .. } = event {
+        lemma_plan(accounts);
+    }
+}
+
+/// What was reported when every step before one that erases was, account by
+/// account.
+proof fn lemma_reported_before_erasing(
+    events: Seq<WorkEvent>,
+    begun: int,
+    at: int,
+    profile: ProfileRef,
+    accounts: Seq<LeavingAccount>,
+    place: int,
+)
+    requires
+        accounts.len() <= usize::MAX,
+        spec_unsettled(accounts) == 0,
+        0 <= place < spec_deletion_plan(accounts).len(),
+        spec_deletion_plan(accounts)[place] is EraseLayout || spec_deletion_plan(
+            accounts,
+        )[place] is ClearStart || spec_deletion_plan(accounts)[place] is EraseSettings,
+        forall|j: int|
+            0 <= j < place ==> spec_reported_done(
+                events,
+                begun,
+                at,
+                profile,
+                #[trigger] spec_deletion_plan(accounts)[j],
+            ),
+    ensures
+        spec_reported_done(events, begun, at, profile, WorkStep::Disconnect),
+        spec_deletion_plan(accounts)[place] is EraseSettings ==> spec_reported_done(
+            events,
+            begun,
+            at,
+            profile,
+            WorkStep::EraseLayout,
+        ) && spec_reported_done(events, begun, at, profile, WorkStep::ClearStart),
+        forall|i: int|
+            0 <= i < accounts.len() ==> match (#[trigger] accounts[i]).fate {
+                AccountFate::Unchosen => false,
+                AccountFate::Move(_) => spec_reported_done(
+                    events,
+                    begun,
+                    at,
+                    profile,
+                    WorkStep::MoveAll,
+                ),
+                AccountFate::Remove => spec_reported_done(
+                    events,
+                    begun,
+                    at,
+                    profile,
+                    WorkStep::Remove {
+                        account: i as usize,
+                        loss_confirmed: accounts[i].loss_confirmed,
+                    },
+                ),
+            },
+{
+    hide(spec_reported_done);
+    let plan = spec_deletion_plan(accounts);
+    let removals = spec_removals(accounts);
+    let k = removals.len() as int;
+    lemma_plan(accounts);
+    lemma_removals(accounts);
+    lemma_unsettled(accounts);
+    assert forall|i: int| 0 <= i < accounts.len() implies match (#[trigger] accounts[i]).fate {
+        AccountFate::Unchosen => false,
+        AccountFate::Move(_) => spec_reported_done(events, begun, at, profile, WorkStep::MoveAll),
+        AccountFate::Remove => spec_reported_done(
+            events,
+            begun,
+            at,
+            profile,
+            WorkStep::Remove { account: i as usize, loss_confirmed: accounts[i].loss_confirmed },
+        ),
+    } by {
+        if accounts[i].fate is Remove {
+            let j = choose|j: int|
+                0 <= j < removals.len() && (#[trigger] removals[j])->account == i;
+            assert(plan[j] == removals[j]);
+        } else if accounts[i].fate is Move {
+            assert(plan[k + 1] is MoveAll);
+        }
+    }
+}
+
+/// How many runs were given up only grows.
+proof fn lemma_given_up_grows(events: Seq<WorkEvent>, from: int, to: int)
+    requires
+        0 <= from <= to <= events.len(),
+    ensures
+        spec_state_after(events.take(from)).given_up <= spec_state_after(events.take(to)).given_up,
+    decreases to,
+{
+    if from < to {
+        lemma_given_up_grows(events, from, to - 1);
+        lemma_event(events, to - 1);
+    }
+}
+
+/// How many reports a rename at this step takes at most until it ends.
+spec fn spec_reports_left(step: WorkStep) -> nat {
+    match step {
+        WorkStep::Disconnect => 6,
+        WorkStep::Copy => 5,
+        WorkStep::WriteRegistry => 4,
+        WorkStep::References => 3,
+        WorkStep::DropOld | WorkStep::TakeCopyAway => 2,
+        _ => 1,
+    }
+}
+
+/// A rename that is under way ends within the reports it has left.
+proof fn lemma_the_story_ends(run: RenameRun, oks: Seq<bool>)
+    requires
+        run.so_far is Renamed || run.so_far is NotRenamed,
+        oks.len() >= spec_reports_left(run.step),
+    ensures
+        spec_rename_story(run, oks).1 matches Some(end) && (end is Renamed || end is NotRenamed),
+    decreases oks.len(),
+{
+    if let Ok(next) = spec_rename_done(true, run, oks[0]) {
+        lemma_the_story_ends(next, oks.drop_first());
+    }
+}
+
+/// Whether a rename under way at the report `i` of `oks` takes the steps from
+/// the `i`th of `steps` on and ends so.
+spec fn spec_tells(
+    run: RenameRun,
+    oks: Seq<bool>,
+    steps: Seq<WorkStep>,
+    end: WorkEnd,
+    i: int,
+) -> bool
+    decreases oks.len() - i,
+{
+    &&& 0 <= i < oks.len()
+    &&& i < steps.len()
+    &&& steps[i] == run.step
+    &&& match spec_rename_done(true, run, oks[i]) {
+        Ok(next) => spec_tells(next, oks, steps, end, i + 1),
+        Err(how) => how == end && i + 1 == steps.len(),
+    }
+}
+
+/// A whole rename, read off its steps one at a time.
+proof fn lemma_told(run: RenameRun, oks: Seq<bool>, steps: Seq<WorkStep>, end: WorkEnd, i: int)
+    requires
+        spec_tells(run, oks, steps, end, i),
+    ensures
+        spec_rename_story(run, oks.skip(i)) == (steps.skip(i), Some(end)),
+    decreases oks.len() - i,
+{
+    if let Ok(next) = spec_rename_done(true, run, oks[i]) {
+        lemma_told(next, oks, steps, end, i + 1);
+        assert(oks.skip(i).drop_first() =~= oks.skip(i + 1));
+    }
+}
+
+/// A whole rename from its beginning.
+proof fn lemma_whole_rename(run: RenameRun, oks: Seq<bool>, steps: Seq<WorkStep>, end: WorkEnd)
+    requires
+        spec_tells(run, oks, steps, end, 0),
+    ensures
+        spec_rename_story(run, oks) == (steps, Some(end)),
+{
+    lemma_told(run, oks, steps, end, 0);
+    assert(oks.skip(0) =~= oks);
 }
 
 /// PF-18. Whether and how a rename begins, in every phase: `a` is active in
@@ -1577,6 +2720,10 @@ pub proof fn lemma_pf18_the_registry_is_written_after_the_copy(
                 )
             },
 {
+    lemma_handed(events, at, profile, WorkStep::WriteRegistry);
+    let run = spec_state_after(events.take(at + 1)).run->0;
+    lemma_a_rename_step_is_a_renames(run, events, at + 1);
+    let _ = lemma_rename_steps(events, at + 1);
 }
 
 /// PF-18 for a whole run. The old folder and layout entry are deleted only
@@ -1597,6 +2744,10 @@ pub proof fn lemma_pf18_the_old_goes_after_the_registry_is_written(
                 &&& spec_reported_done(events, begun, at, profile, WorkStep::WriteRegistry)
             },
 {
+    lemma_handed(events, at, profile, WorkStep::DropOld);
+    let run = spec_state_after(events.take(at + 1)).run->0;
+    lemma_a_rename_step_is_a_renames(run, events, at + 1);
+    let _ = lemma_rename_steps(events, at + 1);
 }
 
 /// PF-18 for a whole run. The copy is taken away only where the registry was
@@ -1615,6 +2766,10 @@ pub proof fn lemma_pf18_the_copy_goes_only_while_the_registry_names_the_old(
                 &&& !spec_reported_done(events, begun, at, profile, WorkStep::WriteRegistry)
             },
 {
+    lemma_handed(events, at, profile, WorkStep::TakeCopyAway);
+    let run = spec_state_after(events.take(at + 1)).run->0;
+    lemma_a_rename_step_is_a_renames(run, events, at + 1);
+    let _ = lemma_rename_steps(events, at + 1);
 }
 
 /// PF-18, PF-21. Whatever was asked before: every step that writes or erases
@@ -1634,6 +2789,39 @@ pub proof fn lemma_pf18_nothing_is_written_while_the_profile_runs(
     ensures
         spec_phase(spec_table_at(events, at), profile) is Inactive,
 {
+    if let WorkEvent::BeginDeletion { accounts, .. } = events[at] {
+        lemma_plan(accounts);
+    }
+}
+
+/// How many accounts have no fate, with one account more.
+broadcast proof fn lemma_unsettled_push(accounts: Seq<LeavingAccount>, one: LeavingAccount)
+    ensures
+        #[trigger] spec_unsettled(accounts.push(one)) == spec_unsettled(accounts) + (
+        if one.fate is Unchosen {
+            1nat
+        } else {
+            0
+        }),
+{
+    assert(accounts.push(one).drop_last() =~= accounts);
+}
+
+/// The removals of a deletion, with one account more.
+broadcast proof fn lemma_removals_push(accounts: Seq<LeavingAccount>, one: LeavingAccount)
+    ensures
+        #[trigger] spec_removals(accounts.push(one)) == (if one.fate is Remove {
+            spec_removals(accounts).push(
+                WorkStep::Remove {
+                    account: accounts.len() as usize,
+                    loss_confirmed: one.loss_confirmed,
+                },
+            )
+        } else {
+            spec_removals(accounts)
+        }),
+{
+    assert(accounts.push(one).drop_last() =~= accounts);
 }
 
 /// PF-19. Which reason is told, where several hold: the profile `p` is still
@@ -1725,6 +2913,29 @@ pub proof fn lemma_pf19_refusals_in_values(p: ProfileRef, a: ProfileRef, s: Prof
             )
         }),
 {
+    broadcast use lemma_unsettled_push;
+
+    let with = |fate: AccountFate, keys_at_stake: bool, loss_confirmed: bool|
+        LeavingAccount { fate, keys_at_stake, loss_confirmed };
+    let open = with(AccountFate::Unchosen, true, false);
+    let gone = with(AccountFate::Remove, false, false);
+    let lost = with(AccountFate::Remove, true, false);
+    let told = with(AccountFate::Remove, true, true);
+    let here = with(AccountFate::Move(p), true, false);
+    let late = with(AccountFate::Move(s), true, false);
+    let away = with(AccountFate::Move(a), true, false);
+    let none = Seq::<LeavingAccount>::empty();
+    assert(seq![open, lost, here, late, open] =~= none.push(open).push(lost).push(here).push(
+        late,
+    ).push(open));
+    assert(seq![here, late, lost] =~= none.push(here).push(late).push(lost));
+    assert(seq![lost, late, here] =~= none.push(lost).push(late).push(here));
+    assert(seq![lost, late, away] =~= none.push(lost).push(late).push(away));
+    assert(seq![away, lost] =~= none.push(away).push(lost));
+    assert(seq![told, lost] =~= none.push(told).push(lost));
+    assert(seq![away, told, told] =~= none.push(away).push(told).push(told));
+    assert(seq![away, gone] =~= none.push(away).push(gone));
+    assert(seq![away, away] =~= none.push(away).push(away));
 }
 
 /// PF-19. Every move of a deletion that begins is one that
@@ -1790,6 +3001,51 @@ pub proof fn lemma_pf20_plans_in_values(a: ProfileRef, b: ProfileRef)
             ]
         }),
 {
+    broadcast use lemma_removals_push;
+
+    let with = |fate: AccountFate, keys_at_stake: bool, loss_confirmed: bool|
+        LeavingAccount { fate, keys_at_stake, loss_confirmed };
+    let to_a = with(AccountFate::Move(a), true, false);
+    let to_b = with(AccountFate::Move(b), false, false);
+    let told = with(AccountFate::Remove, true, true);
+    let gone = with(AccountFate::Remove, false, false);
+    let none = Seq::<LeavingAccount>::empty();
+    let mixed = seq![to_a, told, to_b, gone];
+    assert(mixed =~= none.push(to_a).push(told).push(to_b).push(gone));
+    assert(spec_deletion_plan(mixed) =~= seq![
+        WorkStep::Remove { account: 1, loss_confirmed: true },
+        WorkStep::Remove { account: 3, loss_confirmed: false },
+        WorkStep::Disconnect,
+        WorkStep::MoveAll,
+        WorkStep::EraseLayout,
+        WorkStep::ClearStart,
+        WorkStep::EraseSettings,
+    ]);
+    let removed = seq![gone, told];
+    assert(removed =~= none.push(gone).push(told));
+    assert(spec_deletion_plan(removed) =~= seq![
+        WorkStep::Remove { account: 0, loss_confirmed: false },
+        WorkStep::Remove { account: 1, loss_confirmed: true },
+        WorkStep::Disconnect,
+        WorkStep::EraseLayout,
+        WorkStep::ClearStart,
+        WorkStep::EraseSettings,
+    ]);
+    let moved = seq![to_b, to_a];
+    assert(moved =~= none.push(to_b).push(to_a));
+    assert(spec_deletion_plan(moved) =~= seq![
+        WorkStep::Disconnect,
+        WorkStep::MoveAll,
+        WorkStep::EraseLayout,
+        WorkStep::ClearStart,
+        WorkStep::EraseSettings,
+    ]);
+    assert(spec_deletion_plan(seq![]) =~= seq![
+        WorkStep::Disconnect,
+        WorkStep::EraseLayout,
+        WorkStep::ClearStart,
+        WorkStep::EraseSettings,
+    ]);
 }
 
 /// PF-20 for a whole run: whatever is asked and reported meanwhile, a step of
@@ -1810,6 +3066,13 @@ pub proof fn lemma_pf20_a_step_comes_after_those_before_it(
         exists|begun: int, accounts: Seq<LeavingAccount>, place: int| #[trigger]
             spec_step_due(events, begun, at, profile, accounts, step, place),
 {
+    lemma_handed(events, at, profile, step);
+    let run = spec_state_after(events.take(at + 1)).run->0;
+    lemma_a_deletion_step_is_a_deletions(run, events, at + 1);
+    let begun = lemma_deletion_so_far(events, at + 1);
+    let deletion = run.job->Deletion_0;
+    let accounts = deletion.accounts;
+    assert(spec_step_due(events, begun, at, profile, accounts, step, deletion.at as int));
 }
 
 /// PF-21 for a whole run, without the plan: when anything of a profile is to
@@ -1870,6 +3133,24 @@ pub proof fn lemma_pf21_nothing_is_erased_before_every_account_has_left(
                     }
             },
 {
+    hide(spec_work);
+    hide(spec_state_after);
+    hide(spec_answer_at);
+    lemma_handed(events, at, profile, step);
+    let run = spec_state_after(events.take(at + 1)).run->0;
+    lemma_a_deletion_step_is_a_deletions(run, events, at + 1);
+    lemma_erased_on_a_report(spec_state_after(events.take(at)), events[at]);
+    lemma_event(events, at);
+    let begun = lemma_deletion_so_far(events, at + 1);
+    let deletion = run.job->Deletion_0;
+    lemma_reported_before_erasing(
+        events,
+        begun,
+        at,
+        profile,
+        deletion.accounts,
+        deletion.at as int,
+    );
 }
 
 /// PF-21 for a whole run: when the accounts of a deletion are to be moved,
@@ -1895,6 +3176,15 @@ pub proof fn lemma_pf21_the_moves_are_allowed_when_they_are_made(
                     })
             },
 {
+    lemma_handed(events, at, profile, WorkStep::MoveAll);
+    let run = spec_state_after(events.take(at + 1)).run->0;
+    lemma_a_deletion_step_is_a_deletions(run, events, at + 1);
+    let begun = lemma_deletion_so_far(events, at + 1);
+    let deletion = run.job->Deletion_0;
+    let accounts = deletion.accounts;
+    lemma_event(events, at);
+    lemma_plan(accounts);
+    assert(spec_one_deletion(events, begun, at, profile, accounts));
 }
 
 /// PF-21 for a whole run: the end of a deletion says that accounts were moved
@@ -1919,6 +3209,11 @@ pub proof fn lemma_pf21_the_end_says_whether_accounts_were_moved(
                 &&& said <==> spec_reported_done(events, begun, at, profile, WorkStep::MoveAll)
             },
 {
+    let run = spec_state_after(events.take(at)).run->0;
+    if run.job is Rename {
+        let _ = lemma_rename_steps(events, at);
+    }
+    let _ = lemma_deletion_so_far(events, at);
 }
 
 /// PF-21. A deletion in values: one account is removed and one moved, step by
@@ -2003,6 +3298,21 @@ pub proof fn lemma_pf21_a_run_in_values(p: ProfileRef, a: ProfileRef)
             )
         }),
 {
+    broadcast use lemma_removals_push;
+
+    let accounts = seq![
+        LeavingAccount { fate: AccountFate::Remove, keys_at_stake: true, loss_confirmed: true },
+        LeavingAccount { fate: AccountFate::Move(a), keys_at_stake: false, loss_confirmed: false },
+    ];
+    assert(accounts =~= Seq::empty().push(accounts[0]).push(accounts[1]));
+    assert(spec_deletion_plan(accounts) =~= seq![
+        WorkStep::Remove { account: 0, loss_confirmed: true },
+        WorkStep::Disconnect,
+        WorkStep::MoveAll,
+        WorkStep::EraseLayout,
+        WorkStep::ClearStart,
+        WorkStep::EraseSettings,
+    ]);
 }
 
 /// PF-22. One piece of work at a time: while one runs nothing begins, for its
@@ -2169,6 +3479,104 @@ pub proof fn lemma_pf23_renames_in_values(p: ProfileRef, a: ProfileRef)
             )
         }),
 {
+    reveal_with_fuel(spec_tells, 7);
+    let shown = spec_rename_begun(Table { active: seq![a, p], stopping: Set::empty() }, p);
+    let behind = spec_rename_begun(Table { active: seq![p, a], stopping: Set::empty() }, p);
+    let rests = spec_rename_begun(Table { active: seq![a], stopping: Set::empty() }, p);
+    let renamed = |references_left: bool, old_left: bool, not_reconnected: bool|
+        WorkEnd::Renamed { references_left, old_left, not_reconnected };
+    let kept = |step: WorkStep, copy_left: bool, not_reconnected: bool|
+        WorkEnd::NotRenamed { why: WorkHalt::Failed(step), copy_left, not_reconnected };
+    let stop = WorkStep::Disconnect;
+    let copy = WorkStep::Copy;
+    let write = WorkStep::WriteRegistry;
+    let refer = WorkStep::References;
+    let drop = WorkStep::DropOld;
+    let undo = WorkStep::TakeCopyAway;
+    let new = WorkStep::Reconnect { shown: true, renamed: true };
+    let old = WorkStep::Reconnect { shown: true, renamed: false };
+    let whole = seq![stop, copy, write, refer, drop, new];
+    let quiet = seq![
+        stop,
+        copy,
+        write,
+        refer,
+        drop,
+        WorkStep::Reconnect { shown: false, renamed: true },
+    ];
+    lemma_whole_rename(
+        shown,
+        seq![true, true, true, true, true, true],
+        whole,
+        renamed(false, false, false),
+    );
+    lemma_whole_rename(
+        behind,
+        seq![true, true, true, true, true, true],
+        quiet,
+        renamed(false, false, false),
+    );
+    lemma_whole_rename(
+        rests,
+        seq![true, true, true, true],
+        seq![copy, write, refer, drop],
+        renamed(false, false, false),
+    );
+    lemma_whole_rename(
+        shown,
+        seq![true, true, true, false, true, true],
+        whole,
+        renamed(true, false, false),
+    );
+    lemma_whole_rename(
+        shown,
+        seq![true, true, true, true, false, true],
+        whole,
+        renamed(false, true, false),
+    );
+    lemma_whole_rename(
+        shown,
+        seq![true, true, true, false, false, false],
+        whole,
+        renamed(true, true, true),
+    );
+    lemma_whole_rename(
+        rests,
+        seq![true, true, false, false],
+        seq![copy, write, refer, drop],
+        renamed(true, true, false),
+    );
+    lemma_whole_rename(
+        shown,
+        seq![true, false, true, true],
+        seq![stop, copy, undo, old],
+        kept(copy, false, false),
+    );
+    lemma_whole_rename(
+        shown,
+        seq![true, true, false, true, true],
+        seq![stop, copy, write, undo, old],
+        kept(write, false, false),
+    );
+    lemma_whole_rename(
+        behind,
+        seq![true, false, false, true],
+        seq![stop, copy, undo, WorkStep::Reconnect { shown: false, renamed: false }],
+        kept(copy, true, false),
+    );
+    lemma_whole_rename(
+        shown,
+        seq![true, true, false, true, false],
+        seq![stop, copy, write, undo, old],
+        kept(write, false, true),
+    );
+    lemma_whole_rename(rests, seq![false, true], seq![copy, undo], kept(copy, false, false));
+    lemma_whole_rename(
+        rests,
+        seq![true, false, false],
+        seq![copy, write, undo],
+        kept(write, true, false),
+    );
 }
 
 /// PF-23. Where a rename ends when the profile is not at rest before a step,
@@ -2238,6 +3646,7 @@ pub proof fn lemma_pf23_every_rename_ends(t: Table, p: ProfileRef, oks: Seq<bool
         spec_rename_story(spec_rename_begun(t, p), oks).1 matches Some(end) && (end is Renamed
             || end is NotRenamed),
 {
+    lemma_the_story_ends(spec_rename_begun(t, p), oks);
 }
 
 /// PF-24. A ticket that was out when its run was given up counts for nothing
@@ -2260,6 +3669,11 @@ pub proof fn lemma_pf24_a_lost_ticket_counts_for_nothing(
         spec_answer_at(events, late) is NotRunning,
         spec_state_after(events.take(late + 1)) == spec_state_after(events.take(late)),
 {
+    lemma_event(events, out);
+    lemma_given_up_grows(events, out + 1, given_up);
+    lemma_event(events, given_up);
+    lemma_given_up_grows(events, given_up + 1, late);
+    lemma_event(events, late);
 }
 
 } // verus!

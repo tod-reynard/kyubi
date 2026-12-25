@@ -1490,6 +1490,15 @@ pub fn profile_name(label: &[char], taken: &[Vec<u8>]) -> (r: Option<Vec<u8>>)
     None
 }
 
+/// Whether a name is that of the profile `default`.
+#[expect(clippy::byte_char_slices, reason = "Verus gives a byte string no value")]
+fn is_default(name: &[u8]) -> (r: bool)
+    ensures
+        r == spec_is_default(name@),
+{
+    same_text(name, &[b'd', b'e', b'f', b'a', b'u', b'l', b't'])
+}
+
 /// PF-17. Decides the file name of a profile once it is called `label`, from
 /// the name it has, `present`, and the names already taken, which may hold
 /// `present` too.
@@ -1530,8 +1539,30 @@ pub fn renamed_name(present: &[u8], label: &[char], taken: &[Vec<u8>]) -> (r: Op
             2 <= n <= 999 ==> spec_taken(#[trigger] spec_candidate(spec_stem(label@), n), taken@)
                 && spec_candidate(spec_stem(label@), n) != present@,
 {
-    let _ = (present, label, taken);
-    None
+    let stem = stem_of(label);
+    let mut keeps = is_default(present);
+    let mut n = 1;
+    while !keeps && n <= PROFILE_NAME_TRIES
+        invariant
+            1 <= n <= PROFILE_NAME_TRIES + 1,
+            stem@ == spec_stem(label@),
+            keeps ==> spec_is_default(present@) || spec_could_give(label@, present@),
+            !keeps ==> !spec_is_default(present@) && forall|m: int|
+                1 <= m < n ==> #[trigger] spec_candidate(stem@, m) != present@,
+        decreases PROFILE_NAME_TRIES + 1 - n,
+    {
+        keeps = same_text(present, &candidate(&stem, n));
+        n += 1;
+    }
+    if !keeps {
+        proof {
+            lemma_the_first_free_is_tried(stem@, taken@, 1);
+        }
+        return profile_name(label, taken);
+    }
+    let mut name: Vec<u8> = Vec::new();
+    name.extend_from_slice(present);
+    Some(name)
 }
 
 /// PF-15. Decides whether the window is hidden from screen capture while it
@@ -2121,6 +2152,18 @@ proof fn lemma_first_free_is(stem: Seq<u8>, taken: Seq<Vec<u8>>, from: int, n: i
     }
 }
 
+/// The first free name is one of those tried.
+proof fn lemma_the_first_free_is_tried(stem: Seq<u8>, taken: Seq<Vec<u8>>, from: int)
+    ensures
+        spec_first_free(stem, taken, from) matches Some(name) ==> exists|n: int|
+            from <= n <= PROFILE_NAME_TRIES && #[trigger] spec_candidate(stem, n) == name,
+    decreases PROFILE_NAME_TRIES + 1 - from,
+{
+    if from <= PROFILE_NAME_TRIES {
+        lemma_the_first_free_is_tried(stem, taken, from + 1);
+    }
+}
+
 /// PF-1. The cases of launch, for a profile `p` that is named, a last one
 /// `q` and the profile `default`.
 pub proof fn lemma_pf1_launch_in_values(p: ProfileRef, q: ProfileRef, default: ProfileRef)
@@ -2667,6 +2710,7 @@ pub proof fn lemma_pf17_the_same_label_moves_nothing(
     ensures
         spec_renamed_name(name, label, later) == Some(name),
 {
+    lemma_the_first_free_is_tried(spec_stem(label), taken, 1);
 }
 
 /// PF-17. Renames in values: of `work`, of `work-3`, of a `con` from before
@@ -2712,6 +2756,24 @@ pub proof fn lemma_pf17_renames_in_values(
         spec_renamed_name(default@, seq!['O', 'p', 's'], seq![default]) == Some(default@),
         spec_renamed_name(default@, seq![], seq![]) == Some(default@),
 {
+    broadcast use lemma_dashed_push;
+
+    let capitals = seq!['W', 'O', 'R', 'K'];
+    assert(capitals =~= Seq::empty().push('W').push('O').push('R').push('K'));
+    let mark = seq!['W', 'o', 'r', 'k', '!'];
+    assert(mark =~= Seq::empty().push('W').push('o').push('r').push('k').push('!'));
+    lemma_stem_is(mark, 0, 5, 4);
+    let other = seq!['O', 'p', 's'];
+    assert(other =~= Seq::empty().push('O').push('p').push('s'));
+    lemma_first_free_is(ops@, seq![ops, work], 1, 2);
+    let label = seq!['W', 'o', 'r', 'k'];
+    assert(label =~= Seq::empty().push('W').push('o').push('r').push('k'));
+    assert(spec_candidate(work@, 3) =~= third@);
+    let number = seq!['W', 'o', 'r', 'k', ' ', '3'];
+    assert(number =~= Seq::empty().push('W').push('o').push('r').push('k').push(' ').push('3'));
+    let device = seq!['C', 'o', 'n'];
+    assert(device =~= Seq::empty().push('C').push('o').push('n'));
+    lemma_first_free_is(con@, seq![work], 1, 2);
 }
 
 /// PF-18. What a rename of an active profile leaves behind, with nothing else
@@ -2735,6 +2797,16 @@ pub proof fn lemma_pf18_a_rename_brings_the_profile_back(t: Table, p: ProfileRef
             })
         }),
 {
+    let gone = spec_unload(t, p);
+    let rested = spec_stopped(gone, p);
+    let again = spec_show(rested, p);
+    lemma_without(t.active, p);
+    lemma_first_place(t.active, p);
+    lemma_show(rested, p);
+    let shown = t.active.last();
+    if shown != p {
+        lemma_show(again, shown);
+    }
 }
 
 } // verus!

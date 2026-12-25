@@ -1540,6 +1540,32 @@ pinned release.
   `s.take(i + 1).drop_last() =~= s.take(i)`, and the end one,
   `s.take(s.len()) =~= s`.
 
+### Findings of 2026-12-25, renaming and deleting a profile
+
+Found while PF-17 to PF-24 (component 92) were proved, at the pinned
+release.
+
+- **`==` between two values of a derived enum whose variants have fields
+  proved nothing in exec code.** `ticket.step == run.current()` left a
+  contract that needs the equality open; a private function that matches
+  the pair, with `r == (a == b)`, closed it
+  (`profiles::work::same_step`).
+- **`let Some(Run { profile, task }) = .. else` is refused by the plain
+  build's lints.** `verus!` writes the shorthand out, and
+  `non_shorthand_field_patterns` fires. Bind the struct and read its
+  fields.
+- **`by (compute)` on a recursive function over `Seq` literals ran for
+  minutes** and was stopped. A specification function that walks the
+  lists by index, unfolded with `reveal_with_fuel`, and a lemma that
+  ties it to the recursive one, proved 14 runs in one function
+  (`profiles::work::lemma_pf23_renames_in_values`).
+- **A state machine with one step function takes one lemma for an
+  event.** `lemma_event` says that the state and the answer after event
+  `n` are `spec_work` of the state before it. Each statement about whole
+  runs is then an induction that returns the place where the run began,
+  one for each kind of run (`profiles::work::lemma_deletion_so_far`,
+  `lemma_rename_steps`).
+
 ### The rustc argument file on Windows (2026-12-13)
 
 CI's first `just verify-heavy` on Windows (run 47910437402, job

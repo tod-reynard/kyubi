@@ -61844,3 +61844,96 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   whole runs took one induction over the events, on what the run's step
   says was reported; split by the kind of work it stays within the
   limit, and in one piece it does not.
+
+### 2026-12-25, Profiles (renaming and deleting), verified
+
+- **Component and properties**:
+  [92. Profiles](verification.md#92-profiles), PF-17 to PF-24, against
+  the spec frozen in `bbfce2737` (the entry above). Proved: the whole
+  contracts of the 8 exec functions that were stubs, and the 22 lemmas,
+  5 of which verified with their empty bodies already. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specifier: `claude-opus-5-6`, as in the entry above. The audit of
+    the first version: `claude-fable-5-2`.
+  - Prover: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the rename and the deletion (Claude Code
+    harness, cloud container), at a reasoning-effort setting of 8. No
+    switch of model; no subagent was started; no escalation to the
+    specifier.
+
+- **Size**: `profiles/work.rs` grows from 2,265 to 3,679 lines and
+  `profiles.rs` from 2,740 to 2,812, blank and comment lines included.
+  New private items: 14 exec functions, one enum, 10 specification
+  functions and 21 lemmas. Exec and proof lines were not counted apart.
+
+- **Effort**: one session, 22:15 to 23:10 UTC. Verus ran in the cloud
+  container, not on CI: on a harness of the module with the two items it
+  reads (`layout`'s `ProfileRef`, `timing`'s `delay_in`), 14 to 40 s a
+  run, and in the crate. The proofs of `profiles.rs` verified on their
+  first run. Those of `profiles::work` took these failed runs, not
+  counting two that did not compile:
+  - `begin_deletion`: its clause on `Ok` and the one on `Unsettled` did
+    not follow from the refusal alone. The private function that decides
+    the refusal states them now, with the table's invariant read there;
+  - `done`: the comparison of two steps with the derived `==` proved
+    nothing, and is a private function with a contract now. Then the
+    function met the resource limit, and its literal clauses moved into
+    the contracts of the two private functions that carry a rename and a
+    deletion on. Last, a missing bound of a plan's length by `usize`;
+  - the lemmas over whole runs: PF-21's on the erasing met the resource
+    limit and got two helper lemmas; its lemma on the end needed that a
+    rename never ends as a deletion does; and the lemma that a rename's
+    step is a rename's met the limit until it hid what it does not read;
+  - PF-23's values: `by (compute)` ran for minutes and was stopped, and
+    the 14 renames are read off by index instead.
+
+  A trim on the harness took 70 of 180 hints out; three were put back
+  for the margin or for the reader, and a lemma nothing called any more
+  went. The costliest function before the trim, `lemma_rename_steps`,
+  took 5.4 million of the 30 million rlimit units allowed. The two
+  modules then verified on the harness with three solver seeds. The gate
+  on the final text,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  8,934 verified, 0 errors, 8 min 15 s with the build.
+  `scripts/verus-api-check.py`: 801 files, 0 findings. Clippy of
+  `kyubi-core` with all targets and rustdoc are clean with warnings
+  denied, and verusfmt 0.7.4 formatted the files.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover
+  ([D84](architecture.md#decision-records)). The plan is the entry
+  above's, unchanged.
+
+- **Second check**: missing, as in the entry above.
+
+- **Human help**: none. The specifier's note named the induction over
+  the events, split by the kind of work. Its trial proofs were not read.
+
+- **Unsupported features met**: none. What the plain build's lints and
+  the solver refused is in
+  [the companion](implementation/verus.md#findings-of-2026-12-25-renaming-and-deleting-a-profile).
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures`, type invariant or lemma statement: a diff
+  against `bbfce2737` takes away the stubs' bodies, two
+  `expect(dead_code)` and one `use` line, and nothing else. It found no
+  gap in the spec. The verus-auditor's audit of the revised spec ran
+  beside the proof, and its result was not known when this was written.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell supplies and must do
+  (verification.md), the shell's.
+
+- **Notes**: none.
