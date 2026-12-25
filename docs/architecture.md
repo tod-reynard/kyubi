@@ -11048,6 +11048,54 @@ Reason: a room that cares about this needs to find such messages without
 opening each one. Without the power to delete them, a mark would only
 point at people.
 
+### D584. The user can have older pictures downloaded and checked (accepted; the choices listed as proposed are proposed)
+
+D581 looks only at what is on this computer, so most photos sent from
+other clients are not checked. The owner chose that on 2026-12-23
+([Q870](open-questions.md#for-the-user)) and asked for the download as
+something the user starts, with a button in the privacy dashboard.
+
+- **What it covers.** One account's own pictures, by D581's meaning of
+  the word, in the messages kyubi has stored for the account's rooms: it
+  asks the server for no older message. Newest first in each room. These
+  are the pictures it found there when it was started: one that is sent
+  or drawn later is not covered, also while the check runs. A picture
+  that is on this computer is read at once and downloaded by nobody; one
+  that is not is downloaded, read, and kept in the account's media
+  cache, as under `fetch`.
+- **What stays as it is.** A room whose `privacy.media.check_own` is
+  `never` is left out: the user said so there. One whose setting cannot
+  be read is left out of the downloads, since kyubi cannot tell. At most
+  8 MiB for a picture, each asked for once in a check, one at a time,
+  and nothing for a message that was deleted. A picture whose download
+  failed is asked for again only when the user starts another check
+  after that: with no connection the whole check fails, and only the
+  user knows when it is worth another try. One that is too large is the
+  same at every try, so no check asks for it again. The setting, the
+  room and the message are looked at again before each download.
+- **What the user's press changes.** While the check runs, `downloaded`
+  counts as `fetch` for the pictures it covers, and for no other. The
+  press is also the click that a room asks for where media loads only on
+  one. Both hold for the check's own downloads: a message that is drawn
+  downloads only what it would without a check.
+- **It is quicker than `fetch`.** The waits of D581 hide a habit the
+  user did not ask for. Here the button has said that the server sees
+  the downloads, and a hundred pictures would take about four and a half
+  hours on average. So each download waits two to ten seconds, drawn at
+  random (**proposed**): enough not to be a burst.
+- **The user sees how far it is and can stop it.** The dashboard says
+  how many pictures a check would download, and never that the rest are
+  clean. While the check runs, it says how many are left. A stop starts
+  no further download; one that is under way ends. The check also ends
+  when the account stops, and is not taken up again by itself.
+- **Actions.** `media::CheckOlderPhotos` and
+  `media::StopCheckingPhotos`, each for one account, so the palette and
+  `kyubi-ctl` have them too (D25). What was found counts in D581's tally
+  and in the line under each message.
+
+Reason: only the user can weigh what the server learns against what a
+check would find, and the button is where they can be told both.
+
 ### D600. How thick the icons' lines are is a setting (accepted)
 
 The owner asked on 2026-12-23 whether the thickness that
