@@ -63055,3 +63055,66 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `membership` tests.
 
 - **Notes**: none.
+
+### 2026-12-25, Reading a room, the mutation pass (D84), not verified
+
+- **Component and properties**: no proof. The mutation pass
+  ([D84](architecture.md#decision-records)) over
+  [119. Reading a room](verification.md#119-reading-a-room), in
+  `kyubi-core::reading` and `kyubi-core::kept_read`: the planned mutants
+  of the entries of 2026-12-23 that nobody had run against a
+  specification or the proved bodies. They are (3), (25), (28), (29),
+  (34) to (43), (52), (55) and (56) of `reading`, and the slips (6) to
+  (8) of `kept_read`, run once more. With the plan's "or" cases apart
+  that makes 25 mutants. All 25 are rejected; none survives.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6`, Claude Code harness, in the
+  session that wrote the shell's side and neither the specification nor
+  the proof, at a reasoning-effort setting of 8. It read the proofs,
+  which the brief of D84 rather avoids.
+- **Size**: no line of the two modules changed. A script outside the
+  repository made each mutant in a copy of the module, a misreading in
+  the specification function and the body (and the body's invariants)
+  together, a slip in the body alone, and stopped where the text to
+  change was not found exactly as often as expected.
+- **Effort**: one session, 25 runs of 4 to 13 s, each of one module in a
+  crate of its own with the types it takes from `key_pool` and
+  `timeline_list` copied beside it. Unchanged, the two modules gave 116
+  verified and 18 verified, 0 errors.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: what rejected the misreadings. (3) a change of
+  topic is new: `lemma_rr7_an_arrival_counts_once`; (25) a mention is
+  seen only when it is new: the lemma on `spec_drawn`; (28) what was
+  seen, or is on screen, counts as new: `lemma_new_below` and
+  `lemma_rr7_an_arrival_counts_once`; (29) a mention on screen counts:
+  `lemma_waits` and the example's values; the next one is the first of
+  all: the literal clause of `next_mention` and the values; (34):
+  `spec_below`'s lemma, `lemma_rr9_a_jump_is_gone_back` and a value;
+  (35): `spec_renames` and a value of `lemma_rr9_in_values`; (36), both
+  ways: the literal cases of `entry`; (37): the literal clause of
+  `shows_newest`; (55): the literal clause of `buttons` on `first`, and
+  `lemma_rr5_a_row_named_before_it_came_brings_the_line`.
+- **Mutants**: the slips. (40), (43) and (52) break a literal clause of
+  `look`, `jumped` and `read_again`; (41) and (56) break the equality
+  with `spec_start` and `spec_mark`, and (38) in `on_screen` its own
+  contract. (38) in `shows` and `drawn`, (39), (42), and (6) to (8) of
+  `kept_read` stop at an invariant or a hint inside the body: that shows
+  that the proof breaks, not by itself that a clause fails. The poll of
+  (3) was not run. The misreadings marked T, (44) to (51), (53) and (54)
+  were tried by the specifier against the statements, and those of
+  `kept_read`, (1) to (5), (9) and (10), against the scratch proof; they
+  were not run again.
+- **Second check**: the independent tests of both modules, which caught
+  32 and 20 planted faults of the code (2026-12-23).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: none beyond the entries named above. The pass found
+  no gap in the specification.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what section 119 lists as assumed of the shell.
+- **Notes**: a core module that needs only a few types of its siblings
+  verifies alone in seconds with `verus --crate-type=lib`, against more
+  than two minutes for `cargo verus focus` on the crate.
