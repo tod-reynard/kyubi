@@ -7421,3 +7421,16 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: a draw of 0 waits 1 ms, so that nothing happens in the
   moment of waking. Both tests pass with the shortest wait.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, the packages of the first landing, bug
+
+- **Check**: `packages.yml` run 51817210443, on master.
+- **Change under test**: the packages (D800), after their landing.
+- **What failed**: the fetch of the version tags, without a message.
+- **Cause**: `git fetch --depth 1` with a pattern that matches nothing
+  fails, and without `--depth` it does not. The line was written after
+  the workflow's last trial and not tried again.
+- **Bug**: B815.
+- **Follow-up**: the fetch waits for a tag to exist; the whole workflow
+  was run again on the programs of master before this landed.
+- **Model**: `claude-opus-5-6`, in Claude Code.
