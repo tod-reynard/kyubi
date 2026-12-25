@@ -26,7 +26,6 @@ use std::time::{Duration, Instant};
 
 use gpui::Context;
 use kyubi_core::key_pool::AcctId;
-use kyubi_core::timeline_list::PageOutcome;
 use kyubi_core::timing::{Draw, GapBounds, TurnQueue};
 use kyubi_matrix::key_pool::{FAN_OUT_MAX_GAP_MS, FAN_OUT_MIN_GAP_MS};
 use kyubi_matrix::storage::StoreError;
@@ -91,21 +90,13 @@ impl Workspace {
     /// once and noted, so that the other accounts' keep their distance.
     pub(super) fn ask_at_press(&mut self, ask: Ask, cx: &mut Context<'_, Self>) {
         let Some(name) = self.turn_name(ask.account()) else {
-            self.ask_failed(&ask, cx);
+            self.reader_unasked(&ask, cx);
+            ask.fail();
             return;
         };
         let now = self.page_turns.clock(cx.background_executor().now());
         self.page_turns.queue.sent(now, name);
         self.send_ask(ask, cx);
-    }
-
-    /// Ends a request unsent, as a failure, which a reader that looks for
-    /// where it stopped hears too (D520).
-    fn ask_failed(&mut self, ask: &Ask, cx: &mut Context<'_, Self>) {
-        ask.fail();
-        if let Ask::Timeline { account, room, .. } = ask {
-            self.reader_page(*account, *room, PageOutcome::Failed, cx);
-        }
     }
 
     /// Sends one request, if what asked for it is still there. Only
@@ -135,11 +126,13 @@ impl Workspace {
         let now = cx.background_executor().now();
         for ask in asks {
             let Some(name) = self.turn_name(ask.account()) else {
-                self.ask_failed(&ask, cx);
+                self.reader_unasked(&ask, cx);
+                ask.fail();
                 continue;
             };
             let Ok(seed) = (self.page_turns.seed)() else {
-                self.ask_failed(&ask, cx);
+                self.reader_unasked(&ask, cx);
+                ask.fail();
                 self.status = Some(StatusLine::failed(
                     "No randomness to space the accounts' requests for older messages",
                 ));
