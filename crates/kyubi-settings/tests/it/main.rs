@@ -23,6 +23,8 @@ mod convert;
 mod derive;
 #[path = "../examples.rs"]
 mod examples;
+#[path = "../profiles.rs"]
+mod profiles;
 #[path = "../random_stacks.rs"]
 mod random_stacks;
 #[path = "../registry.rs"]
