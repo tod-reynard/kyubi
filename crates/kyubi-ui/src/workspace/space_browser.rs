@@ -850,7 +850,7 @@ impl Workspace {
 
     /// Opens, or focuses, the browser of (`account`, `space`) from `from`,
     /// and loads its first page through that account.
-    fn open_browser(
+    pub(super) fn open_browser(
         &mut self,
         from: PanelId,
         account: usize,

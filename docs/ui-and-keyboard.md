@@ -1669,7 +1669,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Manage | `Manage` | (account, room) | what a room or a space is set to, from its state, followed through the panel's account ([D471](architecture.md#decision-records)); built 2026-12-22 ([below](#manage-view)) | `kyubi-ui` | no |
 | Space browser | `SpaceBrowser` | (account, space), or all accounts merged by space ID; as built (2026-12-03), (account, space) only | `SpaceRoomList` per browser, paged under the core's `HierarchyPermit` ([Space browser](#spacebrowser)) | `kyubi-ui`, enabled by `kyubi-feature-spaces` (built 2026-12-03) | yes; opens joined rooms |
 | Room info | `RoomInfo` | (account, room) | the account's own store, followed through its actor; built 2026-12-22 ([Room info](#room-info), D362) | `kyubi-ui` | yes; opens the members and the search |
-| Profile | `Person` | (account, room, person) | the account's own store, followed through its actor, and the homeserver when the user opens it; built 2026-12-22 ([Profile](#profile), D440, D441) | `kyubi-ui` | yes; opens a room both are in, and the direct chat |
+| Profile | `Person` | (account, room, person) | the account's own store, followed through its actor, and the homeserver when the user opens it; the profile's other accounts for the shared rooms and the devices' names; built 2026-12-22 ([Profile](#profile), D440 to D443) | `kyubi-ui` | yes; opens a shared room or space as any account in it, and the direct chat |
 | Search | `MessageSearch` | (account, room) or one account; all accounts at once is not built | the messages the account's event cache holds, read by its actor; built 2026-12-22 ([Search](#search), D360, D361) | `kyubi-ui` | yes; opens a message in its room |
 | Settings editor | `SettingsEditor` | The window, with a tab for all profiles, its profile and each of the profile's accounts (D660); or one room or space through an account | `kyubi-settings` registry ([configuration.md](configuration.md)) | `kyubi-ui` | |
 | Verification | `Verification` | One account | the account actor's verification flows and its device, recovery and backup states; built 2026-12-07 ([accounts-and-crypto.md](accounts-and-crypto.md#verification)) | `kyubi-ui` | |
@@ -3521,9 +3521,12 @@ the marked members, or without marks the selected one: `a`
 (`Remove`), `shift-b` (`Ban`), `shift-u` (`Unban`) and `shift-r`
 (`SetRole`). They are in the member's menu and, while somebody is
 marked, on the bar under the list. A menu offers an act where the power
-levels let the account do it to this member. The members of a space are
-opened from its tab's menu (`timeline::OpenSpaceMembers`), and those of
-a selected room by `space o m` in the navigator.
+levels let the account do it to this member. Since 2026-12-23
+*Change role* says the role and the power level somebody has now, and
+where the account may not change it, a line of the menu says it (D443).
+The members of a space are opened from its tab's menu
+(`timeline::OpenSpaceMembers`), and those of a selected room by
+`space o m` in the navigator.
 
 The question before an act is one for the window, drawn at the foot of
 the panel it was asked from, over the composer in a timeline
@@ -3531,17 +3534,18 @@ the panel it was asked from, over the composer in a timeline
 `Acting`). It names the act, the people, the room and the account; lists
 everyone where there is more than one, with why the core refuses some;
 says what the account could not take back; and has the reason, the roles
-to choose from with the power level beside them, and in a space the box
-for its rooms. `y` or `secondary-enter` (`moderate::Confirm`) agrees,
-`n` or `escape` (`moderate::Cancel`) closes it or stops what is under
-way, `r` or `tab` goes to the field, `h` and `l` choose the role, `s` or
-`alt-s` takes the space's rooms in, and `w` or `alt-w`
-(`moderate::WithoutHistory`) goes on with invitations that failed over
-the room's earlier messages without sharing them. `enter` alone agrees
-to nothing. While requests go out it counts them. Afterwards it closes
-if all were done and otherwise stays with why not, and "Try again" for
-those that failed. The snapshot's `acting` names nobody, and a member's
-`marked` says who is marked (automation protocol 50).
+to choose from with the power level beside them, the one they have now
+marked (D443), and in a space the box for its rooms. `y` or
+`secondary-enter` (`moderate::Confirm`) agrees, `n` or `escape`
+(`moderate::Cancel`) closes it or stops what is under way, `r` or `tab`
+goes to the field, `h` and `l` choose the role, `s` or `alt-s` takes the
+space's rooms in, and `w` or `alt-w` (`moderate::WithoutHistory`) goes
+on with invitations that failed over the room's earlier messages without
+sharing them. `enter` alone agrees to nothing. While requests go out it
+counts them. Afterwards it closes if all were done and otherwise stays
+with why not, and "Try again" for those that failed. The snapshot's
+`acting` names nobody, and a member's `marked` says who is marked
+(automation protocol 50).
 
 #### Manage view
 
@@ -3669,9 +3673,10 @@ and copied, and are in no label, accessibility ID or snapshot (D92).
 #### Profile
 
 *Built (2026-12-22):* who somebody is
-([D440, D441](architecture.md#decision-records),
-`workspace/person.rs`, `kyubi-matrix`'s `account/person.rs`; what it
-asks, lists and says is decided by `kyubi-core::person`,
+([D440 to D443](architecture.md#decision-records),
+`workspace/person.rs` and, for what the other accounts of the profile
+add, `workspace/shared_rooms.rs`; `kyubi-matrix`'s `account/person.rs`;
+what it asks, lists and says is decided by `kyubi-core::person`,
 [verification.md §111](verification.md#111-person-panel)). It opens for
 the sender of a message or for a member of a room, with a click on their
 avatar or name, *Show profile* in the menu, `u`, or the palette. It
@@ -3680,20 +3685,36 @@ right of a lone group; `shift-u` and *Show it to the right* always
 split. One person of one room has one view, which another opening
 focuses.
 
-It shows, as the panel's account sees them: the banner; the picture; the
-name in the room, and the profile's own where that differs; the
-pronouns; the user ID, with a button that copies it; the status; the
-biography, as plain text; whether this account has verified them; their
-role in the room; what time it is for them; each of their devices, with
-whether it can read what this account sends and why not; the profile
-fields kyubi does not know, folded; and the rooms both are in. The first
-12 devices and rooms are drawn until the rest is asked for.
+It shows, as the panel's account sees them: the banner; the picture and
+the name of their profile; the pronouns; the user ID, with a button that
+copies it; the status; the biography, as plain text; whether this
+account has verified them; what time it is for them; each of their
+devices, with whether it can read what this account sends and why not;
+and the profile fields kyubi does not know, folded. Where the profile
+has several accounts it names the one that trust and actions go through.
+A line names the room it was opened from only where the person is not in
+it.
 
-Opening it asks the homeserver for the profile and for the rooms both
-are in, and so does *Refresh*. A view that comes back with a saved
-window asks nothing, says so, and offers *Load the profile*. The devices
-are asked for only by *Ask for the devices*, which is there where the
-account does not keep their list up to date by itself (D441).
+Since 2026-12-23 it lists the **rooms you share** and, in a group of
+their own, the **spaces**, those of every account of the profile (D442),
+each once: with a badge for each of your accounts in it where there are
+several, the person's role there, and the name they have only there
+(D443). A role is quiet for an ordinary member and clear for a moderator
+and above; a power level without a name is shown as its number, and the
+exact one is in the tooltip. A press opens the room as the account whose
+badge is outlined, a press on another badge as that one. The first 12
+devices, rooms and spaces are drawn until the rest is asked for. The
+view says while an account still asks, when one failed, and when one is
+offline.
+
+Opening it asks the homeserver for the profile and for the shared rooms,
+and so does *Refresh*. The other accounts ask their own homeservers in
+turns, seconds apart. A view that comes back with a saved window asks
+nothing, says so, and offers *Load the profile*. The devices are asked
+for only by *Ask for the devices*, which is there where the account does
+not keep their list up to date by itself (D441). Names of devices that
+the panel's account was not given come through an account of yours on
+the person's homeserver, if there is one, and the view says which.
 
 | Keys | Action |
 |---|---|
@@ -3705,19 +3726,21 @@ account does not keep their list up to date by itself (D441).
 | `b` | load the banner, where the settings hold it back or it did not load (`person::LoadBanner`); a button in its place does the same |
 | `d` | ask for their devices (`person::CheckDevices`) |
 | `shift-d` / `shift-m` / `i` | show all devices / all shared rooms / the other profile fields, or fold them again (`person::ToggleDevices`, `ToggleRooms`, `ToggleFields`) |
-| `shift-j` / `shift-k`, `shift-down` / `shift-up` | select a room both are in (`person::SelectNextRoom`, `SelectPreviousRoom`) |
-| `enter` | open the selected room (`person::OpenRoom`), as a click on it does |
+| `shift-j` / `shift-k`, `shift-down` / `shift-up` | select a shared room or space (`person::SelectNextRoom`, `SelectPreviousRoom`) |
+| `enter` | open the selected one (`person::OpenRoom`), as a click on it does |
+| `a` | have the selected one open as the next of your accounts in it (`person::NextAccount`); a click on a badge opens it as that account at once |
 | `space r u` | report them to the account's homeserver (`reporting::ReportUser`; reporting module), as the *Report* button does |
 | `j` / `k`, `g g` / `shift-g`, and their other keys | scroll, as in [Room info](#room-info) |
 
 Key context `Navigation Person`, and `Navigation Person chat_asking`
 while it asks about the chat. The snapshot's `person` model (automation
-protocol 51) names the person and the rooms by key and has the texts,
-redacted unless values are asked for. The user ID and the device IDs are
-drawn and copied and are in no label, accessibility ID or snapshot, and
-the snapshot only counts the fields kyubi does not know (D92). A saved
-window names the person by their user ID, in the sealed file alone, as
-it names rooms.
+protocol 51; the accounts, the roles and the spaces since 64) names the
+person by key and the shared rooms by numbers of the window's own, and
+has the texts, redacted unless values are asked for. The user ID and the
+device IDs are drawn and copied and are in no label, accessibility ID or
+snapshot, and the snapshot only counts the fields kyubi does not know
+(D92). A saved window names the person by their user ID, in the sealed
+file alone, as it names rooms.
 
 #### Verification panel
 
