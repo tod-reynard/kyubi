@@ -698,6 +698,153 @@ impl fmt::Debug for crate::storage::ModeRefusals {
     }
 }
 
+// Folders, moves of the keys and the old key file (ST-23 to ST-30): variants
+// and flags, which name no folder and hold no key.
+debug_variants!(crate::storage::OthersMay {
+    Nothing,
+    Read,
+    Write
+});
+debug_variants!(crate::storage::FolderOwner {
+    CurrentUser,
+    System,
+    Other
+});
+debug_variants!(crate::storage::FolderRefusal {
+    AnotherOwner,
+    OthersWrite
+});
+debug_variants!(crate::storage::KeyMove {
+    ToPassphrase,
+    ToKeyring
+});
+debug_variants!(crate::storage::Held {
+    Absent,
+    Same,
+    Different
+});
+debug_variants!(crate::storage::KeyMoveRefusal {
+    AlreadyThere,
+    NoKeyring,
+    AnothersKeys,
+    FixtureStore
+});
+debug_variants!(crate::storage::OldFileStep {
+    Nothing,
+    PutBack,
+    Delete
+});
+
+impl fmt::Debug for crate::storage::FolderAce {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FolderAce")
+            .field("ace", &self.ace)
+            .field("passes_on", &self.passes_on)
+            .field("lets_write", &self.lets_write)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::storage::FolderStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Open => f.write_str("Open"),
+            Self::Mend => f.write_str("Mend"),
+            Self::OpenExposed => f.write_str("OpenExposed"),
+            Self::OpenUnprotected => f.write_str("OpenUnprotected"),
+            Self::Refuse(why) => f.debug_tuple("Refuse").field(why).finish(),
+        }
+    }
+}
+
+// The lock (LK-1 to LK-6): settings, causes and times.
+debug_variants!(crate::lock::LockAnswer {
+    Lock,
+    NoPassphrase,
+    Stay
+});
+
+impl fmt::Debug for crate::lock::LockSettings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LockSettings")
+            .field("idle_minutes", &self.idle_minutes)
+            .field("on_screen_lock", &self.on_screen_lock)
+            .field("on_sleep", &self.on_sleep)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::lock::LockCause {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Asked => f.write_str("Asked"),
+            Self::Idle { for_ms } => f.debug_struct("Idle").field("for_ms", for_ms).finish(),
+            Self::ScreenLocked => f.write_str("ScreenLocked"),
+            Self::Sleeping => f.write_str("Sleeping"),
+        }
+    }
+}
+
+// Log files (LE-1 to LE-10): kinds, lengths and numbers of frames, never what
+// a frame holds. A reader and a ticket keep their fields to themselves.
+debug_variants!(crate::log_file::LogEnd {
+    Closed,
+    NotClosed,
+    CutShort
+});
+debug_variants!(crate::log_file::FrameRefusal {
+    AfterTheLast,
+    Kind,
+    Number,
+    Length
+});
+debug_variants!(crate::log_file::LogFileStep {
+    Write,
+    Begin,
+    Hold,
+    Close,
+    Nothing
+});
+debug_variants!(crate::log_file::LogFileKind {
+    Plain,
+    Known,
+    Unknown
+});
+
+impl fmt::Debug for crate::log_file::FrameHead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FrameHead")
+            .field("kind", &self.kind)
+            .field("len", &self.len)
+            .field("seq", &self.seq)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::log_file::LogReader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LogReader").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::log_file::FrameTicket {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FrameTicket")
+            .field("bytes", &self.bytes())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::log_file::FrameStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Take(ticket) => f.debug_tuple("Take").field(ticket).finish(),
+            Self::End(end) => f.debug_tuple("End").field(end).finish(),
+            Self::Refuse(why) => f.debug_tuple("Refuse").field(why).finish(),
+        }
+    }
+}
+
 debug_variants!(crate::logs::FilterSource {
     Flag,
     Environment,
@@ -827,6 +974,57 @@ impl fmt::Debug for crate::keys::Chord {
             .field("platform", &self.platform)
             .field("function", &self.function)
             .field("key", &self.key)
+            .finish()
+    }
+}
+
+// Key badges (KB-1 to KB-9): modifiers and digits, which are the keyboard's
+// own and name nothing of an account.
+impl fmt::Debug for crate::keys::HeldModifiers {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HeldModifiers")
+            .field("control", &self.control)
+            .field("alt", &self.alt)
+            .field("shift", &self.shift)
+            .field("platform", &self.platform)
+            .field("function", &self.function)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::keys::KeyBadge {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("KeyBadge")
+            .field("binding", &self.binding)
+            .field("bright", &self.bright)
+            .field("digit", &self.digit)
+            .finish()
+    }
+}
+debug_variants!(crate::keys::BadgeState {
+    Idle,
+    Waiting,
+    Shown,
+    Spent,
+});
+
+impl fmt::Debug for crate::keys::BadgeEvent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Modifiers(held) => f.debug_tuple("Modifiers").field(held).finish(),
+            Self::KeyPressed => f.write_str("KeyPressed"),
+            Self::MousePressed => f.write_str("MousePressed"),
+            Self::DelayOver => f.write_str("DelayOver"),
+            Self::WindowInactive => f.write_str("WindowInactive"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::keys::BadgeStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BadgeStep")
+            .field("state", &self.state)
+            .field("start_delay", &self.start_delay)
             .finish()
     }
 }
@@ -6156,6 +6354,158 @@ impl fmt::Debug for crate::profiles::Profiles {
     }
 }
 
+// When an account is connected (CW-1 to CW-18): variants, flags, counts and
+// interned values. What a wait is drawn from, how long it is and when a
+// profile ended are not printed: they say when the user was at the machine.
+debug_variants!(crate::connect_when::StartMode {
+    Auto,
+    Paused,
+    OnDemand,
+    Unread
+});
+
+debug_variants!(crate::connect_when::Resting {
+    ByHand,
+    EachTime,
+    UntilTurnedTo,
+    ModeUnread
+});
+
+debug_variants!(crate::connect_when::Cause {
+    Connect,
+    FocusMoved,
+    PanelOpened,
+    Chosen,
+    FocusFell,
+    WindowRestored,
+    WindowActivated,
+    Notification,
+    PointerOver,
+    Timer
+});
+
+debug_model!(
+    crate::connect_when::Held => "Held",
+    crate::connect_when::Event => "Event",
+    crate::connect_when::apart::Kept => "Kept",
+    crate::connect_when::apart::Step => "Step",
+);
+
+impl fmt::Debug for crate::connect_when::Begin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Starts => f.write_str("Starts"),
+            Self::Locked => f.write_str("Locked"),
+            Self::Rests(why) => f.debug_tuple("Rests").field(why).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::connect_when::Act {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::PausedByHand => f.write_str("PausedByHand"),
+            Self::PausedByItself => f.write_str("PausedByItself"),
+            Self::Connected { keys } => f.debug_struct("Connected").field("keys", keys).finish(),
+            Self::SignedIn { same_device } => f
+                .debug_struct("SignedIn")
+                .field("same_device", same_device)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::connect_when::Standing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Standing")
+            .field("state", &self.state)
+            .field("enabled", &self.enabled)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::connect_when::IdleFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("IdleFacts")
+            .field("state", &self.state)
+            .field("mode", &self.mode)
+            .field("limit_minutes", &self.limit_minutes)
+            .field("focused", &self.focused)
+            .field("busy", &self.busy)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::connect_when::IdleStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Never => "Never",
+            Self::Pause => "Pause",
+            Self::LookIn(_) => "LookIn",
+        })
+    }
+}
+
+impl fmt::Debug for crate::connect_when::apart::WaitDraw {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WaitDraw")
+            .field("from_minutes", &self.from_minutes)
+            .field("to_minutes", &self.to_minutes)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::connect_when::apart::Ended {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Ended")
+            .field("profile", &self.profile)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::connect_when::apart::Waiting {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Waiting")
+            .field("profile", &self.profile)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::connect_when::apart::AskStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Already => f.write_str("Already"),
+            Self::Switched => f.write_str("Switched"),
+            Self::Started { ends } => f.debug_struct("Started").field("ends", ends).finish(),
+            Self::Refused => f.write_str("Refused"),
+            Self::Ask(others) => f.debug_tuple("Ask").field(others).finish(),
+            Self::Waits { disconnect, ends } => f
+                .debug_struct("Waits")
+                .field("disconnect", &disconnect.len())
+                .field("ends", ends)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::connect_when::apart::Held {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nobody => f.write_str("Nobody"),
+            Self::ForAnother(p) => f.debug_tuple("ForAnother").field(p).finish(),
+            Self::For(p, _) => f.debug_tuple("For").field(p).finish_non_exhaustive(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::connect_when::apart::Connections {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Connections")
+            .field("table", self.table())
+            .finish_non_exhaustive()
+    }
+}
+
 debug_variants!(crate::wrong_account::Act {
     Message,
     Reaction,
@@ -6436,8 +6786,9 @@ impl fmt::Debug for crate::command::Name {
     }
 }
 
-// The person panel's decisions (PV-1 to PV-17): flags and names, which say
-// nothing of who the person is.
+// The person panel's decisions (PV-1 to PV-27): flags, names, places in the
+// profile's list and the numbers the shell gives rooms, which say nothing of who
+// the person is or which rooms they are.
 impl fmt::Debug for crate::person::Cause {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -6473,7 +6824,6 @@ impl fmt::Debug for crate::person::RoomSeen {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("RoomSeen")
             .field("joined", &self.joined)
-            .field("space", &self.space)
             .field("here", &self.here)
             .field("said", &self.said)
             .finish()
@@ -6564,6 +6914,69 @@ impl fmt::Debug for crate::person::Field {
             Self::Bio => "Bio",
             Self::Other => "Other",
         })
+    }
+}
+
+impl fmt::Debug for crate::person::Local {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Local")
+            .field("gone", &self.gone)
+            .field("online", &self.online)
+            .field("itself", &self.itself)
+            .field("same_server", &self.same_server)
+            .field("follows", &self.follows)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::person::Through {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Through")
+            .field("rooms", &self.rooms)
+            .field("names", &self.names)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::person::LookFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LookFacts")
+            .field("online", &self.online)
+            .field("own", &self.own)
+            .field("mutual_offered", &self.mutual_offered)
+            .field("follows", &self.follows)
+            .field("names", &self.names)
+            .field("rooms", &self.rooms)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::person::LookAsk {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LookAsk")
+            .field("mutual", &self.mutual)
+            .field("names", &self.names)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::person::In {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("In")
+            .field("room", &self.room)
+            .field("account", &self.account)
+            .field("person", &self.person)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::person::SharedRoom {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SharedRoom")
+            .field("room", &self.room)
+            .field("opens", &self.opens)
+            .field("accounts", &self.accounts)
+            .finish()
     }
 }
 
@@ -8110,7 +8523,7 @@ impl fmt::Debug for crate::text_file::RowModel {
     }
 }
 
-// The privacy audit (PD-1 to PD-14). What stands for an address, a name or a
+// The privacy audit (PD-1 to PD-16). What stands for an address, a name or a
 // server, and the time a device was seen, are not printed, and neither is the
 // number an account or a device has beyond this start of the app (D22, D30).
 debug_variants!(crate::privacy_audit::Severity { High, Medium, Info });
@@ -8674,6 +9087,26 @@ impl fmt::Debug for crate::account_edit::DeedEnd {
                 .field("code", code)
                 .finish(),
             Self::NoAnswer => f.write_str("NoAnswer"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::privacy_audit::devices::DeviceSeen {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DeviceSeen").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::privacy_audit::devices::Renewed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Listed { at, signed, named } => f
+                .debug_struct("Listed")
+                .field("at", at)
+                .field("signed", signed)
+                .field("named", named)
+                .finish(),
+            Self::New { at } => f.debug_struct("New").field("at", at).finish(),
         }
     }
 }

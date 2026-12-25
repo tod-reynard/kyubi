@@ -372,7 +372,7 @@ type Outcome = Option<(Fate, Item)>;
 
 /// An answer that is awaited about one room of a question.
 enum Awaited {
-    /// The account has stopped.
+    /// The account is not connected.
     Nobody,
     /// It has the room already.
     Joined,
@@ -491,7 +491,7 @@ fn ask_to_leave(
 }
 
 /// Said of a room whose account stopped before it was asked for.
-const STOPPED: &str = "the account has stopped";
+const STOPPED: &str = "the account is not connected";
 
 impl Workspace {
     /// Carries out a command about rooms from the focused panel, bound to
@@ -614,7 +614,7 @@ impl Workspace {
         let model = self.accounts.get(account).filter(|m| !m.removed);
         let asked = model.and_then(|m| ask_to_change(&*m.handle, room, &act, Some(stop)));
         let Some(mut answers) = asked else {
-            return self.refuse("Refused: the account has stopped", cx);
+            return self.refuse("Refused: the account is not connected", cx);
         };
         let panel = self.layout.focused_panel().raw();
         self.room_commands.waiting.push(panel);
@@ -733,7 +733,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let Some(answer) = self.follow_link(account, href, true, reason) else {
-            return self.refuse("Refused: the account has stopped", cx);
+            return self.refuse("Refused: the account is not connected", cx);
         };
         self.status = Some("Joining…".into());
         let panel = self.layout.focused_panel().raw();
@@ -760,7 +760,7 @@ impl Workspace {
                     Some(Err(error)) => {
                         this.status = Some(StatusLine::failed(format!("/join: {error}")));
                     }
-                    None => this.status = Some(StatusLine::failed("The account has stopped")),
+                    None => this.status = Some(StatusLine::failed("The account is not connected")),
                 }
                 this.data_revision += 1;
                 cx.notify();
@@ -1285,7 +1285,7 @@ impl Workspace {
         };
         let href = address_link(&id);
         let Some(answer) = self.follow_link(account, href.clone(), false, None) else {
-            return self.refuse("Refused: the account has stopped", cx);
+            return self.refuse("Refused: the account is not connected", cx);
         };
         let message = given.rest;
         let panel = self.layout.focused_panel().raw();
@@ -1317,7 +1317,7 @@ impl Workspace {
                     Some(Err(error)) => {
                         this.status = Some(StatusLine::failed(format!("/msg: {error}")));
                     }
-                    None => this.status = Some(StatusLine::failed("The account has stopped")),
+                    None => this.status = Some(StatusLine::failed("The account is not connected")),
                 }
                 this.data_revision += 1;
                 cx.notify();

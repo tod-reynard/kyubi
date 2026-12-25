@@ -36,7 +36,7 @@ use matrix_sdk::ruma::{RoomId, RoomVersionId, UserId, user_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate, matchers};
 use matrix_sdk_test::event_factory::EventFactory;
-use matrix_sdk_test::{InvitedRoomBuilder, JoinedRoomBuilder, KnockedRoomBuilder};
+use matrix_sdk_test::{InvitedRoomBuilder, JoinedRoomBuilder, KnockedRoomBuilder, LeftRoomBuilder};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
@@ -181,6 +181,16 @@ fn create(predecessor: &str) -> Value {
             "room_version": "10",
             "predecessor": { "room_id": predecessor, "event_id": "$last" },
         },
+    })
+}
+
+/// A create event that names no room before it.
+fn create_alone() -> Value {
+    json!({
+        "type": "m.room.create",
+        "state_key": "",
+        "sender": ada(),
+        "content": { "creator": ada(), "room_version": "10" },
     })
 }
 
@@ -417,6 +427,31 @@ async fn declining_follows_no_predecessor() {
             Ok(MembershipChange::Left)
         );
         assert_eq!(sent(&server).await, [request("leave", ROOM)]);
+    }
+}
+
+/// A room that is declined, and whose inviter asks again, is heard of as any
+/// other: the sync goes on (B753).
+#[tokio::test]
+async fn declining_twice_does_not_break_the_sync() {
+    let (server, client) = account().await;
+    server.mock_room_forget().ok().mount().await;
+    assert!(client.event_cache().is_some(), "the part that broke");
+    let keys = Keys::default();
+    let user = client.user_id().expect("logged in").to_owned();
+    for _again in 0..3 {
+        invited(&server, &client, ROOM, &[create_alone()]).await;
+        assert_eq!(
+            ask(&client, &keys, ROOM, MembershipAsk::Decline, false).await,
+            Ok(MembershipChange::Left)
+        );
+        let left = EventFactory::new()
+            .room(id(ROOM))
+            .sender(&user)
+            .member(&user)
+            .membership(MembershipState::Leave);
+        let room = LeftRoomBuilder::new(id(ROOM)).add_timeline_event(left);
+        server.sync_room(&client, room).await;
     }
 }
 

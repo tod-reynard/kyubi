@@ -112,6 +112,10 @@ actions!(
         /// last came into focus. Where the timeline has not loaded it, open
         /// an event panel at the last message read.
         GoToUnread,
+        /// Go back to the message that was selected before `escape` or a
+        /// jump to an end of the messages chose another. Again, and the
+        /// two change places.
+        ReturnToRow,
         /// Reply to the selected row: the composer's next message replies
         /// to it. A row decrypted with another account's keys asks first.
         Reply,
@@ -280,6 +284,13 @@ pub mod composer {
             /// completion menu, cancel the edit, clear the reply target,
             /// or else leave the composer and focus the timeline.
             Leave,
+            /// Leave the composer for the messages above it, and select the
+            /// next one, as `j` does there; from the messages it only
+            /// selects. The draft, the reply and the edit stay (D860).
+            LeaveDown,
+            /// Leave the composer for the messages above it, and select the
+            /// previous one, as `k` does there (D860).
+            LeaveUp,
             /// Select the next entry of the composer's completion menu.
             NextCompletion,
             /// Select the previous entry of the composer's completion menu.
@@ -435,6 +446,14 @@ pub mod navigator {
             ShowDirect,
             /// Show the last space tab of the strip (D119).
             ShowLastSpace,
+            /// Open the room below the one in view, among the rooms the
+            /// room tree draws, as the navigator's preview, and focus it:
+            /// the first where the tree does not list the one in view
+            /// (D860).
+            OpenNextRoom,
+            /// Open the room above the one in view, or the last where the
+            /// tree does not list it (D860).
+            OpenPrevRoom,
         ]
     );
 
@@ -922,7 +941,7 @@ pub struct Marker {
 
 impl Marker {
     /// The marker an account's `accounts.marker_tag` gives.
-    pub fn new(markers: &kyubi_settings::groups::AccountMarkers) -> Self {
+    pub fn new(markers: &kyubi_settings::groups::Accounts) -> Self {
         let tag = (!markers.marker_tag.0.is_empty()).then(|| markers.marker_tag.0.clone());
         Self { tag }
     }
@@ -935,16 +954,17 @@ pub fn state_name(state: AccountState) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use kyubi_settings::groups::{AccountMarkers, MarkerTag};
+    use kyubi_settings::groups::{Accounts, MarkerTag};
 
     use super::Marker;
 
     /// A marker is its tag; an empty tag is none.
     #[test]
     fn marker_tag() {
-        assert_eq!(Marker::new(&AccountMarkers::default()).tag, None);
-        let tagged = AccountMarkers {
+        assert_eq!(Marker::new(&Accounts::default()).tag, None);
+        let tagged = Accounts {
             marker_tag: MarkerTag("W".to_owned()),
+            ..Accounts::default()
         };
         assert_eq!(
             Marker::new(&tagged),

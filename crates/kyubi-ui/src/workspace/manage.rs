@@ -1817,7 +1817,7 @@ impl Workspace {
             if let Some(state) = self.manage.panels.get_mut(&panel) {
                 state.saving = None;
             }
-            self.refuse("Refused: the account has stopped", cx);
+            self.refuse("Refused: the account is not connected", cx);
             return;
         }
         self.manage.pending += 1;

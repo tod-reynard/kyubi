@@ -394,7 +394,7 @@ impl Workspace {
             .filter(|model| !model.removed)
             .is_some_and(|model| model.handle.command(fetch).is_ok());
         if !asked {
-            return self.say("Refused: the account has stopped", cx);
+            return self.say("Refused: the account is not connected", cx);
         }
         let path = action.path.as_ref().map(PathBuf::from);
         let task = cx.spawn_in(window, async move |this, cx| {
@@ -637,7 +637,7 @@ async fn save(
     let file = match answer.await {
         Ok(Ok(file)) => file,
         Ok(Err(why)) => return Some(not_saved(&why)),
-        Err(_stopped) => return Some(not_saved(&"the account has stopped")),
+        Err(_stopped) => return Some(not_saved(&"the account is not connected")),
     };
     let asks = path.is_none();
     let target = if let Some(path) = path {

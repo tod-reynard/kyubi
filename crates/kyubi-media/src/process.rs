@@ -25,7 +25,7 @@
 //!   (D80), and is parsed again as any stripped file is
 //!   ([D290](../../../docs/architecture.md#decision-records)).
 //! - `ReEncode` of HEIC or AVIF converts it to one PNG frame through the
-//!   user's ffmpeg ([`crate::ffmpeg::Ffmpeg::still_to_png`], D52), and that
+//!   user's ffmpeg ([`crate::ffmpeg::Ffmpeg::still_to_png`], D637), and that
 //!   PNG goes through the same steps as a still PNG.
 //! - `Strip` of MP4 or `QuickTime` video copies its streams without
 //!   metadata or chapters through the user's ffmpeg

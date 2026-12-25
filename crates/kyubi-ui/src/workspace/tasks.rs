@@ -484,6 +484,21 @@ impl TasksUi {
             .count()
     }
 
+    /// Whether a task has something left to do at account `account`, be it
+    /// paused: an account that rested would cut it off.
+    pub(super) fn go_on_at(&self, account: usize) -> bool {
+        let goes_on = |task: &Task, at: usize| {
+            matches!(task.work.item(at), Some(Item::Waiting | Item::Out))
+                && match task.steps.get(at).map(|step| &step.about) {
+                    Some(About::Sent { account: of, .. }) => *of == account,
+                    _ => task.account == Some(account),
+                }
+        };
+        self.list
+            .iter()
+            .any(|task| (0..task.steps.len()).any(|at| goes_on(task, at)))
+    }
+
     /// What tasks on the list offer: whether one can pause, whether one can
     /// go on, and whether one can be cleared.
     pub(super) fn offered(&self) -> (bool, bool, bool) {
