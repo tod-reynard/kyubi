@@ -11,8 +11,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #![expect(
     clippy::disallowed_methods,
-    clippy::exit,
-    reason = "a stand-in for a process that hangs or ends in the middle"
+    reason = "a stand-in for a process that hangs"
 )]
 
 use std::io::{self, Read as _, Write as _};
@@ -34,47 +33,42 @@ fn main() {
     let hello = Hello { protocol, reached };
     let _closed = hello.write(&mut io::stdout().lock());
     let mut input = io::stdin().lock();
-    while let Ok(question) = Question::read(&mut input) {
-        let mut file = String::new();
-        let mut bytes = (&mut input).take(question.bytes);
-        if bytes.read_to_string(&mut file).is_err() {
-            return;
-        }
-        std::thread::spawn(move || act(question, &file));
+    let mut file = String::new();
+    if let Ok(question) = Question::read(&mut input)
+        && input.take(question.bytes).read_to_string(&mut file).is_ok()
+    {
+        act(question.side, &file);
     }
 }
 
-fn act(Question { id, side, .. }: Question, file: &str) {
+fn act(side: u32, file: &str) {
     let pixel = [1, 2, 3, 255];
-    let send = |id, size, pixels: &[u8]| {
+    let send = |size, pixels: &[u8]| {
         let mut out = io::stdout().lock();
-        let _closed = Head { id, size }.write(&mut out);
+        let _closed = Head { size }.write(&mut out);
         let _closed = out.write_all(pixels);
         let _closed = out.flush();
     };
     match file {
-        "fine" => send(id, Some((1, 1)), &pixel),
-        // Long enough for a file sent after it to end the process.
+        "fine" => send(Some((1, 1)), &pixel),
+        // Long enough for others to come and go.
         "slow" => {
             std::thread::sleep(Duration::from_millis(500));
-            send(id, Some((1, 1)), &pixel);
+            send(Some((1, 1)), &pixel);
         }
-        "refuse" => send(id, None, &[]),
-        "end" => std::process::exit(0),
+        "refuse" => send(None, &[]),
         "hang" => std::thread::sleep(Duration::from_secs(600)),
         // Wider than was asked, with every pixel it names.
-        "wide" => send(id, Some((side + 1, 1)), &pixel.repeat(side as usize + 1)),
-        "nothing" => send(id, Some((0, 0)), &[]),
-        "endless" => send(id, Some((u32::MAX, u32::MAX)), &pixel),
-        "short" => {
-            send(id, Some((2, 1)), &pixel);
-            std::process::exit(0);
+        "wide" => send(Some((side + 1, 1)), &pixel.repeat(side as usize + 1)),
+        "nothing" => send(Some((0, 0)), &[]),
+        "endless" => send(Some((u32::MAX, u32::MAX)), &pixel),
+        "short" => send(Some((2, 1)), &pixel),
+        "babble" => {
+            let _closed = io::stdout().lock().write_all(&[9; 64]);
         }
-        "stranger" => send(id + 1, Some((1, 1)), &pixel),
-        "twice" => {
-            send(id, Some((1, 1)), &pixel);
-            send(id, Some((1, 1)), &pixel);
-        }
+        // Goes on after its answer.
+        "more" => send(Some((1, 1)), &pixel.repeat(1 << 20)),
+        // Everything else, "end" among them, ends without an answer.
         _ => {}
     }
 }

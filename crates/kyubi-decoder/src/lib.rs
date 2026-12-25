@@ -6,8 +6,8 @@
 //! D841, D850).
 //!
 //! [`Decoder`] is kyubi's side: it starts the program `kyubi-decoder`, which
-//! is this crate's other half (`src/main.rs`), hands it pictures and checks
-//! what comes back. [`wire`] is what the two say to each other. The rules,
+//! is this crate's other half (`src/main.rs`), once for every picture, hands
+//! it the file and checks what comes back. [`wire`] is what the two say to each other. The rules,
 //! such as when a process may be handed a file and which answer is believed,
 //! are `kyubi_core::decoding`'s.
 //!
@@ -25,9 +25,9 @@ use image::RgbaImage;
 pub use client::{Decoder, NotDecoded, Program};
 pub use wire::Kind;
 
-/// The memory a decoding process may take (D850): three pictures in hand, of
-/// which one is a whole photo, and the libraries. macOS enforces none.
-pub const MEMORY: u64 = 1536 * 1024 * 1024;
+/// The memory a decoding process may take (D850): a photo of 50 megapixels
+/// takes about 450 MB of it. macOS enforces none.
+pub const MEMORY: u64 = 768 * 1024 * 1024;
 
 /// Decodes `bytes` in this process. Only the decoding process calls this,
 /// and tests that have none.

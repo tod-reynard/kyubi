@@ -38,7 +38,6 @@ fn main() {
         assert_eq!(hello.reached, 0);
         if let Some(file) = file {
             let question = Question {
-                id: 1,
                 kind: Kind::Avatar,
                 side: 96,
                 bytes: file.len() as u64,
@@ -76,11 +75,10 @@ fn main() {
     for (name, file) in [("small PNG", &small), ("photo", &photo)] {
         let mut took = Vec::new();
         for _ in 0..100 {
-            let file = file.clone();
             let from = Instant::now();
             decoder.picture(Kind::Avatar, 96, file).unwrap();
             took.push(from.elapsed().as_micros());
         }
-        println!("COST running process, one {name}: {}", median(took));
+        println!("COST through the decoder, one {name}: {}", median(took));
     }
 }

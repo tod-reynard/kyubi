@@ -34,7 +34,7 @@ fn it_shows_every_format_as_it_is() {
             (Kind::Preview, 640),
         ] {
             let here = decode(kind, side, &file).expect("the corpus decodes");
-            let there = decoder.picture(kind, side, file.clone());
+            let there = decoder.picture(kind, side, &file);
             assert!(there == Ok(here), "{name} as {kind:?}");
         }
     }
@@ -50,12 +50,12 @@ fn it_refuses_what_is_no_picture_and_goes_on() {
     };
     for file in [Vec::new(), corpus("notes.txt"), corpus("clip.mp4"), cut] {
         assert_eq!(
-            decoder.picture(Kind::Preview, 640, file),
+            decoder.picture(Kind::Preview, 640, &file),
             Err(NotDecoded::Refused)
         );
     }
     decoder
-        .picture(Kind::Preview, 640, corpus("plain.png"))
+        .picture(Kind::Preview, 640, &corpus("plain.png"))
         .expect("the next file is shown");
 }
 
@@ -69,7 +69,7 @@ fn everyone_who_asks_gets_their_own() {
             scope.spawn(move || {
                 let file = corpus(name);
                 let here = decode(Kind::Avatar, 96, &file).expect("the corpus decodes");
-                let there = decoder.picture(Kind::Avatar, 96, file);
+                let there = decoder.picture(Kind::Avatar, 96, &file);
                 let size = there.as_ref().map(image::RgbaImage::dimensions);
                 assert!(there == Ok(here), "{name} came as {size:?}");
             });

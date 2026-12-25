@@ -1,30 +1,30 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Kyubi's side of the decoding process: starting it, handing it files and
+//! Kyubi's side of the decoding process: starting it, handing it a file and
 //! reading what it answers.
 //!
-//! One process serves a whole profile, on the threads of whoever asks: each
-//! question blocks until its answer, so callers ask from a thread that may
-//! wait. The process starts with the first question and ends with the last
-//! [`Decoder`].
+//! Every file gets a process of its own, which ends with its answer, so
+//! nothing a file leaves behind is there for the next one. Starting one
+//! takes a moment, so while pictures are being shown a few wait ready,
+//! confined and judged; a [`Decoder`] nobody asks for a while has none.
 //!
-//! What may happen is `kyubi_core::decoding`'s to say; this keeps the
-//! process, its pipes and its permit together in one value, so that a permit
-//! is never used for another process.
+//! A question blocks until its answer, so callers ask from a thread that may
+//! wait. What may happen is `kyubi_core::decoding`'s to say. A process and
+//! its permit are one value here, and the core spends the permit on one
+//! file.
 
-use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::io::{self, PipeReader, PipeWriter, Write as _};
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc};
+use std::path::PathBuf;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak, mpsc};
 use std::time::{Duration, Instant};
 
 use image::RgbaImage;
 use kyubi_core::decoding::{
-    Again, DecodePermit, NextStep, ProcessReport, Request, Starts, Unanswered, Unfit,
-    after_unanswered, may_hand_over, request, request_again, started, wait_ms,
+    Again, DecodePermit, MOST_IN_HAND, NextStep, ProcessReport, Request, Starts, Unanswered, Unfit,
+    after_unanswered, request, request_again, started, wait_ms,
 };
 use kyubi_platform::{Confined, spawn_confined};
 
@@ -38,18 +38,18 @@ const TO_REPORT: Duration = Duration::from_secs(10);
 /// A photo of 50 megapixels takes one or two seconds.
 const TO_ANSWER: Duration = Duration::from_secs(15);
 
-/// A file's bytes, shared with the thread that writes them to the process.
-type Bytes = Arc<dyn AsRef<[u8]> + Send + Sync>;
+/// How long processes wait ready after the last question.
+const READY_FOR: Duration = Duration::from_secs(20);
 
 /// Why there is no picture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum NotDecoded {
-    /// The file is no picture kyubi shows: it was refused, or ended the
+    /// The file is no picture kyubi shows: it was refused, or ended its
     /// process or kept it too long twice. Asking again gives the same.
     #[error("the file is no picture kyubi shows")]
     Refused,
-    /// There is no decoding process now. Asking later may work.
-    #[error("the decoding process is not running")]
+    /// No decoding process starts now. Asking later may work.
+    #[error("no decoding process starts")]
     Unavailable,
 }
 
@@ -100,19 +100,21 @@ impl Program {
     }
 }
 
-/// Decodes received pictures in a confined process. Clones share it.
-#[derive(Clone)]
+/// Decodes received pictures, each in a confined process of its own. Clones
+/// share the limit on how many are decoded at once.
+#[derive(Clone, Default)]
 pub struct Decoder {
     way: Way,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 enum Way {
     /// No picture is decoded.
+    #[default]
     Absent,
-    /// A process of this program.
-    Process(Arc<Shared>),
-    /// This process itself, in tests that are not about the process.
+    /// Processes of a program.
+    Processes(Arc<Shared>),
+    /// This process itself, in tests that are not about the processes.
     #[cfg(feature = "in-process")]
     InProcess,
 }
@@ -124,29 +126,24 @@ impl fmt::Debug for Decoder {
 }
 
 impl Decoder {
-    /// A decoder that starts `program` with its first question.
+    /// A decoder that starts `program` once it is asked for a picture. The
+    /// default one has no program, and every answer of it is
+    /// [`NotDecoded::Unavailable`].
     #[must_use]
     pub fn new(program: Program) -> Self {
         Self {
-            way: Way::Process(Arc::new(Shared {
+            way: Way::Processes(Arc::new(Shared {
                 program,
                 since: Instant::now(),
-                hands: Mutex::default(),
-                hands_changed: Condvar::new(),
+                in_hand: Mutex::new(0),
+                one_less: Condvar::new(),
                 state: Mutex::new(State {
                     starts: Starts::none(),
-                    live: None,
-                    next_id: 0,
+                    ready: Vec::new(),
+                    keeper: None,
                 }),
             })),
         }
-    }
-
-    /// A decoder without a program: every answer is
-    /// [`NotDecoded::Unavailable`].
-    #[must_use]
-    pub const fn absent() -> Self {
-        Self { way: Way::Absent }
     }
 
     /// Decodes in this process, for tests that are not about the decoding
@@ -165,17 +162,12 @@ impl Decoder {
     /// # Errors
     ///
     /// [`NotDecoded`].
-    pub fn picture(
-        &self,
-        kind: Kind,
-        side: u32,
-        bytes: impl AsRef<[u8]> + Send + Sync + 'static,
-    ) -> Result<RgbaImage, NotDecoded> {
+    pub fn picture(&self, kind: Kind, side: u32, bytes: &[u8]) -> Result<RgbaImage, NotDecoded> {
         match &self.way {
             Way::Absent => Err(NotDecoded::Unavailable),
-            Way::Process(shared) => shared.picture(kind, side, &(Arc::new(bytes) as Bytes)),
+            Way::Processes(shared) => shared.picture(kind, side, bytes),
             #[cfg(feature = "in-process")]
-            Way::InProcess => crate::decode(kind, side, bytes.as_ref()).ok_or(NotDecoded::Refused),
+            Way::InProcess => crate::decode(kind, side, bytes).ok_or(NotDecoded::Refused),
         }
     }
 }
@@ -183,131 +175,98 @@ impl Decoder {
 struct Shared {
     program: Program,
     since: Instant,
-    hands: Mutex<Hands>,
-    hands_changed: Condvar,
+    /// How many files are handed over at the moment.
+    in_hand: Mutex<u32>,
+    one_less: Condvar,
     state: Mutex<State>,
-}
-
-/// What is handed over at the moment.
-#[derive(Default)]
-struct Hands {
-    held: u32,
-    /// Whether what is held is a second try.
-    again: bool,
-    /// How many second tries wait for the others to finish. First ones let
-    /// them go before.
-    again_waiting: u32,
-}
-
-/// One place among what is handed over, until it is dropped.
-struct Hand<'a> {
-    shared: &'a Shared,
-    again: bool,
-}
-
-impl Drop for Hand<'_> {
-    fn drop(&mut self) {
-        let mut hands = lock(&self.shared.hands);
-        hands.held = hands.held.saturating_sub(1);
-        if self.again {
-            hands.again = false;
-        }
-        drop(hands);
-        self.shared.hands_changed.notify_all();
-    }
 }
 
 struct State {
     starts: Starts,
-    live: Option<Live>,
-    next_id: u64,
+    /// Processes that wait for a file.
+    ready: Vec<Fit>,
+    /// The thread that keeps them ready, while there is one.
+    keeper: Option<mpsc::Sender<()>>,
 }
 
-/// A process that may be handed files, and all that belongs to it.
-struct Live {
-    permit: DecodePermit,
-    link: Arc<Link>,
-    to_write: mpsc::Sender<(Question, Bytes)>,
-}
+/// One place among what is handed over, until it is dropped.
+struct Hand<'a>(&'a Shared);
 
-impl Drop for Live {
+impl Drop for Hand<'_> {
     fn drop(&mut self) {
-        self.link.end(None);
+        let mut in_hand = lock(&self.0.in_hand);
+        *in_hand = in_hand.saturating_sub(1);
+        drop(in_hand);
+        self.0.one_less.notify_one();
     }
 }
 
-/// What a file's question comes to, with the question where it has no
-/// answer.
-type Answer = Result<RgbaImage, (Unanswered, Request)>;
-
-struct Waiting {
-    request: Request,
-    done: mpsc::Sender<Answer>,
+/// A process that may be handed one file, with the permit for it. Dropping
+/// it ends the process.
+struct Fit {
+    permit: DecodePermit,
+    process: Process,
 }
 
-/// What the thread that reads a process's answers shares with those who ask.
-struct Link {
-    process: Mutex<Confined>,
-    waiting: Mutex<InHand>,
+struct Process {
+    /// Shared with the watch over how long it takes.
+    confined: Arc<Mutex<Confined>>,
+    input: PipeWriter,
+    output: PipeReader,
 }
 
-#[derive(Default)]
-struct InHand {
-    ended: bool,
-    by_id: HashMap<u64, Waiting>,
+impl Drop for Process {
+    fn drop(&mut self) {
+        lock(&self.confined).kill();
+    }
 }
 
-impl Link {
-    /// Ends the process and tells everyone who waits for it. `why` is
-    /// logged, for an end nobody wanted.
-    fn end(&self, why: Option<&'static str>) {
-        lock(&self.process).kill();
-        let mut waiting = lock(&self.waiting);
-        if waiting.ended {
-            return;
-        }
-        waiting.ended = true;
-        let left = std::mem::take(&mut waiting.by_id);
-        drop(waiting);
-        if let Some(reason) = why {
-            tracing::warn!(
-                name: log_events::DECODER_ENDED,
-                reason,
-                in_hand = left.len(),
-            );
-        }
-        for (_, waiting) in left {
-            let _gone = waiting.done.send(Err((Unanswered::Ended, waiting.request)));
-        }
+impl Process {
+    fn start(program: &Program) -> io::Result<Self> {
+        let args: Vec<&OsStr> = program.args.iter().map(OsString::as_os_str).collect();
+        let (confined, pipes) = spawn_confined(&program.path, &args, MEMORY)?;
+        Ok(Self {
+            confined: Arc::new(Mutex::new(confined)),
+            input: pipes.input,
+            output: pipes.output,
+        })
     }
 
-    fn has_ended(&self) -> bool {
-        lock(&self.waiting).ended
-    }
-
-    /// Takes in one answer.
-    fn take_one(&self, from: &mut PipeReader) -> io::Result<()> {
-        let head = Head::read(from)?;
-        // An answer nobody waits for is a lie: a question leaves only with
-        // its answer or with the process.
-        let Waiting { request, done } = lock(&self.waiting)
-            .by_id
-            .remove(&head.id)
-            .ok_or(io::ErrorKind::InvalidData)?;
-        let Some((width, height)) = head.size else {
-            let _gone = done.send(Err((Unanswered::Refused, request)));
-            return Ok(());
+    /// Runs `exchange` over the pipes, which ends at the latest when `limit`
+    /// is over: the process is ended then, and both pipes with it. Says also
+    /// whether it was.
+    fn within<T>(
+        &mut self,
+        limit: Duration,
+        exchange: impl FnOnce(&mut PipeWriter, &mut PipeReader) -> io::Result<T>,
+    ) -> (io::Result<T>, bool) {
+        let (done, watched) = mpsc::channel::<()>();
+        let confined = Arc::clone(&self.confined);
+        let watch = std::thread::Builder::new()
+            .name("decoder-watch".to_owned())
+            .spawn(move || {
+                let late = watched.recv_timeout(limit) == Err(mpsc::RecvTimeoutError::Timeout);
+                if late {
+                    lock(&confined).kill();
+                }
+                late
+            });
+        // Without the watch a process could keep this thread for good.
+        let watch = match watch {
+            Ok(watch) => watch,
+            Err(e) => return (Err(e), false),
         };
-        match read_pixels(from, &request, width, height) {
-            Ok(image) => {
-                let _gone = done.send(Ok(image));
-                Ok(())
-            }
-            Err(e) => {
-                let _gone = done.send(Err((Unanswered::Ended, request)));
-                Err(e)
-            }
-        }
+        let outcome = exchange(&mut self.input, &mut self.output);
+        drop(done);
+        (outcome, watch.join().unwrap_or(false))
+    }
+
+    /// What it says of itself, if it does in time.
+    fn report(&mut self) -> Option<ProcessReport> {
+        self.within(TO_REPORT, |_, output| Hello::read(output))
+            .0
+            .ok()
+            .map(Hello::report)
     }
 }
 
@@ -316,10 +275,15 @@ impl Shared {
         u64::try_from(self.since.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
 
-    fn picture(&self, kind: Kind, side: u32, bytes: &Bytes) -> Result<RgbaImage, NotDecoded> {
+    fn picture(
+        self: &Arc<Self>,
+        kind: Kind,
+        side: u32,
+        bytes: &[u8],
+    ) -> Result<RgbaImage, NotDecoded> {
+        let _hand = self.hand();
         let mut again = None;
         loop {
-            let _hand = self.hand(again.is_some());
             match self.ask(kind, side, bytes, again.take())? {
                 Ok(image) => return Ok(image),
                 Err((why, request)) => match after_unanswered(why, request) {
@@ -330,203 +294,141 @@ impl Shared {
         }
     }
 
-    /// Waits until a file may be handed over.
-    fn hand(&self, again: bool) -> Hand<'_> {
-        let mut hands = lock(&self.hands);
-        if again {
-            hands.again_waiting += 1;
-        }
-        while !may_hand_over(hands.held, hands.again, again) || (!again && hands.again_waiting > 0)
-        {
-            hands = self
-                .hands_changed
-                .wait(hands)
-                .unwrap_or_else(PoisonError::into_inner);
-        }
-        if again {
-            hands.again_waiting -= 1;
-            hands.again = true;
-        }
-        hands.held += 1;
-        Hand {
-            shared: self,
-            again,
-        }
+    /// Waits until fewer files are handed over than may be at once.
+    fn hand(&self) -> Hand<'_> {
+        let mut in_hand = self
+            .one_less
+            .wait_while(lock(&self.in_hand), |in_hand| *in_hand >= MOST_IN_HAND)
+            .unwrap_or_else(PoisonError::into_inner);
+        *in_hand += 1;
+        Hand(self)
     }
 
-    /// Hands a file over and waits for what comes of it.
+    /// Hands the file to a process that has seen none, and gives what comes
+    /// of it. The process ends either way.
     fn ask(
-        &self,
+        self: &Arc<Self>,
         kind: Kind,
         side: u32,
-        bytes: &Bytes,
+        bytes: &[u8],
         again: Option<Again>,
-    ) -> Result<Answer, NotDecoded> {
-        let (done, answer) = mpsc::channel();
-        let len = bytes.as_ref().as_ref().len() as u64;
-        let link = {
-            // Whoever asks while a process starts waits for it here.
-            let mut state = lock(&self.state);
-            let live = self.live(&mut state)?;
-            let request = match again {
-                Some(again) => request_again(&live.permit, again),
-                None => request(&live.permit, kind.bound(side), len).ok_or(NotDecoded::Refused)?,
-            };
-            let id = state.next_id;
-            state.next_id += 1;
-            let live = state.live.as_ref().ok_or(NotDecoded::Unavailable)?;
-            {
-                let mut waiting = lock(&live.link.waiting);
-                if waiting.ended {
-                    // It ended since `live` looked. The file was not to
-                    // blame, but counting it as handed over only costs its
-                    // second try.
-                    return Ok(Err((Unanswered::Ended, request)));
-                }
-                waiting.by_id.insert(id, Waiting { request, done });
-            }
-            let question = Question {
-                id,
-                kind,
-                side,
-                bytes: len,
-            };
-            // Where the writer has ended, so has the process, and the link
-            // tells.
-            let _ended = live.to_write.send((question, Arc::clone(bytes)));
-            Arc::clone(&live.link)
+    ) -> Result<Result<RgbaImage, (Unanswered, Request)>, NotDecoded> {
+        let Fit {
+            permit,
+            mut process,
+        } = self.fit()?;
+        let len = bytes.len() as u64;
+        let request = match again {
+            Some(again) => request_again(permit, again),
+            None => request(permit, kind.bound(side), len).ok_or(NotDecoded::Refused)?,
         };
-        if let Ok(answer) = answer.recv_timeout(self.program.to_answer) {
-            return Ok(answer);
+        let question = Question {
+            kind,
+            side,
+            bytes: len,
+        };
+        let (answer, late) = process.within(self.program.to_answer, |input, output| {
+            question.write(input)?;
+            input.write_all(bytes)?;
+            match Head::read(output)?.size {
+                Some((width, height)) => read_pixels(output, &request, width, height).map(Some),
+                None => Ok(None),
+            }
+        });
+        let (why, reason) = match answer {
+            Ok(Some(image)) => return Ok(Ok(image)),
+            Ok(None) => (Unanswered::Refused, None),
+            Err(_) if late => (Unanswered::TookTooLong, Some("took_too_long")),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+                (Unanswered::Ended, Some("bad_answer"))
+            }
+            Err(_) => (Unanswered::Ended, Some("ended")),
+        };
+        if let Some(reason) = reason {
+            tracing::warn!(name: log_events::DECODER_ENDED, reason, again = request.again());
         }
-        link.end(Some("took_too_long"));
-        // Told by now, or as soon as the reader finds its pipe closed.
-        match answer.recv() {
-            Ok(Err((Unanswered::Ended, request))) => Ok(Err((Unanswered::TookTooLong, request))),
-            Ok(answer) => Ok(answer),
-            Err(_) => Err(NotDecoded::Unavailable),
+        Ok(Err((why, request)))
+    }
+
+    /// A process that waits ready, or a new one. Others are made ready for
+    /// the pictures that follow.
+    fn fit(self: &Arc<Self>) -> Result<Fit, NotDecoded> {
+        let ready = {
+            let mut state = lock(&self.state);
+            let ready = state.ready.pop();
+            self.keep_ready(&mut state);
+            ready
+        };
+        match ready {
+            // One that ended while it waited has not had the file.
+            Some(fit) if lock(&fit.process.confined).runs() => Ok(fit),
+            _ => self.start().ok_or(NotDecoded::Unavailable),
         }
     }
 
-    /// The process that runs, or a new one if it is time for one.
-    fn live<'a>(&self, state: &'a mut State) -> Result<&'a Live, NotDecoded> {
-        if state.live.as_ref().is_some_and(|l| l.link.has_ended()) {
-            state.live = None;
+    /// Starts a process and has it judged, if it is time for one.
+    fn start(&self) -> Option<Fit> {
+        if wait_ms(lock(&self.state).starts, self.now_ms()) > 0 {
+            return None;
         }
-        if state.live.is_none() {
-            if wait_ms(state.starts, self.now_ms()) > 0 {
-                return Err(NotDecoded::Unavailable);
-            }
-            let from = Instant::now();
-            let new = New::start(&self.program);
-            let report = new.as_ref().ok().and_then(New::report);
+        let from = Instant::now();
+        let mut new = Process::start(&self.program);
+        let report = new.as_mut().ok().and_then(Process::report);
+        let (permit, failures) = {
+            let mut state = lock(&self.state);
             let (starts, permit) = started(state.starts, report, self.now_ms());
             state.starts = starts;
-            match (new, permit) {
-                (Ok(new), Ok(permit)) => {
-                    let took_ms = u64::try_from(from.elapsed().as_millis()).unwrap_or(u64::MAX);
-                    tracing::info!(name: log_events::DECODER_STARTED, took_ms);
-                    state.live = Some(new.live(permit));
-                }
-                (new, permit) => {
-                    let reason = match (&new, permit) {
-                        (Err(_), _) => "not_started",
-                        (_, Err(Unfit::OtherProtocol)) => "other_protocol",
-                        (_, Err(Unfit::NotConfined)) => "not_confined",
-                        (_, Err(Unfit::NoReport) | Ok(_)) => "no_report",
-                    };
-                    if let Ok(new) = new {
-                        new.link.end(None);
-                    }
-                    tracing::error!(
-                        name: log_events::DECODER_START_FAILED,
-                        reason,
-                        failures = starts.failures(),
-                    );
-                }
+            (permit, starts.failures())
+        };
+        let reason = match (new, permit) {
+            (Ok(process), Ok(permit)) => {
+                let took_ms = u64::try_from(from.elapsed().as_millis()).unwrap_or(u64::MAX);
+                tracing::debug!(name: log_events::DECODER_STARTED, took_ms);
+                return Some(Fit { permit, process });
             }
-        }
-        state.live.as_ref().ok_or(NotDecoded::Unavailable)
-    }
-}
-
-/// A process that has started and was judged by nobody yet.
-struct New {
-    link: Arc<Link>,
-    hello: mpsc::Receiver<Hello>,
-    to_write: mpsc::Sender<(Question, Bytes)>,
-}
-
-impl New {
-    fn start(program: &Program) -> io::Result<Self> {
-        let args: Vec<&OsStr> = program.args.iter().map(OsString::as_os_str).collect();
-        let (process, pipes) = spawn_confined(Path::new(&program.path), &args, MEMORY)?;
-        let link = Arc::new(Link {
-            process: Mutex::new(process),
-            waiting: Mutex::default(),
-        });
-        let (say, hello) = mpsc::channel();
-        let (to_write, questions) = mpsc::channel();
-        let reads = Arc::clone(&link);
-        let output = pipes.output;
-        std::thread::Builder::new()
-            .name("decoder-answers".to_owned())
-            .spawn(move || read_answers(&reads, output, &say))
-            .and_then(|_detached| {
-                std::thread::Builder::new()
-                    .name("decoder-files".to_owned())
-                    .spawn(move || write_files(pipes.input, &questions))
-            })
-            .inspect_err(|_| link.end(None))?;
-        Ok(Self {
-            link,
-            hello,
-            to_write,
-        })
+            (Err(_), _) => "not_started",
+            (_, Err(Unfit::OtherProtocol)) => "other_protocol",
+            (_, Err(Unfit::NotConfined)) => "not_confined",
+            (_, Err(Unfit::NoReport)) => "no_report",
+        };
+        tracing::error!(name: log_events::DECODER_START_FAILED, reason, failures);
+        None
     }
 
-    /// What it says of itself, once it does.
-    fn report(&self) -> Option<ProcessReport> {
-        self.hello.recv_timeout(TO_REPORT).ok().map(Hello::report)
-    }
-
-    fn live(self, permit: DecodePermit) -> Live {
-        Live {
-            permit,
-            link: self.link,
-            to_write: self.to_write,
-        }
-    }
-}
-
-/// Reads what the process writes until it ends or lies, and ends it then.
-fn read_answers(link: &Link, mut output: PipeReader, hello: &mpsc::Sender<Hello>) {
-    let Ok(says) = Hello::read(&mut output) else {
-        // Nobody waits but the starter, who sees the sender dropped.
-        link.end(None);
-        return;
-    };
-    let _gone = hello.send(says);
-    let end = loop {
-        if let Err(e) = link.take_one(&mut output) {
-            break e;
-        }
-    };
-    link.end(Some(match end.kind() {
-        io::ErrorKind::InvalidData => "bad_answer",
-        _ => "ended",
-    }));
-}
-
-/// Writes the files to the process until it or its [`Live`] ends.
-fn write_files(mut input: PipeWriter, questions: &mpsc::Receiver<(Question, Bytes)>) {
-    while let Ok((question, bytes)) = questions.recv() {
-        let sent = question
-            .write(&mut input)
-            .and_then(|()| input.write_all(bytes.as_ref().as_ref()));
-        if sent.is_err() {
+    /// Tells the thread that keeps processes ready that one was taken, and
+    /// starts it if there is none.
+    fn keep_ready(self: &Arc<Self>, state: &mut State) {
+        if state.keeper.as_ref().is_some_and(|k| k.send(()).is_ok()) {
             return;
         }
+        let (taken, wakes) = mpsc::channel();
+        let shared = Arc::downgrade(self);
+        // Without the thread every picture waits for its own process.
+        state.keeper = std::thread::Builder::new()
+            .name("decoder-ready".to_owned())
+            .spawn(move || keep_ready(&shared, &wakes))
+            .ok()
+            .and_then(|_detached| taken.send(()).ok().map(|()| taken));
+    }
+}
+
+/// Keeps processes ready until nobody has asked for a while.
+fn keep_ready(shared: &Weak<Shared>, taken: &mpsc::Receiver<()>) {
+    while taken.recv_timeout(READY_FOR).is_ok() {
+        while let Some(shared) = shared.upgrade() {
+            if lock(&shared.state).ready.len() >= MOST_IN_HAND as usize {
+                break;
+            }
+            let Some(fit) = shared.start() else { break };
+            lock(&shared.state).ready.push(fit);
+        }
+    }
+    if let Some(shared) = shared.upgrade() {
+        let mut state = lock(&shared.state);
+        state.keeper = None;
+        let idle = std::mem::take(&mut state.ready);
+        drop(state);
+        drop(idle);
     }
 }
 

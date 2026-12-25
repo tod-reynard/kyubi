@@ -6,8 +6,8 @@
 //!
 //! The process says what it is and what it could still reach ([`Hello`]),
 //! once. After that kyubi sends a [`Question`] and the file's bytes, and the
-//! process sends a [`Head`] and, for a picture, its pixels. Answers come in
-//! any order. `kyubi_core::decoding::PROTOCOL` counts the versions.
+//! process sends a [`Head`] and, for a picture, its pixels, and ends.
+//! `kyubi_core::decoding::PROTOCOL` counts the versions.
 //!
 //! What kyubi reads here a hostile process wrote. It reads fixed sizes, and
 //! no pixels before the core has said how many may follow.
@@ -135,8 +135,6 @@ impl Hello {
 /// What is sent before a file's bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Question {
-    /// Names the question in its answer.
-    pub id: u64,
     /// What the picture is for.
     pub kind: Kind,
     /// The side it is bound by.
@@ -152,8 +150,7 @@ impl Question {
     ///
     /// When the pipe is closed.
     pub fn write(self, out: &mut impl Write) -> io::Result<()> {
-        let mut head = Vec::with_capacity(21);
-        head.extend_from_slice(&self.id.to_le_bytes());
+        let mut head = Vec::with_capacity(13);
         head.push(self.kind.to_byte());
         head.extend_from_slice(&self.side.to_le_bytes());
         head.extend_from_slice(&self.bytes.to_le_bytes());
@@ -166,10 +163,8 @@ impl Question {
     ///
     /// When the pipe ends first, or the kind is none.
     pub fn read(from: &mut impl Read) -> io::Result<Self> {
-        let id = u64::from_le_bytes(array(from)?);
         let [kind] = array(from)?;
         Ok(Self {
-            id,
             kind: Kind::of_byte(kind).ok_or(io::ErrorKind::InvalidData)?,
             side: u32::from_le_bytes(array(from)?),
             bytes: u64::from_le_bytes(array(from)?),
@@ -182,12 +177,10 @@ const PICTURE: u8 = 0;
 /// The status byte of a file that is no picture kyubi shows.
 const REFUSED: u8 = 1;
 
-/// The start of an answer: whose it is, and the size of the picture whose
-/// pixels follow, or none for a file that was refused.
+/// The start of the answer: the size of the picture whose pixels follow, or
+/// none for a file that was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Head {
-    /// The question's.
-    pub id: u64,
     /// The picture's width and height.
     pub size: Option<(u32, u32)>,
 }
@@ -203,8 +196,7 @@ impl Head {
             Some(size) => (PICTURE, size),
             None => (REFUSED, (0, 0)),
         };
-        let mut head = Vec::with_capacity(17);
-        head.extend_from_slice(&self.id.to_le_bytes());
+        let mut head = Vec::with_capacity(9);
         head.push(status);
         head.extend_from_slice(&width.to_le_bytes());
         head.extend_from_slice(&height.to_le_bytes());
@@ -218,7 +210,6 @@ impl Head {
     /// When the pipe ends first, or the answer is neither a picture nor a
     /// refusal.
     pub fn read(from: &mut impl Read) -> io::Result<Self> {
-        let id = u64::from_le_bytes(array(from)?);
         let [status] = array(from)?;
         let size = (
             u32::from_le_bytes(array(from)?),
@@ -229,7 +220,7 @@ impl Head {
             (REFUSED, (0, 0)) => None,
             _ => return Err(io::ErrorKind::InvalidData.into()),
         };
-        Ok(Self { id, size })
+        Ok(Self { size })
     }
 }
 
@@ -280,7 +271,6 @@ mod tests {
     fn a_question_and_an_answer_are_read_as_they_were_written() {
         for kind in [Kind::Avatar, Kind::Thumbnail, Kind::Preview] {
             let question = Question {
-                id: 7,
                 kind,
                 side: 640,
                 bytes: 1 << 33,
@@ -291,7 +281,7 @@ mod tests {
             Question::read(&mut &sent[..sent.len() - 1]).expect_err("cut short");
         }
         for size in [Some((3, 4)), None] {
-            let head = Head { id: u64::MAX, size };
+            let head = Head { size };
             let mut sent = Vec::new();
             head.write(&mut sent).expect("a Vec takes it");
             assert_eq!(Head::read(&mut &*sent).expect("whole"), head);
@@ -301,13 +291,13 @@ mod tests {
     #[test]
     fn an_answer_that_is_neither_picture_nor_refusal_is_none() {
         let mut sent = Vec::new();
-        Head { id: 1, size: None }
+        Head { size: None }
             .write(&mut sent)
             .expect("a Vec takes it");
         let mut other = sent.clone();
-        other[8] = 2;
+        other[0] = 2;
         Head::read(&mut &*other).expect_err("no such answer");
-        sent[9] = 1;
+        sent[1] = 1;
         Head::read(&mut &*sent).expect_err("a refusal has no size");
     }
 

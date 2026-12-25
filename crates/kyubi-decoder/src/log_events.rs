@@ -20,18 +20,18 @@ pub struct EventDecl {
     pub fields: &'static [(&'static str, &'static str)],
 }
 
-/// A decoding process started and may be handed files.
+/// A decoding process started and may be handed a file.
 pub const DECODER_STARTED: &str = "decoder.started";
 /// One did not start, or may be handed nothing.
 pub const DECODER_START_FAILED: &str = "decoder.start_failed";
-/// One was ended, or ended by itself, while kyubi still wanted it.
+/// One ended, or was ended, without an answer to its file.
 pub const DECODER_ENDED: &str = "decoder.ended";
 
 /// Every event the client emits.
 pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: DECODER_STARTED,
-        level: "info",
+        level: "debug",
         fields: &[("took_ms", "number")],
     },
     EventDecl {
@@ -42,6 +42,6 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: DECODER_ENDED,
         level: "warn",
-        fields: &[("in_hand", "number"), ("reason", "string")],
+        fields: &[("again", "boolean"), ("reason", "string")],
     },
 ];

@@ -24,26 +24,24 @@ fn ask(decoder: &Decoder, file: &'static str) -> Result<(u32, u32), NotDecoded> 
         .map(|image| image.dimensions())
 }
 
-/// Every file is handed to a process at most twice, a lie or an end is no
-/// picture, and the next file gets its answer from a new process.
+/// A lie or an end is no picture, and the next file has its answer.
 #[test]
 fn a_process_that_lies_or_ends_costs_only_its_own_file() {
     let decoder = hostile("honest");
     assert_eq!(ask(&decoder, "fine"), Ok((1, 1)));
     for file in [
-        "refuse", "end", "wide", "nothing", "endless", "short", "stranger",
+        "refuse", "end", "wide", "nothing", "endless", "short", "babble",
     ] {
         assert_eq!(ask(&decoder, file), Err(NotDecoded::Refused), "{file}");
         assert_eq!(ask(&decoder, "fine"), Ok((1, 1)), "after {file}");
     }
 }
 
-/// An answer to a question that has its answer already ends the process,
-/// and nobody's file with it.
+/// What a process writes after its answer reaches nobody.
 #[test]
-fn a_second_answer_is_no_ones() {
+fn what_follows_an_answer_is_no_ones() {
     let decoder = hostile("honest");
-    assert_eq!(ask(&decoder, "twice"), Ok((1, 1)));
+    assert_eq!(ask(&decoder, "more"), Ok((1, 1)));
     assert_eq!(ask(&decoder, "fine"), Ok((1, 1)));
 }
 
@@ -61,8 +59,8 @@ fn a_process_that_hangs_is_ended() {
     assert_eq!(ask(&decoder, "fine"), Ok((1, 1)));
 }
 
-/// A good picture in hand beside files that end the process is shown all the
-/// same: it is asked for again alone (DC-10).
+/// A good picture beside files that end their processes is shown all the
+/// same: each has a process of its own (DC-10).
 #[test]
 fn a_good_picture_survives_its_neighbours() {
     let decoder = hostile("honest");
@@ -99,7 +97,7 @@ fn a_program_that_is_not_there_is_no_picture_yet() {
     let decoder = Decoder::new(Program::at("/no/such/kyubi-decoder".into()));
     assert_eq!(ask(&decoder, "fine"), Err(NotDecoded::Unavailable));
     assert_eq!(
-        ask(&Decoder::absent(), "fine"),
+        ask(&Decoder::default(), "fine"),
         Err(NotDecoded::Unavailable)
     );
 }
