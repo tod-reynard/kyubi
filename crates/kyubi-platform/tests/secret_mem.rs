@@ -27,7 +27,7 @@ fn keys_do_not_share_a_place() {
         for thread in 0..8_u8 {
             threads.spawn(move || {
                 for round in 0..20_u8 {
-                    let keys: Vec<_> = (0..60_u8)
+                    let keys: Vec<_> = (0..120_u8)
                         .map(|number| {
                             SecretKey::filled(|bytes| {
                                 assert_eq!(*bytes, [0; 32], "a key was left in its place");
@@ -39,26 +39,13 @@ fn keys_do_not_share_a_place() {
                             .expect("it cannot fail")
                         })
                         .collect();
-                    for (number, key) in (0..60_u8).zip(&keys) {
+                    for (number, key) in (0..120_u8).zip(&keys) {
                         assert_eq!((key[0], key[1], key[31]), (thread, round, number));
                     }
                 }
             });
         }
     });
-}
-
-/// A key whose making fails leaves nothing behind.
-#[test]
-fn a_key_that_was_not_finished_is_wiped() {
-    let mut at = std::ptr::null();
-    let failed = SecretKey::filled(|bytes| {
-        bytes.fill(7);
-        at = bytes.as_ptr();
-        Err("no")
-    });
-    assert_eq!(failed.err(), Some("no"));
-    assert!(!at.is_null());
 }
 
 /// What the kernel says of the page: locked, left out of a dump, and zeros in

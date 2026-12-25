@@ -37,8 +37,8 @@ use tracing::Instrument as _;
 use super::actor::{AccountEvent, Busy};
 use super::downloads::{self, FileKey, NotFetched, SentFile, run_until_unheard, whole};
 use super::media_rules::MediaGate;
-use super::previews::{cached, kept_as, len, locked};
-use super::received::{Body, keep};
+use super::previews::{len, locked};
+use super::received::{Body, keep, kept, waiting};
 use super::room_settings::RoomSettingsLookups;
 use super::rows::{Keys, RoomKey};
 use crate::log_events;
@@ -274,17 +274,17 @@ impl Loader {
     async fn text(&self, key: FileKey, room: RoomKey, opened: bool) -> Result<Arc<str>, NoText> {
         let file = self.keys.sent_file(key).ok_or(NoText::Failed)?;
         let learnt = locked(&self.learnt).get(&key).copied();
-        let kept = kept_as(&whole(&file));
+        let request = whole(&file);
         let claimed = self.keys.claims_text(key);
         let (bytes, fetched) = match text_fetch(&facts(&file, claimed, learnt, opened)) {
             TextFetch::NotText => return Err(NoText::NotText),
             TextFetch::TooLarge => return Err(NoText::TooLarge),
             TextFetch::NotLoaded => return Err(NoText::NotLoaded),
             TextFetch::Stored => {
-                let bytes = cached(&self.client, &whole(&file)).await;
+                let bytes = waiting(&self.client, &request).await;
                 (bytes.ok_or(NoText::Failed)?, false)
             }
-            TextFetch::Fetch if opened => match cached(&self.client, &kept).await {
+            TextFetch::Fetch if opened => match kept(&self.client, &request).await {
                 Some(bytes) => (bytes, false),
                 None => (self.fetched(&file, room, true).await?, true),
             },
@@ -310,9 +310,8 @@ impl Loader {
         learn(text.is_none());
         let text = text.ok_or(NoText::NotText)?;
         if fetched {
-            let request = whole(&file);
             let body = Body::fetched(self.gate.acct(), &request, bytes);
-            keep(&self.client, &request, &body).await;
+            keep(&self.client, &body).await;
         }
         Ok(text)
     }
@@ -320,11 +319,11 @@ impl Loader {
     /// The bytes of a file nobody clicked, for its card, and whether they
     /// were fetched now. The request waits first, as an image preview's does.
     async fn unasked(&self, file: &SentFile, room: RoomKey) -> Result<(Vec<u8>, bool), NotFetched> {
-        let kept = kept_as(&whole(file));
+        let request = whole(file);
         // What the room's settings hold back is not shown from the store
         // either.
         downloads::allowed(&self.gate, &file.source, room, false).await?;
-        if let Some(bytes) = cached(&self.client, &kept).await {
+        if let Some(bytes) = kept(&self.client, &request).await {
             return Ok((bytes, false));
         }
         let wait = random_seed().map_or(SPREAD_MS, |seed| delay_in(seed, 0, SPREAD_MS));
@@ -335,7 +334,7 @@ impl Loader {
             .await
             .map_err(|_closed| NotFetched::Failed)?;
         // The same file shown in another room may have come meanwhile.
-        if let Some(bytes) = cached(&self.client, &kept).await {
+        if let Some(bytes) = kept(&self.client, &request).await {
             return Ok((bytes, false));
         }
         // This reads the settings again, after the wait.

@@ -46,8 +46,8 @@ use super::actor::{Busy, BusyGuard};
 use super::avatars::{AuthenticatedMedia, altered};
 use super::file_facts::Known;
 use super::media_rules::MediaGate;
-use super::previews::{PreviewAnswer, cached, decoded, kept_as, len, locked, uri};
-use super::received::{Body, keep};
+use super::previews::{PreviewAnswer, decoded, len, locked, uri};
+use super::received::{Body, keep, kept, waiting};
 use super::room_settings::RoomSettingsLookups;
 use super::rows::{FileKind, Keys, RoomKey};
 use crate::log_events;
@@ -440,17 +440,16 @@ impl Loader {
         };
         let measured = locked(&self.measured).get(&key).copied();
         let request = whole(&file);
-        let kept = kept_as(&request);
         let (bytes, fetched) = match image_fetch(&ReceivedImage {
             pending: file.pending,
             size: measured.or(file.bytes),
         }) {
             WholeFetch::TooLarge => return PreviewAnswer::TooLarge,
-            WholeFetch::Stored => match cached(&self.client, &request).await {
+            WholeFetch::Stored => match waiting(&self.client, &request).await {
                 Some(bytes) => (bytes, false),
                 None => return PreviewAnswer::Failed,
             },
-            WholeFetch::Fetch => match cached(&self.client, &kept).await {
+            WholeFetch::Fetch => match kept(&self.client, &request).await {
                 Some(bytes) => (bytes, false),
                 None => match self.fetched(&request, room).await {
                     Ok(bytes) => (bytes, true),
@@ -469,7 +468,7 @@ impl Loader {
         let answer = decoded(Arc::clone(&bytes), VIEW_SIDE).await;
         if fetched && matches!(answer, PreviewAnswer::Loaded(_)) {
             let body = Body::fetched(self.gate.acct(), &request, bytes);
-            keep(&self.client, &request, &body).await;
+            keep(&self.client, &body).await;
         }
         answer
     }

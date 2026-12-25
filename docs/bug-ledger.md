@@ -9636,12 +9636,17 @@ found is answered under I or V, which would have come before it.
   unencrypted file. A homeserver that works together with its sender
   then gives bytes of its choice for it, which are kept there, shown and
   saved as the encrypted file of somebody else, if that was not kept
-  before. An honest homeserver finds no such server.
+  before. An honest homeserver finds no such server. The same event
+  showed what was kept there already as its sender's own, which the
+  `shell-reviewer` found in the first fix, and a file that once lay
+  wrongly in a place went on being shown from it.
 - **Since**: 2026-12-23, with the place itself.
 - **Would have caught it first**: a test that every address kyubi makes
   up for the store is refused when an event gives it.
-- **Regression test**: `no_event_names_the_place_of_another_file` and
+- **Regression test**: `no_event_names_the_place_of_another_file`,
+  `a_kept_image_is_compared_before_it_is_shown` and
   `a_kept_file_is_compared_before_it_is_saved`. The first fails without
   the refusal.
-- **Fixed by**: this entry's commit: the fetcher refuses the address,
-  and a file is compared again before it is saved or sent on.
+- **Fixed by**: this entry's commit: such an address is refused by the
+  fetcher and by the store's one reader, which compares every encrypted
+  file with its hash.

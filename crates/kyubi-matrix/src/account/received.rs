@@ -15,21 +15,24 @@
 use std::sync::Arc;
 
 use kyubi_core::received::{
-    FilePermit, FilePurpose, FileRefusal, FileUse, HashCheck, ReceivedFacts, file_permit,
+    FilePurpose, FileRefusal, FileUse, HashCheck, ReceivedFacts, file_permit,
 };
 use matrix_sdk::Client;
 use matrix_sdk::media::{MediaRequestParameters, UniqueKey as _};
+use matrix_sdk::ruma::OwnedMxcUri;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk_base::media::store::IgnoreMediaRetentionPolicy;
 
 use super::avatars::is_content_of;
-use super::previews::{cached, kept_as};
+use super::previews::uri;
 use crate::storage::AcctId;
 
 /// The bytes of a file, all of them, and what is known of them.
 #[derive(Clone)]
 pub(super) struct Body {
     facts: ReceivedFacts,
+    /// Where the file is kept in the media store, if it may be.
+    place: Option<MediaRequestParameters>,
     bytes: Arc<Vec<u8>>,
 }
 
@@ -50,6 +53,101 @@ fn number(request: &MediaRequestParameters) -> u64 {
     first
         .iter()
         .fold(0, |number, byte| number << 8 | u64::from(*byte))
+}
+
+/// The server name in the places [`kept_as`] makes.
+const KEPT_SERVER: &str = "preview.invalid";
+
+/// The place in the account's media store of the file `request` names. The
+/// store tells files apart by their URI alone, and the server that has an
+/// encrypted file chooses its URI: were its bytes kept under that, a server
+/// could give one message's image the URI of another, and the second would be
+/// drawn from the store unchecked. So a decrypted file is kept under a hash
+/// of its keys and its own hash, which it was checked against. The name is no
+/// server's (RFC 6761), and nothing is ever fetched by it: the fetcher refuses
+/// an event that names it, whose file would otherwise be kept in the place of
+/// another (B889).
+fn kept_as(request: &MediaRequestParameters) -> MediaRequestParameters {
+    let MediaSource::Encrypted(file) = &request.source else {
+        return request.clone();
+    };
+    let named = blake3::hash(serde_json::json!(file).to_string().as_bytes());
+    MediaRequestParameters {
+        source: MediaSource::Plain(OwnedMxcUri::from(format!(
+            "mxc://{KEPT_SERVER}/{}",
+            named.to_hex()
+        ))),
+        format: request.format.clone(),
+    }
+}
+
+/// Kyubi's own server name for the places of decrypted files in the media
+/// store, which no event has a reason to give (B889).
+pub(super) fn is_place(request: &MediaRequestParameters) -> bool {
+    uri(&request.source)
+        .server_name()
+        .is_ok_and(|server| server == KEPT_SERVER)
+}
+
+/// What the account's media store holds in the very place that `request`
+/// names.
+async fn held(client: &Client, request: &MediaRequestParameters) -> Option<Vec<u8>> {
+    let store = client.media_store().lock().await.ok()?;
+    store.get_media_content(request).await.ok().flatten()
+}
+
+/// `bytes`, if they have the hash that `source` gives; a file that came
+/// without encryption has none to compare.
+async fn compared(bytes: Vec<u8>, source: &MediaSource) -> Option<Vec<u8>> {
+    let MediaSource::Encrypted(file) = source else {
+        return Some(bytes);
+    };
+    let file = file.clone();
+    tokio::task::spawn_blocking(move || is_content_of(&bytes, &file).then_some(bytes))
+        .await
+        .ok()
+        .flatten()
+}
+
+/// The file of `request` from the account's own media store, if it is there.
+/// The store checks nothing, so an encrypted file is compared with its hash
+/// each time; one without it is taken out, and counts as not there. An event
+/// that names a place of kyubi's own gets nothing.
+pub(super) async fn kept(client: &Client, request: &MediaRequestParameters) -> Option<Vec<u8>> {
+    if is_place(request) {
+        return None;
+    }
+    let place = kept_as(request);
+    let bytes = held(client, &place).await?;
+    let right = compared(bytes, &request.source).await;
+    if right.is_none()
+        && let Ok(store) = client.media_store().lock().await
+    {
+        let _still_there = store.remove_media_content(&place).await;
+    }
+    right
+}
+
+/// A file of the account's own that is still being sent, from its own store,
+/// where the SDK keeps it by an address of its own. It has no hash yet.
+pub(super) async fn waiting(client: &Client, request: &MediaRequestParameters) -> Option<Vec<u8>> {
+    if is_place(request) {
+        return None;
+    }
+    held(client, request).await
+}
+
+/// The encrypted file of `request`, where this device sent it: the SDK then
+/// keeps it by its URI. A server chooses that, so what is kept there counts
+/// only when it has the hash the event gives ([`kept_as`]).
+pub(super) async fn sent_from_here(
+    client: &Client,
+    request: &MediaRequestParameters,
+) -> Option<Vec<u8>> {
+    if !matches!(request.source, MediaSource::Encrypted(_)) {
+        return None;
+    }
+    compared(held(client, request).await?, &request.source).await
 }
 
 fn core_acct(acct: AcctId) -> kyubi_core::key_pool::AcctId {
@@ -79,29 +177,18 @@ impl Body {
                     HashCheck::NotChecked
                 },
             },
+            place: Some(kept_as(request)),
             bytes,
         }
     }
 
-    /// The file of `request` from the account's own media store, if it is
-    /// there. The store checks nothing, so an encrypted file is compared with
-    /// its hash again; what does not have it counts as not there.
+    /// The file of `request` from the account's own media store ([`kept`]).
     pub(super) async fn stored(
         client: &Client,
         acct: AcctId,
         request: &MediaRequestParameters,
     ) -> Option<Self> {
-        let bytes = cached(client, &kept_as(request)).await?;
-        let bytes = match &request.source {
-            MediaSource::Plain(_) => bytes,
-            MediaSource::Encrypted(file) => {
-                let file = file.clone();
-                let compared = tokio::task::spawn_blocking(move || {
-                    is_content_of(&bytes, &file).then_some(bytes)
-                });
-                compared.await.ok().flatten()?
-            }
-        };
+        let bytes = kept(client, request).await?;
         Some(Self::fetched(acct, request, Arc::new(bytes)))
     }
 
@@ -111,8 +198,9 @@ impl Body {
         acct: AcctId,
         request: &MediaRequestParameters,
     ) -> Option<Self> {
-        let bytes = cached(client, request).await?;
+        let bytes = waiting(client, request).await?;
         let mut body = Self::fetched(acct, request, Arc::new(bytes));
+        body.place = None;
         body.facts.pending = true;
         body.facts.hash = HashCheck::NotChecked;
         Some(body)
@@ -129,6 +217,7 @@ impl Body {
                 whole: true,
                 hash: HashCheck::NotChecked,
             },
+            place: None,
             bytes: Arc::new(bytes),
         }
     }
@@ -145,43 +234,34 @@ impl Body {
     ///
     /// The core's reason against it.
     pub(super) fn allowed(&self, asked: FileUse) -> Result<&Arc<Vec<u8>>, FileRefusal> {
-        let permit = file_permit(self.facts, asked)?;
-        if self.spends(permit, asked) {
-            Ok(&self.bytes)
-        } else {
-            Err(FileRefusal::NotAsked)
-        }
-    }
-
-    /// Whether `permit` is for these bytes and for `asked`.
-    fn spends(&self, permit: FilePermit, asked: FileUse) -> bool {
-        let purpose = match asked {
-            FileUse::Keep { .. } => FilePurpose::Keep,
-            FileUse::Save { .. } => FilePurpose::Save,
-            FileUse::Open { .. } => FilePurpose::Open,
-            FileUse::SendOn { .. } => FilePurpose::SendOn,
-        };
-        permit.allows(self.facts.acct, self.facts.file, purpose)
+        // Spent at once, on the very bytes it is for.
+        let _permit = file_permit(self.facts, asked)?;
+        Ok(&self.bytes)
     }
 }
 
-/// Keeps what a fetch of `request` gave in the account's own media store, as
-/// the SDK keeps what it fetches, if the core permits it. A file that is not
-/// kept is fetched again later.
-pub(super) async fn keep(client: &Client, request: &MediaRequestParameters, body: &Body) {
-    // An account opens its databases after kyubi-sqlite began to refuse every
-    // one without a key; a test's store is in memory.
-    let encrypted = kyubi_sqlite::refuses_unencrypted();
-    let Ok(bytes) = body.allowed(FileUse::Keep { encrypted }) else {
+/// Matrix-sdk encrypts each file it keeps under the account's store key,
+/// which `build_client` gives every store; `kyubi-e2e`'s `inventory` finds a
+/// client made without. A test's store is in memory.
+const STORE_IS_ENCRYPTED: bool = true;
+
+/// Keeps a fetched file in the account's own media store, in its own place,
+/// as the SDK keeps what it fetches, if the core permits it. A file that is
+/// not kept is fetched again later.
+pub(super) async fn keep(client: &Client, body: &Body) {
+    let asked = FileUse::Keep {
+        encrypted: STORE_IS_ENCRYPTED,
+    };
+    let (Some(place), Ok(permit)) = (&body.place, file_permit(body.facts, asked)) else {
         return;
     };
+    // The place that is written is what the permit has to be for.
+    if !permit.allows(body.facts.acct, number(place), FilePurpose::Keep) {
+        return;
+    }
     if let Ok(store) = client.media_store().lock().await {
         let _not_kept = store
-            .add_media_content(
-                &kept_as(request),
-                bytes.to_vec(),
-                IgnoreMediaRetentionPolicy::No,
-            )
+            .add_media_content(place, body.bytes.to_vec(), IgnoreMediaRetentionPolicy::No)
             .await;
     }
 }
@@ -192,8 +272,8 @@ mod tests {
     use matrix_sdk::ruma::{OwnedMxcUri, uint};
 
     use super::{
-        AcctId, Arc, Body, FileRefusal, FileUse, HashCheck, MediaRequestParameters, MediaSource,
-        file_permit, number,
+        AcctId, Arc, Body, FilePurpose, FileRefusal, FileUse, HashCheck, MediaRequestParameters,
+        MediaSource, file_permit, number,
     };
 
     fn request(id: &str, format: MediaFormat) -> MediaRequestParameters {
@@ -217,26 +297,25 @@ mod tests {
         assert_eq!(fox, number(&request("fox", MediaFormat::File)));
     }
 
-    /// A permit serves the account, the file and the use it was given for.
+    /// The permit to keep a file is for the place it is written to, and for no
+    /// other file's nor for another account.
     #[test]
-    fn a_permit_is_for_one_file_and_one_use() {
+    fn a_file_is_kept_in_its_own_place() {
         let of = |acct, id| {
             let bytes = Arc::new(b"fox".to_vec());
             Body::fetched(acct, &request(id, MediaFormat::File), bytes)
         };
         let (one, two) = (AcctId::new_random(), AcctId::new_random());
-        let body = of(one, "fox");
-        let save = FileUse::Save { chosen: true };
-        let permit = || {
-            let Ok(permit) = file_permit(body.facts, save) else {
-                panic!("a whole file may be saved");
-            };
-            permit
+        let (fox, hare) = (of(one, "fox"), of(one, "hare"));
+        let opens = |body: &Body, to: &Body| {
+            let asked = FileUse::Keep { encrypted: true };
+            let place = number(to.place.as_ref().expect("a fetched file has a place"));
+            file_permit(body.facts, asked)
+                .is_ok_and(|permit| permit.allows(to.facts.acct, place, FilePurpose::Keep))
         };
-        assert!(body.spends(permit(), save));
-        assert!(!body.spends(permit(), FileUse::SendOn { asked: true }));
-        assert!(!of(one, "hare").spends(permit(), save));
-        assert!(!of(two, "fox").spends(permit(), save));
+        assert!(opens(&fox, &fox));
+        assert!(!opens(&fox, &hare));
+        assert!(!opens(&fox, &of(two, "fox")));
     }
 
     /// Nothing is done with bytes that do not have their hash, or were not

@@ -43,8 +43,7 @@ use tracing::Instrument as _;
 
 use super::actor::AccountEvent;
 use super::media_rules::{MediaGate, Rules};
-use super::previews::{KEPT_SERVER, uri};
-use super::received::{Body, keep};
+use super::received::{Body, is_place, keep, kept};
 use super::room_settings::RoomSettingsLookups;
 use super::rows::{Keys, RoomKey};
 use crate::log_events;
@@ -239,10 +238,7 @@ impl MediaFetcher for AuthenticatedMedia {
         Box::pin(async move {
             // Kyubi's own name for a place in the store, which no event has a
             // reason to give (B889).
-            if uri(&request.source)
-                .server_name()
-                .is_ok_and(|server| server == KEPT_SERVER)
-            {
+            if is_place(request) {
                 return Err(NotFetched::NoServer.into());
             }
             let versions = client.supported_versions().await?;
@@ -434,7 +430,7 @@ impl Loader {
             source: MediaSource::Plain(uri.clone()),
             format: MediaFormat::Thumbnail(MediaThumbnailSettings::new(uint!(96), uint!(96))),
         };
-        if let Some(bytes) = self.cached(&request).await {
+        if let Some(bytes) = kept(&self.client, &request).await {
             return self.show(avatar, bytes).await;
         }
         let wait = random_seed().map_or(SPREAD_MS, |seed| delay_in(seed, 0, SPREAD_MS));
@@ -455,14 +451,8 @@ impl Loader {
             return Outcome::Failed;
         };
         let body = Body::fetched(self.acct, &request, Arc::new(bytes));
-        keep(&self.client, &request, &body).await;
+        keep(&self.client, &body).await;
         self.show(avatar, body.bytes().to_vec()).await
-    }
-
-    /// The thumbnail in the account's own media cache, if it is there.
-    async fn cached(&self, request: &MediaRequestParameters) -> Option<Vec<u8>> {
-        let store = self.client.media_store().lock().await.ok()?;
-        store.get_media_content(request).await.ok().flatten()
     }
 
     /// Makes the interface's PNG of `bytes` and sends it.

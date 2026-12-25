@@ -3279,8 +3279,9 @@ changed is named):
   to RF-17, proved). Two tests look for what goes round it:
   `media_on_disk.rs` in `kyubi-matrix` receives known pictures and
   searches the disk for them, and `inventory.rs` in `kyubi-e2e` lists
-  every place that writes a file and finds a second caller of the two
-  functions that write received bytes.
+  every place that writes a file and finds a second caller of the
+  functions that write received bytes, a second reader of the media
+  store, and a store made without the account's key.
 - Rule 4 holds for whole files: a file that does not have its hash is
   not shown, kept, saved or sent on. Nothing streams yet.
 - Rule 2 does not hold. JPEG, PNG, GIF and WebP are decoded in kyubi's
@@ -3742,8 +3743,8 @@ to write to its page file:
 | Windows | `VirtualLock` | [crash dumps](#crash-dumps) | a child gets no memory |
 
 Where the system refuses, which an old Linux or a container may, the key
-is kept all the same and the log says `keys.not_locked`. A key is wiped
-when it is dropped, and its place is used again.
+is kept all the same and the log says `keys.not_locked`, once at the
+start. A key is wiped when it is dropped, and its place is used again.
 
 It holds kyubi's own copies and no others: matrix-sdk, SQLite and the
 ciphers at work have theirs in ordinary memory, a key passes through

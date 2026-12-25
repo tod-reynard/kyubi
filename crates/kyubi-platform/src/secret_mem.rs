@@ -25,11 +25,12 @@ use zeroize::Zeroize as _;
 /// The bytes of one key.
 type Bytes = [u8; 32];
 
-/// How many keys one page holds. The smallest page of every system kyubi runs
-/// on has 4096 bytes.
-const KEYS: usize = 128;
+/// How many keys are given room at once: 16 KiB, one page on Apple's
+/// processors and four elsewhere. An account takes about six, so no more is
+/// needed until there are some eighty accounts.
+const KEYS: usize = 512;
 
-/// A page's worth of keys.
+/// The room for that many keys.
 type Page = [Bytes; KEYS];
 
 /// The places for keys that hold none, all zero. Places are never given back
@@ -113,7 +114,8 @@ fn as_page(memory: NonNull<u8>) -> &'static mut Page {
     unsafe { memory.cast::<Page>().as_mut() }
 }
 
-/// Whether every key so far lies in memory the system does not page out.
+/// Whether every key so far lies in memory the system does not page out. It
+/// can turn to no later, when a further page is needed.
 #[must_use]
 pub fn all_locked() -> bool {
     !REFUSED.load(Ordering::Relaxed)
@@ -182,5 +184,25 @@ impl Drop for SecretKey {
 impl fmt::Debug for SecretKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("SecretKey(..)")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A key whose making fails leaves nothing in its place, which is free again.
+    #[test]
+    fn a_key_that_was_not_finished_is_wiped() {
+        let mut at = None;
+        let failed = SecretKey::filled(|bytes| {
+            bytes.fill(7);
+            at = Some(NonNull::from(bytes));
+            Err("no")
+        });
+        assert_eq!(failed.err(), Some("no"));
+        let free = FREE.lock().unwrap_or_else(PoisonError::into_inner);
+        let place = free.iter().find(|place| Some(place.0) == at);
+        assert_eq!(place.map(Place::bytes), Some(&[0; 32]));
     }
 }

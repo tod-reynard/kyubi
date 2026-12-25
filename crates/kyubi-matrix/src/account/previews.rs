@@ -40,7 +40,7 @@ use tracing::Instrument as _;
 use super::actor::AccountEvent;
 use super::avatars::over_limit;
 use super::media_rules::{MediaGate, Rules};
-use super::received::{Body, keep};
+use super::received::{Body, keep, kept, waiting};
 use super::room_settings::RoomSettingsLookups;
 use super::rows::{Keys, RoomKey};
 use crate::log_events;
@@ -386,10 +386,11 @@ impl Loader {
                     source: files.image.clone(),
                     format: MediaFormat::File,
                 };
-                return self
-                    .stored(want, fetch, &request, side)
-                    .await
-                    .unwrap_or(PreviewAnswer::Failed);
+                let _turn = self.reads.acquire().await;
+                return match waiting(&self.client, &request).await {
+                    Some(bytes) => self.made(want, fetch, &Arc::new(bytes), side).await,
+                    None => PreviewAnswer::Failed,
+                };
             }
             PreviewFetch::NeedsClick => return PreviewAnswer::Held,
             PreviewFetch::TooLarge => return PreviewAnswer::TooLarge,
@@ -400,8 +401,7 @@ impl Loader {
         if !self.allows(&request, rules, want.clicked) {
             return PreviewAnswer::Held;
         }
-        let kept = kept_as(&request);
-        if let Some(answer) = self.stored(want, fetch, &kept, side).await {
+        if let Some(answer) = self.stored(want, fetch, &request, side).await {
             return answer;
         }
         if !want.clicked {
@@ -413,7 +413,7 @@ impl Loader {
             return PreviewAnswer::Failed;
         };
         // The same image shown in another room may have come meanwhile.
-        if let Some(answer) = self.stored(want, fetch, &kept, side).await {
+        if let Some(answer) = self.stored(want, fetch, &request, side).await {
             return answer;
         }
         let Some(rules) = self.gate.rules(Some(want.room)).await else {
@@ -438,7 +438,7 @@ impl Loader {
         let answer = self.made(want, fetch, &bytes, side).await;
         if matches!(answer, PreviewAnswer::Loaded(_)) {
             let body = Body::fetched(self.gate.acct(), &request, bytes);
-            keep(&self.client, &request, &body).await;
+            keep(&self.client, &body).await;
         }
         answer
     }
@@ -454,7 +454,7 @@ impl Loader {
         side: u32,
     ) -> Option<PreviewAnswer> {
         let _turn = self.reads.acquire().await.ok()?;
-        let bytes = Arc::new(cached(&self.client, request).await?);
+        let bytes = Arc::new(kept(&self.client, request).await?);
         Some(self.made(want, fetch, &bytes, side).await)
     }
 
@@ -500,43 +500,11 @@ impl Loader {
     }
 }
 
-/// The file in the account's own media cache, if it is there.
-pub(super) async fn cached(client: &Client, request: &MediaRequestParameters) -> Option<Vec<u8>> {
-    let store = client.media_store().lock().await.ok()?;
-    store.get_media_content(request).await.ok().flatten()
-}
-
 /// The core's answer for a body of `body` bytes, over the limit of `fetch`.
 fn over(fetch: PreviewFetch, clicked: bool, body: u64) -> PreviewAnswer {
     match preview_over(fetch, clicked, body) {
         PreviewOver::NeedsClick => PreviewAnswer::Held,
         PreviewOver::TooLarge => PreviewAnswer::TooLarge,
-    }
-}
-
-/// The server name in the places [`kept_as`] makes.
-pub(super) const KEPT_SERVER: &str = "preview.invalid";
-
-/// The place in the account's media store of the file `request` names. The
-/// store tells files apart by their URI alone, and the server that has an
-/// encrypted file chooses its URI: were its bytes kept under that, a server
-/// could give one message's image the URI of another, and the second would be
-/// drawn from the store unchecked. So a decrypted file is kept under a hash
-/// of its keys and its own hash, which it was checked against. The name is no
-/// server's (RFC 6761), and nothing is ever fetched by it: the fetcher refuses
-/// an event that names it, whose file would otherwise be kept in the place of
-/// another (B889).
-pub(super) fn kept_as(request: &MediaRequestParameters) -> MediaRequestParameters {
-    let MediaSource::Encrypted(file) = &request.source else {
-        return request.clone();
-    };
-    let named = blake3::hash(serde_json::json!(file).to_string().as_bytes());
-    MediaRequestParameters {
-        source: MediaSource::Plain(OwnedMxcUri::from(format!(
-            "mxc://{KEPT_SERVER}/{}",
-            named.to_hex()
-        ))),
-        format: request.format.clone(),
     }
 }
 

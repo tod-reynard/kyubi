@@ -291,15 +291,31 @@ async fn no_event_names_the_place_of_another_file() {
         .mount(account.server.server())
         .await;
     let crafted = sent(place, "fox.png");
+    let hare = sent(source, "hare.png");
     assert_eq!(account.view(&crafted).await, PreviewAnswer::Failed);
     assert_eq!(account.fetch(&crafted).await, Err(NotFetched::Failed));
     assert_eq!(account.asked().await, 0);
     // The file itself comes from the homeserver, as nothing lies in its place.
-    account
-        .fetch(&sent(source, "hare.png"))
-        .await
-        .expect("it is fetched");
+    assert!(is_pixel(&account.view(&hare).await));
     assert_eq!(account.asked().await, 1);
+    // Now it does, and the other event is still given nothing of it.
+    assert_eq!(account.view(&crafted).await, PreviewAnswer::Failed);
+    assert_eq!(account.fetch(&crafted).await, Err(NotFetched::Failed));
+    assert_eq!(account.asked().await, 1);
+}
+
+/// What lies in an image's place in the store without having its hash is not
+/// shown and does not stay there: the image is fetched and kept instead.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kept_image_is_compared_before_it_is_shown() {
+    let mut account = Account::new().await;
+    let source = account.encrypted("hare", PIXEL).await;
+    account.stores(&place_of(&source), b"no picture").await;
+    for _ in 0..2 {
+        let answer = account.view(&sent(source.clone(), "hare.png")).await;
+        assert!(is_pixel(&answer));
+        assert_eq!(account.asked().await, 1);
+    }
 }
 
 /// What lies in a file's place in the store without having its hash is not

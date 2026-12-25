@@ -1077,7 +1077,8 @@ fn main() -> ExitCode {
             no_foreign_libraries = got.no_foreign_libraries
         );
     }
-    // The redactor has the first key, and the others share its page.
+    // The redactor has the first key, and the others share its pages: the next
+    // are asked for after some eighty accounts.
     if !kyubi_platform::secret_mem::all_locked() {
         tracing::warn!(name: log_events::KEYS_NOT_LOCKED, "keys may be paged out");
     }

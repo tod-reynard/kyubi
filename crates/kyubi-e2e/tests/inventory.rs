@@ -306,7 +306,23 @@ const UNDER_PERMIT: &[(&str, &str)] = &[
         "add_media_content(",
         "crates/kyubi-matrix/src/account/received.rs",
     ),
+    // Reading one is in one place too, since the store compares no hash.
+    (
+        ".get_media_content(request)",
+        "crates/kyubi-matrix/src/account/received.rs",
+    ),
+    (
+        // With the account's store key, which encrypts each file.
+        ".key(Some(spec.store_key.as_bytes()));",
+        "crates/kyubi-matrix/src/account.rs",
+    ),
+    ("SqliteStoreConfig::", "crates/kyubi-matrix/src/account.rs"),
+    (".sqlite_store", "crates/kyubi-matrix/src/account.rs"),
 ];
+
+/// How `kyubi-matrix` may fetch by the SDK's media calls: `false` keeps the
+/// SDK from putting the file into the store itself, unasked.
+const FETCH: &str = "media.get_media_content(&request,false)";
 
 /// `text` without the modules that hold tests alone, and without comments.
 fn shipping_code(text: &str) -> String {
@@ -525,7 +541,12 @@ fn every_place_that_writes_a_file_is_listed() {
 fn received_bytes_are_written_under_a_permit() {
     let mut stray = Vec::new();
     for (path, text) in sources() {
-        if is_for_tests(&path) || path == "crates/kyubi-platform/src/received.rs" {
+        // Where the one is written, and a peer that only tests start.
+        let not_here = [
+            "crates/kyubi-platform/src/received.rs",
+            "crates/kyubi-e2e-peer/src/lib.rs",
+        ];
+        if is_for_tests(&path) || not_here.contains(&path.as_str()) {
             continue;
         }
         let code: String = shipping_code(&text).split_whitespace().collect();
@@ -540,11 +561,23 @@ fn received_bytes_are_written_under_a_permit() {
                 stray.push(format!("{token} {calls} times in {path}"));
             }
         }
-        if code.contains("get_media_content(&request,true)") {
-            stray.push(format!("the SDK keeps what {path} fetches"));
+        // Every other call that fetches media, whatever it is given.
+        let others = code
+            .replace(FETCH, "")
+            .replace(".get_media_content(request)", "");
+        for call in [
+            "get_media_content(",
+            "get_file(",
+            "get_thumbnail(",
+            "get_media_file(",
+        ] {
+            if path.starts_with("crates/kyubi-matrix/") && others.contains(call) {
+                stray.push(format!("{call} in {path}, which the SDK may keep"));
+            }
         }
         if path == "crates/kyubi-matrix/src/account/received.rs" {
             assert!(code.contains("file_permit(self.facts,asked)?"));
+            assert!(code.contains("file_permit(body.facts,asked)"));
         }
     }
     assert!(stray.is_empty(), "written without a permit: {stray:#?}");

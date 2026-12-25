@@ -32,19 +32,17 @@ use kyubi_core::exposure::{
 use kyubi_media::{Trace, Traces};
 use matrix_sdk::Client;
 use matrix_sdk::media::{MediaFormat, MediaRequestParameters};
-use matrix_sdk::ruma::events::room::MediaSource;
 use serde_json::Value;
 use tokio::sync::{Notify, Semaphore, mpsc};
 use tokio::task::JoinSet;
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy};
-use super::avatars::is_content_of;
 use super::downloads::{Downloads, FileKey, SentFile};
 use super::edits::RedactRights;
 use super::media_rules::{MediaGate, Rules};
-use super::previews::{cached, kept_as, len, locked, uri};
-use super::received::{Body, keep};
+use super::previews::{len, locked, uri};
+use super::received::{Body, keep, kept, sent_from_here, waiting};
 use super::room_settings::{self, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
 use crate::log_events;
@@ -442,30 +440,15 @@ impl Looker {
         let _turn = self.turn.acquire().await.ok()?;
         let request = whole(file);
         let bytes = if file.pending {
-            cached(&self.client, &request).await?
+            waiting(&self.client, &request).await?
         } else {
-            match cached(&self.client, &kept_as(&request)).await {
+            match kept(&self.client, &request).await {
                 Some(bytes) => bytes,
-                None if file.own => self.sent_from_here(&request).await?,
+                None if file.own => sent_from_here(&self.client, &request).await?,
                 None => return None,
             }
         };
         Some(self.read(key, Arc::new(bytes)).await)
-    }
-
-    /// The encrypted file `request` names, where this device sent it: the
-    /// SDK then keeps it by its URI. A server chooses that, so what is kept
-    /// there counts only when it has the hash the event gives
-    /// ([`kept_as`]).
-    async fn sent_from_here(&self, request: &MediaRequestParameters) -> Option<Vec<u8>> {
-        let MediaSource::Encrypted(file) = &request.source else {
-            return None;
-        };
-        let bytes = cached(&self.client, request).await?;
-        let file = file.clone();
-        let checked =
-            tokio::task::spawn_blocking(move || is_content_of(&bytes, &file).then_some(bytes));
-        checked.await.ok().flatten()
     }
 
     /// Reads a file's bytes, and remembers what they say.
@@ -542,7 +525,7 @@ impl Looker {
                 let bytes = Arc::new(bytes);
                 self.read(want.file, Arc::clone(&bytes)).await;
                 let body = Body::fetched(self.acct, &request, bytes);
-                keep(&self.client, &request, &body).await;
+                keep(&self.client, &body).await;
                 "fetched"
             }
             Ok(Ok(_)) => "too_large",

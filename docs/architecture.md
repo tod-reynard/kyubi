@@ -11735,16 +11735,17 @@ as that record asks.
   cache, the clipboard or a notification.
 - **`kyubi-matrix`'s `account/received.rs` is where received bytes come
   in**, as a `Body` that says what is known of them, and the one place
-  that puts them into the media store. `ReceivedFile::save` is the one
+  that reads and writes the media store. `ReceivedFile::save` is the one
   place that writes them in the clear. `kyubi-e2e`'s `inventory` finds
   another caller of either.
 - **matrix-sdk keeps nothing kyubi fetches.** It did so for avatars.
-- **The store proves nothing.** A file read from it to be saved or sent
-  on is compared with its hash again.
+- **The store proves nothing.** An encrypted file read from it is
+  compared with its hash each time, also to be shown, and is taken out
+  if it does not have it.
 - **No event may name the place of another file.** Kyubi keeps an
   encrypted file under an address of its own making, at a server that
-  cannot exist, and the fetcher refuses an event that gives such an
-  address ([B889](bug-ledger.md)).
+  cannot exist. An event that gives such an address gets nothing, from
+  the store or from the fetcher ([B889](bug-ledger.md)).
 - **A file that was changed on its way is said to be that**, where the
   user saves or forwards it, and no longer "could not be fetched".
 
@@ -11759,10 +11760,10 @@ undoing it.
   locked in memory, left out of dumps and wiped in a child process, as
   far as each system has that
   ([Keys in memory](privacy-and-security.md#keys-in-memory)).
-- **Keys share pages**, 128 to a page, and a page is never given back. A
-  process may lock little memory: 64 KiB on Linux before 5.16, and part
-  of the working set on Windows. One page for each key would use that up
-  with a few accounts.
+- **Keys share pages**, 16 KiB of them at first, enough for some eighty
+  accounts, and none is given back. A process may lock little memory: 64
+  KiB on Linux before 5.16, and part of the working set on Windows. One
+  page for each key would use that up with a few accounts.
 - **No guard pages** around them, and no page that is made readable only
   while a key is used, which the plan had. They guard against a stray
   read or write in the same process, which safe Rust doesn't make, and
