@@ -364,6 +364,10 @@ const WRITERS: &[(&str, &str)] = &[
         "sealed files: the registry, sessions, keys and window layouts",
     ),
     (
+        "crates/kyubi-platform/src/confined.rs",
+        "an empty file the decoding process tries to make, which must fail",
+    ),
+    (
         "crates/kyubi-platform/src/instance.rs",
         "the empty file whose lock the running kyubi holds",
     ),

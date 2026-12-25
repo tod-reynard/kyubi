@@ -6980,3 +6980,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: B1021 for the bar. The key had not landed.
 - **Follow-up**: both are mended, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, the list of writers does not know the decoding process, wrong check
+
+- **Check**: `inventory::every_place_that_writes_a_file_is_listed`, on
+  the tree that holds both this and the permits for received files
+  (D638).
+- **Change under test**: decoding received pictures in a process of
+  their own (D850).
+- **What failed**: `kyubi-platform`'s `confined.rs` holds a call that
+  makes a file and was not listed.
+- **Cause**: that is the confined process's attempt, which must fail.
+  The list and the attempt came from two branches.
+- **Bug**: none.
+- **Follow-up**: the file is listed with that reason.
+- **Model**: Claude Opus 5.6 in Claude Code.
