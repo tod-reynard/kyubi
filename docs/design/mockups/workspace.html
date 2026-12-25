@@ -2880,6 +2880,67 @@ html[data-style="iron98"] #right-dock {
 .seg-tri button.sel-ask { background: var(--warning-wash); color: var(--warning); }
 .seg-tri button.sel-deny { background: var(--danger-wash); color: var(--danger); }
 
+/* ==========================================================================
+   BOT COMMANDS, BUTTONS & MARKS (docs/plans/bots.md)
+   ========================================================================== */
+.bot-tag {
+  flex: none;
+  align-self: center;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-badge);
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--text-muted);
+}
+.bot-stated { margin-left: 6px; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+.bot-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.bot-buttons .btn[disabled] { color: var(--text-disabled); cursor: default; }
+.bot-buttons .btn.danger { color: var(--danger); border-color: var(--danger); }
+.bot-menu {
+  margin-bottom: 6px;
+  padding: 4px;
+  background: var(--overlay);
+  border: 1px solid var(--border);
+  border-radius: var(--r-overlay);
+  box-shadow: var(--shadow-overlay);
+  font-size: 12px;
+}
+.bot-menu-head { display: flex; align-items: center; gap: 6px; padding: 5px 8px 3px; font-size: 11px; color: var(--text-muted); }
+.bot-menu-row { display: flex; align-items: baseline; gap: 10px; padding: 4px 8px; border-radius: var(--r-control); }
+.bot-menu-row.selected { background: var(--hover); box-shadow: inset 2px 0 0 var(--accent); }
+.bot-menu-row .mono { flex: none; color: var(--text); }
+.bot-menu-row .bot-args { flex: none; color: var(--text-muted); }
+.bot-menu-row .bot-help { margin-left: auto; color: var(--text-muted); text-align: right; }
+.bot-form {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 20;
+  width: 430px;
+  max-width: calc(100% - 32px);
+  transform: translate(-50%, -50%);
+  padding: 14px 16px;
+  background: var(--overlay);
+  border: 1px solid var(--border);
+  border-radius: var(--r-overlay);
+  box-shadow: var(--shadow-overlay);
+}
+.bot-form h2 { margin: 0 0 10px; font-size: 14px; font-weight: 650; }
+.bot-form label { display: grid; grid-template-columns: 120px 1fr; gap: 10px; align-items: center; margin-bottom: 8px; font-size: 12.5px; }
+.bot-form input, .bot-form select {
+  height: 28px;
+  padding: 0 8px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  font: inherit;
+}
+.bot-form p { margin: 10px 0; font-size: 11.5px; color: var(--text-muted); }
+.bot-form-acts { display: flex; justify-content: flex-end; gap: 8px; }
+.bot-typing { padding: 2px 16px 4px; font-size: 11.5px; color: var(--text-muted); }
+
 .slash-cmd-hint {
   display: flex;
   align-items: center;
@@ -4614,12 +4675,15 @@ const SCENES = [
   { id: 'theming', label: 'Theming' },
   { id: 'i18n', label: 'i18n / l10n' },
   { id: 'translate', label: 'Translate' },
+  { id: 'bots', label: 'Bots' },
   { id: 'ai', label: 'AI Agent' },
   { id: 'plugins', label: 'Plugins (maybe)' },
 ];
 
 const state = {
   scene: 'single',
+  botView: 'menu',
+  botRan: '',
   hcPanelOpen: false,
   hc: hcProposed(),
   hcPalette: 'max',
@@ -5036,6 +5100,15 @@ function applyScenePreset(scene, opts = {}) {
     state.trRoomPopOpen = false;
     state.trCtxMenuOpen = opts.trmenu !== '0';
     state.trSlashMode = opts.slash === '1';
+  } else if (scene === 'bots') {
+    state.browsedAccts = ['wrk'];
+    state.browsedSpaces = ['wrk:core'];
+    state.layout = makeGroup('g1', [{ key: 'wrk:ci-gate', preview: false }], { membersOpen: false });
+    state.focusedGroup = 'g1';
+    state.targetGroup = 'g1';
+    state.aiDockOpen = false;
+    state.botView = BOT_VIEWS.includes(opts.bots) ? opts.bots : 'menu';
+    state.botRan = '';
   } else {
     state.aiDockOpen = false;
   }
@@ -5065,7 +5138,8 @@ function hydrateFromQuery() {
   const tr = q.get('tr') || '';
   const trmenu = q.get('trmenu');
   const slash = q.get('slash') || '';
-  applyScenePreset(SCENES.some(s => s.id === scene) ? scene : 'single', { rail, multi, layout, ai, place, tr, trmenu, slash });
+  const bots = q.get('bots') || '';
+  applyScenePreset(SCENES.some(s => s.id === scene) ? scene : 'single', { rail, multi, layout, ai, place, tr, trmenu, slash, bots });
 
   const trEngine = q.get('engine');
   if (['bergamot', 'hy-mt3-1.8b', 'tee-tinfoil', 'nanogpt-zdr'].includes(trEngine)) state.trEngine = trEngine;
@@ -8307,6 +8381,137 @@ function renderTranslateSetupScene() {
 }
 
 /* ==========================================================================
+   SCENE: BOT COMMANDS, BUTTONS & MARKS (docs/plans/bots.md; MSC4391, MSC4604)
+   ========================================================================== */
+const BOT_VIEWS = ['menu', 'buttons', 'form'];
+
+/* What typing "/ba" lists: Kyubi's own command keeps the bare name, and a
+   bot's of the same name is written with the bot behind it. */
+const BOT_MENU = [
+  { by: 'Kyubi', rows: [
+    { name: '/ban', args: '<person>... [<reason>]', help: 'Ban people from this room', selected: true },
+  ] },
+  { by: 'Gatekeeper', bot: true, rows: [
+    { name: '/ban@gatekeeper', args: '<person> <list>', help: 'Add a person to a ban list' },
+    { name: '/ban-lists', args: '[--verbose]', help: 'Show the ban lists of this room' },
+  ] },
+  { by: 'Buildkeeper', bot: true, rows: [
+    { name: '/bake', args: '<target> [--clean]', help: 'Build a target now' },
+  ] },
+];
+
+function botMenuHtml() {
+  return `
+    <div class="bot-menu" role="listbox" aria-label="Commands">
+      ${BOT_MENU.map(group => `
+        <div class="bot-menu-head"><span>${esc(group.by)}</span>${group.bot ? '<span class="bot-tag">Bot</span>' : ''}</div>
+        ${group.rows.map(r => `
+          <div class="bot-menu-row ${r.selected ? 'selected' : ''}" role="option" aria-selected="${!!r.selected}">
+            <span class="mono">${esc(r.name)}</span>
+            <span class="mono bot-args">${esc(r.args)}</span>
+            <span class="bot-help truncate">${esc(r.help)}</span>
+          </div>
+        `).join('')}
+      `).join('')}
+    </div>
+  `;
+}
+
+function botRowHtml(m) {
+  const hued = userColorFor(m.mxid);
+  const name = hcOn('timelineNames') ? hued.color : 'var(--text)';
+  const face = hcOn('timelineAvatars')
+    ? `background:${hued.color};color:${hued.ink};`
+    : 'background:var(--surface-raised);color:var(--text-muted);';
+  return `
+    <div class="msg-row ${m.own ? 'own' : ''}">
+      <span class="msg-avatar" style="${face}">${m.mxid === '@kai:work.example' ? AVATAR_SVGS.kai : esc(m.init)}</span>
+      <div class="msg-content">
+        <div class="msg-head">
+          <span class="msg-sender" style="color:${name};">${esc(m.sender)}</span>
+          ${m.bot ? '<span class="bot-tag" title="It publishes commands in this room">Bot</span>' : ''}
+          ${mxidHtml(m.mxid)}
+          <span class="msg-marks"><span class="msg-time">${esc(m.time)}</span></span>
+        </div>
+        <div class="msg-body">${m.text}${m.ai ? '<span class="bot-stated" title="The sender says that this text was generated by an AI">AI-generated</span>' : ''}</div>
+        ${m.buttons || ''}
+      </div>
+    </div>
+  `;
+}
+
+function renderBotsScene() {
+  const stage = document.getElementById('centre-stage');
+  stage.className = '';
+  const rm = ROOMS['wrk:ci-gate'];
+  const ac = acctById(rm.acct);
+  const buttons = `
+    <div class="bot-buttons" role="group" aria-label="Buttons of Buildkeeper">
+      <button class="btn btn-sm btn-primary" data-act="bot-run" title="Sends /rerun nightly as you. Everyone in the room can see it.">Run again</button>
+      <button class="btn btn-sm" title="Sends /log nightly as you. The room shows no message, but gets an event.">Show the log</button>
+      <button class="btn btn-sm" title="https://ci.work.example/nightly/412">Open the report ↗</button>
+      <button class="btn btn-sm danger" data-act="bot-form" title="Asks for the command's values first">Pause nightly builds…</button>
+      <button class="btn btn-sm" disabled title="This button is for other people">Approve</button>
+    </div>
+  `;
+  const msgs = [
+    { sender: 'Mara', mxid: '@mara:work.example', init: 'M', time: '07:10', text: 'Linux and Windows runners both green in 4m 18s.' },
+    { sender: 'Buildkeeper', mxid: '@buildkeeper:work.example', init: 'B', time: '08:02', bot: true, ai: true, text: 'The nightly build failed: one of 1240 tests timed out while it waited for a lock.', buttons },
+  ];
+  if (state.botRan) {
+    msgs.push({ sender: 'Kai', mxid: '@kai:work.example', init: 'K', time: '08:04', own: true, text: `<code>${esc(state.botRan)}</code>` });
+  }
+  const typed = state.botView === 'menu' ? '/ba' : '';
+  stage.innerHTML = `
+    <section class="tab-group focused" style="flex:1 1 0;--panel-c:var(--accent);position:relative;" aria-label="Room with bots">
+      <div class="panel-header" data-room-colour="${userColorFor(roomIdOf(rm)).color}">
+        <div class="ph-title-wrap">
+          ${roomAvatar(rm, 24, 'titleAvatar')}
+          <span class="ph-title">${esc(rm.name)}</span>
+          <span class="ph-sub">${esc(rm.topic)}</span>
+        </div>
+      </div>
+      <div class="panel-inner" style="position:relative;">
+        <div class="timeline-col">
+          <div class="timeline-scroll" style="padding:10px 16px;">
+            <div class="day-rule">Today · 2026-12-25</div>
+            ${msgs.map(botRowHtml).join('')}
+          </div>
+          ${state.botRan ? '<div class="bot-typing">Buildkeeper is preparing a reply</div>' : ''}
+          <div class="composer-wrap">
+            ${state.botView === 'menu' ? botMenuHtml() : ''}
+            <div class="composer-bar">
+              ${acctAvatar(ac, 20, 'composerAcctAvatar')}
+              <span class="cinput-wrap">
+                <input class="composer-input" type="text" value="${typed}" placeholder=" " aria-label="Message composer">
+                <span class="composer-placeholder" aria-hidden="true">${composerPlaceholderHtml(T(), rm, ac)}</span>
+              </span>
+              <div class="composer-icons">
+                <button class="icon-btn" data-act="${state.botView === 'menu' ? 'bot-close' : 'bot-menu'}" title="Commands (/)"><span class="mono">/</span></button>
+                <button class="icon-btn" title="Send (Enter)">${IC.send}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      ${state.botView === 'form' ? `
+        <div class="bot-form" role="dialog" aria-label="Values for a command">
+          <h2>Send <span class="mono">/pause</span> to Buildkeeper <span class="bot-tag">Bot</span></h2>
+          <label><span>Builds</span><select><option>nightly</option><option>weekly</option></select></label>
+          <label><span>Days</span><input type="text" value="3" inputmode="numeric"></label>
+          <label><span>Reason (optional)</span><input type="text" placeholder="Any text"></label>
+          <p>It goes out as ${esc(ac.mxid)}. Everyone in the room can see it.</p>
+          <div class="bot-form-acts">
+            <button class="btn btn-sm" data-act="bot-close">Cancel</button>
+            <button class="btn btn-sm btn-primary" data-act="bot-run">Send</button>
+          </div>
+        </div>
+      ` : ''}
+    </section>
+  `;
+}
+
+/* ==========================================================================
    RENDER: STATUS BAR & KEYBOARD OVERLAYS
    ========================================================================== */
 function renderStatusbar() {
@@ -8319,6 +8524,7 @@ function renderStatusbar() {
     vpn: 'Network', theming: 'Themes', i18n: 'Language',
     translate: state.trView === 'setup' ? 'Translate Setup' : 'Translate',
     ai: state.aiView === 'setup' ? 'AI Setup' : 'AI Agent',
+    bots: 'Timeline',
     plugins: 'Plugins',
   }[state.scene] || 'Workspace';
 
@@ -8558,6 +8764,8 @@ function render() {
     renderTranslateTimelineScene();
   } else if (state.scene === 'translate' && state.trView === 'setup') {
     renderTranslateSetupScene();
+  } else if (state.scene === 'bots') {
+    renderBotsScene();
   } else if (state.scene === 'plugins') {
     renderPluginsScene();
   }
@@ -9144,6 +9352,10 @@ document.addEventListener('click', (e) => {
   else if (act === 'ai-run-script') { state.aiScriptRan = true; render(); }
   else if (act === 'ai-approve-redact') { state.aiRedactApproved = true; render(); }
   else if (act === 'toggle-ai-exa') { state.aiExaEnabled = !state.aiExaEnabled; render(); }
+  else if (act === 'bot-menu') { state.botView = 'menu'; render(); }
+  else if (act === 'bot-close') { state.botView = 'buttons'; render(); }
+  else if (act === 'bot-form') { state.botView = 'form'; render(); }
+  else if (act === 'bot-run') { state.botRan = state.botView === 'form' ? '/pause nightly 3' : '/rerun nightly'; state.botView = 'buttons'; render(); }
   else if (act === 'tr-open-setup') { state.scene = 'translate'; state.trView = 'setup'; state.trRoomPopOpen = false; state.trCtxMenuOpen = false; render(); }
   else if (act === 'tr-open-timeline') { state.scene = 'translate'; state.trView = 'timeline'; render(); }
   else if (act === 'tr-toggle-roompop') { state.trRoomPopOpen = !state.trRoomPopOpen; if (state.trRoomPopOpen) state.trCtxMenuOpen = false; render(); }

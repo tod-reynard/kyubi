@@ -5590,6 +5590,19 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       test gates pass without weakening Matrix transport isolation or
       E2EE guarantees.
 
+- [ ] Bots' commands, buttons and marks ([plan](docs/plans/bots.md),
+      [design mockup](docs/design/mockups/workspace.html); proposed
+      2026-12-25, the commands being built as D920). *Problem:* a bot's
+      commands have to be known by heart and typed as text, its buttons
+      are not shown, and nothing tells a bot from a person.
+      *Intended outcome:* commands of bots in the composer's `/` menu
+      (MSC4391), buttons with a form for values (MSC4604), a "Bot" tag
+      from what Kyubi knows already, and a typing line that says a bot
+      prepares a reply, behind `features.bots`. *Done when:* the four
+      steps of the plan's order of work are built and tested, each with
+      its record; the last one waits for the owner to read the drafts of
+      a profile field for bots and of a mark for AI-generated text.
+
 - [ ] Local machine translation with optional AI-agent LLM backend
       ([plan](docs/plans/machine-translation.md),
       [design mockup](docs/design/mockups/workspace.html),
