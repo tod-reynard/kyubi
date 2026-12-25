@@ -88,7 +88,7 @@ pub closed spec fn spec_digit(byte: u8) -> bool {
 /// words, or 0 where there is none: a vertical tab, a form feed, or, in
 /// UTF-8, U+00A0, U+1680, U+2000 to U+200B, U+2028, U+2029, U+202F, U+205F,
 /// U+3000 or U+FEFF.
-pub closed spec fn spec_wide(text: Seq<u8>, at: int) -> int {
+pub open(crate) spec fn spec_wide(text: Seq<u8>, at: int) -> int {
     if !(0 <= at < text.len()) {
         0
     } else if text[at] == 0x0bu8 || text[at] == 0x0cu8 {
@@ -104,7 +104,7 @@ pub closed spec fn spec_wide(text: Seq<u8>, at: int) -> int {
 
 /// CL-8 and CL-15. Whether three bytes are one of the characters of
 /// [`spec_wide`] that have three.
-pub closed spec fn spec_wide_three(a: u8, b: u8, c: u8) -> bool {
+pub open(crate) spec fn spec_wide_three(a: u8, b: u8, c: u8) -> bool {
     ||| a == 0xe1u8 && b == 0x9au8 && c == 0x80u8
     ||| a == 0xe2u8 && b == 0x80u8 && (0x80u8 <= c <= 0x8bu8 || c == 0xa8u8 || c == 0xa9u8 || c
         == 0xafu8)
@@ -114,7 +114,7 @@ pub closed spec fn spec_wide_three(a: u8, b: u8, c: u8) -> bool {
 }
 
 /// CL-8. Whether white space that parts no words ends right before `at`.
-pub closed spec fn spec_behind_wide(text: Seq<u8>, at: int) -> bool {
+pub open(crate) spec fn spec_behind_wide(text: Seq<u8>, at: int) -> bool {
     spec_wide(text, at - 1) == 1 || spec_wide(text, at - 2) == 2 || spec_wide(text, at - 3) == 3
 }
 
@@ -268,12 +268,12 @@ pub closed spec fn spec_hidden_flag(
 /// CL-2. Whether a long name can be typed: it is not empty, starts with no
 /// `-`, and holds no `=` and no white space that parts words. A flag with any
 /// other name is found by its letter alone.
-pub closed spec fn spec_typable(long: Seq<u8>) -> bool {
+pub open(crate) spec fn spec_typable(long: Seq<u8>) -> bool {
     long.len() > 0 && long[0] != b'-' && spec_typable_from(long, 0)
 }
 
 /// CL-2. Whether a long name holds no `=` and no white space from `at` on.
-pub closed spec fn spec_typable_from(long: Seq<u8>, at: int) -> bool
+pub open(crate) spec fn spec_typable_from(long: Seq<u8>, at: int) -> bool
     decreases long.len() - at,
 {
     at >= long.len() || long[at] != b'=' && !spec_space(long[at]) && spec_typable_from(long, at + 1)
@@ -4556,6 +4556,84 @@ pub proof fn lemma_cl11_only_over_a_mention_list(
         },
 {
     lemma_fits(text.len() as int, mentions);
+}
+
+/// CL-6 and CL-8, for the values below: a command that has a last text and
+/// neither a flag nor an argument, as a bot's may (component 160).
+pub open(crate) spec fn spec_text_alone() -> TableModel {
+    TableModel {
+        flags: Seq::empty(),
+        arguments: Arguments::None,
+        follows: Follows::Reason { needed: false, flag: None },
+    }
+}
+
+/// CL-6 and CL-8, for the values below: nothing but a text, from `at` on.
+pub open(crate) spec fn spec_text_from(at: usize) -> Result<ReadingModel, Mistake> {
+    Ok(ReadingModel { flags: Seq::empty(), args: Seq::empty(), rest: Some(at) })
+}
+
+/// CL-6 and CL-8, in values, for a command without flags whose last text is a
+/// reason and no message: `--` still ends the flags, and what looks like one is
+/// refused unless it is quoted or stands behind `--`.
+pub proof fn lemma_cl8_no_flags_in_values()
+    ensures
+// `t`.
+
+        spec_read(spec_text_alone(), seq![b't'], 0, Seq::empty()) == spec_text_from(0),
+        // `-- t`.
+        spec_read(spec_text_alone(), seq![b'-', b'-', b' ', b't'], 0, Seq::empty())
+            == spec_text_from(3),
+        // `-- --a`.
+        spec_read(spec_text_alone(), seq![b'-', b'-', b' ', b'-', b'-', b'a'], 0, Seq::empty())
+            == spec_text_from(3),
+        // `t "--a"`.
+        spec_read(
+            spec_text_alone(),
+            seq![b't', b' ', b'"', b'-', b'-', b'a', b'"'],
+            0,
+            Seq::empty(),
+        ) == spec_text_from(0),
+        // `-5`.
+        spec_read(spec_text_alone(), seq![b'-', b'5'], 0, Seq::empty()) == spec_text_from(0),
+        // `t --a`.
+        spec_read(spec_text_alone(), seq![b't', b' ', b'-', b'-', b'a'], 0, Seq::empty()) == Err::<
+            ReadingModel,
+            Mistake,
+        >(Mistake { kind: MistakeKind::FlagInReason, span: spec_plain(2, 5) }),
+        // `--a`.
+        spec_read(spec_text_alone(), seq![b'-', b'-', b'a'], 0, Seq::empty()) == Err::<
+            ReadingModel,
+            Mistake,
+        >(Mistake { kind: MistakeKind::UnknownFlag, span: spec_plain(0, 3) }),
+{
+    assert(spec_read_whole(spec_text_alone(), seq![b't'], 0, Seq::empty()) == spec_text_from(0))
+        by (compute_only);
+    assert(spec_read_whole(spec_text_alone(), seq![b'-', b'-', b' ', b't'], 0, Seq::empty())
+        == spec_text_from(3)) by (compute_only);
+    assert(spec_read_whole(
+        spec_text_alone(),
+        seq![b'-', b'-', b' ', b'-', b'-', b'a'],
+        0,
+        Seq::empty(),
+    ) == spec_text_from(3)) by (compute_only);
+    assert(spec_read_whole(
+        spec_text_alone(),
+        seq![b't', b' ', b'"', b'-', b'-', b'a', b'"'],
+        0,
+        Seq::empty(),
+    ) == spec_text_from(0)) by (compute_only);
+    assert(spec_read_whole(spec_text_alone(), seq![b'-', b'5'], 0, Seq::empty()) == spec_text_from(
+        0,
+    )) by (compute_only);
+    assert(spec_read_whole(spec_text_alone(), seq![b't', b' ', b'-', b'-', b'a'], 0, Seq::empty())
+        == Err::<ReadingModel, Mistake>(
+        Mistake { kind: MistakeKind::FlagInReason, span: spec_plain(2, 5) },
+    )) by (compute_only);
+    assert(spec_read_whole(spec_text_alone(), seq![b'-', b'-', b'a'], 0, Seq::empty()) == Err::<
+        ReadingModel,
+        Mistake,
+    >(Mistake { kind: MistakeKind::UnknownFlag, span: spec_plain(0, 3) })) by (compute_only);
 }
 
 /// CL-12, in values: a quotation with an escaped mark, with an escaped
