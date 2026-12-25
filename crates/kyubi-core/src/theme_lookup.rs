@@ -4,13 +4,14 @@
 //! what order, which value wins, and the nearest colour that can be read.
 //!
 //! Component 156 of [verification.md](../../../docs/verification.md),
-//! properties TK-1 to TK-9, from D881 and D883 and the plan
+//! properties TK-1 to TK-10, from D881, D883 and D885 and the plan
 //! ([runtime-theming.md](../../../docs/plans/runtime-theming.md)).
 //! The shell reads the theme files and hands their ids over as
 //! [`ThemeEntry`]s. It asks [`part_order`] once for each part of a theme
 //! (colours, shape, text, icons, window), builds one row of values for each
 //! theme named, and asks [`merge_layers`] for the values. [`readable`]
-//! answers for a colour that Kyubi has to change so that it can be read.
+//! answers for a colour that Kyubi has to change so that it can be read, and
+//! [`mark_colour`] for the colour of a security mark, which always has one.
 //!
 //! The luminance of a colour is the rich-text sanitizer's (HS-7), from its
 //! integer table, so nothing here is floating point.
@@ -284,14 +285,24 @@ pub closed spec fn spec_first_times(places: Seq<usize>) -> Seq<usize>
     }
 }
 
-/// TK-4. The place of Kyubi's own theme as a list: empty when the list of
-/// themes does not have it.
-pub closed spec fn spec_kyubi(themes: Seq<ThemeEntry>, kyubi: usize) -> Seq<usize> {
-    if kyubi < themes.len() {
-        seq![kyubi]
-    } else {
-        Seq::empty()
+/// TK-4. The place of Kyubi's own theme as a list: the first bundled theme
+/// with its id, and empty when no bundled theme has it. A theme of the
+/// user's own with that id is never the one.
+pub closed spec fn spec_kyubi(themes: Seq<ThemeEntry>, kyubi: Seq<char>) -> Seq<usize> {
+    match spec_first_of(themes, kyubi, false, 0) {
+        Some(place) => seq![place],
+        None => Seq::empty(),
     }
+}
+
+/// TK-4, a second time: whether the theme at `place` is Kyubi's own, said of
+/// the themes and not of a search: it is bundled, it has the id, and no
+/// bundled theme before it has.
+pub closed spec fn spec_is_kyubis(themes: Seq<ThemeEntry>, kyubi: Seq<char>, place: usize) -> bool {
+    &&& place < themes.len()
+    &&& !themes[place as int].own
+    &&& themes[place as int].id@ == kyubi
+    &&& forall|i: int| 0 <= i < place ==> (#[trigger] themes[i]).own || themes[i].id@ != kyubi
 }
 
 /// TK-4, a second time: `places` without those that `taken` holds.
@@ -399,6 +410,35 @@ pub closed spec fn spec_readable(colour: Rgb, backs: Seq<Rgb>, need: Contrast) -
     spec_readable_from(colour, backs, need, 0)
 }
 
+/// TK-10. The colour of a security mark on the surface it is drawn on: in
+/// high contrast the readable colour for 7:1 where there is one, and
+/// otherwise the readable colour for 4.5:1.
+pub closed spec fn spec_mark_colour(colour: Rgb, back: Rgb, high_contrast: bool) -> Rgb {
+    let strict = spec_readable(colour, seq![back], Contrast::Seven);
+    if high_contrast && strict is Some {
+        strict->Some_0
+    } else {
+        spec_readable(colour, seq![back], Contrast::FourAndAHalf)->Some_0
+    }
+}
+
+/// TK-10, a second time: what a mark is made to have on a surface. It is
+/// 7:1 in high contrast where white or black has that on the surface, and
+/// 4.5:1 otherwise. The mark's own colour has no say in it.
+pub closed spec fn spec_mark_need(back: Rgb, high_contrast: bool) -> Contrast {
+    let white = Rgb { red: 255, green: 255, blue: 255 };
+    let black = Rgb { red: 0, green: 0, blue: 0 };
+    if high_contrast && (spec_contrasts(white, back, Contrast::Seven) || spec_contrasts(
+        black,
+        back,
+        Contrast::Seven,
+    )) {
+        Contrast::Seven
+    } else {
+        Contrast::FourAndAHalf
+    }
+}
+
 /// Finds the chain of a theme: the theme that `id` names, the one that it
 /// extends, and so on.
 ///
@@ -424,15 +464,17 @@ pub fn theme_chain(themes: &[ThemeEntry], id: &str) -> (r: ThemeChain)
 /// Finds the themes that give one part of the interface its values, in the
 /// order in which they count. `from` is the id of the theme that the part is
 /// taken from, if it is taken from one, `chosen` the id of the chosen theme,
-/// and `kyubi` the place of Kyubi's own bundled theme in `themes`.
+/// and `kyubi` the id of Kyubi's own theme.
 ///
-/// - TK-4: first the chain of `from`, then the chain of `chosen`, then the
-///   theme at `kyubi`, each theme only where it comes first. Where Kyubi's
-///   theme is in one of the chains, it stands there and not at the end. A
-///   `kyubi` past the end of the list adds nothing. The answer holds both
-///   chains, so that their faults can be told.
+/// - TK-4: first the chain of `from`, then the chain of `chosen`, then
+///   Kyubi's own theme, each theme only where it comes first. Kyubi's own is
+///   the first bundled entry with the id `kyubi`; a theme of the user's own
+///   with that id is never taken for it. Where it is in one of the chains, it
+///   stands there and not at the end. When no bundled entry has the id,
+///   nothing is added: the order is the two chains and may be empty. The
+///   answer holds both chains, so that their faults can be told.
 /// - TK-9: the function has no precondition and never panics.
-pub fn part_order(themes: &[ThemeEntry], from: Option<&str>, chosen: &str, kyubi: usize) -> (r:
+pub fn part_order(themes: &[ThemeEntry], from: Option<&str>, chosen: &str, kyubi: &str) -> (r:
     PartOrder)
     ensures
 // The two chains, as `theme_chain` answers them.
@@ -442,34 +484,43 @@ pub fn part_order(themes: &[ThemeEntry], from: Option<&str>, chosen: &str, kyubi
         spec_of_chain(r.chosen) == spec_chain(themes@, chosen@),
         // TK-4, a part that is not taken from another theme.
         from is None ==> r.places@ == spec_first_times(
-            r.chosen.places@ + spec_kyubi(themes@, kyubi),
+            r.chosen.places@ + spec_kyubi(themes@, kyubi@),
         ),
         // TK-4, a part that is.
         from is Some ==> r.places@ == spec_first_times(
-            r.from->Some_0.places@ + r.chosen.places@ + spec_kyubi(themes@, kyubi),
+            r.from->Some_0.places@ + r.chosen.places@ + spec_kyubi(themes@, kyubi@),
         ),
         // TK-4, a second time: the first chain whole, then what is new of
-        // the second, then Kyubi's theme unless one of them had it.
+        // the second, then Kyubi's own theme unless one of them had it, and
+        // nothing more when no bundled theme has its id.
         ({
             let first = if from is Some {
                 r.from->Some_0.places@
             } else {
                 Seq::empty()
             };
-            let last = if kyubi < themes@.len() && !first.contains(kyubi)
-                && !r.chosen.places@.contains(kyubi) {
-                seq![kyubi]
-            } else {
-                Seq::empty()
-            };
-            r.places@ == first + spec_without(r.chosen.places@, first) + last
+            let both = first + spec_without(r.chosen.places@, first);
+            &&& !spec_has(themes@, kyubi@, false) ==> r.places@ == both
+            &&& forall|place: usize| #[trigger]
+                spec_is_kyubis(themes@, kyubi@, place) ==> r.places@ == if both.contains(place) {
+                    both
+                } else {
+                    both.push(place)
+                }
         }),
         // TK-4. Every place is one of the list, and none comes twice.
         forall|k: int| 0 <= k < r.places@.len() ==> #[trigger] r.places@[k] < themes@.len(),
         r.places@.no_duplicates(),
-        // TK-4. Kyubi's theme is among them whenever the list has it, so
-        // the order is then never empty.
-        kyubi < themes@.len() ==> r.places@.contains(kyubi),
+        // TK-4. Kyubi's own theme is among them whenever a bundled theme has
+        // its id, so the order is then never empty.
+        spec_has(themes@, kyubi@, false) ==> exists|k: int|
+            0 <= k < r.places@.len() && spec_is_kyubis(themes@, kyubi@, #[trigger] r.places@[k]),
+        // TK-4. A theme of the user's own, whatever its id, is among them
+        // only because one of the two chains has it.
+        forall|k: int|
+            0 <= k < r.places@.len() && themes@[(#[trigger] r.places@[k]) as int].own
+                ==> r.chosen.places@.contains(r.places@[k]) || (r.from matches Some(chain)
+                && chain.places@.contains(r.places@[k])),
 {
     let _ = (themes, from, chosen, kyubi);
     PartOrder {
@@ -557,6 +608,63 @@ pub fn readable(colour: Rgb, backs: &[Rgb], need: Contrast) -> (r: Option<Rgb>)
 {
     let _ = (colour, backs, need);
     None
+}
+
+/// Finds the colour in which a security mark is drawn on a surface. `colour`
+/// is the mark's colour, `back` the one surface it is drawn on, and
+/// `high_contrast` whether the colour scheme in use is one of high contrast.
+///
+/// - TK-10: the answer is the colour that [`readable`] finds on that surface
+///   alone, for 4.5:1, or in high contrast for 7:1 where any mix has that.
+///   It always has 4.5:1, since white or black has it on every single
+///   colour, so there is always an answer. In high contrast it has 7:1
+///   whenever any mix has it, which is where white or black does. A colour
+///   that has the contrast is not changed.
+/// - TK-9: the function has no precondition and never panics.
+pub fn mark_colour(colour: Rgb, back: Rgb, high_contrast: bool) -> (r: Rgb)
+    ensures
+        r == spec_mark_colour(colour, back, high_contrast),
+        // TK-10, a second time: 4.5:1, whatever the colours are.
+        spec_contrasts(r, back, Contrast::FourAndAHalf),
+        // TK-10. In high contrast 7:1 whenever any mix has it.
+        high_contrast && (exists|steps: int, pole: Pole|
+            0 <= steps <= 255 && spec_contrasts(
+                #[trigger] spec_mix(colour, pole, steps),
+                back,
+                Contrast::Seven,
+            )) ==> spec_contrasts(r, back, Contrast::Seven),
+        // TK-10, a second time: and that is exactly where white or black
+        // has it.
+        high_contrast ==> (spec_contrasts(r, back, Contrast::Seven) <==> spec_mark_need(
+            back,
+            true,
+        ) is Seven),
+        // TK-10, a second time: the need said of the surface alone, and the
+        // answer the mix that has it after the fewest steps, white before
+        // black.
+        ({
+            let need = spec_mark_need(back, high_contrast);
+            &&& spec_contrasts(r, back, need)
+            &&& spec_contrasts(colour, back, need) ==> r == colour
+            &&& exists|steps: int|
+                {
+                    &&& 0 <= steps <= 255
+                    &&& r == #[trigger] spec_mix(colour, Pole::White, steps) || (r == spec_mix(
+                        colour,
+                        Pole::Black,
+                        steps,
+                    ) && !spec_contrasts(spec_mix(colour, Pole::White, steps), back, need))
+                    &&& forall|fewer: int, pole: Pole|
+                        0 <= fewer < steps ==> !spec_contrasts(
+                            #[trigger] spec_mix(colour, pole, fewer),
+                            back,
+                            need,
+                        )
+                }
+        }),
+{
+    let _ = (back, high_contrast);
+    colour
 }
 
 /// TK-1 and TK-3, D881's rule in values: the user's own `x`, a changed copy
@@ -664,6 +772,54 @@ pub proof fn lemma_tk4_in_values()
 {
 }
 
+/// TK-4, in values, D885's two rules. The user's own `kyubi`, which extends
+/// the bundled one or nothing, and a bundled `nord`: under `nord` the
+/// bundled `kyubi` is the last theme and the user's own is none of them; the
+/// user's own, chosen, stands before the bundled one; and without a bundled
+/// `kyubi` nothing follows `nord`. And a part taken from a theme that extends
+/// `kyubi` has Kyubi's values before the chosen theme's, while one taken from
+/// a theme that extends nothing has them after.
+pub proof fn lemma_tk4_the_last_theme_is_the_bundled_one(
+    themes: Seq<ThemeEntry>,
+    kyubi: Seq<char>,
+    nord: Seq<char>,
+    aizome: Seq<char>,
+)
+    requires
+        kyubi != nord && kyubi != aizome && nord != aizome,
+        themes.len() == 4,
+        themes[0].id@ == kyubi && themes[0].own,
+        themes[1].id@ == nord && !themes[1].own && spec_extends(themes[1]) is None,
+        themes[2].id@ == kyubi && spec_extends(themes[2]) is None,
+        themes[3].id@ == aizome && !themes[3].own,
+    ensures
+// The one at 2 is bundled.
+
+        !themes[2].own ==> spec_first_times(spec_chain(themes, nord).0 + spec_kyubi(themes, kyubi))
+            == seq![1usize, 2usize],
+        !themes[2].own && (spec_extends(themes[0]) is None || spec_extends(themes[0]) == Some(
+            kyubi,
+        )) ==> spec_first_times(spec_chain(themes, kyubi).0 + spec_kyubi(themes, kyubi)) == seq![
+            0usize,
+            2usize,
+        ],
+        // It is the user's own too, so none is.
+        themes[2].own ==> spec_first_times(spec_chain(themes, nord).0 + spec_kyubi(themes, kyubi))
+            == seq![1usize],
+        // A part taken from `aizome` under `nord`.
+        !themes[2].own && spec_extends(themes[3]) is None ==> spec_first_times(
+            spec_chain(themes, aizome).0 + spec_chain(themes, nord).0 + spec_kyubi(themes, kyubi),
+        ) == seq![3usize, 1usize, 2usize],
+        // Its `extends = "kyubi"` names the user's own `kyubi`, which here
+        // extends the bundled one.
+        !themes[2].own && spec_extends(themes[3]) == Some(kyubi) && spec_extends(themes[0]) == Some(
+            kyubi,
+        ) ==> spec_first_times(
+            spec_chain(themes, aizome).0 + spec_chain(themes, nord).0 + spec_kyubi(themes, kyubi),
+        ) == seq![3usize, 0usize, 2usize, 1usize],
+{
+}
+
 /// TK-6, in values: the ends, and the rounding of the first step, of one in
 /// the middle and of the last but one.
 pub proof fn lemma_tk6_mixes_in_values()
@@ -752,6 +908,41 @@ pub proof fn lemma_tk8_black_and_white_at_seven(colour: Rgb)
             seq![Rgb { red: 0, green: 0, blue: 0 }, Rgb { red: 255, green: 255, blue: 255 }],
             Contrast::Seven,
         ) is None,
+{
+}
+
+/// TK-10: white or black has 4.5:1 on every single colour, which is why a
+/// mark always has an answer.
+pub proof fn lemma_tk10_white_or_black_can_be_read(back: Rgb)
+    ensures
+        spec_contrasts(Rgb { red: 255, green: 255, blue: 255 }, back, Contrast::FourAndAHalf)
+            || spec_contrasts(Rgb { red: 0, green: 0, blue: 0 }, back, Contrast::FourAndAHalf),
+{
+}
+
+/// TK-10, in values, with the greys known for WCAG's ratios. `#888888` on
+/// white becomes `#767676`, and in high contrast `#595959`, as `#767676`
+/// itself does, though it has 4.5:1. A mark in the
+/// colour of its surface, which could not be seen at all: on `#5a5a5a`,
+/// where neither white nor black has 7:1, it becomes `#d1d1d1` in high
+/// contrast as well; on `#595959`, the lightest grey on which white has 7:1,
+/// it becomes white in high contrast; and on `#959595`, the darkest on which
+/// black has it, black. White on `#5a5a5a` stays white.
+pub proof fn lemma_tk10_marks_in_values()
+    ensures
+        ({
+            let grey = |v: u8| Rgb { red: v, green: v, blue: v };
+            let white = grey(255);
+            &&& spec_mark_colour(grey(0x88), white, false) == grey(0x76)
+            &&& spec_mark_colour(grey(0x88), white, true) == grey(0x59)
+            &&& spec_mark_colour(grey(0x76), white, false) == grey(0x76)
+            &&& spec_mark_colour(grey(0x76), white, true) == grey(0x59)
+            &&& spec_mark_colour(grey(0x5a), grey(0x5a), false) == grey(0xd1)
+            &&& spec_mark_colour(grey(0x5a), grey(0x5a), true) == grey(0xd1)
+            &&& spec_mark_colour(grey(0x59), grey(0x59), true) == white
+            &&& spec_mark_colour(grey(0x95), grey(0x95), true) == grey(0)
+            &&& spec_mark_colour(white, grey(0x5a), true) == white
+        }),
 {
 }
 

@@ -5771,6 +5771,23 @@ document in brackets at the end of an entry is the one that raised it.
   D881 says. Recommended: (a). [verification.md, Theme lookup]
   *Settled 2026-12-25 by [D885](architecture.md#decision-records):* (a).
 
+- **Q1172. What is a security mark drawn on where the window is
+  see-through?** (Raised 2026-12-25 with component 156,
+  [D884, D885](architecture.md#decision-records).) D885 makes a mark
+  readable on the one surface it is drawn on, and that needs a surface
+  with one colour. In a see-through navigator or status bar, what lies
+  behind the window shines through, and no colour is sure to be seen on
+  it. A theme asks for the see-through window, so a stranger's theme
+  could bring this about. (a) Give each mark in a see-through part a
+  small solid ground of its own, painted in the theme's surface colour
+  without its opacity, and ask for that colour. Or: (b) ask `readable`
+  for 4.5:1 on black and on white together, as the plan does for text,
+  which leaves nearly only one middle brightness, so that the three
+  marks look much alike, and draw a solid ground where it answers that
+  there is none. Recommended: (a). Needed only when see-through windows
+  are built; until then every surface is solid. [verification.md, Theme
+  lookup]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
