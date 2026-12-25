@@ -7,10 +7,10 @@
 //!
 //! One task of the account ([`Watch`]) reads the identity of everybody the
 //! SDK follows once after a start, and of each person again whose identity
-//! the SDK says is new or changed. From the store alone: nothing here asks
-//! the homeserver, but for the members of a room before the first encrypted
-//! message to it, and that only while somebody's changed identity could hold
-//! it back. Where a person stands, what a room says, what is held back and
+//! the SDK says is new or changed, and those of a room's members it did not
+//! follow then. From the store alone: nothing here asks the homeserver, but
+//! for the members of a room that is opened or written in, and that only
+//! while somebody's changed identity could hold it back. Where a person stands, what a room says, what is held back and
 //! what an answer does are the core's answers
 //! (`kyubi_core::identity_change`, CK-1 to CK-10).
 //!
@@ -24,16 +24,19 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures_util::StreamExt as _;
+use futures_util::stream::FuturesUnordered;
 use kyubi_core::identity_change::{
     Answer, Hold, IdentityFacts, Notice, Outgoing, Owed, Seen, Settlement, Standing, held, notice,
     own_alert, remembers, settle, standing, still_owed,
 };
 use kyubi_core::notify::RoomEncryption;
 use kyubi_core::person::SendTo;
+use matrix_sdk::encryption::identities::UserIdentity as OuterIdentity;
 use matrix_sdk::ruma::events::room::encryption::SyncRoomEncryptionEvent;
 use matrix_sdk::ruma::events::room::member::{MembershipState, SyncRoomMemberEvent};
-use matrix_sdk::ruma::{OwnedUserId, UserId};
-use matrix_sdk::{Client, Room};
+use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, UserId};
+use matrix_sdk::{Client, Room, RoomMemberships};
+use matrix_sdk_base::crypto::types::MasterPubkey;
 use matrix_sdk_base::crypto::{RoomIdentityProvider as _, UserIdentity};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -50,7 +53,8 @@ use crate::storage::sealed::{Purpose, open, seal};
 /// identifier, and not the client.
 const OWED_KEY: &[u8] = b"identity.owed.v1";
 
-/// How long the first encrypted message to a room waits for its members.
+/// How long an encrypted message to a room waits for its members. The
+/// request goes on after that, for the next one.
 const MEMBERS_WAIT: Duration = Duration::from_secs(5);
 
 /// The steps an error of the account's stores names.
@@ -121,6 +125,9 @@ pub enum IdentityCommand {
     },
     /// The user takes note that the account's own identity was replaced.
     NoteOwn {
+        /// The number of the identity that was shown
+        /// ([`AccountEvent::OwnIdentity`]).
+        shown: u64,
         /// Answered when that is stored.
         done: oneshot::Sender<CryptoOutcome>,
     },
@@ -154,6 +161,11 @@ impl From<StoredOwed> for Owed {
 
 type OwedPeople = BTreeMap<OwnedUserId, StoredOwed>;
 
+/// The number of a person and their master key that were not seen before.
+fn number() -> u64 {
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
+}
+
 /// What was last read of a person who has an identity.
 struct Known {
     /// Their master key.
@@ -169,24 +181,27 @@ struct State {
     owed: Option<OwedPeople>,
     /// The people whose identity was read.
     people: HashMap<OwnedUserId, Known>,
-    /// Those whose identity could not be read.
-    unread: HashSet<OwnedUserId>,
-    /// Whom the SDK follows could not be read.
-    unlisted: bool,
-    /// Somebody's identity was asked for while the account had no room, and
-    /// so no way to it.
-    roomless: bool,
+    /// Everybody whose latest reading succeeded, whether or not they have an
+    /// identity.
+    read: HashSet<OwnedUserId>,
+    /// The own identity, or what is owed, could not be read, on which
+    /// everybody's standing hangs.
+    baseless: bool,
     /// Whether this device trusts the account's own identity.
     own_verified: bool,
-    /// Whether the own identity was replaced by one this device does not
-    /// trust.
-    own_replaced: bool,
+    /// The account's own master key and its number.
+    own_key: Option<(String, u64)>,
+    /// The number of the own identity, where it replaced one this device
+    /// had trusted.
+    own_replaced: Option<u64>,
     /// Whether a reset of it runs here.
     resetting: bool,
     /// What the window was told of it.
-    own_told: bool,
+    own_told: Option<u64>,
     /// The rooms that were opened, with what the window was told of each.
     rooms: HashMap<RoomKey, Option<IdentityNotice>>,
+    /// The rooms whose members the homeserver is being asked for.
+    loading: HashSet<OwnedRoomId>,
 }
 
 impl State {
@@ -210,6 +225,8 @@ enum Look {
     Person(OwnedUserId),
     /// Everybody's.
     Everybody,
+    /// What the opened rooms say, since somebody stands elsewhere now.
+    Moved,
     /// A room that was opened, whose notice the window wants.
     Opened(Room),
     /// A room whose members or encryption changed.
@@ -232,6 +249,10 @@ pub struct Identities {
     /// answer does is done to the identity it was decided about.
     turn: Arc<tokio::sync::Mutex<()>>,
     look: mpsc::UnboundedSender<Look>,
+    /// The rooms whose members are to be asked for, and the word that one
+    /// of these requests has ended.
+    loads: mpsc::UnboundedSender<Room>,
+    loaded: watch::Sender<()>,
     /// Whether everything the SDK has told of was read.
     settled: watch::Receiver<bool>,
 }
@@ -240,7 +261,19 @@ pub struct Identities {
 pub(crate) struct Watch {
     identities: Identities,
     looks: mpsc::UnboundedReceiver<Look>,
+    loads: mpsc::UnboundedReceiver<Room>,
     settled: watch::Sender<bool>,
+}
+
+/// What the [`Watch`] has yet to do.
+#[derive(Default)]
+struct Due {
+    people: BTreeSet<OwnedUserId>,
+    rooms: HashMap<RoomKey, Room>,
+    everybody: bool,
+    own: bool,
+    /// Whether what the opened rooms say may have changed.
+    moved: bool,
 }
 
 impl Identities {
@@ -254,6 +287,7 @@ impl Identities {
         key: Arc<StoreKey>,
     ) -> (Self, Watch) {
         let (look, looks) = mpsc::unbounded_channel();
+        let (loads, to_load) = mpsc::unbounded_channel();
         let (settled, is_settled) = watch::channel(false);
         let identities = Self {
             client,
@@ -264,11 +298,14 @@ impl Identities {
             state: Arc::default(),
             turn: Arc::default(),
             look,
+            loads,
+            loaded: watch::Sender::new(()),
             settled: is_settled,
         };
         let watch = Watch {
             identities: identities.clone(),
             looks,
+            loads: to_load,
             settled,
         };
         (identities, watch)
@@ -313,56 +350,40 @@ impl Identities {
         }
         let mut settled = self.settled.clone();
         // An account that is stopping sends nothing.
-        settled
-            .wait_for(|settled| *settled)
-            .await
-            .map_err(|_| HeldBack::IdentityUnread)?;
-        let (mut looked, unlisted) = {
+        let settled = settled.wait_for(|settled| *settled).await;
+        settled.map_err(|_stopped| HeldBack::IdentityUnread)?;
+        // Somebody could hold the message back, so it counts who is here.
+        // The SDK asks for the same list before it encrypts.
+        let (baseless, warned) = {
             let state = self.state();
-            let mut looked: Vec<(OwnedUserId, Option<Seen>)> = state
-                .warned()
-                .into_iter()
-                .filter(|(_, seen)| self.held(what, &[seen.standing], encryption).is_some())
-                .map(|(user, seen)| (user, Some(seen)))
-                .collect();
-            looked.extend(state.unread.iter().map(|user| (user.clone(), None)));
-            (looked, state.unlisted || state.roomless)
+            let mut warned = state.warned().into_iter();
+            let holds = |seen: Seen| self.held(what, &[seen.standing], encryption).is_some();
+            (state.baseless, warned.any(|(_, seen)| holds(seen)))
         };
-        if unlisted {
+        if baseless {
             self.ask(Look::Everybody);
             return Err(HeldBack::IdentityUnread);
         }
-        if looked.is_empty() {
-            return Ok(());
-        }
-        // Somebody could hold the message back, so it counts who is here.
-        // The SDK asks for the same list before it encrypts.
-        let listed = room.are_members_synced()
-            || matches!(
-                tokio::time::timeout(MEMBERS_WAIT, room.sync_members()).await,
-                Ok(Ok(()))
-            );
-        let mut standings = Vec::new();
-        let mut unread = Vec::new();
-        for (user, seen) in looked.drain(..) {
-            if self.member(room, &user).await?.is_some() {
-                match seen {
-                    Some(seen) => standings.push(seen.standing),
-                    None => unread.push(user),
-                }
-            }
-        }
-        match self.held(what, &standings, encryption) {
-            Some(Hold::Broken) => Err(HeldBack::IdentityBroken),
-            Some(Hold::Lapsed) => Err(HeldBack::VerificationLapsed),
-            None if listed && unread.is_empty() => Ok(()),
-            None => {
-                for user in unread {
-                    self.ask(Look::Person(user));
-                }
-                Err(HeldBack::IdentityUnread)
-            }
-        }
+        let listed = !warned || self.members_known(room).await;
+        let members = self.members(room).await?;
+        self.read_missing(&members).await;
+        let (standings, read) = {
+            let state = self.state();
+            let known = members.iter().filter_map(|user| state.people.get(user));
+            let standings: Vec<Standing> = known.map(|known| known.seen.standing).collect();
+            let read = members.iter().all(|user| state.read.contains(user));
+            (standings, read)
+        };
+        let refused = match self.held(what, &standings, encryption) {
+            Some(Hold::Broken) => HeldBack::IdentityBroken,
+            Some(Hold::Lapsed) => HeldBack::VerificationLapsed,
+            None if listed && read => return Ok(()),
+            None => return Err(HeldBack::IdentityUnread),
+        };
+        // The members may have come in only now, and then the room has not
+        // said yet why it holds back, nor how to settle it.
+        self.ask(Look::Room(room.clone()));
+        Err(refused)
     }
 
     fn held(
@@ -376,7 +397,7 @@ impl Identities {
 
     /// `user` as a member of `room`, joined or invited, from the store.
     async fn member(&self, room: &Room, user: &UserId) -> Result<Option<Person>, HeldBack> {
-        let member = room.get_member_no_sync(user).await.map_err(|_| {
+        let member = room.get_member_no_sync(user).await.map_err(|_unreadable| {
             unread("member");
             HeldBack::IdentityUnread
         })?;
@@ -395,22 +416,39 @@ impl Identities {
 
     /// Carries out the user's `answer` for each of `people`, as the core
     /// decides for the identity they were shown.
+    ///
+    /// # Errors
+    ///
+    /// The first that came up; the others are carried out all the same.
+    /// [`CryptoError::IdentityMoved`] where somebody stands elsewhere by now
+    /// and there still is something to say of them.
     pub(super) async fn answer(
         &self,
         answer: Answer,
         people: Vec<(UserKey, Seen)>,
     ) -> CryptoOutcome {
+        let mut outcome = Ok(());
         for (user, shown) in people {
-            let user = self.keys.user_id(user).ok_or(CryptoError::UnknownUser)?;
-            let turn = self.turn.lock().await;
-            if let Some((identity, now)) = self.read(&user).await? {
-                self.carry_out(&user, &identity, settle(answer, shown, now))
-                    .await?;
-            }
-            drop(turn);
-            self.ask(Look::Person(user));
+            let done = self.answer_for(answer, user, shown).await;
+            outcome = outcome.and(done);
         }
-        Ok(())
+        outcome
+    }
+
+    async fn answer_for(&self, answer: Answer, user: UserKey, shown: Seen) -> CryptoOutcome {
+        let user = self.keys.user_id(user).ok_or(CryptoError::UnknownUser)?;
+        let turn = self.turn.lock().await;
+        let Some((identity, now)) = self.read(&user).await? else {
+            return Ok(());
+        };
+        let settlement = settle(answer, shown, now);
+        let done = self.carry_out(&user, &identity, settlement).await;
+        drop(turn);
+        self.ask(Look::Person(user));
+        if shown != now && now.standing != Standing::Fine {
+            return Err(CryptoError::IdentityMoved);
+        }
+        done
     }
 
     /// Does what a verification with `user` needs first (D873): writes that
@@ -432,6 +470,7 @@ impl Identities {
             return Ok(());
         };
         let shown = shown.unwrap_or(now);
+        // The reading has had the rooms told, where it brought this up.
         if shown != now {
             return Err(CryptoError::IdentityMoved);
         }
@@ -478,24 +517,30 @@ impl Identities {
 
     /// Takes note of the account's own replaced identity: this device no
     /// longer counts as having trusted the one before.
-    pub(super) async fn note_own(&self) -> CryptoOutcome {
+    /// `shown` is the number of the identity the alert was about.
+    ///
+    /// # Errors
+    ///
+    /// [`CryptoError::IdentityMoved`] where it was replaced once more since.
+    pub(super) async fn note_own(&self, shown: u64) -> CryptoOutcome {
         let _turn = self.turn.lock().await;
         let own = self.client.user_id().ok_or(CryptoError::NoSession)?;
-        let identity = self
-            .client
-            .encryption()
-            .get_user_identity(own)
-            .await
-            .map_err(CryptoError::at(READING))?
-            .ok_or(CryptoError::NoIdentity)?;
-        if identity.has_verification_violation() {
-            identity
-                .withdraw_verification()
-                .await
-                .map_err(CryptoError::at(SETTLING))?;
-            tracing::info!(name: log_events::ACCOUNT_IDENTITY_SETTLED, what = "own_noted");
-        }
+        // The next look at it tells the window.
         self.ask(Look::Person(own.to_owned()));
+        self.read_own(own).await?;
+        match self.state().own_replaced {
+            None => return Ok(()),
+            Some(now) if now != shown => return Err(CryptoError::IdentityMoved),
+            Some(_) => {}
+        }
+        let identity = self.client.encryption().get_user_identity(own).await;
+        let identity = identity.map_err(CryptoError::at(READING))?;
+        identity
+            .ok_or(CryptoError::NoIdentity)?
+            .withdraw_verification()
+            .await
+            .map_err(CryptoError::at(SETTLING))?;
+        tracing::info!(name: log_events::ACCOUNT_IDENTITY_SETTLED, what = "own_noted");
         Ok(())
     }
 
@@ -510,12 +555,15 @@ impl Identities {
             .get_custom_value(OWED_KEY)
             .await
             .map_err(CryptoError::at(READING))?;
-        // What does not open was sealed with another key than the account's:
-        // it is not this account's record.
-        let owed = sealed
-            .and_then(|sealed| open(self.key.as_bytes(), Purpose::OwedVerifications, &sealed).ok())
-            .and_then(|json| serde_json::from_slice(&json).ok())
-            .unwrap_or_default();
+        // One that does not open is no word that nothing is owed: whose
+        // verification it held back a room for is not known, so nobody
+        // counts as read.
+        let owed = match sealed {
+            None => OwedPeople::new(),
+            Some(sealed) => open(self.key.as_bytes(), Purpose::OwedVerifications, &sealed)
+                .map_err(CryptoError::at(READING))
+                .and_then(|json| serde_json::from_slice(&json).map_err(CryptoError::at(READING)))?,
+        };
         self.state().owed.get_or_insert(owed);
         Ok(())
     }
@@ -559,14 +607,12 @@ impl Identities {
     /// identity of theirs. The caller holds the turn.
     async fn read(&self, user: &UserId) -> Result<Option<(UserIdentity, Seen)>, CryptoError> {
         let result = self.read_now(user).await;
-        let mut state = self.state();
         if result.is_err() {
             unread("identity");
-            state.unread.insert(user.to_owned());
+            self.state().read.remove(user);
         } else {
-            state.unread.remove(user);
+            self.state().read.insert(user.to_owned());
         }
-        drop(state);
         result
     }
 
@@ -575,19 +621,17 @@ impl Identities {
         let identity = self.identity(user).await?;
         let Some(identity) = identity else {
             // The next identity of theirs is a first one (CK-7).
-            self.state().people.remove(user);
+            let before = self.state().people.remove(user);
+            self.tell_if_moved(before.map(|known| known.seen), None);
             return Ok(None);
         };
-        let master = master(&identity)
-            .get_first_key()
-            .map(|key| key.to_base64())
-            .unwrap_or_default();
+        let master = master(&identity);
         let (before, facts, key) = {
             let state = self.state();
             let before = state.people.get(user);
             let key = before
                 .filter(|known| known.master == master)
-                .map_or_else(|| LAST.fetch_add(1, Ordering::Relaxed) + 1, |k| k.seen.key);
+                .map_or_else(number, |known| known.seen.key);
             let owed = state.owed.as_ref().and_then(|owed| owed.get(user));
             let facts = facts(&identity, state.own_verified, owed.copied().map(Into::into));
             (before.map(|known| known.seen), facts, key)
@@ -605,7 +649,75 @@ impl Identities {
         self.state()
             .people
             .insert(user.to_owned(), Known { master, seen });
+        self.tell_if_moved(before, Some(seen));
         Ok(Some((identity, seen)))
+    }
+
+    /// Has the opened rooms looked at again where what is to be said of a
+    /// person changed with a reading, whoever asked for it.
+    fn tell_if_moved(&self, before: Option<Seen>, now: Option<Seen>) {
+        let said = |seen: Option<Seen>| seen.filter(|seen| seen.standing != Standing::Fine);
+        if said(before) != said(now) {
+            self.ask(Look::Moved);
+        }
+    }
+
+    /// The other people in `room`, joined or invited, from the store.
+    async fn members(&self, room: &Room) -> Result<Vec<OwnedUserId>, HeldBack> {
+        let store = self.client.state_store();
+        let members = store
+            .get_user_ids(room.room_id(), RoomMemberships::ACTIVE)
+            .await;
+        let mut members = members.map_err(|_unreadable| {
+            unread("member");
+            HeldBack::IdentityUnread
+        })?;
+        members.retain(|user| self.client.user_id() != Some(user));
+        Ok(members)
+    }
+
+    /// Reads those of `members` who were not read yet. The SDK tells of an
+    /// identity only when it is new or changed, so it says nothing where it
+    /// starts to follow somebody whose changed identity it had stored for
+    /// another reason.
+    async fn read_missing(&self, members: &[OwnedUserId]) {
+        let missing: Vec<&OwnedUserId> = {
+            let state = self.state();
+            if state.baseless {
+                return;
+            }
+            let missing = members.iter().filter(|user| !state.read.contains(*user));
+            missing.collect()
+        };
+        for user in missing {
+            let _turn = self.turn.lock().await;
+            if !self.state().read.contains(user) {
+                // A failure is noted, and logged, by the reading.
+                let _read = self.read(user).await;
+            }
+        }
+    }
+
+    /// Has the homeserver asked for the members of `room`, unless it is
+    /// being asked already.
+    fn load_members(&self, room: &Room) {
+        if self.state().loading.insert(room.room_id().to_owned()) {
+            let _asked = self.loads.send(room.clone());
+        }
+    }
+
+    /// Whether all members of `room` are known, waiting a while for them.
+    async fn members_known(&self, room: &Room) -> bool {
+        if room.are_members_synced() {
+            return true;
+        }
+        let mut loaded = self.loaded.subscribe();
+        self.load_members(room);
+        let ended = async {
+            while self.state().loading.contains(room.room_id()) && loaded.changed().await.is_ok() {}
+        };
+        let _in_time = tokio::time::timeout(MEMBERS_WAIT, ended).await;
+        room.are_members_synced()
     }
 
     /// What the account's store has of the identity of `user`. Whether their
@@ -622,10 +734,8 @@ impl Identities {
         if known.is_none() {
             return Ok(None);
         }
-        let Some(room) = self.client.rooms().into_iter().next() else {
-            self.state().roomless = true;
-            return Err(CryptoError::UnknownRoom);
-        };
+        let room = self.client.rooms().into_iter().next();
+        let room = room.ok_or(CryptoError::UnknownRoom)?;
         let identity = room.user_identity(user).await;
         identity.map(Some).ok_or(CryptoError::NoIdentity)
     }
@@ -639,13 +749,24 @@ impl Identities {
             .await
             .map_err(CryptoError::at(READING))?;
         let mut state = self.state();
-        state.own_verified = identity.as_ref().is_some_and(|own| own.is_verified());
-        state.own_replaced = identity.is_some_and(|own| own.has_verification_violation());
+        let key = identity.as_ref().map(|own| {
+            let master = text(own.master_key());
+            let known = state.own_key.take().filter(|(known, _)| *known == master);
+            known.unwrap_or_else(|| (master, number()))
+        });
+        state.own_verified = identity.as_ref().is_some_and(OuterIdentity::is_verified);
+        let replaced = identity.is_some_and(|own| own.has_verification_violation());
+        state.own_replaced = key.as_ref().map(|(_, key)| *key).filter(|_| replaced);
+        state.own_key = key;
         Ok(())
     }
 
     /// What `room` says now.
     async fn notice(&self, room: &Room) -> Result<Option<IdentityNotice>, HeldBack> {
+        let encryption = encryption(room);
+        if encryption != RoomEncryption::NotEncrypted {
+            self.read_missing(&self.members(room).await?).await;
+        }
         let warned = self.state().warned();
         let mut people = Vec::new();
         for (user, seen) in warned {
@@ -654,7 +775,6 @@ impl Identities {
             }
         }
         let standings: Vec<Standing> = people.iter().map(|p| p.seen.standing).collect();
-        let encryption = encryption(room);
         let (change, places) = match notice(&standings, encryption) {
             Notice::Nothing => return Ok(None),
             Notice::Broken(place) => (IdentityChange::Broken, vec![place]),
@@ -676,7 +796,7 @@ impl Identities {
 
 impl Watch {
     /// Runs until the client or the account's listener is gone.
-    pub(crate) async fn run(self) {
+    pub(crate) async fn run(mut self) {
         let client = self.identities.client.clone();
         let look = self.identities.look.clone();
         // Subscribed before anything is read, so that no change falls in
@@ -710,55 +830,57 @@ impl Watch {
             }
         });
         let _handlers = [members, encryption].map(|handle| client.event_handler_drop_guard(handle));
+        let (_ended, loads) = mpsc::unbounded_channel();
+        let loads = std::mem::replace(&mut self.loads, loads);
+        let loading = load(self.identities.clone(), loads);
         tokio::select! {
             () = told => {}
+            () = loading => {}
             () = self.work() => {}
         }
     }
 
     async fn work(mut self) {
-        let mut people = BTreeSet::new();
-        let mut rooms: HashMap<RoomKey, Room> = HashMap::new();
-        let mut everybody = true;
-        let mut own = false;
-        // Whether what the opened rooms say may have changed.
-        let mut moved = false;
+        let mut due = Due {
+            everybody: true,
+            ..Due::default()
+        };
         loop {
-            if std::mem::take(&mut everybody) {
-                own = true;
-                people.extend(self.everybody().await);
+            if std::mem::take(&mut due.everybody) {
+                due.own = true;
+                due.people.extend(self.everybody().await);
             }
             // Whom the queue names is read before anything is said.
             loop {
                 match self.looks.try_recv() {
-                    Ok(look) => {
-                        self.take(look, &mut people, &mut rooms, &mut everybody, &mut own);
-                    }
+                    Ok(look) => self.take(look, &mut due),
                     Err(mpsc::error::TryRecvError::Empty) => break,
                     Err(mpsc::error::TryRecvError::Disconnected) => return,
                 }
             }
-            if everybody {
+            if due.everybody {
                 continue;
             }
-            if std::mem::take(&mut own) && !self.own().await {
+            if std::mem::take(&mut due.own) && !self.own() {
                 return;
             }
-            if let Some(user) = people.pop_first() {
-                moved |= self.person(&user).await;
+            if let Some(user) = due.people.pop_first() {
+                let _turn = self.identities.turn.lock().await;
+                // A failure is noted, and logged, by the reading.
+                let _read = self.identities.read(&user).await;
                 continue;
             }
             self.settled.send_replace(true);
-            if std::mem::take(&mut moved) {
+            if std::mem::take(&mut due.moved) {
                 let opened: Vec<RoomKey> = self.identities.state().rooms.keys().copied().collect();
                 for key in opened {
                     let id = self.identities.keys.room_id(key);
                     if let Some(room) = id.and_then(|id| self.identities.client.get_room(&id)) {
-                        rooms.insert(key, room);
+                        due.rooms.insert(key, room);
                     }
                 }
             }
-            for (key, room) in rooms.drain() {
+            for (key, room) in due.rooms.drain() {
                 if !self.say(key, &room).await {
                     return;
                 }
@@ -766,47 +888,46 @@ impl Watch {
             let Some(look) = self.looks.recv().await else {
                 return;
             };
-            self.take(look, &mut people, &mut rooms, &mut everybody, &mut own);
+            self.take(look, &mut due);
         }
     }
 
     /// Notes what a look asks for.
-    fn take(
-        &self,
-        look: Look,
-        people: &mut BTreeSet<OwnedUserId>,
-        rooms: &mut HashMap<RoomKey, Room>,
-        everybody: &mut bool,
-        own: &mut bool,
-    ) {
+    fn take(&self, look: Look, due: &mut Due) {
         match look {
             Look::Person(user) if self.identities.client.user_id() == Some(&user) => {
                 // Whether anybody is verified hangs on the own identity.
                 self.settled.send_replace(false);
-                *everybody = true;
+                due.everybody = true;
             }
             Look::Person(user) => {
                 self.settled.send_replace(false);
-                people.insert(user);
+                due.people.insert(user);
             }
             Look::Everybody => {
                 self.settled.send_replace(false);
-                *everybody = true;
+                due.everybody = true;
             }
-            Look::Own => *own = true,
+            Look::Moved => due.moved = true,
+            Look::Own => due.own = true,
             Look::Opened(room) => {
-                if self.identities.state().roomless {
-                    self.settled.send_replace(false);
-                    *everybody = true;
+                let ids = &self.identities;
+                let key = ids.keys.room(room.room_id());
+                ids.state().rooms.entry(key).or_default();
+                // A thread that is opened alone loads no members.
+                let warned = !ids.state().warned().is_empty();
+                if warned
+                    && !room.are_members_synced()
+                    && encryption(&room) != RoomEncryption::NotEncrypted
+                {
+                    ids.load_members(&room);
                 }
-                let key = self.identities.keys.room(room.room_id());
-                self.identities.state().rooms.entry(key).or_default();
-                rooms.insert(key, room);
+                due.rooms.insert(key, room);
             }
             Look::Room(room) => {
                 let key = self.identities.keys.room(room.room_id());
                 if self.identities.state().rooms.contains_key(&key) {
-                    rooms.insert(key, room);
+                    due.rooms.insert(key, room);
                 }
             }
         }
@@ -823,9 +944,10 @@ impl Watch {
         let tracked = ids.client.encryption().tracked_users().await;
         let read = ids.read_own(own).await.and(ids.read_owed().await);
         let mut state = ids.state();
-        state.roomless = false;
-        state.unlisted = read.is_err() || tracked.is_err();
-        if state.unlisted {
+        state.baseless = read.is_err();
+        // Whom the SDK follows is read ahead of time alone: a room's members
+        // are read when the room is opened or written in.
+        if read.is_err() || tracked.is_err() {
             unread("list");
         }
         let mut people: BTreeSet<OwnedUserId> = tracked.unwrap_or_default().into_iter().collect();
@@ -837,36 +959,22 @@ impl Watch {
         people
     }
 
-    /// Reads a person's identity again. Whether what is to be said of them
-    /// changed.
-    async fn person(&self, user: &OwnedUserId) -> bool {
-        let ids = &self.identities;
-        let stood = |ids: &Identities| {
-            let state = ids.state();
-            let seen = state.people.get(user).map(|known| known.seen);
-            seen.filter(|seen| seen.standing != Standing::Fine)
-        };
-        let _turn = ids.turn.lock().await;
-        let before = stood(ids);
-        // A failure is noted, and logged, by the reading.
-        let _read = ids.read(user).await;
-        stood(ids) != before
-    }
-
-    /// Tells the window whether the alert about the own identity stands, if
-    /// that changed. Whether anybody listens.
-    async fn own(&self) -> bool {
+    /// Tells the window whether the alert about the own identity stands, and
+    /// for which, if that changed. Whether anybody listens.
+    fn own(&self) -> bool {
         let ids = &self.identities;
         let mut state = ids.state();
-        let alert = own_alert(state.own_replaced, state.resetting);
-        if alert == state.own_told {
+        let alert = own_alert(state.own_replaced.is_some(), state.resetting);
+        let replaced = state.own_replaced.filter(|_| alert);
+        if replaced == state.own_told {
             return true;
         }
-        state.own_told = alert;
+        state.own_told = replaced;
         drop(state);
         tracing::warn!(name: log_events::ACCOUNT_OWN_IDENTITY, replaced = alert);
-        let event = AccountEvent::OwnIdentity { replaced: alert };
-        ids.events.send(event).is_ok()
+        ids.events
+            .send(AccountEvent::OwnIdentity { replaced })
+            .is_ok()
     }
 
     /// Tells the window what an opened room says, if that changed. Whether
@@ -911,10 +1019,43 @@ fn facts(identity: &UserIdentity, own_verified: bool, owed: Option<Owed>) -> Ide
 
 /// The master key of `identity`: public, and an identifier all the same, so
 /// it stays here.
-fn master(identity: &UserIdentity) -> &matrix_sdk_base::crypto::types::MasterPubkey {
-    match identity {
+fn master(identity: &UserIdentity) -> String {
+    text(match identity {
         UserIdentity::Own(own) => own.master_key(),
         UserIdentity::Other(other) => other.master_key(),
+    })
+}
+
+fn text(master: &MasterPubkey) -> String {
+    master
+        .get_first_key()
+        .map_or_else(String::new, |key| key.to_base64())
+}
+
+/// Asks the homeserver for the members of each room that comes in, several
+/// at a time, and has what the room says looked at after. A request is
+/// never given up for its slowness: on a slow homeserver the next message
+/// would else start from nothing.
+async fn load(identities: Identities, mut rooms: mpsc::UnboundedReceiver<Room>) {
+    let mut loading = FuturesUnordered::new();
+    loop {
+        tokio::select! {
+            room = rooms.recv() => {
+                let Some(room) = room else {
+                    return;
+                };
+                loading.push(async move {
+                    // Whether it worked, the room says.
+                    let _synced = room.sync_members().await;
+                    room
+                });
+            }
+            Some(room) = loading.next(), if !loading.is_empty() => {
+                identities.state().loading.remove(room.room_id());
+                identities.loaded.send_replace(());
+                identities.ask(Look::Room(room));
+            }
+        }
     }
 }
 

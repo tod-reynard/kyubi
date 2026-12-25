@@ -45,12 +45,20 @@ pub(crate) const UNNAMED: &str = "(unnamed)";
 /// the device to anyone who can query keys for the account, and the
 /// redactor has no category for them. Its record of an OAuth login has the
 /// new device's ID inside `scopes`
-/// (`authentication/oauth/auth_code_builder.rs`, 0.20.1). Matched by name in every event and
+/// (`authentication/oauth/auth_code_builder.rs`, 0.20.1), and its record of
+/// a remembered identity has a person's public key as `master_key`
+/// (matrix-sdk-crypto's `identities/user.rs`). Matched by name in every event and
 /// span, whatever the target: kyubi's own events never use these names,
 /// since their fields never hold an identifier. Comparing a field's name
 /// with these literals stays in the shell without a core function under
 /// D88 (proposed), as `HOMESERVER_URL`'s does; the tests pin both.
-pub(crate) const DROPPED: [&str; 4] = ["device_id", "curve25519_key", "ed25519_key", "scopes"];
+pub(crate) const DROPPED: [&str; 5] = [
+    "device_id",
+    "curve25519_key",
+    "ed25519_key",
+    "scopes",
+    "master_key",
+];
 
 /// matrix-sdk 0.20.0's debug record of the homeserver a `.well-known` names
 /// carries it under this name (`client/builder/homeserver_config.rs`,
@@ -612,7 +620,13 @@ mod tests {
     fn the_sdks_device_id_and_key_fields_are_dropped() {
         assert_eq!(
             DROPPED,
-            ["device_id", "curve25519_key", "ed25519_key", "scopes"]
+            [
+                "device_id",
+                "curve25519_key",
+                "ed25519_key",
+                "scopes",
+                "master_key"
+            ]
         );
         // Each seeded value holds letters outside hex, so no tag can spell it.
         let seeded = [

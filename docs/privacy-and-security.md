@@ -3520,12 +3520,13 @@ is proposed:*
   user asked to verify again after their identity changed, until they
   are verified, are one sealed value of the same kind. A value that does
   not open is *not* read as none: the account then holds back what is
-  encrypted, and says that it could not read them.
-  **Reviewed for what leaves the machine:** nothing new does. The notice
-  is worked out from the account's own store, dismissing it or going on
-  without is told to nobody, and the member list it needs is the one the
-  SDK asks for before it encrypts. Only the user's own press sends a
-  verification request, to the person alone.
+  encrypted, and says that it could not read them. The way out is to
+  sign the account in anew. **Reviewed for what leaves the machine:**
+  nothing new does. The notice is worked out from the account's own
+  store, dismissing it or going on without is told to nobody, and the
+  member list it needs is the one the SDK asks for before it encrypts.
+  Only the user's own press sends a verification request, to the person
+  alone.
 - **The registry.** `Registry::load` reports a file that does not open
   or parse as `Unreadable`, never as empty, so the caller can keep it
   aside.
@@ -3768,17 +3769,18 @@ read by outline without seeing their values.
   identifiers of up to 4,096 recent records, as they find the rooms and
   messages the window shows.
 - **Dropped fields.** Before anything is redacted or stored, the layer
-  drops every field named `device_id`, `curve25519_key`, `ed25519_key`
-  or `scopes` (since 2026-12-22: matrix-sdk's record of an OAuth login
-  has the new device's ID in it), from events and spans alike, whatever
-  their target ([D78](architecture.md#decision-records), Q115).
-  matrix-sdk's `warn` events and its `OlmMachine` span carry the
-  account's device ID and identity keys under these names, which the
-  redactor has no category for. kyubi's own events never use the names,
-  so matching by name alone loses nothing. *Built 2026-12-12* in
-  `kyubi`'s `logs.rs`, with a test that pins the names and feeds the
-  layer the SDK's shapes (a debug-formatted event field and an empty
-  span field recorded later).
+  drops every field named `device_id`, `curve25519_key`, `ed25519_key`,
+  `master_key` (since 2026-12-25: matrix-sdk's record of a remembered
+  identity has the person's public key in it) or `scopes` (since
+  2026-12-22: matrix-sdk's record of an OAuth login has the new device's
+  ID in it), from events and spans alike, whatever their target
+  ([D78](architecture.md#decision-records), Q115). matrix-sdk's `warn`
+  events and its `OlmMachine` span carry the account's device ID and
+  identity keys under these names, which the redactor has no category
+  for. kyubi's own events never use the names, so matching by name alone
+  loses nothing. *Built 2026-12-12* in `kyubi`'s `logs.rs`, with a test
+  that pins the names and feeds the layer the SDK's shapes (a
+  debug-formatted event field and an empty span field recorded later).
 - **Stable event names.** Each event's name is a written-out string
   constant given with the macros' `name:` argument (present in tracing
   0.1.44's `event!`, checked on docs.rs on 2026-11-29), never a format

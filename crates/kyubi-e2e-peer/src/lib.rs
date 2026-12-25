@@ -22,6 +22,7 @@ use std::time::Duration;
 
 use matrix_sdk::authentication::matrix::MatrixSession;
 use matrix_sdk::config::SyncSettings;
+use matrix_sdk::encryption::CrossSigningResetAuthType;
 use matrix_sdk::encryption::verification::VerificationRequest;
 use matrix_sdk::media::{MediaFormat, MediaRequestParameters};
 use matrix_sdk::room::MessagesOptions;
@@ -466,16 +467,41 @@ impl Peer {
         let Some(challenge) = err.as_uiaa_response() else {
             return Err(PeerError::at("cross-signing")(err));
         };
+        let auth = self.password_for(password, challenge.session.clone())?;
+        encryption
+            .bootstrap_cross_signing(Some(auth))
+            .await
+            .map_err(PeerError::at("cross-signing"))
+    }
+
+    /// The answer to a homeserver that asks for the peer's `password`.
+    fn password_for(&self, password: &str, session: Option<String>) -> Result<AuthData, PeerError> {
         let user = self.client.user_id().ok_or(PeerError::NoSession)?;
         let mut auth = Password::new(
             UserIdentifier::Matrix(MatrixUserIdentifier::new(user.to_string())),
             password.to_owned(),
         );
-        auth.session.clone_from(&challenge.session);
-        encryption
-            .bootstrap_cross_signing(Some(AuthData::Password(auth)))
-            .await
-            .map_err(PeerError::at("cross-signing"))
+        auth.session = session;
+        Ok(AuthData::Password(auth))
+    }
+
+    /// Replaces the peer's cross-signing identity with a new one, which
+    /// signs this device, as somebody does who lost their devices.
+    ///
+    /// # Errors
+    ///
+    /// When the homeserver does not take the new keys.
+    pub async fn reset_cross_signing(&self, password: &str) -> Result<(), PeerError> {
+        let reset = self.client.encryption().reset_cross_signing().await;
+        let Some(asked) = reset.map_err(PeerError::at("reset"))? else {
+            return Ok(());
+        };
+        // The peer signs in by password, so it has no approval page to open.
+        let CrossSigningResetAuthType::Uiaa(challenge) = asked.auth_type() else {
+            return Err(PeerError::NoSession);
+        };
+        let auth = self.password_for(password, Some(challenge.session().to_owned()))?;
+        asked.auth(auth).await.map_err(PeerError::at("reset"))
     }
 
     /// Sets up recovery for the peer's user, as a plain matrix-sdk client's

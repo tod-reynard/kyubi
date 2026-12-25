@@ -324,7 +324,7 @@ impl Workspace {
         needs(self.may_renew_key(), &["verification::RenewRecoveryKey"]);
         needs(
             matches!(self.panel_kind(panel), PanelKind::Verification(account)
-                if self.verification.replaced(account)),
+                if self.verification.replaced(account).is_some()),
             &["verification::NoteIdentity"],
         );
         needs(

@@ -209,11 +209,16 @@ impl Workspace {
         let Some(account) = self.acting_verification(cx) else {
             return self.refuse("Refused: answer this in the verification panel", cx);
         };
-        if !self.verification.replaced(account) {
+        let Some(shown) = self.verification.replaced(account) else {
             return self.refuse("Refused: this account's identity was not replaced", cx);
-        }
+        };
         let (done, settled) = oneshot::channel();
-        self.settle_identity(account, IdentityCommand::NoteOwn { done }, settled, cx);
+        self.settle_identity(
+            account,
+            IdentityCommand::NoteOwn { shown, done },
+            settled,
+            cx,
+        );
     }
 
     /// Sends `command` to `account`. What is said of the identity goes away

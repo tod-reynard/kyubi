@@ -200,7 +200,7 @@ fn a_changed_identity_is_verified_or_taken_note_of(cx: &mut TestAppContext) {
         let settled = Asked::Settle(answer, vec![(UserKey(4), seen(40, standing))]);
         let at = drawn(cx, "kyubi.panel.timeline.", ".identity.accept");
         click(cx, at);
-        assert_eq!(log(&asked), [settled.clone()]);
+        assert_eq!(log(&asked), std::slice::from_ref(&settled));
         cx.simulate_keystrokes("g o");
         cx.run_until_parked();
         assert_eq!(log(&asked), [settled]);

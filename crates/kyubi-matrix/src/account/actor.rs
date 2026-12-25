@@ -1073,10 +1073,11 @@ pub enum AccountEvent {
         notice: Option<IdentityNotice>,
     },
     /// Whether the account's own identity was replaced by one this device
-    /// does not trust (D872) changed; it was not before the first of these.
+    /// does not trust (D872), or by which, changed; it was not before the
+    /// first of these.
     OwnIdentity {
-        /// Whether it is.
-        replaced: bool,
+        /// The number of the new one, which an answer gives back.
+        replaced: Option<u64>,
     },
     /// The joined spaces and the rooms the account knows that each lists as
     /// a direct child, when first read and when the space graph changes:
@@ -3376,9 +3377,9 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let result = actor.identities.answer(answer, people).await;
                 let _answered = done.send(logged("settle_identity", result));
             }
-            Command::Identities(IdentityCommand::NoteOwn { done }) => {
+            Command::Identities(IdentityCommand::NoteOwn { shown, done }) => {
                 let _busy = actor.busy.raise();
-                let result = actor.identities.note_own().await;
+                let result = actor.identities.note_own(shown).await;
                 let _answered = done.send(logged("note_own_identity", result));
             }
             Command::Focus(FocusCommand::Paginate { focus, done }) => {

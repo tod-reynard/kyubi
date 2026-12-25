@@ -1897,6 +1897,16 @@ included, so nobody can be verified in an encrypted room under it. That
 was so before this rule too. The rest is in [TODO.md](../TODO.md), "What
 the warning about changed identities leaves out".
 
+**Whose identities are read.** At a start everybody's whom the SDK
+follows, then each that it says is new or changed. It says nothing of an
+identity it had stored before it followed the person, so the members of
+an encrypted room are read too, as the room is opened and as something
+is sent there. While somebody's changed identity could hold a message
+back, the account first asks for a member list it does not have yet, as
+the SDK would before it encrypts, and waits five seconds for it. A
+message that waited longer is refused, and the request goes on for the
+next one.
+
 **In the code.** `kyubi_matrix::account::identities` follows the SDK's
 identities for each account: its task reads the facts, asks the core,
 tells the rooms that are open (`AccountEvent::IdentityNotice`) and the
@@ -1911,7 +1921,9 @@ verifications are one sealed value in the account's store. The log says
 bar is `kyubi_ui`'s `workspace/identity_notice.rs`
 ([its keys](ui-and-keyboard.md#timelineevent)), the alert is in the
 [verification panel](ui-and-keyboard.md#verification-panel). The tests
-with real identities on a mock homeserver are in `identities_tests.rs`.
+with real identities on a mock homeserver are in `identities_tests.rs`,
+and `a_verified_users_reset_holds_back_until_they_are_verified_again` in
+`kyubi-e2e` goes through a reset and a new verification with a real one.
 
 ### Dehydrated devices
 

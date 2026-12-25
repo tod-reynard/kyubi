@@ -273,9 +273,9 @@ struct AccountCrypto {
     flows: Vec<FlowRow>,
     selected: Option<FlowKey>,
     device: DeviceStatus,
-    /// Whether the account's own identity was replaced by one this device
-    /// does not trust (D872).
-    replaced: bool,
+    /// The number of the account's own identity, where it replaced one this
+    /// device had trusted (D872).
+    replaced: Option<u64>,
     recovery: RecoveryStatus,
     backup: BackupStatus,
     /// The recovery key, while it is shown, the one time it is given out.
@@ -329,7 +329,7 @@ impl Default for AccountCrypto {
             flows: Vec::new(),
             selected: None,
             device: DeviceStatus::Unknown,
-            replaced: false,
+            replaced: None,
             recovery: RecoveryStatus::Unknown,
             backup: BackupStatus::Unknown,
             key: None,
@@ -418,9 +418,10 @@ impl VerificationUi {
         }
     }
 
-    /// Whether `account`'s own identity was replaced elsewhere (D872).
-    pub(super) fn replaced(&self, account: usize) -> bool {
-        self.accounts.get(&account).is_some_and(|s| s.replaced)
+    /// The number of `account`'s own identity, where it was replaced
+    /// elsewhere (D872).
+    pub(super) fn replaced(&self, account: usize) -> Option<u64> {
+        self.accounts.get(&account).and_then(|s| s.replaced)
     }
 
     /// What account `account`'s marker says of its encryption: a mark for a
@@ -430,7 +431,7 @@ impl VerificationUi {
         self.accounts.get(&account).map_or_else(Vec::new, |state| {
             state
                 .replaced
-                .then_some(CryptoMark::ReplacedIdentity)
+                .map(|_| CryptoMark::ReplacedIdentity)
                 .into_iter()
                 .chain(device_mark(state.device))
                 .chain(recovery_mark(state.recovery))
@@ -745,7 +746,7 @@ impl Workspace {
             }
             event => event,
         };
-        if matches!(event, AccountEvent::OwnIdentity { replaced: true }) {
+        if matches!(event, AccountEvent::OwnIdentity { replaced: Some(_) }) {
             // By its place and not its user ID, as below.
             self.status = Some(StatusLine::failed(format!(
                 "The identity of account {} on the rail was replaced: open its verification",
@@ -1425,7 +1426,7 @@ impl Workspace {
             selected: state.and_then(|s| s.selected).map(|k| k.0),
             recovery_key_shown: state.is_some_and(|s| s.key.is_some()),
             recovery_entry_open: state.is_some_and(|s| s.entry.is_some()),
-            replaced: state.is_some_and(|s| s.replaced),
+            replaced: state.is_some_and(|s| s.replaced.is_some()),
             recovery_task: state.and_then(|s| s.task),
             clipboard: state.and_then(|s| s.clipboard),
             reset: state.map_or_else(|| reset::ResetUi::default().snap(), |s| s.reset.snap()),
@@ -1465,13 +1466,13 @@ mod tests {
         assert_eq!(ui.marks(0), Vec::<CryptoMark>::new());
         // A replaced identity comes first, until it is settled.
         let _ = ui.apply(0, AccountEvent::Recovery(RecoveryStatus::Disabled));
-        let _ = ui.apply(0, AccountEvent::OwnIdentity { replaced: true });
+        let _ = ui.apply(0, AccountEvent::OwnIdentity { replaced: Some(1) });
         assert_eq!(
             ui.marks(0),
             [CryptoMark::ReplacedIdentity, CryptoMark::RecoveryNotSetUp]
         );
-        assert!(!ui.replaced(1));
-        let _ = ui.apply(0, AccountEvent::OwnIdentity { replaced: false });
+        assert!(ui.replaced(1).is_none());
+        let _ = ui.apply(0, AccountEvent::OwnIdentity { replaced: None });
         let _ = ui.apply(0, AccountEvent::Recovery(RecoveryStatus::Enabled));
         assert_eq!(ui.marks(0), Vec::<CryptoMark>::new());
         // Another account's states are its own.

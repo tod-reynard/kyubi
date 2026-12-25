@@ -35,10 +35,12 @@ use kyubi_matrix::account::crypto::{
     IdentityStatus, InviteKey, Invitee, OtherUser, RecoveryKey, VerificationStep,
 };
 use kyubi_matrix::account::edits::{Change, ChangeMessage, Place};
+use kyubi_matrix::account::identities::{IdentityChange, IdentityNotice};
 use kyubi_matrix::account::identity_reset::{
     Cause, Outcome, ResetMove, ResetReport, ResetStage, Said,
 };
 use kyubi_matrix::account::pins::{PinCommand, PinError, PinOutcome};
+use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::reporting::{ReportCommand, ReportError, ReportOutcome, Subject};
 use kyubi_matrix::account::rows::{
     RoomEntry, RoomKey, RowContent, RowKey, RowPool, SendFailure, SendState, TimelineRow,
@@ -162,6 +164,8 @@ struct Account {
     new_key: Option<RecoveryKey>,
     /// The rows of each open thread timeline.
     threads: HashMap<ThreadKey, Vector<TimelineRow>>,
+    /// What the open rooms say of changed identities.
+    notices: HashMap<RoomKey, IdentityNotice>,
 }
 
 impl Account {
@@ -259,6 +263,7 @@ impl Account {
             reset: None,
             new_key: None,
             threads: HashMap::new(),
+            notices: HashMap::new(),
         }
     }
 
@@ -277,6 +282,10 @@ impl Account {
             }
             AccountEvent::Verification { flow, step } => self.steps.push((flow, step)),
             AccountEvent::Device(status) => self.device = Some(status),
+            AccountEvent::IdentityNotice { room, notice } => {
+                self.notices.remove(&room);
+                self.notices.extend(notice.map(|notice| (room, notice)));
+            }
             AccountEvent::InviteFailed { invite, .. } => self.failed_invites.push(invite),
             AccountEvent::IdentityReset(report) => self.reset = Some(report),
             AccountEvent::NewRecoveryKey(key) => self.new_key = Some(key),
@@ -324,7 +333,6 @@ impl Account {
             | AccountEvent::Mutes(_)
             | AccountEvent::RedactRights { .. }
             | AccountEvent::Held { .. }
-            | AccountEvent::IdentityNotice { .. }
             | AccountEvent::OwnIdentity { .. }
             | AccountEvent::ServiceStatus { .. } => {}
         }
@@ -430,7 +438,14 @@ impl Account {
             .expect("the actor takes commands");
     }
 
-    async fn send(&mut self, room: RoomKey, body: &str) {
+    /// The one direct room the account is in.
+    fn direct_room(&self) -> RoomKey {
+        let direct = self.rooms.iter().find(|e| e.direct);
+        direct.expect("a direct room").room
+    }
+
+    /// Whether the actor takes a message for `room`.
+    async fn try_send(&self, room: RoomKey, body: &str) -> Result<(), SendError> {
         let (done, sent) = oneshot::channel();
         self.handle
             .command(Command::SendText {
@@ -440,9 +455,12 @@ impl Account {
                 done,
             })
             .expect("the actor takes commands");
-        sent.await
-            .expect("the actor answers")
-            .expect("the message is queued");
+        sent.await.expect("the actor answers")
+    }
+
+    async fn send(&mut self, room: RoomKey, body: &str) {
+        let taken = self.try_send(room, body).await;
+        taken.expect("the message is queued");
         self.until("the message to be sent", |a| {
             a.rows.get(&room).is_some_and(|rows| {
                 rows.iter().any(|r| {
@@ -1012,21 +1030,24 @@ async fn pair(fixture: &Fixture, homeserver: &str) -> Pair {
 
 /// Has kyubi ask the peer to verify, and returns the request on both sides.
 async fn ask_the_peer(pair: &mut Pair) -> (FlowKey, VerificationRequest) {
+    let user = OtherUser(pair.peer_user.user_id.clone());
+    ask_the_peer_by(pair, |done| Command::RequestVerification { user, done }).await
+}
+
+/// The same, by the command `ask` makes.
+async fn ask_the_peer_by(
+    pair: &mut Pair,
+    ask: impl FnOnce(oneshot::Sender<FlowOutcome>) -> Command,
+) -> (FlowKey, VerificationRequest) {
     let Pair {
         peer,
-        peer_user,
         kyubi,
         direct,
         ..
     } = pair;
     let mut requests = peer.verification_requests();
 
-    let requested: FlowOutcome = kyubi
-        .ask(|done| Command::RequestVerification {
-            user: OtherUser(peer_user.user_id.clone()),
-            done,
-        })
-        .await;
+    let requested: FlowOutcome = kyubi.ask(ask).await;
     let flow = requested.expect("kyubi asks the peer to verify");
     let deadline = tokio::time::Instant::now() + STEP;
     let request = loop {
@@ -1048,22 +1069,17 @@ async fn ask_the_peer(pair: &mut Pair) -> (FlowKey, VerificationRequest) {
     (flow, request)
 }
 
-/// Verification between two users: a kyubi account asks a peer user to
-/// verify, which sends the request in the direct room the two share (the
-/// spec has two users verify in a room); the peer accepts, kyubi starts
-/// SAS, the peer accepts it, both see the same seven emoji and confirm.
-/// Each ends trusting the other's device and, through a signature of its
-/// user-signing key, the other's identity.
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
-async fn sas_verification_between_two_users_verifies_both_identities() {
-    let fixture = fixture();
-    let mut pair = pair(&fixture, &fixture.homeserver).await;
-    let (flow, request) = ask_the_peer(&mut pair).await;
+/// Takes kyubi's `request` through SAS, until each side trusts the other's
+/// identity. Returns the peer's SAS.
+async fn verify_each_other(
+    pair: &mut Pair,
+    flow: FlowKey,
+    request: &VerificationRequest,
+) -> SasVerification {
     let Pair {
         peer,
         peer_user,
-        mut kyubi,
+        kyubi,
         kyubi_user,
         ..
     } = pair;
@@ -1079,7 +1095,7 @@ async fn sas_verification_between_two_users_verifies_both_identities() {
         .flow_command(|done| Command::StartSas { flow, done })
         .await;
     let peer_sas = std::sync::Mutex::new(None);
-    peer_until(&peer, "kyubi's SAS start at the peer", async || {
+    peer_until(peer, "kyubi's SAS start at the peer", async || {
         let sas = peer
             .client()
             .encryption()
@@ -1095,7 +1111,7 @@ async fn sas_verification_between_two_users_verifies_both_identities() {
     sas.accept().await.expect("the peer accepts SAS");
     // The peer moves on only while it syncs, so it waits first; kyubi's
     // events reach it at once, and kyubi's wait covers the peer's.
-    peer_until_within(&peer, "the peer's emoji", IN_ROOM_STEP, async || {
+    peer_until_within(peer, "the peer's emoji", IN_ROOM_STEP, async || {
         sas.emoji().is_some()
     })
     .await;
@@ -1129,12 +1145,9 @@ async fn sas_verification_between_two_users_verifies_both_identities() {
         .flow_command(|done| Command::ConfirmSas { flow, done })
         .await;
     sas.confirm().await.expect("the peer confirms");
-    peer_until_within(
-        &peer,
-        "the peer's SAS to finish",
-        IN_ROOM_STEP,
-        async || sas.is_done(),
-    )
+    peer_until_within(peer, "the peer's SAS to finish", IN_ROOM_STEP, async || {
+        sas.is_done()
+    })
     .await;
     kyubi
         .until_within("kyubi's SAS to finish", IN_ROOM_STEP, |a| {
@@ -1164,10 +1177,29 @@ async fn sas_verification_between_two_users_verifies_both_identities() {
             |s| s == IdentityStatus::Verified,
         )
         .await;
-    peer_until(&peer, "the peer to trust kyubi's identity", async || {
-        peer_trusts_identity(&peer, &kyubi_user.user_id).await
+    peer_until(peer, "the peer to trust kyubi's identity", async || {
+        peer_trusts_identity(peer, &kyubi_user.user_id).await
     })
     .await;
+    sas
+}
+
+/// Verification between two users: a kyubi account asks a peer user to
+/// verify, which sends the request in the direct room the two share (the
+/// spec has two users verify in a room); the peer accepts, kyubi starts
+/// SAS, the peer accepts it, both see the same seven emoji and confirm.
+/// Each ends trusting the other's device and, through a signature of its
+/// user-signing key, the other's identity.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn sas_verification_between_two_users_verifies_both_identities() {
+    let fixture = fixture();
+    let mut pair = pair(&fixture, &fixture.homeserver).await;
+    let (flow, request) = ask_the_peer(&mut pair).await;
+    let sas = verify_each_other(&mut pair, flow, &request).await;
+    let Pair {
+        peer, kyubi_user, ..
+    } = &pair;
     let kyubi_device = peer
         .client()
         .encryption()
@@ -1176,6 +1208,63 @@ async fn sas_verification_between_two_users_verifies_both_identities() {
         .expect("the device")
         .expect("kyubi's device");
     assert!(kyubi_device.is_verified(), "the peer trusts kyubi's device");
+}
+
+/// Somebody the account verified resets their identity (D870 to D873): the
+/// room says so and holds back what is encrypted, in the timeline and as
+/// the actor's answer. The new verification goes out in the direct room all
+/// the same, which matrix-sdk alone would refuse, the room stays held back
+/// while it runs, and once it is through it says nothing and sends again.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_verified_users_reset_holds_back_until_they_are_verified_again() {
+    let fixture = fixture();
+    let mut pair = pair(&fixture, &fixture.homeserver).await;
+    let (flow, request) = ask_the_peer(&mut pair).await;
+    let _sas = verify_each_other(&mut pair, flow, &request).await;
+
+    let room = pair.kyubi.direct_room();
+    pair.kyubi.open(room);
+    pair.kyubi.send(room, "before").await;
+    pair.peer
+        .reset_cross_signing(&pair.peer_user.password)
+        .await
+        .expect("the peer resets its identity");
+    // The homeserver tells of the change with the peer's next sync at most.
+    pair.kyubi
+        .until("the room to say that the identity changed", |a| {
+            a.notices
+                .get(&room)
+                .is_some_and(|n| n.change == IdentityChange::Broken && n.holds)
+        })
+        .await;
+    let refused = |outcome: Result<(), SendError>| {
+        assert!(
+            matches!(outcome, Err(SendError::HeldBack(HeldBack::IdentityBroken))),
+            "{outcome:?}"
+        );
+    };
+    refused(pair.kyubi.try_send(room, "to whom?").await);
+
+    let notice = pair.kyubi.notices[&room].clone();
+    let [person] = notice.people.as_slice() else {
+        panic!("the peer alone: {notice:?}");
+    };
+    let (user, seen) = (person.person.user, person.seen);
+    let (flow, request) = ask_the_peer_by(&mut pair, |done| Command::RequestMemberVerification {
+        user,
+        shown: Some(seen),
+        done,
+    })
+    .await;
+    refused(pair.kyubi.try_send(room, "still?").await);
+    let _sas = verify_each_other(&mut pair, flow, &request).await;
+    pair.kyubi
+        .until("the room to say nothing more", |a| {
+            !a.notices.contains_key(&room)
+        })
+        .await;
+    pair.kyubi.send(room, "after").await;
 }
 
 /// The other side's "ready" handled before the key that opens it moves the

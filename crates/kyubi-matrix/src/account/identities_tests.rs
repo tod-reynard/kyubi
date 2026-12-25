@@ -9,20 +9,35 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kyubi_core::identity_change::{Answer, Outgoing, Seen};
+use matrix_sdk::ruma::events::room::member::RoomMemberEvent;
 use matrix_sdk::ruma::{RoomId, UserId, device_id, room_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
+use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
+use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
 use matrix_sdk::{Client, Room};
 use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
-use tokio::sync::mpsc;
+use serde_json::json;
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
-use super::{Identities, IdentityChange, IdentityNotice, OWED_KEY};
+use super::{Identities, IdentityChange, IdentityNotice, MEMBERS_WAIT, OWED_KEY};
 use crate::account::SendTo;
-use crate::account::actor::AccountEvent;
-use crate::account::crypto::CryptoError;
-use crate::account::read_only::HeldBack;
-use crate::account::rows::Keys;
+use crate::account::actor::{AccountEvent, Command, StickerSend};
+use crate::account::attachments::AttachmentSend;
+use crate::account::broadcast::{BroadcastCommand, BroadcastSend};
+use crate::account::crypto::{CryptoError, CryptoOutcome};
+use crate::account::edits::{Change, ChangeMessage, Place};
+use crate::account::image_packs::{PackImage, Stated};
+use crate::account::mentions::DraftText;
+use crate::account::pins::PinCommand;
+use crate::account::poll_start::AnswerRef;
+use crate::account::polls::{NewPollKind, PollCommand, PollNames};
+use crate::account::previews::PreviewKey;
+use crate::account::read_only::{HeldBack, ReadOnly};
+use crate::account::rows::{Keys, RoomKey, RowKey};
+use crate::account::send_as::{SendAs, Target};
+use crate::account::threads::{ThreadCommand, ThreadKey};
 use crate::storage::{AcctId, FileStore, StoreKey};
 
 fn tea() -> &'static RoomId {
@@ -113,6 +128,10 @@ impl Pair {
 
     /// Alice's account starts following identities, with the room open.
     fn start(&self, send_to: SendTo) -> Rig {
+        self.start_in(self.room(), send_to)
+    }
+
+    fn start_in(&self, room: Room, send_to: SendTo) -> Rig {
         let (events, received) = mpsc::unbounded_channel();
         let keys = Keys::default();
         let (identities, watch) = Identities::new(
@@ -122,13 +141,13 @@ impl Pair {
             events,
             Arc::clone(&self.key),
         );
-        identities.opened(&self.room());
+        identities.opened(&room);
         Rig {
             identities,
             keys,
             received,
             task: tokio::spawn(watch.run()),
-            room: self.room(),
+            room,
         }
     }
 }
@@ -176,15 +195,19 @@ impl Rig {
     }
 
     async fn answer(&self, answer: Answer, bob: &UserId, seen: Seen) {
-        let people = vec![(self.keys.user(bob), seen)];
-        let done = self.identities.answer(answer, people).await;
+        let done = self.asked(answer, bob, seen).await;
         done.expect("the store takes it");
+    }
+
+    async fn asked(&self, answer: Answer, bob: &UserId, seen: Seen) -> CryptoOutcome {
+        let people = vec![(self.keys.user(bob), seen)];
+        self.identities.answer(answer, people).await
     }
 
     /// Waits until everything heard so far was read, and says that nothing
     /// was told since.
     async fn quiet(&mut self) {
-        self.check(Outgoing::Message).await.ok();
+        let _checked = self.check(Outgoing::Message).await;
         tokio::time::sleep(Duration::from_millis(300)).await;
         let said = self.received.try_recv();
         assert!(said.is_err(), "nothing is said: {said:?}");
@@ -205,13 +228,16 @@ async fn a_reset_is_said_until_it_is_dismissed() {
     pair.bob_resets().await;
     let second = rig.about_bob(IdentityChange::Reset, false).await;
     assert_ne!(first, second);
-    rig.answer(Answer::Dismiss, pair.bob(), first).await;
+    let late = rig.asked(Answer::Dismiss, pair.bob(), first).await;
+    assert!(matches!(late, Err(CryptoError::IdentityMoved)));
     rig.quiet().await;
     // An answer for somebody verified before does not fit either.
     rig.answer(Answer::GoOn, pair.bob(), second).await;
     rig.quiet().await;
     rig.answer(Answer::Dismiss, pair.bob(), second).await;
     assert_eq!(rig.says().await, None);
+    // A second press of the same button finds it done.
+    rig.answer(Answer::Dismiss, pair.bob(), second).await;
 }
 
 /// Somebody verified: what is encrypted is held back under every value of
@@ -380,11 +406,353 @@ async fn an_own_identity_replaced_elsewhere_is_said() {
         AccountEvent::OwnIdentity { replaced } => replaced,
         said => panic!("the alert is told, not {said:?}"),
     };
-    assert!(replaced(&mut rig).await);
+    let first = replaced(&mut rig).await.expect("it is said");
     rig.identities.resetting(true);
-    assert!(!replaced(&mut rig).await);
+    assert_eq!(replaced(&mut rig).await, None);
     rig.identities.resetting(false);
-    assert!(replaced(&mut rig).await);
-    rig.identities.note_own().await.expect("the store takes it");
-    assert!(!replaced(&mut rig).await);
+    assert_eq!(replaced(&mut rig).await, Some(first));
+
+    // Taking note of the first replacement says nothing of a second one.
+    cross_sign(&other).await;
+    learn(&pair.server, &pair.alice, own).await;
+    let second = replaced(&mut rig).await.expect("it is said again");
+    assert_ne!(first, second);
+    let late = rig.identities.note_own(first).await;
+    assert!(matches!(late, Err(CryptoError::IdentityMoved)));
+    let noted = rig.identities.note_own(second).await;
+    noted.expect("the store takes it");
+    assert_eq!(replaced(&mut rig).await, None);
+}
+
+/// A record of what is owed that does not open is not read as none: it was
+/// all that held the room back.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unreadable_record_of_what_is_owed_holds_back() {
+    let pair = Pair::new(true).await;
+    pair.verify().await;
+    pair.bob_resets().await;
+    let mut rig = pair.start(SendTo::AllDevices);
+    let seen = rig.about_bob(IdentityChange::Broken, true).await;
+    let asked = rig.identities.before_verifying(pair.bob(), Some(seen));
+    asked.await.expect("the store takes it");
+    drop(rig);
+    let store = pair.alice.state_store();
+    let sealed = store.get_custom_value(OWED_KEY).await;
+    let mut sealed = sealed.expect("the store is open").expect("written");
+    if let Some(last) = sealed.last_mut() {
+        *last ^= 1;
+    }
+    let written = store.set_custom_value(OWED_KEY, sealed).await;
+    written.expect("the store takes it");
+    let rig = pair.start(SendTo::AllDevices);
+    let refused = Err(HeldBack::IdentityUnread);
+    assert_eq!(rig.check(Outgoing::Message).await, refused);
+    assert_eq!(rig.check(Outgoing::Message).await, refused);
+    assert_eq!(rig.check(Outgoing::Reaction).await, Ok(()));
+}
+
+/// Where the user's press reads a changed identity before the task does,
+/// the room is told all the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_press_reads_first_is_said_too() {
+    let pair = Pair::new(true).await;
+    pair.verify().await;
+    let mut rig = pair.start(SendTo::CrossSignedDevices);
+    rig.quiet().await;
+    // The turn goes round in the order it was asked for.
+    let identities = rig.identities.clone();
+    let turn = identities.turn.lock().await;
+    let press = tokio::spawn({
+        let (identities, bob) = (rig.identities.clone(), pair.bob().to_owned());
+        async move { identities.before_verifying(&bob, None).await }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    pair.bob_resets().await;
+    drop(turn);
+    let pressed = press.await.expect("no panic");
+    pressed.expect("the store takes it");
+    let _seen = rig.about_bob(IdentityChange::Broken, true).await;
+}
+
+/// The SDK says nothing of an identity it had stored before it followed
+/// the person. The room's members are read all the same, as it is opened
+/// and as something is sent there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_member_the_sdk_never_told_of_is_read() {
+    let pair = Pair::new(true).await;
+    pair.verify().await;
+    let mut rig = pair.start(SendTo::AllDevices);
+    rig.quiet().await;
+    pair.bob_resets().await;
+    let _seen = rig.about_bob(IdentityChange::Broken, true).await;
+    let forget = |rig: &Rig| {
+        let mut state = rig.identities.state();
+        state.people.clear();
+        state.read.clear();
+        state.rooms.clear();
+    };
+    forget(&rig);
+    assert_eq!(
+        rig.check(Outgoing::Message).await,
+        Err(HeldBack::IdentityBroken)
+    );
+    forget(&rig);
+    rig.identities.opened(&rig.room);
+    let _seen = rig.about_bob(IdentityChange::Broken, true).await;
+}
+
+/// The members of a room, which the homeserver gives slowly, are asked for
+/// once, however many messages wait for them. The first is refused for
+/// that, and nobody else's room for longer. Once they are there the room
+/// says why it holds back.
+#[tokio::test(flavor = "multi_thread")]
+async fn slow_members_are_waited_for_once() {
+    let pair = Pair::new(true).await;
+    pair.verify().await;
+    let mut rig = pair.start(SendTo::AllDevices);
+    rig.quiet().await;
+    pair.bob_resets().await;
+    let _seen = rig.about_bob(IdentityChange::Broken, true).await;
+    drop(rig);
+
+    let coffee = room_id!("!coffee:hs.test");
+    let own = pair.alice.user_id().expect("signed in");
+    let f = EventFactory::new().room(coffee).sender(own);
+    let room = JoinedRoomBuilder::new(coffee)
+        .add_state_event(f.member(own))
+        .add_state_event(f.room_encryption());
+    pair.server.sync_room(&pair.alice, room).await;
+    let members = vec![
+        f.member(own).into_raw::<RoomMemberEvent>(),
+        f.member(pair.bob()).sender(pair.bob()).into_raw(),
+    ];
+    let slow = ResponseTemplate::new(200)
+        .set_body_json(json!({ "chunk": members }))
+        .set_delay(MEMBERS_WAIT + Duration::from_secs(2));
+    Mock::given(method("GET"))
+        .and(path_regex(r"/rooms/.*coffee.*/members"))
+        .respond_with(slow)
+        .expect(1)
+        .mount(pair.server.server())
+        .await;
+    let room = pair.alice.get_room(coffee).expect("Alice is in it");
+    let mut rig = pair.start_in(room, SendTo::AllDevices);
+    assert_eq!(
+        rig.check(Outgoing::Message).await,
+        Err(HeldBack::IdentityUnread)
+    );
+    assert_eq!(
+        rig.check(Outgoing::Message).await,
+        Err(HeldBack::IdentityBroken)
+    );
+    let _seen = rig.about_bob(IdentityChange::Broken, true).await;
+}
+
+/// The gate every command of the window passes asks for each of them:
+/// what is encrypted is refused while Bob's identity is broken, and what is
+/// not goes on (CK-4).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_gate_refuses_what_is_encrypted() {
+    let pair = Pair::new(true).await;
+    pair.verify().await;
+    pair.bob_resets().await;
+    let mut rig = pair.start(SendTo::AllDevices);
+    let _seen = rig.about_bob(IdentityChange::Broken, true).await;
+    let acct = AcctId::new_random();
+    let gate = ReadOnly::new(pair.alice.clone(), rig.keys.clone(), acct, None)
+        .with_identities(rig.identities.clone());
+    let commands = commands(acct, rig.keys.room(tea()));
+    for (name, held, command) in commands {
+        let admitted = gate.admit(command, |_| None).await.is_some();
+        assert_eq!(admitted, !held, "{name}");
+    }
+}
+
+/// Every kind of thing a command sends into `room`, by name, and whether
+/// it is encrypted there.
+fn commands(acct: AcctId, room: RoomKey) -> Vec<(&'static str, bool, Command)> {
+    let send_as = SendAs::new(acct);
+    let target = Target { acct, room };
+    let row = RowKey(1);
+    let names = PollNames::Unstable;
+    let body = || DraftText::from("hello");
+    let change = |change| {
+        Command::ChangeMessage(ChangeMessage {
+            send_as,
+            target,
+            place: Place {
+                room,
+                thread: None,
+                row,
+            },
+            change,
+            done: oneshot::channel().0,
+        })
+    };
+    let edit = Change::Edit {
+        text: "hello".into(),
+        markdown: false,
+    };
+    let delete = Change::Delete {
+        confirmed: true,
+        unsent: false,
+        reason: None,
+    };
+    let sticker = PackImage {
+        uri: "mxc://hs.test/nap".into(),
+        picture: PreviewKey(1),
+        shortcode: "nap".into(),
+        description: "a nap".into(),
+        emoji: false,
+        sticker: true,
+        stated: Stated::default(),
+    };
+    vec![
+        (
+            "text",
+            true,
+            Command::SendText {
+                send_as,
+                room,
+                body: body(),
+                done: oneshot::channel().0,
+            },
+        ),
+        (
+            "reply",
+            true,
+            Command::SendReply {
+                send_as,
+                room,
+                row,
+                target,
+                body: body(),
+                confirmed: true,
+                done: oneshot::channel().0,
+            },
+        ),
+        (
+            "attachment",
+            true,
+            Command::SendAttachment {
+                send_as,
+                room,
+                send: AttachmentSend {
+                    item: 1,
+                    caption: None,
+                    keep_name: false,
+                    confirmed: Vec::new(),
+                },
+                done: oneshot::channel().0,
+            },
+        ),
+        (
+            "thread reply",
+            true,
+            Command::Threads(ThreadCommand::Send {
+                send_as,
+                target,
+                room,
+                thread: ThreadKey(1),
+                body: body(),
+                confirmed: true,
+                done: oneshot::channel().0,
+            }),
+        ),
+        (
+            "message to several rooms",
+            true,
+            Command::Broadcast(BroadcastCommand::Send(BroadcastSend {
+                send_as,
+                room,
+                thread: None,
+                body: body(),
+                again: false,
+                file: None,
+                done: oneshot::channel().0,
+            })),
+        ),
+        (
+            "sticker",
+            true,
+            Command::SendSticker(StickerSend {
+                send_as,
+                room,
+                target,
+                thread: None,
+                answers: None,
+                image: Box::new(sticker),
+                confirmed: true,
+                done: oneshot::channel().0,
+            }),
+        ),
+        ("edit", true, change(edit)),
+        ("sending again", true, change(Change::SendAgain { held: 1 })),
+        ("deletion", false, change(delete)),
+        (
+            "poll",
+            true,
+            Command::Polls(PollCommand::Create {
+                send_as,
+                room,
+                names,
+                question: body().text,
+                answers: vec![body().text],
+                kind: NewPollKind::Disclosed,
+                max_selections: 1,
+                done: oneshot::channel().0,
+            }),
+        ),
+        (
+            "vote",
+            true,
+            Command::Polls(PollCommand::Respond {
+                send_as,
+                target,
+                room,
+                thread: None,
+                row,
+                names,
+                answer: AnswerRef::Number(1),
+                done: oneshot::channel().0,
+            }),
+        ),
+        (
+            "end of a poll",
+            true,
+            Command::Polls(PollCommand::End {
+                send_as,
+                target,
+                room,
+                thread: None,
+                row,
+                names,
+                done: oneshot::channel().0,
+            }),
+        ),
+        (
+            "reaction",
+            false,
+            Command::React {
+                send_as,
+                room,
+                thread: None,
+                row,
+                target,
+                key: "+".to_owned(),
+                confirmed: true,
+                done: oneshot::channel().0,
+            },
+        ),
+        (
+            "pin",
+            false,
+            Command::Pins(PinCommand::Pin {
+                room,
+                row,
+                confirmed: true,
+                done: oneshot::channel().0,
+            }),
+        ),
+    ]
 }

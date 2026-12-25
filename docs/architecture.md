@@ -12329,7 +12329,8 @@ verification back (B890).
 - The words say what is known: the identity was replaced and this device
   does not have the new one. Whether it was the user, only they know.
 - The ways on are to verify this device, to look at the account's
-  devices, and to take note of it.
+  devices, and to take note of it. Taking note is about the identity
+  that was shown: one that replaced it since is told anew.
 
 Reason: whoever can replace the account's identity has its password or
 its homeserver, and the user should hear of that from kyubi and not from

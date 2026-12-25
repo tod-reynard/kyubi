@@ -9401,3 +9401,93 @@ found is answered under I or V, which would have come before it.
   `identities::tests::a_verified_persons_change_holds_the_room_back` and
   `going_on_without_opens_the_room`.
 - **Fixed by**: this entry's commit (D871, D873).
+
+### B891. 2026-12-25, a damaged record of an owed verification opens the room
+
+- **Found by**: the `shell-reviewer`, on D870 to D873 before they
+  landed.
+- **Where**: `kyubi-matrix::account::identities`, unverified shell.
+- **What goes wrong**: a stored value that does not open was read as
+  "nothing is owed", so a room that was held back for a person who had
+  yet to be verified again would have sent to them after a restart.
+- **Since**: the first version of the code, on the same day; never on
+  master.
+- **Would have caught it first**: data-root states
+  ([D](#checks-the-entries-call-for)) with a damaged value in an
+  account's store, judged by the design's rule for what cannot be read.
+  It does not exist for that store.
+- **Regression test**:
+  `identities::tests::an_unreadable_record_of_what_is_owed_holds_back`.
+- **Fixed by**: this entry's commit.
+
+### B892. 2026-12-25, a changed identity that a press reads first is never said
+
+- **Found by**: the `shell-reviewer`, on D870 to D873 before they
+  landed.
+- **Where**: `kyubi-matrix::account::identities`, unverified shell.
+- **What goes wrong**: where the user's answer or verification read the
+  identity before the account's own task did, the task found nothing
+  changed. The room refused every message without a notice, or kept an
+  old one whose buttons did nothing.
+- **Since**: the first version of the code, on the same day; never on
+  master.
+- **Would have caught it first**: every schedule of the two
+  ([C](#checks-the-entries-call-for)), judged by the same end state
+  whichever is first. It does not exist for this task.
+- **Regression test**:
+  `identities::tests::what_a_press_reads_first_is_said_too`.
+- **Fixed by**: this entry's commit.
+
+### B893. 2026-12-25, a changed identity stored before the SDK follows the person is missed
+
+- **Found by**: the `shell-reviewer`, on D870 to D873 before they
+  landed.
+- **Where**: `kyubi-matrix::account::identities`, unverified shell.
+- **What goes wrong**: matrix-sdk tells of an identity when it is new or
+  changed. One that a profile had fetched for somebody in no encrypted
+  room yet was neither read at the next start nor told when such a room
+  was joined.
+- **Since**: the first version of the code, on the same day; never on
+  master.
+- **Would have caught it first**: randomised peer scenarios
+  ([P](#checks-the-entries-call-for)) with resets, rooms opened late and
+  slow answers, judged by "whatever is held back, the room says why" and
+  "nothing encrypted goes to a replaced identity". It does not exist.
+- **Regression test**:
+  `identities::tests::a_member_the_sdk_never_told_of_is_read`.
+- **Fixed by**: this entry's commit.
+
+### B894. 2026-12-25, a room refuses a message without saying why
+
+- **Found by**: the `shell-reviewer`, on D870 to D873 before they
+  landed.
+- **Where**: `kyubi-matrix::account::identities`, unverified shell.
+- **What goes wrong**: the check before a send loads the members, and
+  the notice was not looked at again when that brought in the person.
+- **Since**: the first version of the code, on the same day; never on
+  master.
+- **Would have caught it first**: randomised peer scenarios
+  ([P](#checks-the-entries-call-for)) with resets, rooms opened late and
+  slow answers, judged by "whatever is held back, the room says why" and
+  "nothing encrypted goes to a replaced identity". It does not exist.
+- **Regression test**:
+  `identities::tests::slow_members_are_waited_for_once`.
+- **Fixed by**: this entry's commit.
+
+### B895. 2026-12-25, a slow member list refuses every message for good
+
+- **Found by**: the `shell-reviewer`, on D870 to D873 before they
+  landed.
+- **Where**: `kyubi-matrix::account::identities`, unverified shell.
+- **What goes wrong**: each send gave its request for the members up
+  after five seconds, so on a homeserver that takes longer no later one
+  could succeed.
+- **Since**: the first version of the code, on the same day; never on
+  master.
+- **Would have caught it first**: a faulty network
+  ([N](#checks-the-entries-call-for)) with slow answers, judged by "a
+  room that nobody holds back sends in the end". The relay has no random
+  delays yet.
+- **Regression test**:
+  `identities::tests::slow_members_are_waited_for_once`.
+- **Fixed by**: this entry's commit.

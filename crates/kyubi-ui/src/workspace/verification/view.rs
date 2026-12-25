@@ -229,7 +229,7 @@ impl Workspace {
                                 model.drawn_id().is_some(),
                             ))),
                     )
-                    .children(state.replaced.then(|| self.render_replaced(p, account)))
+                    .children(state.replaced.map(|_| self.render_replaced(p, account)))
                     .child(self.render_device(p, state))
                     .children(self.render_reset(p, account, state, cx))
                     .children(trouble)
@@ -634,7 +634,7 @@ impl Workspace {
         if state.key.is_some() {
             return Some(("A new recovery key is waiting", "Show it"));
         }
-        if state.replaced {
+        if state.replaced.is_some() {
             return Some(("This account's identity was replaced", "Look at it"));
         }
         let asked = state
@@ -653,7 +653,7 @@ impl Workspace {
     pub(in crate::workspace) fn render_verify_banner(&self, p: u64) -> Option<AnyElement> {
         let t = &self.tokens;
         let (text, button) = self.verify_banner()?;
-        let colour = if self.verification.replaced(self.nav.account) {
+        let colour = if self.verification.replaced(self.nav.account).is_some() {
             t.danger
         } else {
             t.warning

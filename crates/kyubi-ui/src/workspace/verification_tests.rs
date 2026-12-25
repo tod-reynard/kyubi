@@ -68,7 +68,9 @@ impl AccountHandle for Verifying {
                 let _answered = done.send(Ok(FlowKey(9)));
                 ("request_verification", None)
             }
-            Command::Identities(IdentityCommand::NoteOwn { done }) => ("note_own", Some(done)),
+            Command::Identities(IdentityCommand::NoteOwn { shown: 8, done }) => {
+                ("note_own", Some(done))
+            }
             Command::RequestOwnVerification { done } => {
                 let answer = if self.alone {
                     Err(CryptoError::NoOtherDevice)
@@ -564,7 +566,7 @@ fn a_replaced_identity_is_said_until_it_is_settled(cx: &mut TestAppContext) {
         alone: false,
     });
     let (workspace, cx) = workspace(cx, handle);
-    let own = |replaced: bool, cx: &mut VisualTestContext| {
+    let own = |replaced: Option<u64>, cx: &mut VisualTestContext| {
         workspace.update(cx, |ws, cx| {
             ws.verification_event(0, AccountEvent::OwnIdentity { replaced }, cx);
         });
@@ -573,7 +575,7 @@ fn a_replaced_identity_is_said_until_it_is_settled(cx: &mut TestAppContext) {
     workspace.update(cx, |ws, cx| {
         ws.verification_event(0, AccountEvent::Device(DeviceStatus::Unverified), cx);
     });
-    own(true, cx);
+    own(Some(8), cx);
     let (banner, status) = cx.update(|_, cx| {
         let ws = workspace.read(cx);
         let status = ws.status.as_deref().map(str::to_owned);
@@ -586,7 +588,7 @@ fn a_replaced_identity_is_said_until_it_is_settled(cx: &mut TestAppContext) {
     assert!(status.contains("identity of account 1"), "{status}");
 
     workspace.update_in(cx, |ws, window, cx| {
-        ws.open_verification(&verification::Open::default(), window, cx)
+        ws.open_verification(&verification::Open::default(), window, cx);
     });
     cx.run_until_parked();
     assert!(panel(&workspace, cx).replaced);
@@ -596,7 +598,7 @@ fn a_replaced_identity_is_said_until_it_is_settled(cx: &mut TestAppContext) {
     click(cx, at);
     assert_eq!(*seen.lock().expect("no panic"), ["note_own", "note_own"]);
     assert!(panel(&workspace, cx).replaced, "the account says when");
-    own(false, cx);
+    own(None, cx);
     assert!(!panel(&workspace, cx).replaced);
     cx.simulate_keystrokes("m");
     cx.run_until_parked();
