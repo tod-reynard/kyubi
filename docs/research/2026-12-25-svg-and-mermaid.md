@@ -26,11 +26,10 @@ versions are affected:
   time while the first unwinds, which ends the process past
   `catch_unwind` (known upstream:
   [tiny-skia#196](https://github.com/linebender/tiny-skia/issues/196));
-- one elliptical arc with a far end point never finishes parsing
-  ([resvg#1332](https://github.com/linebender/resvg/issues/1332); a fix
-  waits in
-  [svgtypes#74](https://github.com/linebender/svgtypes/pull/74), in a
-  repository that is no longer maintained);
+- one elliptical arc with a far end point never finishes parsing. This
+  was fixed on resvg's `main` the same day
+  ([resvg#1327](https://github.com/linebender/resvg/pull/1327), checked
+  at `659a3ca`), and 0.51.0 does not have it;
 - one dashed line in 169 bytes takes 8 s, since the time grows with the
   square of the dashes
   ([tiny-skia#213](https://github.com/linebender/tiny-skia/issues/213));

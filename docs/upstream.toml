@@ -202,14 +202,14 @@ then = "see whether the SDK and the servers have it, and build the unread thread
 check = [{ issue = "https://github.com/matrix-org/matrix-spec-proposals/pull/4360" }]
 
 [resvg-hostile-files]
-for = "resvg and tiny-skia drawing or refusing three small hostile SVGs in good time: a crash on huge coordinates, an arc that never ends, dashes in quadratic time"
+for = "resvg and tiny-skia drawing or refusing three small hostile SVGs in good time: a crash on huge coordinates, dashes in quadratic time, and an arc that never ends, whose fix is on main and in no release"
 holds_up = "nothing here: such a file ends its own decoding process or runs into the time limit (D930)"
 then = "once releases have the fixes, take them in kyubi-decoder and draw the files of docs/research/2026-12-25-svg-and-mermaid.md again"
 nice = true
 check = [
   { issue = "https://github.com/linebender/tiny-skia/issues/196" },
   { issue = "https://github.com/linebender/tiny-skia/issues/213" },
-  { issue = "https://github.com/linebender/resvg/issues/1332" },
+  { crate = "svgtypes", after = "0.16.2" },
 ]
 
 [ruma-empty-path]
