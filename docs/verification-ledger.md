@@ -62259,3 +62259,65 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the account's store are answered alike, and a read from the store is
   no proof of the hash. `Debug` for the new types belongs in `fmt.rs`
   and is not written yet; the tests will need it.
+
+### 2026-12-25, Received files, the permit for their bytes, verified
+
+- **Component and properties**:
+  [97. Received files](verification.md#97-received-files), RF-12 to
+  RF-17, in `kyubi-core::received`, against the spec frozen in the
+  commit "Freeze the spec of the permit for a received file's bytes
+  (RF-12 to RF-17)". Proved: the whole contracts of `file_permit` and
+  `FilePermit::allows`; the four lemmas verified with their empty bodies
+  and are unchanged. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and its audit, as in the entry
+  above. The proof: `claude-opus-5-6`, as the verus-prover, a subagent
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No escalation to the specifier and no switch of model.
+
+- **Size**: two bodies, of 12 and 20 lines, in place of the stubs. The
+  only proof is one `use_type_invariant` in `allows`; no lemma, assert
+  or helper was added.
+
+- **Effort**: one session, and no failed run. The module verified at its
+  first focused run, in 2 min 2 s: 37 verified, 0 errors; and again
+  after the comparison of the purposes was given a name and the file was
+  formatted. The gate, `cargo verus verify -p kyubi-core` with
+  `--no-cheating` on the final text, gave 9092 verified, 0 errors in 7
+  min 33 s; the API scan found nothing, and clippy is clean in the plain
+  build. Not trimmed, since there is one hint.
+
+- **Exec bugs a failed proof exposed**: none; no run failed.
+
+- **Second statements**: as in the entry of the spec; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan of 17
+  stands as the specifier wrote it, for the independent mutation pass.
+
+- **Second check**: missing, as in the entry of the spec.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires` or `ensures`, and found no statement false or unprovable.
+  `verusfmt` broke the long lines of the contract of `allows` anew, and
+  a comparison without white space shows nothing else changed there. One
+  thing the contract does not say was noticed and left to the specifier:
+  a permit to save does not name the file the user chose, nor one to
+  send on the room, so nothing in it stops a caller that asked about one
+  path from writing to another.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: as in the entry of the spec.
+
+- **Notes**: none.
