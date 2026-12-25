@@ -1193,11 +1193,19 @@ fn main() -> ExitCode {
         gpui_tokio::init_from_handle(cx, handle.clone());
         contrast::watch(cx);
         // Quitting ends the process on macOS (`terminate:`), and what follows
-        // `run` below never happens there: the log is closed here.
+        // `run` below never happens there: it is done here. GPUI polls this
+        // once every other hook has begun what it saves, and its 200 ms do not
+        // cut a poll short, so the accounts have their time.
         if cfg!(target_os = "macos") {
+            let left = Rc::clone(&left_in_app);
             cx.on_app_quit(move |_| {
-                let writing = Rc::clone(&writing_in_app);
-                async move { writing.borrow_mut().end() }
+                let (left, writing) = (Rc::clone(&left), Rc::clone(&writing_in_app));
+                async move {
+                    if let Some(manager) = left.manager.get() {
+                        manager.end();
+                    }
+                    writing.borrow_mut().end();
+                }
             })
             .detach();
         }
