@@ -6502,3 +6502,14 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test expects the new sentence, in this entry's
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, clippy on the window bar's edge, slip
+
+- **Check**: clippy with `--all-targets`, in a cloud container, and
+  `check.yml` for the same push.
+- **Change under test**: controls that reach the window's edge (D812).
+- **What failed**: `redundant_closure_for_method_calls`.
+- **Cause**: the tests and the running app had been tried before clippy.
+- **Bug**: none.
+- **Follow-up**: written as clippy asks, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.

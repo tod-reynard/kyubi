@@ -463,7 +463,7 @@ impl Workspace {
             .h(scaled(WINDOW_BAR))
             // On macOS the bar keeps room for the system's own buttons, and
             // elsewhere the mark has the corner.
-            .when(cfg!(not(target_os = "macos")), |bar| bar.pl_0())
+            .when(cfg!(not(target_os = "macos")), gpui::Styled::pl_0)
             .children(own_left)
             .bg(t.background)
             .text_color(t.text)
