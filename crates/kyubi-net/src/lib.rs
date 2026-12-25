@@ -221,7 +221,7 @@ pub enum ClientError {
     #[error("a proxy route needs its proxy URL")]
     NoProxy,
     /// The revocation permit is not one for the operating system's
-    /// revocation fetches under the client's policy.
+    /// revocation fetches under the client's policy and address family.
     #[error("the revocation permit does not match the client's permit")]
     MismatchedPermit,
     /// reqwest refused the configuration.
@@ -257,7 +257,7 @@ pub enum ClientError {
 /// [`ClientError::NoSocksEndpoint`] for a Tor permit without
 /// [`ClientInputs::tor`]; [`ClientError::NoProxy`] for a user-proxy permit
 /// without a usable [`ClientInputs::proxy`]; [`ClientError::MismatchedPermit`] for a
-/// revocation permit of another kind or policy; [`ClientError::Build`] if
+/// revocation permit of another kind, policy or address family; [`ClientError::Build`] if
 /// reqwest refuses the configuration.
 #[expect(
     clippy::disallowed_methods,
@@ -277,6 +277,7 @@ pub fn make_http_client(
             let r = revocation.facts();
             if r.dest != Destination::OperatingSystem(OsFetch::Revocation)
                 || r.policy != facts.policy
+                || r.family != facts.family
             {
                 return Err(ClientError::MismatchedPermit);
             }

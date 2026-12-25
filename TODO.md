@@ -210,19 +210,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Workspace
 
-- [ ] What the mouse cannot do yet
-      ([D200](docs/architecture.md#decision-records), M6, the table in
-      [ui-and-keyboard.md](docs/ui-and-keyboard.md#for-newcomers-and-power-users-alike);
-      gaps read in the code on 2026-12-22). *Problem:* each of these is
-      expected of any chat app and missing. *Intended outcome:* a filter
-      that matches nothing offers a button that clears it (the start
-      panel's buttons are built, D205); verification, which the account
-      manager starts, opens in the one place and not in a split beside
-      it, without a click elsewhere ending it unseen; and the
-      description in `crates/kyubi/Cargo.toml` no longer calls kyubi
-      keyboard-driven. *Done when* each has a view test that uses the
-      mouse alone, and the table says built.
-
 - [ ] Finish the move to `gpui` 0.3.0 (D137, landed 2026-12-21). The move
   type-checked, passed clippy and the GPUI-facing tests on Linux; what
   it left:
@@ -618,8 +605,10 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       proofs, which the lists wait for, and the live session.
       *Left for later:*
 
-      - the sender's name before another person's latest message, which
-        also ends that a message beginning with "You:" reads as one's own;
+      - two people with one name in a room told apart on the line under
+        the room's name, which names the sender since 2026-12-23
+        ([D452](docs/architecture.md#decision-records)), if the owner
+        misses it there;
       - a room created while a space is browsed put in that space, under
         the core's `space_add_permit`;
       - the homeserver's public directory in the create or join dialog;
@@ -662,14 +651,16 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       *Done 2026-12-20 for Windows and the window bar:* `kamon.svg` is
       the nine-tails mark and the window bar reads `Kyubi`; the `kyubi`
       binary's build script embeds `crates/kyubi/resources/kyubi.ico` (9
-      sizes, 16 to 256 px, made by `scripts/make-windows-icon.py`) as
-      icon resource 1, which `gpui-pre-windows` loads for the window and
-      the taskbar. Left: the `.icns` and the Linux desktop file's PNGs,
-      and the mascots on the start panel. *2026-12-21:* the mark is now
-      the nine-stroke mark, and the `.ico` takes its sizes up to 48 px
-      from `kyubi-icon-small.png`
-      ([D129](docs/architecture.md#decision-records)); the `.icns` and
-      the Linux PNGs should do the same.
+      sizes, 16 to 256 px, made by `scripts/make-icons.py`) as icon
+      resource 1, which `gpui-pre-windows` loads for the window and the
+      taskbar. Left: the `.icns` and the mascots on the start panel.
+      *2026-12-21:* the mark is now the nine-stroke mark, and the `.ico`
+      takes its sizes up to 48 px from `kyubi-icon-small.png`
+      ([D129](docs/architecture.md#decision-records)); the `.icns`
+      should do the same. *2026-12-23:* the Linux menu's PNGs, 16 to 512
+      px, are in `packaging/linux/icons/` and go with the AppImage and
+      `just app-install`
+      ([D800](docs/architecture.md#decision-records)).
 
 - [ ] Identity colours: follow-ups
       ([D116, D117, D120](docs/architecture.md#decision-records),
@@ -1290,7 +1281,19 @@ What M6 built is under Done. What is left of the rules in
       in none, direct or not. The test of RL-17 there expects only
       `room_facts`' own answer for such a space, since the proof
       (2026-12-22). Done when the tests exist, fail on the frozen spec's
-      stubs and pass on the proved bodies.
+      stubs and pass on the proved bodies. Since 2026-12-23 also JL-8 to
+      JL-10, from [D282](docs/architecture.md#decision-records): texts
+      of each kind at, below and above each limit, in characters and in
+      lines, with characters of more than one byte; and lists of rooms
+      of every join rule, the sender in them or not, of none to more
+      than five of each kind, against a plain filter and sort.
+
+- [ ] What an invitation's page still leaves out
+      ([D282](docs/architecture.md#decision-records)): the rooms the
+      sender shares with the profile's other accounts, once the profile
+      view has them (D442), each marked with its account; and the same
+      facts in short in the inbox's list of invitations, with their
+      answers. Done when both use the page's own functions.
 
 - [ ] The tests of moderation (MO-1 to MO-23;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
@@ -2040,22 +2043,23 @@ What M6 built is under Done. What is left of the rules in
 
   *Built 2026-12-20 ([D122](docs/architecture.md#decision-records)):*
   `secondary-j` starts hint mode in every preset, text included; the
-  bare `f` and `shift-f` are the vim-like preset's alone, and
-  `keyboard.hint_alphabet` defaults to `asdfghjklqwertyuiop`. Every
-  element made pressable through `a11y::Pressable` (`a11y.rs`) is a
-  target: it sets the element's `accessibility_id` and click handler and
-  records its bounds and press in `a11y::Pressables` during prepaint, so
-  the space rail, the navigator's accounts, space tabs, rooms, subspace
-  folds and *On screen* rows, tabs and their close buttons, the title
-  bar's and panels' buttons, timeline and thread rows, reactions, links
-  and spoilers (the bounds of their first run of text), members, the
-  entries and buttons of the account manager, log, palette, room picker,
-  new-tab panel, space browser, verification panel, settings editor and
-  every dialog are labelled, as are the timeline and thread composers
-  and the navigator's and member list's filters. A completed label does
-  what a click does, focusing the target's panel first; a last letter
-  typed with `shift` runs the target's split variant, which a navigator
-  room has (`navigator::OpenRight`). The snapshot names targets by
+  bare `f` and `shift-f` are the vim-like preset's alone (the Vim keys'
+  since 2026-12-23, D560), and `keyboard.hint_alphabet` defaults to
+  `asdfghjklqwertyuiop`. Every element made pressable through
+  `a11y::Pressable` (`a11y.rs`) is a target: it sets the element's
+  `accessibility_id` and click handler and records its bounds and press
+  in `a11y::Pressables` during prepaint, so the space rail, the
+  navigator's accounts, space tabs, rooms, subspace folds and
+  *On screen* rows, tabs and their close buttons, the title bar's and
+  panels' buttons, timeline and thread rows, reactions, links and
+  spoilers (the bounds of their first run of text), members, the entries
+  and buttons of the account manager, log, palette, room picker, new-tab
+  panel, space browser, verification panel, settings editor and every
+  dialog are labelled, as are the timeline and thread composers and the
+  navigator's and member list's filters. A completed label does what a
+  click does, focusing the target's panel first; a last letter typed
+  with `shift` runs the target's split variant, which a navigator room
+  has (`navigator::OpenRight`). The snapshot names targets by
   `accessibility_id` (automation protocol 31). Tested by the view tests
   in `workspace/hint_tests.rs` and `add_account_tests.rs`
   (`a_forms_button_is_pressed_by_its_hint`), the keymap test
@@ -2252,16 +2256,6 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] Network decisions not yet made
   ([verification.md](docs/verification.md#account-policy-and-accepted-urls)):
-  - `http://name.onion.` is accepted
-    ([Q310](docs/open-questions.md#for-the-user)). As read in the
-    sources on 2026-12-13, arti refuses the name before any circuit, so
-    `tor` fails closed; C tor 0.4.9.18 reads it as an ordinary name, so
-    under `tor-external` the request would go to an exit relay, which
-    learns the onion name and, over `http`, could see the login. The
-    same holds for a redirect hop (EG-16, EG-25). The owner decided on
-    2026-12-23 that such a name is refused, whichever Tor the account
-    uses ([D822](docs/architecture.md#decision-records)): a change to
-    NP-1 and the hop rules;
   - a development build with a harness file and an empty allowlist keeps
     secrets in the fixture store (ST-3) while NP-1 accepts real
     homeservers ([Q311](docs/open-questions.md#for-the-user); two ways
@@ -3049,6 +3043,28 @@ What M6 built is under Done. What is left of the rules in
       with white space of CL-8's list. Done when the owner has read the
       top-level statements of CL-8, CL-18 and CL-22.
 
+- [ ] The last tests that name the `vim-like` preset
+      ([D560](docs/architecture.md#decision-records)). The preset is
+      gone (2026-12-23), but features that waited to land beside it had
+      tests with `KeymapPreset::VimLike`, so `kyubi-settings` keeps a
+      hidden constant of that name for them, which no setting reaches.
+      Done when the tests say `Keymap::vim(KeymapPreset::Standard)` and
+      the constant is removed.
+
+- [ ] The property test of Vim keys, component 123
+      ([verification.md](docs/verification.md#123-vim-keys), D560 to
+      D563). Verus checks `kyubi-core::vim` against its specifier's
+      reading alone (D77), and the lemmas in values are the specifier's
+      too. Intended outcome: a test in `kyubi-ui`, by neither Verus role
+      and by an agent that has not read `vim`'s specification functions,
+      with the expected values from
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#vim-keys) and, where
+      it lists no difference, from Vim. What it covers is in
+      verification.md, *Property tests in the shell*, "Vim keys". Done
+      when it passes on the proved bodies, the mutants of the
+      component's ledger entry are rejected, and the owner has read the
+      statements of VI-17.
+
 - [ ] Offer nothing at a flag given twice (B400,
       [bug-ledger.md](docs/bug-ledger.md)). `place_at` says that the
       second `-rb` of `/ban -ra -rb` is a flag being typed. Intended
@@ -3122,6 +3138,15 @@ What M6 built is under Done. What is left of the rules in
       [Q860](docs/open-questions.md#for-the-user), and the joiners and
       variation selectors for
       [Q861](docs/open-questions.md#for-the-user).
+
+- [ ] The property test of the feature switches (SW-1 to SW-6, component
+      133;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by an agent that has not read the
+      specification functions of `kyubi-core::switch` (D77). What it
+      covers is in that table's row, "What a feature switch turns off".
+      Done when it stands in `kyubi-ui` and `kyubi-feature-api` and
+      passes on the proved bodies.
 
 - [ ] **Turning off what notifications show leaves what was shown.** On
       Windows, with `notifications.content` at `full`, turning off
@@ -3580,10 +3605,11 @@ What M6 built is under Done. What is left of the rules in
       2026-12-13). From inside a dock with no split on the axis,
       `ctrl-w <`, `>`, `-` and `+` resize the dock already (the core's
       `resize_toward`); what is missing is the design's keys, which also
-      reach the most recent side dock from the centre. Done when the
-      vim-like preset binds the four keys, the `standard` preset reaches
-      the action through the palette or a chord, a view test resizes a
-      dock through them, and the drift test's exception for
+      reach the most recent side dock from the centre. Done when the Vim
+      keys ([D560](docs/architecture.md#decision-records), which replace
+      the `vim-like` preset) bind the four keys, both presets reach the
+      action through the palette or a chord, a view test resizes a dock
+      through them, and the drift test's exception for
       `workspace::ResizeDock` is gone.
 
 - [ ] Keep the input of a fuzz crash
@@ -3627,36 +3653,6 @@ What M6 built is under Done. What is left of the rules in
       display and a D-Bus session inside the namespace; and the owner's
       word on when the trial jobs gate a landing. Done when each runs
       from `just leak-test` and `just e2e`.
-
-- [ ] Packages for Windows and Linux
-      ([D826](docs/architecture.md#decision-records), M6). *Problem:*
-      the repository builds nothing a person can install.
-      *Intended outcome:* an installer for one user on Windows that asks
-      for no administrator rights, and an AppImage on Linux, both
-      unsigned, holding `kyubi` and the `kyubi-tor` helper, built in CI
-      from a tag, each with a checksum. Neither looks for updates. To
-      choose on the way: the tools that build them (a new dependency of
-      CI), and whether an uninstall leaves `<data>` and says so. Done
-      when each was installed, started, updated over an older version
-      and removed on a clean machine, and the release-artifact check
-      runs on what the packages hold.
-
-- [ ] Build paths in a release binary. A release build embeds the
-      absolute paths of its sources (panic locations and line tables):
-      the cargo registry under the building user's cargo home and the
-      checkout. Found 2026-12-14 in the local `just release-check` run:
-      the local `kyubi.exe` holds the local user's home path about a
-      thousand times, and the CI-built automation binary
-      `just ctl-fetch` installed holds the runner's (`runneradmin`,
-      `D:\a\kyubi\kyubi`). Release artifacts are built in CI, so a
-      shipped binary names no person, but a binary a user builds and
-      shares names them, and the paths make builds differ by machine.
-      Proposed, not decided: pass `--remap-path-prefix` for the cargo
-      home and the checkout in the release build (stable rustc;
-      `-Z trim-paths` is unstable), and have `release-check` scan for
-      the builder's home path. Done when a decision is recorded and, if
-      taken, the release check fails on a binary holding the builder's
-      home path.
 
 - [ ] verify-heavy's Windows workaround rests on a private cargo
       variable. `just verify-heavy` sets
@@ -3764,17 +3760,37 @@ What M6 built is under Done. What is left of the rules in
       recorded with a D-record, and either the walks replace the crates
       or each crate has kyubi's own `cargo vet certify`.
 
-- [ ] Audit the keyring crates before a public release. `keyring-core`
-      and its three store crates (`apple-native-keyring-store`,
-      `windows-native-keyring-store`,
-      `zbus-secret-service-keyring-store`) each have one owner and hold
-      the store keys ([D14](docs/architecture.md#decision-records));
-      together they are about 6,600 lines with 21 unsafe sites (Watch).
-      They are thin OS bindings, so the rule keeps them rather than
-      replacing them. *Intended outcome:* kyubi's own review of each
-      locked version, recorded with `cargo vet certify`. *Done when* the
-      four are certified in a committed cargo-vet store (the last item
-      below) and each bump re-certifies by `cargo vet diff`.
+- [ ] Audit the keyring crates before a public release.
+      *Read 2026-12-23:* `keyring-core` and its three store crates, at
+      the locked versions, with nothing found against them
+      ([review](docs/research/2026-12-23-keyring-crates-review.md)).
+      *Left:* record it with `cargo vet certify` once the store of
+      "Commit a cargo-vet store for both workspaces" exists, and
+      re-certify each bump by `cargo vet diff`. *Done when* the four are
+      certified.
+
+- [ ] Put the AppImage in the menu by mouse. `--install` does it from a
+      terminal ([D800](docs/architecture.md#decision-records)); someone
+      who only clicks starts the file and finds no way to keep it.
+      *Done when* a kyubi that runs from an AppImage and is not
+      installed offers it once, as a named action with a palette entry,
+      and the answer is kept.
+
+- [ ] Remove link types with the Windows package. Kyubi is to write
+      registry entries for `matrix:` and `kyubi:` links itself, and the
+      uninstaller knows nothing of them. *Done when* `kyubi.nsi` deletes
+      them where they start the removed program, and `try.ps1` looks for
+      them.
+
+- [ ] Try the keyring on a KDE desktop. KDE's Secret Service had a fault
+      in its key exchange until 2026-03-20
+      ([bug 514194](https://bugs.kde.org/show_bug.cgi?id=514194)), so on
+      a distribution with an older Frameworks some starts of kyubi may
+      find a keyring that fails (inferred,
+      [review](docs/research/2026-12-23-keyring-crates-review.md)).
+      *Done when* the packaged kyubi has kept a key in KDE's wallet over
+      20 starts, with a fixed and an unfixed version, and what it says
+      in the unfixed case tells the user what to do.
 
 - [ ] Certify the stale interface crates kyubi keeps. `secrecy` (286
       lines), `tower-layer` (596), `tower-service` (377), `eyeball`
@@ -3872,6 +3888,17 @@ registries, flag macro, widget-kit trait), the freeze in
 `kyubi-ui/src/features.rs`
 ([features-and-mscs.md](docs/features-and-mscs.md#the-featuremodule-trait)).
 What is left:
+
+- [ ] An open thread panel when threads are switched off. Turning
+      `features.threads` off closes nothing: a thread panel that is open
+      stays, can still send a reply into its thread, and its module's
+      keys do nothing. The switch's rule wants all of it gone at once
+      ([D650](docs/architecture.md#decision-records)), and
+      features-and-mscs.md says so as an exception. Such a panel could
+      become the placeholder a restored layout shows ("Threads are
+      off"), with its draft kept. Done when a thread panel open at the
+      change shows that, sends nothing, and comes back with its draft
+      when threads are on again, by a view test.
 
 - [ ] A capability at its spec default reads as not advertised.
       `kyubi_matrix::account::facts::server_facts` reads the keys a
@@ -5358,25 +5385,24 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       base keymaps and full Vim/Helix modal modes
       ([plan](docs/plans/keybindings-and-actions.md),
       [ui-and-keyboard.md](docs/ui-and-keyboard.md#keymap-files-feature-bindings-and-conflicts),
-      [D9, D25, D28, D50](docs/architecture.md#decision-records)).
-      *Problem:* only built-in `vim-like` / `standard` preset tables are
-      wired (`crates/kyubi-ui/src/keymap.rs`), user keymaps are outside
-      the scope resolver (no per-room bindings), palette rebinding is
-      not inline, the current `vim-like` preset copies Vim's `ctrl-w`
-      splits without real modal composer editing, there is no Helix mode
-      or base keymaps for VS Code / Emacs / tmux / Discord-style users,
-      and the default bindings do not match desired browser, editor and
-      chat ergonomics. *Intended outcome:* build the TOML/JSONC/YAML
-      keymap loader and `keymap.schema.json` using locked `gpui-pre`
-      0.3.14's native `KeyBindingContextPredicate` exposed as VS
-      Code-style `when` clauses (alias `context`) with `keys = [...]`
-      multi-binding and `action = false` unbind; integrate `[keymap]`
-      into trusted settings scopes (`application`, `profile`, `account`,
-      pinned `space`, `room`, `policy`) compiled via opaque
-      `keymap_scope=s<n>` context tags (zero rebuilds on focus change,
-      no room IDs in contexts); add inline key-capture rebinding with
-      scope/`when` picker and live `KT-12`..`KT-18` conflict preview
-      inside the command palette; adopt a Zed-style orthogonal split of
+      [D9, D25, D50, D101, D560 to D563](docs/architecture.md#decision-records)).
+      *Problem:* only built-in preset tables are wired
+      (`crates/kyubi-ui/src/keymap.rs`), user keymaps are outside the
+      scope resolver (no per-room bindings), palette rebinding is not
+      inline, there is no Helix mode or base keymaps for VS Code / Emacs
+      / tmux / Discord-style users, and the default bindings do not
+      match desired browser, editor and chat ergonomics.
+      *Intended outcome:* build the TOML/JSONC/YAML keymap loader and
+      `keymap.schema.json` using locked `gpui-pre` 0.3.14's native
+      `KeyBindingContextPredicate` exposed as VS Code-style `when`
+      clauses (alias `context`) with `keys = [...]` multi-binding and
+      `action = false` unbind; integrate `[keymap]` into trusted
+      settings scopes (`application`, `profile`, `account`, pinned
+      `space`, `room`, `policy`) compiled via opaque `keymap_scope=s<n>`
+      context tags (zero rebuilds on focus change, no room IDs in
+      contexts); add inline key-capture rebinding with scope/`when`
+      picker and live `KT-12`..`KT-18` conflict preview inside the
+      command palette; adopt a Zed-style orthogonal split of
       `keymap.base` (`kyubi` proposed default, `vscode`, `chat`
       replacing `standard`, `emacs`, `tmux` with configurable prefix,
       optional `i3`, `none`) plus mutually exclusive `keymap.modal`
@@ -5422,7 +5448,23 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       Tested: `on-ci.yml` runs 50653594426 (Linux, 1344 of 1344) and
       50653597934 (Windows, 1355 of 1355) on `99a3577fc`, with the
       keymap tests that walk each system's table for ctrl-alt and AltGr
-      chords. The quick switcher is built (D370).
+      chords. The quick switcher is built (D370). *Built (2026-12-23,
+      [D560 to D563](docs/architecture.md#decision-records)):* the Vim
+      part, as [Vim keys](docs/ui-and-keyboard.md#vim-keys) describes
+      it: `keymap.modal` and `keymap.modal_scope`, the engine
+      `kyubi_core::vim` (in place of `kyubi-core::modal` and `MD-1` to
+      `MD-5` above; component 123), modes in the composer and in a
+      message's text, and Vim's keys in lists, messages and for windows.
+      The `vim-like` preset is gone, without an alias. Tested by
+      `kyubi-ui`'s `view_tests::vim` on Linux and Windows, and each mode
+      tried in the running app on Linux. *Left of Vim:* macros, marks,
+      blocks (`ctrl-v`), `:s`, `g j` and `g k`, `g e`, `g v`, `g i`,
+      paragraph objects, a count before `i` or `o`, numbered and capital
+      registers, `n` and `N` for a search, `z z`, `z t` and `z b`, and
+      Visual over several messages. *Left of the modes:* Helix.
+      *Left of their tests:* Vim's keys and input methods among the
+      steps of the workspace walk, and random keys pressed one by one
+      against the same given to `vim::Press` (B560 to B563).
 
 - [ ] Configuration ergonomics: XDG directories, CLI path flags, TOML
       default, full schemas and Vim `:make` validation
@@ -5511,6 +5553,76 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       in Verus, and T1a/e2e tests verify passphrase unlock/migration,
       encrypted `KYL1` logs + authenticated `kyubi logs`, cryptographic
       lock teardown, and opaque SQLite files on disk.
+
+- [ ] Privacy-first in-app AI agent ([plan](docs/plans/ai-agent.md),
+      [design mockup](docs/design/mockups/workspace.html),
+      [research/ai-integration.md](docs/research/ai-integration.md),
+      [D16, D17, D20, D23, D25, D46, D134, D146, D462](docs/architecture.md#decision-records);
+      proposed 2026-12-25). *Problem:* using AI helpers for moderation,
+      triage, catch-up or workspace control today requires copying
+      encrypted Matrix traffic into external tools with no data
+      minimisation, no verified permission boundary, no prompt-injection
+      taint guards, and no transparent disclosure of cloud/ZDR limits.
+      *Intended outcome:* an off-by-default agent split into a separate
+      `ai/` workspace (parallels D5) and verified `kyubi-core` policy,
+      taint, handle-translation and script-gating modules (`AI-1`..
+      `AI-22`), supporting multiple providers and privacy tiers (local
+      `kyubi-ai-host` tuned for models like Qwen 4, built-in TEE
+      attestation via `tinfoil-verifier` / `dcap-qvl` / `sev`, first-
+      class NanoGPT Private Mode EHBP and fail-closed ZDR, and external
+      Claude/ChatGPT subscriptions via unmodified user CLIs over ACP
+      `agent-client-protocol` 5.10 with explicit warnings that external
+      CLIs bypass `kyubi-net` and Tor), built-in Exa plus stdio/HTTP MCP
+      (`rmcp` 3.17), editable `system.md` and on-demand `SKILL.md`
+      skills, a VS Code-style right dock / split / tab panel, `/ai`
+      room-context launch, data-minimised obfuscated tools (`<room::…>`,
+      `<user::…>`, `string[N]` outlines, burst/timing stats and local
+      ONNX classification), structural prompt-injection resistance,
+      inspectable sandboxed **Pydantic Monty** (`monty` / `monty-pool`
+      1.7) scripts with sealed local execution (chosen over Rhai and
+      WebAssembly for ad-hoc LLM scripts), fine-grained
+      `Allow`/`Ask`/`Deny` controls with convenience switches and sealed
+      per-room overrides, and long-running AI jobs reported in the
+      [background tasks view](docs/plans/background-tasks-view.md).
+      *Done when:* the plan's candidate questions are promoted to
+      `open-questions.md` and answered, D-records and D16 egress rows
+      are recorded, `kyubi-core::ai_*` proofs pass, and the Phases 0–4
+      test gates pass without weakening Matrix transport isolation or
+      E2EE guarantees.
+
+- [ ] Local machine translation with optional AI-agent LLM backend
+      ([plan](docs/plans/machine-translation.md),
+      [design mockup](docs/design/mockups/workspace.html),
+      [plans/ai-agent.md](docs/plans/ai-agent.md),
+      [research/ai-integration.md](docs/research/ai-integration.md),
+      [D16, D23, D25, D46, D146, D462, D630](docs/architecture.md#decision-records);
+      proposed 2026-12-25). *Problem:* translating multilingual Matrix
+      rooms today sends decrypted messages to external services and
+      lacks per-room language configuration, outgoing composer preview,
+      or privacy-preserving offline execution. *Intended outcome:*
+      zero-Java, pure-Rust live language detection (`fasttext-pure-rs`
+      `0.1.0` + Apache-2.0 GlotLID v4-small `.ftz`, avoiding `lingua`'s
+      compile-time binary bloat and `lid.176.ftz`'s CC-BY-SA-3.0
+      licence) paired with Firefox's Bergamot models via `fxtranslate`
+      `0.5.1` (MPL-2.0, `net` disabled so downloads route through
+      `kyubi-net` with SHA-256 pins and optional language packs) plus
+      optional local `Hy-MT3-1.8B`/`7B` (Apache-2.0) in the no-network
+      `kyubi-ai-host` helper; viewport-deferred auto-translation with
+      `Show original` (`g o`) and bilingual toggle; encrypted L2 cache
+      inside D630 SQLite (never plaintext on disk); outgoing composer
+      auto-translate with live preview, optional back-translation check
+      and D23 clean wire output; manual selected-message action,
+      right-click menu and `/translate` slash command; sealed per-space
+      and per-room overrides in `rooms.enc` (D146); and optional AI
+      Agent LLM translation strictly behind explicit opt-in, separate
+      encrypted/DM/auto gates (preserving D16 item 9 against
+      sender-triggered cloud egress), bare-text non-streaming calls, and
+      verified `TR-14` link-injection stripping
+      (`kyubi-core::translate`, `TR-1`..`TR-16`). *Done when:* candidate
+      questions are answered, D-records and D16 mirror rows are
+      recorded, `kyubi-core::translate` proofs pass, and Phases 1–4 pass
+      tests without leaking plaintext caches or weakening E2EE/Tor
+      boundaries.
 
 - [ ] Images in the timeline, at least as previews (the owner,
       2026-12-18). *Previews built 2026-12-22*
@@ -5905,7 +6017,96 @@ to a verified rule begins with the verus-specifier.
       server shows a clicked preview arriving after more than 60
       seconds.
 
+- [ ] Ideas from the research of 2026-12-22, none of them accepted
+  ([record](docs/research/2026-12-22-new-ideas.md), which has the
+  evidence and a rough size for each). *Problem:* nineteen features that
+  fit kyubi were found and not yet planned; the owner has not chosen
+  among those left. *Built since:* read-only rooms (D350), the paste
+  check between accounts (D351), timed mutes and quiet hours (D340,
+  D341) and "Did this notify?" (D342); the inbox (D430, D431) covers
+  most of the catch-up queue. *Left, in the record's order:*
+  - reminders and saved messages, sealed on this machine;
+  - a number of its own for a room, which never moves;
+  - tracking parameters stripped from links before they are sent;
+  - selecting rooms in the navigator, to mute, move or leave them at
+    once (slash commands do part of it, D461);
+  - a conversation saved to a file;
+  - an edited message's versions compared;
+  - a watch panel, one stream of several rooms;
+  - names hidden while the screen is shared;
+  - long messages folded;
+  - private names for people, and a warning at a look-alike;
+  - several actions on one key;
+  - a jump to a date;
+  - an alert at a room's next message, or when it falls silent;
+  - marks on the scroll bar.
+
+  *Done when:* each has an item of its own because the owner wants it,
+  or is noted here as turned down.
+
 ## Done
+
+- [x] Onion addresses that end in a dot, and certificate checks under
+      "IPv4 only" (2026-12-23, B802 and B803 in
+      [docs/bug-ledger.md](docs/bug-ledger.md)). An onion homeserver or
+      redirect written with a dot after it is refused under every policy
+      ([D822](docs/architecture.md#decision-records), NP-10 and EG-28),
+      and with `network.direct.ipv4_only` on, the operating system
+      fetches no revocation data (Q386, EG-29). Verified in
+      `kyubi-core`; tested apart from the specification in
+      `kyubi-matrix`'s `tests/policy.rs` and `kyubi-net`'s
+      `tests/client.rs` and `tests/route.rs`.
+
+- [x] Feature switches that mean what they say
+      ([D650](docs/architecture.md#decision-records)). Done 2026-12-23:
+      spaces have no switch, pins, polls, threads, reporting and
+      broadcast keep theirs, and what off left behind is gone (B650 to
+      B654). Evidence: `kyubi`'s
+      `features::tests::a_switch_says_what_off_means_and_basic_parts_have_none`
+      over the linked modules, `kyubi-ui`'s
+      `workspace::view_tests::switches`, and
+      `a_setting_that_is_gone_leaves_its_file_readable` in
+      `kyubi-settings` for a value of `features.spaces` left in a file.
+      The one exception, an open thread panel, is an item under Feature
+      modules.
+
+- [x] Packages for Windows and Linux
+      ([D800, D826](docs/architecture.md#decision-records)).
+      *Done 2026-12-23*: an installer for one Windows user and an
+      AppImage, unsigned, with `kyubi` and `kyubi-tor`, made by
+      `packages.yml` on each landing and on a version's tag, with
+      SHA-256 sums. Neither looks for updates. A removal leaves the
+      user's data and says where. `scripts/package.py` refuses a program
+      that holds the automation endpoint, a build path or an unknown
+      library. Evidence: `packages.yml` run 51409741276 installed,
+      started, updated and removed both, on Windows Server 2025, Debian
+      12 and 13, Ubuntu 24.04 and 26.04, Fedora 45, openSUSE Leap 16.0
+      and Arch. Not tried: a Windows 10 or 11 desktop, and the build of
+      a tag, since there is none yet.
+
+- [x] Build paths in a release binary. A release build embedded the
+      paths of the machine that built it: the cargo registry under the
+      building user's home and the checkout. *Done 2026-12-23*
+      ([D801](docs/architecture.md#decision-records)):
+      `scripts/release_build.py` renames them, for `app.yml` and
+      `just release-check`, and `scripts/build_paths.py` fails both on a
+      program that still holds one. Evidence, 2026-12-23: the CI builds
+      of both programs for both systems passed the scan, which finds
+      thousands of paths in an unrenamed build.
+
+- [x] What the mouse cannot do yet (built 2026-12-23,
+      [D200](docs/architecture.md#decision-records), D810, D811, the
+      table in
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#for-newcomers-and-power-users-alike)).
+      A filter that matches nothing offers a button that clears it, and
+      the field has one; verification opens in the one place and is kept
+      once used; the crate's description no longer says keyboard-driven.
+      A survey of every registered action added a menu on the window
+      bar's mark and one for the log, "Create a poll" and "Report room"
+      in the menus, "Mark all" under the members and a double click on a
+      divider. Evidence: `kyubi-ui`'s `workspace/mouse_alone_tests.rs`,
+      `the_search_is_emptied_by_mouse`, `the_filter_is_emptied_by_mouse`
+      and `do_not_disturb_is_switched_by_mouse`.
 
 - [x] Profiles hold accounts
       ([D37](docs/architecture.md#decision-records)). The property is
@@ -7050,6 +7251,18 @@ to a verified rule begins with the verus-specifier.
       `view_place.rs` and `tests/core/received.rs`; `kyubi-matrix`'s
       `it::downloads`; `kyubi-platform`'s `received.rs`; `kyubi-media`'s
       `tests/saved.rs`.
+
+- [x] An invitation says what this device knows of its sender
+      ([D282](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#invitations-and-leaving)).
+      Done 2026-12-23: the page says whether the account has verified
+      the sender, whether the room is encrypted and which rooms and
+      spaces are shared, cuts what the sender wrote, asks no server, and
+      opens the profile on `u` or a click. The core cuts and picks (JL-8
+      to JL-10, verified). Tested: `kyubi-matrix`'s `membership` tests
+      and `kyubi-ui`'s `workspace/membership_tests.rs`. Left, as open
+      items: the independent tests of component 95, and other accounts
+      and the inbox.
 
 - [x] Invitations are answered, and rooms left, by mouse and by keyboard
       ([D280 and D281](docs/architecture.md#decision-records),

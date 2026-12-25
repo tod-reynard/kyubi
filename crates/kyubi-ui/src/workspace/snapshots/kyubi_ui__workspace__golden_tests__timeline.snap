@@ -83,6 +83,12 @@ PanelSnap {
             deletion: None,
             unsent: None,
             completion: None,
+            vim: Some(
+                VimSnap {
+                    mode: "insert",
+                    pending: "",
+                },
+            ),
             command: None,
             rooms: None,
             emoji_picker: None,

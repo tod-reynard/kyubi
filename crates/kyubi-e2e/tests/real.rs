@@ -359,6 +359,7 @@ impl Kyubi {
                 | AccountEvent::Recovery(_)
                 | AccountEvent::Backup(_)
                 | AccountEvent::Device(_)
+                | AccountEvent::Identities
                 | AccountEvent::IdentityReset(_)
                 | AccountEvent::NewRecoveryKey(_)
                 | AccountEvent::TorRequired

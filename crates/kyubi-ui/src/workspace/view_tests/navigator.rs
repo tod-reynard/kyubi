@@ -14,18 +14,19 @@ use std::sync::{Arc, Mutex};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::appearance::ThemeMode;
 use kyubi_core::layout::{Axis, OpenKind, Side};
+use kyubi_core::room_order::LatestNames;
 use kyubi_core::room_tree::SpaceChildren;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, Tab};
 use kyubi_matrix::account::avatars::{AvatarImage, AvatarKey, AvatarWant, Face};
 use kyubi_matrix::account::members::MembersCommand;
-use kyubi_matrix::account::rows::{RoomEntry, RoomKey, SpaceTab};
+use kyubi_matrix::account::rows::{Person, RoomEntry, RoomKey, SpaceTab, UserKey};
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{Options, Settings};
 
 use super::super::members::actions as members;
 use super::super::{PanelKind, Workspace};
-use super::{members_two, workspace, workspace_of};
+use super::{members_two, vim_workspace as workspace, vim_workspace_of as workspace_of};
 use crate::accounts::navigator as nav;
 use crate::snapshot::ModelSnap;
 
@@ -828,6 +829,16 @@ fn the_direct_messages_have_a_tab(cx: &mut TestAppContext) {
     });
 }
 
+/// A person by their display name.
+fn someone(name: &str) -> Person {
+    Person {
+        user: UserKey(7),
+        name: name.to_owned(),
+        id: Some("@hana:example.org".to_owned()),
+        face: Face::default(),
+    }
+}
+
 /// D175: the order and the rows are settings of the browsed account's
 /// profile until its own file sets them, every way to change them keeps the
 /// selected room selected, and a typed filter ranks as before.
@@ -860,8 +871,9 @@ fn the_order_and_the_rows_are_settings(cx: &mut TestAppContext) {
                 if let Some(at) = at {
                     let mut room = list[at].clone();
                     room.latest = Some(Latest {
-                        own: true,
                         kind: LatestKind::Text,
+                        by: Some(someone("Hana")),
+                        names: LatestNames::Before,
                         body: "see  you\nthere".to_owned(),
                         html: None,
                     });
@@ -910,7 +922,7 @@ fn the_order_and_the_rows_are_settings(cx: &mut TestAppContext) {
     assert_eq!(style(&workspace, cx).1, "preview");
     assert_eq!(
         latest(&workspace, cx),
-        [("general".to_owned(), "You: see you there".to_owned())]
+        [("general".to_owned(), "Hana: see you there".to_owned())]
     );
     for (sort, rows) in [("space-order", "compact"), ("recent", "preview")] {
         cx.dispatch_action(nav::NextSort);
@@ -941,6 +953,114 @@ fn the_order_and_the_rows_are_settings(cx: &mut TestAppContext) {
     assert_eq!(style(&workspace, cx), ("name", "preview"));
     assert_eq!(names(cx), by_name);
     let _left_behind = std::fs::remove_dir_all(&dir);
+}
+
+/// D452: under a room's name the sender stands before the message, whole
+/// where it is short and cut at two fifths of the line where it is long. In
+/// the narrowest list the sender gives way before the message. A line that
+/// names nobody is the message alone.
+#[gpui::test]
+fn a_long_sender_leaves_the_message_the_larger_part(cx: &mut TestAppContext) {
+    use kyubi_core::layout::Region;
+    use kyubi_matrix::account::latest::{Latest, LatestKind};
+
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    let message = |name: Option<&str>| Latest {
+        kind: LatestKind::Text,
+        by: Some(name.map_or_else(
+            || Person {
+                id: None,
+                name: format!("@{}:example.org", "h".repeat(60)),
+                ..someone("")
+            },
+            someone,
+        )),
+        names: if name == Some("") {
+            LatestNames::Nobody
+        } else {
+            LatestNames::Before
+        },
+        body: "a message much longer than any list is wide ".repeat(4),
+        html: None,
+    };
+    let long = "Hana of the very long name ".repeat(4);
+    let said = [
+        (1, Some("Ha")),
+        (11, Some(long.as_str())),
+        (12, None),
+        (21, Some("")),
+    ];
+    let (panel, places) = workspace.update(cx, |ws, cx| {
+        if let Some(model) = ws.accounts.get_mut(0) {
+            model.navigator.rows = kyubi_settings::groups::RoomRows::Preview;
+            for list in [&mut model.rooms, &mut model.tab_rooms] {
+                let with = |mut entry: RoomEntry| {
+                    let line = said.iter().find(|(room, _)| entry.room == RoomKey(*room));
+                    entry.latest = line.map(|(_, name)| message(*name));
+                    entry
+                };
+                *list = list.iter().cloned().map(with).collect();
+            }
+        }
+        cx.notify();
+        let kind = PanelKind::View(crate::views::ViewKind::Navigator);
+        let panels = ws.layout.panels();
+        let panel = panels.into_iter().find(|p| ws.panel_kind(*p) == kind);
+        let places = said.map(|(room, _)| {
+            let rows = ws.nav_rows();
+            let row = rows.iter().find(|r| r.room == RoomKey(room));
+            let row = row.expect("the room is listed");
+            let key = |room| ws.interned_context(0, room).expect("a drawn row");
+            row.parent.map_or_else(
+                || key(row.room).to_string(),
+                |s| format!("{}.under.{}", key(row.room), key(s)),
+            )
+        });
+        (panel.expect("the navigator").raw(), places)
+    });
+    let (mut widths, mut shorts) = (Vec::new(), Vec::new());
+    for change in [0, 20, -100] {
+        workspace.update_in(cx, |ws, window, cx| {
+            ws.edit(window, cx, |l| l.resize_dock(Region::Left, change));
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let mut part = |place: &str, part: &str| {
+            let name = format!("navigator-{panel}-latest-{place}{part}");
+            cx.debug_bounds(name.leak())
+                .map(|b| f32::from(b.size.width))
+        };
+        let [short, long, by_id, nobody] = places.each_ref().map(|place| {
+            let line = part(place, "").expect("the line is drawn");
+            let what = part(place, "-what").expect("the message is drawn");
+            (line, part(place, "-who"), what)
+        });
+        for (line, who, what) in [short, long, by_id] {
+            let who = who.expect("the sender has a place");
+            // Widths are rounded to half a pixel.
+            assert!(who <= 0.4 * line + 0.5, "{who} of {line}");
+            if change < 0 {
+                assert_eq!(what, line, "the message has the line alone");
+            } else {
+                assert!(what > 0.5 * line, "{what} of {line}");
+            }
+        }
+        if change >= 0 {
+            assert!(long.1 > Some(0.25 * long.0), "{long:?}");
+            shorts.push(short.1);
+        }
+        assert_eq!((nobody.1, nobody.2), (None, nobody.0));
+        widths.push(long.0);
+    }
+    assert!(
+        widths[1] > widths[0] + 100. && widths[2] < widths[0] - 20.,
+        "three widths: {widths:?}"
+    );
+    assert!(
+        shorts[0] > Some(5.) && shorts[0] == shorts[1],
+        "a short name is whole in both: {shorts:?}"
+    );
 }
 
 /// D175: the usual order is kept in the account's own profile, beside what

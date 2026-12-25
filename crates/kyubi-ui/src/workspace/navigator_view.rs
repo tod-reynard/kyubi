@@ -34,8 +34,9 @@ use super::id_draw;
 use super::identity::Element;
 use super::key_tip::Words;
 use super::keys_mark::wedge;
+use super::nav_style::LatestLine;
 use super::navigator::{NavRow, OpenRoom};
-use super::{PanelKind, Workspace, labels, nav_style};
+use super::{CLEAR_FILTER, PanelKind, Workspace, labels, nav_style};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, AccountModel, navigator};
 use crate::actions::panel::What;
@@ -906,7 +907,22 @@ impl Workspace {
                         .overflow_hidden()
                         .child(Input::new(&filter.input)),
                 )
-                .children(self.frame_keys.nav_filter(p).map(|k| self.key_cap(&k)))
+                .map(|d| {
+                    let clear = self.clear_button(
+                        p,
+                        format!("kyubi.panel.navigator.{p}.filter.clear"),
+                        CLEAR_FILTER,
+                        &filter.input,
+                        Box::new(navigator::ClearFilter),
+                        cx,
+                    );
+                    // The key that reaches the field gives its place to the
+                    // button once something is typed.
+                    match clear {
+                        Some(clear) => d.child(clear),
+                        None => d.children(self.frame_keys.nav_filter(p).map(|k| self.key_cap(&k))),
+                    }
+                })
                 .into_any_element(),
         )
     }
@@ -1010,6 +1026,13 @@ impl Workspace {
                     "Look everywhere",
                     false,
                     Box::new(crate::actions::switcher::Open),
+                ))
+                .child(self.text_button(
+                    p,
+                    format!("kyubi.panel.navigator.{p}.show_all"),
+                    CLEAR_FILTER,
+                    false,
+                    Box::new(navigator::ClearFilter),
                 ))
             })
             .when(!none && !filtered && awaited.is_none(), |d| {
@@ -1168,14 +1191,13 @@ impl Workspace {
             .child(crate::emoji::text(row.name.clone()));
         // Under the name, what was written last (D175). A row without a
         // message keeps the name in its middle.
-        let under_name = latest.clone().filter(|line| !line.is_empty()).map(|line| {
-            div()
-                .min_w_0()
-                .truncate()
+        let said = latest.as_ref().map(LatestLine::said);
+        let under_name = latest.map(|line| {
+            let name = format!("navigator-{p}-latest-{place}");
+            line.draw(&name)
                 .text_size(scaled(11.5))
                 .text_color(t.text_muted)
-                .debug_selector(|| format!("navigator-{p}-latest-{place}"))
-                .child(crate::emoji::text(line))
+                .debug_selector(|| name)
         });
         let edge = div()
             .absolute()
@@ -1195,10 +1217,7 @@ impl Workspace {
                 labels::entry_label(&row.name, badge, invited, label),
                 muted,
             ))
-            .when_some(
-                latest.clone(),
-                gpui::StatefulInteractiveElement::aria_description,
-            )
+            .when_some(said, gpui::StatefulInteractiveElement::aria_description)
             .aria_selected(selected)
             .aria_position_in_set(i + 1)
             .aria_size_of_set(count)

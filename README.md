@@ -57,7 +57,7 @@ whose user ID its composer sends as.
 
 ![The same workspace in the light theme](docs/screenshots/workspace-light.png)
 
-### Keyboard-driven command palette
+### Command palette
 
 The command palette lists what you can do from where you are, in plain
 words with each command's keys. Every behaviour is also a named GPUI
@@ -84,10 +84,11 @@ change.
   swap, rotate, flip axis, collapse, zoom, resize, equalize, tabs, and
   directional focus movement. All layout state lives in `kyubi-core`;
   `kyubi-ui` reconciles GPUI entities from it.
-- **Full keyboard control.** A default keymap of single chords, with a
-  modal `vim-like` and a chord-only `standard` preset beside it,
-  fuzzy-ranked command palette (`:`), `which-key` overlay for pending
-  key sequences, and hint mode (`f`).
+- **Full keyboard control.** A default keymap of single chords with a
+  chord-only `standard` preset beside it, optional Vim keys with a modal
+  composer on top of either (`keymap.modal = "vim"`), fuzzy-ranked
+  command palette (`:`), `which-key` overlay for pending key sequences,
+  and hint mode (`secondary-j`, which is `ctrl-j`, or `cmd-j` on macOS).
 - **Themes.** Built-in light and dark themes that follow the operating
   system's appearance or the `appearance.mode` setting, with their own
   bundled typefaces and contrast checked by the verified core.

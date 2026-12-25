@@ -1084,7 +1084,7 @@ GPL-3.0 binary. Refusing them would close off code without protecting
 anything the owner wants, and the forms that cannot be combined still
 fail the check.
 
-### D28. The vim-like keymap preset is the default (superseded by D101 on 2026-12-17)
+### D28. The vim-like keymap preset is the default (superseded by D101 on 2026-12-17; the preset removed by D560 on 2026-12-23)
 
 The owner chose it on 2026-11-29 (Q17). `keymap.preset` defaults to
 `vim-like`: bare keys such as `j`, `k`, `r`, `e`, `space` and `f` act on
@@ -2946,7 +2946,7 @@ Reason: the owner's mockup. Which of two edges is nearest, and what a
 drop on one's own group means, are the rules a shell gets wrong
 silently.
 
-### D101. The `kyubi` keymap preset is the default (accepted; digit chords, `secondary-p` and `secondary-t` amended by D104 on 2026-12-18; its chords superseded by D119 on 2026-12-20)
+### D101. The `kyubi` keymap preset is the default (accepted; digit chords, `secondary-p` and `secondary-t` amended by D104 on 2026-12-18; its chords superseded by D119 on 2026-12-20; its keeping of `vim-like` superseded by D560 on 2026-12-23)
 
 The owner asked for it on 2026-12-17, adopting the default table of
 [keybindings-and-actions.md](plans/keybindings-and-actions.md) and
@@ -3676,7 +3676,7 @@ navigator, be saved and restored the same way as its panels (D110).
 Reason: the owner's choice; a window should come back as it was left,
 and one profile's layout must not overwrite another's.
 
-### D119. The `kyubi` preset: one chord per app-wide action, a panel modifier, and digits by list (accepted)
+### D119. The `kyubi` preset: one chord per app-wide action, a panel modifier, and digits by list (accepted; what it says of `vim-like` superseded by D560 on 2026-12-23)
 
 The owner asked on 2026-12-20 that the `kyubi` preset be vim-like only
 where it acts on what has focus, and that everything acting on the whole
@@ -6931,6 +6931,61 @@ asked about, or never end (B220).
 Reason: a request that ends a membership may name only the room the user
 saw in the question. Reported upstream: not yet; `TODO.md` has the item.
 
+### D282. An invitation says what this device knows of its sender (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for an invitation to show what helps to
+judge who sent it. Its page named the sender and their reason, and
+nothing said whether the two had ever met.
+
+- **What the page shows**, beside what D280 lists: whether the user has
+  verified the sender, or did before the sender's identity changed; the
+  rooms and the spaces the account shares with them; and whether the
+  room is encrypted. Kyubi states these and gives no verdict of its own.
+- **All of it is on this device already**: in the invitation's own state
+  events and in the account's store. Showing an invitation sends no
+  request for it, since one could tell the sender's server that somebody
+  looks at the invitation. The pictures alone may be fetched, and keep
+  to the media rules, as D280 says. The members of a room the account
+  has yet to join are never asked for either, though the SDK would where
+  the invitation says that the room's history can be read (B224). What
+  is shown is read again when the account's rooms change or somebody's
+  identity does.
+- **The sender's profile is one press away** ("Show profile", `u`). It
+  opens the person panel (D440, D441), and that is the user's own press,
+  so the panel may ask the homeserver.
+- **What is not known is said as such.** The store knows only the
+  members the account has met, so where it knows of no shared room the
+  page says that this device knows of none, never that there is none,
+  and that opening the profile asks the server. That is common: a server
+  sends only the members who spoke lately, until a room's member list is
+  read. An invitation that does not mention encryption says so, and does
+  not say that the room is not encrypted: servers should send that event
+  along, and need not.
+- **A room anybody can join proves little**, since a stranger can join
+  it for this very purpose. So a public room is marked "Anyone can
+  join", and the rooms that take only people somebody let in (`invite`,
+  `private`, `knock`) come first, so a list that is cut keeps them. A
+  room that takes the members of another one comes with the public ones,
+  since the other may take anybody, and so does a room whose rule the
+  account does not know; neither is marked. Five rooms and five spaces
+  are listed, with how many there are in all (**proposed**).
+- **What the sender wrote is not trusted.** Names, topic and reason are
+  drawn as plain text and cut: a name at 100 characters and one line, a
+  topic and a reason at 500 characters and 8 lines, and a reason in a
+  list at 120 characters and one line (**proposed**). The sender's user
+  ID and the room's address are never cut, and the ID stands on the page
+  whatever they call themselves.
+- **One account** looks: the invited one. Rooms shared with the
+  profile's other accounts come with D442's list.
+
+The core cuts the texts and picks the rooms
+([verification.md §95](verification.md#95-joining-and-leaving-a-room),
+JL-8 to JL-10).
+
+Reason: an invitation is the one thing a stranger can put before the
+user unasked, and everything on it is theirs to write. What the account
+itself knows of the sender is not.
+
 ### D290. What a re-encoded picture is written with (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-22 for the unbuilt parts of the design to be
@@ -7142,7 +7197,7 @@ run.
 Reason: D300 decides over the name it offers, so what a dialog changes
 in it afterwards goes round every rule there.
 
-### D303. The media viewer answers the message of its image, with the timeline's keys (accepted; the choices listed as proposed are proposed)
+### D303. The media viewer answers the message of its image, with the timeline's keys (accepted; the choices listed as proposed are proposed; the `vim-like` preset's `r` and `shift-r` superseded by D563 on 2026-12-23)
 
 The owner asked for quick ways to reply and react from the viewer
 (2026-12-23). This changes D301's keys and nothing else of it.
@@ -9577,6 +9632,53 @@ encrypted, do not line up from row to row.
   room's name that width. The bell of a room muted for a while
   ([D340](#decision-records)) stands in the same way before the lock.
 
+### D452. The line under a room's name says who wrote it (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for the preview rows of the navigator
+(`navigator.rows` = `preview`, [D175](#decision-records)) to show who
+sent the latest message, and for the account's own messages to show the
+account's own display name, as others see it. This record amends D175,
+whose line began the account's own messages with "You:" and named no
+other sender.
+
+- **A message has its sender before it**, "name: message". Where it has
+  no text the line says what it is: "name: Image", "name: Sticker",
+  "name: Poll" and the poll's question.
+- **Every room alike.** The other person of a direct room is named too,
+  although the row has their name already (the owner, 2026-12-23): a
+  line that names nobody there would leave open who wrote it.
+- **An emote begins with the name**, "name waves", in every room, so the
+  name is there exactly once. So does what is told of a person: "name
+  joined" for the account, "name asks to join". An invitation still says
+  only that (**proposed**).
+- **The account's own name** is its display name in that room, which may
+  differ from room to room. The line never says "You".
+- **Names come from the account's own store.** Each time the SDK's room
+  list reports a room, the sender's profile in that room is read from
+  the store, and no server is asked. The SDK reports a room after every
+  sync that brings something for it and after its member list is read
+  whole, both once the store has the new profiles (matrix-sdk-base
+  0.20.1, `save_and_apply`), so a name that becomes known or changes
+  shows by itself.
+- **Without a display name** the line shows the local part of the user
+  ID, in the monospace face and escaped as other identifiers are
+  ([D124, D130](#decision-records)). Labels, the screen reader's text
+  and snapshots say "A sender without a display name" instead (D92).
+- **Little room** (**proposed**). The name takes at most two fifths of
+  the line and is cut with an ellipsis there, so the message has the
+  larger part however long the name. In a list so narrow that little of
+  the message would be left, the name goes first.
+- **Two people with one name** in a room are not told apart on this
+  line, which has no room for it (**proposed**). The room itself shows
+  the user ID beside the name (D123).
+- **The inbox** shows a room's latest message by the same rule.
+- **The core decides** who is named and where the name stands
+  (`kyubi_core::room_order::latest_names`, RO-9,
+  [verification.md §70](verification.md#70-room-order)).
+
+Reason: the owner's request. In a room of many, a message without its
+sender says little.
+
 ### D460. A slash command is read as a shell command with `getopt_long` flags (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-22 for the slash commands people expect, made
@@ -10623,6 +10725,86 @@ runs of letters and not scattered ones. Hidden words were added so that
 "preferences" finds "Open settings", and must not outrank a title that
 says what was typed.
 
+### D560. Vim keys are a layer over the preset, and replace `vim-like` (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for real Vim keys, along the lines of
+[keybindings-and-actions.md](plans/keybindings-and-actions.md): a
+composer with modes in place of the `vim-like` preset, which nobody
+uses, so that no alias and no migration are needed. This supersedes the
+part of D101 that keeps `vim-like`, and D28 for good.
+
+- **Two settings** beside `keymap.preset`: `keymap.modal` (`none`, the
+  default, or `vim`) and `keymap.modal_scope` (`everywhere`, the
+  default, or `composer_only`). `keymap.preset` has `kyubi` and
+  `standard` left; a file that says `vim-like` has a value that is not
+  known, and is told so. The plan's name `keymap.base` for it is not
+  taken (**proposed**): the preset is what it was.
+- **The layer goes on top** of the preset. A row of the preset that
+  would delay a Vim key by being the start of it, or that sends a
+  reaction on a key that moves in Vim, is left out while the layer is
+  on.
+- **The engine is Kyubi's own**, in the verified core (D15): the text,
+  the caret, the pending keys and the command are plain data, and what a
+  key does to a draft is a decision. A library was not chosen:
+  `modalkit`, which iamb uses, brings its own text store and buffers,
+  while the draft lives in gpui-base's field with its mentions, its
+  input method and its accessibility.
+- **Vim's keys are not GPUI bindings.** The composer's element hears the
+  keys that no binding took and gives them to the engine. A binding, the
+  user's too, therefore always wins, and no pending GPUI sequence can
+  end up typed into the draft.
+- **Helix** is not built; `keymap.modal` has room for it.
+
+The behaviour is in
+[ui-and-keyboard.md, Vim keys](ui-and-keyboard.md#vim-keys), and the
+engine's properties are in
+[verification.md §123](verification.md#123-vim-keys).
+
+### D561. The modes of the composer (accepted as a feature; the choices listed as proposed are proposed)
+
+- **Focus is still the mode outside text**, as the keyboard model has
+  it: there is no mode of the window. Each composer has its own.
+- **A composer starts in Insert** (**proposed**), and `enter` there
+  sends, as without Vim's keys (**proposed**; the plan proposed a new
+  line). iamb, siggy and vimgram send with it. `composer.send_key`,
+  which is not built yet (Q318), is for those who want the new line, and
+  `enter` in Normal always sends.
+- **`escape` goes to Normal even while a completion menu is open**
+  (**proposed**): Vim leaves Insert so, and a menu that opens by itself
+  must not swallow the key. In Normal it cancels an edit or a reply and
+  then goes to the messages, as the plan has it.
+- **`k` leaves the first line for the messages, `j` does not come back**
+  (**proposed**).
+
+### D562. Vim's registers belong to an account, and deletes stay out of the clipboard (accepted; the choices listed as proposed are proposed)
+
+- **An account's.** A register holds message content, and D134 and D351
+  keep accounts apart, so the composers of one account share registers
+  and no other account sees them. The clipboard is the one way across,
+  with the question it asks.
+- **A yank goes to the clipboard, a delete does not** (**proposed**).
+  Vim users expect the first of most editors that imitate Vim; the
+  second would leave every deleted word in a clipboard history, outside
+  what Kyubi can delete.
+- **In memory alone**, and never in a log, a snapshot or a key context.
+
+### D563. Vim keys outside text (accepted as a feature; the choices listed as proposed are proposed)
+
+- **No key sends something at once that moves in Vim** (**proposed**):
+  the quick reactions on `h`, `l` and `d` and those on digits are off. A
+  reaction is seen by others and cannot be unseen.
+- **`r` reacts and `R` replies** (**proposed**), and `d d` deletes after
+  a question.
+- **Counts** repeat a key that moves, at most 500 times, and `3 g t`
+  names a tab. A digit that a view binds for itself, as the log view its
+  levels, is that view's (**proposed**).
+- **In Insert the editing keys of Vim come before the preset's**
+  (**proposed**): `ctrl-u` deletes to the line's start, though
+  `secondary-u` attaches a file on Windows and Linux.
+- **`:` is the command palette**, which finds commands by Vim's names
+  too. A second command line beside it and the composer's slash commands
+  would be a third place to type the same things.
+
 ### D570. Text files show their beginning in the timeline and open in the media viewer (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 for previews of text files in the
@@ -11385,6 +11567,43 @@ order, in place of the order in which the sets were built.
 Reason: a name is what a reader looks for in such a list.
 `named_sets_are_listed_by_name` in `kyubi-settings` checks both.
 
+### D650. A feature's switch turns all of it off, or the feature has none (accepted)
+
+The owner found on 2026-12-23 that `features.spaces` set to off changed
+nothing in the navigator, and asked for one of two things: that a core
+feature is no "feature" at all, or that its switch really disables it.
+Both hold now, each where it fits.
+
+- **A module has a switch only if Kyubi is whole without it.** Spaces
+  has none: the navigator's tabs, a space's settings (D145, D450) and a
+  room's home space rest on spaces, and a switch for the browser alone
+  promised more than it did. A value left under `features.spaces` in a
+  settings file is an unknown key: it draws a warning and changes
+  nothing, and the file counts as read (D147).
+- **Where a switch is off, nothing of the feature is offered, sent or
+  asked for**, at once, or its description says when.
+- **What others sent never vanishes for it.** It keeps one plain row
+  that says what it is and that the feature is off here, whatever
+  `timeline.unsupported_events` says: `hide` is for events Kyubi does
+  not know.
+- **A switch can be set no more narrowly than its off can be kept.** The
+  switches of threads and of reporting go no narrower than an account
+  now: whether replies are hidden is one answer for an account, and
+  reports are offered from places that are no room. A value set for one
+  room or space no longer counts. Q151's answer stands: reporting keeps
+  an ordinary switch.
+- **A switch's description says what off means.**
+
+The full rule for a new module, and what off means for each of today's,
+is in [features-and-mscs.md](features-and-mscs.md#flag-tier). Its
+decisions are the core's `kyubi_core::switch`
+([verification.md §133](verification.md#133-what-a-feature-switch-turns-off)).
+
+Reason: a switch that leaves half a feature in place is worse than none,
+since whoever sets it believes something is off that is not. A message
+that disappears without a word is worse still, because the reader cannot
+know to ask about it.
+
 ### D660. The settings are the window's, with a tab for each account of its profile (accepted; the choices listed as proposed are proposed)
 
 The owner noted on 2026-12-23 that an editor headed with one account's
@@ -11715,6 +11934,138 @@ who may write. Zed and VS Code use such a socket besides, to hand a file
 to the window that is open; kyubi's own hand-over of links comes with
 their registration.
 
+### D800. Kyubi comes as an installer for Windows and an AppImage for Linux (accepted for the kinds, D826; the tools and details proposed)
+
+The owner chose on 2026-12-23 that a first release is usable and
+installable, with the kinds of package D826 names.
+
+- **Windows: `Kyubi-<version>-x86_64-setup.exe`**, made with NSIS from
+  `packaging/windows/kyubi.nsi`. It installs for one user in
+  `%LOCALAPPDATA%\Programs\Kyubi`, asks for no administrator, and makes
+  the Start menu entry, the line in Windows' list of apps and the name
+  and picture that notifications show. It never replaces a kyubi that is
+  running: it asks for it to be closed, and with `/S` it ends with exit
+  code 2.
+- **Linux: `Kyubi-<version>-x86_64.AppImage`**, made with `mksquashfs`
+  and the AppImage project's static runtime. It runs as it is, and
+  `--install` copies the program to `$XDG_DATA_HOME/kyubi-app` with a
+  link in `~/.local/bin`, a menu entry and icons. An installed kyubi
+  needs neither FUSE nor the file it came from. `--remove`, or the
+  installed `setup --remove`, takes all of it away again.
+- **The same places as `just app-install`** (D93), so that the two
+  replace each other.
+- **Accounts, messages and settings are never touched**, by an update or
+  a removal. The removal says where they are.
+- **`kyubi-tor` lies beside `kyubi`**, where kyubi looks for it
+  (`HelperCommand::beside_executable`).
+- **No link types.** A package registers nothing for `matrix:` or
+  `kyubi:` links. Kyubi writes and removes those entries itself, when
+  the user switches them on or off.
+- **The licences of others** come along in `THIRD-PARTY.txt`, collected
+  from the locked crates (`scripts/third_party.py`).
+- **Built and tried on CI.** `packages.yml` makes both after each build
+  of the app, and installs, starts, updates and removes them on new
+  machines: seven Linux distributions in containers and a Windows
+  runner. They stay CI artifacts until the owner publishes a release.
+- **The version** is the workspace's, and between releases the commit's
+  time and hash too, so a later build has a higher version.
+
+Not taken, each read on 2026-12-23:
+
+- *MSIX* cannot be installed unsigned by an ordinary user.
+- *WiX and MSI* bring a per-machine model and no gain for one user.
+- *Inno Setup* asks commercial users to buy a licence and compiles on
+  Windows only. NSIS is free for any use (zlib licence) and compiles on
+  Linux, so one CI job makes both packages.
+- *Flatpak* confines the Tor helper, the keyring and automation in ways
+  that need work of their own; *.deb* and *.rpm* need one build for each
+  family. Either can follow.
+
+Reason: the fewest files that cover the two systems without an
+administrator, a store or an account anywhere.
+
+### D801. Release binaries hold no build paths and run on older systems (accepted)
+
+Three faults of the binaries that `app.yml` built until 2026-12-23,
+found by reading them (B811, B812, and `TODO.md`'s "Build paths in a
+release binary"). `scripts/release_build.py` is the one way to make a
+release binary, for `app.yml` and for `just release-check`. It runs
+`cargo build --release` with these settings, which leave the crates and
+the profile as they are:
+
+- **Paths are renamed.** `--remap-path-prefix` for rustc and
+  `-ffile-prefix-map` for the C compilers name the home directory, the
+  cargo home, the toolchain and the checkout `/builder`, `/cargo`,
+  `/rust` and `/kyubi`. `scripts/build_paths.py` then reads the finished
+  file, as bytes and as UTF-16, and the build fails on a path of the
+  building machine. Reports of a panic keep their crate, file and line.
+  Microsoft's compiler has no switch that renames; `/d1trimfile:` in the
+  variable `CL` cuts the directory off instead. It is undocumented, so
+  the scan is what vouches for it (tried on CI on 2026-12-23, for a path
+  with a space too).
+- **Linux builds on Debian 12**, in Docker's official Rust image, pinned
+  by digest. A program asks for the C library of the system it was built
+  on: built there, kyubi runs on every distribution with glibc 2.36 or
+  newer. `scripts/package.py` refuses one that asks for more.
+- **Windows links the C runtime in** (`+crt-static`), because a clean
+  Windows has no `vcruntime140.dll`. `scripts/package.py` refuses a
+  program that needs a DLL outside its list.
+
+Kept out: `-Z trim-paths`, which is unstable, and shipping Microsoft's
+redistributable, which needs an administrator.
+
+Reason: a user who shares a binary they built would share their user
+name, and a package that starts only on the newest system is none.
+
+### D810. The mark in the window bar opens the menu of Kyubi as a whole (accepted)
+
+What acts on one message, room or panel has a button or a right-click
+menu ([D161](#decision-records), [D200](#decision-records)). What acts
+on the app as a whole did not: read in the code on 2026-12-23, a search
+through every room, the zoom, "do not disturb", a closed tab and the
+layouts were reached by a key or by a command's name typed into the
+palette.
+
+- **The way.** Kyubi's mark at the left end of the window bar is a
+  button. A click or a right click opens a menu of `context_menu` with
+  the subject `App`: search the rooms of the focused account; new tab,
+  reopen closed tab; do not disturb; zoom in, out and back; layouts,
+  reset the layout; inbox, accounts, settings, log, and the status bar
+  while it is hidden; quit. What `Workspace::idle` says would do nothing
+  is left out, as the palette leaves it out.
+- **At rest** the bar gains a small arrow beside the name, which goes
+  with the name in a narrow window. While no profile is connected the
+  mark stays a picture.
+- **No new action.** Each entry is an action that had a key or a palette
+  entry before.
+
+Reason: it holds what a menu bar would, in the corner where one starts,
+and one button for all of it keeps the bar as quiet as D200 asks. A row
+of icon buttons would crowd the bar with what is seldom used.
+
+### D811. A verification opens as a preview and is kept once used (accepted)
+
+Verification opened in a split beside the account manager that started
+it, where everything else a click opens takes the one place
+([D205](#decision-records)). As a plain preview it would lose something:
+closing the panel drops a recovery key that is shown once, an open
+recovery-key field and a question, and the next click closes a preview.
+
+- **It opens as a preview**, from every way in, as the settings and the
+  accounts do.
+- **It becomes an ordinary tab** (`panel::KeepOpen`'s edit,
+  `pin_preview`) at the first thing done in it that acts on the account,
+  when another person is asked to verify from outside it, when a request
+  from another device arrives while it is open, and when it draws a
+  recovery key, a verification that can still be cancelled or a reset
+  that runs, also one that began before it opened. Moving the selection
+  between verifications does not keep it.
+
+Reason: looking leaves nothing behind, and what goes on there cannot end
+unseen. Making it an ordinary tab from the start would put a tab bar
+before everybody who only looked. The shell has no rule of its own about
+what still runs: the core says it (KV-1, IR-10).
+
 ### D820. M6 ends with a usable, installable release, and the rest is M7 (accepted)
 
 M6 asked for every *Verified core* item to be closed. Each new feature
@@ -11765,8 +12116,7 @@ source, not tested). The owner decided on 2026-12-23, answering Q310:
 account policy (NP-1) and the hop rules (EG-16, EG-25) refuse an onion
 host written with trailing dots, whichever Tor an account uses. Taking
 the dots off was the other choice; a refusal needs no second spelling of
-a host. Not built yet: [TODO.md](../TODO.md), "Network decisions not yet
-made".
+a host. Built 2026-12-23 (NP-10, EG-28).
 
 ### D823. The name typed at login is dropped from the log (accepted)
 

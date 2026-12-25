@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The navigator's orders (D175): the rows of the room tree sorted by recent
 //! activity, by name or as each space orders its rooms; which order the
-//! button goes on to; and which settings file a button's change is written
-//! to.
+//! button goes on to; which settings file a button's change is written to;
+//! and whom the line of a room's latest message names (D452).
 //!
 //! Component 70 of [verification.md](../../../docs/verification.md),
-//! properties RO-1 to RO-8. Which rows the tree has, and where a subspace
+//! properties RO-1 to RO-9. Which rows the tree has, and where a subspace
 //! stands, are [`crate::room_tree`]'s: under an order the rows are those of
 //! [`tree_rows`](crate::room_tree::tree_rows) for its lists in another order,
 //! but that under `Space` the plain rooms side by side under one space take
@@ -15,7 +15,8 @@
 //!
 //! - [`ordered_rows`]: the rows of the tree under an order;
 //! - [`next_order`]: the order the button goes on to;
-//! - [`write_scope`]: the settings file a button writes.
+//! - [`write_scope`]: the settings file a button writes;
+//! - [`latest_names`]: whom the line under a room's name names.
 //!
 //! Rooms and spaces are the shell's interned keys, never room IDs. Names are
 //! read to compare them and are in no answer.
@@ -305,6 +306,18 @@ pub closed spec fn spec_write_scope(set_in_account: bool, set_in_profile: bool) 
     }
 }
 
+/// RO-9. Whom the line of a room's latest message names. A message has its
+/// sender's name before it; an emote and a happening begin with the name; an
+/// invitation names nobody.
+pub closed spec fn spec_latest_names(says: LatestSays) -> LatestNames {
+    match says {
+        LatestSays::Message => LatestNames::Before,
+        LatestSays::Emote => LatestNames::Begins,
+        LatestSays::Happening => LatestNames::Begins,
+        LatestSays::Invitation => LatestNames::Nobody,
+    }
+}
+
 /// An order of the navigator's rooms, the values of the setting
 /// `navigator.sort` (D175).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -336,6 +349,36 @@ pub enum WriteScope {
     Account,
     /// The file of the account's profile.
     Profile,
+}
+
+/// What a room's latest message is, for the line under the room's name
+/// (D452).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LatestSays {
+    /// What someone sent: a text, a notice, a picture or another file, a
+    /// place, a sticker, a poll or a call.
+    Message,
+    /// An emote (`m.emote`): what its sender does, told of them.
+    Emote,
+    /// What happened with a person: the account joined, or someone asks to
+    /// join.
+    Happening,
+    /// An invitation the account has not answered.
+    Invitation,
+}
+
+/// Whom the line under a room's name names, and where (D452). The name is
+/// that of the message's sender, or of the person a happening is told of.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LatestNames {
+    /// Nobody.
+    Nobody,
+    /// The name stands before what the line says, apart from it: "name:
+    /// message".
+    Before,
+    /// The line is a sentence that begins with the name: "name waves", "name
+    /// joined".
+    Begins,
 }
 
 /// Decides the rows of the navigator's room tree under an order, top to
@@ -491,6 +534,29 @@ pub fn write_scope(set_in_account: bool, set_in_profile: bool) -> (scope: WriteS
         WriteScope::Account
     } else {
         WriteScope::Profile
+    }
+}
+
+/// Decides whom the line under a room's name names, while the rows show each
+/// room's latest message (`navigator.rows = preview`, D175, D452). `says` is
+/// what the message is.
+///
+/// RO-9: a message has its sender's name before it, an emote and a happening
+/// begin with the name, and an invitation names nobody. This holds in every
+/// room alike, a direct room too, and whoever the sender is, the account
+/// itself too. The function has no precondition and never panics.
+pub fn latest_names(says: LatestSays) -> (names: LatestNames)
+    ensures
+        names == spec_latest_names(says),
+        // RO-9 again, by the answer: exactly when each is given.
+        names is Before <==> says is Message,
+        names is Begins <==> says is Emote || says is Happening,
+        names is Nobody <==> says is Invitation,
+{
+    match says {
+        LatestSays::Message => LatestNames::Before,
+        LatestSays::Emote | LatestSays::Happening => LatestNames::Begins,
+        LatestSays::Invitation => LatestNames::Nobody,
     }
 }
 
@@ -1216,6 +1282,16 @@ pub proof fn lemma_ro7_every_order_has_its_turn(order: RoomOrder)
             &&& order is Name || one is Name || two is Name
             &&& order is Space || one is Space || two is Space
         }),
+{
+}
+
+/// RO-9, in values: each of the four kinds of latest message.
+pub proof fn lemma_ro9_names_in_values()
+    ensures
+        spec_latest_names(LatestSays::Message) is Before,
+        spec_latest_names(LatestSays::Emote) is Begins,
+        spec_latest_names(LatestSays::Happening) is Begins,
+        spec_latest_names(LatestSays::Invitation) is Nobody,
 {
 }
 
