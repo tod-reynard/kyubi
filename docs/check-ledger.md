@@ -6533,3 +6533,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test expects the new sentence, in this entry's
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, the quick check of the knocking branch, format and a link
+
+- **Check**: `check.yml` on the branch after a merge of master, its
+  steps `fmt-check-changed` and `cargo doc`.
+- **Change under test**: asking to join a room (D740 to D742).
+- **What failed**: `verusfmt` wanted other line breaks in
+  `kyubi-core/src/knocking.rs`, and the public documentation of
+  `account/knocking.rs` linked to a private function.
+- **Cause**: `verusfmt` is not in the container the file was written in,
+  and `cargo doc` had not been run there.
+- **Bug**: none.
+- **Follow-up**: `verusfmt`'s difference applied from the job's log; the
+  link is plain code now.
+- **Model**: `claude-opus-5-6`, in Claude Code.

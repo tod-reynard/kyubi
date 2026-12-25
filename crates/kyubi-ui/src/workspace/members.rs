@@ -929,7 +929,12 @@ impl Workspace {
             .iter()
             .filter_map(|i| members.get(*i).map(|m| m.role))
             .collect();
-        state.lines = lines(&roles);
+        // Those who ask have no role in the room yet.
+        state.lines = if state.membership == Membership::Asking {
+            (0..roles.len()).map(Line::Member).collect()
+        } else {
+            lines(&roles)
+        };
         let here = |key: &u64| {
             members
                 .iter()
@@ -1021,7 +1026,7 @@ impl Workspace {
     }
 
     /// The members of (account, room), as last read.
-    fn member_list(&self, account: usize, room: RoomKey) -> &[Member] {
+    pub(super) fn member_list(&self, account: usize, room: RoomKey) -> &[Member] {
         self.members
             .lists
             .get(&(account, room))
@@ -1775,6 +1780,10 @@ impl Workspace {
                     with_end(reason).replace(char::is_whitespace, " "),
                 ))
         }));
+        // With people marked the acts are for them all, from the menu.
+        let answers =
+            (member.membership == Membership::Asking && !marking && !self.members_shown(panel))
+                .then(|| self.answer_buttons(panel, (account, room), member));
         div()
             .id(SharedString::from(format!("members-{panel}-{key}")))
             .role(Role::ListItem)
@@ -1878,7 +1887,40 @@ impl Workspace {
                     .text_color(t.text_muted)
                     .child(power)
             }))
+            .children(answers.into_iter().flatten())
             .into_any_element()
+    }
+
+    /// The buttons that let in and turn down `member`, who asks to join:
+    /// those of the two that the account may do.
+    fn answer_buttons(
+        &self,
+        panel: u64,
+        (account, room): (usize, RoomKey),
+        member: &Member,
+    ) -> Vec<AnyElement> {
+        let key = member.user.0;
+        let rights = self
+            .members
+            .lists
+            .get(&(account, room))
+            .and_then(|list| list.rights);
+        [
+            (MemberAct::LetIn, Act::Invite),
+            (MemberAct::Remove, Act::Remove),
+        ]
+        .into_iter()
+        .filter(|(_, act)| rights.is_some_and(|r| r.refuses(room, member, *act).is_none()))
+        .map(|(act, _)| {
+            self.text_button_for(
+                panel,
+                format!("{}.member.{key}.{}", self.members_id(panel), act.id()),
+                act.label(Membership::Asking),
+                act == MemberAct::LetIn,
+                vec![Box::new(actions::Select { member: key }), act.action()],
+            )
+        })
+        .collect()
     }
 
     /// A timeline panel's member sidebar: a heading with how many, a

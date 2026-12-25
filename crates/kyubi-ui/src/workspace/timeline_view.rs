@@ -590,7 +590,7 @@ impl Workspace {
             // One line: a topic's own line breaks would grow the header.
             topic.split_whitespace().collect::<Vec<_>>().join(" ")
         });
-        let face = entry.map_or_default(|e| e.face);
+        let face = model.room_face(room).unwrap_or_default();
         let tooltip = match entry {
             Some(entry) => format!(
                 "{room_name} \u{b7} {} \u{b7} as {}",

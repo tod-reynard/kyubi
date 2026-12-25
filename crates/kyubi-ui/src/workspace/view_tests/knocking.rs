@@ -15,7 +15,7 @@ use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::knocking::{Outcome, WayIn};
 use kyubi_core::layout::OpenKind;
 use kyubi_core::levels::{Level, LevelFrom, RoomLevel};
-use kyubi_core::moderation::Act;
+use kyubi_core::moderation::{Act, Needs, Own, Power};
 use kyubi_core::notify::{ContentLevel, NotifySettings};
 use kyubi_core::quiet::QuietHours;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command, Tab};
@@ -26,13 +26,13 @@ use kyubi_matrix::account::knocking::{
 use kyubi_matrix::account::links::{LinkCommand, LinkError, LinkOutcome};
 use kyubi_matrix::account::members::{self, Member, MembersEvent};
 use kyubi_matrix::account::membership::{MembershipAsk, MembershipChange};
-use kyubi_matrix::account::moderation::{Batch, ModerationCommand};
+use kyubi_matrix::account::moderation::{Batch, ModerationCommand, Rights};
 use kyubi_matrix::account::requests::{Answered, Notices, Request, RoomRequests};
 use kyubi_matrix::account::rows::{Membership, Person, RoomEntry, RoomKey, UserKey};
 use kyubi_matrix::storage::AcctId;
 use tokio::sync::oneshot;
 
-use super::workspace;
+use super::{click, workspace};
 use crate::accounts::composer;
 use crate::workspace::{KnockSnap, RequestsSnap, Workspace, knocking_actions as knocking};
 
@@ -456,6 +456,10 @@ fn the_page_says_what_became_of_a_request(cx: &mut TestAppContext) {
     w.rooms(&[(HOME, Membership::Joined)]);
     assert_eq!(w.page(), (Some(DOOR), Some(("gone", Some("turned_down")))));
     assert_eq!(w.said(), "Your request to join a room was turned down");
+    let name = w
+        .workspace
+        .update(w.cx, |ws, _| ws.accounts[0].room_name(DOOR));
+    assert_eq!(name, entry(DOOR, Membership::Knocked).name, "still named");
     w.keys("a");
     assert_eq!(w.looked(WayIn::Ask), (Place::Room(DOOR), true));
     assert!(w.question().is_some(), "it asks again");
@@ -598,9 +602,9 @@ fn requests_are_answered_as_people_are_acted_on(cx: &mut TestAppContext) {
     assert_eq!(pairs, [(HOME, UserKey(1))]);
 }
 
-/// The members view says why somebody asks, in the row's label too.
-#[gpui::test]
-fn the_members_view_shows_the_reason(cx: &mut TestAppContext) {
+/// The members view on those who ask to join `HOME`, one of them with a
+/// reason, for an account whose power there is `power`.
+fn members_asking<'a>(cx: &'a mut TestAppContext, power: i64) -> Window<'a> {
     let mut w = Window::new(cx);
     w.told(AccountEvent::Requests(asking(&[1], true)));
     w.workspace.update_in(w.cx, |ws, window, cx| {
@@ -621,13 +625,73 @@ fn the_members_view_shows_the_reason(cx: &mut TestAppContext) {
             reason: Some("We met\nat the \u{202e}fair".to_owned()),
             face: Face::default(),
         }]),
-        rights: None,
+        rights: Some(Rights {
+            own: Own {
+                joined: true,
+                power: Power::Level(power),
+            },
+            needs: Needs {
+                invite: 0,
+                kick: 50,
+                ban: 50,
+                power_levels: 100,
+            },
+            users_default: 0,
+        }),
     }));
-    let tree =
-        w.cx.update(|window, _| window.debug_a11y_tree_json())
-            .expect("a reader is connected");
-    assert!(tree.contains("Guest, user, reason: We met"), "{tree}");
-    assert!(!tree.contains('\u{202e}'), "nothing turns the text around");
+    w
+}
+
+fn tree(w: &mut Window<'_>) -> String {
+    w.cx.update(|window, _| window.debug_a11y_tree_json())
+        .expect("a reader is connected")
+}
+
+/// The members view says why somebody asks, in the row's label too, and
+/// the row's buttons let them in or turn them down.
+#[gpui::test]
+fn the_members_view_shows_the_reason_and_answers(cx: &mut TestAppContext) {
+    let mut w = members_asking(cx, 100);
+    let said = tree(&mut w);
+    assert!(said.contains("Guest, user, reason: We met"), "{said}");
+    assert!(!said.contains('\u{202e}'), "nothing turns the text around");
+
+    click(w.cx, ".member.1.let_in");
+    let batch = w.asked(|asked| asked.batches.pop()).expect("one batch");
+    assert_eq!(batch.act, Act::Invite);
+    let pairs: Vec<_> = batch.pairs.iter().map(|p| (p.room, p.user)).collect();
+    assert_eq!(pairs, [(HOME, UserKey(1))]);
+}
+
+/// The other button turns them down.
+#[gpui::test]
+fn a_row_turns_down_who_asks(cx: &mut TestAppContext) {
+    let w = members_asking(cx, 100);
+    click(w.cx, ".member.1.remove");
+    let batch = w.asked(|asked| asked.batches.pop()).expect("one batch");
+    assert_eq!(batch.act, Act::Remove);
+    assert_eq!(batch.pairs.len(), 1);
+}
+
+/// An account that may only invite has no button to turn people down.
+#[gpui::test]
+fn a_row_leaves_out_what_the_account_may_not_do(cx: &mut TestAppContext) {
+    let mut w = members_asking(cx, 0);
+    let said = tree(&mut w);
+    assert!(said.contains("Let in"), "{said}");
+    assert!(!said.contains("Turn down"), "{said}");
+}
+
+/// An account that itself asks to join a room is not shown who else does.
+#[gpui::test]
+fn who_asks_is_for_members(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    w.rooms(&[(HOME, Membership::Joined), (DOOR, Membership::Knocked)]);
+    w.open(DOOR);
+    w.cx.dispatch_action(crate::workspace::members::actions::OpenRequests);
+    w.cx.run_until_parked();
+    assert_eq!(w.page().0, Some(DOOR));
+    assert_eq!(w.said(), "Refused: the account is not in this room yet");
 }
 
 /// The question asked through the automation is the one a key asks.

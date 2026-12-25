@@ -25,12 +25,12 @@
 //!
 //! Rooms and people are the shell's interned keys, never Matrix identifiers.
 use crate::membership::JoinRule;
-use crate::moderation::{Needs, Own, Person, Power};
 #[cfg(verus_only)]
 use crate::moderation::{
     Act, Asked, lemma_mo5_the_authorization_rules, lemma_mo8_what_asks_first,
     lemma_mo9_a_refused_act_stays_refused, spec_act_refusal, spec_act_step,
 };
+use crate::moderation::{Needs, Own, Person, Power};
 use crate::room_list::Membership;
 use vstd::prelude::*;
 use vstd::slice::slice_to_vec;
@@ -172,8 +172,7 @@ pub open spec fn spec_stands_at(typed: Seq<char>, reason: Seq<char>, at: int) ->
     &&& at + reason.len() <= typed.len()
     &&& typed.subrange(at, at + reason.len()) == reason
     &&& forall|k: int| 0 <= k < at ==> is_white_space(#[trigger] typed[k])
-    &&& forall|k: int|
-        at + reason.len() <= k < typed.len() ==> is_white_space(#[trigger] typed[k])
+    &&& forall|k: int| at + reason.len() <= k < typed.len() ==> is_white_space(#[trigger] typed[k])
 }
 
 /// KN-5. What a change of the account's own membership says of its request.
@@ -728,11 +727,8 @@ impl View for ShownReason {
 ///   and a join was refused; it finds no way in where a join was refused and
 ///   the rule is any other or unknown; and otherwise it joins.
 /// - KN-12: the function has no precondition and never panics.
-pub fn way_in(
-    rule: Option<JoinRule>,
-    membership: Option<Membership>,
-    join_refused: bool,
-) -> (way: WayIn)
+pub fn way_in(rule: Option<JoinRule>, membership: Option<Membership>, join_refused: bool) -> (way:
+    WayIn)
     ensures
         way == spec_way_in(rule, membership, join_refused),
         // KN-1.
@@ -857,11 +853,8 @@ pub fn knock_step(
 ///   known; and a ban, that it was banned. A room the client no longer has says
 ///   nothing. Who made the change matters to no other change.
 /// - KN-12: the function has no precondition and never panics.
-pub fn outcome(
-    before: Option<Membership>,
-    now: Option<Membership>,
-    by_self: Option<bool>,
-) -> (said: Option<Outcome>)
+pub fn outcome(before: Option<Membership>, now: Option<Membership>, by_self: Option<bool>) -> (said:
+    Option<Outcome>)
     ensures
         said == spec_outcome(before, now, by_self),
         // KN-5.
@@ -1288,7 +1281,8 @@ fn one_line(text: &str) -> (line: Vec<char>)
             assert(next.drop_last() =~= text@.subrange(0, it.index()));
         }
         let code = c as u32;
-        let reorders = matches!(
+        let reorders =
+            matches!(
             code,
             0x061C | 0x200E | 0x200F | 0x202A..=0x202E | 0x2066..=0x2069
         );
@@ -1711,12 +1705,8 @@ pub proof fn lemma_kn6_who_is_told_in_values()
                 asking(0),
                 false,
             ) == hidden
-            &&& spec_listing(
-                own(100),
-                needs(0, 0, 0),
-                Person { own: true, ..asking(0) },
-                false,
-            ) == hidden
+            &&& spec_listing(own(100), needs(0, 0, 0), Person { own: true, ..asking(0) }, false)
+                == hidden
             &&& spec_listing(
                 own(100),
                 needs(0, 0, 0),
@@ -1910,12 +1900,7 @@ pub closed spec fn spec_times_told(watch: WatchModel, events: Seq<WatchEvent>) -
     } else {
         let before = spec_after(watch, events.drop_last());
         let now: nat = match events.last() {
-            WatchEvent::Heard(asking, quiet, start) => if spec_tells(
-                before,
-                asking,
-                quiet,
-                start,
-            ) {
+            WatchEvent::Heard(asking, quiet, start) => if spec_tells(before, asking, quiet, start) {
                 1
             } else {
                 0
@@ -1956,10 +1941,7 @@ pub proof fn lemma_kn7_at_most_one_between_two_looks(watch: WatchModel, events: 
 /// KN-7. While it is not quiet and the user does not look, a run of lists
 /// brings a notification exactly when somebody is on one of them who was not
 /// seen when it began, and then one.
-pub proof fn lemma_kn7_told_exactly_when_somebody_new_came(
-    watch: WatchModel,
-    lists: Seq<Seq<u64>>,
-)
+pub proof fn lemma_kn7_told_exactly_when_somebody_new_came(watch: WatchModel, lists: Seq<Seq<u64>>)
     requires
         watch.stage is Listening,
     ensures
@@ -2088,8 +2070,7 @@ pub proof fn lemma_kn8_the_watch_stays_small(watch: WatchModel, events: Seq<Watc
     requires
         2000 <= most,
         watch.seen.len() <= most,
-        forall|i: int|
-            0 <= i < events.len() ==> spec_list(#[trigger] events[i]).len() <= most,
+        forall|i: int| 0 <= i < events.len() ==> spec_list(#[trigger] events[i]).len() <= most,
     ensures
         spec_after(watch, events).seen.len() <= most,
 {
@@ -2933,8 +2914,7 @@ proof fn lemma_watch_stays_small(watch: WatchModel, events: Seq<WatchEvent>, mos
     requires
         2000 <= most,
         watch.seen.len() <= most,
-        forall|i: int|
-            0 <= i < events.len() ==> spec_list(#[trigger] events[i]).len() <= most,
+        forall|i: int| 0 <= i < events.len() ==> spec_list(#[trigger] events[i]).len() <= most,
     ensures
         spec_after(watch, events).seen.len() <= most,
     decreases events.len(),
@@ -3090,8 +3070,9 @@ proof fn lemma_one_line(text: Seq<char>)
                     || spec_breaks(text[k]);
         let blank = |line: Seq<char>|
             forall|k: int| 0 <= k < line.len() ==> is_white_space(#[trigger] line[k]);
-        assert(gone(text) <==> gone(front) && (is_white_space(c) || spec_reorders(c)
-            || spec_breaks(c))) by {
+        assert(gone(text) <==> gone(front) && (is_white_space(c) || spec_reorders(c) || spec_breaks(
+            c,
+        ))) by {
             if !gone(text) && gone(front) {
                 let k = choose|k: int|
                     0 <= k < text.len() && !(is_white_space(#[trigger] text[k]) || spec_reorders(

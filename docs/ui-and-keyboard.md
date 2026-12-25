@@ -2559,7 +2559,8 @@ many rooms and spaces are shared, and the keys of those listed.
 Where a room's join rule is `knock`, "Ask to join" stands in place of
 "Join": in a space's [browser](#spacebrowser), on a link or an address,
 and for `/knock`. A room with the rule `knock_restricted` is joined
-first, and asked when the homeserver refuses that.
+first, and asked when the homeserver refuses that. While a request waits
+the browser's row has no button, and opening it shows the request.
 
 **The question** opens in the panel the user is in. It names the account
 that asks, says that the room's members will see its name, its picture
@@ -2573,15 +2574,18 @@ line.
 **The page of a request** is the invitation's page above, with "Withdraw
 request". Once it ends the page says how: turned down, with the reason
 that came with it, or banned. "Ask again…" opens the question anew,
-except after a ban. A room that lets the account in shows its
-invitation, headed "You asked to join, and were let in".
+except after a ban. The panel keeps the room's name, which the room list
+has lost by then. A room that lets the account in shows its invitation,
+headed "You asked to join, and were let in".
 
 **Those who can answer** see a button with the number who ask in the
 room's header and in the Manage view, and "Who asks to join" in the
 room's menu. Each opens the members view at *Asking to join*, where a
 row has the reason under the name, on one line, and the whole of it in
-its tooltip. The acts there are those on any member. The inbox's tab of
-requests is planned
+its tooltip, and the buttons "Let in" and "Turn down" where the account
+may do that. While people are marked the acts are for them all, by key
+or from the menu. The other acts there are those on any member. The
+inbox's tab of requests is planned
 ([TODO.md](../TODO.md)).
 
 | Keys | Where | Action | Not in text |

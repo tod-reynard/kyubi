@@ -120,6 +120,15 @@ pub(super) const fn core_membership(membership: Membership) -> Option<CoreMember
     }
 }
 
+/// How the browser's account gets into `child`, before anything is tried.
+pub(super) fn way_of(child: &SpaceChild) -> WayIn {
+    way_in(
+        core_rule(child.join_rule),
+        core_membership(child.membership),
+        false,
+    )
+}
+
 /// The browser's absolute selects (D25): what selecting a row or a room of
 /// the leave question through the accessibility tree does. The spaces
 /// module's actions carry no arguments (`HostRequest`), so these are the
@@ -1540,7 +1549,8 @@ impl Workspace {
     }
 
     /// Asks before `child` is joined; for one that lets people in on request
-    /// alone, before that request (D740).
+    /// alone, before that request (D740). A request that waits already is
+    /// shown.
     fn ask_join(
         &mut self,
         context: u64,
@@ -1549,17 +1559,21 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let room = child.room;
-        let way = way_in(
-            core_rule(child.join_rule),
-            core_membership(child.membership),
-            false,
-        );
-        if way == WayIn::Ask {
-            let Some(ui) = self.browsers.get(&context) else {
-                return;
-            };
-            let (account, list) = (ui.account, ui.list_of(room));
-            return self.knock_child(context, account, (room, list), false, window, cx);
+        let Some(ui) = self.browsers.get(&context) else {
+            return;
+        };
+        let (account, list) = (ui.account, ui.list_of(room));
+        match way_of(child) {
+            WayIn::Ask => {
+                return self.knock_child(context, account, (room, list), false, window, cx);
+            }
+            WayIn::Waiting => {
+                return self.open_room(account, room, OpenKind::Target, window, cx);
+            }
+            WayIn::Barred => {
+                return self.refuse("Refused: this account is banned from the room", cx);
+            }
+            WayIn::Open | WayIn::Invitation | WayIn::Join | WayIn::Closed => {}
         }
         if let Some(ui) = self.browsers.get_mut(&context) {
             ui.confirm = Some(room);

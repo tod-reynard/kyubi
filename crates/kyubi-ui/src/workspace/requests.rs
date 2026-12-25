@@ -67,7 +67,7 @@ impl RequestsUi {
 /// One room's requests in a snapshot: nobody by name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RequestsSnap {
-    /// The account that may answer, by its index.
+    /// The account that may answer, by its position on the rail from 1.
     pub account: usize,
     /// The room's interned key.
     pub room: u64,
@@ -247,6 +247,17 @@ impl Workspace {
         self.act_on_people(wanted, window, cx);
     }
 
+    /// Whether `user` asks to join `room`, by the lists of requests and of
+    /// members that `account` gave.
+    pub(super) fn asks_to_join(&self, account: usize, room: RoomKey, user: UserKey) -> bool {
+        let listed = self.requests.lists.get(&(account, room));
+        listed.is_some_and(|list| list.people.iter().any(|r| r.person.user == user))
+            || self
+                .member_list(account, room)
+                .iter()
+                .any(|m| m.user == user && m.membership == Membership::Asking)
+    }
+
     /// Opens the members of `room` at "Asking to join".
     pub(super) fn open_requests(
         &mut self,
@@ -264,6 +275,9 @@ impl Workspace {
         let Some((account, room)) = self.room_acted_on() else {
             return self.refuse("Refused: choose a room first", cx);
         };
+        if self.not_joined_yet(account, room) {
+            return self.refuse("Refused: the account is not in this room yet", cx);
+        }
         self.open_requests(account, room, window, cx);
     }
 
@@ -309,7 +323,7 @@ impl Workspace {
         self.requests()
             .into_iter()
             .map(|(account, list)| RequestsSnap {
-                account,
+                account: account + 1,
                 room: list.room.0,
                 people: list.people.iter().map(|r| r.person.user.0).collect(),
                 total: list.total,

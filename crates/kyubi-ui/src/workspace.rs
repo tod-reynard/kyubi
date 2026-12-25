@@ -1493,6 +1493,7 @@ impl Workspace {
             spaces: eyeball_im::Vector::new(),
             space_children: Vec::new(),
             own_profile: None,
+            gone: Vec::new(),
             strip: eyeball_im::Vector::new(),
             tab_rooms: eyeball_im::Vector::new(),
             tab_rooms_for: None,

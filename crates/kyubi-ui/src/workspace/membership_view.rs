@@ -229,7 +229,7 @@ impl Workspace {
     }
 
     /// The page once the invitation was taken back, or answered from
-    /// another device. The room's name went with it.
+    /// another device. The panel's tab and header still name the room.
     fn render_invitation_gone(
         &self,
         p: u64,

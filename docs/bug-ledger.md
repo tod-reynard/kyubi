@@ -9273,6 +9273,53 @@ found is answered under I or V, which would have come before it.
   `tests/membership.rs`, which fails without the fix.
 - **Fixed by**: this entry's commit.
 
+### B754. 2026-12-25, a space's browser says "Join" for a room that has to be asked
+
+- **Found by**: looking at the running app before landing.
+- **Where**: `kyubi-ui` `workspace/space_rows.rs` and
+  `space_browser.rs`.
+- **What goes wrong**: the row of a room with the join rule `knock` had
+  the button "Join", though a press on it opened the question that asks
+  to join. While a request waited, "Join" was still there, and offered a
+  join that the homeserver can only refuse.
+- **Since**: D740's first commit; never on master.
+- **Would have caught it first**: a table test over every join rule and
+  membership that the word on a button is the one of the core's
+  `way_in`.
+- **Regression test**: `the_button_says_whether_it_joins_or_asks`, and
+  the last step of the test of the browser's answers in `view_tests.rs`.
+- **Fixed by**: this entry's commit.
+
+### B755. 2026-12-25, a panel loses its room's name when an invitation or a request ends
+
+- **Found by**: looking at the running app: the tab of a request that
+  was turned down was a coloured square without a word.
+- **Where**: `kyubi-ui` `accounts.rs`, `AccountModel::room_name`.
+- **What goes wrong**: the name is read from the room list, which drops
+  the room when the invitation is taken back or the request is turned
+  down. The panel's page then says what happened, and its tab and header
+  do not say to which room. To a screen reader the tab has no name.
+- **Since**: D282, which gave the page of an invitation that is gone.
+- **Would have caught it first**: a check in every view test that no tab
+  has an empty label.
+- **Regression test**: a step of
+  `the_page_says_what_became_of_a_request`.
+- **Fixed by**: this entry's commit.
+
+### B756. 2026-12-25, `requests` in a snapshot counts accounts from 0
+
+- **Found by**: reading `kyubi-ctl snapshot` of the running app, where
+  the rail's only account was `acct:1` and that of the list `acct:0`.
+- **Where**: `kyubi-ui` `workspace/requests.rs`, `requests_snap`.
+- **What goes wrong**: a script that takes the account from the list
+  names the wrong one.
+- **Since**: D742's first commit; never on master.
+- **Would have caught it first**: a type for an account's position in a
+  snapshot, which the index does not convert to by itself.
+- **Regression test**: none; the snapshot's field says from where it
+  counts.
+- **Fixed by**: this entry's commit.
+
 ### B800. 2026-12-23, a second kyubi writes over the account list of the first
 
 - **Found by**: reading the code for what a first release needs.

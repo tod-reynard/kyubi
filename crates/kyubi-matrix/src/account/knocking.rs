@@ -10,7 +10,7 @@
 //! join rule, and the core's `way_in` says whether the account asks, joins
 //! or has nothing to do. Nothing is sent to the room by that. Then it asks
 //! ([`KnockCommand::Ask`]): the core's `knock_step` answers with a permit
-//! that names the room and the reason, and [`send`] is the one place that
+//! that names the room and the reason, and `send` is the one place that
 //! sends a request to join, under it.
 //!
 //! What is asked about is a link, a room a space's browser lists or a room
