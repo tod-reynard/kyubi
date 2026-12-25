@@ -85,6 +85,7 @@ pub use profile::{AccountHome, ProfileError, ProfileRef, admits};
 pub use rects::{Area, GroupRect};
 pub use relocate::Plan;
 pub use restore::{Dropped, SessionCase, SessionReport};
+pub use side::{Settled, SidePlace};
 pub use sidebar::{SidebarAnswer, SidebarEdit};
 pub use trace::CloseTrace;
 pub use weights::normalize_weights;

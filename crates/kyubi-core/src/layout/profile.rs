@@ -2576,20 +2576,27 @@ pub proof fn lemma_lt49_an_in_place_open_names_no_new_account(
     }
 }
 
-/// LT-48. A view opened beside a room, and one held as the navigator's preview
-/// ([`Layout::open_side`], [`Layout::hold_as_preview`]), leave the workspace its
+/// LT-48. A view opened beside a room ([`Layout::open_side`]), one that back
+/// or forward brings there ([`Layout::jump_beside`]), and what becomes of a view
+/// whose room has gone ([`Layout::settle_side`]), leave the workspace its
 /// profile, as their contracts give it.
 pub proof fn lemma_lt48_a_view_beside_a_room_keeps_the_profile(
     w: WorkspaceModel,
     w2: WorkspaceModel,
     from: PanelId,
+    nav: Option<PanelId>,
     facts: PanelFacts,
+    place: SidePlace,
     p: PanelId,
-    now: LayoutModel,
+    back: bool,
+    room: PanelId,
+    view: PanelId,
+    s: Settled,
 )
     ensures
-        open_side_contract(w, w2, from, facts, p) ==> w2.profile == w.profile,
-        w2 == replaced(w, now) ==> w2.profile == w.profile,
+        open_side_contract(w, w2, from, nav, facts, place, p) ==> w2.profile == w.profile,
+        jump_beside_contract(w, w2, back, nav, p) ==> w2.profile == w.profile,
+        settle_side_contract(w, w2, room, view, nav, s) ==> w2.profile == w.profile,
 {
 }
 
@@ -2602,13 +2609,15 @@ pub proof fn lemma_lt49_a_view_beside_a_room_names_no_new_account(
     w: WorkspaceModel,
     w2: WorkspaceModel,
     from: PanelId,
+    nav: Option<PanelId>,
     facts: PanelFacts,
+    place: SidePlace,
     p: PanelId,
 )
     requires
         w.wf(),
         w2.wf(),
-        open_side_contract(w, w2, from, facts, p),
+        open_side_contract(w, w2, from, nav, facts, place, p),
     ensures
         forall|a: AcctRef| #[trigger] spec_names(w2, a) ==> spec_names(w, a) || bound_to(facts, a),
 {

@@ -931,6 +931,25 @@ impl fmt::Debug for crate::layout::OpenKind {
     }
 }
 
+impl fmt::Debug for crate::layout::SidePlace {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Beside => "Beside",
+            Self::OwnGroup => "OwnGroup",
+        })
+    }
+}
+
+impl fmt::Debug for crate::layout::Settled {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Left => "Left",
+            Self::Held => "Held",
+            Self::Closed => "Closed",
+        })
+    }
+}
+
 impl fmt::Debug for crate::layout::OpenTarget {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

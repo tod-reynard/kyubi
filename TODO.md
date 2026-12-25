@@ -3256,7 +3256,7 @@ What M6 built is under Done. What is left of the rules in
       and an auto-hide one, of which the press hides only the first
       (D491 as corrected on 2026-12-23).
 
-- [ ] The test of one view beside a room (LT-61 to LT-63,
+- [ ] The test of one view beside a room (LT-61 to LT-64,
       [D961](docs/architecture.md#decision-records)), by neither Verus
       role and by an agent that has not read `layout::side`'s
       specification functions (D77). Its expected answers come from D961

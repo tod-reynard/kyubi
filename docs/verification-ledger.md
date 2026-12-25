@@ -61999,10 +61999,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Component and properties**:
   [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
-  LT-61 to LT-63, new for [D961](architecture.md#decision-records), in
-  the submodule `layout::side`. Attempted: all three (whose view an open
-  is, where it lands and what it does, a view whose room has gone).
-  Specified and frozen; not proved. No contract that was there changed.
+  LT-61 to LT-64, new for [D961](architecture.md#decision-records), in
+  the submodule `layout::side`. Attempted: all four (whose view an open
+  is, where it lands and what it does, a view whose room has gone, back
+  and forward to a view). Specified and frozen in `7b8b2cb4a`, without
+  LT-64; audited; and frozen again as "Freeze the amended spec of one
+  view beside a room". Not proved. No contract that was there changed.
 - **Kind**: core (`kyubi-core`).
 - **Versions**: Verus `0.2026.11.22.1ce6a59`,
   `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
@@ -62010,75 +62012,137 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   reasoning-effort setting of 8, as the verus-specifier (Claude Code
   harness, in a cloud container). D961 was written by the session that
   launched it, which writes the shell's side.
-- **Size**: `side.rs`: four public functions with stub bodies, fifteen
-  specification functions and the property lemmas with empty bodies; two
-  lemmas in `profile.rs` and one in `sidebar.rs`.
-- **Effort**: one session. The first run failed to type-check for a
-  missing import, the second type-checked. As frozen, 2 verified and 22
-  errors in `layout::side`, 13 and 1 in `layout::sidebar`, and 66 and 1
-  in `layout::profile`: the stubs and the lemmas with empty bodies, all
-  expected. To see that the lemmas are true before they were frozen, the
-  specifier proved each of them in a copy outside the repository, with
-  the clauses of `open_side` and `side_opener` that follow from their
-  contracts. That run changed one statement: `..two_views_leave_one` now
-  asks that the last arrangement is well formed. The copy is no part of
-  the commit, and the proof is the prover's.
+- **Size**: `side.rs`: six public functions with stub bodies, 25
+  specification functions and 33 property lemmas, of which most have
+  empty bodies that the prover fills; two lemmas in `profile.rs` and two
+  in `sidebar.rs`.
+- **Effort**: two sessions, one for each freeze. As frozen the second
+  time, 6 verified and 35 errors in `layout::side`, 13 and 2 in
+  `layout::sidebar`, and 66 and 1 in `layout::profile`: the stubs and
+  the lemmas with empty bodies, all expected. To see that the lemmas are
+  true before they were frozen, the specifier proved each of them in a
+  copy outside the repository, both times, with the clauses of each
+  function that follow from its contract; the second time also a body of
+  `settle_side`, to see that the undo and redo stacks can stay as they
+  are. In the first session that changed one statement:
+  `..two_views_leave_one` asks that the last arrangement is well formed.
+  In the second it changed none. The copy is no part of the commits, and
+  the proof is the prover's.
 - **Exec bugs a failed proof exposed**: none. No body is written.
 - **Second statements**: listed by property in
   [verification.md](verification.md#1-workspace-and-layout-tree), "One
   view beside a room".
-- **Mutants**: planned for the independent mutation pass (D84); none was
-  run. Slips in the body: (1) `side_opener` reads the focused group only
-  and not the focus history; (2) `open_side` passes `from` and not the
-  timeline to the open, so the mark names a panel that is no timeline;
-  (3) the tab replaced is the active one of the group and not the first
-  view; (4) an open that makes a panel pushes no undo step; (5)
-  `hold_as_preview` focuses the panel; (6) `side_of` looks only in the
-  timeline's thread place. Misreadings, each applied to the
-  specification function and the body together: (7) LT-61, a thread's
+- **Mutants**: planned for the independent mutation pass (D84), which is
+  not run. The specifier put four of the misreadings, (19), (24), (26)
+  and (27), in the specification of the scratch copy, and each failed at
+  the lemmas named here. Slips in the body: (1) `side_opener` reads the
+  focused group only and not the focus history; (2) `open_side` passes
+  `from` and not the timeline to the open, so the mark names a panel
+  that is no timeline; (3) the tab replaced is the active one of the
+  group and not the first view; (4) an open that makes a panel pushes no
+  undo step; (5) `settle_side` focuses the view it holds; (6) `side_of`
+  looks only in the timeline's thread place; (7) `settle_side` pushes an
+  undo step when it closes the view; (8) `jump_beside` leaves the
+  position in the jump list where it was; (9) `jump_target` gives the
+  entry after the position plus one. Misreadings, each applied to the
+  specification function and the body together: (10) LT-61, a thread's
   panel opens for itself, as it is a timeline: the clause on the mark
-  and `lemma_lt62_from_the_view_as_from_its_room`; (8) LT-61, it goes on
-  to the timeline whose view that timeline is: the clause on the mark;
-  (9) LT-61, a timeline behind another tab counts, or one in a dock:
-  `lemma_lt61_the_timeline_used_last` and
-  `lemma_lt61_none_without_a_room_in_front`; (10) LT-62, a view is
-  replaced only in the thread place, as LT-30 has it:
+  and `lemma_lt62_from_the_view_as_from_its_room`; (11) LT-61, it goes
+  on to the timeline whose view that timeline is: the clause on the
+  mark; (12) LT-61, a timeline behind another tab counts, or one in a
+  dock: `lemma_lt61_the_timeline_used_last` and
+  `lemma_lt61_none_without_a_room_in_front`; (13) LT-61, from the
+  navigator the timeline used last counts, as from a kept search: the
+  clause on the navigator and
+  `lemma_lt61_from_the_navigator_there_is_no_room`; (14) LT-62, a view
+  is replaced only in the thread place, as LT-30 has it:
   `lemma_lt62_a_view_takes_the_place_of_the_one_before`, for the
-  timeline's own group; (11) LT-62, another room's view is not replaced,
+  timeline's own group; (15) LT-62, another room's view is not replaced,
   as under D615: `lemma_lt62_rooms_side_by_side_share_a_place`,
   `lemma_lt62_a_thread_place_holds_one_view` and
-  `lemma_lt62_a_group_never_gathers_views`; (12) LT-62, whatever is in
+  `lemma_lt62_a_group_never_gathers_views`; (16) LT-62, whatever is in
   front in the group is replaced, a kept view or a room too:
   `lemma_lt62_only_a_view_that_was_not_kept_leaves`,
   `lemma_lt62_a_kept_view_gets_a_tab_next_to_it` and
-  `lemma_lt62_the_first_view_opens_as_a_thread_does`; (13) LT-62, a
+  `lemma_lt62_the_first_view_opens_as_a_thread_does`; (17) LT-62, a
   preview that is found ends, as by an `open`:
-  `lemma_lt62_an_open_view_is_only_focused`; (14) LT-62, the thread
+  `lemma_lt62_an_open_view_is_only_focused`; (18) LT-62, the thread
   place is set also where the view lands in the timeline's own group, or
-  for a timeline in a dock: `lemma_lt62_the_place_is_linked`; (15)
-  LT-63, the panel is held also while the navigator has a preview, or
-  the earlier one loses its mark: the clause on when it succeeds,
-  `lemma_lt63_one_is_held_at_a_time` and
-  `lemma_lt63_a_view_cannot_be_held_beside_another_preview`; (16) LT-63,
-  a view in a dock can be held: the clause on when it succeeds.
+  for a timeline in a dock: `lemma_lt62_the_place_is_linked`; (19)
+  LT-62, with `OwnGroup` the timeline's view elsewhere is not replaced
+  and a tab is made in its own group:
+  `lemma_lt62_the_place_is_the_first_views` and
+  `lemma_lt62_two_views_leave_one`; (20) LT-62, with `OwnGroup` a thread
+  that is a view itself gives way to its own view, or no other view
+  does: `plan_lands` in `open_side_post`, which the first cannot meet,
+  and `lemma_lt62_in_a_tab_another_rooms_view_gives_way`; (21) LT-62,
+  with `OwnGroup` a timeline in a dock has its view in the dock:
+  `lemma_lt62_the_place_is_the_first_views`; (22) LT-63, the view is
+  held also while the navigator has a preview, or the earlier one loses
+  its mark: the clause on when it is held,
+  `lemma_lt63_a_view_whose_room_closed` and
+  `lemma_lt63_the_settings_leave_no_view_behind`; (23) LT-63, a view in
+  a dock is held: the clause on when it is held; (24) LT-63, a view that
+  the next room took over closes too:
+  `lemma_lt63_the_next_room_keeps_the_view`; (25) LT-63, the view of a
+  kept room is left as a tab without a mark:
+  `lemma_lt63_a_view_whose_room_closed` and
+  `lemma_lt63_no_view_is_left_without_its_room`; (26) LT-63, the close
+  is a step of its own: the clause on the undo stack and
+  `lemma_lt63_one_undo_brings_back_the_room_and_its_view`; (27) LT-64, a
+  view takes the preview's place, as by `jump`:
+  `lemma_lt64_back_from_a_person_brings_the_members` and
+  `lemma_lt64_no_preview_gives_way`; (28) LT-64, an entry that is open
+  is moved beside the room, or gets its mark:
+  `lemma_lt64_an_open_entry_is_focused_as_by_a_jump`; (29) LT-64,
+  `jump_target` gives the entry before the current one also while that
+  is not in front: its literal clause on back and
+  `lemma_lt64_the_target_is_where_a_jump_leads`.
 - **Second check**: none yet; an open item of [TODO.md](../TODO.md)
   ("The test of one view beside a room"), for neither Verus role (D77).
 - **Human help**: none; the owner asked for the mode.
 - **Unsupported features met**: none.
 - **Trusted assumptions added**: none, and none is needed.
-- **Spec review**: checked by the specifier against D961, D960, D615,
-  D330, D205 and D99, and against the shell's opens as they are
-  (`kyubi-ui`'s `workspace.rs`, `members.rs`, `person.rs`, `threads.rs`
-  and `one_place.rs`); its calls of the new functions are not written. A
-  stub that always refuses fails the clauses on each refusal, and one
-  that changes nothing fails the panel made. Twelve readings are listed
-  in verification.md, of which 4, 5, 8 and 10 are for the author of the
-  record to confirm. The verus-auditor's audit (D89) is due before the
-  proof. Not reviewed by a person; the component is not on the
-  high-stakes list.
+- **Spec review**: the first freeze was checked by the specifier against
+  D961, D960, D615, D330, D205 and D99, and against the shell's opens as
+  they are (`kyubi-ui`'s `workspace.rs`, `members.rs`, `person.rs`,
+  `threads.rs` and `one_place.rs`). The `verus-auditor` (D89) read it
+  before any proof, on 2026-12-25; its definition runs it on Claude
+  Fable 5.2, `high`. Its findings reached the specifier through the
+  session that wrote D961, which changed that record for them first
+  (`4c5beaaed`, `a4669574f`), and not as the auditor's report, so they
+  are told here as that session passed them on. What became of each: (1)
+  back brought a view into the preview's place, so that the room it
+  belongs beside went: *changed*, LT-64 is new. (2) to (4), on what
+  becomes of a view whose room goes and on the navigator:
+  `hold_as_preview` left it to the shell to close the view it refused,
+  which was an undo step of its own, and to see that the next room had
+  taken the view over; and the core was not told which panel is the
+  navigator: *changed*, `settle_side` replaces it, answers in every case
+  and pushes nothing, and `side_opener` and `open_side` take the
+  navigator's panel. (5) `threads.open_in = "tab"` had no place in the
+  specification: *changed*, `open_side` takes the first view's place.
+  (6) quotations of D961 that no longer matched it, and the view of a
+  kept room that closes, which the readings left open: *changed*, the
+  quotations are the record's as it stands, and
+  `lemma_lt63_a_view_whose_room_closed` states both kinds of room.
+  *Kept* against no finding: that a view in a dock closes, that a view
+  in a dock its timeline's link does not name is not replaced (LT-16),
+  and that `jump_beside` can be refused with `Full`. The amended
+  specification was checked against D961 as changed and `jump`'s and
+  `close`'s contracts, and against the shell's history actions
+  (`workspace/history.rs`) and threads (`workspace/threads.rs`); its
+  calls of the new functions are not written. A stub that always refuses
+  fails the clauses on each refusal, and one that changes nothing fails
+  the panel made. Seventeen readings are listed in verification.md, of
+  which 13 to 17 are for the author of the record to confirm. The
+  amended specification was not audited again. Not reviewed by a person;
+  the component is not on the high-stakes list.
 - **Upgrade breakage**: none yet.
 - **Left unverified**: the bodies and the lemmas, the prover's; and what
-  verification.md lists under "Not proved" for LT-61 to LT-63.
+  verification.md lists under "Not proved" for LT-61 to LT-64.
 - **Notes**: `open_create` takes any plan that lands where LT-16 allows
   and an opener that is a timeline, so the proof can carry the plan out
-  with it, as `open_thread_tab` does.
+  with it, as `open_thread_tab` does; `jump_beside` needs the same and
+  `commit_at`, and `settle_side` is `set_mark` or `close_op` and a
+  `commit` that neither pushes nor empties redo.
