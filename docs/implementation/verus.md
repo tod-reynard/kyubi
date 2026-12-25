@@ -1785,8 +1785,8 @@ without a click, and TF-12, which characters cannot hide. So is
 component 123 (Vim keys): VI-17, what reaches the clipboard.
 
 Component 155 (changed identities) is on it too: CK-4 and CK-5, when
-nothing encrypted goes out into a room, and CK-6, what takes a
-verification back.
+nothing encrypted goes out into a room, CK-6, what takes a verification
+back, and CK-10, until when one that is owed keeps the room held.
 
 ### Checking a spec by mutating it
 

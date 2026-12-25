@@ -138,7 +138,8 @@
 //! homeserver, what came of it, and what is shown ([`replied`]).
 //!
 //! For somebody whose identity changed: what a room says about its members,
-//! whether what goes out into it is held back, and what the user's answer does
+//! whether what goes out into it is held back, what the user's answer does, and
+//! until when a verification that was asked for again is owed
 //! ([`identity_change`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit

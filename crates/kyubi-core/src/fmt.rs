@@ -9022,7 +9022,7 @@ impl fmt::Debug for crate::room_sidebar::RoomSidebar {
     }
 }
 
-// Changed identities (CK-1 to CK-9): flags, places in a list and the shell's
+// Changed identities (CK-1 to CK-10): flags, places in a list and the shell's
 // own numbers, never a user ID or a key.
 debug_variants!(crate::identity_change::Standing {
     Fine,
@@ -9046,12 +9046,23 @@ debug_variants!(crate::identity_change::Outgoing {
     Other,
 });
 debug_variants!(crate::identity_change::Hold { Broken, Lapsed });
-debug_variants!(crate::identity_change::Answer { Dismiss, GoOn });
-debug_variants!(crate::identity_change::Settlement {
-    Nothing,
-    Remember,
-    Withdraw
+debug_variants!(crate::identity_change::Owed { Broken, Lapsed });
+debug_variants!(crate::identity_change::Answer {
+    Dismiss,
+    GoOn,
+    VerifyAgain
 });
+
+impl fmt::Debug for crate::identity_change::Settlement {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Remember => f.write_str("Remember"),
+            Self::Withdraw => f.write_str("Withdraw"),
+            Self::Owe(owed) => f.debug_tuple("Owe").field(owed).finish(),
+        }
+    }
+}
 
 impl fmt::Debug for crate::identity_change::IdentityFacts {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -9061,6 +9072,7 @@ impl fmt::Debug for crate::identity_change::IdentityFacts {
             .field("was_verified", &self.was_verified)
             .field("new_key", &self.new_key)
             .field("own_verified", &self.own_verified)
+            .field("owed", &self.owed)
             .finish()
     }
 }

@@ -1011,6 +1011,18 @@ What M6 built is under Done. What is left of the rules in
       spec's stubs, and the row "Wrong-account guards" of that table
       says so.
 
+- [ ] The independent test of changed identities (CK-1 to CK-8 and
+      CK-10, component 155;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::identity_change`'s specification functions (D77), in
+      `kyubi-matrix`, written from
+      [D870 to D873](docs/architecture.md#decision-records) and
+      [When somebody's identity changes](docs/accounts-and-crypto.md#when-somebodys-identity-changes).
+      What it compares is in the row "Changed identities" of that table.
+      Done when it passes on the proved bodies, fails on the frozen
+      spec's stubs, and the row says so.
+
 - [ ] The status bar's independent test (BA-1 to BA-8, BA-10 and BA-11,
       component 109;
       [verification.md](docs/verification.md#property-tests-in-the-shell),

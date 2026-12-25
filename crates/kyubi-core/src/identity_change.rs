@@ -3,20 +3,22 @@
 //! What is said, and what is held back, when somebody's identity changed.
 //!
 //! Component 155 of [verification.md](../../../docs/verification.md),
-//! properties CK-1 to CK-9 (D870, D871, D872). The shell
+//! properties CK-1 to CK-10 (D870 to D873). The shell
 //!
-//! - reads an [`IdentityFacts`] of each member from the account's store and
+//! - reads an [`IdentityFacts`] of each member from the account's stores and
 //!   asks [`standing`] where that person stands;
 //! - shows over the message field what [`notice`] says of a room's members;
 //! - asks [`held`] before anything goes out into a room;
 //! - asks [`settle`] what the user's answer to a notice does, for each person
-//!   the notice was about, and [`remembers`] when a person's identity is read
-//!   anew;
+//!   the notice was about;
+//! - asks [`remembers`] and [`still_owed`] whenever it has read a person's
+//!   identity;
 //! - shows the alert about the account's own identity while [`own_alert`] says
 //!   so.
 //!
 //! What matrix-sdk calls pinning is remembering here: the store keeps one
-//! master key of each person apart from the present one.
+//! master key of each person apart from the present one. What kyubi writes
+//! beside it, that a verification is owed, is [`Owed`].
 use vstd::prelude::*;
 
 use crate::notify::RoomEncryption;
@@ -24,22 +26,26 @@ use crate::person::SendTo;
 
 verus! {
 
-/// CK-1. Where a person stands, by what the account's store holds of them.
+/// CK-1. Where a person stands, by what the account's stores hold of them.
 /// Nothing is said of somebody without an identity or of a verified one; else
 /// a key that is not the one remembered is broken where they had been verified
 /// and a reset where they never were; and with the remembered key a
 /// verification that no longer counts has lapsed, once this device trusts the
-/// account's own identity.
+/// account's own identity. Where a verification is owed they had been
+/// verified, and where it is owed by a broken person the key is a new one,
+/// whatever matrix-sdk says.
 pub closed spec fn spec_standing(facts: IdentityFacts) -> Standing {
+    let was_verified = facts.was_verified || facts.owed is Some;
+    let new_key = facts.new_key || facts.owed == Some(Owed::Broken);
     if !facts.known || facts.verified {
         Standing::Fine
-    } else if facts.new_key {
-        if facts.was_verified {
+    } else if new_key {
+        if was_verified {
             Standing::Broken
         } else {
             Standing::Reset
         }
-    } else if facts.was_verified && facts.own_verified {
+    } else if was_verified && facts.own_verified {
         Standing::Lapsed
     } else {
         Standing::Fine
@@ -151,19 +157,34 @@ pub closed spec fn spec_settled(answer: Answer, shown: Seen, now: Seen) -> Settl
             (Answer::GoOn, Standing::Broken) | (Answer::GoOn, Standing::Lapsed) => {
                 Settlement::Withdraw
             },
+            (Answer::VerifyAgain, Standing::Broken) => Settlement::Owe(Owed::Broken),
+            (Answer::VerifyAgain, Standing::Lapsed) => Settlement::Owe(Owed::Lapsed),
             _ => Settlement::Nothing,
         }
     }
 }
 
 /// CK-7. Whether the key of a person who is verified now is to be remembered:
-/// something was to say about them when they were last read, or they had
-/// another key then.
+/// they were not read before in this run, or something was to say about them
+/// when they were last read, or they had another key then.
 pub closed spec fn spec_remembers(before: Option<Seen>, key: u64, now: IdentityFacts) -> bool {
-    match before {
-        Some(seen) => now.known && now.verified && !(seen.standing is Fine && seen.key == key),
-        None => false,
+    now.known && now.verified && match before {
+        Some(seen) => !(seen.standing is Fine && seen.key == key),
+        None => true,
     }
+}
+
+/// CK-10. Whether the record that a person's verification is owed is kept: as
+/// long as they are not verified.
+pub closed spec fn spec_still_owed(facts: IdentityFacts) -> bool {
+    facts.owed is Some && !(facts.known && facts.verified)
+}
+
+/// CK-5. matrix-sdk-crypto 0.20.1's `has_identity_verification_violation`:
+/// under `cross-signed-devices` it refuses to encrypt for these people. It
+/// knows nothing of what kyubi wrote down.
+pub open spec fn spec_sdk_refuses(facts: IdentityFacts) -> bool {
+    facts.known && facts.was_verified && !facts.verified
 }
 
 /// CK-6 and CK-7. The facts of a person after the store was made to remember
@@ -172,14 +193,33 @@ pub open spec fn spec_after_remember(facts: IdentityFacts) -> IdentityFacts {
     IdentityFacts { new_key: false, ..facts }
 }
 
-/// CK-6. The facts of a person after their verification was taken back:
-/// matrix-sdk-crypto 0.20.1's `withdraw_verification`, which remembers the
-/// present key as well.
-pub open spec fn spec_after_withdraw(facts: IdentityFacts) -> IdentityFacts {
+/// CK-6. The facts of a person after their verification was taken back in
+/// matrix-sdk alone: matrix-sdk-crypto 0.20.1's `withdraw_verification`, which
+/// remembers the present key as well.
+pub open spec fn spec_after_sdk_withdraw(facts: IdentityFacts) -> IdentityFacts {
     IdentityFacts { new_key: false, was_verified: false, ..facts }
 }
 
-/// What the account's store holds of another person's identity.
+/// CK-6 and CK-10. The facts of a person after kyubi wrote down that their
+/// verification is owed, or that none is.
+pub open spec fn spec_after_writing(facts: IdentityFacts, owed: Option<Owed>) -> IdentityFacts {
+    IdentityFacts { owed, ..facts }
+}
+
+/// That a person's verification is owed: the user asked for a new one, and
+/// kyubi took the old one back in matrix-sdk so that its steps can be sent. It
+/// is kept in the account's own encrypted store, and says how the person stood
+/// then.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Owed {
+    /// Their verified identity had changed.
+    Broken,
+    /// Their verification had lapsed.
+    Lapsed,
+}
+
+/// What the account's stores hold of another person's identity. All but the
+/// last field are matrix-sdk's.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct IdentityFacts {
     /// The store has an identity of theirs. Where it has none, the others say
@@ -197,6 +237,8 @@ pub struct IdentityFacts {
     /// The own identity's `is_verified`: this device trusts the account's own
     /// identity.
     pub own_verified: bool,
+    /// What kyubi wrote down of a verification that is owed, if one is.
+    pub owed: Option<Owed>,
 }
 
 /// Where a person stands.
@@ -264,8 +306,9 @@ pub enum Outgoing {
 pub enum Hold {
     /// The verified identity of somebody in the room changed.
     Broken,
-    /// The verification of somebody in the room has lapsed, and matrix-sdk
-    /// refuses to encrypt then.
+    /// The verification of somebody in the room has lapsed. matrix-sdk refuses
+    /// to encrypt then; where a new verification is owed it would not, and
+    /// kyubi alone holds back.
     Lapsed,
 }
 
@@ -280,14 +323,16 @@ pub struct Seen {
     pub standing: Standing,
 }
 
-/// What the user answers to a notice. Verifying the person is no answer: it is
-/// a verification like any other.
+/// What the user answers to a notice.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Answer {
     /// Dismiss: they have seen that the identity changed.
     Dismiss,
     /// Go on without the verification.
     GoOn,
+    /// Verify the person again. A verification that such a person asks for is
+    /// accepted by the same answer, given to what is there now.
+    VerifyAgain,
 }
 
 /// What an answer does.
@@ -298,8 +343,14 @@ pub enum Settlement {
     /// The store remembers the person's present key (`UserIdentity::pin`).
     Remember,
     /// The account no longer counts as having verified the person, and the
-    /// present key is remembered (`UserIdentity::withdraw_verification`).
+    /// present key is remembered (`UserIdentity::withdraw_verification`). What
+    /// was written of a verification that is owed is dropped.
     Withdraw,
+    /// It is written down that the person's verification is owed, over what was
+    /// written before, and only then taken back in matrix-sdk
+    /// (`UserIdentity::withdraw_verification`). The new verification starts
+    /// after both.
+    Owe(Owed),
 }
 
 impl Notice {
@@ -320,22 +371,33 @@ impl Notice {
 /// - CK-1: `Fine` where no identity is known, where they are verified, where
 ///   they never were and the key is the one remembered, and where they were,
 ///   the key is the one remembered and this device does not trust the
-///   account's own identity; `Reset`, `Broken` and `Lapsed` as they say.
+///   account's own identity; `Reset`, `Broken` and `Lapsed` as they say. A
+///   person whose verification is owed stands as one who was verified, and
+///   as `Broken` where they stood so when it was written down.
 /// - CK-9: the function has no precondition and never panics.
 pub fn standing(facts: IdentityFacts) -> (stands: Standing)
     ensures
         stands == spec_standing(facts),
-        // CK-1. The design's table, row by row.
+        // CK-1. The design's table, row by row, with what is owed.
         stands is Fine <==> {
             ||| !facts.known
             ||| facts.verified
-            ||| !facts.was_verified && !facts.new_key
-            ||| facts.was_verified && !facts.new_key && !facts.own_verified
+            ||| facts.owed is None && !facts.was_verified && !facts.new_key
+            ||| facts.owed is None && facts.was_verified && !facts.new_key && !facts.own_verified
+            ||| facts.owed == Some(Owed::Lapsed) && !facts.new_key && !facts.own_verified
         },
-        stands is Reset <==> facts.known && !facts.verified && !facts.was_verified && facts.new_key,
-        stands is Broken <==> facts.known && !facts.verified && facts.was_verified && facts.new_key,
-        stands is Lapsed <==> facts.known && !facts.verified && facts.was_verified && !facts.new_key
-            && facts.own_verified,
+        stands is Reset <==> facts.known && !facts.verified && facts.owed is None
+            && !facts.was_verified && facts.new_key,
+        stands is Broken <==> facts.known && !facts.verified && {
+            ||| facts.owed is None && facts.was_verified && facts.new_key
+            ||| facts.owed == Some(Owed::Lapsed) && facts.new_key
+            ||| facts.owed == Some(Owed::Broken)
+        },
+        stands is Lapsed <==> facts.known && !facts.verified && !facts.new_key && facts.own_verified
+            && {
+            ||| facts.owed is None && facts.was_verified
+            ||| facts.owed == Some(Owed::Lapsed)
+        },
 {
     // Stub of the frozen spec: nothing to say. The prover writes the body.
     let _ = facts;
@@ -428,9 +490,10 @@ pub fn held(
 /// notice they answered was about, and `now` what the store holds.
 ///
 /// - CK-6: a reset that is dismissed is remembered, and a broken or lapsed
-///   verification that the user goes on without is taken back. Nothing is done
-///   where the key or the standing is another one than was shown, or where the
-///   answer is none to it.
+///   verification that the user goes on without is taken back. One that the
+///   user asks for again is owed, as the kind it is, before it is taken back.
+///   Nothing is done where the key or the standing is another one than was
+///   shown, or where the answer is none to it.
 /// - CK-9: the function has no precondition and never panics.
 pub fn settle(answer: Answer, shown: Seen, now: Seen) -> (does: Settlement)
     ensures
@@ -442,6 +505,10 @@ pub fn settle(answer: Answer, shown: Seen, now: Seen) -> (does: Settlement)
             && now.standing is Reset,
         does is Withdraw <==> answer is GoOn && shown.key == now.key && (shown.standing is Broken
             && now.standing is Broken || shown.standing is Lapsed && now.standing is Lapsed),
+        does == Settlement::Owe(Owed::Broken) <==> answer is VerifyAgain && shown.key == now.key
+            && shown.standing is Broken && now.standing is Broken,
+        does == Settlement::Owe(Owed::Lapsed) <==> answer is VerifyAgain && shown.key == now.key
+            && shown.standing is Lapsed && now.standing is Lapsed,
 {
     // Stub of the frozen spec: does nothing. The prover writes the body.
     let _ = (answer, shown, now);
@@ -452,15 +519,16 @@ pub fn settle(answer: Answer, shown: Seen, now: Seen) -> (does: Settlement)
 /// verified: `before` is what was last read of them, if anything was, and
 /// `key` and `now` what is read now.
 ///
-/// - CK-7: exactly where they are verified now, and when they were last read
-///   there was something to say about them or they had another key.
+/// - CK-7: exactly where they are verified now, but for when they were read
+///   before with the same key and there was nothing to say about them.
 /// - CK-9: the function has no precondition and never panics.
 pub fn remembers(before: Option<Seen>, key: u64, now: IdentityFacts) -> (r: bool)
     ensures
         r == spec_remembers(before, key, now),
         // CK-7. When not.
-        before is None ==> !r,
         !now.known || !now.verified ==> !r,
+        // CK-7. The first reading of a run.
+        before is None && now.known && now.verified ==> r,
         // CK-7. By what was read before, of somebody who is verified now.
         before matches Some(seen) ==> (now.known && now.verified ==> {
             &&& seen.standing is Broken ==> r
@@ -473,6 +541,26 @@ pub fn remembers(before: Option<Seen>, key: u64, now: IdentityFacts) -> (r: bool
     // Stub of the frozen spec: never. The prover writes the body.
     let _ = (before, key, now);
     false
+}
+
+/// Says whether what was written down of a verification that is owed is kept.
+/// Where it is not, the shell drops it.
+///
+/// - CK-10: exactly where one is owed and the person is not verified. An
+///   identity that the store does not have ends nothing.
+/// - CK-9: the function has no precondition and never panics.
+pub fn still_owed(facts: IdentityFacts) -> (r: bool)
+    ensures
+        r == spec_still_owed(facts),
+        // CK-10. Each case.
+        facts.owed is None ==> !r,
+        facts.known && facts.verified ==> !r,
+        facts.owed is Some && !facts.verified ==> r,
+        facts.owed is Some && !facts.known ==> r,
+{
+    // Stub of the frozen spec: kept. The prover writes the body.
+    let _ = facts;
+    true
 }
 
 /// Says whether the alert about the account's own identity is shown.
@@ -496,16 +584,25 @@ pub fn own_alert(replaced: bool, resetting: bool) -> (r: bool)
 }
 
 /// CK-1 and CK-5. Under `cross-signed-devices`, on a device that trusts the
-/// account's own identity, a person is broken or lapsed exactly where
-/// matrix-sdk refuses to encrypt for them: they had been verified and are not
-/// (`has_identity_verification_violation`, matrix-sdk-crypto 0.20.1).
-pub proof fn lemma_ck5_holds_where_the_sdk_refuses(facts: IdentityFacts)
+/// account's own identity, whoever matrix-sdk refuses to encrypt for is broken
+/// or lapsed, and nobody else is but a person whose verification is owed. Of
+/// them it refuses nothing, since the verification was taken back so that its
+/// steps can be sent: kyubi alone holds back for them.
+pub proof fn lemma_ck5_holds_where_the_sdk_refuses(facts: IdentityFacts, owed: Owed)
     requires
         facts.known,
         facts.own_verified,
     ensures
-        spec_standing(facts) is Broken || spec_standing(facts) is Lapsed <==> facts.was_verified
-            && !facts.verified,
+        spec_sdk_refuses(facts) ==> spec_standing(facts) is Broken || spec_standing(
+            facts,
+        ) is Lapsed,
+        facts.owed is None ==> (spec_standing(facts) is Broken || spec_standing(facts) is Lapsed
+            <==> spec_sdk_refuses(facts)),
+        ({
+            let asked = spec_after_sdk_withdraw(spec_after_writing(facts, Some(owed)));
+            &&& !spec_sdk_refuses(asked)
+            &&& !facts.verified ==> spec_standing(asked) is Broken || spec_standing(asked) is Lapsed
+        }),
 {
 }
 
@@ -560,20 +657,32 @@ pub proof fn lemma_ck3_a_room_in_values()
 {
 }
 
-/// CK-6. An answer settles what it is an answer to: once the store has done
-/// what [`settle`] says, there is nothing more to say about the person. Only
-/// remembering the key of somebody who was verified would not do.
-pub proof fn lemma_ck6_an_answer_settles_it(answer: Answer, key: u64, facts: IdentityFacts)
+/// CK-6 and CK-10. What an answer leads to, by what the stores hold once the
+/// shell has done what [`settle`] says. After dismissing and after going on
+/// without there is nothing more to say about the person. After asking for a
+/// new verification they stand as they did: once it is written down, and once
+/// it is taken back in matrix-sdk too, so that a crash between the two opens
+/// nothing. Only remembering the key of somebody who was verified would not
+/// settle it.
+pub proof fn lemma_ck6_what_an_answer_leads_to(answer: Answer, key: u64, facts: IdentityFacts)
     ensures
         ({
-            let seen = Seen { key, standing: spec_standing(facts) };
+            let stands = spec_standing(facts);
+            let seen = Seen { key, standing: stands };
             let does = spec_settled(answer, seen, seen);
             &&& does is Remember ==> spec_standing(spec_after_remember(facts)) is Fine
-            &&& does is Withdraw ==> spec_standing(spec_after_withdraw(facts)) is Fine
+            &&& does is Withdraw ==> spec_standing(
+                spec_after_sdk_withdraw(spec_after_writing(facts, None)),
+            ) is Fine
+            &&& does matches Settlement::Owe(owed) ==> {
+                let written = spec_after_writing(facts, Some(owed));
+                &&& spec_standing(written) == stands
+                &&& spec_standing(spec_after_sdk_withdraw(written)) == stands
+            }
         }),
-        spec_standing(facts) is Broken && facts.own_verified ==> spec_standing(
+        spec_standing(facts) is Broken && facts.own_verified ==> !(spec_standing(
             spec_after_remember(facts),
-        ) is Lapsed,
+        ) is Fine),
 {
 }
 
@@ -591,6 +700,7 @@ pub proof fn lemma_ck7_a_reverified_person_in_values()
                 was_verified: true,
                 new_key: true,
                 own_verified: true,
+                owed: None,
             };
             let again = IdentityFacts { verified: true, new_key: false, ..broken };
             // What the store holds after the account's own reset, by whether
@@ -607,6 +717,111 @@ pub proof fn lemma_ck7_a_reverified_person_in_values()
             ) is Broken
             // Verified, reset and verified again between two reads.
             &&& spec_remembers(Some(Seen { key: 1, standing: spec_standing(again) }), 2, again)
+        }),
+{
+}
+
+/// CK-7, in values: somebody's verified identity changed from key 1 to key 2
+/// and the user verified them on another device, all while this kyubi was
+/// closed, so that key 1 is still the one remembered. The first reading has
+/// key 2 remembered. Later the account's own identity is reset, and then
+/// somebody brings key 1 back: that is a change on their side if key 2 was
+/// remembered, and else would be told as none.
+pub proof fn lemma_ck7_the_first_reading_in_values()
+    ensures
+        ({
+            let first = IdentityFacts {
+                known: true,
+                verified: true,
+                was_verified: true,
+                new_key: false,
+                own_verified: true,
+                owed: None,
+            };
+            // Key 1 is back, by which key was remembered.
+            let kept = IdentityFacts { verified: false, new_key: true, ..first };
+            let not_kept = IdentityFacts { verified: false, new_key: false, ..first };
+            &&& spec_remembers(None, 2, first)
+            &&& !spec_remembers(Some(Seen { key: 2, standing: spec_standing(first) }), 2, first)
+            &&& spec_standing(kept) is Broken
+            &&& spec_standing(not_kept) is Lapsed
+        }),
+{
+}
+
+/// CK-10, in values: a broken person whom the user asks to verify again. They
+/// are broken and hold the room back until they are verified, and what was
+/// written down is kept until then and no longer. Were it kept, they would be
+/// told as broken after a later reset of the account's own identity, though
+/// nothing changed on their side; dropped at once, nothing would be said while
+/// the verification is still to come.
+pub proof fn lemma_ck10_an_owed_verification_in_values()
+    ensures
+        ({
+            let yes = RoomEncryption::Encrypted;
+            let broken = IdentityFacts {
+                known: true,
+                verified: false,
+                was_verified: true,
+                new_key: true,
+                own_verified: true,
+                owed: None,
+            };
+            let asked = IdentityFacts {
+                was_verified: false,
+                new_key: false,
+                owed: Some(Owed::Broken),
+                ..broken
+            };
+            let dropped_at_once = IdentityFacts { owed: None, ..asked };
+            // matrix-sdk's own mark comes back with the verification.
+            let verified = IdentityFacts { verified: true, was_verified: true, ..asked };
+            // The account's own identity is reset, and trusted again.
+            let reset_kept = IdentityFacts { verified: false, ..verified };
+            let reset_dropped = IdentityFacts { owed: None, ..reset_kept };
+            &&& spec_standing(broken) is Broken
+            &&& !spec_still_owed(broken)
+            &&& spec_standing(asked) is Broken
+            &&& spec_still_owed(asked)
+            &&& spec_held(Outgoing::Message, seq![spec_standing(asked)], SendTo::All, yes) == Some(
+                Hold::Broken,
+            )
+            &&& spec_standing(dropped_at_once) is Fine
+            &&& spec_standing(verified) is Fine
+            &&& !spec_still_owed(verified)
+            &&& spec_standing(reset_kept) is Broken
+            &&& spec_standing(reset_dropped) is Lapsed
+        }),
+{
+}
+
+/// CK-10, in values: a lapsed person whom the user asks to verify again. They
+/// stay lapsed; a key that changes meanwhile makes them broken, and never a
+/// mere reset.
+pub proof fn lemma_ck10_an_owed_lapsed_person_in_values()
+    ensures
+        ({
+            let yes = RoomEncryption::Encrypted;
+            let asked = IdentityFacts {
+                known: true,
+                verified: false,
+                was_verified: false,
+                new_key: false,
+                own_verified: true,
+                owed: Some(Owed::Lapsed),
+            };
+            let changed = IdentityFacts { new_key: true, ..asked };
+            let one = seq![spec_standing(asked)];
+            &&& spec_standing(asked) is Lapsed
+            &&& spec_held(Outgoing::Message, one, SendTo::CrossSigned, yes) == Some(Hold::Lapsed)
+            &&& spec_held(Outgoing::Message, one, SendTo::All, yes) is None
+            &&& spec_standing(changed) is Broken
+            &&& spec_still_owed(
+                changed,
+            )
+            // This device no longer trusts the account's own identity.
+            &&& spec_standing(IdentityFacts { own_verified: false, ..asked }) is Fine
+            &&& spec_still_owed(IdentityFacts { own_verified: false, ..asked })
         }),
 {
 }
