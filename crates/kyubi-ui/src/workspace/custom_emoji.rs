@@ -74,7 +74,7 @@ impl PacksUi {
 
     /// The packs of `at` as far as they are known, having asked for them if
     /// nothing did yet.
-    fn draw(&self, at: At) -> &[ImagePack] {
+    pub(super) fn draw(&self, at: At) -> &[ImagePack] {
         if self.asked.borrow_mut().insert(at) {
             // The task ends only with the workspace.
             let _closed = self.wants.send(at);

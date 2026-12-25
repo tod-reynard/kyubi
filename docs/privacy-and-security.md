@@ -3492,8 +3492,8 @@ is proposed:*
 - **Associated data.** It is the file's purpose label
   (`kyubi accounts.enc v1`, `kyubi session/windows.enc v1`,
   `kyubi session.enc v1`, `kyubi thread memory v1`, `kyubi drafts v1`,
-  `kyubi rooms.enc v1`), so a sealed file put in another one's place
-  does not open.
+  `kyubi reaction uses v1`, `kyubi rooms.enc v1`), so a sealed file put
+  in another one's place does not open.
 - **Writing.** The file is written to a temporary name beside the
   target, flushed with `sync_all`, then renamed over it.
 - **The thread memory** (2026-12-03, the threads module): which threads
@@ -3514,6 +3514,14 @@ is proposed:*
   until the next start once the account has left the room. A value that
   does not open is read as no drafts, and the next write replaces it. It
   goes with the store when the account is removed.
+- **How often each reaction was sent** (2026-12-25,
+  [D516](architecture.md#decision-records),
+  `kyubi_matrix::account::reaction_uses`): at most 64 emoji or addresses
+  of custom ones, each with a count up to 63, is one sealed value of the
+  same kind. It has no time, room or person, and is written after a
+  reaction was sent from this computer. It is deleted when
+  `timeline.most_used_reactions` is 0 for the account, and goes with the
+  store. A value that does not open is read as no counts.
 - **The registry.** `Registry::load` reports a file that does not open
   or parse as `Unreadable`, never as empty, so the caller can keep it
   aside.

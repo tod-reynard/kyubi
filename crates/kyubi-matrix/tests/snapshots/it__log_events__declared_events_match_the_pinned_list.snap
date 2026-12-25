@@ -52,6 +52,7 @@ account.threads_paged info ok:boolean,end:boolean
 account.thread_memory info written:boolean
 account.drafts_read info read:boolean
 account.drafts_written info written:boolean
+account.reaction_uses_written info written:boolean
 account.mentionable_read info ok:boolean,full:boolean
 account.levels_reported info rooms:number
 account.mutes_kept info written:boolean

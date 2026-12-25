@@ -32,6 +32,7 @@ use kyubi_core::invite::{self, InviteAction, InviteInput, PendingInvites};
 use kyubi_core::key_verification::{self, FlowAction, Party, RequestPermit, RequestStep};
 use kyubi_core::levels::RoomLevel;
 use kyubi_core::notify::SharedEvent;
+use kyubi_core::quick_reactions::{Counting, counting};
 use kyubi_core::send::SendPermit;
 use kyubi_core::timeline::{DiffKind, refills_first_screen};
 use matrix_sdk::config::RequestConfig;
@@ -104,6 +105,7 @@ use super::polls::{PollCommand, PollWatch, Polls};
 use super::previews::{PreviewAnswer, PreviewKey, PreviewWant, Previews};
 use super::quiet::{self, Mutes, Quiet, QuietCommand, Shown};
 use super::quotes::QuoteCommand;
+use super::reaction_uses::{self, ReactionUses};
 use super::reactions::{self, Reacted};
 use super::read_only::{self, ReadOnly};
 use super::readers::{MemberChanges, ReadBy, next_members, person_in};
@@ -113,7 +115,7 @@ use super::reporting::{self, ReportCommand};
 use super::room_info::{RoomInfoCommand, RoomInfoEvent, RoomInfos};
 use super::room_settings::{
     Discarded, LookupFor, RoomChange, RoomEditKind, RoomSettingValues, RoomSettingsError,
-    RoomSettingsLookups, SealedRooms, SpaceSetting, read_inputs,
+    RoomSettingsLookups, SealedRooms, SpaceSetting, read_inputs, read_inputs_for,
 };
 use super::rows::{
     self, Keys, Person, RoomActivity, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey,
@@ -826,6 +828,9 @@ pub enum Command {
     Saved(super::saved::SavedCommand),
     /// Read or store the account's drafts (`super::drafts`, D412).
     Drafts(DraftCommand),
+    /// Read again whether the account counts the reactions it sends, since
+    /// its settings changed, and delete the counts where it does not (D516).
+    LookAtReactionUses,
     /// Stop syncing and end every task.
     Shutdown,
     /// Read what the key-loss check of "Remove account" needs
@@ -1010,6 +1015,10 @@ pub enum AccountEvent {
         /// The packs.
         packs: Vec<ImagePack>,
     },
+    /// The reactions the account sent most from this computer, the most used
+    /// first, each with its plain key (D516): at the start where there are
+    /// any, and whenever the counts changed.
+    ReactionUses(Vec<Arc<str>>),
     /// The account's top-level joined spaces changed: the navigator's
     /// space tabs, in the SDK's order.
     Spaces(Vec<VectorDiff<SpaceTab>>),
@@ -2187,6 +2196,7 @@ pub async fn start_prepared(
         threads.ids().clone(),
         Arc::clone(&thread_key),
     );
+    let reaction_uses = ReactionUses::new(client.clone(), Arc::clone(&thread_key));
     let pins = Pins::new(client.clone(), keys.clone(), events.clone());
     let members = Members::new(client.clone(), keys.clone(), events.clone(), busy.clone());
     let room_infos = RoomInfos::new(client.clone(), keys.clone(), events.clone(), busy.clone());
@@ -2345,6 +2355,7 @@ pub async fn start_prepared(
             own_users: options.own_users.clone(),
             finds: super::saved::Finds::default(),
             drafts,
+            reaction_uses,
             list_loaded,
             bridge: bridge::Bridge::new(options.tor),
         })
@@ -2500,6 +2511,8 @@ struct Actor {
     finds: super::saved::Finds,
     /// The account's stored drafts.
     drafts: DraftStore,
+    /// How often the account sent each reaction from here (D516).
+    reaction_uses: ReactionUses,
     /// Told once, when the room list is complete for this run.
     list_loaded: mpsc::UnboundedReceiver<()>,
     /// The account's connect gate, for a `tor` account.
@@ -2644,6 +2657,7 @@ pub(super) fn membership(state: RoomState) -> kyubi_core::room_list::Membership 
 /// first, so a flow's SAS is held before the UI, which hears of it only
 /// afterwards, can send a command for it.
 async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
+    actor.look_at_reaction_uses().await;
     loop {
         let command = tokio::select! {
             biased;
@@ -2843,6 +2857,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                         actor
                             .check_and_act(send_as, in_room(room, row), target, action, confirmed)
                             .await
+                            .map(drop)
                     }
                     (None, None) => actor.sticker(send_as, room, target, sticker).await,
                 };
@@ -3010,7 +3025,8 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let action = RowAction::Reply(body);
                 let result = actor
                     .check_and_act(send_as, in_room(room, row), target, action, confirmed)
-                    .await;
+                    .await
+                    .map(drop);
                 let _answered = done.send(sent_logged(result));
             }
             Command::React {
@@ -3029,7 +3045,14 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let result = actor
                     .check_and_act(send_as, place, target, action, confirmed)
                     .await;
+                let mut added = None;
+                let result = result.map(|sent| added = sent);
                 let _answered = done.send(sent_logged(result));
+                // After the answer: whoever waits for it waits for no setting.
+                if let Some(key) = added {
+                    let target = LookupFor::of(place.thread.as_ref());
+                    actor.count_reaction(room, target, &key).await;
+                }
             }
             Command::ChangeMessage(ChangeMessage {
                 send_as,
@@ -3178,6 +3201,10 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::Drafts(command) => {
                 let _busy = actor.busy.raise();
                 actor.draft_command(command).await;
+            }
+            Command::LookAtReactionUses => {
+                let _busy = actor.busy.raise();
+                actor.look_at_reaction_uses().await;
             }
             Command::Saved(super::saved::SavedCommand::Name {
                 rooms,
@@ -5020,7 +5047,7 @@ impl Actor {
         relation: Target,
         action: RowAction,
         confirmed: bool,
-    ) -> Result<(), SendError> {
+    ) -> Result<Option<String>, SendError> {
         if !confirmed
             && let Ok((_, item)) = self.message_at(place.room, place).await
             && self.pool_asks(&item, &action)
@@ -5046,14 +5073,16 @@ impl Actor {
     /// Whether that needs
     /// the user's confirmation is the core's `needs_confirmation` (KS-24),
     /// with the row's provenance from the core's `row_provenance` (KS-33);
-    /// an unconfirmed action that needs it is refused.
+    /// an unconfirmed action that needs it is refused. Answers with the plain
+    /// key of a reaction it sent, `None` for one it took back and for any
+    /// other action.
     async fn act_on_row(
         &self,
         permit: SendPermit,
         place: edits::Place,
         action: RowAction,
         confirmed: bool,
-    ) -> Result<(), SendError> {
+    ) -> Result<Option<String>, SendError> {
         let room = self.permitted_room(&permit)?;
         let (timeline, item) = self.message_at(room, place).await?;
         if self.pool_asks(&item, &action) && !confirmed {
@@ -5066,7 +5095,7 @@ impl Actor {
                 timeline
                     .send_reply(message, event)
                     .await
-                    .map(|_handle| ())
+                    .map(|_handle| None)
                     .map_err(|e| SendError::Queue(Box::new(e)))
             }
             RowAction::Sticker(mut sticker) => {
@@ -5076,7 +5105,7 @@ impl Actor {
                 timeline
                     .send((*sticker).into())
                     .await
-                    .map(|_handle| ())
+                    .map(|_handle| None)
                     .map_err(|e| SendError::Queue(Box::new(e)))
             }
             RowAction::React(key) => self.press_reaction(&timeline, &item, &key).await,
@@ -5085,13 +5114,13 @@ impl Actor {
 
     /// Carries out a press on the reaction `key` to `item`, a message of
     /// `timeline`: sends the plain key, or takes back each of the account's reactions that mean
-    /// the same (D513).
+    /// the same (D513). Answers with the plain key where it sent one.
     async fn press_reaction(
         &self,
         timeline: &Timeline,
         item: &EventTimelineItem,
         key: &str,
-    ) -> Result<(), SendError> {
+    ) -> Result<Option<String>, SendError> {
         // The SDK can only toggle a reaction, and would send one that is gone,
         // so what the account sent is read with nothing awaited but the
         // timeline until each toggle has looked too.
@@ -5102,14 +5131,79 @@ impl Actor {
         };
         let taken = Reacted::to(item, self.client.user_id()).taken_back(key);
         if taken.is_empty() {
-            return toggle(reactions::plain(key)).await.map(|_added| ());
+            let key = reactions::plain(key);
+            // The SDK may have found one after all, and taken it back.
+            return Ok(toggle(key).await?.then(|| key.to_owned()));
         }
         // Together: each leaves the row before its request goes, so the
         // reaction is seen to go at once, as one of a single form is, and a
         // second press does not find half of it there. The others go on where
         // one fails, and that one stands on the row again.
         let gone = futures_util::future::join_all(taken.into_iter().map(toggle)).await;
-        gone.into_iter().try_for_each(|one| one.map(|_added| ()))
+        gone.into_iter().try_for_each(|one| one.map(|_added| ()))?;
+        Ok(None)
+    }
+
+    /// Counts the reaction `key` the account just sent in `room`, or in a
+    /// thread of it, where its settings say so (D516). A setting that cannot
+    /// be read counts nothing and deletes nothing.
+    async fn count_reaction(&mut self, room: RoomKey, target: LookupFor, key: &str) {
+        let Some(account) = self.most_used_setting(None).await else {
+            return;
+        };
+        let Some(in_room) = self.most_used_setting(Some((room, target))).await else {
+            return;
+        };
+        let changed = match counting(account, in_room) {
+            Counting::Count => self.reaction_uses.count(key).await,
+            Counting::Skip => false,
+            Counting::Forget => self.reaction_uses.forget().await,
+        };
+        if changed {
+            self.say_reaction_uses().await;
+        }
+    }
+
+    /// Says which reactions the account sent most, or deletes the counts where
+    /// it is set to keep none (D516). Nothing is asked where there are none.
+    async fn look_at_reaction_uses(&mut self) {
+        if self.reaction_uses.most_used().await.is_empty() {
+            return;
+        }
+        let setting = self.most_used_setting(None).await;
+        if setting.is_some_and(|most| matches!(counting(most, most), Counting::Forget)) {
+            self.reaction_uses.forget().await;
+        }
+        self.say_reaction_uses().await;
+    }
+
+    async fn say_reaction_uses(&mut self) {
+        let uses = self.reaction_uses.most_used().await;
+        let _sent = self.events.send(AccountEvent::ReactionUses(uses));
+    }
+
+    /// `timeline.most_used_reactions` for a room or a thread of it, or for the
+    /// account as a whole; the registered default for an actor started without
+    /// settings, and `None` where it cannot be read.
+    async fn most_used_setting(&self, place: Option<(RoomKey, LookupFor)>) -> Option<usize> {
+        let Some(lookups) = self.send_checks.lookups() else {
+            return Some(reaction_uses::DEFAULT);
+        };
+        let (acct, asked) = (
+            self.own_acct().to_string(),
+            [reaction_uses::MOST_USED.to_owned()],
+        );
+        let values = match place {
+            Some((room, target)) => {
+                let room = self.keys.room_id(room);
+                let room = room.and_then(|id| self.client.get_room(&id))?;
+                let inputs = read_inputs_for(&self.client, &room, target).await;
+                lookups.ask(&acct, &inputs, &asked).await?
+            }
+            None => lookups.ask_account(&acct, &asked).await?,
+        };
+        let value = values.into_iter().next().flatten()?.as_u64()?;
+        usize::try_from(value).ok()
     }
 }
 

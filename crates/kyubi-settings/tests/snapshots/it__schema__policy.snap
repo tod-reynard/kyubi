@@ -1939,6 +1939,38 @@ expression: s
       "x-kyubi-merge": "deep-merge",
       "x-kyubi-sync": "never"
     },
+    "timeline.most_used_reactions": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 6,
+      "title": "Most used reactions",
+      "description": "How many of the reactions you send most are offered behind the quick\nones, up to six. Kyubi counts what you send from this computer, for\neach account apart, and keeps the counts encrypted on it. With 0\nnothing is counted, and an account set to 0 has its counts deleted.",
+      "markdownDescription": "How many of the reactions you send most are offered behind the quick\nones, up to six. Kyubi counts what you send from this computer, for\neach account apart, and keeps the counts encrypted on it. With 0\nnothing is counted, and an account set to 0 has its counts deleted.",
+      "default": 3,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
+    "timeline.quick_reactions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "title": "Quick reactions",
+      "description": "The reactions offered in a message's menu and under an image, in\norder; keys send the first three too. Each is an emoji or its name,\nsuch as :tada:. A custom emoji goes by its name, and is offered in\nthe rooms that have it. The first eight count.",
+      "markdownDescription": "The reactions offered in a message's menu and under an image, in\norder; keys send the first three too. Each is an emoji or its name,\nsuch as `:tada:`. A custom emoji goes by its name, and is offered in\nthe rooms that have it. The first eight count.",
+      "default": [
+        "👍",
+        "❤️",
+        "👎"
+      ],
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "timeline.show_membership_events": {
       "type": "boolean",
       "title": "Show membership changes",
@@ -4973,6 +5005,38 @@ expression: s
           "default": {},
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "deep-merge",
+          "x-kyubi-sync": "never"
+        },
+        "most_used_reactions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6,
+          "title": "Most used reactions",
+          "description": "How many of the reactions you send most are offered behind the quick\nones, up to six. Kyubi counts what you send from this computer, for\neach account apart, and keeps the counts encrypted on it. With 0\nnothing is counted, and an account set to 0 has its counts deleted.",
+          "markdownDescription": "How many of the reactions you send most are offered behind the quick\nones, up to six. Kyubi counts what you send from this computer, for\neach account apart, and keeps the counts encrypted on it. With 0\nnothing is counted, and an account set to 0 has its counts deleted.",
+          "default": 3,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
+        "quick_reactions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "Quick reactions",
+          "description": "The reactions offered in a message's menu and under an image, in\norder; keys send the first three too. Each is an emoji or its name,\nsuch as :tada:. A custom emoji goes by its name, and is offered in\nthe rooms that have it. The first eight count.",
+          "markdownDescription": "The reactions offered in a message's menu and under an image, in\norder; keys send the first three too. Each is an emoji or its name,\nsuch as `:tada:`. A custom emoji goes by its name, and is offered in\nthe rooms that have it. The first eight count.",
+          "default": [
+            "👍",
+            "❤️",
+            "👎"
+          ],
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
         "show_membership_events": {

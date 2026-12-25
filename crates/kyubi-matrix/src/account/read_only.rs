@@ -299,6 +299,8 @@ fn asks(command: &Command) -> Asks<'_> {
             | DraftCommand::Settle { .. }
             | DraftCommand::FindReply { .. },
         )
+        // How often each reaction was sent is kept here too (D516).
+        | Command::LookAtReactionUses
         | Command::Saved(_)
         | Command::ReadKeyLoss { .. }
         | Command::Shutdown

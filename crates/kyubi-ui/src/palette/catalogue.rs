@@ -472,6 +472,7 @@ pub(crate) const ROWS: &[Row] = &[
         "Mention the selected message's sender",
         "ping @",
     ),
+    each(MESSAGE, REACTABLE, "timeline::QuickReact", quick_reactions),
     each(
         MESSAGE,
         REACTABLE,
@@ -1980,6 +1981,16 @@ fn reveal_room(offer: &Offer) -> Vec<Filled> {
         .room
         .then(|| filled(navigator::RevealFocused, "Show this room in the navigator"))
         .into_iter()
+        .collect()
+}
+
+fn quick_reactions(offer: &Offer) -> Vec<Filled> {
+    let quick = offer.quick_reactions.iter();
+    quick
+        .map(|(nth, name)| {
+            let title = format!("React to the selected message with {name}");
+            filled(accounts::QuickReact { nth: *nth }, title)
+        })
         .collect()
 }
 

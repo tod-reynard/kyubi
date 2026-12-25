@@ -210,6 +210,7 @@ mod receipts;
 mod removal;
 pub use removal::RemovalSnap;
 mod people_commands;
+mod quick_reactions;
 mod quiet;
 #[cfg(test)]
 mod removal_tests;
@@ -1479,6 +1480,7 @@ impl Workspace {
             spaces: eyeball_im::Vector::new(),
             space_children: Vec::new(),
             own_profile: None,
+            most_used: Vec::new(),
             strip: eyeball_im::Vector::new(),
             tab_rooms: eyeball_im::Vector::new(),
             tab_rooms_for: None,
@@ -1543,6 +1545,11 @@ impl Workspace {
             .map(|a| (a.acct.to_string(), Arc::clone(&a.handle), a.state))
             .collect();
         self.features.settings_changed(&accounts, cx);
+        for model in self.accounts.iter().filter(|m| !m.most_used.is_empty()) {
+            // It may be set to count no reactions now (D516). A stopped one
+            // looks when it starts.
+            let _stopped = model.handle.command(Command::LookAtReactionUses);
+        }
         // A setting may change what the rows show
         // (`timeline.unsupported_events`).
         for index in 0..self.accounts.len() {
@@ -4742,6 +4749,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, a: &accounts::React, w, cx| {
                 this.react(a.key.clone(), w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &accounts::QuickReact, w, cx| {
+                this.quick_react(a.nth, w, cx);
             }))
             .on_action(cx.listener(|this, _: &pooled_row::Continue, w, cx| {
                 this.confirm_continue(w, cx);

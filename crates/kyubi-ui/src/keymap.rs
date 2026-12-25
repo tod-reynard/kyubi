@@ -838,6 +838,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("ctrl-p", menu::SelectPrev, MENU),
             bare("j", menu::SelectNext, MENU),
             bare("k", menu::SelectPrev, MENU),
+            // Along the quick reactions of a message's menu (D515).
+            all("left", menu::SelectLeft, MENU),
+            all("right", menu::SelectRight, MENU),
+            bare("h", menu::SelectLeft, MENU),
+            bare("l", menu::SelectRight, MENU),
             all("enter", menu::Confirm, MENU),
             all("escape", menu::Close, MENU),
         ]);
@@ -1897,12 +1902,13 @@ fn kyubi_rows(os: OperatingSystem) -> Vec<Row> {
         kyubi("enter", accounts::Reply, VIEWER),
     ];
     for row in [ROW, THREAD_ROW, VIEWER] {
-        rows.extend(accounts::QUICK_REACTIONS.iter().map(|quick| {
-            let action = accounts::React {
-                key: quick.reaction.to_owned(),
-            };
-            yields(quick.keys, action, row)
-        }));
+        // The first of the user's quick reactions, as the setting's default
+        // has them: like, heart, dislike (D515).
+        rows.extend(
+            (1..)
+                .zip(["l", "h", "d"])
+                .map(|(nth, keys)| yields(keys, accounts::QuickReact { nth }, row)),
+        );
     }
     rows.extend(panel_rows(os));
     rows.extend(app_rows());

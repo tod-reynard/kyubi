@@ -169,6 +169,9 @@ pub const ACCOUNT_DRAFTS_READ: &str = "account.drafts_read";
 /// A draft was stored or taken away; `written` says whether the store took
 /// it.
 pub const ACCOUNT_DRAFTS_WRITTEN: &str = "account.drafts_written";
+/// The counts of the reactions the account sent changed or were deleted
+/// (D516); `written` says whether the store took it.
+pub const ACCOUNT_REACTION_USES_WRITTEN: &str = "account.reaction_uses_written";
 /// Whom a room's composer may mention was read; `ok` says whether it could
 /// be and `full` whether the homeserver may have been asked.
 pub const ACCOUNT_MENTIONABLE_READ: &str = "account.mentionable_read";
@@ -761,6 +764,11 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_DRAFTS_WRITTEN,
+        level: "info",
+        fields: &[("written", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_REACTION_USES_WRITTEN,
         level: "info",
         fields: &[("written", "boolean")],
     },

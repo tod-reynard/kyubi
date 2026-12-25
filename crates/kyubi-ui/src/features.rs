@@ -814,6 +814,13 @@ impl FeatureState {
         }
     }
 
+    /// Has account `index` keep what its actor says of `room`, as opening
+    /// its timeline does where there are modules.
+    #[cfg(test)]
+    pub(crate) fn watch(&mut self, index: usize, room: RoomKey) {
+        self.gate(index).watched.insert(room);
+    }
+
     /// Sets account `index`'s resolutions for `room`, as the gate would
     /// have resolved them: for view tests of what a module's handlers do,
     /// without the server facts and settings the gate reads.
@@ -1027,6 +1034,10 @@ impl FeatureState {
 
 /// The room-scope setting that says how an unsupported event looks.
 const UNSUPPORTED_EVENTS: &str = "timeline.unsupported_events";
+/// The one that lists the user's quick reactions (D515).
+pub(crate) const QUICK_REACTIONS: &str = "timeline.quick_reactions";
+/// And how many of the most used stand behind them.
+pub(crate) const MOST_USED: &str = "timeline.most_used_reactions";
 
 /// The room-scope settings a room watch asks its actor to resolve: every
 /// module's flag, and the settings the workspace reads itself.
@@ -1036,6 +1047,7 @@ fn room_setting_keys(modules: &Modules) -> Vec<String> {
         .iter()
         .filter_map(|m| m.flag_key.clone())
         .chain([UNSUPPORTED_EVENTS, MARKDOWN, READ_ONLY, PASTE_CHECK].map(str::to_owned))
+        .chain([QUICK_REACTIONS, MOST_USED].map(str::to_owned))
         .collect()
 }
 

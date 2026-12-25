@@ -165,6 +165,7 @@ impl Workspace {
         let Some(model) = self.accounts.get(account) else {
             return div().into_any_element();
         };
+        self.ready_quick_reactions((account, room), cx);
         let room_name = model.room_name(room);
         // The list holds one item for each row of the thread's mirror,
         // drawn or not, and draws each by its place, as a timeline panel's
