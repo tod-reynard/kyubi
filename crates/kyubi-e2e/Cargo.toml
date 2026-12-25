@@ -36,6 +36,7 @@ clap.workspace = true
 getrandom.workspace = true
 kyubi-core.workspace = true
 kyubi-e2e-peer.workspace = true
+kyubi-decoder = { workspace = true, features = ["in-process"] }
 kyubi-matrix.workspace = true
 # The tripwire resolver on Tor clients; only this dev-only crate enables it.
 kyubi-net = { workspace = true, features = ["leak-harness", "helper-override"] }

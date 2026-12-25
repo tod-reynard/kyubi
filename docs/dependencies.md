@@ -58,6 +58,7 @@ open to revision before code depends on it) or **open**.
   - [kyubi-net: HTTP](#kyubi-net-http)
   - [kyubi-settings and kyubi-settings-macros](#kyubi-settings-and-kyubi-settings-macros)
   - [kyubi-feature-api](#kyubi-feature-api)
+  - [kyubi-decoder: received media](#kyubi-decoder-received-media)
   - [kyubi-media: attachments](#kyubi-media-attachments)
   - [kyubi-core](#kyubi-core)
   - [Shared crates without an owner in the crate map](#shared-crates-without-an-owner-in-the-crate-map)
@@ -727,6 +728,17 @@ which syncs an event through `MatrixMockServer` into a live timeline
 under kyubi's filter. All four were in the workspace test build already,
 with those features, through `kyubi-matrix`, so the lockfile gains four
 edges and no package.
+
+### kyubi-decoder: received media
+
+`kyubi-decoder` ([D850](architecture.md#decision-records)) brings no
+package of its own (2026-12-25). It takes `image`, `thiserror` and
+`tracing` as the workspace declares them, and confines itself through
+`kyubi-platform`, whose `windows` features grew by
+`Win32_System_JobObjects` and others that the lockfile's crate already
+has. `fuzz/` depends on it and on `kyubi-platform` since the same day,
+for the `decoder_answer` target, which adds `windows` and the `objc2`
+crates to `fuzz/Cargo.lock` at the root's versions.
 
 ### kyubi-media: attachments
 

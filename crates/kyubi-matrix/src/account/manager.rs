@@ -39,6 +39,7 @@ use kyubi_core::profiles::{Exit, own_delay};
 use kyubi_core::storage::{
     RemovalFacts, RemovalKind, RemovalNext, RemovalRefusal, RemovalTicket, Removals,
 };
+use kyubi_decoder::Decoder;
 use kyubi_net::SocksSlots;
 use matrix_sdk::ruma::UserId;
 use tokio::sync::{mpsc, oneshot};
@@ -312,6 +313,8 @@ pub(super) struct Shared {
     closing: Arc<AtomicBool>,
     /// The Tor helper of the `tor` accounts, when kyubi has one.
     pub(super) tor: Option<TorService>,
+    /// What decodes the pictures every account receives (D850).
+    decoder: Decoder,
     /// How long a server may take over the browser's answer:
     /// [`super::adding::ANSWER_LIMIT`], or less in a test.
     pub(super) answer_limit: Duration,
@@ -403,6 +406,7 @@ impl Manager {
                 runtimes: Runtimes::default(),
                 closing: Arc::default(),
                 tor: None,
+                decoder: Decoder::default(),
                 answer_limit: super::adding::ANSWER_LIMIT,
             },
         }
@@ -470,6 +474,21 @@ impl Manager {
     pub fn with_room_settings(mut self, lookups: RoomSettingsLookups) -> Self {
         self.shared.room_settings = Some(lookups);
         self
+    }
+
+    /// Decodes the pictures the accounts this manager adds receive with
+    /// `decoder` (D850). Without it none is shown.
+    #[must_use]
+    pub fn with_decoder(mut self, decoder: Decoder) -> Self {
+        self.shared.decoder = decoder;
+        self
+    }
+
+    /// What decodes the pictures the accounts receive, for the pictures the
+    /// window draws by itself.
+    #[must_use]
+    pub fn decoder(&self) -> Decoder {
+        self.shared.decoder.clone()
     }
 
     /// Puts the accounts this manager adds in `pool` (D46), and registers
@@ -1428,6 +1447,7 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
         threading: settings.threading,
         halt,
         tor,
+        decoder: shared.decoder.clone(),
     };
     if actor::start_prepared(pending, state.clone(), client, writer, options)
         .await

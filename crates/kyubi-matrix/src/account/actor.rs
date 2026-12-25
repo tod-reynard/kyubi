@@ -34,6 +34,7 @@ use kyubi_core::levels::RoomLevel;
 use kyubi_core::notify::SharedEvent;
 use kyubi_core::send::SendPermit;
 use kyubi_core::timeline::{DiffKind, refills_first_screen};
+use kyubi_decoder::Decoder;
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::encryption::identities::RequestVerificationError;
 use matrix_sdk::encryption::verification::{SasVerification, VerificationRequest};
@@ -911,6 +912,10 @@ pub struct Options {
     /// in to a profile, which "require Tor" ends (NP-4). Given before the
     /// start, the account's sync never starts.
     pub halt: Option<Halt>,
+    /// What decodes the pictures the account receives (D850); the default
+    /// one decodes none. The account manager gives every account the
+    /// application's.
+    pub decoder: Decoder,
 }
 
 /// How a [`Command::Paginate`] ended.
@@ -2232,6 +2237,7 @@ pub async fn start_prepared(
         keys.clone(),
         events.clone(),
         options.room_settings.clone(),
+        options.decoder.clone(),
     );
     let previews = Previews::new(
         client.clone(),
@@ -2239,6 +2245,7 @@ pub async fn start_prepared(
         keys.clone(),
         events.clone(),
         options.room_settings.clone(),
+        options.decoder.clone(),
     );
     let packs = Packs::new(
         client.clone(),
@@ -2253,6 +2260,7 @@ pub async fn start_prepared(
         keys.clone(),
         busy.clone(),
         options.room_settings.clone(),
+        options.decoder.clone(),
     );
     let texts = Texts::new(
         client.clone(),

@@ -12,6 +12,7 @@ default-members = [
   "crates/gpui_tokio",
   "crates/kyubi",
   "crates/kyubi-core",
+  "crates/kyubi-decoder",
   "crates/kyubi-feature-api",
   "crates/kyubi-feature-broadcast",
   "crates/kyubi-feature-pins",
@@ -41,6 +42,7 @@ gpui_tokio = { path = "crates/gpui_tokio" }
 kyubi-automation = { path = "crates/kyubi-automation" }
 kyubi-automation-proto = { path = "crates/kyubi-automation-proto" }
 kyubi-core = { path = "crates/kyubi-core" }
+kyubi-decoder = { path = "crates/kyubi-decoder" }
 kyubi-e2e-peer = { path = "crates/kyubi-e2e-peer" }
 kyubi-feature-api = { path = "crates/kyubi-feature-api" }
 kyubi-feature-broadcast = { path = "crates/kyubi-feature-broadcast" }

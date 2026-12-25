@@ -137,6 +137,7 @@ impl Account {
             keys.clone(),
             busy.clone(),
             Some(route.clone()),
+            kyubi_decoder::Decoder::in_process(),
         );
         let looks = FileLooks::new(
             client.clone(),

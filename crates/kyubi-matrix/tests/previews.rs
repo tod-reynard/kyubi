@@ -136,6 +136,7 @@ impl Account {
             keys.clone(),
             sender,
             Some(settings),
+            kyubi_decoder::Decoder::in_process(),
         );
         Self {
             server,

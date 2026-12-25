@@ -231,6 +231,10 @@ async fn the_event_carries_the_permits_name_and_no_original_name() {
 
 /// A photo of 3 by 2 pixels as a phone writes one: lying on its side, with
 /// what stands it up and a comment in the file.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test decodes a picture it made"
+)]
 pub(crate) fn photo() -> Vec<u8> {
     let image = kyubi_media::prepare(kyubi_media::ImageFormat::Png, PIXEL).expect("a PNG");
     let target = kyubi_media::EncodeTarget {
@@ -255,6 +259,10 @@ pub(crate) fn photo() -> Vec<u8> {
 /// file it was made from, and neither holds what the file said beside its
 /// pixels. A kept name says the format that is sent (D290).
 #[tokio::test(flavor = "multi_thread")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test decodes a picture it made"
+)]
 async fn a_picture_goes_out_re_encoded_with_its_own_size() {
     let r = room().await;
     r.server

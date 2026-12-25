@@ -27,6 +27,7 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use kyubi_core::egress::MediaKind;
 use kyubi_core::timing::delay_in;
+use kyubi_decoder::{Decoder, Kind, NotDecoded};
 use matrix_sdk::Client;
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::media::{
@@ -43,6 +44,7 @@ use tracing::Instrument as _;
 
 use super::actor::AccountEvent;
 use super::media_rules::{MediaGate, Rules};
+use super::pictures::picture;
 use super::room_settings::RoomSettingsLookups;
 use super::rows::{Keys, RoomKey};
 use crate::log_events;
@@ -318,6 +320,7 @@ impl Avatars {
         keys: Keys,
         events: mpsc::UnboundedSender<AccountEvent>,
         settings: Option<RoomSettingsLookups>,
+        decoder: Decoder,
     ) -> Self {
         Self {
             loader: Loader {
@@ -327,6 +330,7 @@ impl Avatars {
                 events,
                 slots: Arc::new(Semaphore::new(AT_A_TIME)),
                 own: Arc::default(),
+                decoder,
             },
             tasks: JoinSet::new(),
         }
@@ -373,6 +377,7 @@ struct Loader {
     /// The account's own avatar, the one that may be asked for without a
     /// room.
     own: Arc<Mutex<Option<AvatarKey>>>,
+    decoder: Decoder,
 }
 
 impl Loader {
@@ -438,8 +443,13 @@ impl Loader {
 
     /// Makes the interface's PNG of `bytes` and sends it.
     async fn show(&self, avatar: AvatarKey, bytes: Vec<u8>) -> Outcome {
-        let png = tokio::task::spawn_blocking(move || kyubi_media::avatar_png(&bytes, SIDE)).await;
-        let Ok(Ok(png)) = png else {
+        let made = picture(&self.decoder, Kind::Avatar, SIDE, Arc::new(bytes)).await;
+        let small = match made {
+            Ok(small) => small,
+            Err(NotDecoded::Refused) => return Outcome::Refused,
+            Err(NotDecoded::Unavailable) => return Outcome::Failed,
+        };
+        let Ok(png) = kyubi_media::avatar_png(small) else {
             return Outcome::Refused;
         };
         let _gone = self.events.send(AccountEvent::Avatar {

@@ -92,6 +92,7 @@ impl Account {
             keys.clone(),
             busy.clone(),
             None,
+            kyubi_decoder::Decoder::in_process(),
         );
         Self {
             server,

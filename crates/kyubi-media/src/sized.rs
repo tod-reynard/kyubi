@@ -229,6 +229,10 @@ mod model_check {
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test decodes a picture it made"
+)]
 mod tests {
     use image::{DynamicImage, ImageFormat as Codec, Rgba, RgbaImage};
 

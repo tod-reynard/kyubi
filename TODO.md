@@ -3213,19 +3213,34 @@ What M6 built is under Done. What is left of the rules in
       when those of the functions fail on the frozen spec's stub bodies,
       and all pass on the proved ones.
 
-- [ ] Decode every received picture in the decoding process (D841,
-      [D850](docs/architecture.md#decision-records)). `kyubi-decoder`
-      and kyubi's side of it exist and are tested on Linux (2026-12-23);
-      nothing in the app uses them yet. The decisions in
-      `kyubi-core::decoding` (component 153) are proved (2026-12-25).
-      What is left: one `Decoder` for each profile, asked by avatars,
-      message previews, the viewer and module thumbnails, with no
-      decoding of received files in the main process; the program beside
-      `kyubi` in every package, in `scripts/app-install.py` and in what
-      `kyubi-ctl` copies; a fuzz target for what kyubi reads of it; the
-      confinement test on macOS, which has not run. Done when a test
-      finds no other caller of the decoders on received bytes and the
-      confinement test has passed on all three systems.
+- [ ] The confinement of the decoding process on macOS (D841,
+      [D850](docs/architecture.md#decision-records)). Every received
+      picture is decoded in `kyubi-decoder`, and the test of what it can
+      still reach passed on Linux and Windows. It has never run on
+      macOS, where no runner was free on 2026-12-23. Done when
+      `kyubi-decoder`'s tests have passed there.
+
+- [ ] Read what a received file gives away in the decoding process
+      (D841, D580). `kyubi_matrix::account::file_facts::read` runs
+      `kyubi_media::traces` on received files in the main process: a
+      walk over the file's parts and the EXIF, XMP and video metadata
+      readers. They hold no `unsafe` of kyubi's, and what they find is
+      text, but the rule is that no received file is parsed there.
+      Intended outcome: a question to `kyubi-decoder` that is answered
+      with a bounded list of kinds and values, whose bounds are the
+      core's. Done when `clippy.toml`'s entry for
+      `kyubi_media::traces::traces` is expected in `kyubi-decoder`
+      alone.
+
+- [ ] A decoder that outlives an update (D850). `just app-install` and
+      the AppImage's `--install` replace the program files while kyubi
+      runs, and the old kyubi then starts the new `kyubi-decoder`. That
+      works while `kyubi_core::decoding::PROTOCOL` is the same; after a
+      change no received picture is shown until kyubi is started again,
+      and only the log says why (`decoder.start_failed`,
+      `other_protocol`). Intended outcome: the interface says that kyubi
+      was updated and should be started again. Done when a view test
+      sees that with a stand-in of another version.
 
 - [ ] The tests of the decoding process's decisions (DC-1 to DC-10,
       component 153;

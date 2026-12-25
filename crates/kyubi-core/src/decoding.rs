@@ -327,6 +327,13 @@ pub enum Bound {
 /// and it cannot be copied. The shell sends it once, keeps it while the process
 /// has the file in hand, and gives it to [`after_unanswered`] when no whole
 /// answer came.
+///
+/// ```compile_fail,E0599
+/// use kyubi_core::decoding::Request;
+/// fn copy(request: &Request) -> Request {
+///     Request::clone(request)
+/// }
+/// ```
 pub struct Request {
     bound: Bound,
     bytes: u64,
@@ -470,6 +477,13 @@ impl Request {
 /// The permission to ask for a file once more. Only [`after_unanswered`] makes
 /// one, for a first request, and it cannot be copied. [`request_again`] takes
 /// it.
+///
+/// ```compile_fail,E0599
+/// use kyubi_core::decoding::Again;
+/// fn copy(again: &Again) -> Again {
+///     Again::clone(again)
+/// }
+/// ```
 pub struct Again {
     bound: Bound,
     bytes: u64,

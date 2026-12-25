@@ -32,6 +32,10 @@ pub const MEMORY: u64 = 768 * 1024 * 1024;
 /// Decodes `bytes` in this process. Only the decoding process calls this,
 /// and tests that have none.
 #[must_use]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the decoding process is where these run (D850)"
+)]
 pub fn decode(kind: Kind, side: u32, bytes: &[u8]) -> Option<RgbaImage> {
     match kind {
         Kind::Avatar => kyubi_media::avatar::avatar(bytes, side),

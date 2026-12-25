@@ -30,6 +30,7 @@ use std::time::Duration;
 use kyubi_core::attachment::saved_name;
 use kyubi_core::egress::MediaKind;
 use kyubi_core::received::{ReceivedImage, WholeFetch, image_fetch, image_kept};
+use kyubi_decoder::Decoder;
 use kyubi_platform::write_received;
 use matrix_sdk::Client;
 use matrix_sdk::media::{MediaFetcher as _, MediaFormat, MediaRequestParameters};
@@ -269,6 +270,7 @@ impl Downloads {
         keys: Keys,
         busy: Busy,
         settings: Option<RoomSettingsLookups>,
+        decoder: Decoder,
     ) -> Self {
         Self {
             loader: Loader {
@@ -279,6 +281,7 @@ impl Downloads {
                 slots: Arc::new(Semaphore::new(AT_A_TIME)),
                 measured: Arc::default(),
                 known: Known::default(),
+                decoder,
             },
             tasks: JoinSet::new(),
         }
@@ -350,6 +353,7 @@ struct Loader {
     /// What files were found to say: one saved while its details are open is
     /// read here, since the account does not keep it (D580).
     known: Known,
+    decoder: Decoder,
 }
 
 impl Loader {
@@ -414,7 +418,7 @@ impl Loader {
             return PreviewAnswer::TooLarge;
         }
         let bytes = Arc::new(bytes);
-        let answer = decoded(Arc::clone(&bytes), VIEW_SIDE).await;
+        let answer = decoded(&self.decoder, Arc::clone(&bytes), VIEW_SIDE).await;
         if fetched && matches!(answer, PreviewAnswer::Loaded(_)) {
             keep(&self.client, &kept, &bytes).await;
         }

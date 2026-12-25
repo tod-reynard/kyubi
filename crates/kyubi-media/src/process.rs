@@ -226,6 +226,7 @@ fn strip(mime: Option<MimeKey>, bytes: &[u8], settings: &Settings) -> Result<Out
 
 /// Decodes, orients and converts the image, a HEIC or AVIF one after
 /// ffmpeg converted it to PNG, and writes it again as the core says.
+#[expect(clippy::disallowed_methods, reason = "a file the user sends (D850)")]
 fn re_encode(
     mime: Option<MimeKey>,
     bytes: &[u8],

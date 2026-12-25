@@ -26,6 +26,7 @@ use gpui::{
     App, Bounds, Canvas, Corners, Pixels, Rems, RenderImage, Styled as _, Window, canvas, px,
 };
 use image::{Frame, RgbaImage};
+use kyubi_decoder::{Decoder, Kind};
 
 use crate::device_px::{device_span, thumbnail_size};
 use crate::theme::scaled;
@@ -325,6 +326,8 @@ pub(crate) mod painted {
 /// The window's decoded thumbnails, by the bytes a module gave.
 #[derive(Default)]
 struct Thumbnails {
+    /// What decodes them in a test, where there is no application.
+    decoder: Option<Decoder>,
     decoded: HashMap<Arc<[u8]>, Thumbnail>,
     /// The keys of `decoded`, the oldest first.
     order: VecDeque<Arc<[u8]>>,
@@ -386,6 +389,17 @@ fn nothing(canvas: Canvas<()>) -> Canvas<()> {
     canvas.w(px(0.)).h(px(0.))
 }
 
+/// The application's decoder, or the one a test has set.
+fn decoder(cx: &App) -> Decoder {
+    THUMBNAILS
+        .with(|thumbnails| thumbnails.borrow().decoder.clone())
+        .or_else(|| {
+            let accounts = cx.try_global::<crate::accounts::AccountsGlobal>()?;
+            Some(accounts.0.decoder())
+        })
+        .unwrap_or_default()
+}
+
 /// Starts decoding `bytes` unless it has been started, and draws the
 /// window again when it is done.
 fn decode(bytes: Arc<[u8]>, window: &mut Window, cx: &mut App) {
@@ -409,9 +423,12 @@ fn decode(bytes: Arc<[u8]>, window: &mut Window, cx: &mut App) {
         return;
     }
     let source = Arc::clone(&bytes);
+    // A module's thumbnail may be somebody else's file, so it goes the way of
+    // every received picture (D850).
+    let decoder = decoder(cx);
     let decoding = cx
         .background_executor()
-        .spawn(async move { kyubi_media::sized::picture(&source, THUMBNAIL_SIDE) });
+        .spawn(async move { decoder.picture(Kind::Thumbnail, THUMBNAIL_SIDE, &source) });
     window
         .spawn(cx, async move |cx| {
             let outcome = match decoding.await {
@@ -474,7 +491,10 @@ mod tests {
     fn a_thumbnail_is_decoded_when_drawn(cx: &mut TestAppContext) {
         // GPUI runs every iteration of a test on one thread, and the cache
         // is the thread's: start each one with none decoded.
-        super::THUMBNAILS.set(super::Thumbnails::default());
+        super::THUMBNAILS.set(super::Thumbnails {
+            decoder: Some(kyubi_decoder::Decoder::in_process()),
+            ..super::Thumbnails::default()
+        });
         let (large, small, junk) = (
             png(480, 120),
             png(30, 20),

@@ -588,6 +588,7 @@ pub(super) async fn prepare(
 /// A small picture made of the bytes `prepared` uploads, so the review panel
 /// shows what is sent and not the file it was made from. `None` for what
 /// kyubi does not decode, and for a picture too large to.
+#[expect(clippy::disallowed_methods, reason = "a file the user sends (D850)")]
 fn picture(prepared: &Prepared) -> Option<Arc<PreviewPixels>> {
     prepared.dimensions()?;
     let image = kyubi_media::sized::preview(prepared.bytes(), PICTURE_SIDE).ok()?;

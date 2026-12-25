@@ -3271,17 +3271,21 @@ isolation, and memory that the system writes to its page file. The
 second is a matter for
 [on-device data security](plans/on-device-data-security.md).
 
-**Today** (read in the source on 2026-12-23, at `f95a3d63`; no test
-holds it):
+**Today** (read in the source on 2026-12-25):
 
 - Rule 3 holds for previews and avatars as far as was read. They are
   kept in matrix-sdk's media store, which opens with the account's store
   key, and a plain file is written by "Save as" alone.
-- Rule 2 does not hold. JPEG, PNG, GIF and WebP are decoded in kyubi's
-  main process, by the `image` crate's decoders under limits of size and
-  memory (`kyubi-media`, `decode.rs`). Until the locked-down process
-  exists they stay there, and no other format and no other decoder of
-  received media is added outside it.
+- Rule 2 holds for pictures: avatars, previews, the viewer, stickers and
+  thumbnails, as JPEG, PNG, GIF or WebP. Where `kyubi-decoder` is
+  missing or cannot be confined, no received picture is shown.
+  `clippy.toml` refuses the decoders everywhere else. The confinement
+  was tested on Linux and Windows; the test for macOS has not run.
+- One reader is outside it: what a received file gives away
+  ([D580](architecture.md#decision-records)) is read from its metadata
+  in the main process, and only the kinds of what was found are shown
+  for other people's files ([TODO.md](../TODO.md)).
+- No video and no sound is played.
 - `kyubi-media`'s `ffmpeg.rs` writes a file the user *sends* to a
   private temporary file ([D52](architecture.md#decision-records)).
   Nothing in the app runs it, and received media never goes through it.
@@ -3291,7 +3295,7 @@ the core and is proved (D15); the rest is tested on every system.
 
 | Rule | Proved in the core | Tested |
 |---|---|---|
-| 2 | a decode is allowed only under a permit, which is spent on one file, and the permit is given only while the process is up and reports that it is locked down | on Windows, Linux and macOS, the process itself tries to open a file, to connect and to start a program, and fails at each; the decoders are fuzzed |
+| 2 | a decode is allowed only under a permit, which is spent on one file, and the permit is given only while the process is up and reports that it is locked down | on Windows, Linux and macOS, the process itself tries to open a file, to connect and to start a program, and fails at each; the decoders are fuzzed, and so is what kyubi reads of the process's answers; `clippy.toml` refuses the decoders elsewhere |
 | 3 | bytes of received media go to a place on disk only under a permit, given for an encrypted store or for a file the user chose | a picture with known bytes, encrypted and as pixels, is received, shown and closed, and then no file under the data, cache and temporary directories holds them; `clippy.toml` lists the functions that write files, so each place that calls one is named with its reason |
 | 4 | the state of a stream: it reads "checked" only after every byte was hashed and the hash matched, a mismatch is never left, and saving, keeping, opening and forwarding need "checked" | a file altered in one byte plays, then stops with the warning, and leaves nothing behind |
 

@@ -132,6 +132,7 @@ async fn load(
         keys.clone(),
         events,
         settings.into(),
+        kyubi_decoder::Decoder::in_process(),
     );
     avatars.load(vec![AvatarWant {
         avatar,
@@ -329,6 +330,7 @@ async fn no_request_goes_out_after_a_stop() {
         keys.clone(),
         events,
         Some(settings("joined", true)),
+        kyubi_decoder::Decoder::in_process(),
     );
     let wants = ["a", "b", "c", "d", "e", "f", "g", "h"].map(|id| AvatarWant {
         avatar: keys.avatar(&OwnedMxcUri::from(format!("mxc://example.org/{id}"))),
@@ -396,6 +398,7 @@ async fn only_the_own_avatar_loads_without_a_room() {
             keys.clone(),
             events,
             Some(settings(autoload, true)),
+            kyubi_decoder::Decoder::in_process(),
         );
         avatars.own_profile().await;
         let mut own = None;
