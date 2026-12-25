@@ -106,16 +106,17 @@ pub(crate) fn topic_draft(
     text: &str,
 ) -> (String, bool) {
     let ways = [(false, false), (false, true)];
+    let draft = |units| {
+        draft_by(&ways, units, typed, html, hides, true).filter(|draft| draft.mentions.is_empty())
+    };
+    let topic = Laid::of(typed, html);
+    if let Some(whole) = draft(Units::Kept).filter(|draft| gives(draft, &topic, true)) {
+        return (whole.text, true);
+    }
     // A custom emoji has no Markdown a topic is sent from: it stays as its
     // name.
-    for units in [Units::Kept, Units::EmojiNamed] {
-        let draft = draft_by(&ways, units, typed, html, hides, true);
-        if let Some(draft) = draft.filter(|draft| draft.mentions.is_empty()) {
-            let kept = units == Units::Kept && gives(&draft, &Laid::of(typed, html), true);
-            return (draft.text, kept);
-        }
-    }
-    (text.to_owned(), false)
+    let part = draft(Units::EmojiNamed).map_or_else(|| text.to_owned(), |draft| draft.text);
+    (part, false)
 }
 
 /// What stays of the pieces of a message that stand for something else.

@@ -6568,3 +6568,51 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test expects the new sentence, in this entry's
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, the Manage view moves as a save asks, bug
+
+- **Check**:
+  `view_tests::moderation::nothing_moves_as_a_name_is_typed_or_a_save_asks`,
+  a view test that was there before, in the whole run of `kyubi-ui`'s
+  tests in a cloud container.
+- **Change under test**: a room's topic is edited as Markdown (D950).
+- **What failed**: with the question before a save open, every line
+  below the topic stood 19.5 px higher.
+- **Cause**: a new note under the topic's field was drawn only with the
+  field, which a save takes away.
+- **Bug**: none in the ledger, it had not landed.
+- **Follow-up**: the note stays while the save asks, in this entry's
+  commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, a topic with a custom emoji starts without its formatting, bug
+
+- **Check**:
+  `edit_source::tests::a_topic_starts_from_markdown_and_says_what_is_lost`,
+  a new unit test, on its first run, after the view tests of the topic's
+  field had passed.
+- **Change under test**: a room's topic is edited as Markdown (D950).
+- **What failed**: the field held `Tea :cup:` where the topic has "Tea"
+  in bold.
+- **Cause**: the draft of a message that hides nothing falls back to its
+  plain body, so the second try, with the emoji as its name, was never
+  reached.
+- **Bug**: none in the ledger, it had not landed.
+- **Follow-up**: the first draft counts only where it gives the topic
+  again, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, two search tests hear the topic asked for, wrong check
+
+- **Check**:
+  `view_tests::search::a_slash_searches_the_room_and_the_keys_walk_what_is_found`
+  and `view_tests::search::the_search_chords_work_from_the_composer`, in
+  the same run.
+- **Change under test**: a timeline follows its room's details, for the
+  topic in its header (D950).
+- **What failed**: the tests compare every command the account heard
+  since the room was opened, and there was one more.
+- **Cause**: the tests, which took the list from before the search.
+- **Bug**: none.
+- **Follow-up**: they name the command first, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.

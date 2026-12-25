@@ -209,6 +209,7 @@ fn a_slash_searches_the_room_and_the_keys_walk_what_is_found(cx: &mut TestAppCon
     let (handle, heard) = fake();
     let (workspace, cx) = workspace(cx, handle);
     in_room(&workspace, cx);
+    assert_eq!(said(&heard), ["info 1"], "the topic in the header");
     cx.simulate_keystrokes("/");
     cx.run_until_parked();
     assert_eq!(
@@ -304,6 +305,7 @@ fn the_search_chords_work_from_the_composer(cx: &mut TestAppContext) {
     in_room(&workspace, cx);
     cx.dispatch_action(crate::accounts::FocusComposer);
     cx.run_until_parked();
+    assert_eq!(said(&heard), ["info 1"], "the topic in the header");
     cx.simulate_keystrokes("secondary-f");
     cx.run_until_parked();
     assert_eq!(
