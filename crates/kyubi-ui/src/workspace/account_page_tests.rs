@@ -771,6 +771,29 @@ fn an_account_left_stopped_waits_for_the_user(cx: &mut TestAppContext) {
     assert!(status(&workspace, cx).is_some_and(|s| s.contains("not connected")));
 }
 
+/// Once kyubi's own Tor gave up, the page of an account that uses it says so
+/// and has the button that starts it again; another account's has none.
+#[gpui::test]
+fn tor_that_gave_up_is_started_from_the_page(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = managing(cx, NetworkPolicy::Tor);
+    assert!(!shows(cx, ".account.restart_tor"));
+    for (policy, offered) in [
+        (NetworkPolicy::Tor, true),
+        (NetworkPolicy::TorExternal, false),
+        (NetworkPolicy::Direct, false),
+    ] {
+        workspace.update(cx, |ws, cx| {
+            ws.accounts[0].policy = policy;
+            ws.tor_for_tests = Some(kyubi_matrix::account::tor_service::TorStatus::GaveUp {
+                maybe_outdated: false,
+            });
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert_eq!(shows(cx, ".account.restart_tor"), offered, "{policy:?}");
+    }
+}
+
 /// What the status line says of an account's new actor is what it was asked
 /// for: "as before" may be a direct connection, and is no word about Tor.
 #[gpui::test]

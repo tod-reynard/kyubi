@@ -608,6 +608,8 @@ impl Workspace {
         self.forget_review_account(index);
         self.membership.forget_account(index);
         self.inbox.forget_account(index);
+        self.privacy.forget_account(index);
+        self.privacy_changed(cx);
         self.forget_broadcast_account(index);
         self.source.forget_account(index);
         self.forget_focused_account(index);
