@@ -6619,11 +6619,12 @@ kept `work` as its folder, its name in `application.start_profile` and
 what `kyubi --profile` takes (D241).
 
 - **One name to type.** The user types what the profile is called, as
-  for a new one. The core derives the name from it by D241's rule, where
-  the name the profile has now counts as free, so that a change of
-  capitals or of a character the name does not hold moves nothing.
-  `profile.label` is written only where the name alone does not say what
-  was typed.
+  for a new one. The core derives the name from it by D241's rule, and
+  keeps the name the profile has where the typed label could have given
+  it that name, numbered or not. So `work-3` stays `work-3` when it is
+  called "Work" again, and a change of capitals or of a character the
+  name does not hold moves nothing. `profile.label` is written only
+  where the name alone does not say what was typed.
 - **`default` keeps its name**, which every kyubi has and first starts
   rely on. Renaming it changes its label.
 - **What refers to the name follows it**: the settings folder with
@@ -6645,6 +6646,9 @@ what `kyubi --profile` takes (D241).
   alone disconnects nothing. It is refused, or asked for twice, as
   disconnecting is (D240), and while it runs no profile starts or stops
   (D242).
+- **The core hands out the steps** one at a time: disconnect, copy,
+  write the registry, change what else refers to the name, delete the
+  old folder and layout, connect again.
 - **A failure before the registry is written** takes the copy away and
   leaves the profile as it was. A later one leaves the profile renamed
   and says what was left behind.
@@ -6673,13 +6677,19 @@ D242 only allowed one without accounts to be deleted.
 - **The keys at stake are named first.** An account that is on its last
   device without recovery, or where that could not be checked, is marked
   in the dialog, and the removal goes on only after a second
-  confirmation that says what is lost (ST-16).
+  confirmation that says what is lost (ST-16) and counts only for the
+  accounts it named.
 - **The order.** The removals, one at a time; then the profile is
   disconnected; then the accounts that move are written to the registry
-  together; and only when no account belongs to the profile any more are
-  its saved layout and its settings folder deleted, and
-  `application.start_profile` reset where it named the profile. Moved
-  accounts then start where their new profile is connected.
+  together; and only when no account belongs to the profile any more
+  does the rest go: its saved layout, then `application.start_profile`
+  where it names the profile, and its settings folder last, so that
+  until then the profile is still there to be deleted again. Moved
+  accounts start where their new profile is connected, also when a later
+  step failed.
+- **Only one of these runs at a time**: a rename, a deletion or the move
+  of an account. While one does, no profile starts or stops but by its
+  own steps.
 - **A step that fails ends it there.** What was removed or moved stays
   so, the profile stays with its settings and the accounts it still has,
   and the dialog can be opened again.
