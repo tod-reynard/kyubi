@@ -30,9 +30,13 @@ pub use wire::Kind;
 /// that. macOS enforces none.
 pub const MEMORY: u64 = 768 * 1024 * 1024;
 
-/// The processor time a decoding process may take: more than any picture has
-/// until kyubi ends it, and an end where kyubi itself is gone.
-pub const PROCESSOR: std::time::Duration = std::time::Duration::from_secs(30);
+/// What the decoding process may take. The processor's time is more than any
+/// picture has until kyubi ends it, and an end where kyubi itself is gone.
+pub const ALLOWANCE: kyubi_platform::Allowance = kyubi_platform::Allowance {
+    memory: MEMORY,
+    processor: std::time::Duration::from_secs(30),
+    threads: false,
+};
 
 /// Decodes `bytes` in this process. Only the decoding process calls this,
 /// and tests that have none.

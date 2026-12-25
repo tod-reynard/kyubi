@@ -13,7 +13,7 @@
 //! | System | At the start | In [`confine_self`] |
 //! |---|---|---|
 //! | Windows | a token that no access list admits, a job of one process with a memory limit and no window access, no child processes, no `win32k` system calls, no new code | gives up the token it started with, and its integrity level |
-//! | Linux | an empty environment | closes other descriptors, faults end it, resource limits, a `seccomp` allow-list for all its threads |
+//! | Linux | an empty environment | closes other descriptors, faults end it, resource limits, a `seccomp` allow-list for all its threads, with new threads on it only where they are asked for |
 //! | macOS | an empty environment | closes other descriptors, faults end it, resource limits, a sandbox profile that denies everything |
 //!
 //! Whether that held is not assumed: [`reach`] tries what must fail and
@@ -100,20 +100,30 @@ pub fn spawn_confined(
     Ok((Confined { process }, Pipes { input, output }))
 }
 
+/// What a confined process may take.
+#[derive(Clone, Copy, Debug)]
+pub struct Allowance {
+    /// Bytes of memory. macOS enforces none.
+    pub memory: u64,
+    /// The processor's time, in whole seconds, on Unix: whoever started the
+    /// process may be gone and end it no more. On Windows its job ends it
+    /// with the process that started it.
+    pub processor: Duration,
+    /// Whether it may start threads once it is confined. Where it may not,
+    /// it starts them first and waits until each has run a line of its own:
+    /// on Linux, what the C library does at a thread's start is refused by
+    /// then too, and glibc ends the process for it (B860).
+    pub threads: bool,
+}
+
 /// The confined process's own half: gives up what it still could reach,
-/// for every thread it has. It can start no thread afterwards, so it starts
-/// them first and waits until each has run a line of its own: what the C
-/// library does at a thread's start is refused by then too, and glibc ends
-/// the process for it (B860). It must have read nothing yet. It may take
-/// `memory` bytes, and on Unix `processor` of the processor's time, in whole
-/// seconds: whoever started it may be gone and end it no more. On Windows
-/// its job ends it with the process that started it.
+/// for every thread it has. It must have read nothing yet.
 ///
 /// # Errors
 ///
 /// When a part of it failed. The process must then end.
-pub fn confine_self(memory: u64, processor: Duration) -> io::Result<()> {
-    system::confine_self(memory, processor)
+pub fn confine_self(allowance: Allowance) -> io::Result<()> {
+    system::confine_self(allowance)
 }
 
 /// What a process that should be confined can still do.

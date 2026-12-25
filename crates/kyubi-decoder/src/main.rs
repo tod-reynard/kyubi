@@ -16,7 +16,7 @@ use std::process::ExitCode;
 
 use kyubi_core::decoding::MOST_FILE_BYTES;
 use kyubi_decoder::wire::{Head, Hello, Question};
-use kyubi_decoder::{MEMORY, PROCESSOR, decode};
+use kyubi_decoder::{ALLOWANCE, decode};
 use kyubi_platform::{Attempts, STARTED_BY_REACH, confine_self, reach};
 
 fn main() -> ExitCode {
@@ -29,7 +29,7 @@ fn main() -> ExitCode {
     let Ok(attempts) = Attempts::usual() else {
         return ExitCode::FAILURE;
     };
-    if confine_self(MEMORY, PROCESSOR).is_err() {
+    if confine_self(ALLOWANCE).is_err() {
         return ExitCode::FAILURE;
     }
     let hello = Hello::of(reach(&attempts));
