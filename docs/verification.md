@@ -149,6 +149,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [146. When an account is connected](#146-when-an-account-is-connected)
   - [152. The taskbar's icon](#152-the-taskbars-icon)
   - [154. Key badges](#154-key-badges)
+  - [156. Theme lookup](#156-theme-lookup)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -276,6 +277,7 @@ attempt, successful or not, is recorded in
 | 146 | When an account is connected | `kyubi-core::connect_when` | CW-1 to CW-18 | An account the user paused stays so until the user connects it or signs in, through an unlock and a restart in its place too; one that rests for its start mode is connected by the user's own act and by nothing else, and pauses by itself only when it was unused, unfocused and idle for as long as the user set and a random time more; no steps in any order bring two profiles of one group to run at the same time, or connect a second profile without a second act of the user, a change of the groups disconnects nothing, and from the end of one to the start of another lies a random wait unless the user leaves it out; nothing is disconnected but by the user's word, and nothing connected that the user did not ask for; specified 2026-12-23, amended after the audit and proved the same day |
 | 152 | The taskbar's icon | `kyubi-core::taskbar` | TB-1 to TB-7 | A profile's unread messages that notify are summed over its rooms, each room once by the account in which most count, and none under a timed mute; the total is over the active profiles or the shown one; the badge is gone exactly at 0 or when it is off, and Windows' picture is a digit up to 9 and then "9+"; a flash starts exactly for a new notification while no window is active and stops exactly when a window becomes active or the total falls to 0, and what is remembered is what the desktop was told ([D830, D831](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
+| 156 | Theme lookup | `kyubi-core::theme_lookup` | TK-1 to TK-10 | A part of the interface takes each value from the first theme that sets it: the theme the part is taken from and what that extends, the chosen theme and what that extends, then Kyubi's own bundled one, which no theme of the user's own can stand in for; a missing theme, a circle or a ninth theme ends a chain, is told, and never leaves a value unset; a colour is made readable by the fewest steps towards white or black, or the answer says that none will do; and a security mark always has a colour with 4.5:1 on its surface ([D881, D883, D885](architecture.md#decision-records)); specified and amended after its audit 2026-12-25, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -596,6 +598,7 @@ existing one:
 | Whether a log value holds a credential, so that the ring keeps no clear form of it | [6. Log redactor](#6-log-redactor), LR-13 | [D155](architecture.md#decision-records) |
 | Whether an edit meant for the centre's tab groups may run on a tab group, or which dock the group is in | [61. Docks and the centre's edits](#61-docks-and-the-centres-edits) | [D160](architecture.md#decision-records) |
 | Which panels go back to the dock their view belongs in when they would be closed | [148. Where a closed panel goes](#148-where-a-closed-panel-goes) | [D780](architecture.md#decision-records) |
+| Which themes give a part of the interface its values and in which order, why a theme's chain stopped early, which layer's value wins, and the nearest colour that has a contrast on given backgrounds | [156. Theme lookup](#156-theme-lookup) | [D881, D883](architecture.md#decision-records), [plans/runtime-theming.md](plans/runtime-theming.md#which-value-wins) |
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
 | Which file an image message's preview is made from, whether it waits for a click because of its size, how many bytes of it are accepted, and what it is when its body has more | [82. Image previews](#82-image-previews) | [plans/media.md](plans/media.md#1-image-previews), [Q355](open-questions.md#for-the-user) |
 | Whether the media viewer reads an image from the account's store, fetches it whole or finds it too large, and which body it accepts | [97. Received files](#97-received-files) | [D301](architecture.md#decision-records), [Q355](open-questions.md#for-the-user) |
@@ -38876,6 +38879,232 @@ timer) fail both contracts.
 
 **Effort.** The ledger entry gives it.
 
+### 156. Theme lookup
+
+**Purpose.** A theme is a directory, may extend another, and gives its
+values one by one; parts of several themes can be combined, and the
+user's own values win over all of them
+([D880, D881](architecture.md#decision-records),
+[the plan](plans/runtime-theming.md#which-value-wins)). This component
+answers which themes give a part its values and in what order, why a
+chain of themes stopped before it was whole, and which value wins. It
+also makes a colour readable ([D883](architecture.md#decision-records)):
+the security marks need it on a stranger's theme
+([D885](architecture.md#decision-records)), and later the accent colour,
+the high-contrast schemes a theme leaves out, and the theme editor's
+"Fix it". It is `kyubi-core::theme_lookup`.
+
+**Status.** Specified and frozen 2026-12-25, audited
+([D89](architecture.md#decision-records)) and amended the same day after
+D885 (`part_order` finds Kyubi's own theme itself, and `mark_colour`
+with TK-10 is new); not proved. The proof, the independent property test
+and the mutation pass are open ([TODO.md](../TODO.md)).
+
+*Sketch:*
+
+```rust
+pub const MAX_CHAIN: usize = 8;
+pub struct ThemeEntry { pub id: String, pub own: bool, pub extends: Option<String> }
+pub enum ChainFault { Missing, Circle, TooLong }
+pub struct ThemeChain { pub places: Vec<usize>, pub fault: Option<ChainFault> }
+pub struct PartOrder { pub places: Vec<usize>, pub from: Option<ThemeChain>, pub chosen: ThemeChain }
+pub enum Contrast { Three, FourAndAHalf, Seven }
+
+pub fn theme_chain(themes: &[ThemeEntry], id: &str) -> (r: ThemeChain);
+pub fn part_order(themes: &[ThemeEntry], from: Option<&str>, chosen: &str, kyubi: &str)
+    -> (r: PartOrder);
+pub fn merge_layers<T: Copy>(layers: &[&[Option<T>]], keys: usize) -> (r: Vec<Option<T>>);
+pub fn readable(colour: Rgb, backs: &[Rgb], need: Contrast) -> (r: Option<Rgb>);
+pub fn mark_colour(colour: Rgb, back: Rgb, high_contrast: bool) -> (r: Rgb);
+```
+
+**The caller** is `kyubi-ui`'s theme loader, in the same milestone. What
+it is to do:
+
+- `themes` has one entry for each theme it could read, own or bundled.
+  The id is the name of the directory, and `extends` the text of the
+  theme's `extends`, both as they are written. A theme whose file does
+  not parse is left out, so its id then names the bundled theme of that
+  id, or nothing.
+- It calls `part_order` for each part (colours, shape, text, icons,
+  window), with `from` the setting `appearance.from.<part>` and `chosen`
+  `appearance.theme`. `kyubi` is the id of Kyubi's own theme, a constant
+  of the program and never a setting. The core finds the bundled entry
+  itself (D885), so the caller has only to say rightly of each entry
+  whether it is the user's own.
+- It makes one row for each place of `PartOrder::places`, in that order,
+  puts the user's own values in front, and calls `merge_layers`. It must
+  not move Kyubi's row to the end: see TK-4.
+- It tells the user of each `fault`. The theme at fault is the last of
+  the chain's `places`, whose `extends` could not be followed; a chain
+  without places could not find the id that the setting names.
+- **The security marks' colours are no keys of the merge** (D885).
+  Neither a theme nor `appearance.custom` has a name for them, and
+  `merge_layers` is never asked for them. The caller takes `success`,
+  `warning` and `danger` from the bundled Kyubi theme, the entry that is
+  not the user's own, in the colour scheme in use. It gives one of them
+  to `mark_colour` with the one surface the mark is drawn on, as that is
+  painted, and with whether the scheme is one of high contrast. A mark
+  on several surfaces, a row that is selected or pointed at among them,
+  gets an answer for each. It draws the mark in the answer and in
+  nothing else.
+- Where `readable` answers `None` it draws the theme's text colour
+  (D883). It never asks `readable` for a security mark.
+
+`theme_chain` by itself is for the theme editor, which shows a theme and
+what it extends; `part_order` gives the same chains.
+
+**Properties.**
+
+- TK-1. Names. An id names the user's own theme with that id before the
+  bundled one. Only where the user's own theme `x` extends `x`, that
+  names the bundled `x`, and nothing when there is none. Second
+  statements: `spec_is_named`, which says of the theme itself that it is
+  the one named, link by link in the clause `spec_is_chain` of
+  `theme_chain`; and `lemma_tk1_a_changed_copy_extends_the_bundled_one`.
+- TK-2. The chain. It holds the theme asked for, then the one that this
+  extends, and so on, by their places in the list, at most eight and
+  none twice. Second statements: `spec_is_chain`, and the eight themes
+  in a line of `lemma_tk3_eight_and_no_more`.
+- TK-3. Why it stops. It is whole exactly when its last theme extends
+  nothing. It is `Missing` exactly when no theme has the id named next,
+  the id asked for among them; a `Circle` exactly when the theme named
+  next is in the chain already; and `TooLong` when that theme is there,
+  is not in the chain, and would be the ninth. What was found up to
+  there stays. Second statements: the four clauses on the fault in
+  `spec_is_chain`, `lemma_tk3_circles` and
+  `lemma_tk3_eight_and_no_more`.
+- TK-4. The order for a part: the chain of the theme it is taken from,
+  the chain of the chosen theme, then Kyubi's own theme, each theme only
+  where it comes first. The answer holds both chains with their faults.
+  Kyubi's own theme is the first bundled entry with the id `kyubi` names
+  (D885). A theme of the user's own with that id is never taken for it
+  and is in the order only where one of the two chains has it. Kyubi's
+  theme is always in the order when the list has it, but
+  **not always last**: a theme that extends it brings it in earlier, and
+  what comes after it then gives no value, since Kyubi's theme has them
+  all. When no bundled entry has the id, nothing is added, whatever the
+  user's own themes are called, and the order is then the two chains and
+  may be empty. Second statements: the clause of `part_order` that
+  writes the order as the first chain, what is new of the second, and
+  Kyubi's theme unless one of them had it, with Kyubi's theme said by
+  `spec_is_kyubis` and not by a search; the clauses that each place is
+  one of the list, comes once, that Kyubi's is there and that a theme of
+  the user's own comes from a chain; and `lemma_tk4_in_values` and
+  `lemma_tk4_the_last_theme_is_the_bundled_one`.
+- TK-5. The merge. The value of a key is the one of the first layer that
+  sets it, and nothing exactly when no layer does. A row that is too
+  short does not set what is past its end, and values past `keys` are
+  not read, so rows of unequal length are no error; the answer always
+  has `keys` places. When any one layer sets every key, wherever it
+  stands, every key has a value: with TK-4, a look is always whole.
+  Second statements: the two literal clauses of `merge_layers` on a
+  value and on a missing one, and the clause on a layer that sets every
+  key.
+- TK-6. The mix. A colour is mixed with white or black channel by
+  channel in sRGB: after `n` of 255 steps a channel is
+  `((255 - n) * channel + n * 255) / 255` with white and
+  `((255 - n) * channel) / 255` with black, rounded to the nearest whole
+  number. 255 is odd, so no value lies half way. No step is the colour
+  itself, and 255 steps are white or black. Each mix is made from the
+  colour and not from the mix before it. Second statements:
+  `lemma_tk6_a_mix_is_the_nearest` and `lemma_tk6_mixes_in_values`.
+- TK-7. The contrast. 3:1, 4.5:1 and 7:1 as WCAG counts them, over
+  HS-7's luminance in integers, the same whichever colour is drawn on
+  the other. The first two are BC-1's, so a colour made readable is no
+  finding of [component 37](#37-theme-contrast). Second statements:
+  `lemma_tk7_as_the_theme_check_counts`, and the greys of
+  `lemma_tk8_greys_in_values`, a step apart on either side of each
+  ratio.
+- TK-8. Making a colour readable. A colour that has the contrast on
+  every background is not changed. Otherwise the answer is the mix that
+  has it on every background after the fewest steps, and with as many
+  steps either way the mix with white. It is `None` exactly when none of
+  the 511 mixes has it. With one background, 3:1 and 4.5:1 can always be
+  reached; 7:1 cannot be reached on a middle grey, and a dark grey and a
+  light grey background together, such as `#404040` and `#aaaaaa`, leave
+  nothing that has even 3:1 on both. Second statements: the four literal
+  clauses of `readable`; `lemma_tk8_greys_in_values`, the greys known
+  for WCAG's ratios on white (`#949494`, `#767676`, `#595959`); and
+  `lemma_tk8_black_and_white_at_seven`.
+- TK-9. Totality. No function has a precondition, changes anything or
+  panics. The signatures state it.
+- TK-10. The colour of a security mark. It is TK-8's colour for 4.5:1 on
+  the one surface the mark is drawn on; in high contrast TK-8's colour
+  for 7:1 where any mix has that, and for 4.5:1 where none has. There is
+  always an answer, and it always has 4.5:1, since on every single
+  colour white or black has it. In high contrast it has 7:1 exactly when
+  white or black has 7:1 on the surface, which is when any mix has it;
+  of the greys, that is all but those from `#5a5a5a` to `#949494`. A
+  colour that has the contrast is not changed. Second statements: the
+  literal clauses of `mark_colour`, on 4.5:1, on 7:1 whenever any mix
+  has it and exactly where white or black has, and on the mix after the
+  fewest steps for a need that `spec_mark_need` says of the surface
+  alone; `lemma_tk10_white_or_black_can_be_read`; and
+  `lemma_tk10_marks_in_values`, with marks in the colour of their own
+  surface.
+
+**Readings chosen**, where D881, D883 and D885 are silent:
+
+1. A circle is a theme met again, not an id met again. The user's own
+   `x` over the bundled `x` is no circle. A bundled theme `x` that
+   extends `x` names the user's own `x`, as D881's "only" says, and is a
+   circle when that one extends it.
+2. A circle and a missing theme are said before the length is: after
+   eight themes a ninth that is missing is `Missing`.
+3. The user's own `x` that extends `x` where nothing of that name is
+   bundled is `Missing`, not a circle.
+4. Ids are compared character by character: `Nord` is not `nord`.
+5. Of two entries with one id and of one kind the first counts. The
+   shell gives none twice.
+6. "Then Kyubi's bundled theme" is that one theme and not what it
+   extends. It extends nothing.
+7. A chain whose first theme is missing is empty, and the part goes on
+   with the next chain.
+8. The mix is rounded to the nearest whole number, and is made each time
+   from the colour itself.
+9. The contrast does not always grow with the steps: mixing black into a
+   light colour on a grey first takes contrast away. The answer is the
+   first mix that has it.
+10. Without a background a colour is readable as it is.
+11. The ratio `readable` is asked for is the caller's to name. D883 says
+    "the contrast asked for". A security mark's is not: D885 sets it,
+    and `mark_colour` holds it.
+12. A list without a bundled Kyubi theme is no error of `part_order`. It
+    adds nothing, and its answer has no word for it: the program bundles
+    the theme, and a test over the bundled themes holds that.
+13. A mark in high contrast goes for 7:1 also where its own colour has
+    4.5:1. Where no mix has 7:1 it is TK-8's colour for 4.5:1, not the
+    mix that has the most, so a mark that has 4.5:1 stays as it is.
+
+[Q1170 and Q1171](open-questions.md#for-the-user), what is drawn when a
+security mark cannot be made readable and whether a theme that extends
+Kyubi's hides the chosen one, are settled by
+[D885](architecture.md#decision-records): the first by `mark_colour`,
+the second by keeping TK-4's order. Open is
+[Q1172](open-questions.md#for-the-user): a see-through surface has no
+one colour.
+
+**Not proved.**
+
+- That the shell lists each theme once and rightly says which are the
+  user's, gives the id of Kyubi's own theme, makes the rows in the order
+  answered, and tells the faults.
+- That Kyubi's own theme sets every key. A test over the bundled themes
+  holds it.
+- That the theme's text colour, drawn where the answer is `None`, can be
+  read there. No security mark is drawn that way (D885).
+- That a mark's colour comes from the bundled Kyubi theme in the scheme
+  in use, that no value of a theme or of the user reaches it, that every
+  mark is drawn in the answer of `mark_colour`, and that the surface
+  given is the one behind it as it is painted, so solid (Q1172).
+- That the backgrounds given are the ones the colour is drawn on, and
+  that a colour keeps its hue but for the rounding, which D883 gives as
+  its reason.
+
+**Effort.** 150 to 250 exec lines and 350 to 700 proof lines; the walk
+and its statement link by link are the larger part.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -39115,6 +39344,7 @@ island lands.
 | Log files | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D635, the format and the prose of LE-1 to LE-10 without reading `log_file`'s specification functions: files of random frames read back whole; each cut at every byte; each with one byte of a head changed, two frames swapped, one left out or doubled, and something behind the last; the writer's step over its sixteen inputs and random runs of the setting and the key that end at some moment, after which no file is begun; the kind of a file for a header cut at every byte and with each of its first eight bytes changed to every other value, for lines of JSON and for random bytes, against the standard library's `starts_with`; and the two limits on either side |
 | Where a closed panel goes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a closed panel goes"), by neither Verus role ([D77](architecture.md#decision-records)). `workspace/home_tests.rs` holds what the shell does with the answer |
 | The taskbar's icon | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the taskbar's icon"), by neither Verus role ([D77](architecture.md#decision-records)), from D830 and D831 without reading the specification functions: random lists of rooms over several accounts against a map from room to largest count; both choices of profiles over random lists; every style with 0, 1, 9, 10 and the largest number; and random runs of the flash's events against a list of what was answered |
+| Theme lookup | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the theme lookup"), by neither Verus role and by somebody who has not read `theme_lookup`'s specification functions ([D77](architecture.md#decision-records)), from D881, D883, D885, the plan and the prose of TK-1 to TK-10: `theme_chain` and `part_order` over random lists of up to twelve themes with few ids, own and bundled, Kyubi's id among them as both, as either and as neither, against a reference that keeps two maps from id to theme; `merge_layers` over random rows of unequal lengths against a map filled from the last layer to the first; and `readable` over random colours, one to four backgrounds and the three ratios, against WCAG's formula in floating point, with a pair within a hundredth of a ratio left open, and with colours for which white and black take as many steps; and `mark_colour` over random colours and surfaces, over every grey as a surface with marks of its own colour, and in both contrasts: 4.5:1 always by the same formula, 7:1 in high contrast wherever white or black has it, and the colour itself where it has the contrast. That no theme and no `appearance.custom` changes a mark's colour, and that a user's own theme `kyubi` does not, is a test of the loader |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 | Reactions of one meaning | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of merged reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D513 and the prose of RX-1 to RX-7 and not from the specification functions: random reactions of few meanings and few people, empty and repeated ones among them, with the account's user known, unknown and not among them, against a model that groups with the standard library's maps and sets; and random runs of presses and of other people's reactions on a message the test keeps itself, after each of which a press on a marked reaction leaves none of its keys from the account, and one on any other adds exactly one key |

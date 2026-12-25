@@ -5830,6 +5830,57 @@ document in brackets at the end of an entry is the one that raised it.
   *Answered 2026-12-23 as recommended (proposed), in
   [D596](architecture.md#decision-records).*
 
+- **Q1170. What is drawn when a security mark cannot be made readable?**
+  (Raised 2026-12-25 with component 156,
+  [D882, D883](architecture.md#decision-records).) Where no mix of the
+  mark's colour with white or black has the contrast, D883 lets the
+  caller draw the theme's text colour. Nothing makes that colour
+  readable: a theme whose text lacks contrast is only told so, and still
+  loads. So a theme with one dark grey and one light grey surface
+  (`#404040` and `#aaaaaa` at 3:1) and text in the colour of one of them
+  could hide a lock or a warning, which D882 is there to prevent. Nor
+  does a record say which ratio a mark needs. (a) Ask for each surface
+  by itself and not for all at once: for one background 3:1 and 4.5:1
+  can always be reached (stated as part of TK-8), so the case never
+  arises for a mark. Or: (b) draw white or black there, whichever has
+  the greater contrast. Or: (c) keep the text colour. Recommended: (a)
+  for security marks, at 3:1, and 7:1 in high contrast with (b) where
+  even that is out of reach. [verification.md, Theme lookup]
+  *Settled 2026-12-25 by [D885](architecture.md#decision-records):* (a),
+  at 4.5:1, and in high contrast at 7:1 or, out of its reach, 4.5:1.
+
+- **Q1171. Does a theme that extends Kyubi's hide the chosen theme?**
+  (Raised 2026-12-25 with component 156,
+  [D881](architecture.md#decision-records).) The user chooses Nord and
+  takes the text from Aizome. Aizome says `extends = "kyubi"`, as the
+  plan's example does, and sets only the interface's font. By D881 the
+  other fonts then come from Kyubi's own theme and not from Nord, since
+  what Aizome extends comes before the chosen theme, and Kyubi's theme
+  sets everything. If Aizome extended nothing they would come from Nord,
+  though the two themes look alike when chosen alone. (a) Keep it, and
+  have the bundled themes and the example extend nothing where they mean
+  Kyubi's theme, which every look ends in anyway. Or: (b) leave Kyubi's
+  own theme out of the chain of the theme a part is taken from. Built as
+  D881 says. Recommended: (a). [verification.md, Theme lookup]
+  *Settled 2026-12-25 by [D885](architecture.md#decision-records):* (a).
+
+- **Q1172. What is a security mark drawn on where the window is
+  see-through?** (Raised 2026-12-25 with component 156,
+  [D884, D885](architecture.md#decision-records).) D885 makes a mark
+  readable on the one surface it is drawn on, and that needs a surface
+  with one colour. In a see-through navigator or status bar, what lies
+  behind the window shines through, and no colour is sure to be seen on
+  it. A theme asks for the see-through window, so a stranger's theme
+  could bring this about. (a) Give each mark in a see-through part a
+  small solid ground of its own, painted in the theme's surface colour
+  without its opacity, and ask for that colour. Or: (b) ask `readable`
+  for 4.5:1 on black and on white together, as the plan does for text,
+  which leaves nearly only one middle brightness, so that the three
+  marks look much alike, and draw a solid ground where it answers that
+  there is none. Recommended: (a). Needed only when see-through windows
+  are built; until then every surface is solid. [verification.md, Theme
+  lookup]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

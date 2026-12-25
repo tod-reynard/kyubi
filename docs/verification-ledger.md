@@ -64572,3 +64572,199 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   room. The loop, `lemma_one_room` (TB-1, one room counts once) and
   `lemma_without` (what counts nothing adds nothing) use it an entry at
   a time.
+
+### 2026-12-25, Theme lookup, not verified
+
+- **Component and properties**:
+  [156. Theme lookup](verification.md#156-theme-lookup), in
+  `kyubi-core::theme_lookup`, a new module and a new component.
+  Attempted: TK-1 to TK-9 (names, the chain, why it stops, the order for
+  a part, the merge, the mix, the contrast, making a colour readable,
+  totality). Specified and frozen; not proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, at a
+  reasoning-effort setting of 8, as the verus-specifier, a subagent
+  (Claude Code harness, in a cloud container). The auditor and the
+  prover are separate agents.
+- **Size**: one file, `theme_lookup.rs`: six types, four public
+  functions with stub bodies, 22 specification functions and nine lemmas
+  with empty bodies. Four lemmas about HS-7's table were added to
+  `rich_text.rs` with their proofs, and none of its contracts changed.
+- **Effort**: one session. The module type-checked on its first run, in
+  the container: 9 verified and 13 errors, the four stubs and the nine
+  lemmas, all expected; about three minutes a run. Clippy then refused
+  the names of `Contrast`'s variants, which were changed. The four
+  lemmas about HS-7's table in `rich_text.rs` verified on their first
+  run.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: TK-1 `spec_is_named` and
+  `lemma_tk1_a_changed_copy_extends_the_bundled_one`; TK-2
+  `spec_is_chain` in the contract of `theme_chain`, and
+  `lemma_tk3_eight_and_no_more`; TK-3 the same two and
+  `lemma_tk3_circles`; TK-4 the clause of `part_order` that writes the
+  order in three pieces, the three clauses after it, and
+  `lemma_tk4_in_values`; TK-5 the last three clauses of `merge_layers`;
+  TK-6 `lemma_tk6_a_mix_is_the_nearest` and `lemma_tk6_mixes_in_values`;
+  TK-7 `lemma_tk7_as_the_theme_check_counts` and the greys of
+  `lemma_tk8_greys_in_values`; TK-8 the last four clauses of `readable`,
+  `lemma_tk8_greys_in_values` and `lemma_tk8_black_and_white_at_seven`;
+  TK-9 the signatures.
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Misreadings (M), each applied to the specification function and
+  the body together, and slips in the body (S):
+  - TK-1. M: the bundled theme comes before the user's own (in
+    `spec_named`, `false` before `true`): `spec_is_named`. M: the user's
+    own `x` that extends `x` names itself (drop `!itself`): the lemma on
+    a changed copy. M: every theme skips the user's own when it extends
+    its own id, a bundled one too (drop `themes[place].own` from
+    `itself`): `spec_is_named`. S: the last entry with the id counts.
+  - TK-2. M: a chain has at most eight themes beside the one asked for
+    (`> MAX_CHAIN`): `chain.len() <= 8`. S: the last theme is left out.
+  - TK-3. M: the length is looked at before the circle:
+    `lemma_tk3_eight_and_no_more`. M: an id met again is a circle, so a
+    changed copy of a bundled theme is one: the lemma on a changed copy.
+    M: a chain that stopped early is thrown away: `spec_is_chain`. S: a
+    missing first theme gives `None` as the fault.
+  - TK-4. M: a theme counts where it comes last (`spec_first_times`
+    drops the earlier one): the clause in three pieces. M: the chosen
+    theme before the one the part is taken from: the same. M: Kyubi's
+    theme always stands last: the same, and `lemma_tk4_in_values`. S:
+    `chosen` and `from` change places in the answer. S: a `kyubi` past
+    the end is pushed all the same.
+  - TK-5. M: the last layer wins: the clause on a value. M: a row that
+    is too short ends the search: the clause on a layer that sets every
+    key. S: the answer has as many places as the first row.
+  - TK-6. M: a mix is rounded down (drop `+ 127`): both lemmas. M: steps
+    of 1/256 (256 for 255): `lemma_tk6_mixes_in_values`. S: the blue
+    channel is mixed from the green one.
+  - TK-7. M: 7:1 as 6:1 (60 for 70): the greys. M: the contrast without
+    the 0.05: `lemma_tk7_as_the_theme_check_counts`. S: 4.5:1 answers
+    for 7:1.
+  - TK-8. M: enough on one background and not on every one (`exists` in
+    `spec_reads_on`): `lemma_tk8_black_and_white_at_seven`. M: black on
+    a tie: the clause with `exists|steps|`. M: white is tried to the end
+    before black: the same clause. M: the search ends before 255 steps:
+    the clause on one background. S: the search starts at one step. S:
+    the search goes on from the last mix and not from the colour.
+- **Second check**: none yet; an open item of [TODO.md](../TODO.md)
+  ("The property test of the theme lookup"), for neither Verus role
+  (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the specifier held it against D880 to D883 and the
+  plan. A scratch model in Python, not committed, compared the two
+  statements of a chain over 6,000 random lists of up to five themes,
+  with a limit of two or three themes in place of eight: the link by
+  link statement allowed exactly one answer for each, and it was the
+  walk's. Another took the greys of `lemma_tk8_greys_in_values` from
+  HS-7's table. The caller is being written at the same time and was not
+  there to read; section 156 says what it is to do. The verus-auditor's
+  audit (D89) is due before the proof. Not reviewed by a person. The
+  component is not on the high-stakes list, though `readable` decides
+  how a security mark is drawn (Q1170).
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the bodies and the lemmas, the prover's; and what
+  section 156 lists under "Not proved".
+- **Notes**: the task named the prefix `TF-`, which component 124 has
+  had since 2026-12-23; `TK-` was free.
+
+### 2026-12-25, Theme lookup amended after its audit, not verified
+
+- **Component and properties**:
+  [156. Theme lookup](verification.md#156-theme-lookup), in
+  `kyubi-core::theme_lookup`. The specification frozen in `339fdb84` was
+  changed before any proof of it began. TK-4 changed, TK-10 (the colour
+  of a security mark) is new, and the others stand as they were. Not
+  proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, at a
+  reasoning-effort setting of 8, as the verus-specifier, a subagent
+  (Claude Code harness, in a cloud container). The auditor and the
+  prover are separate agents.
+- **Size**: `theme_lookup.rs` only. `part_order` takes Kyubi's id for a
+  place in the list. New: one public function with a stub body, three
+  specification functions and three lemmas with empty bodies.
+- **Effort**: one session. The module type-checked on its first run: 9
+  verified and 17 errors, the five stubs and the twelve lemmas, all
+  expected.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **What changed and why**
+  ([D885](architecture.md#decision-records)):
+  - `part_order(.., kyubi: usize)` is `part_order(.., kyubi: &str)`. The
+    caller had to know which entry is Kyubi's bundled theme, and a
+    user's own theme of that name, given by mistake, would have been the
+    last one and need not set every value. The core now takes the first
+    bundled entry with the id. Nothing is weaker for it: the old clauses
+    hold with that entry's place for `kyubi`, and one is new, that a
+    theme of the user's own is in the order only where a chain has it.
+  - `mark_colour` is new, for `readable` can answer `None`, and what the
+    caller then draws, the theme's text colour, could hide a lock.
+- **Second statements**: TK-4 the clause of `part_order` in three
+  pieces, now over `spec_is_kyubis`, which says of the entry itself that
+  it is Kyubi's; the four clauses after it; `lemma_tk4_in_values`; and
+  `lemma_tk4_the_last_theme_is_the_bundled_one`, which also holds D885's
+  rule on a theme that extends Kyubi's. TK-10 the clauses of
+  `mark_colour` after the first, `lemma_tk10_white_or_black_can_be_read`
+  and `lemma_tk10_marks_in_values`. The rest as in the entry before.
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Those of the entry before stand, but for TK-4's slip on a `kyubi`
+  past the end, which has no input any more. New, misreadings (M)
+  applied to the specification function and the body together, and slips
+  in the body (S):
+  - TK-4. M: the last theme is the one that the id names in the user's
+    settings, so the user's own first (in `spec_kyubi`,
+    `spec_named(themes, None, kyubi)` for `spec_first_of(..)`): the
+    clause over `spec_is_kyubis`, and
+    `lemma_tk4_the_last_theme_is_the_bundled_one`. M: with no bundled
+    one the user's own stands in for it (`spec_kyubi` falls back to
+    `spec_first_of(themes, kyubi, true, 0)`): the clause on
+    `!spec_has(..)`, the one on the user's own themes, and the lemma. M:
+    Kyubi's theme brings what it extends (`spec_chain` of its id): the
+    clause over `spec_is_kyubis`. S: the last bundled entry with the id
+    counts. S: nothing is added when the list's first entry is Kyubi's
+    (place 0 taken for "none").
+  - TK-10. M: a mark needs 3:1, as what is not text does (`Three` for
+    `FourAndAHalf` in `spec_mark_colour`): the clause on 4.5:1. M: high
+    contrast asks for no more than the rest (drop `strict`): the clause
+    on 7:1. M: where 7:1 is out of reach the mark is white or black,
+    whichever has more, as Q1170's (b) had it: the last clause, and
+    `#5a5a5a` on itself in `lemma_tk10_marks_in_values`. M: high
+    contrast goes for 7:1 only where the mark lacks 4.5:1: the clause on
+    7:1, and `#767676` on white in the same lemma. S: `high_contrast` is
+    read the wrong way round. S: the colours of the mark and of the
+    surface change places. S: where 7:1 is out of reach the colour is
+    answered unchanged.
+- **Second check**: none yet; the open item of [TODO.md](../TODO.md)
+  ("The property test of the theme lookup") now covers `mark_colour`,
+  for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the `verus-auditor`, a subagent (`fable` at `high` by
+  its definition), on 2026-12-25, on `339fdb84`. Its report reached the
+  specifier through the agent that ran it. It found nothing that
+  contradicts the design, and two gaps, both of which the caller would
+  have had to close. (1) Which entry is Kyubi's own was the caller's to
+  say. Answer: the core finds it. (2) A security mark could be left
+  without a readable colour, Q1170, and no record gave its ratio.
+  Answer: `mark_colour`. D885 decides both. The amended specification
+  was not audited again when this was written. The specifier held it
+  against D880 to D885. A scratch model in Python, not committed, with
+  HS-7's table read from `rich_text.rs`, found white or black at 4.5:1
+  for every luminance between 0.174 and 0.185, outside of which one of
+  them plainly has it; found the two statements of a mark's colour to
+  agree on 40,000 random cases, a mark in the colour of its surface
+  among them; and gave the greys of `lemma_tk10_marks_in_values`. Not
+  reviewed by a person. The caller is being written at the same time and
+  was not there to read.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the bodies and the lemmas, the prover's; and what
+  section 156 lists under "Not proved", first of all that the caller
+  takes a mark's colour from nowhere but the bundled theme.
+- **Notes**: Q1172 is new: a see-through surface has no one colour to
+  give to `mark_colour`.

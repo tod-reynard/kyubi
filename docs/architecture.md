@@ -13524,3 +13524,131 @@ from no selection `Prev` goes to the newest row on screen (TL-18), and
 Reason: the owner's choice for `ctrl-up`. For `escape`, a selection that
 jumps out of sight is what they called annoying, and one that scrolls
 away from what is being read would be as well.
+
+### D880. A theme is a directory, and the user's own values win over it (accepted; the names of the settings are proposed)
+
+The owner's request and answer of 2026-12-25. It replaces the form of
+theme files that [runtime-theming.md](plans/runtime-theming.md) proposed
+until then: one file for one mode, chosen by `light_theme` and
+`dark_theme`.
+
+- **A theme is a directory** `<config>/themes/<id>/` with one
+  `theme.toml`, `theme.jsonc` or `theme.yaml`, and the files it brings,
+  such as fonts, icons and images. A generated JSON Schema gives
+  completion and marks mistakes.
+- **One theme holds four colour schemes**: `light`, `dark`,
+  `light_high_contrast` and `dark_high_contrast`. `appearance.mode` and
+  `appearance.contrast` choose among them as before (D400).
+- **Each value is looked up on its own**: first the user's own value
+  (`appearance.custom`), then the theme that part is taken from
+  (`appearance.from`), then the chosen theme (`appearance.theme`), and
+  last Kyubi's own theme, which has every value. A theme may extend
+  another (D881).
+- **Mode, contrast and zoom are the user's alone.** No theme sets them.
+- **Saving a bundled theme writes a copy** with the same id in the
+  user's directory. It holds what the user changed and extends the
+  bundled theme, and is used in its place.
+- **Kyubi's own colours are a theme like the others**, in the same
+  format, and are bundled in the program.
+
+Reason: the owner wants one theme to give the whole look, in light and
+dark, and to mix parts of several. Looking up single values makes a
+small theme possible, and lets a corrected bundled theme reach a user
+who changed one colour of it.
+
+### D881. How the themes that give a value are found (proposed)
+
+- **An id names the user's own theme before the bundled one.** Only
+  inside the user's own theme `x` does `extends = "x"` name the bundled
+  `x`, since a theme cannot extend itself.
+- **A theme extends at most one other, and a chain has at most eight
+  themes.** At a missing theme, a circle or a ninth theme the chain
+  stops. What was found up to there is used, and the user is told.
+- **The order of the themes** for a part is: the theme it is taken from,
+  with what that extends; then the chosen theme, with what that extends;
+  then Kyubi's bundled theme. A theme that comes up twice counts where
+  it comes first.
+- **For each value the first theme that sets it wins.**
+
+Reason: every answer is a whole look, whatever is wrong with a file, so
+a mistake in a theme never leaves a window without colours. Eight is
+more than any theme needs, and keeps reading them bounded.
+
+### D882. A theme is a stranger's file and is held within limits (accepted)
+
+- **No code, no shaders and no network.** A theme holds values and
+  files. A web address in it is an error, and a path in it stays inside
+  its directory.
+- **The colours of security marks are Kyubi's.** A lock, a shield, a key
+  and a warning about encryption take their icon and their colour from
+  Kyubi's own theme in the same scheme. Where that colour lacks contrast
+  on the theme's surfaces, the core moves it towards white or black
+  until it has it (D883).
+- **Matrix identifiers keep Kyubi's code face** (D123) unless the user
+  chooses another. A theme cannot.
+- **Sizes and opacities have bounds**, and images and fonts a theme
+  brings are read only in the locked-down process (D841).
+
+Reason: themes are passed around in chat rooms. One that hides an
+unencrypted room, or that draws two different user IDs alike, would be
+an attack that looks like a taste.
+
+### D883. A colour is made readable by mixing in white or black (proposed)
+
+Where Kyubi has to change a colour so that it can be read, the core
+mixes white or black into it, in steps of 1/255 in sRGB, and takes the
+fewest steps that give it the contrast asked for on every surface it is
+drawn on. With as many steps either way it takes white. A colour that
+has the contrast is not changed. Where neither way reaches it, the
+answer says so, and the caller draws the theme's text colour instead.
+
+It is used for the security marks (D882), and later for the system's
+accent colour, for high-contrast schemes a theme leaves out and for the
+theme editor's "Fix it".
+
+Reason: mixing in white or black keeps the HSV hue but for rounding, so
+a red stays a red, and needs only whole numbers, so it can be proved.
+
+### D884. See-through windows are for themes that ask for them (accepted; not built)
+
+- **A theme names an effect, not a system's feature**: `solid`,
+  `wallpaper` (Mica), `blur` (acrylic, the blur of macOS and of Wayland)
+  or `glass` (Liquid Glass, later). Each system draws the nearest it
+  has, and a solid window where it has none.
+- **No bundled theme but those made to show it is see-through**, since
+  `gpui` 0.3.0 turns subpixel text off for the whole of a window that is
+  not opaque (`should_use_subpixel_rendering` in its `src/window.rs`,
+  read 2026-12-25).
+- **Only the window bar, the navigator and the status bar are
+  see-through**, and the window is solid in high contrast and where the
+  system's transparency is off.
+
+Reason: messages have to be read, and what lies behind a window is never
+under a theme's control.
+
+### D885. Security marks are no values of a theme, and Kyubi's theme is always the last (proposed)
+
+Settles Q1170 and Q1171, which came up with the spec of the lookup, and
+fills in D881 to D883.
+
+- **A mark's colour cannot be set.** The colours of the security marks
+  (safe, careful, broken) are not among the values that a theme or
+  `appearance.custom` holds. They are `success`, `warning` and `danger`
+  of Kyubi's bundled theme in the same scheme, whatever the interface
+  uses for those. A theme's own `danger` still colours an ordinary
+  error.
+- **A mark is made readable on the one surface it is drawn on**, at
+  4.5:1, which one of white and black always has on a single surface. In
+  high contrast it is made to have 7:1, or where no mix has that, 4.5:1.
+  So a mark always has a colour, and never needs D883's way out.
+- **Kyubi's bundled theme is found by the core**, by its name among the
+  bundled themes. A folder that calls itself `kyubi` is the user's own
+  theme of that name and never counts as the last one.
+- **A theme that extends another brings all of it.** Where a part is
+  taken from a theme that extends `kyubi`, Kyubi's values come before
+  the chosen theme's (D881). A theme that means no more than "the rest
+  is Kyubi's" therefore extends nothing. The bundled themes do so.
+
+Reason: which values a theme may not touch is safest as values it has no
+name for, and a lock that a badly chosen surface can hide is the attack
+that D882 rules out.
