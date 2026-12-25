@@ -950,7 +950,7 @@ pub struct Marker {
 
 impl Marker {
     /// The marker an account's `accounts.marker_tag` gives.
-    pub fn new(markers: &kyubi_settings::groups::AccountMarkers) -> Self {
+    pub fn new(markers: &kyubi_settings::groups::Accounts) -> Self {
         let tag = (!markers.marker_tag.0.is_empty()).then(|| markers.marker_tag.0.clone());
         Self { tag }
     }
@@ -963,16 +963,17 @@ pub fn state_name(state: AccountState) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use kyubi_settings::groups::{AccountMarkers, MarkerTag};
+    use kyubi_settings::groups::{Accounts, MarkerTag};
 
     use super::Marker;
 
     /// A marker is its tag; an empty tag is none.
     #[test]
     fn marker_tag() {
-        assert_eq!(Marker::new(&AccountMarkers::default()).tag, None);
-        let tagged = AccountMarkers {
+        assert_eq!(Marker::new(&Accounts::default()).tag, None);
+        let tagged = Accounts {
             marker_tag: MarkerTag("W".to_owned()),
+            ..Accounts::default()
         };
         assert_eq!(
             Marker::new(&tagged),

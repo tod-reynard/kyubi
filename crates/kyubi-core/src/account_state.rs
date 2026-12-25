@@ -42,6 +42,14 @@ pub use edges::{
     BridgeReport, EdgeModel, SignInAgain, after_bridge, after_pause, after_resume,
     after_server_check, after_sign_in, after_unlock, at_restore, sign_in_again,
 };
+// What `connect_when` states its own properties with.
+#[cfg(verus_only)]
+pub use edges::{
+    lemma_an_edge_neither_rests_nor_starts, lemma_as9_where_an_account_starts,
+    lemma_as12_pause_and_resume, lemma_as14_the_store_is_kept_only_after_a_soft_sign_out,
+    lemma_as15_only_the_user_starts_an_account, spec_after_pause, spec_after_resume,
+    spec_after_sign_in, spec_at_restore, spec_edge,
+};
 
 verus! {
 
@@ -521,6 +529,19 @@ pub proof fn lemma_as2_never_syncs_or_sends(current: AccountState, soft_logout: 
         !spec_syncs_or_sends(spec_after_stop(current)),
         spec_syncs_or_sends(current) <==> current is Starting || current is WaitingForTor
             || current is Syncing || current is Offline || current is Error,
+{
+}
+
+/// Which states sync or send, which are signed out, and what a stop makes of
+/// each, told by states: for `connect_when`, to which the specification
+/// functions here are closed.
+pub(crate) proof fn lemma_states_told_apart(state: AccountState)
+    ensures
+        spec_syncs_or_sends(state) <==> state is Starting || state is WaitingForTor
+            || state is Syncing || state is Offline || state is Error,
+        spec_signed_out(state) <==> state is SoftLoggedOut || state is SignedOut,
+        spec_syncs_or_sends(state) ==> spec_after_stop(state) is Stopped,
+        !spec_syncs_or_sends(state) ==> spec_after_stop(state) == state,
 {
 }
 
