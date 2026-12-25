@@ -3557,6 +3557,12 @@ document in brackets at the end of an entry is the one that raised it.
   first (changed 2026-12-19). Still open: the shifted chords on Linux
   and macOS with non-US layouts, and AZERTY on Windows.
 
+  *Changed by the user, 2026-12-23:* `alt` and a digit chooses a tab,
+  and rooms take `alt-shift` and a digit, on macOS `ctrl-alt`
+  ([D860](architecture.md#decision-records)). What is still open now
+  touches the rooms' chords on Linux and Windows, and no longer the
+  tabs' nor macOS.
+
 - **Q345. A subspace's chevron in the room tree.** The chevron (12 px
   and a 7 px gap) stands before a subspace's avatar, while each level of
   depth indents by 14 px, so a subspace's avatar sits 19 px right of a

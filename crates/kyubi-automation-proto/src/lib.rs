@@ -286,7 +286,8 @@ pub struct Snapshot {
     pub unredacted: bool,
     /// The accounts, as `acct:<n>` in the order they were added.
     pub accounts: Vec<AccountSnapshot>,
-    /// The labels hint mode shows, while it runs.
+    /// The labels hint mode shows, while it runs, and the key badges on screen
+    /// while a modifier is held (D861).
     #[serde(default)]
     pub hints: Vec<HintSnapshot>,
     /// What the live-region announcer says now, if anything: display

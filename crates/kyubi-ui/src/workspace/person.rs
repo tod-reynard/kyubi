@@ -48,6 +48,7 @@ use kyubi_matrix::account::person::{
 };
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 
+use super::badges::Badged as _;
 use super::identity::Element;
 use super::key_tip::Words;
 use super::labels::time_text;
@@ -1277,7 +1278,11 @@ impl Workspace {
                 .role(Role::Button)
                 .aria_label(words)
                 .cursor_pointer()
-                .tooltip(self.key_tip(Words::say(words), Some(p), Box::new(actions::ViewPicture)))
+                .key_tipped(self.badge_tip(
+                    Words::say(words),
+                    Some(p),
+                    Box::new(actions::ViewPicture),
+                ))
                 .pressable(
                     format!("{id}.picture"),
                     crate::a11y::click_handler(Some(p), Box::new(actions::ViewPicture)),

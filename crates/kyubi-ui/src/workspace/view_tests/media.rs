@@ -496,6 +496,9 @@ fn the_viewer_steps_through_the_images(cx: &mut TestAppContext) {
 fn the_viewer_zooms_and_moves(cx: &mut TestAppContext) {
     // What the open viewer was zoomed to; none while it fits the image.
     let scale = |shown: &mut Shown<'_>| shown.viewer().expect("the viewer is open").scale;
+    // The interface's zoom is kept in a settings file.
+    let settings = super::super::walk_tests::settings(301);
+    cx.update(|cx| cx.set_global(crate::settings::SettingsGlobal(settings)));
     let mut shown = shown(cx, 3);
     shown.keys("o +");
     assert_eq!(scale(&mut shown), None, "nothing to zoom yet");
@@ -527,6 +530,20 @@ fn the_viewer_zooms_and_moves(cx: &mut TestAppContext) {
         ..ScrollEvent::default()
     });
     assert_eq!(scale(&mut shown), Some(fitted_step));
+    // With the modifier of the interface's zoom it zooms that, here too
+    // (D862).
+    let zoom = |shown: &mut Shown<'_>| shown.workspace.read_with(shown.cx, |ws, _| ws.zoom.get());
+    let modifiers = shown.cx.update(|_, cx| Modifiers::secondary_key(cx));
+    for (way, zoomed) in [(1., 110), (-1., 100)] {
+        shown.cx.simulate_event(ScrollEvent {
+            position: middle,
+            delta: ScrollDelta::Lines(point(0., way)),
+            modifiers,
+            ..ScrollEvent::default()
+        });
+        assert_eq!(zoom(&mut shown), zoomed);
+        assert_eq!(scale(&mut shown), Some(fitted_step), "the image is left");
+    }
     shown.cx.simulate_click(middle, none);
     assert_eq!(scale(&mut shown), None, "from any scale to the fit");
     shown.cx.simulate_click(middle, none);

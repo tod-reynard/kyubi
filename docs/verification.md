@@ -265,7 +265,7 @@ attempt, successful or not, is recorded in
 | 133 | What a feature switch turns off | `kyubi-core::switch` | SW-1 to SW-6 | A module without a switch is on, whatever a settings file holds, and one with a switch only when it was read as `true`; what a module shows in a room, beyond acting there, is offered exactly where every check of the gate but the room predicate passes, so never in a room known to have its switch off; and `timeline.unsupported_events = hide` leaves a stub of an event whose module is not active ([D650](architecture.md#decision-records)); verified 2026-12-23 |
 | 139 | The message a reply answers | `kyubi-core::replied` | RP-1 to RP-12 | Over any run of inputs the account's homeserver is asked for the message that a reply answers at most once, and once more for each press of *Try again* and each return of the account, never two at once if the shell says truly whether one is out, and only when the device does not hold it and it is on screen at its account's turn or the user pressed; a deleted message stays deleted, whatever answer was on its way, and what was found or refused is never asked for again; of a list's rows exactly the ones on screen are asked for, each message once; the quote says that the message was deleted before anything else and shows nothing of a person the account ignores, and another account's text only as the key pool's; and a stored draft goes out only as the reply it is, asking first for a pooled message ([D690, D691, D692](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); verified 2026-12-23 |
-| 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified 2026-12-23, not proved |
+| 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -16655,10 +16655,11 @@ change.
 Since 2026-12-18 `kyubi-core::navigator` also says which row of the room
 tree is the n-th room, for the `kyubi` preset's `alt-1` … `alt-9`
 ([D104, D105](architecture.md#decision-records); since D119 the panel
-modifier's digits, `ctrl-alt` on macOS): NV-6 and NV-7, specified and
-frozen that day by the verus-specifier (ledger entry "Selection moves
-(the n-th room)"), not yet proved. `kyubi-ui`'s `workspace/navigator.rs`
-calls it from `navigator::OpenNthRoom`, written the same day.
+modifier's digits, `ctrl-alt` on macOS; `alt-shift` elsewhere since
+D860): NV-6 and NV-7, specified and frozen that day by the
+verus-specifier (ledger entry "Selection moves (the n-th room)"), not
+yet proved. `kyubi-ui`'s `workspace/navigator.rs` calls it from
+`navigator::OpenNthRoom`, written the same day.
 
 *Sketch (as verified):*
 
@@ -16752,9 +16753,9 @@ because each is an existing decision of the core used as it stands: the
 n-th space tab (`navigator::ShowNthTab`) is place `n - 1` of the tabs
 `room_list::nav_tabs` lists (RL-10; the tab of direct messages is the
 second), and since D119 the n-th space (`secondary-1` … `secondary-8`,
-`navigator::ShowNthSpace`) is place `n - 1` of that list's space tabs
-and `secondary-9` the last of them; the n-th tab of the focused group
-(`secondary-shift-1` … `secondary-shift-9` since D119) is
+since D860 `ctrl`, `navigator::ShowNthSpace`) is place `n - 1` of that
+list's space tabs and `secondary-9` the last of them; the n-th tab of
+the focused group (`alt-1` … `alt-9` since D860, on macOS `cmd`) is
 `Layout::activate(group, n - 1)`, which refuses with `OutOfRange` a
 place the group lacks, and the n-th centre group
 (`workspace::FocusGroup`, the palette's in `kyubi` since D119) is place
@@ -36724,10 +36725,10 @@ is to do:
 of its key ([D861](architecture.md#decision-records)). Which key an
 element shows, and when badges are on screen at all, are choices over
 plain data, so under D15 the core makes them: `kyubi-core::keys`, in its
-`badges` module, specified on 2026-12-23 by the verus-specifier, not
-proved.
+`badges` module, specified on 2026-12-23 by the verus-specifier, audited
+and proved the same day.
 
-*Sketch (as specified):*
+*Sketch (as frozen, and proved):*
 
 ```rust
 pub struct HeldModifiers { control: bool, alt: bool, shift: bool, platform: bool, function: bool }
@@ -36762,11 +36763,24 @@ a key. `Chord` is the keymap checker's (KT-20). What the shell is to do:
   dropped could end the wait of a later press too early, and nothing
   tells the core which one ran out.
 - **`KeyPressed` is a key of this window.** `cx.intercept_keystrokes`
-  hears those of every window. GPUI also gives it a keystroke named
-  `control`, `alt` or `platform` when a modifier that was pressed alone
-  is let go, just before the modifiers change (`dispatch_key_event`,
-  `window.rs`). That needs no care: the state is `Spent` and then
-  `Idle`.
+  hears those of every window.
+- **The keystroke GPUI makes up is no `KeyPressed`.** When a modifier
+  that was pressed alone is let go, GPUI hands the interceptors a
+  keystroke named after it, such as `control` or `alt`, before the
+  listeners hear that the modifiers changed (`dispatch_key_event`,
+  `window.rs`). If a keymap binds that keystroke, the listeners do not
+  hear of the change at all, and a state of `Spent` would outlast the
+  modifier. So for this keystroke the shell passes `Modifiers` with what
+  the window says is held then, and not `KeyPressed`.
+- **A turn of the mouse wheel** is passed as `MousePressed`: a modifier
+  held to scroll faster or to zoom is used, and brings no badges.
+- **A window that becomes active** passes `Modifiers` with what is held
+  and then `KeyPressed`. A modifier held at that moment was meant for
+  another window, so it counts as used, and `alt-tab` to kyubi shows
+  none. This holds as far as the window knows of the modifier by then.
+  On Wayland GPUI 0.3.0 says that the window is active before it passes
+  on the modifiers held (`wayland/client.rs`, `Enter` and `Modifiers`),
+  so there one that is still held starts the delay.
 - **`on` and `at_once`** are the settings as they are at the event.
   Badges on screen when the setting is turned off go at the next event,
   so the shell takes a step or draws none if they are to go sooner.
@@ -36841,9 +36855,9 @@ timer) fail both contracts.
   became active and that the window has not heard of.
 - **A modifier held while the window becomes active** starts the delay
   if the window hears of it, as it does on Windows (`events.rs` of
-  `gpui_platform_windows` 0.3.0 reports the modifiers on activation). So
-  with a delay of zero, `alt-tab` *to* kyubi shows badges until `alt` is
-  let go.
+  `gpui_platform_windows` 0.3.0 reports the modifiers on activation).
+  The core has no event for a window that becomes active; the
+  `KeyPressed` the caller passes then ends what this started.
 - **A window that went inactive, or a setting turned off, forgets a
   press.** A further modifier afterwards starts anew, though the first
   was never let go.
@@ -37091,8 +37105,8 @@ island lands.
 | Sealed settings | `kyubi-settings` for an account's files, `kyubi-ui` for the editing session | Not built: `kyubi-core::sealed_settings` is specified (2026-12-23) and not proved. The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D620, D622 and the prose of [section 129](#129-sealed-settings) without reading the module's specification functions, and exhaustive, each list built through a `match` with no wildcard: `account_settings_source` over its twelve inputs and `text_edit_step` over its thirty, against tables written by hand. And through the shells: a move cut short before the sealed file is written, before it is read back and before the plain file is deleted, each followed by a start; a sealed file that does not open, with its bytes unchanged afterwards; a session with a save by truncating, one by deleting and creating, one with a mistake and one that cannot be applied, each followed by "Done" and by the editor closing; and a change made in the app while the file holds the same, a save, a mistake, and is gone |
 | Editing an account | `kyubi-matrix` | Not built: `kyubi-core::account_edit` is specified and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The property test of editing an account"), for neither Verus role ([D77](architecture.md#decision-records)), written from D540 to D544 and accounts-and-crypto.md without reading the specification functions |
 | Encrypted databases | `kyubi-sqlite` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of encrypted databases"), by neither Verus role and by somebody who has not read `database`'s specification functions ([D77](architecture.md#decision-records)), from D630 and the prose of DB-1 to DB-7: the four functions over every input (10, 2,560, 10 and 48), the lists built through a `match` with no wildcard arm, against tables written from D630; and, with real SQLite files, a move stopped after each of its steps, after each of which the next start reads every row of the original, with a copy left over, whole, half written or of another database, beside it, and one whose directory could not be flushed after the rename, which is not opened |
-| Where a closed panel goes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a closed panel goes"), by neither Verus role ([D77](architecture.md#decision-records)). `workspace/home_tests.rs` holds what the shell does with the answer |
 | Key badges | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("Key badges, component 154"), by neither Verus role and by somebody who has not read the specification functions of `keys/badges.rs` ([D77](architecture.md#decision-records)), from D861 and ui-and-keyboard.md's section: `key_badge` over every set of held modifiers and every list of up to three first keystrokes from a small set (with `b`, `1`, `!`, `(` and `)`, each with and without shift, and with the function key), acting and not, against a reference that filters the list with the standard library and takes the last; and `badge_step` over every run of up to five events, the settings changing among them, against a model that holds no state but looks back over the whole run: whether one of the three modifiers has been held since, whether anything was pressed since, and how many timers were started |
+| Where a closed panel goes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a closed panel goes"), by neither Verus role ([D77](architecture.md#decision-records)). `workspace/home_tests.rs` holds what the shell does with the answer |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 | Reactions of one meaning | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of merged reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D513 and the prose of RX-1 to RX-7 and not from the specification functions: random reactions of few meanings and few people, empty and repeated ones among them, with the account's user known, unknown and not among them, against a model that groups with the standard library's maps and sets; and random runs of presses and of other people's reactions on a message the test keeps itself, after each of which a press on a marked reaction leaves none of its keys from the account, and one on any other adds exactly one key |

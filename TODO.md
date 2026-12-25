@@ -1085,9 +1085,8 @@ What M6 built is under Done. What is left of the rules in
       [D861](docs/architecture.md#decision-records)): which key an
       element shows while a modifier is held, and when badges are on
       screen. Specified by the verus-specifier and frozen on 2026-12-23
-      (ledger entry "Key badges, not verified"). *Left:* the audit
-      ([D89](docs/architecture.md#decision-records)), the bodies and
-      their proof, the independent property test in `kyubi-ui` by
+      (ledger entry "Key badges, not verified"), audited and proved the
+      same day. *Left:* the independent property test in `kyubi-ui` by
       neither Verus role
       ([Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
       D77), and the independent mutation pass

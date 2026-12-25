@@ -947,6 +947,50 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "keyboard.key_badges": {
+      "type": "boolean",
+      "title": "Show keys while a modifier is held",
+      "description": "Hold ctrl, alt or cmd to see, on everything on screen that has\na key with it, which key that is.",
+      "markdownDescription": "Hold `ctrl`, `alt` or `cmd` to see, on everything on screen that has\na key with it, which key that is.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "keyboard.key_badges_delay_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 5000,
+      "title": "Delay before the keys show",
+      "description": "How many milliseconds the modifier is held before its keys show,\nfrom 0, which shows them at once, to 5000.",
+      "markdownDescription": "How many milliseconds the modifier is held before its keys show,\nfrom 0, which shows them at once, to 5000.",
+      "default": 500,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "mouse.fast_scroll": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "title": "Fast scrolling",
+      "description": "How many times faster everything scrolls while alt is held, from\n1 to 20.",
+      "markdownDescription": "How many times faster everything scrolls while `alt` is held, from\n1 to 20.",
+      "default": 5,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "mouse.wheel_zoom": {
+      "type": "boolean",
+      "title": "Zoom with the wheel",
+      "description": "Scrolling with ctrl held, or cmd on macOS, draws everything\nlarger or smaller.",
+      "markdownDescription": "Scrolling with `ctrl` held, or `cmd` on macOS, draws everything\nlarger or smaller.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "navigator.rows": {
       "description": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
       "type": "string",
@@ -3280,6 +3324,56 @@ expression: s
           "description": "The letters hint mode (secondary-j) labels targets with, in the\norder it uses them. It needs at least two different letters; with\nfewer, hint mode does not start.",
           "markdownDescription": "The letters hint mode (`secondary-j`) labels targets with, in the\norder it uses them. It needs at least two different letters; with\nfewer, hint mode does not start.",
           "default": "asdfghjklqwertyuiop",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "key_badges": {
+          "type": "boolean",
+          "title": "Show keys while a modifier is held",
+          "description": "Hold ctrl, alt or cmd to see, on everything on screen that has\na key with it, which key that is.",
+          "markdownDescription": "Hold `ctrl`, `alt` or `cmd` to see, on everything on screen that has\na key with it, which key that is.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "key_badges_delay_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5000,
+          "title": "Delay before the keys show",
+          "description": "How many milliseconds the modifier is held before its keys show,\nfrom 0, which shows them at once, to 5000.",
+          "markdownDescription": "How many milliseconds the modifier is held before its keys show,\nfrom 0, which shows them at once, to 5000.",
+          "default": 500,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        }
+      },
+      "additionalProperties": false
+    },
+    "mouse": {
+      "type": "object",
+      "properties": {
+        "fast_scroll": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "title": "Fast scrolling",
+          "description": "How many times faster everything scrolls while alt is held, from\n1 to 20.",
+          "markdownDescription": "How many times faster everything scrolls while `alt` is held, from\n1 to 20.",
+          "default": 5,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "wheel_zoom": {
+          "type": "boolean",
+          "title": "Zoom with the wheel",
+          "description": "Scrolling with ctrl held, or cmd on macOS, draws everything\nlarger or smaller.",
+          "markdownDescription": "Scrolling with `ctrl` held, or `cmd` on macOS, draws everything\nlarger or smaller.",
+          "default": true,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"

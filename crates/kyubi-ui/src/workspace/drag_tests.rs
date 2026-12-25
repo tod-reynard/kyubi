@@ -347,8 +347,8 @@ fn a_panel_moves_by_key(cx: &mut TestAppContext) {
         },
     );
     assert_eq!(groups(&workspace, cx), [vec![1], vec![2]]);
-    // The n-th group is the palette's since D119; `secondary-shift-1` is
-    // the focused group's first tab.
+    // The n-th group is the palette's since D119; `alt-1` is the focused
+    // group's first tab (D860).
     run(cx, actions::FocusGroup { group: 1 });
     assert_eq!(reading(&workspace, cx), Some(1));
     run(cx, actions::FocusGroup { group: 2 });
