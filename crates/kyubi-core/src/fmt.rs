@@ -698,6 +698,153 @@ impl fmt::Debug for crate::storage::ModeRefusals {
     }
 }
 
+// Folders, moves of the keys and the old key file (ST-23 to ST-30): variants
+// and flags, which name no folder and hold no key.
+debug_variants!(crate::storage::OthersMay {
+    Nothing,
+    Read,
+    Write
+});
+debug_variants!(crate::storage::FolderOwner {
+    CurrentUser,
+    System,
+    Other
+});
+debug_variants!(crate::storage::FolderRefusal {
+    AnotherOwner,
+    OthersWrite
+});
+debug_variants!(crate::storage::KeyMove {
+    ToPassphrase,
+    ToKeyring
+});
+debug_variants!(crate::storage::Held {
+    Absent,
+    Same,
+    Different
+});
+debug_variants!(crate::storage::KeyMoveRefusal {
+    AlreadyThere,
+    NoKeyring,
+    AnothersKeys,
+    FixtureStore
+});
+debug_variants!(crate::storage::OldFileStep {
+    Nothing,
+    PutBack,
+    Delete
+});
+
+impl fmt::Debug for crate::storage::FolderAce {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FolderAce")
+            .field("ace", &self.ace)
+            .field("passes_on", &self.passes_on)
+            .field("lets_write", &self.lets_write)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::storage::FolderStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Open => f.write_str("Open"),
+            Self::Mend => f.write_str("Mend"),
+            Self::OpenExposed => f.write_str("OpenExposed"),
+            Self::OpenUnprotected => f.write_str("OpenUnprotected"),
+            Self::Refuse(why) => f.debug_tuple("Refuse").field(why).finish(),
+        }
+    }
+}
+
+// The lock (LK-1 to LK-6): settings, causes and times.
+debug_variants!(crate::lock::LockAnswer {
+    Lock,
+    NoPassphrase,
+    Stay
+});
+
+impl fmt::Debug for crate::lock::LockSettings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LockSettings")
+            .field("idle_minutes", &self.idle_minutes)
+            .field("on_screen_lock", &self.on_screen_lock)
+            .field("on_sleep", &self.on_sleep)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::lock::LockCause {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Asked => f.write_str("Asked"),
+            Self::Idle { for_ms } => f.debug_struct("Idle").field("for_ms", for_ms).finish(),
+            Self::ScreenLocked => f.write_str("ScreenLocked"),
+            Self::Sleeping => f.write_str("Sleeping"),
+        }
+    }
+}
+
+// Log files (LE-1 to LE-10): kinds, lengths and numbers of frames, never what
+// a frame holds. A reader and a ticket keep their fields to themselves.
+debug_variants!(crate::log_file::LogEnd {
+    Closed,
+    NotClosed,
+    CutShort
+});
+debug_variants!(crate::log_file::FrameRefusal {
+    AfterTheLast,
+    Kind,
+    Number,
+    Length
+});
+debug_variants!(crate::log_file::LogFileStep {
+    Write,
+    Begin,
+    Hold,
+    Close,
+    Nothing
+});
+debug_variants!(crate::log_file::LogFileKind {
+    Plain,
+    Known,
+    Unknown
+});
+
+impl fmt::Debug for crate::log_file::FrameHead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FrameHead")
+            .field("kind", &self.kind)
+            .field("len", &self.len)
+            .field("seq", &self.seq)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::log_file::LogReader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LogReader").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::log_file::FrameTicket {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FrameTicket")
+            .field("bytes", &self.bytes())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::log_file::FrameStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Take(ticket) => f.debug_tuple("Take").field(ticket).finish(),
+            Self::End(end) => f.debug_tuple("End").field(end).finish(),
+            Self::Refuse(why) => f.debug_tuple("Refuse").field(why).finish(),
+        }
+    }
+}
+
 debug_variants!(crate::logs::FilterSource {
     Flag,
     Environment,

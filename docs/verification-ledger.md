@@ -61647,6 +61647,222 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: at this commit nothing calls the two functions yet; the
   shell's change follows.
 
+### 2026-12-23, Folders, moves of the keys, log files and the lock, not verified
+
+- **Component and properties**: three pieces of the at-rest plan, in one
+  freeze (`4fdc750f`), audited, and frozen again the same day in the
+  commit that holds this line.
+  [20. Storage decisions](verification.md#20-storage-decisions), the new
+  ST-23 to ST-30 ([D633, D634](architecture.md#decision-records));
+  [136. The lock](verification.md#136-the-lock), LK-1 to LK-6, in the
+  new module `kyubi-core::lock`
+  ([D636](architecture.md#decision-records)); and
+  [137. Log files](verification.md#137-log-files), LE-1 to LE-10, in the
+  new module `kyubi-core::log_file`
+  ([D74, D635](architecture.md#decision-records)). Specified and frozen;
+  the new exec functions have stub bodies, but `LogReader::start` and
+  `FrameTicket::bytes`, whose bodies are the value they promise. ST-1 to
+  ST-22 are not touched. Not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. The change after the audit was made by the same model in the
+  same role at the same setting, in another subagent. The audit:
+  `claude-fable-5-2` as the verus-auditor. No switch of model.
+
+- **Size**: counted without blank and comment lines, after the audit.
+  `storage.rs` 1605 lines (940 before the first freeze): eight new exec
+  functions, nine specification functions and twelve lemmas.
+  `log_file.rs` 553 lines: eight exec functions, seventeen specification
+  functions, two of them type invariants, and nine lemmas. `lock.rs` 196
+  lines: two exec functions, three specification functions and three
+  lemmas.
+
+- **Effort**: two sessions, one for each freeze. Verus ran in the
+  container on the three modules (`cargo verus focus -p kyubi-core` with
+  `--verify-module` for each). The first freeze: well formed, 134
+  verified and 20 errors. The second: well formed, 143 verified and 23
+  errors. These are the sixteen stubs, each failing its contract, and
+  seven lemmas whose proofs are the prover's:
+  `lemma_st23_folders_in_values`, `lemma_st26_the_wait_never_falls`,
+  `lemma_st27_modes_in_values`, the two of ST-28,
+  `lemma_le5_a_run_is_in_order_and_ends_once` and
+  `lemma_le10_first_bytes_in_values`. The whole crate's gate was not
+  run. Clippy, rustdoc and `scripts/verus-api-check.py` passed on
+  `kyubi-core`, clippy once the fourth flag of `log_file_step` had its
+  `expect`, and the three files are formatted with verusfmt.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: ST-23: the six literal clauses of
+  `folder_step`, `lemma_st23_at_most_one_mend` and
+  `lemma_st23_folders_in_values`. ST-24: the two of
+  `key_storage_at_start` and `lemma_st24_no_setting_shuts_anyone_out`.
+  ST-25: the clause of `forget_in_keyring` on when a key is kept,
+  `lemma_st25_nothing_in_use_is_forgotten` and
+  `lemma_st25_a_move_back_forgets_nothing`. ST-26: the seven values in
+  `passphrase_wait_secs`, and `lemma_st26_the_wait_never_falls`. ST-27:
+  the three clauses of `mode_others`, and `lemma_st27_modes_in_values`.
+  ST-28: the two clauses of `acl_others`, `lemma_st28_lists_in_values`
+  and `lemma_st28_an_entry_never_closes_a_folder`. ST-29: the five
+  clauses of `key_move_admitted`, and `lemma_st29_there_and_back`.
+  ST-30: the three of `old_keys_file_step`,
+  `lemma_st30_an_old_file_keeps_the_accounts` and
+  `lemma_st30_starts_in_values`. LE-1: the clauses of `frame` on the
+  end, and `lemma_le1_a_file_in_values`. LE-2: the clauses on `Take`,
+  and the same lemma. LE-3: the clauses for each reason, and
+  `lemma_le3_wrong_heads_in_values`, which alone fixes the order and
+  that a head is judged before the cut. LE-4: the clause on `CutShort`,
+  and `lemma_le4_a_cut_is_never_refused`. LE-5: the clauses of `start`
+  and `opened`, and itself a relation,
+  `lemma_le5_a_run_is_in_order_and_ends_once`. LE-6: the five clauses of
+  `log_file_step`, `lemma_le6_each_step_in_values`,
+  `lemma_le6_asking_again_comes_to_rest` and
+  `lemma_le6_an_ending_run_begins_nothing`. LE-7 and LE-8: the clauses,
+  and `lemma_le8_limits_in_values`. LE-10: the two clauses of
+  `log_file_kind`, byte by byte, and `lemma_le10_first_bytes_in_values`.
+  LK-1 to LK-3: the clauses of `lock_answer`, and
+  `lemma_lk3_answers_in_values`. LK-4: the clauses, and
+  `lemma_lk4_each_cause_reads_its_own_setting`. LK-5: the clauses of
+  `idle_wait_ms`, and `lemma_lk5_the_wait_ends_when_it_locks`. LE-9 and
+  LK-6 are the signatures, which have no `requires`.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, applied to the specification function and the body
+  together. ST-23: (1) another user's folder is mended first (caught by
+  the literal clauses alone); (2) one that others can write to is
+  refused before it is mended; (3) one that they can still read is
+  refused after; (4) the system's own is refused. ST-24: (5) the keyring
+  wherever there is a registry, a `keys.enc` or not; (6) the setting
+  everywhere; (7) the keyring for a new installation too. ST-25: (8) a
+  key is deleted while the keyring is in use; (9) a key that differs is;
+  (10) the file on the disk is not asked about; (11) fell away with the
+  root. ST-26: (12) the third wrong try waits (the literal clauses
+  alone); (13) the limit is 32. ST-27: (14) only the group's write bit
+  counts, or only everyone's; (15) search alone is nothing. ST-28: (16)
+  an entry of an unknown type lets nobody write; (17) a deny entry does;
+  (18) no list is `Read`; (19) `passes_on` is not looked at. ST-29: (20)
+  the same state key is refused; (21) another is written over; (22) a
+  move to a passphrase needs a keyring that opens; (23) `AnothersKeys`
+  before `NoKeyring`. LE-1: (24) an empty file is `Closed`; (25) bytes
+  after the last frame are passed over. LE-2: (26) the length is without
+  the tag; (27) the head is not counted in `left`; (28) the longest
+  length counts the head too; (29) a length below the tag's is taken.
+  LE-3: (30) a gap in the numbers is let through; (31) the cut is judged
+  before the head, and (32) the number before the kind (each by
+  `lemma_le3_wrong_heads_in_values` alone); (33) the greatest number is
+  taken. LE-5: (34) every frame closes the file; (35) numbers begin at
+  one. LE-6: (36) an open file is written to without the key; (37) or
+  without the setting; (38) nothing is held without a key. LE-7: (39) 8
+  MiB is 8,000,000; (40) only above it. LE-8: (41) ten beside the one
+  just begun. LK-1: (42) the fixture store locks. LK-2: (43) the lack of
+  a passphrase is told for whatever would lock; (44) asking locks only
+  with a setting on. LK-3: (45) 0 minutes lock at once; (46) only after
+  the minutes, not at them; (47) the setting is in seconds. LK-4: (48)
+  sleep always locks; (49) the system's lock reads the setting for
+  sleep. LK-5: (50) the whole time again instead of what is left; (51) a
+  wait for every store. Slips, the body alone: (52) `mended` inverted;
+  (53) the last entry not looked at; (54) `keys_file` of ST-25 inverted;
+  (55) one value of the wait; (56) `keys_file` inverted; (57) `Same` for
+  `Different`; (58) a wrong bit of the mode; (59) the last frame's kind;
+  (60) the number not raised; (61) the two ends swapped; (62) `Write`
+  and `Begin` swapped; (63) the number kept for the number deleted; (64)
+  a full file inverted; (65) `None` when the time is over; (66) the two
+  settings crossed. Added after the audit, misreadings. ST-23: (67) the
+  owner is judged before the volume; (68) a folder that looks closed is
+  `Open` on a volume that keeps no rights; (69) such a volume is used
+  only after mending was tried. ST-30: (70) a keyring that cannot be
+  read leaves the old file; (71) it is put back without accounts too;
+  (72) a week deletes it whatever the keyring says; (73) it stays beside
+  a `keys.enc`; (74) it goes only after the seventh day, not on it; (75)
+  it goes as soon as the keyring holds the key; (76) it is put back over
+  a `keys.enc`. LE-6: (77) a run that is ending still writes into its
+  open file; (78) it begins one for what comes in late; (79) it holds
+  records; (80) it closes its file only where the setting or the key is
+  gone. LE-10: (81) the first eight bytes are enough for `Known`; (82)
+  fewer than four bytes are text; (83) so is another version; (84) an
+  empty file is `Unknown`; (85) the mode is not looked at. Slips: (86)
+  `keeps_rights` inverted; (87) `Some(false)` for `Some(true)`; (88)
+  `ending` inverted; (89) 41 bytes for 40. The specifier tried each on a
+  copy outside the tree with bodies and proofs thrown away since: Verus
+  rejected every one. Before the audit that was (1) to (66) as they
+  stood then, each misreading but (1) and (12) by a lemma as well as by
+  the clauses, or by a lemma alone where that is said. After it, it was
+  those whose functions had changed, (1) to (4), (8) to (10), (36),
+  (54), (57) and (67) to (89), several in a run, each in a function of
+  its own. The misreadings among them failed a clause of the contract
+  and, but for (1), a lemma; those of LE-10, (81) to (85), failed the
+  clauses alone, since the copy's lemma in values rested on them. That
+  is the specifier's own check and no independent one.
+
+- **Second check**: none yet: the rows "Folders and moves of the keys",
+  "The lock" and "Log files" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell),
+  for neither Verus role, are one open item of [TODO.md](../TODO.md)
+  ("The tests of folders, moves of the keys, the lock and log files").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D74, D392, D633 to
+  D636, [the plan](plans/on-device-data-security.md), sections 3 and 6,
+  Q159 and Q921, and against `read_acl` and `set_owner_only` of
+  `kyubi-platform` for what the shell can say of an entry. No caller is
+  written yet. In the copy outside the tree all of it verified with
+  straightforward bodies (177 verified, 0 errors; after the audit the
+  two modules that changed, 137 and 33 verified, 0 errors), so the spec
+  can be met. Where it differs from what the session that builds the
+  shell asked for: an entry of an unknown type counts as one that lets
+  others write, since D633 speaks of any entry that does;
+  `LogReader::frame` takes the reader by value and its ticket gives it
+  back, so that nothing can be read after a frame that did not open; and
+  the reader begins with `start`. The first freeze was audited by the
+  verus-auditor (D89; Claude Fable 5.2). What follows is taken from the
+  session that started it and from D633 to D635 as changed, not from the
+  auditor's report. Its findings, and the answers: a FAT drive, which
+  seems to be another user's, would have been refused: `folder_step`
+  takes whether the volume keeps rights, and uses one that keeps none. A
+  key could be deleted from the keyring after a move back had taken the
+  `keys.enc` away, and the state key was shared by two installations:
+  `forget_in_keyring` takes whether the file holds the key at that
+  moment, and neither the root nor which key it is, since each
+  installation has its own entry now. A keyring that forgets what was
+  moved into it would have had the registry set aside: the file is kept
+  for a week, and ST-30 decides over it. A late record would have begun
+  a second log file while kyubi ended: `log_file_step` takes whether the
+  run is ending. The shell judged a log file's header by itself:
+  `log_file_kind`, LE-10. The lock had no finding. The second freeze has
+  not been audited. Found while changing it, and listed in section 20
+  under *Not proved*: an account added in the week after a move to the
+  keyring has its key in the keyring alone, so it is locked where the
+  old file is put back; and ST-30 deletes an old file beside a
+  `keys.enc` without being told whether that one opens. D634 still does
+  not say what becomes of the sessions in the keyring. Components 136
+  and 137 are on the high-stakes list, for LK-1 and LE-1 to LE-6, as is
+  20; the owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the seven lemmas, the
+  verus-prover's; reading and mending the folders, moving the keys, the
+  files, the seals, the clock and the lock itself, which are the
+  shell's; what the three sections list under *Not proved*.
+
+- **Notes**: until the proof lands every folder is refused, no key moves
+  and none is deleted, no log file is written or read, and nothing
+  locks. Every old key file stays where it is, and every log file is of
+  a kind kyubi does not know. The new types have their `Debug` in
+  `fmt.rs` (D30) since the second freeze.
+
 ### 2026-12-23, Room order (a latest message's sender named in every room), not verified
 
 - **Component and properties**:
@@ -62900,3 +63116,120 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   named specification function (`spec_names`) do. `profiles`,
   `account_state` and its `edges` gained five lemmas that say in terms
   of sets and states what their closed specification functions give.
+
+### 2026-12-25, Received files, the permit for their bytes, not verified
+
+- **Component and properties**:
+  [97. Received files](verification.md#97-received-files), RF-12 to
+  RF-17, added to `kyubi-core::received`: `file_permit` and
+  `FilePermit::allows`, with `HashCheck`, `ReceivedFacts`, `FileUse`,
+  `FilePurpose`, `FileRefusal` and `FilePermit`, for rules 3 and 4 of
+  [Received media](privacy-and-security.md#received-media)
+  ([D841, D637, D300](architecture.md#decision-records)). RF-1 to RF-11
+  are unchanged. Not proved: all six, whose exec bodies are stubs.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification: `claude-opus-5-6`, as the
+  verus-specifier, a subagent (Claude Code harness, cloud container), at
+  a reasoning-effort setting of 8. No switch of model. Proof: none yet.
+
+- **Size**: 447 lines added to `received.rs`, 307 without blank and
+  comment lines: two specification functions, a type invariant, two exec
+  functions with stubs of one line each, and four lemmas with empty
+  bodies.
+
+- **Effort**: one session. The first focused run of the module took 1
+  min 54 s and failed only in the two stubs; the clauses on `Incomplete`
+  and `NotChecked` were added after it, and the second run gave the
+  same: 35 verified, 2 errors. The four lemmas verified with empty
+  bodies.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: RF-12: the clause on `Altered`, and
+  `lemma_rf12_an_altered_file_is_refused_for_that`. RF-13: the clauses
+  on a permit, on `Incomplete` and on `NotChecked`, the last three
+  clauses of `allows`, and `lemma_rf13_whole_and_checked_in_values`.
+  RF-14: the clauses on a permit, on `StoreNotEncrypted` and on
+  `NotAsked`, and `lemma_rf14_each_use_needs_its_own_fact`. RF-15: the
+  five clauses on the reasons, and `lemma_rf15_what_waiting_cures`.
+  RF-16: the four clauses of `allows` on the purposes. RF-17: the
+  signatures.
+
+- **Mutants**: planned by the specifier, for the independent mutation
+  pass (D84). Misreadings, each applied to the specification function
+  and the body together, with what is meant to catch it: (1) RF-12, a
+  mismatch counts only for an encrypted file that is not the account's
+  own pending one: the clause on `Altered` and RF-12's lemma; (2) RF-12,
+  `Incomplete` is said before `Altered`: the same; (3) RF-13, a pending
+  file need not be whole: the clause on a permit and RF-13's lemma; (4)
+  RF-13, a pending file needs a matching hash: the same; (5) RF-13, a
+  file that is not encrypted needs `Matched`: the same; (6) RF-14, a
+  file that came unencrypted may be kept in an unencrypted store: the
+  clause on `StoreNotEncrypted` and RF-14's lemma; (7) RF-15,
+  `Incomplete` is said before `NotAsked` and `StoreNotEncrypted`: their
+  clauses and RF-15's lemma; (8) RF-15, an unencrypted store is refused
+  as `NotAsked`: both clauses and RF-14's lemma; (9) RF-13, a hash that
+  was not compared refuses nothing: the clause on `NotChecked` and
+  RF-13's lemma; (10) RF-15, `NotChecked` is said before `Incomplete`:
+  their clauses and RF-13's lemma; (11) RF-16, a permit to open a file
+  is one to save it: the clauses of `allows` on `Save` and `Open`.
+  Slips, each in a body alone: (12) RF-16, `allows` does not compare the
+  file; (13) RF-16, it asks for the file or the purpose; (14) RF-16, the
+  permit names another file; (15) RF-12, an altered file is answered
+  `NotChecked`; (16) RF-13, the test of `whole` is left out; (17)
+  `file_permit` always refuses. The specifier ran all 17 against bodies
+  written for the check, in a copy outside the tree with the release's
+  `verus` binary: Verus rejected each, the misreadings at the statements
+  named here among others. That is no substitute for the independent
+  pass.
+
+- **Second check**: missing. The row "Received files" in
+  *Property tests in the shell* says what is owed, by neither Verus role
+  (D77). Its `TODO.md` item is left to the session that launched this
+  one.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Audit** (D89): once, by the verus-auditor (`claude-fable-5-2`), on
+  2026-12-25, before any body. It found the contract sound and what the
+  shell was told to supply wrong in one point: bytes at the place
+  `kept_as` names were said to be `Matched`, while an event could name
+  that place itself and have a server fill it (B889). The bullet now
+  says `NotChecked` until compared. Also after it: the permit names the
+  account beside the file, since two accounts can give two files one
+  key; a reading says that `SendOn` does not ask about the sending
+  account's store; and avatars are to be kept under a permit. Left as
+  they are: that a mismatch is final for the bytes and not for the file,
+  and that showing is no use here.
+
+- **Spec review**: not read by a person. The specifier checked it
+  against rules 3 and 4, D841, D637 and D300, and against the callers in
+  `kyubi-matrix` and `kyubi-ui`, which were read before the contract was
+  written, since the task named them. With the bodies of the check every
+  clause and lemma was proved, so the contract can be met, and a body
+  that always refuses fails. What a permit allows is what is written in
+  clear or leaves the account, so the component belongs on the
+  high-stakes list for RF-12 to RF-16; the owner has not read the
+  clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that the shell's facts are true, and that every
+  function which writes or hands on received bytes takes a permit and
+  asks it first. matrix-sdk puts avatars into the media store by itself,
+  under no permit.
+
+- **Notes**: where bytes came from was proposed as an input of three
+  values and is one flag, `pending`: a file from the server and one from
+  the account's store are answered alike, and a read from the store is
+  no proof of the hash. `Debug` for the new types belongs in `fmt.rs`
+  and is not written yet; the tests will need it.
