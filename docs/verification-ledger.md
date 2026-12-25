@@ -61583,12 +61583,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Component and properties**:
   [165. Quick reactions](verification.md#165-quick-reactions), a new
-  component, QR-1 to QR-9, in a new module,
+  component, QR-1 to QR-10, in a new module,
   `kyubi-core::quick_reactions` (`offered`, `listed`, `well_kept`,
-  `counted`, `menu_step`), for D515 and D516
+  `counted`, `counting`, `menu_start`, `menu_step`), for D515 and D516
   ([decision records](architecture.md#decision-records)). Specified and
-  frozen with stub bodies in the commit "Freeze the spec of quick
-  reactions"; not proved.
+  frozen with stub bodies in `52abc0b14`, and after the audit frozen
+  again with `counting`, `menu_start` and QR-10, every earlier clause
+  unchanged, in the commit "Freeze the spec of quick reactions again";
+  not proved.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -61598,18 +61600,22 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Model and effort**: the specification, `claude-opus-5-6`, as the
   verus-specifier, a subagent of the session that builds D515 and D516
   (Claude Code harness, cloud container), at a reasoning-effort setting
-  of 8. No switch of model; no subagent was started.
+  of 8. The additions after the audit: the same model, role and setting.
+  No switch of model; no subagent was started. The audit: the
+  verus-auditor, on the model its definition sets (Fable 5.2, `high`).
 
-- **Size**: `quick_reactions.rs` 736 lines, 547 without blank and
-  comment lines: 23 specification functions, 9 lemmas and five exec
-  functions, all stubs. In `fmt.rs` 29 lines of `Debug`.
+- **Size**: `quick_reactions.rs` 819 lines, 595 without blank and
+  comment lines: 24 specification functions, 10 lemmas and seven exec
+  functions, all stubs. In `fmt.rs` 35 lines of `Debug`.
 
 - **Effort**: one session. Verus ran in the cloud container, as the
   launching session asked, with `cargo verus focus` on the module. The
   first run found it well formed: 13 verified and 12 errors, which are
   the five stubs and seven of the nine lemmas, all left with empty
   bodies; `lemma_qr4_by_example` and `lemma_qr8_by_example` need no
-  hint. `cargo clippy` of `kyubi-core` with warnings denied,
+  hint. With the additions: 15 verified and 14 errors, the two more
+  being the new stubs; `lemma_qr10_by_example` needs no hint.
+  `cargo clippy` of `kyubi-core` with warnings denied,
   `scripts/verus-api-check.py` and verusfmt 0.7.4 passed. The gate, on
   CI, has not run.
 
@@ -61624,8 +61630,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   QR-5: `lemma_qr5_by_example`, and the clause of `counted`. QR-6 and
   QR-7: `spec_is_next` and `spec_counts` beside the walks,
   `lemma_qr6_by_example` and `lemma_qr7_by_example`. QR-8: the literal
-  clauses of `menu_step`, and `lemma_qr8_by_example`. QR-9: the
-  signatures.
+  clauses of `menu_start` and `menu_step`, and `lemma_qr8_by_example`.
+  QR-9: the signatures. QR-10: the clauses of `counting` that say when
+  each answer is given, and `lemma_qr10_by_example`.
 
 - **Mutants**: planned for the independent mutation pass (D84); none
   run. Misreadings, applied to the specification function and the body
@@ -61658,7 +61665,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   with the place; (22) QR-4, `nth` 0 taken from 1 without a check; (23)
   QR-5, only neighbours compared for a repeat; (24) QR-6, the old entry
   left in; (25) QR-7, the last one dropped also where the reaction was
-  there; (26) QR-8, the end of the row taken from `entries`.
+  there; (26) QR-8, the end of the row taken from `entries`. Added after
+  the audit, misreadings: (27) QR-10, the room's value goes before the
+  account's, so that a room with one of its own is counted while the
+  account's is 0: the clause on `Forget`, and the example; (28) QR-10, a
+  room at 0 deletes the account's counts: the clause on `Skip`, and the
+  example; (29) QR-8, the menu opens on the row wherever there is one:
+  the clause of `menu_start` on `entries > 0`. Slips: (30) QR-10, the
+  two values taken for each other; (31) QR-8, `menu_start` answers the
+  first entry without a look at `entries`, as its stub does.
 
 - **Second check**: missing. The test owed is described in the
   component's row in verification.md's *Property tests in the shell*,
@@ -61678,10 +61693,25 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the literal clauses with small limits: for 23,040 inputs of `offered`
   and 1,102 of `counted` the literal clauses leave exactly one answer,
   and it is that of the walks; and the examples of both hold with the
-  real limits. It is the specifier's own and no second check. The audit
-  (D89) is to come. Not on the high-stakes list: a reaction is sent only
-  where the user presses it, and the counts leave the machine nowhere.
-  Not reviewed by a person.
+  real limits. It is the specifier's own and no second check. Not on the
+  high-stakes list: a reaction is sent only where the user presses it,
+  and the counts leave the machine nowhere. Not reviewed by a person.
+
+  The verus-auditor (D89) read the first freeze, `52abc0b14`, before any
+  proof. The specifier had its findings and what was decided on each
+  from the session that started both, not the auditor's report. It found
+  no wrong rule and two that no contract held, both accepted: (1) where
+  the menu opens was a specification function that no exec function
+  gave, so the shell would have decided it: `menu_start`; (2) whether a
+  reaction is counted, and when the counts go, was a comparison left to
+  the shell, and D516 did not say what holds where the setting is 0 for
+  the account and above 0 for a room: D516 now says it, in `ab326d3ee`,
+  and `counting` gives it, with QR-10. It named two readings, that the
+  row is one line and that new reactions can push one another out once
+  64 counts are 2 or more; both are accepted and written down as
+  readings 8 and 9. Each new clause was checked against D515 and D516 as
+  amended, and each new stub fails its contract. The additions have not
+  been audited.
 
 - **Upgrade breakage**: none yet.
 

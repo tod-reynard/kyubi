@@ -9022,8 +9022,14 @@ impl fmt::Debug for crate::room_sidebar::RoomSidebar {
     }
 }
 
-// The quick reactions (QR-1 to QR-9): the shell's own numbers, places and
+// The quick reactions (QR-1 to QR-10): the shell's own numbers, places and
 // counts, never an emoji.
+debug_variants!(crate::quick_reactions::Counting {
+    Count,
+    Skip,
+    Forget
+});
+
 impl fmt::Debug for crate::quick_reactions::Use {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Use")

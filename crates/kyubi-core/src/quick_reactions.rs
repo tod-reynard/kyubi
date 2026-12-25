@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The quick reactions (D515, D516): which are offered for a message, which one
-//! a key sends, how the account's most used ones are counted, and the moves in
-//! a menu that has a row of them above its entries.
+//! a key sends, how the account's most used ones are counted and where they are
+//! not, and the moves in a menu that has a row of them above its entries.
 //!
 //! Component 165 of [verification.md](../../../docs/verification.md),
-//! properties QR-1 to QR-9. The shell gives each meaning of a reaction key a
+//! properties QR-1 to QR-10. The shell gives each meaning of a reaction key a
 //! number of its own, so no text comes in here.
 use vstd::prelude::*;
 
@@ -51,6 +51,18 @@ pub enum MenuPlace {
     Quick(usize),
     /// An entry, from 0.
     Entry(usize),
+}
+
+/// What becomes of the account's counts where a reaction is sent, or where the
+/// setting is looked at (D516).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Counting {
+    /// What is sent is counted, and what is stored stays.
+    Count,
+    /// What is sent is not counted, and what is stored stays.
+    Skip,
+    /// What is sent is not counted, and what is stored is deleted.
+    Forget,
 }
 
 /// The part of the user's list that counts: its first [`LISTED`] entries.
@@ -408,6 +420,18 @@ pub open spec fn spec_menu_step(
     }
 }
 
+/// QR-10. What becomes of the counts, where the setting is `account` for the
+/// account as a whole and `room` for the room.
+pub open spec fn spec_counts_become(account: usize, room: usize) -> Counting {
+    if account == 0 {
+        Counting::Forget
+    } else if room == 0 {
+        Counting::Skip
+    } else {
+        Counting::Count
+    }
+}
+
 /// Decides which quick reactions are offered for a message (D515). `list` is
 /// the user's, in order, `None` for an entry that is no emoji or not to be had
 /// in the room. `used` are the reactions to be had in the room among the
@@ -484,6 +508,51 @@ pub fn counted(uses: &[Use], key: u64) -> (r: Vec<Use>)
     let _ = uses;
     let _ = key;
     Vec::new()
+}
+
+/// What becomes of the account's counts when a reaction is sent, or when the
+/// setting is looked at (D516). `account` is `timeline.most_used_reactions` for
+/// the account as a whole and `room` the same for the room the reaction is sent
+/// in; where no room is in question both are the account's.
+///
+/// - QR-10: at 0 for the account they are deleted and nothing is counted,
+///   whatever the room says; at 0 for the room alone what is sent there is not
+///   counted and the others stay; otherwise it is counted.
+/// - QR-9: the function has no precondition and never panics.
+pub fn counting(account: usize, room: usize) -> (r: Counting)
+    ensures
+        r == spec_counts_become(account, room),
+        // QR-10, each answer exactly where it is due.
+        r is Forget <==> account == 0,
+        r is Skip <==> account > 0 && room == 0,
+        r is Count <==> account > 0 && room > 0,
+{
+    // A stub until the verus-prover writes the body: nothing is counted.
+    let _ = account;
+    let _ = room;
+    Counting::Skip
+}
+
+/// Where a menu with a row of `quick` quick reactions above its `entries`
+/// entries opens (D515).
+///
+/// - QR-8: on its first entry, so that `enter` never sends a reaction nobody
+///   pointed at, and without any entry on the first quick reaction.
+/// - QR-9: the function has no precondition and never panics.
+pub fn menu_start(quick: usize, entries: usize) -> (r: MenuPlace)
+    ensures
+        r == spec_menu_start(quick, entries),
+        // QR-8. No reaction is selected where there is an entry.
+        entries > 0 ==> r == MenuPlace::Entry(0),
+        entries == 0 && quick > 0 ==> r == MenuPlace::Quick(0),
+        entries == 0 && quick == 0 ==> r == MenuPlace::Entry(0),
+        // QR-8. A menu that has a place never opens outside it.
+        quick > 0 || entries > 0 ==> spec_in_menu(r, quick, entries),
+{
+    // A stub until the verus-prover writes the body: always the first entry.
+    let _ = quick;
+    let _ = entries;
+    MenuPlace::Entry(0)
 }
 
 /// The place a step leads to in a menu with a row of `quick` quick reactions
@@ -730,6 +799,20 @@ pub proof fn lemma_qr8_by_example()
         spec_menu_step(MenuPlace::Quick(2), GridStep::Down, 4, 0) == MenuPlace::Quick(0),
         spec_menu_step(MenuPlace::Quick(2), GridStep::Up, 4, 0) == MenuPlace::Quick(0),
         spec_menu_step(MenuPlace::Quick(2), GridStep::Left, 4, 0) == MenuPlace::Quick(1),
+{
+}
+
+/// QR-10, by example: a room with a value of its own counts nothing where the
+/// account's is 0, a room at 0 costs the account no count, and where the
+/// account's value stands for both the counts are kept or go.
+pub proof fn lemma_qr10_by_example()
+    ensures
+        spec_counts_become(0, 3) == Counting::Forget,
+        spec_counts_become(3, 0) == Counting::Skip,
+        spec_counts_become(3, 1) == Counting::Count,
+        spec_counts_become(1, 9) == Counting::Count,
+        spec_counts_become(0, 0) == Counting::Forget,
+        spec_counts_become(3, 3) == Counting::Count,
 {
 }
 
