@@ -717,7 +717,7 @@ fn trying_again_asks_before_it_notifies_anyone(cx: &mut TestAppContext) {
         home.cx.run_until_parked();
         assert_eq!(home.stage(), Some("asking"));
         assert_eq!(home.calls(), [said]);
-        assert!(home.one.out().is_empty());
+        assert_eq!(home.one.out(), Vec::<String>::new());
         home.keys("ctrl-enter");
         assert_eq!(home.one.body(), first);
         home.one.end(home.cx, true);

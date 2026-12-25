@@ -2497,7 +2497,7 @@ impl Workspace {
                 profile: running.profile,
                 composer: running.composer,
                 text: if gone {
-                    running.text.as_names()
+                    running.text.names_only()
                 } else {
                     running.text
                 },
@@ -2576,7 +2576,7 @@ impl Workspace {
         ];
         for (author, text) in texts.into_iter().flatten() {
             if index(author) == Some(account) {
-                *text = std::mem::take(text).as_names();
+                *text = std::mem::take(text).names_only();
             }
         }
         if let Some(unsent) = self.broadcasts.unsent.as_mut() {

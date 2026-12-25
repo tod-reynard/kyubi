@@ -197,7 +197,7 @@ impl DraftText {
     /// The same text, with every person, room and custom emoji as its name.
     /// Only `@room` still notifies.
     #[must_use]
-    pub fn as_names(self) -> Self {
+    pub fn names_only(self) -> Self {
         let mut text = self.for_any_account();
         for DraftMention { to, .. } in &mut text.mentions {
             if matches!(to, MentionTo::Link(_)) {
@@ -409,7 +409,7 @@ mod tests {
             assert_eq!(draft.people(), people, "{draft:?}");
             assert_eq!(draft.calls_room(), everyone, "{draft:?}");
             assert_eq!(draft.clone().for_any_account().mentions[0].to, *carried);
-            assert_eq!(draft.as_names().mentions[0].to, *named);
+            assert_eq!(draft.names_only().mentions[0].to, *named);
         }
     }
 

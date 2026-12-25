@@ -6519,3 +6519,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: laid out as the check prints it, in this entry's
   commit. No clause changes.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `check.yml` on the mentions of a broadcast, slip
+
+- **Check**: `check.yml`'s clippy and `just md-check`, on a push before
+  the landing.
+- **Change under test**: D236's last fixes.
+- **What failed**: `wrong_self_convention` on a new
+  `DraftText::as_names` that takes `self`, and MD013 on a paragraph of
+  D235.
+- **Cause**: clippy had run before the method was added, and `rumdl` had
+  formatted the other changed files only.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: the method is `names_only`, and the paragraph is
+  wrapped.
+- **Model**: `claude-opus-5-6`, in Claude Code.
