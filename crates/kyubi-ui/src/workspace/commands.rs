@@ -288,6 +288,11 @@ impl Workspace {
         );
         needs(self.inbox.can_mark(), &["notifications::MarkAllRead"]);
         needs(
+            self.privacy_can_act(),
+            &["privacy::Fix", "privacy::Dismiss"],
+        );
+        needs(self.privacy_account().is_some(), &["privacy::Check"]);
+        needs(
             self.manager_selection(panel.raw()).is_some(),
             &[
                 "account_manager::RenameDevice",

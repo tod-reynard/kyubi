@@ -75,6 +75,8 @@ account.quote_answered info answer:string
 account.focus_failed warn stage:string
 account.report_sent info subject:string
 account.report_failed warn subject:string,error:string
+account.exposure_checked info devices:boolean,profile:boolean,bound:boolean
+account.time_zone_cleared info ok:boolean
 account.device_renamed info confirmed:boolean
 account.device_rename_failed warn error:string
 account.devices_listed info ok:boolean,devices:number

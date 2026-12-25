@@ -11051,6 +11051,162 @@ Reason: a room that cares about this needs to find such messages without
 opening each one. Without the power to delete them, a mark would only
 point at people.
 
+### D590. The privacy dashboard: one view of what the profile's accounts give away (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for the privacy dashboard to be built, by
+its [plan](plans/privacy-dashboard.md) and the design mockup
+([design/mockups/workspace.html](design/mockups/workspace.html), the
+privacy scene).
+
+- **One view for the window's profile** (D134, D240). It lists what is
+  exposed as findings, each with who can see it, how serious it is and a
+  button that leads to the remedy. Above them stands one line per
+  account: how it reaches its homeserver, and what the homeserver says
+  it saw.
+
+- **Two sources, kept apart.** What kyubi knows by itself (settings, the
+  registry, room lists, the device names and signatures the crypto store
+  already has) is always up to date and sends nothing, so there is no
+  button to run a local audit (the mockup has one). What only the
+  homeserver knows is asked for by the user (D591). An account that was
+  not asked says so, and the view never says that nothing is exposed: it
+  says what it looked at.
+
+- **How serious** a finding is follows from who can use it
+  (**proposed**). *High*: it links accounts of two profiles, which are
+  meant to be unlinkable (D134), or says who or where the user is to
+  people outside. *Medium*: it narrows that down, or is easy to do away
+  with. *Info*: worth knowing, and may be wanted.
+
+  | Finding | Severity |
+  |---|---|
+  | Accounts of this and another profile come from one address (both direct, or one proxy) | High |
+  | An account of another profile has the same display name | High |
+  | An account of another profile is on the same homeserver | Medium |
+  | An account of another profile is in some of the same rooms | Medium |
+  | Accounts of this profile share an address, a display name, a homeserver or rooms | Info |
+  | A device's public name holds this computer's name, the user's name on it, the account's user name or its homeserver | High |
+  | A device's public name says which app or system it runs | Medium |
+  | A device has some other public name | Info |
+  | Another device was not seen for 90 days, or is not signed by the account's identity | Medium |
+  | The profile publishes a time zone, which kyubi never does | High |
+  | Email addresses or phone numbers are bound to the account | Info |
+  | Direct chats without encryption | Medium |
+  | A setting is less safe than kyubi's default, here or in single rooms | Medium |
+  | The user's own pictures say where they were taken, as far as kyubi looked at them (D580) | High |
+  | They carry only other data, such as the camera | Medium |
+  | The key pool is on for several accounts of the profile, which is the default (D46) | Info |
+
+  The mockup calls one homeserver for two accounts of one profile
+  Medium. D134 made the profile the boundary since then, so within one
+  it is Info.
+
+- **Another profile is never named.** A finding across profiles says
+  that an account of another profile is concerned, not which account nor
+  which profile: the window is one profile's, and may be on a shared
+  screen. The remedy is to act on the account that is here.
+
+- **Findings that several accounts share stand once**, with all the
+  accounts named, instead of once per pair. Shared rooms are one line
+  for the whole profile: how many rooms hold more than one of its
+  accounts, and which accounts those are.
+
+- **A device that cannot be signed** counts as not signed: a session of
+  the account that has no device keys at all, as the homeserver's list
+  shows it, is as unvouched for as one that nobody signed. Where kyubi
+  does not know the account's identity it says nothing.
+
+- **The comparison is made in memory**, between hashes, and only a
+  dismissal is written to disk, sealed (D593). An account of a profile
+  that was not active since kyubi started has no known name and rooms,
+  which the view says; its homeserver and its route are in the registry.
+
+- **What the dashboard changes itself** is a setting back to its default
+  (D592) and the published time zone. Devices, the connection and
+  encryption belong to the account manager (D540), and the buttons lead
+  there.
+
+- **The status bar** says how many High findings are open, in the
+  warning colour, and nothing at zero (**proposed**; the plan's first
+  open question). A press opens the dashboard with those findings
+  listed.
+
+- **The core decides** what is a finding, how serious it is, what a
+  dismissal covers (D593) and what the status bar counts, from numbers
+  that stand for names (`kyubi_core::privacy_audit`,
+  [verification.md §126](verification.md#126-the-privacy-audit)).
+
+Addresses, names of devices, bound addresses, user IDs and homeservers
+are drawn, and are in no label, accessibility ID, snapshot or log (D22,
+D92).
+
+### D591. The dashboard asks a homeserver only when told to, for one account at a time (accepted; the choices listed as proposed are proposed)
+
+- **Nothing on opening**, nor when a view comes back with its window.
+  The *Check* button of an account sends three requests to its own
+  homeserver: its devices (`GET /devices`), its own profile and the
+  addresses bound to it (`GET /account/3pid`). *Check all* lets the
+  accounts of the profile take turns, with the same random gaps between
+  them as "Mark all read" has (D431).
+- **An answer is kept in memory** until the account leaves the window or
+  kyubi ends, with the time it came. How long a device was not seen is
+  counted up to that time, not to now.
+- **What the homeserver last saw** is the address and the time it gives
+  for this device. The address is drawn masked until the user asks for
+  it, and is masked again when the window loses the focus
+  (**proposed**). A masked address keeps nothing of itself: the mockup's
+  first two parts of an IPv4 address name the provider, and often the
+  region. A homeserver may leave the address out or give that of its own
+  proxy, and the time may lag, which the view says.
+- **No third party is asked.** Looking up an address, and asking an
+  outside service what address it sees, come with the plan's third phase
+  and their own review (D16).
+
+### D592. A relaxed setting is one less safe than its default (accepted; the choices listed as proposed are proposed)
+
+- **Every setting with a safety order** that is tagged `privacy`,
+  `security` or `network` is compared with its default by that order
+  (SR-3). A setting registered later is covered without a change to the
+  dashboard. A setting stricter than its default is no finding, nor is a
+  default that is not the strictest value: the defaults are kyubi's own
+  recommendation, and the dashboard shows where the user left it.
+- **Per account**, as the setting resolves for the account outside any
+  room. Rooms and spaces that set a less safe value of their own are
+  counted, not named.
+- **Restore the default** undoes every place that loosens the setting
+  for the profile's accounts: a value in an account's or the profile's
+  file is taken out, and over one in the application file, or in a
+  profile this one extends, the profile gets the default as its own
+  value, so that the other profiles stay as they are (**proposed**).
+  Only a profile that extends this one follows it, as the user set it
+  up. What a policy, the command line or a session toggle holds is left,
+  and the answer says so: a toggle holds for the whole process, so
+  clearing it would reach other profiles. Rooms' own values are taken
+  out by a button of their own, since each was a choice for that room;
+  `enter` never presses that button. A room that sets such a value in
+  two places, one of them a text file or a condition, is left to the
+  user.
+
+### D593. A finding can be dismissed until it gets worse (accepted; the choices listed as proposed are proposed)
+
+- **Dismissed findings** leave the list and the status bar's count. A
+  line at the foot says how many there are and shows them again, each
+  with a button to bring it back.
+- **What a dismissal covers** is that finding for those accounts and no
+  more. It comes back when another account joins it, one of another
+  profile included, when its number grows (more bound addresses, more
+  rooms with a value of their own), when it becomes more serious, when
+  what the accounts have in common is another address, name or
+  homeserver than before, or, for a device, when its name changes or it
+  has a reason it did not have. That accounts share more rooms than
+  before, or share them with another account of another profile, does
+  not bring it back (**proposed**): that changes with every room joined.
+- **Kept with the profile's window** in the sealed `windows.enc` (D32),
+  by hashes alone: of the accounts' `acct-id`s, and of what they are
+  about, a device's ID and name, or the address, name or homeserver in
+  common. An account that is removed or moved to another profile takes
+  its dismissals with it.
+
 ### D600. How thick the icons' lines are is a setting (accepted)
 
 The owner asked on 2026-12-23 whether the thickness that

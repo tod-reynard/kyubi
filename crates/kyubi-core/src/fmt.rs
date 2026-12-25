@@ -8255,6 +8255,264 @@ impl fmt::Debug for crate::text_file::RowModel {
     }
 }
 
+// The privacy audit (PD-1 to PD-14). What stands for an address, a name or a
+// server, and the time a device was seen, are not printed, and neither is the
+// number an account or a device has beyond this start of the app (D22, D30).
+debug_variants!(crate::privacy_audit::Severity { High, Medium, Info });
+
+debug_variants!(crate::privacy_audit::Shared {
+    Address,
+    Name,
+    Server
+});
+
+debug_variants!(crate::privacy_audit::DeviceName {
+    Unnamed,
+    Reveals,
+    Software,
+    Other
+});
+
+debug_variants!(crate::privacy_audit::Section {
+    Between,
+    Devices,
+    Profile,
+    Settings
+});
+
+debug_variants!(crate::privacy_audit::OwnValue {
+    Keep,
+    Remove,
+    SetDefault
+});
+
+debug_variants!(crate::privacy_audit::Kind {
+    Address,
+    Name,
+    Server,
+    SharedRooms,
+    RoomsElsewhere,
+    KeyPool,
+    Device,
+    TimeZone,
+    Bound,
+    PlainChats,
+    Pictures,
+    Relaxed
+});
+
+debug_model!(
+    crate::privacy_audit::FindingModel => "FindingModel",
+    crate::privacy_audit::ListedModel => "ListedModel",
+    crate::privacy_audit::MarkModel => "MarkModel",
+    crate::privacy_audit::PlaceValues => "PlaceValues",
+);
+
+impl fmt::Debug for crate::privacy_audit::AccountFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AccountFacts")
+            .field("has_address", &self.address.is_some())
+            .field("has_name", &self.name.is_some())
+            .field("timezone", &self.timezone)
+            .field("bound", &self.bound)
+            .field("plain_chats", &self.plain_chats)
+            .field("places", &self.places)
+            .field("others", &self.others)
+            .field("pool", &self.pool)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::privacy_audit::Elsewhere {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Elsewhere")
+            .field("servers_count", &self.servers.len())
+            .field("addresses_count", &self.addresses.len())
+            .field("names_count", &self.names.len())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::privacy_audit::RoomFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RoomFacts")
+            .field("accounts", &self.accounts)
+            .field("elsewhere", &self.elsewhere)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::privacy_audit::DeviceFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DeviceFacts")
+            .field("account", &self.account)
+            .field("this", &self.this)
+            .field("name", &self.name)
+            .field("has_seen", &self.seen.is_some())
+            .field("signed", &self.signed)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::privacy_audit::SettingAt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SettingAt")
+            .field("looser", &self.looser)
+            .field("rooms", &self.rooms)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::privacy_audit::SettingFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SettingFacts")
+            .field("accounts", &self.accounts)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::privacy_audit::Facts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Facts")
+            .field("accounts_count", &self.accounts.len())
+            .field("elsewhere", &self.elsewhere)
+            .field("rooms_count", &self.rooms.len())
+            .field("devices_count", &self.devices.len())
+            .field("settings_count", &self.settings.len())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::privacy_audit::Finding {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Common {
+                what,
+                accounts,
+                elsewhere,
+            } => f
+                .debug_struct("Common")
+                .field("what", what)
+                .field("accounts", accounts)
+                .field("elsewhere", elsewhere)
+                .finish(),
+            Self::SharedRooms { accounts, rooms } => f
+                .debug_struct("SharedRooms")
+                .field("accounts", accounts)
+                .field("rooms", rooms)
+                .finish(),
+            Self::RoomsElsewhere { account, rooms } => f
+                .debug_struct("RoomsElsewhere")
+                .field("account", account)
+                .field("rooms", rooms)
+                .finish(),
+            Self::KeyPool { accounts } => f
+                .debug_struct("KeyPool")
+                .field("accounts", accounts)
+                .finish(),
+            Self::Device {
+                device,
+                account,
+                name,
+                stale,
+                unsigned,
+            } => f
+                .debug_struct("Device")
+                .field("device", device)
+                .field("account", account)
+                .field("name", name)
+                .field("stale", stale)
+                .field("unsigned", unsigned)
+                .finish(),
+            Self::TimeZone { account } => f
+                .debug_struct("TimeZone")
+                .field("account", account)
+                .finish(),
+            Self::Bound { account, count } => f
+                .debug_struct("Bound")
+                .field("account", account)
+                .field("count", count)
+                .finish(),
+            Self::PlainChats { account, count } => f
+                .debug_struct("PlainChats")
+                .field("account", account)
+                .field("count", count)
+                .finish(),
+            Self::Pictures {
+                account,
+                places,
+                others,
+            } => f
+                .debug_struct("Pictures")
+                .field("account", account)
+                .field("places", places)
+                .field("others", others)
+                .finish(),
+            Self::Relaxed {
+                setting,
+                accounts,
+                room_accounts,
+                in_rooms,
+            } => f
+                .debug_struct("Relaxed")
+                .field("setting", setting)
+                .field("accounts", accounts)
+                .field("room_accounts", room_accounts)
+                .field("in_rooms", in_rooms)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::privacy_audit::Listed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Listed")
+            .field("finding", &self.finding)
+            .field("severity", &self.severity)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::privacy_audit::Places {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Places")
+            .field("application", &self.application)
+            .field("base", &self.base)
+            .field("profile", &self.profile)
+            .field("account", &self.account)
+            .field("command_line", &self.command_line)
+            .field("session", &self.session)
+            .field("policy", &self.policy)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::privacy_audit::Undoing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Undoing")
+            .field("profile", &self.profile)
+            .field("account", &self.account)
+            .field("held", &self.held)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::privacy_audit::Mark {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Mark")
+            .field("kind", &self.kind)
+            .field("accounts_count", &self.accounts.len())
+            .field("room_accounts_count", &self.room_accounts.len())
+            .field("severity", &self.severity)
+            .field("count", &self.count)
+            .field("others", &self.others)
+            .field("name", &self.name)
+            .field("stale", &self.stale)
+            .field("unsigned", &self.unsigned)
+            .finish_non_exhaustive()
+    }
+}
+
 debug_variants!(crate::levels::Level {
     All,
     Mentions,

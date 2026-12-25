@@ -42,6 +42,7 @@ use tokio::task::JoinSet;
 use tracing::Instrument as _;
 
 use super::actor::AccountEvent;
+use super::linked::Linked;
 use super::media_rules::{MediaGate, Rules};
 use super::received::{Body, is_place, keep, kept};
 use super::room_settings::RoomSettingsLookups;
@@ -344,6 +345,8 @@ impl Avatars {
         Self {
             loader: Loader {
                 gate: MediaGate::new(client.clone(), acct, keys.clone(), settings),
+                acct,
+                linked: None,
                 client,
                 keys,
                 events,
@@ -352,6 +355,14 @@ impl Avatars {
             },
             tasks: JoinSet::new(),
         }
+    }
+
+    /// Records the account's own display name in `linked`, once it is known
+    /// (D590).
+    #[must_use]
+    pub fn recording(mut self, linked: Option<Linked>) -> Self {
+        self.loader.linked = linked;
+        self
     }
 
     /// Starts loading `wants`. The rules are read once for each room, and
@@ -395,6 +406,9 @@ struct Loader {
     /// The account's own avatar, the one that may be asked for without a
     /// room.
     own: Arc<Mutex<Option<AvatarKey>>>,
+    acct: AcctId,
+    /// Where the account's own display name is recorded.
+    linked: Option<Linked>,
 }
 
 impl Loader {
@@ -507,7 +521,11 @@ impl Loader {
         let Ok(avatar) = account.get_avatar_url().await else {
             return;
         };
-        let name = account.get_display_name().await.ok().flatten();
+        let name = account.get_display_name().await;
+        if let (Some(linked), Ok(name)) = (&self.linked, &name) {
+            linked.record_name(self.acct, name.as_deref());
+        }
+        let name = name.ok().flatten();
         tell(name, avatar.as_deref());
     }
 }
