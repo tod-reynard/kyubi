@@ -865,7 +865,8 @@ fn the_line_follows_its_row_through_a_rebuild(cx: &mut TestAppContext) {
     fake.now().at = Some(1012);
     fake.now().oldest = 1001;
     workspace.update(cx, |ws, cx| {
-        ws.timeline_rebuilt(0, RoomKey(1), cx);
+        ws.lists.rebuilt(0, RoomKey(1));
+        ws.reader_page_lost(0, RoomKey(1), cx);
         let values = (1001..=1080).map(|k| message_row(k, false)).collect();
         let carried: Vec<_> = (1..=80).map(|k| (RowKey(k), RowKey(k + 1000))).collect();
         let diffs = vec![VectorDiff::Reset { values }];

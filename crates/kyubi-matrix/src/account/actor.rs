@@ -4613,34 +4613,6 @@ impl Actor {
         }
     }
 
-    /// Answers a question about what is unread. One for the receipt waits
-    /// until what the account's first sync answers say of the room is in its
-    /// timeline, or they have had time to come (D520).
-    async fn unread(&mut self, command: UnreadCommand) {
-        if let UnreadCommand::Receipt { room, .. } = &command
-            && let Some(open) = self.timelines.get(room)
-            && self.heard.waits(open.timeline.room().room_id())
-        {
-            let timeline = Arc::clone(&open.timeline);
-            self.tasks.push(self.heard.hold(command, timeline));
-            return;
-        }
-        let timelines = &self.timelines;
-        let receipts = &self.receipts;
-        unread::command(
-            &self.keys,
-            &mut self.links,
-            |room| {
-                timelines
-                    .get(&room)
-                    .map(|open| (Arc::clone(&open.timeline), open.generation))
-            },
-            |room| receipts.sent(room),
-            command,
-        )
-        .await;
-    }
-
     /// Closes `room`'s live timeline: its forwarding task ends, the room
     /// leaves the room subscriptions, and its next opening builds its rows
     /// under the next generation's keys. An answer to a page request in
@@ -4741,6 +4713,34 @@ impl Actor {
             }
             .in_current_span(),
         ));
+    }
+
+    /// Answers a question about what is unread. One for the receipt waits
+    /// until what the account's first sync answers say of the room is in its
+    /// timeline, or they have had time to come (D520).
+    async fn unread(&mut self, command: UnreadCommand) {
+        if let UnreadCommand::Receipt { room, .. } = &command
+            && let Some(open) = self.timelines.get(room)
+            && self.heard.waits(open.timeline.room().room_id())
+        {
+            let timeline = Arc::clone(&open.timeline);
+            self.tasks.push(self.heard.hold(command, timeline));
+            return;
+        }
+        let timelines = &self.timelines;
+        let receipts = &self.receipts;
+        unread::command(
+            &self.keys,
+            &mut self.links,
+            |room| {
+                timelines
+                    .get(&room)
+                    .map(|open| (Arc::clone(&open.timeline), open.generation))
+            },
+            |room| receipts.sent(room),
+            command,
+        )
+        .await;
     }
 
     /// A command about mutes, or a question of what notifies. A question

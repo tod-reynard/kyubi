@@ -782,15 +782,14 @@ impl Workspace {
         }
     }
 
-    /// The timeline of (`account`, `room`) was built again: its watch goes,
-    /// and with it the answer to a page that was asked for.
-    pub(super) fn timeline_rebuilt(
+    /// The timeline of (`account`, `room`) was built again and its watch is
+    /// gone, and with it the answer to a page that its readers wait for.
+    pub(super) fn reader_page_lost(
         &mut self,
         account: usize,
         room: RoomKey,
         cx: &mut Context<'_, Self>,
     ) {
-        self.lists.rebuilt(account, room);
         let lost = PageOutcome::Loaded {
             reached_start: false,
         };

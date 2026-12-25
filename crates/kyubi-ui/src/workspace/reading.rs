@@ -42,7 +42,7 @@ use kyubi_matrix::account::unread::{
 };
 use tokio::sync::oneshot;
 
-use super::page_turns::AskedBy;
+use super::page_turns::{Ask, AskedBy};
 use super::staged::InPlace as _;
 use super::timeline_list::{OnScreen, reveal_row, screen_of};
 use super::{PanelId, PanelKind, Workspace};
@@ -568,6 +568,14 @@ impl Workspace {
     ) {
         for panel in self.awaiting(account, room, cx) {
             self.ask_reader(panel, Why::Looks(Some(outcome)), cx);
+        }
+    }
+
+    /// `ask` ends unsent, as a failure, which a reader that looks for where
+    /// it stopped hears too (D520).
+    pub(super) fn reader_unasked(&mut self, ask: &Ask, cx: &mut Context<'_, Self>) {
+        if let Ask::Timeline { account, room, .. } = ask {
+            self.reader_page(*account, *room, PageOutcome::Failed, cx);
         }
     }
 

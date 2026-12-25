@@ -3059,23 +3059,27 @@ impl Workspace {
                             this.status = Some(LINK_DONE.into());
                         }
                     }
+                    // Within the room the link is in, there is a way back to it
+                    // (D521).
+                    Ok(Ok(LinkTarget::Room {
+                        room,
+                        event: Some(LinkedEvent::Row(to)),
+                    })) if this.panel_numbered(panel).is_some_and(|at| {
+                        this.panel_kind(at) == PanelKind::Timeline(account, room)
+                    }) =>
+                    {
+                        let from = row.map(|r| r.0);
+                        let there = this
+                            .panel_numbered(panel)
+                            .is_some_and(|at| this.jump_to_row(at, to, from, AskedBy::Later, cx));
+                        this.status =
+                            (!there).then(|| "Refused: that message is not here any more".into());
+                    }
                     Ok(Ok(LinkTarget::Room { room, event })) => {
                         let message = chat.map(|chat| this.chat_opens(chat, window, cx));
                         this.status = None;
                         this.open_room(account, room, OpenKind::Target, window, cx);
-                        let here = this.layout.focused_panel();
-                        match event {
-                            // Within the room the link was in, there is a way
-                            // back to it (D521).
-                            Some(LinkedEvent::Row(to)) if here.raw() == panel => {
-                                if !this.jump_to_row(here, to, row.map(|r| r.0), AskedBy::Later, cx)
-                                {
-                                    this.status =
-                                        Some("Refused: that message is not here any more".into());
-                                }
-                            }
-                            event => this.go_to_linked(account, room, event, window, cx),
-                        }
+                        this.go_to_linked(account, room, event, window, cx);
                         if let Some(message) = message {
                             this.carry(account, room, message, cx);
                         }
