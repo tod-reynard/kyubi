@@ -65,6 +65,7 @@ use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::attachments::{Attachment, Done, PrepareError, Review, ReviewedFile};
 use kyubi_matrix::account::rows::RoomKey;
 
+use super::badges::Badged as _;
 use super::broadcast::{ForwardRoom, SeveralFile, rooms_text};
 use super::key_tip::Words;
 use super::navigator_view::id_wrap;
@@ -1124,7 +1125,7 @@ impl Workspace {
     ) -> AnyElement {
         let t = &self.tokens;
         let named = action.boxed_clone();
-        let tip = self.key_tip_in(
+        let tip = self.badge_tip_in(
             Words::OnButton(label.into()),
             vec![caption.clone()],
             move |_| vec![named.boxed_clone()],
@@ -1147,7 +1148,7 @@ impl Workspace {
             .aria_label(label)
             .aria_toggled(on.into())
             .pressable(id, click_all(p, vec![action]))
-            .tooltip(tip)
+            .key_tipped(tip)
             .cursor_pointer()
             .flex()
             .flex_row()

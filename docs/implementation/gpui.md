@@ -392,15 +392,16 @@ keyboard ([Q344](../open-questions.md#for-the-user)):
   `simulate_keystrokes` parses what it is given, so a test proves that a
   binding is there for both forms, not what a platform reports.
 
-So `kyubi`'s shifted digit chords are bound as written and, on Linux and
-macOS, again with the US layout's shifted character (`keymap.rs`,
-`digit_rows`). Linux and macOS on other layouts report other characters,
-which neither form matches. Since D119 (2026-12-20) Windows has the
-written form alone: the layout mapping already makes it match, and a
-typed form such as `ctrl-@` would map to the key that types `@`, which
-is `AltGr` (`ctrl-alt`) on German and other layouts. The keymap is built
-for the system `cx.platform_info().os` names (`keymap::defaults_for`),
-so a test can walk each system's table.
+So `kyubi`'s shifted digit chords are bound as written and, on Linux,
+again with the US layout's shifted character (`keymap.rs`, `list_rows`).
+Linux on other layouts reports other characters, which neither form
+matches. Since D119 (2026-12-20) Windows has the written form alone: the
+layout mapping already makes it match, and a typed form such as `ctrl-@`
+would map to the key that types `@`, which is `AltGr` (`ctrl-alt`) on
+German and other layouts. Since D860 (2026-12-23) the only such chords
+are `alt-shift-1` … `alt-shift-9`, which open rooms; macOS has none. The
+keymap is built for the system `cx.platform_info().os` names
+(`keymap::defaults_for`), so a test can walk each system's table.
 
 ### Which-key
 
@@ -778,10 +779,12 @@ own would not last, and a test that needs the zoom drawn puts the
 workspace under a `Root`. A `list` keeps each row's height, so a new
 zoom needs `ListState::remeasure`. A paint closure turns a size into
 pixels with `to_pixels(window.rem_size())`. A new button takes its
-tooltip from `Workspace::key_tip`, which adds its key. The bundled faces
-are `crate::assets::{SANS, MONO}`, added to the text system before the
-first window. A row's parts that depend on its width, such as its
-buttons, ask a `container_query`.
+tooltip and its key's badge from `Workspace::badge_tip`, passed to
+`key_tipped`; a button that each row has takes `Workspace::key_tip`, the
+tooltip with its key alone. The bundled faces are
+`crate::assets::{SANS, MONO}`, added to the text system before the first
+window. A row's parts that depend on its width, such as its buttons, ask
+a `container_query`.
 
 Themes are read by `kyubi_settings::theme` (files, schema, colours) and
 `kyubi_ui::theme::library` (bundled and user themes, `extends`, faults).
