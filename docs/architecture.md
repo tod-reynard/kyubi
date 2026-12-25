@@ -11989,10 +11989,11 @@ decides (`folder_step`, ST-23).
   **A keyring that does not open changes nothing**: accounts that were
   added since the move have their keys in the keyring alone, so going
   back to the file for one bad start would shut them out. The window
-  says what is wrong, and that renaming the file by hand is the way back
-  if the keyring is gone for good. The file is no more than the disk
-  held all the time. The move is refused where the keyring holds another
-  state key.
+  says what is wrong, and has a button that puts the file back if the
+  keyring is gone for good
+  (*since 2026-12-25; before, the user had to rename the file by hand*).
+  The file is no more than the disk held all the time. The move is
+  refused where the keyring holds another state key.
 - **After a second move to a passphrase** the first one's file may open
   with a passphrase that was given up. It goes at the first start in
   which the new `keys.enc` has opened and holds every key on the disk,

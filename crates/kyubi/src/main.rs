@@ -1171,10 +1171,6 @@ fn main() -> ExitCode {
         },
         (Some(ask), _) => Ready::Locked(ask, note, Box::new(start), Box::new(settings)),
         (None, Secrets::Passphrase(ask)) => {
-            let note = note.or_else(|| {
-                (ask == PassphraseStart::Refuse && key_move::old_file_left(&start.dirs.data))
-                    .then_some(OLD_FILE_HELPS)
-            });
             Ready::Locked(Ask::Start(ask), note, Box::new(start), Box::new(settings))
         }
     };
@@ -1233,12 +1229,6 @@ fn main() -> ExitCode {
         ExitCode::SUCCESS
     }
 }
-
-/// What the window adds where the keyring did not open and the key file from
-/// before the keys moved there is still kept (D634). Kyubi does not go back to
-/// it by itself: accounts that were added since have their keys in the keyring
-/// alone.
-const OLD_FILE_HELPS: &str = "If the keyring is gone for good: the file keys.enc.old in Kyubi's data folder still opens with your earlier passphrase. Rename it to keys.enc, and Kyubi asks for that at its next start.";
 
 /// What the application leaves for the end of the process.
 #[derive(Default)]
@@ -1604,7 +1594,11 @@ fn unlock(
             };
             let settings = cx.remove_global::<kyubi_ui::settings::SettingsGlobal>().0;
             match start.open(settings, store, Vec::new()) {
-                Ok(opened) => opened.show(&left_later, before.take(), cx),
+                Ok(opened) => {
+                    // It may have begun as a start that was refused.
+                    left_later.failed.set(false);
+                    opened.show(&left_later, before.take(), cx);
+                }
                 Err(reason) => {
                     let _reported = refuse(&reason);
                     left_later.failed.set(true);

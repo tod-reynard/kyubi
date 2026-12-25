@@ -5598,7 +5598,8 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       encrypted log files with `kyubi logs`, the check of the data
       folders, and received media kept off the disk. *Built 2026-12-25:*
       a permit of the core for each use of a received file (D638), and
-      keys in locked memory (D639). Left:
+      keys in locked memory (D639), and a button for the way back to an
+      old key file (D634). Left:
 
       - **Keyrings.** Windows Credential Manager and Secret Service
         outside a sandbox let every program of the user read the keys;
@@ -5614,10 +5615,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       - The lock and sleep reports of Windows and macOS looked at on
         such a machine; and whether a screen reader reaches a kyubi
         whose access list keeps other programs out, on Windows.
-
-      - A button for the way back to an old key file, where the keyring
-        is gone for good; the window only says which file to rename
-        (D634).
 
       Done when each is built or ruled out.
 

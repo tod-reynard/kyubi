@@ -136,6 +136,11 @@ enum Form {
     New,
     /// The keys are in a keyring that did not open.
     Refuse,
+    /// The same, where the key file from before they moved there is kept
+    /// (D634).
+    RefuseOrGoBack,
+    /// Whether to go back to that file.
+    GoBack,
     Protect,
     Change,
     ToKeyring,
@@ -164,7 +169,7 @@ impl Form {
             Self::Enter | Self::EnterAgain | Self::ToKeyring => &[PASSPHRASE],
             Self::New | Self::Protect => &[NEW, AGAIN],
             Self::Change => &[("Passphrase now", "kyubi.unlock.passphrase"), NEW, AGAIN],
-            Self::Refuse | Self::Over | Self::PutAside => &[],
+            Self::Refuse | Self::RefuseOrGoBack | Self::GoBack | Self::Over | Self::PutAside => &[],
         }
     }
 
@@ -174,7 +179,7 @@ impl Form {
             Self::Enter | Self::EnterAgain | Self::ToKeyring => &[Files::Now],
             Self::New | Self::Protect => &[Files::New],
             Self::Change => &[Files::Now, Files::New],
-            Self::Refuse | Self::Over | Self::PutAside => &[],
+            Self::Refuse | Self::RefuseOrGoBack | Self::GoBack | Self::Over | Self::PutAside => &[],
         }
     }
 
@@ -186,6 +191,8 @@ impl Form {
             Self::Change => "Change the passphrase",
             Self::ToKeyring => "Move the keys",
             Self::Over => "Start over",
+            Self::RefuseOrGoBack => "Use my earlier passphrase\u{2026}",
+            Self::GoBack => "Go back to it",
             Self::PutAside => "Start Kyubi again",
             Self::Refuse => return None,
         })
@@ -195,7 +202,7 @@ impl Form {
     fn has_back(self) -> bool {
         matches!(
             self,
-            Self::Protect | Self::Change | Self::ToKeyring | Self::Over
+            Self::Protect | Self::Change | Self::ToKeyring | Self::Over | Self::GoBack
         )
     }
 }
@@ -235,6 +242,8 @@ enum Outcome {
     Protected,
     /// The accounts are in the folder of this name.
     PutAside(String),
+    /// The key file from before the move to the keyring counts again.
+    WentBack,
 }
 
 /// Why a try came to nothing.
@@ -243,6 +252,7 @@ enum Failure {
     KeyFile(KeyFileError),
     Move(MoveError),
     PutAside,
+    GoBack,
 }
 
 impl From<KeyFileError> for Failure {
@@ -308,6 +318,9 @@ fn work(
         (Form::Over, _) => key_move::put_aside(data)
             .map(Outcome::PutAside)
             .map_err(|_io| Failure::PutAside),
+        (Form::GoBack, _) => key_move::put_back(data)
+            .map(|()| Outcome::WentBack)
+            .map_err(|_io| Failure::GoBack),
         _ => opened(PassphraseStore::open(data, now)?),
     }
 }
@@ -366,7 +379,14 @@ impl Unlock {
         let (form, keyring, accounts) = match ask {
             Ask::Start(PassphraseStart::AskExisting) => (Form::Enter, None, Vec::new()),
             Ask::Start(PassphraseStart::AskNew) => (Form::New, None, Vec::new()),
-            Ask::Start(PassphraseStart::Refuse) => (Form::Refuse, None, Vec::new()),
+            Ask::Start(PassphraseStart::Refuse) => {
+                let form = if key_move::old_file_left(&data) {
+                    Form::RefuseOrGoBack
+                } else {
+                    Form::Refuse
+                };
+                (form, None, Vec::new())
+            }
             Ask::Protect { keyring, accounts } => (Form::Protect, Some(keyring), accounts),
             Ask::Change => (Form::Change, None, Vec::new()),
             Ask::ToKeyring { keyring } => (Form::ToKeyring, Some(keyring), Vec::new()),
@@ -426,9 +446,10 @@ impl Unlock {
         if self.working || self.waiting || self.done.is_none() || self.form.submit().is_none() {
             return;
         }
-        if self.form == Form::PutAside {
-            self.end(Opened::StartedOver, cx);
-            return;
+        match self.form {
+            Form::PutAside => return self.end(Opened::StartedOver, cx),
+            Form::RefuseOrGoBack => return self.show(Form::GoBack, window, cx),
+            _ => {}
         }
         let mut typed: Vec<Zeroizing<String>> = self
             .fields
@@ -485,6 +506,7 @@ impl Unlock {
                 self.files = [Vec::new(), Vec::new()];
                 self.show(Form::EnterAgain, window, cx);
             }
+            Ok(Outcome::WentBack) => self.show(Form::Enter, window, cx),
             Ok(Outcome::PutAside(folder)) => {
                 self.show(Form::PutAside, window, cx);
                 self.say(
@@ -550,6 +572,7 @@ impl Unlock {
         }
         match self.keyring.take_if(|_| self.form == Form::Protect) {
             Some(keyring) => self.end(Opened::Keyring(keyring), cx),
+            None if self.form == Form::GoBack => self.show(Form::RefuseOrGoBack, window, cx),
             None => self.show(Form::Enter, window, cx),
         }
     }
@@ -801,6 +824,21 @@ fn words(form: Form) -> (&'static str, &'static [&'static str]) {
                 "Nothing was changed.",
             ],
         ),
+        Form::RefuseOrGoBack => (
+            "Kyubi cannot open your accounts",
+            &[
+                "Their keys are in this computer's keyring, and it did not open. Start or unlock the keyring, then start Kyubi again.",
+                "If the keyring is gone for good, the passphrase that you used before still opens a copy of the keys from that time.",
+                "Nothing was changed.",
+            ],
+        ),
+        Form::GoBack => (
+            "Go back to your earlier passphrase?",
+            &[
+                "Kyubi asks for that passphrase again each time it starts, and no longer looks for the keys in the keyring.",
+                "An account that you added since then has its key in the keyring alone. It stays locked, and you would sign in to it again.",
+            ],
+        ),
     }
 }
 
@@ -818,6 +856,9 @@ fn failure(e: &Failure) -> &'static str {
         Failure::KeyFile(e) => e,
         Failure::PutAside => {
             return "The accounts could not all be put aside. What was moved is in a folder beside the others; try again.";
+        }
+        Failure::GoBack => {
+            return "The earlier key file could not be put back. Nothing was changed.";
         }
         Failure::Move(MoveError::Refused(KeyMoveRefusal::AnothersKeys)) => {
             return "The keyring holds the keys of another Kyubi folder on this computer. Your keys stay where they are.";

@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::storage::PassphraseStart;
+use kyubi_matrix::storage::key_move;
 use kyubi_matrix::storage::{
     AcctId, KEYS_FILE, PassphraseStore, SecretName, SecretStore, StoreError, Stretch,
     key_file_exists,
@@ -207,6 +208,35 @@ fn a_refused_start_asks_for_nothing(cx: &mut TestAppContext) {
             .collect()
     });
     assert_eq!(ids, ["kyubi.unlock.quit"]);
+}
+
+/// Where the keyring is gone and the key file from before the move there is
+/// kept, the window asks before it goes back to it, and `enter` alone does all
+/// of it.
+#[gpui::test]
+fn a_kept_key_file_is_the_way_back_from_a_lost_keyring(cx: &mut TestAppContext) {
+    let dir = TempDir::new();
+    let passphrase = "seven paper cranes";
+    let store = PassphraseStore::create_with(dir.path(), passphrase, QUICK).expect("made");
+    key_move::to_keyring(&store, &Keyring::default(), dir.path()).expect("moved");
+    drop(store);
+    let (shown, cx) = show(PassphraseStart::Refuse, dir.path(), cx);
+    assert_eq!(form(&shown, cx), Form::RefuseOrGoBack);
+    press(actions::Submit, cx);
+    assert_eq!(form(&shown, cx), Form::GoBack);
+    press(actions::Back, cx);
+    assert_eq!(form(&shown, cx), Form::RefuseOrGoBack);
+    assert!(
+        !key_file_exists(dir.path()).expect("a look"),
+        "it only asked"
+    );
+    cx.simulate_keystrokes("enter enter");
+    cx.run_until_parked();
+    assert_eq!(form(&shown, cx), Form::Enter);
+    assert_eq!(shown.opened.get(), 0);
+    fill(&shown, &[passphrase], cx);
+    press(actions::Submit, cx);
+    assert_eq!(shown.with.get(), "file");
 }
 
 /// The system's keyring, in memory.

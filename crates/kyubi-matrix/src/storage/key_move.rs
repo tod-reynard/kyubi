@@ -301,6 +301,27 @@ pub fn old_file_left(data: &Path) -> bool {
     data.join(OLD_KEYS_FILE).try_exists().unwrap_or(true)
 }
 
+/// Puts the old key file back because the user says so, where the keyring that
+/// has the keys now is gone for good. From here on the passphrase from before
+/// the move opens kyubi, and an account that was added since is locked: its
+/// key was in the keyring alone. The caller holds the data directory's lock,
+/// and no account runs.
+///
+/// # Errors
+///
+/// When there is a key file, which is never written over, or no old one, or
+/// it cannot be renamed.
+pub fn put_back(data: &Path) -> std::io::Result<()> {
+    let file = data.join(KEYS_FILE);
+    if file.try_exists()? {
+        return Err(std::io::ErrorKind::AlreadyExists.into());
+    }
+    std::fs::rename(data.join(OLD_KEYS_FILE), &file)?;
+    // Whichever name is there after a power cut, the file is whole.
+    let _tried = flush_name(&file);
+    Ok(())
+}
+
 /// Asks the core what becomes of the old key file, and does it. `place` is
 /// where the keys are, as far as it can be read.
 fn old_file_step(

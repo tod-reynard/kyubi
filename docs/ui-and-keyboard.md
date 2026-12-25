@@ -1928,6 +1928,9 @@ is no workspace yet, so it is no panel and has no palette. Its forms:
 - **Kyubi cannot open your accounts**, where the accounts are sealed
   under a keyring that did not open: no field, and that nothing was
   changed. Kyubi ends with a failure's exit code once it is closed.
+  While the key file from before a move to the keyring is kept, "Use my
+  earlier passphrase…" goes back to it (*built 2026-12-25*). It asks
+  first, since an account that was added after the move stays locked.
 
 Each form that takes a passphrase lists the key files joined to it, by
 their number, with a button to add some and one to forget them. The

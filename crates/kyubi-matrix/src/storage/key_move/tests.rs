@@ -454,6 +454,24 @@ fn a_kept_old_file_is_not_written_over() {
     assert!(first.get(lost).expect("read").is_some());
 }
 
+/// The user can go back to the old file, which opens with every key it had,
+/// and never over a key file that is there.
+#[test]
+fn the_old_file_is_put_back_by_hand() {
+    let made = installation();
+    let _nothing = put_back(made.data()).expect_err("there is no old file");
+    made.lock().expect("moved");
+    let _in_use = put_back(made.data()).expect_err("there is a key file");
+    to_keyring(&made.open(), &made.keyring, made.data()).expect("back");
+    put_back(made.data()).expect("put back");
+    let store = made.open();
+    for acct in &made.accounts {
+        let key = store.get(SecretName::StoreKey(*acct)).expect("read");
+        assert!(key.is_some());
+    }
+    assert!(!old_file_left(made.data()));
+}
+
 /// While the old file is kept, so is a refreshed session beside it, or a
 /// keyring that forgot would cost the sign-in.
 #[test]
