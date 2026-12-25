@@ -5575,6 +5575,76 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       encrypted `KYL1` logs + authenticated `kyubi logs`, cryptographic
       lock teardown, and opaque SQLite files on disk.
 
+- [ ] Privacy-first in-app AI agent ([plan](docs/plans/ai-agent.md),
+      [design mockup](docs/design/mockups/workspace.html),
+      [research/ai-integration.md](docs/research/ai-integration.md),
+      [D16, D17, D20, D23, D25, D46, D134, D146, D462](docs/architecture.md#decision-records);
+      proposed 2026-12-25). *Problem:* using AI helpers for moderation,
+      triage, catch-up or workspace control today requires copying
+      encrypted Matrix traffic into external tools with no data
+      minimisation, no verified permission boundary, no prompt-injection
+      taint guards, and no transparent disclosure of cloud/ZDR limits.
+      *Intended outcome:* an off-by-default agent split into a separate
+      `ai/` workspace (parallels D5) and verified `kyubi-core` policy,
+      taint, handle-translation and script-gating modules (`AI-1`..
+      `AI-22`), supporting multiple providers and privacy tiers (local
+      `kyubi-ai-host` tuned for models like Qwen 4, built-in TEE
+      attestation via `tinfoil-verifier` / `dcap-qvl` / `sev`, first-
+      class NanoGPT Private Mode EHBP and fail-closed ZDR, and external
+      Claude/ChatGPT subscriptions via unmodified user CLIs over ACP
+      `agent-client-protocol` 5.10 with explicit warnings that external
+      CLIs bypass `kyubi-net` and Tor), built-in Exa plus stdio/HTTP MCP
+      (`rmcp` 3.17), editable `system.md` and on-demand `SKILL.md`
+      skills, a VS Code-style right dock / split / tab panel, `/ai`
+      room-context launch, data-minimised obfuscated tools (`<room::…>`,
+      `<user::…>`, `string[N]` outlines, burst/timing stats and local
+      ONNX classification), structural prompt-injection resistance,
+      inspectable sandboxed **Pydantic Monty** (`monty` / `monty-pool`
+      1.7) scripts with sealed local execution (chosen over Rhai and
+      WebAssembly for ad-hoc LLM scripts), fine-grained
+      `Allow`/`Ask`/`Deny` controls with convenience switches and sealed
+      per-room overrides, and long-running AI jobs reported in the
+      [background tasks view](docs/plans/background-tasks-view.md).
+      *Done when:* the plan's candidate questions are promoted to
+      `open-questions.md` and answered, D-records and D16 egress rows
+      are recorded, `kyubi-core::ai_*` proofs pass, and the Phases 0–4
+      test gates pass without weakening Matrix transport isolation or
+      E2EE guarantees.
+
+- [ ] Local machine translation with optional AI-agent LLM backend
+      ([plan](docs/plans/machine-translation.md),
+      [design mockup](docs/design/mockups/workspace.html),
+      [plans/ai-agent.md](docs/plans/ai-agent.md),
+      [research/ai-integration.md](docs/research/ai-integration.md),
+      [D16, D23, D25, D46, D146, D462, D630](docs/architecture.md#decision-records);
+      proposed 2026-12-25). *Problem:* translating multilingual Matrix
+      rooms today sends decrypted messages to external services and
+      lacks per-room language configuration, outgoing composer preview,
+      or privacy-preserving offline execution. *Intended outcome:*
+      zero-Java, pure-Rust live language detection (`fasttext-pure-rs`
+      `0.1.0` + Apache-2.0 GlotLID v4-small `.ftz`, avoiding `lingua`'s
+      compile-time binary bloat and `lid.176.ftz`'s CC-BY-SA-3.0
+      licence) paired with Firefox's Bergamot models via `fxtranslate`
+      `0.5.1` (MPL-2.0, `net` disabled so downloads route through
+      `kyubi-net` with SHA-256 pins and optional language packs) plus
+      optional local `Hy-MT3-1.8B`/`7B` (Apache-2.0) in the no-network
+      `kyubi-ai-host` helper; viewport-deferred auto-translation with
+      `Show original` (`g o`) and bilingual toggle; encrypted L2 cache
+      inside D630 SQLite (never plaintext on disk); outgoing composer
+      auto-translate with live preview, optional back-translation check
+      and D23 clean wire output; manual selected-message action,
+      right-click menu and `/translate` slash command; sealed per-space
+      and per-room overrides in `rooms.enc` (D146); and optional AI
+      Agent LLM translation strictly behind explicit opt-in, separate
+      encrypted/DM/auto gates (preserving D16 item 9 against
+      sender-triggered cloud egress), bare-text non-streaming calls, and
+      verified `TR-14` link-injection stripping
+      (`kyubi-core::translate`, `TR-1`..`TR-16`). *Done when:* candidate
+      questions are answered, D-records and D16 mirror rows are
+      recorded, `kyubi-core::translate` proofs pass, and Phases 1–4 pass
+      tests without leaking plaintext caches or weakening E2EE/Tor
+      boundaries.
+
 - [ ] Images in the timeline, at least as previews (the owner,
       2026-12-18). *Previews built 2026-12-22*
       ([D190](docs/architecture.md#decision-records),
