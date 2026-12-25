@@ -6546,3 +6546,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test expects the new sentence, in this entry's
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, clippy: a view calls a function only tests have, wrong code
+
+- **Check**: `cargo clippy --workspace --all-targets`, after all view
+  tests had passed.
+- **Change under test**: the arrow that points to the first unread
+  message (D521).
+- **What failed**: `TimelineLists::screen_of` exists under `cfg(test)`
+  alone, so the crate built for its tests and not for the application.
+- **Cause**: `cargo test --lib` was taken for proof that it compiles.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: none; clippy over all targets is what finds it, and
+  runs before each landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.

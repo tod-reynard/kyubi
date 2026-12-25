@@ -1080,8 +1080,8 @@ impl Workspace {
             .get(reader.account)
             .and_then(|m| m.timelines.get(&reader.room));
         let at = rows.and_then(|rows| rows.iter().position(|row| Some(row.key.0) == reader.line));
-        at.zip(self.lists.screen_of(p))
-            .is_some_and(|(at, (_, end))| at >= end)
+        let screen = self.screen(p);
+        screen.first < screen.end && at.is_some_and(|at| at >= screen.end)
     }
 
     /// The ground of what lies over the messages.
