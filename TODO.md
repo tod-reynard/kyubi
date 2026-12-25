@@ -3278,9 +3278,10 @@ What M6 built is under Done. What is left of the rules in
 - [ ] No crash dump of the decoding process on Windows (D850, Q38).
       kyubi has Windows make no error report of a crashed
       `kyubi-decoder` (D632), which shows no dialog and is ended by its
-      job. Where `LocalDumps` is set, Windows may still write its memory,
-      the picture in it, to the disk. Done when a crash on a machine with
-      `LocalDumps` leaves no file, or Q38 says that it cannot be helped.
+      job. Where `LocalDumps` is set, Windows may still write its
+      memory, the picture in it, to the disk. Done when a crash on a
+      machine with `LocalDumps` leaves no file, or Q38 says that it
+      cannot be helped.
 
 - [ ] Read what a received file gives away in the decoding process
       (D841, D580). `kyubi_matrix::account::file_facts::read` runs
@@ -5882,6 +5883,16 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       [background tasks view](docs/plans/background-tasks-view.md),
       older images through the media browser's list (Q352), playback
       with Q354. *Done when* each of the five is one or the other.
+
+- [ ] Play videos and sounds in Kyubi
+      ([D851](docs/architecture.md#decision-records);
+      [plan](docs/plans/video-playback.md); Q1140 to Q1142). *Problem:*
+      a video or sound can be saved but not played. *Intended outcome:*
+      it plays in the media viewer while it loads, through FFmpeg's
+      libraries in a confined process of its own, with sound, by mouse
+      and by key. *Done when* a sent video plays in the real app on
+      Windows and Linux, one with a changed byte stops with a warning,
+      and a search of the disk finds nothing of either.
 
 - [ ] Video posters ([plan](docs/plans/media.md),
       [Q354](docs/open-questions.md#for-the-user)). *Problem:* a video

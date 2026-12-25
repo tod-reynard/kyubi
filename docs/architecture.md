@@ -13144,14 +13144,14 @@ process.
   process, by kyubi's own walk over its parts and two metadata crates,
   until [TODO.md](../TODO.md)'s item moves it.
 
-- **Video and sound**: the same confinement. The library is chosen in a
-  record of its own.
+- **Video and sound**: the same confinement, with the library that D851
+  chooses.
 
 - **A picture the user sends** is still decoded in the main process: it
   is their own file, and the metadata step reads far more of it than its
-  pixels. D52's temporary file stays for now, since nothing in the app
-  runs that step; HEIC and AVIF should move to the library chosen for
-  video, which reads from memory (**proposed**).
+  pixels. HEIC and AVIF would go through the user's own ffmpeg (D637),
+  which no build runs yet; they should move to the library of D851,
+  which reads from memory (**proposed**).
 
 Reason: the owner wants to play files from people they do not trust, and
 no decoder is free of faults. Asking the process itself, each time, is
@@ -13162,6 +13162,33 @@ and
 [macOS](https://chromium.googlesource.com/chromium/src/+/HEAD/sandbox/mac/seatbelt_sandbox_design.md)
 (read 2026-12-23); a new dependency would add code to the one place that
 has to be small.
+
+### D851. Videos and sounds play through FFmpeg's libraries, built into a program of its own (accepted; the choices listed as proposed are proposed)
+
+The owner chose FFmpeg's libraries over libmpv on 2026-12-25, after both
+had played the same files in the confined process of D850. The
+measurements, and how the player is to work, are in
+[plans/video-playback.md](plans/video-playback.md). It completes the
+answer to [Q354](open-questions.md#for-the-user).
+
+- **FFmpeg comes with kyubi**, and nothing has to be installed. Kyubi
+  looks for no ffmpeg on the system to play a file.
+- **It is built from source**, named by version and hash, linked into
+  the program, and without network, protocols, devices, encoders and
+  hardware decoding (**proposed**). Linked in, it runs on Windows with
+  every protection of D850 on (tried on 2026-12-25).
+- **It stands in a program of its own**, `kyubi-player` (**proposed**),
+  so that the decoder of pictures keeps to Rust.
+- **Each video or sound gets a new process**, which asks kyubi for the
+  bytes it wants and gives back pictures and samples. It opens no file
+  and no address.
+
+Reason: libmpv reads files with FFmpeg too, so both play the same ones.
+But the ready-made libmpv for Windows runs only with three of the
+protections off, it hands its sound to no other program without a patch,
+and its renderer for a computer without a graphics card dropped frames
+at 60 a second. The price is that the clock, the queues and later the
+subtitles are kyubi's own work.
 
 ### D860. The easiest digits choose tabs, and each list has keys to step through it (accepted; the choices listed as proposed are proposed)
 
