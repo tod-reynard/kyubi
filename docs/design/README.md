@@ -266,11 +266,11 @@ Key query parameters on `mockups/workspace.html`:
 - `?theme=dark|light|hc-dark|hc-light` selects a built-in colour mode.
 - `?style=flush|cards|iron98|irc` applies a declarative style recipe.
 - `?menu=create-join` opens the space-rail `+` Create / Join popover.
-- `?scene=single|split|threads|redact|tasks|privacy|vpn|theming|i18n|plugins|ai|translate`
+- `?scene=single|split|threads|redact|tasks|privacy|vpn|links|theming|i18n|plugins|ai|translate`
   selects a scene (`&layout=nested`, `&rail=wide&multi=1`, `&locale=pl`,
   `&ai=spam|script|injection|setup`, `&place=dock|split|tab`,
-  `&tr=timeline|setup`, `&slash=1`, `&display=below`, `&trpop=1` for
-  variants).
+  `&tr=timeline|setup`, `&slash=1`, `&display=below`, `&trpop=1`,
+  `&link=tor|other-site|tor-open|settings` for variants).
 
 ### Rendered frameless PNGs (`1440 × 900`)
 
@@ -289,6 +289,9 @@ Key query parameters on `mockups/workspace.html`:
 | Background tasks | [mockups/workspace-tasks-dark.png](mockups/workspace-tasks-dark.png) | Bottom dock tasks view with rate-limit backoff |
 | Privacy dashboard | [mockups/workspace-privacy-dark.png](mockups/workspace-privacy-dark.png) | Privacy findings, exclusive groups, account startup modes |
 | VPN proxy pools | [mockups/workspace-vpn-dark.png](mockups/workspace-vpn-dark.png) | Per-account SOCKS5 relay assignments and reroll |
+| Links — Choosing a browser | [mockups/workspace-links-dark.png](mockups/workspace-links-dark.png) | The panel at a clicked link: full address, the browsers found with the last one marked, `Don't ask again` for a room, account or profile (D900) |
+| Links — Account over Tor | [mockups/workspace-links-tor-dark.png](mockups/workspace-links-tor-dark.png) | The same browsers under a warning, with Tor Browser marked (D901) |
+| Links — Settings | [mockups/workspace-links-settings-dark.png](mockups/workspace-links-settings-dark.png) | Which browser opens links, which ones are offered and in what order, private windows, and what may open without asking outside Tor or a proxy |
 | Runtime theming — Cards | [mockups/workspace-theming-cards.png](mockups/workspace-theming-cards.png) | `suzuri-floating-cards.toml` live recipe |
 | Runtime theming — Iron 98 | [mockups/workspace-theming-iron98.png](mockups/workspace-theming-iron98.png) | `iron-98.toml` inset bevels and gradient contrast warning |
 | Localisation (Polski) | [mockups/workspace-i18n-pl.png](mockups/workspace-i18n-pl.png) | Fluent plural forms, bidi isolation, and wire barrier |

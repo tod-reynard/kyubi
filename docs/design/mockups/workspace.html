@@ -3705,6 +3705,95 @@ input[type="range"] {
 .tr-model-tbl th, .tr-model-tbl td { padding: 4.5px 6px; border-bottom: 1px solid var(--divider); text-align: left; }
 .tr-model-tbl th { font-size: 10.2px; color: var(--text-muted); font-weight: 600; }
 
+/* Choosing a browser for a link (D900) */
+.lk-link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.lk-pop {
+  position: absolute;
+  width: 430px;
+  z-index: 48;
+  background: var(--overlay);
+  border: 1px solid var(--border);
+  border-radius: var(--r-overlay);
+  box-shadow: var(--shadow-overlay);
+  padding: 11px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  font-size: 12.4px;
+}
+.lk-addr {
+  font-family: var(--font-mono);
+  font-size: 11.6px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.lk-addr strong { color: var(--text); font-weight: 650; }
+.lk-warn { display: flex; gap: 7px; color: var(--warning); line-height: 1.45; }
+.lk-warn svg { flex: none; margin-top: 2px; }
+.lk-tiles { display: flex; gap: 4px; }
+.lk-tile {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 2px 7px;
+  border: 1px solid transparent;
+  border-radius: var(--r-control, 5px);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 11.4px;
+  line-height: 1.25;
+  cursor: pointer;
+}
+.lk-tile:hover { background: var(--hover); }
+.lk-tile.marked { background: var(--selection); border-color: var(--link); }
+.lk-tile .lk-name { flex: 1; }
+.lk-disc {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border-radius: 50%;
+  color: #FFFFFF;
+  font-weight: 700;
+}
+.lk-foot {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border-top: 1px solid var(--divider);
+  padding-top: 9px;
+}
+.lk-foot label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.lk-set { max-width: 720px; }
+.lk-set-row {
+  display: grid;
+  grid-template-columns: 16px 18px 26px minmax(0, 1fr) 150px;
+  gap: 10px;
+  align-items: center;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--divider);
+  font-size: 12.4px;
+}
+.lk-set-row:last-child { border-bottom: 0; }
+.lk-set-list { border: 1px solid var(--divider); border-radius: var(--r-control, 5px); margin: 4px 0 8px; }
+.lk-help { margin: 0 0 7px; font-size: 12px; line-height: 1.5; color: var(--text-muted); }
+.lk-key { font-family: var(--font-mono); font-size: 10.8px; color: var(--text-muted); }
+
 /* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
@@ -3785,6 +3874,7 @@ const IC = {
   plus: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>',
   chevD: '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.2 6.2L8 10l3.8-3.8"/></svg>',
   chevR: '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6.2 4.2L10 8l-3.8 3.8"/></svg>',
+  copy: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>',
   clip: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M12.4 7.4L7.2 12.6a3.1 3.1 0 01-4.4-4.4l5.8-5.8a2.1 2.1 0 013 3L6.2 10.8a1 1 0 01-1.4-1.4l4.8-4.8"/></svg>',
   send: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 12.8V3.2M4.2 7L8 3.2 11.8 7"/></svg>',
   smile: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"><circle cx="8" cy="8" r="5.6"/><path d="M5.7 9.5a2.8 2.8 0 004.6 0"/><circle cx="6.2" cy="6.7" r=".5" fill="currentColor"/><circle cx="9.8" cy="6.7" r=".5" fill="currentColor"/></svg>',
@@ -4611,6 +4701,7 @@ const SCENES = [
   { id: 'tasks', label: 'Tasks' },
   { id: 'privacy', label: 'Privacy' },
   { id: 'vpn', label: 'VPN Pools' },
+  { id: 'links', label: 'Links' },
   { id: 'theming', label: 'Theming' },
   { id: 'i18n', label: 'i18n / l10n' },
   { id: 'translate', label: 'Translate' },
@@ -4618,8 +4709,53 @@ const SCENES = [
   { id: 'plugins', label: 'Plugins (maybe)' },
 ];
 
+/* Browsers for links (D900). The lettered discs stand in for the icons
+   Kyubi reads from the computer. */
+const LK_BROWSERS = [
+  { id: 'tor', name: 'Tor Browser', letter: 'T', colour: '#7D4698', where: 'Found in the home folder' },
+  { id: 'mullvad', name: 'Mullvad Browser', letter: 'M', colour: '#1E6F8C', where: 'Installed' },
+  { id: 'librewolf', name: 'LibreWolf', letter: 'L', colour: '#2F6DB5', where: 'Installed' },
+  { id: 'firefox', name: 'Firefox', letter: 'F', colour: '#B23B0B', where: 'Installed, the system\'s browser' },
+  { id: 'chromium', name: 'Chromium', letter: 'C', colour: '#2E7D4F', where: 'Installed' },
+];
+const lkLink = (i, text) => `<button class="lk-link" data-lk-link="${i}">${text}</button>`;
+/* Each room's links: the address in parts, and the site its text names if
+   that is another one. */
+const LK_ROOMS = {
+  'wrk:rust-verus': {
+    links: [
+      { host: 'proofs.example', rest: '/notes/layout?ref=chat' },
+      { host: 'docs-login.example', rest: '/verify', says: 'docs.example' },
+      { host: 'forum.example', rest: '/t/weights/14' },
+    ],
+    messages: [
+      { sender: 'Mara', mxid: '@mara:work.example', init: 'M', time: '09:12', text: `The write-up of the layout proof is at ${lkLink(0, 'https://proofs.example/notes/layout?ref=chat')}` },
+      { sender: 'Jun', mxid: '@jun:work.example', init: 'J', time: '09:18', text: `You have to sign in again for the docs: ${lkLink(1, 'docs.example/verify')}` },
+      { sender: 'Ren', mxid: '@ren:work.example', init: 'R', time: '09:26', text: `Somebody asked about the weights on the forum, ${lkLink(2, 'https://forum.example/t/weights/14')}, and I answered there.` },
+    ],
+  },
+  'tor:field-notes': {
+    links: [{ host: 'relays.example', rest: '/guides/rotation' }],
+    messages: [
+      { sender: 'Sora', mxid: '@sora:onion.example', init: 'S', time: '09:07', text: `This guide explains how guards rotate: ${lkLink(0, 'https://relays.example/guides/rotation')}` },
+    ],
+  },
+};
+const LK_PLACES = ['this room', 'this account', 'this profile'];
+
 const state = {
   scene: 'single',
+  lkView: 'chat',
+  lkAsk: null,
+  lkLast: 'librewolf',
+  lkKeep: false,
+  lkPlace: 0,
+  lkRule: {},
+  lkStatus: '',
+  lkTorOpen: false,
+  lkCopied: false,
+  lkShown: { tor: true, mullvad: true, librewolf: true, firefox: true, chromium: true },
+  lkPrivate: { firefox: true },
   hcPanelOpen: false,
   hc: hcProposed(),
   hcPalette: 'max',
@@ -5036,6 +5172,23 @@ function applyScenePreset(scene, opts = {}) {
     state.trRoomPopOpen = false;
     state.trCtxMenuOpen = opts.trmenu !== '0';
     state.trSlashMode = opts.slash === '1';
+  } else if (scene === 'links') {
+    const tor = opts.link === 'tor' || opts.link === 'tor-open';
+    const key = tor ? 'tor:field-notes' : 'wrk:rust-verus';
+    state.browsedAccts = [tor ? 'tor' : 'wrk'];
+    state.browsedSpaces = [tor ? 'tor:field' : 'wrk:core'];
+    state.layout = makeGroup('g1', [{ key, preview: false }], { membersOpen: false });
+    state.focusedGroup = 'g1';
+    state.targetGroup = 'g1';
+    state.aiDockOpen = false;
+    state.lkView = opts.link === 'settings' ? 'settings' : 'chat';
+    state.lkAsk = opts.link === 'other-site' ? 1 : 0;
+    state.lkTorOpen = opts.link === 'tor-open';
+    state.lkCopied = state.lkTorOpen;
+    state.lkKeep = false;
+    state.lkPlace = 0;
+    state.lkRule = {};
+    state.lkStatus = '';
   } else {
     state.aiDockOpen = false;
   }
@@ -5065,7 +5218,8 @@ function hydrateFromQuery() {
   const tr = q.get('tr') || '';
   const trmenu = q.get('trmenu');
   const slash = q.get('slash') || '';
-  applyScenePreset(SCENES.some(s => s.id === scene) ? scene : 'single', { rail, multi, layout, ai, place, tr, trmenu, slash });
+  const link = q.get('link') || '';
+  applyScenePreset(SCENES.some(s => s.id === scene) ? scene : 'single', { rail, multi, layout, ai, place, tr, trmenu, slash, link });
 
   const trEngine = q.get('engine');
   if (['bergamot', 'hy-mt3-1.8b', 'tee-tinfoil', 'nanogpt-zdr'].includes(trEngine)) state.trEngine = trEngine;
@@ -5759,7 +5913,7 @@ function renderSplitWorkspace() {
           <div class="timeline-col">
             <div class="timeline-scroll" data-tl="${g.id}">
               <div class="day-rule">Today · 2026-12-09</div>
-              ${renderMessagesHtml(room.messages, t)}
+              ${renderMessagesHtml(state.scene === 'links' && LK_ROOMS[room.key] ? LK_ROOMS[room.key].messages : room.messages, t)}
             </div>
             <div class="composer-wrap">
               ${(state.scene === 'ai' && state.aiView === 'chat' && gi === 0) ? `
@@ -8320,17 +8474,21 @@ function renderStatusbar() {
     translate: state.trView === 'setup' ? 'Translate Setup' : 'Translate',
     ai: state.aiView === 'setup' ? 'AI Setup' : 'AI Agent',
     plugins: 'Plugins',
+    links: state.lkView === 'settings' ? 'Settings' : 'Timeline',
   }[state.scene] || 'Workspace';
 
   document.getElementById('statusbar').innerHTML = `
     <span class="ctx-badge">${esc(ctxLabel)}</span>
     <span class="truncate" style="color:var(--text);font-weight:550;">${esc(foc.alias || foc.name)}</span>
     <span class="mono" style="color:var(--text-muted);">${esc(ac.mxid)}</span>
-    <span style="display:inline-flex;gap:6px;align-items:center;">
+    ${state.scene === 'links' && state.lkStatus ? `
+      <span role="status">${esc(state.lkStatus)}</span>
+      ${lkRuleHere() ? '<button class="btn btn-sm" data-act="lk-ask-again">Ask again</button>' : ''}
+    ` : `<span style="display:inline-flex;gap:6px;align-items:center;">
       <span><span class="kbd">space</span> menu</span>
       <span><span class="kbd">f</span> hints</span>
       <span><span class="kbd">o</span> open-in</span>
-    </span>
+    </span>`}
     <button class="sb-pill warn" data-act="toggle-tasks" title="Open background tasks dock (space o t)">${IC.tasks} ${esc(t.tasksBtn)}</button>
     ${(state.scene === 'ai' && !state.aiKickApproved) ? `<button class="sb-pill" style="color:var(--accent);border-color:var(--accent-line);background:var(--accent-wash);" data-act="ai-open-chat" title="AI agent waiting for confirmation">${IC.sparkle} AI: 1 awaiting approval</button>` : ''}
     ${(state.scene === 'translate' && TR_ENGINES[state.trEngine].remote) ? `<button class="sb-pill warn" data-act="tr-open-setup" title="Remote LLM translation active (opt-in)">${IC.translate} Remote MT</button>` : ''}
@@ -8347,8 +8505,173 @@ function renderStatusbar() {
   `;
 }
 
+/* ==========================================================================
+   LINKS: WHICH BROWSER OPENS ONE (D900, D901, D902)
+   ========================================================================== */
+const lkDisc = (b, size) =>
+  `<span class="lk-disc" aria-hidden="true" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.44)}px;background:${b.colour};">${b.letter}</span>`;
+const lkOffered = () => LK_BROWSERS.filter(b => state.lkShown[b.id]);
+const lkRoom = () => LK_ROOMS[focusedRoom().key] ? focusedRoom() : ROOMS['wrk:rust-verus'];
+const lkOverTor = () => lkRoom().acct === 'tor';
+/* The room's own choice goes before the account's, and that before the
+   profile's. Over Tor the profile's does not count (D901). */
+function lkRuleHere() {
+  const room = lkRoom();
+  const own = state.lkRule[`room ${room.key}`] || state.lkRule[`account ${room.acct}`];
+  return own || (lkOverTor() ? null : state.lkRule.profile) || null;
+}
+function lkMarked(link) {
+  if (link.says) return null;
+  const want = lkOverTor() ? 'tor' : state.lkLast;
+  return lkOffered().some(b => b.id === want) ? want : null;
+}
+
+function lkClick(i) {
+  const link = LK_ROOMS[lkRoom().key].links[i];
+  const rule = lkRuleHere();
+  state.lkCopied = false;
+  if (rule && !link.says) {
+    state.lkAsk = null;
+    state.lkStatus = `Opened in ${LK_BROWSERS.find(b => b.id === rule).name} without asking.`;
+  } else {
+    state.lkAsk = i;
+    state.lkStatus = '';
+  }
+  render();
+}
+
+function lkOpen(id) {
+  const b = LK_BROWSERS.find(x => x.id === id);
+  if (id === 'tor' && state.lkTorOpen) {
+    state.lkCopied = true;
+    render();
+    return;
+  }
+  state.lkAsk = null;
+  state.lkLast = id;
+  state.lkStatus = `Opened in ${b.name}.`;
+  if (state.lkKeep) {
+    const room = lkRoom();
+    state.lkRule[[`room ${room.key}`, `account ${room.acct}`, 'profile'][state.lkPlace]] = id;
+    state.lkStatus += ` Links in ${LK_PLACES[state.lkPlace]} now open there without asking.`;
+    state.lkKeep = false;
+  }
+  render();
+}
+
+function renderLinkPop(root) {
+  const link = LK_ROOMS[lkRoom().key].links[state.lkAsk];
+  if (!link) { root.innerHTML = ''; return; }
+  const marked = lkMarked(link);
+  const addr = `<div class="lk-addr">https://<strong>${esc(link.host)}</strong>${esc(link.rest)}</div>`;
+  root.innerHTML = `
+    <div class="pop-scrim" data-act="lk-close"></div>
+    <div class="lk-pop" role="dialog" aria-label="Choose a browser for this link">
+      ${state.lkCopied ? `
+        <div style="display:flex;gap:9px;align-items:center;line-height:1.45;">
+          ${lkDisc(LK_BROWSERS[0], 24)}
+          <span>Tor Browser is already open and may not take links from other programs. The link is copied, so you can paste it there.</span>
+        </div>
+        <div class="lk-foot">
+          <button class="btn" data-act="lk-back">Choose another browser</button>
+          <button class="btn btn-primary" style="margin-left:auto;" data-act="lk-close">OK</button>
+        </div>
+      ` : `
+        ${link.says ? `<div class="lk-warn">${IC.warn}<span>The message says ${esc(link.says)}, but the link goes to another site:</span></div>` : ''}
+        ${addr}
+        ${lkOverTor() ? `<div class="lk-warn">${IC.warn}<span>Only Tor Browser keeps this on Tor. Any other browser shows the site your real address.</span></div>` : ''}
+        <div class="lk-tiles">
+          ${lkOffered().map((b, i) => `
+            <button class="lk-tile ${b.id === marked ? 'marked' : ''}" data-lk-open="${b.id}">
+              ${lkDisc(b, 30)}
+              <span class="lk-name">${esc(b.name)}</span>
+              <span class="kbd">${i + 1}</span>
+            </button>
+          `).join('')}
+        </div>
+        <div class="lk-foot">
+          <label><input type="checkbox" data-act="lk-keep" ${state.lkKeep ? 'checked' : ''}><span>Don't ask again in</span></label>
+          <button class="btn btn-sm" data-act="lk-place">${LK_PLACES[state.lkPlace]} ${IC.chevD}</button>
+          <button class="btn btn-sm" style="margin-left:auto;" data-act="lk-copy">${IC.copy} Copy link</button>
+        </div>
+      `}
+    </div>
+  `;
+  const anchor = document.querySelector(`[data-lk-link="${state.lkAsk}"]`);
+  const pop = root.querySelector('.lk-pop');
+  if (!anchor) return;
+  const win = root.parentElement.getBoundingClientRect();
+  const at = anchor.getBoundingClientRect();
+  const left = Math.max(8, Math.min(at.left - win.left, win.width - pop.offsetWidth - 8));
+  pop.style.left = `${left}px`;
+  pop.style.top = `${at.bottom - win.top + 6}px`;
+}
+
+function renderLinkSettings() {
+  const stage = document.getElementById('centre-stage');
+  stage.className = '';
+  const box = (on, id, kind, label) =>
+    `<input type="checkbox" ${on ? 'checked' : ''} data-lk-${kind}="${id}" aria-label="${esc(label)}">`;
+  stage.innerHTML = `
+    <section class="tab-group" style="--panel-c:var(--text-muted);">
+      <div class="panel-header">
+        <div class="ph-title-wrap">
+          <span class="ph-title">Settings</span>
+          <span class="ph-sub">Links</span>
+        </div>
+      </div>
+      <div class="view-scroll">
+        <div class="lk-set">
+          <div class="sec-block">
+            <div class="sec-head"><h3>Open links</h3><span class="lk-key">links.open_with</span></div>
+            <p class="lk-help">Which browser a link in a message opens in. An account or a room can have its own.</p>
+            <select class="pb-select" aria-label="Open links">
+              <option>Ask, with the last one marked</option>
+              <option>The last one used</option>
+              <option>The system's browser</option>
+              ${lkOffered().map(b => `<option>${esc(b.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="sec-block">
+            <div class="sec-head"><h3>Browsers to offer</h3><span class="lk-key">links.browsers</span></div>
+            <p class="lk-help">The browsers found on this computer, in the order the panel shows them. Drag to reorder, or press Alt with an arrow key.</p>
+            <div class="lk-set-list">
+              ${LK_BROWSERS.map(b => `
+                <div class="lk-set-row">
+                  <span style="color:var(--text-muted);" aria-hidden="true">⠿</span>
+                  ${box(state.lkShown[b.id], b.id, 'show', `Offer ${b.name}`)}
+                  ${lkDisc(b, 24)}
+                  <span style="min-width:0;"><span style="display:block;font-weight:550;">${esc(b.name)}</span><span style="color:var(--text-muted);font-size:11.2px;">${esc(b.where)}</span></span>
+                  ${b.id === 'tor' || b.id === 'mullvad'
+                    ? '<span style="color:var(--text-muted);">Always private</span>'
+                    : `<label style="display:inline-flex;align-items:center;gap:6px;">${box(state.lkPrivate[b.id], b.id, 'private', `Open ${b.name} in a private window`)}<span>Private window</span></label>`}
+                </div>
+              `).join('')}
+            </div>
+            <button class="btn">${IC.plus} Add a browser…</button>
+            <button class="btn">${IC.refresh} Look for browsers again</button>
+          </div>
+          <div class="sec-block">
+            <div class="sec-head"><h3>Open without asking outside Tor or a proxy</h3><span class="lk-key">links.leave_unasked</span></div>
+            <p class="lk-help">In an account over Tor or a proxy, most browsers show the site your real address. A browser chosen for the whole profile still asks there. “Don't ask again” under the warning sets this for that account or room.</p>
+            <select class="pb-select" aria-label="Open without asking outside Tor or a proxy">
+              <option>Never</option>
+              <option>Outside a proxy</option>
+              <option>Outside a proxy or Tor</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </section>
+  `;
+}
+
 function renderOverlays() {
   const root = document.getElementById('overlay-root');
+  if (state.scene === 'links' && state.lkView === 'chat' && state.lkAsk !== null && state.overlay === 'none' && !state.createJoinOpen) {
+    renderLinkPop(root);
+    return;
+  }
   if (state.scene === 'redact' && state.overlay === 'none') {
     root.innerHTML = renderRedactOverlay();
     return;
@@ -8540,7 +8863,7 @@ function render() {
   renderTitlebar();
   renderLeftDock();
 
-  if (state.scene === 'single' || state.scene === 'split' || state.scene === 'tasks' || state.scene === 'redact' || (state.scene === 'ai' && state.aiView === 'chat')) {
+  if (state.scene === 'single' || state.scene === 'split' || state.scene === 'tasks' || state.scene === 'redact' || (state.scene === 'links' && state.lkView === 'chat') || (state.scene === 'ai' && state.aiView === 'chat')) {
     renderSplitWorkspace();
   } else if (state.scene === 'ai' && state.aiView === 'setup') {
     renderAiSetupScene();
@@ -8550,6 +8873,8 @@ function render() {
     renderPrivacyScene();
   } else if (state.scene === 'vpn') {
     renderVpnScene();
+  } else if (state.scene === 'links') {
+    renderLinkSettings();
   } else if (state.scene === 'theming') {
     renderThemingScene();
   } else if (state.scene === 'i18n') {
@@ -8770,8 +9095,13 @@ function sendComposer(spec) {
 }
 
 document.addEventListener('click', (e) => {
-  const el = e.target.closest('[data-pb-scene],[data-open-overlay],[data-close-overlay],[data-act],[data-acct-chip],[data-space-btn],[data-open-room],[data-split-room-row],[data-split-room-col],[data-split-group-right],[data-split-group-down],[data-close-group],[data-toggle-th],[data-toggle-sub],[data-open-thread],[data-focus-tab],[data-close-tab],[data-set-target],[data-toggle-members],[data-promote-tab],[data-fill-empty],[data-focus-group],[data-csend],[data-task-filter],[data-task-acct],[data-toggle-tpause],[data-inbox-tab],[data-set-pol],[data-sel-rf],[data-toggle-rf],[data-fname-mode],[data-priv-acct],[data-priv-sev],[data-vpn-pol],[data-vpn-rot],[data-reroll-row],[data-pick-theme],[data-pick-style],[data-pick-locale],[data-toggle-cap],[data-ai-place],[data-ai-scenario],[data-ai-pick-provider],[data-ai-switch],[data-ai-perm],[data-tr-toggle-msg],[data-tr-pick-engine],[data-tr-switch],[data-tr-display],[data-tr-set-outgoing]');
+  const el = e.target.closest('[data-pb-scene],[data-open-overlay],[data-close-overlay],[data-act],[data-acct-chip],[data-space-btn],[data-open-room],[data-split-room-row],[data-split-room-col],[data-split-group-right],[data-split-group-down],[data-close-group],[data-toggle-th],[data-toggle-sub],[data-open-thread],[data-focus-tab],[data-close-tab],[data-set-target],[data-toggle-members],[data-promote-tab],[data-fill-empty],[data-focus-group],[data-csend],[data-task-filter],[data-task-acct],[data-toggle-tpause],[data-inbox-tab],[data-set-pol],[data-sel-rf],[data-toggle-rf],[data-fname-mode],[data-priv-acct],[data-priv-sev],[data-vpn-pol],[data-vpn-rot],[data-reroll-row],[data-pick-theme],[data-pick-style],[data-pick-locale],[data-toggle-cap],[data-ai-place],[data-ai-scenario],[data-ai-pick-provider],[data-ai-switch],[data-ai-perm],[data-tr-toggle-msg],[data-tr-pick-engine],[data-tr-switch],[data-tr-display],[data-tr-set-outgoing],[data-lk-link],[data-lk-open],[data-lk-show],[data-lk-private]');
   if (!el) return;
+
+  if (el.dataset.lkLink) { lkClick(Number(el.dataset.lkLink)); return; }
+  if (el.dataset.lkOpen) { lkOpen(el.dataset.lkOpen); return; }
+  if (el.dataset.lkShow) { state.lkShown[el.dataset.lkShow] = !state.lkShown[el.dataset.lkShow]; render(); return; }
+  if (el.dataset.lkPrivate) { state.lkPrivate[el.dataset.lkPrivate] = !state.lkPrivate[el.dataset.lkPrivate]; render(); return; }
 
   if (el.dataset.closeOverlay && (e.target === el || el.tagName === 'BUTTON' || el.classList.contains('pal-row'))) {
     state.overlay = 'none';
@@ -9144,6 +9474,12 @@ document.addEventListener('click', (e) => {
   else if (act === 'ai-run-script') { state.aiScriptRan = true; render(); }
   else if (act === 'ai-approve-redact') { state.aiRedactApproved = true; render(); }
   else if (act === 'toggle-ai-exa') { state.aiExaEnabled = !state.aiExaEnabled; render(); }
+  else if (act === 'lk-close') { state.lkAsk = null; state.lkCopied = false; render(); }
+  else if (act === 'lk-back') { state.lkCopied = false; render(); }
+  else if (act === 'lk-keep') { state.lkKeep = !state.lkKeep; render(); }
+  else if (act === 'lk-place') { state.lkPlace = (state.lkPlace + 1) % (lkOverTor() ? 2 : 3); state.lkKeep = true; render(); }
+  else if (act === 'lk-copy') { state.lkAsk = null; state.lkStatus = 'Link copied.'; render(); }
+  else if (act === 'lk-ask-again') { state.lkRule = {}; state.lkStatus = 'Links ask again.'; render(); }
   else if (act === 'tr-open-setup') { state.scene = 'translate'; state.trView = 'setup'; state.trRoomPopOpen = false; state.trCtxMenuOpen = false; render(); }
   else if (act === 'tr-open-timeline') { state.scene = 'translate'; state.trView = 'timeline'; render(); }
   else if (act === 'tr-toggle-roompop') { state.trRoomPopOpen = !state.trRoomPopOpen; if (state.trRoomPopOpen) state.trCtxMenuOpen = false; render(); }
@@ -9497,8 +9833,15 @@ document.addEventListener('change', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
+  if (state.scene === 'links' && state.lkView === 'chat' && state.lkAsk !== null && !state.lkCopied && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    const byKey = lkOffered()[Number(e.key) - 1];
+    const marked = lkMarked(LK_ROOMS[lkRoom().key].links[state.lkAsk]);
+    if (byKey) { e.preventDefault(); lkOpen(byKey.id); return; }
+    if (e.key === 'Enter' && marked && !e.target.closest('.lk-pop')) { e.preventDefault(); lkOpen(marked); return; }
+  }
   if (e.key === 'Escape') {
-    if (state.createJoinOpen) { state.createJoinOpen = false; render(); }
+    if (state.scene === 'links' && state.lkAsk !== null) { state.lkAsk = null; state.lkCopied = false; render(); }
+    else if (state.createJoinOpen) { state.createJoinOpen = false; render(); }
     else if (state.overlay !== 'none') { state.overlay = 'none'; render(); }
     else if (state.browsedAccts.length > 1 || state.browsedSpaces.length > 1) {
       state.browsedAccts = [state.browsedAccts[0]];
