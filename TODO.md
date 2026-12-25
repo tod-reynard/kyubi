@@ -3256,6 +3256,16 @@ What M6 built is under Done. What is left of the rules in
       and an auto-hide one, of which the press hides only the first
       (D491 as corrected on 2026-12-23).
 
+- [ ] The test of one view beside a room (LT-61 to LT-63,
+      [D961](docs/architecture.md#decision-records)), by neither Verus
+      role and by an agent that has not read `layout::side`'s
+      specification functions (D77). Its expected answers come from D961
+      and D615. What it covers is in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
+      "Workspace and layout tree". Done when it stands in `kyubi-ui`'s
+      `tests/layout`, fails on the frozen spec's stubs and passes on the
+      proved bodies.
+
 - [ ] The account as a badge in the inbox
       ([D496](docs/architecture.md#decision-records)). A room's line in
       the inbox shows the account's avatar and the room's side by side.

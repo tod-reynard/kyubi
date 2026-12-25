@@ -18,6 +18,8 @@ use super::open::*;
 use super::ops::*;
 #[cfg(verus_only)]
 use super::repair::*;
+#[cfg(verus_only)]
+use super::side::*;
 use super::util::get;
 #[cfg(verus_only)]
 use super::*;
@@ -520,6 +522,36 @@ pub proof fn lemma_sb3_a_thread_place_is_never_the_sidebar(
         && !left_group(m2, t) by {
         assert(!m.links.contains(Link::Target { from, to: t }));
     }
+}
+
+/// SB-3, LT-62: a view opened beside a room leaves the sidebar as it was, so the
+/// shell asks [`Layout::sidebar_answer`] nothing before `open_side`, as before a
+/// thread open. Timeline `t`'s target link does not name the sidebar's group,
+/// which SB-3 refuses when the link is made. The view is not in the left dock,
+/// and no link made for it names a group there.
+pub proof fn lemma_sb3_a_view_beside_a_room_is_never_in_the_sidebar(
+    m: LayoutModel,
+    m2: LayoutModel,
+    navigator: ContextKey,
+    t: PanelId,
+    facts: PanelFacts,
+    p: PanelId,
+    next: nat,
+)
+    requires
+        m.wf(),
+        m2.wf(),
+        is_timeline(m, t),
+        spec_sidebar(m, navigator) is Some,
+        forall|g: NodeId| m.links.contains(Link::Target { from: t, to: g }) ==> !left_group(m, g),
+        found(m, facts.context) is None,
+        open_side_post(m, m2, t, facts, p, next),
+    ensures
+        spec_sidebar(m2, navigator) == spec_sidebar(m, navigator),
+        !left_panel(m2, p),
+        forall|g: NodeId| #[trigger]
+            m2.links.contains(Link::Target { from: t, to: g }) ==> !left_group(m2, g),
+{
 }
 
 } // verus!

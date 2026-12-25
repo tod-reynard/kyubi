@@ -86,6 +86,8 @@ use super::restore::{fresh_layout, merge, region_checks};
 #[cfg(verus_only)]
 use super::shape::links_survive;
 #[cfg(verus_only)]
+use super::side::*;
+#[cfg(verus_only)]
 use super::tiling::{lemma_lt21_first_in_reading_is_unique, lemma_lt21_reading_order_is_unique};
 #[cfg(verus_only)]
 use super::trace::{CloseTrace, drops_in_order};
@@ -2572,6 +2574,44 @@ pub proof fn lemma_lt49_an_in_place_open_names_no_new_account(
             }
         }
     }
+}
+
+/// LT-48. A view opened beside a room, and one held as the navigator's preview
+/// ([`Layout::open_side`], [`Layout::hold_as_preview`]), leave the workspace its
+/// profile, as their contracts give it.
+pub proof fn lemma_lt48_a_view_beside_a_room_keeps_the_profile(
+    w: WorkspaceModel,
+    w2: WorkspaceModel,
+    from: PanelId,
+    facts: PanelFacts,
+    p: PanelId,
+    now: LayoutModel,
+)
+    ensures
+        open_side_contract(w, w2, from, facts, p) ==> w2.profile == w.profile,
+        w2 == replaced(w, now) ==> w2.profile == w.profile,
+{
+}
+
+/// LT-49, LT-62. A view opened beside a room names no new account: every
+/// account the workspace names after `open_side` succeeded it named before, or
+/// it is the account the view is bound to. With
+/// [`lemma_lt51_an_admitted_panel_keeps_a_workspace_to_its_profile`], a view of
+/// an admitted account keeps a window to its profile.
+pub proof fn lemma_lt49_a_view_beside_a_room_names_no_new_account(
+    w: WorkspaceModel,
+    w2: WorkspaceModel,
+    from: PanelId,
+    facts: PanelFacts,
+    p: PanelId,
+)
+    requires
+        w.wf(),
+        w2.wf(),
+        open_side_contract(w, w2, from, facts, p),
+    ensures
+        forall|a: AcctRef| #[trigger] spec_names(w2, a) ==> spec_names(w, a) || bound_to(facts, a),
+{
 }
 
 /// LT-45. A window stays within its profile through an admitted open: a

@@ -59,6 +59,7 @@ mod repair;
 mod reshape;
 mod restore;
 mod shape;
+mod side;
 mod sidebar;
 mod tiling;
 mod trace;
