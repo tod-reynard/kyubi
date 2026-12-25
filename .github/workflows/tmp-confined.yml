@@ -5,7 +5,7 @@ name: tmp-confined
 on:
   push:
     branches: [claude/project-thread-txn33k]
-    paths: [tmp-confined-again]
+    paths: [.github/workflows/tmp-confined.yml]
 permissions:
   contents: read
 concurrency:
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15, ubuntu-26.04]
+        os: [macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
