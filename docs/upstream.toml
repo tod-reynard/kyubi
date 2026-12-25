@@ -201,6 +201,17 @@ holds_up = "threads of a room that was not opened are not heard of"
 then = "see whether the SDK and the servers have it, and build the unread threads on it"
 check = [{ issue = "https://github.com/matrix-org/matrix-spec-proposals/pull/4360" }]
 
+[resvg-hostile-files]
+for = "resvg and tiny-skia drawing or refusing three small hostile SVGs in good time: a crash on huge coordinates, an arc that never ends, dashes in quadratic time"
+holds_up = "nothing here: such a file ends its own decoding process or runs into the time limit (D930)"
+then = "once releases have the fixes, take them in kyubi-decoder and draw the files of docs/research/2026-12-25-svg-and-mermaid.md again"
+nice = true
+check = [
+  { issue = "https://github.com/linebender/tiny-skia/issues/196" },
+  { issue = "https://github.com/linebender/tiny-skia/issues/213" },
+  { issue = "https://github.com/linebender/resvg/issues/1332" },
+]
+
 [ruma-empty-path]
 for = "ruma no longer panicking on a matrix.to link with an empty part in its path"
 holds_up = "nothing here: kyubi reads links itself, and its differential test records the panic"

@@ -12468,4 +12468,6 @@ the code it was sent as. The measurements are in
 Reason: an SVG picture is an ordinary thing to send, and today it is a
 file that has to be opened in a browser, which runs its scripts. resvg
 runs none. It does crash and hang on crafted files, so what makes it
-safe is where it runs and for how long, not trust in it.
+safe is where it runs and for how long, not trust in it. Three of its
+faults are reported (upstream wait `resvg-hostile-files`). Their fixes
+will not loosen the limits, since resvg does not bound its own work.
