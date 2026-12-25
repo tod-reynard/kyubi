@@ -12265,3 +12265,89 @@ The owner's answer to [Q363](open-questions.md#for-the-user) on
 Reason: a fixed bar would refuse libraries that kyubi cannot do without,
 matrix-sdk and GPUI among them, and would let through a crate that
 passes by numbers while a fault in it could do harm.
+
+### D900. The user chooses the browser a link opens in, under every connection (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-25 for a choice of browser when a link in a
+message is opened, so that links from strangers need not go to the
+browser that knows the user. Asked whether accounts over Tor should get
+Tor Browser alone, the owner answered the same day that they get the
+same browsers as other accounts, with Tor Browser as the default where
+it is installed and with a warning: Kyubi informs, and does not prevent
+the user from opening a link in the browser they want.
+
+This supersedes, for links in messages, the rule that a `tor` or
+`tor-external` account never opens the browser (LA-2 and LA-6 in
+[verification.md](verification.md#link-actions)). D6 stands: it is about
+Kyubi's own connections, and Kyubi still never sends anything of an
+account over another route. The page of a browser login (D311) and of an
+identity reset (D390) keep `link_action` and its rule.
+
+- **A click on a link asks beside the link**, in a small panel that
+  shows the whole address with its host marked, and the browsers with
+  their icons. One press opens the link: a click on a browser, its
+  number, or `enter` for the marked one. "Copy link" is there as well.
+- **The marked browser** is the last one used, before there is one the
+  system's, and in an account over Tor always Tor Browser. Where Tor
+  Browser is not there, none is marked in such an account, so that
+  `enter` opens nothing outside Tor.
+- **The panel warns** in an account over Tor, while
+  `network.require_tor` is on, or where the connection is not known,
+  that every browser but Tor Browser shows the site the user's real
+  address; and in a `proxy` account that a browser does not use the
+  account's proxy.
+- **"Don't ask again"** sets `links.open_with` for the room, the account
+  or the profile. Afterwards a click opens the link at once. Where the
+  panel would warn, only a choice made for that account or one of its
+  rooms counts, or one of Tor Browser: a choice made in one account
+  never takes another off Tor unseen. "The last one used" counts there
+  only while that is Tor Browser, since another account may have used
+  another.
+- **Kyubi asks all the same**, with no browser marked, where a link's
+  text names another site than the link goes to, or its address holds a
+  user name or password, the usual ways to pass one site off as another;
+  and for the program that takes `mailto:` and `ftp:` links.
+- **What stays**: `magnet:` links are only copied, and local paths and
+  unknown schemes are refused, under every connection (LA-3 to LA-5). A
+  link in a message that only another account could read opens nowhere
+  (D46).
+
+*Proposed:* the panel instead of the dialog for ordinary links; numbers
+as keys; no rules by site, since a list of sites on disk would say where
+the user goes; and that the browser last used is kept with the window's
+state for each profile, not in a settings file.
+
+### D901. Kyubi looks for browsers on the computer, and starts them itself (accepted; the choices listed as proposed are proposed)
+
+Part of the owner's request of 2026-12-25 (D900). The system opens a
+link in one browser only, so for a choice Kyubi has to know the others.
+
+- **Where it looks** (proposed). On Windows, the browsers registered
+  under `Software\Clients\StartMenuInternet`, for the user and for the
+  computer. On Linux, the `.desktop` files that take
+  `x-scheme-handler/https`, Flatpak's and Snap's among them. On macOS,
+  the applications the system names for an `https` address. Tor Browser
+  registers with none of them on Windows and Linux, so it is looked for
+  in the places its own documentation and installers use. A browser
+  found nowhere can be added by its path. Nothing is started to find
+  out, and nothing leaves the computer.
+- **When** (proposed): when the first panel or the setting is shown, off
+  the interface's thread, and again on request. Nothing of what was
+  found is logged but the count.
+- **Tor Browser is known by its files**, never by its name: the
+  directory beside the program holds `TorBrowser` and its
+  `application.ini` says `RemotingName=Tor Browser`. A program on the
+  computer can pretend to that, and one that can has better ways.
+- **How it is started**: the program directly, never through a shell,
+  with the address as one argument of its own. Only an address that
+  begins with `http://` or `https://` is given, so it is never read as
+  an option.
+- **A private window** is an option of each browser whose option Kyubi
+  knows: Firefox and Chromium and what is made from them.
+- **Tor Browser that already runs** takes no address unless both starts
+  carry `--allow-remote`; without it the second shows "already running"
+  (tried with 16.0.4 on Linux, 2026-12-25). Kyubi starts it with the
+  option. Where it runs and Kyubi did not start it, Kyubi copies the
+  link and says so.
+
+A browser started by Kyubi outlives it and is no helper of Kyubi's.

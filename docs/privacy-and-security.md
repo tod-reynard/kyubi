@@ -1676,9 +1676,14 @@ links.
   that shows the full URL. The browser runs outside the account's
   network policy and reveals the real address, the browser's fingerprint
   and the time of the click.
-- For `tor` and `tor-external` accounts, kyubi never opens the browser.
-  The confirmation offers "Copy link" only, as for the OAuth hop
-  ([Login without leaving Tor](#login-without-leaving-tor)).
+- The user chooses the browser, under every connection
+  ([D900](architecture.md#decision-records), accepted 2026-12-25, not
+  built yet). For a `tor` or `tor-external` account the question warns
+  that every browser but Tor Browser shows the site the real address,
+  and marks Tor Browser. Until that is built, and for the page of a
+  browser login
+  ([Login without leaving Tor](#login-without-leaving-tor)) also after
+  it, such an account gets "Copy link" only.
 - `magnet:` links, which the spec allows in `a href`, are copied, never
   opened, because a torrent client's DHT exposes the address (inferred).
 - `file:` URLs and UNC paths (`\\host\share`) are never linkified. On
