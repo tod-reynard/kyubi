@@ -329,6 +329,8 @@ pub mod text_file;
 
 pub mod theme;
 
+pub mod theme_lookup;
+
 pub mod thread_rules;
 
 pub mod timeline;

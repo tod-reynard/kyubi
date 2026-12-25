@@ -3245,6 +3245,25 @@ What M6 built is under Done. What is left of the rules in
       panel goes, not verified" plans. Done when both have run with each
       survivor fixed or explained.
 
+- [ ] The property test of the theme lookup, component 156 (TK-1 to
+      TK-9;
+      [verification.md §156](docs/verification.md#156-theme-lookup),
+      [D881, D883](docs/architecture.md#decision-records)), its proof
+      and its independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). The specification
+      is frozen since 2026-12-25 with stubs for bodies; the audit (D89)
+      and the proof come first. Left then: the test that the row "Theme
+      lookup" of
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      describes, in `kyubi-ui`, by neither Verus role and by somebody
+      who has not read the specification functions (D77), and the
+      mutants that the ledger entry "Theme lookup, not verified" plans.
+      A grey on one grey never takes as many steps towards white as
+      towards black, so the test of a tie needs colours that are not
+      grey. Done when the test fails on the frozen stubs and passes on
+      the proved bodies, and each surviving mutant is fixed or
+      explained.
+
 - [ ] One layout edit for a panel that goes back to its dock
       ([D780](docs/architecture.md#decision-records)). The shell moves
       it with several of the layout's edits, so the undo stack gets

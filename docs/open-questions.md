@@ -5737,6 +5737,37 @@ document in brackets at the end of an entry is the one that raised it.
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): neither, for now.
 
+- **Q1170. What is drawn when a security mark cannot be made readable?**
+  (Raised 2026-12-25 with component 156,
+  [D882, D883](architecture.md#decision-records).) Where no mix of the
+  mark's colour with white or black has the contrast, D883 lets the
+  caller draw the theme's text colour. Nothing makes that colour
+  readable: a theme whose text lacks contrast is only told so, and still
+  loads. So a theme with one dark grey and one light grey surface
+  (`#404040` and `#aaaaaa` at 3:1) and text in the colour of one of them
+  could hide a lock or a warning, which D882 is there to prevent. Nor
+  does a record say which ratio a mark needs. (a) Ask for each surface
+  by itself and not for all at once: for one background 3:1 and 4.5:1
+  can always be reached (stated as part of TK-8), so the case never
+  arises for a mark. Or: (b) draw white or black there, whichever has
+  the greater contrast. Or: (c) keep the text colour. Recommended: (a)
+  for security marks, at 3:1, and 7:1 in high contrast with (b) where
+  even that is out of reach. [verification.md, Theme lookup]
+
+- **Q1171. Does a theme that extends Kyubi's hide the chosen theme?**
+  (Raised 2026-12-25 with component 156,
+  [D881](architecture.md#decision-records).) The user chooses Nord and
+  takes the text from Aizome. Aizome says `extends = "kyubi"`, as the
+  plan's example does, and sets only the interface's font. By D881 the
+  other fonts then come from Kyubi's own theme and not from Nord, since
+  what Aizome extends comes before the chosen theme, and Kyubi's theme
+  sets everything. If Aizome extended nothing they would come from Nord,
+  though the two themes look alike when chosen alone. (a) Keep it, and
+  have the bundled themes and the example extend nothing where they mean
+  Kyubi's theme, which every look ends in anyway. Or: (b) leave Kyubi's
+  own theme out of the chain of the theme a part is taken from. Built as
+  D881 says. Recommended: (a). [verification.md, Theme lookup]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
