@@ -1541,6 +1541,23 @@ pinned release.
   `s.take(i + 1).drop_last() =~= s.take(i)`, and the end one,
   `s.take(s.len()) =~= s`.
 
+### Findings of 2026-12-25, how a sum is spelled
+
+Found by the verus-prover's run on SU-1 to SU-7, at the pinned release;
+the ledger entry is "How a sum is spelled, verified".
+
+- **A function's value at every place of a text is one computed
+  assertion.** `(0..12int).all_spec(|at: int| p(at))` of
+  `vstd::compute::RangeAll`, by `compute_only`, gives a
+  `forall|at: int| 0 <= at < 12 ==> p(at)` through its broadcast lemma,
+  once the proof names the closure's value at `at`
+  (`sums::lemma_su4_values`). The text is a hidden specification
+  function without arguments, not a literal.
+- **`hide` is taken only at the start of a body.** Behind a `let` or an
+  `assert` Verus stops with "this Verus builtin header should go at the
+  beginning of the function body", which it calls a likely bug of its
+  own.
+
 ### The rustc argument file on Windows (2026-12-13)
 
 CI's first `just verify-heavy` on Windows (run 47910437402, job
