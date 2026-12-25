@@ -1182,11 +1182,19 @@ fn vim_snapshot(vim: &VimSnap) -> VimSnapshot {
 }
 
 /// The slash command a composer holds. What is wrong with it can repeat a
-/// word of the draft: a name no command has, or a flag's.
+/// word of the draft: a name no command has, or a flag's. How a bot's command
+/// is written is a stranger's text.
 fn command_snapshot(command: &CommandSnap, clear: Option<&RevealPermit>) -> CommandSnapshot {
+    let written = |text: &str| {
+        if command.of_bot {
+            shown(text, clear)
+        } else {
+            text.to_owned()
+        }
+    };
     CommandSnapshot {
-        usage: command.usage.clone(),
-        here: command.here.clone(),
+        usage: written(&command.usage),
+        here: command.here.as_deref().map(written),
         problem: command.problem.as_deref().map(|p| shown(p, clear)),
     }
 }

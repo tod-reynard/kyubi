@@ -7,13 +7,13 @@
 
 use kyubi_core::command::{Arguments, Follows, Place};
 use kyubi_feature_api::command_line::{
-    Named, Parsed, Piece, Problem, meant, read, spot, usage, usage_line, well_formed,
+    Named, Parsed, Piece, Problem, meant, read, reading, spot, usage, usage_line, well_formed,
 };
 use kyubi_feature_api::composer::{CommandSpec, FlagSpec, FlagTakes, ValueKind};
 use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo};
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 
-const fn flag(long: &'static str, short: Option<char>, takes: FlagTakes) -> FlagSpec {
+const fn flag<'a>(long: &'a str, short: Option<char>, takes: FlagTakes<'a>) -> FlagSpec<'a> {
     FlagSpec {
         long,
         short,
@@ -24,7 +24,7 @@ const fn flag(long: &'static str, short: Option<char>, takes: FlagTakes) -> Flag
 
 /// A command with everything: people, some of them by patterns, a flag of
 /// each kind and a reason.
-const BAR: CommandSpec = CommandSpec {
+const BAR: CommandSpec<'_> = CommandSpec {
     name: "bar",
     flags: &[
         flag("reason", Some('r'), FlagTakes::One(ValueKind::Text, "text")),
@@ -71,7 +71,7 @@ fn given(text: &str, to: &[MentionTo]) -> Parsed {
     read(&BAR, &draft(text, to), 0).expect("nothing is wrong")
 }
 
-fn wrong(spec: &CommandSpec, text: &str, to: &[MentionTo]) -> Problem {
+fn wrong(spec: &CommandSpec<'_>, text: &str, to: &[MentionTo]) -> Problem {
     read(spec, &draft(text, to), 0).expect_err("something is wrong")
 }
 
@@ -192,16 +192,16 @@ fn the_place_at_the_caret_is_found() {
 
 #[test]
 fn a_table_the_core_does_not_allow_is_found() {
-    const NO: FlagTakes = FlagTakes::Nothing;
-    const TWICE: [FlagSpec; 2] = [flag("a", None, NO), flag("a", None, NO)];
-    const LETTERS: [FlagSpec; 2] = [flag("a", Some('x'), NO), flag("b", Some('x'), NO)];
-    const DASHED: [FlagSpec; 1] = [flag("-a", None, NO)];
-    const SPACED: [FlagSpec; 1] = [flag("a\u{a0}b", None, NO)];
+    const NO: FlagTakes<'_> = FlagTakes::Nothing;
+    const TWICE: [FlagSpec<'_>; 2] = [flag("a", None, NO), flag("a", None, NO)];
+    const LETTERS: [FlagSpec<'_>; 2] = [flag("a", Some('x'), NO), flag("b", Some('x'), NO)];
+    const DASHED: [FlagSpec<'_>; 1] = [flag("-a", None, NO)];
+    const SPACED: [FlagSpec<'_>; 1] = [flag("a\u{a0}b", None, NO)];
     // The reason's flag has to take a text.
-    const NO_REASON: [FlagSpec; 1] = [flag("reason", None, NO)];
+    const NO_REASON: [FlagSpec<'_>; 1] = [flag("reason", None, NO)];
 
     assert!(well_formed(&BAR));
-    let with = |flags: &'static [FlagSpec]| CommandSpec { flags, ..BAR };
+    let with = |flags: &'static [FlagSpec<'_>]| CommandSpec { flags, ..BAR };
     for flags in [&TWICE[..], &LETTERS, &DASHED, &SPACED, &NO_REASON] {
         assert!(!well_formed(&with(flags)), "{flags:?}");
     }
@@ -220,4 +220,34 @@ fn a_slip_finds_the_name_that_was_meant() {
     assert_eq!(meant("shurg", names), Some("shrug"));
     assert_eq!(meant("leav", names), Some("leave"));
     assert_eq!(meant("xyzzy", names), None);
+}
+
+/// A table may be made of strings that somebody else wrote, as the ones of a
+/// bot's commands are, and lives no longer than they do.
+#[test]
+fn a_table_is_made_of_borrowed_strings() {
+    let parsed = {
+        let (name, long) = ("remind".to_owned(), "days".to_owned());
+        let words = ["one".to_owned(), "two".to_owned()];
+        let words: Vec<(&str, &str)> = words.iter().map(|word| (&**word, "")).collect();
+        let takes = FlagTakes::Many(ValueKind::Suggested(&words), "choice");
+        let flags = [flag(&long, None, takes)];
+        let spec = CommandSpec {
+            name: &name,
+            flags: &flags,
+            follows: Follows::Reason {
+                needed: true,
+                flag: None,
+            },
+            rest: "<text>",
+            ..CommandSpec::PLAIN
+        };
+        assert_eq!(usage_line(&spec), "/remind [--days <choice>]... <text>");
+        let typed = draft("--days=one --days=\"or two\" tea", &[]);
+        let spans = reading(&spec, &typed, 0).expect("nothing is wrong");
+        assert_eq!((spans.flags.len(), spans.rest), (2, Some(27)));
+        read(&spec, &typed, 0).expect("nothing is wrong")
+    };
+    assert_eq!(parsed.texts("days"), ["one", "or two"]);
+    assert_eq!(parsed.rest.text, "tea");
 }

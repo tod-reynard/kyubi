@@ -801,6 +801,8 @@ impl AccountModel {
             | AccountEvent::FileFacts { .. }
             // And a room's image packs too (`workspace/custom_emoji.rs`).
             | AccountEvent::ImagePacks { .. }
+            // And the commands of a room's bots (`workspace/bot_commands.rs`).
+            | AccountEvent::BotCommands { .. }
             // And why an account was not started to the status line.
             | AccountEvent::TorRequired
             | AccountEvent::DatabaseShut

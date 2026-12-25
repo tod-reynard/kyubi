@@ -50,6 +50,7 @@ use super::row_actions::{Act, Pending, TimelineUi};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::stickers::Sticker;
+use super::to_bot::ToBot;
 use super::{PanelKind, Workspace};
 
 /// A send from a timeline panel, kept while it waits for the user.
@@ -98,6 +99,8 @@ pub(super) enum PendingSend {
     },
     /// A sticker from the picker (`stickers.rs`).
     Sticker(Sticker),
+    /// A command to a bot from the composer (`to_bot.rs`).
+    ToBot(ToBot),
     /// A feature module's send, which the module sends again itself.
     Module {
         /// What it is, as the module names it.
@@ -114,6 +117,7 @@ impl PendingSend {
         match self {
             Self::Change { at, .. } => at.panel = now,
             Self::Sticker(sticker) => sticker.move_to(now),
+            Self::ToBot(send) => send.move_to(now),
             _ => {}
         }
     }
@@ -153,6 +157,7 @@ impl PendingSend {
                 ..
             } => "give_up",
             Self::Sticker(_) => "sticker",
+            Self::ToBot(_) => "bot_command",
             Self::Module { kind, .. } => kind,
         }
     }
@@ -234,6 +239,10 @@ impl Workspace {
             self.send_sticker(sticker, confirmed, window, cx);
             return;
         }
+        if let PendingSend::ToBot(send) = pending {
+            self.send_to_bot(send, confirmed, window, cx);
+            return;
+        }
         // Sending from a preview keeps it (D99).
         self.keep_preview(panel, cx);
         let Some(model) = self.accounts.get(account) else {
@@ -305,7 +314,10 @@ impl Workspace {
                 done,
             },
             // Carried out above.
-            PendingSend::Change { .. } | PendingSend::Sticker(_) | PendingSend::Module { .. } => {
+            PendingSend::Change { .. }
+            | PendingSend::Sticker(_)
+            | PendingSend::ToBot(_)
+            | PendingSend::Module { .. } => {
                 return;
             }
         };

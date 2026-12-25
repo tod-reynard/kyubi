@@ -20,7 +20,9 @@ use kyubi_core::layout::PanelId;
 use kyubi_feature_api::command_line::{self, Piece};
 use kyubi_feature_api::composer::{CommandSpec, FlagTakes, ValueKind};
 use kyubi_matrix::account::mentions::DraftText;
+use kyubi_matrix::account::rows::RoomKey;
 
+use super::bot_commands;
 use super::messages_at::MessagesAt;
 use super::send_as::PendingSend;
 use super::slash::{self, Composed, Known, Typed};
@@ -36,6 +38,14 @@ pub(super) enum Offers {
     Flags,
     /// One of the words the flag at this place of the table takes.
     Values(usize),
+    /// One of the words that a bot's required parameters from `first` up to
+    /// `last` take (D920).
+    Choices {
+        /// The first of them.
+        first: usize,
+        /// The last.
+        last: usize,
+    },
     /// A person, for an argument or a flag's value.
     People,
     /// A room, for an argument or a flag's value.
@@ -60,8 +70,12 @@ pub struct CommandSnap {
     pub usage: String,
     /// The piece of the usage line the caret stands in, if any.
     pub here: Option<String>,
+    /// What a bot says that piece is for, if it is one of its command's.
+    pub about: Option<String>,
     /// What is wrong with it so far, if anything.
     pub problem: Option<String>,
+    /// Whether it is a bot's, whose words these are then.
+    pub of_bot: bool,
 }
 
 /// The line over a composer that holds a command.
@@ -69,7 +83,10 @@ pub(super) struct Hint {
     /// How the command is written, and whether the caret stands in the piece.
     /// Empty where there is no such command.
     pieces: Vec<(String, bool)>,
+    /// What the piece at the caret is for.
+    about: Option<String>,
     problem: Option<String>,
+    of_bot: bool,
 }
 
 /// Whether the caret is in a command's own words (`Ok`, with what the menu
@@ -77,7 +94,7 @@ pub(super) struct Hint {
 /// does what it does in any message (`Err`). With `wanted` the user asked for
 /// it, and an empty place offers what may stand there.
 pub(super) fn spot(
-    spec: &CommandSpec,
+    spec: &CommandSpec<'_>,
     draft: &DraftText,
     from: usize,
     caret: usize,
@@ -92,7 +109,7 @@ pub(super) fn spot(
         })
     };
     let typed = |start: usize| draft.text.get(start..caret).unwrap_or_default();
-    let named = |kind: ValueKind, start: usize| {
+    let named = |kind: ValueKind<'_>, start: usize| {
         let (offers, sign) = match kind {
             ValueKind::Person => (Offers::People, '@'),
             ValueKind::Room => (Offers::Rooms, '#'),
@@ -135,7 +152,7 @@ pub(super) fn spot(
 
 /// The flags on offer at `caret`, by their places in the table.
 pub(super) fn open_flags(
-    spec: &CommandSpec,
+    spec: &CommandSpec<'_>,
     draft: &DraftText,
     from: usize,
     caret: usize,
@@ -178,11 +195,41 @@ impl Workspace {
                 .map(|text| text.trim_start_matches("Refused: ").to_owned())?;
             return Some(Hint {
                 pieces: Vec::new(),
+                about: None,
                 problem: Some(problem),
+                of_bot: false,
             });
         };
-        let spec = known.spec();
-        let here = match command_line::spot(spec, &draft, rest, caret).place {
+        if let Known::Bot(entry) = &known {
+            let addressed = |room| self.has_address(at.account, room);
+            let hint = bot_commands::hint(&entry.command, &draft, rest, caret, &addressed);
+            return Some(Hint {
+                pieces: hint.pieces,
+                about: hint.about,
+                problem: hint.problem,
+                of_bot: true,
+            });
+        }
+        let active = !matches!(known, Known::Module(_, false));
+        Some(known.with_spec(|spec| Self::own_hint(spec, active, &draft, rest, caret)))
+    }
+
+    /// Whether a room has an address by which a command can name it.
+    pub(super) fn has_address(&self, account: usize, room: RoomKey) -> bool {
+        let model = self.accounts.get(account);
+        let entry = model.and_then(|model| Self::timeline_entry(model, room));
+        entry.is_some_and(|entry| entry.address.starts_with('#'))
+    }
+
+    /// The line for a command of Kyubi's that `draft` holds from `rest` on.
+    fn own_hint(
+        spec: &CommandSpec<'_>,
+        active: bool,
+        draft: &DraftText,
+        rest: usize,
+        caret: usize,
+    ) -> Hint {
+        let here = match command_line::spot(spec, draft, rest, caret).place {
             Place::Value { flag, .. } => Some(Piece::Flag(flag)),
             Place::Argument { .. } | Place::Between { argument: true } => Some(Piece::Arguments),
             Place::Rest { .. } => Some(Piece::Rest),
@@ -192,22 +239,24 @@ impl Workspace {
             }
             Place::Nothing | Place::Flag { .. } | Place::Between { argument: false } => None,
         };
-        let problem = if matches!(known, Known::Module(_, false)) {
-            Some("it is not available in this room".to_owned())
-        } else {
-            command_line::read(spec, &draft, rest)
+        let problem = if active {
+            command_line::read(spec, draft, rest)
                 .err()
                 // A word that is still being typed is not wrong yet.
                 .filter(|problem| !problem.unfinished && problem.at.end != caret)
                 .map(|problem| problem.text)
+        } else {
+            Some("it is not available in this room".to_owned())
         };
-        Some(Hint {
+        Hint {
             pieces: command_line::usage(spec)
                 .into_iter()
                 .map(|(piece, text)| (text, Some(piece) == here))
                 .collect(),
+            about: None,
             problem,
-        })
+            of_bot: false,
+        }
     }
 
     /// The hint's view model, for the snapshot of `panel`.
@@ -217,7 +266,9 @@ impl Workspace {
         Some(CommandSnap {
             here: here.map(|(text, _)| text.clone()),
             usage: hint.usage(),
+            about: hint.about,
             problem: hint.problem,
+            of_bot: hint.of_bot,
         })
     }
 
@@ -234,7 +285,7 @@ impl Workspace {
                 } else {
                     FontWeight::NORMAL
                 })
-                .child(text)
+                .child(crate::emoji::text(text))
         });
         div()
             .debug_selector(|| format!("command-hint-{p}"))
@@ -258,6 +309,16 @@ impl Workspace {
                     .flex_wrap()
                     .gap_x(scaled(7.))
                     .children(pieces)
+            }))
+            .children(hint.about.map(|about| {
+                div()
+                    .id(SharedString::from(format!("command-about-{p}")))
+                    .role(Role::Label)
+                    .aria_label(about.clone())
+                    .aria_value(about.clone())
+                    .accessibility_id(format!("{base}.about"))
+                    .text_color(t.text_muted)
+                    .child(crate::emoji::text(about))
             }))
             .children(hint.problem.map(|problem| {
                 div()
@@ -308,9 +369,10 @@ impl Workspace {
         if slash::split(&draft).is_ok() {
             return self.refuse("Refused: a command starts with a slash", cx);
         }
-        let Composed::Send(body) = self.compose(at.account, at.room, &draft, window, cx) else {
+        let composed = self.compose(at.account, at.room, &draft, window, cx);
+        if matches!(composed, Composed::Command(_)) {
             return;
-        };
+        }
         if self.refuse_read_only(panel, cx) {
             return;
         }
@@ -320,6 +382,11 @@ impl Workspace {
         if self.sending_at(at) {
             return self.refuse("Refused: a message of this room is still being sent", cx);
         }
+        let body = match composed {
+            Composed::Send(body) => body,
+            Composed::ToBot(order) => return self.send_order(at, *order, window, cx),
+            Composed::Command(_) => return,
+        };
         match self.panel_kind(panel) {
             PanelKind::Timeline(account, room) => {
                 let pending = PendingSend::Text { body, reply: None };

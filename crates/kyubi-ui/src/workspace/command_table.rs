@@ -20,7 +20,7 @@ use super::people_commands::PeopleCommand;
 
 /// A command of the composer's own.
 pub(super) struct OwnCommand {
-    pub(super) spec: CommandSpec,
+    pub(super) spec: CommandSpec<'static>,
     pub(super) does: Does,
 }
 
@@ -59,7 +59,7 @@ pub(super) const LEVEL: &str = "level";
 pub(super) const CLEAR: &str = "clear";
 
 /// `--in` of a command about people.
-const IN_FLAG: FlagSpec = FlagSpec {
+const IN_FLAG: FlagSpec<'static> = FlagSpec {
     long: IN,
     short: Some('i'),
     takes: FlagTakes::Many(ValueKind::Room, "room"),
@@ -67,26 +67,26 @@ const IN_FLAG: FlagSpec = FlagSpec {
 };
 
 /// `--in` of a command that changes rooms.
-const OF_FLAG: FlagSpec = FlagSpec {
+const OF_FLAG: FlagSpec<'static> = FlagSpec {
     help: "Change that room, or that space itself, and not this one",
     ..IN_FLAG
 };
 
-const REASON_FLAG: FlagSpec = FlagSpec {
+const REASON_FLAG: FlagSpec<'static> = FlagSpec {
     long: REASON,
     short: Some('r'),
     takes: FlagTakes::One(ValueKind::Text, "text"),
     help: "Why, which everyone in the room can read",
 };
 
-const DRY_RUN_FLAG: FlagSpec = FlagSpec {
+const DRY_RUN_FLAG: FlagSpec<'static> = FlagSpec {
     long: DRY_RUN,
     short: Some('n'),
     takes: FlagTakes::Nothing,
     help: "Only show what would happen",
 };
 
-const YES_FLAG: FlagSpec = FlagSpec {
+const YES_FLAG: FlagSpec<'static> = FlagSpec {
     long: YES,
     short: Some('y'),
     takes: FlagTakes::Nothing,
@@ -94,7 +94,11 @@ const YES_FLAG: FlagSpec = FlagSpec {
 };
 
 /// A command whose message is all that stands behind it.
-const fn message(name: &'static str, summary: &'static str, rest: &'static str) -> CommandSpec {
+const fn message(
+    name: &'static str,
+    summary: &'static str,
+    rest: &'static str,
+) -> CommandSpec<'static> {
     CommandSpec {
         name,
         summary,
@@ -105,7 +109,7 @@ const fn message(name: &'static str, summary: &'static str, rest: &'static str) 
 }
 
 /// A command that puts a face behind the message, or sends it alone.
-const fn face(name: &'static str, summary: &'static str) -> CommandSpec {
+const fn face(name: &'static str, summary: &'static str) -> CommandSpec<'static> {
     CommandSpec {
         follows: Follows::Message { needed: false },
         ..message(name, summary, "<message>")
@@ -117,8 +121,8 @@ const fn people(
     name: &'static str,
     aliases: &'static [&'static str],
     summary: &'static str,
-    flags: &'static [FlagSpec],
-) -> CommandSpec {
+    flags: &'static [FlagSpec<'static>],
+) -> CommandSpec<'static> {
     CommandSpec {
         name,
         aliases,
@@ -140,7 +144,7 @@ const fn with_reason(
     name: &'static str,
     aliases: &'static [&'static str],
     summary: &'static str,
-) -> CommandSpec {
+) -> CommandSpec<'static> {
     CommandSpec {
         follows: Follows::Reason {
             needed: false,
@@ -161,7 +165,7 @@ const fn on_members(
     name: &'static str,
     aliases: &'static [&'static str],
     summary: &'static str,
-) -> CommandSpec {
+) -> CommandSpec<'static> {
     CommandSpec {
         patterns: true,
         ..with_reason(name, aliases, summary)
@@ -175,8 +179,8 @@ const fn setting(
     name: &'static str,
     summary: &'static str,
     rest: &'static str,
-    flags: &'static [FlagSpec],
-) -> CommandSpec {
+    flags: &'static [FlagSpec<'static>],
+) -> CommandSpec<'static> {
     CommandSpec {
         name,
         summary,

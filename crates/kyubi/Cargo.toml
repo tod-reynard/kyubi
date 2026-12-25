@@ -13,7 +13,9 @@ workspace = true
 [features]
 # The feature modules in the first release's default set (features-and-mscs.md,
 # Build tier).
-default = ["feature-spaces", "feature-threads", "feature-pins", "feature-polls", "feature-reporting", "feature-broadcast"]
+default = ["feature-spaces", "feature-threads", "feature-pins", "feature-polls", "feature-reporting", "feature-broadcast", "feature-bots"]
+# The bots module: the commands of a room's bots (MSC4391, D920).
+feature-bots = ["dep:kyubi-feature-bots"]
 # The broadcast module: sending one message to several rooms (D132).
 feature-broadcast = ["dep:kyubi-feature-broadcast"]
 # The pins module: pinned events (m.room.pinned_events).
@@ -42,6 +44,7 @@ gpui_tokio.workspace = true
 kyubi-automation = { workspace = true, optional = true }
 kyubi-core.workspace = true
 kyubi-feature-api.workspace = true
+kyubi-feature-bots = { workspace = true, optional = true }
 kyubi-feature-broadcast = { workspace = true, optional = true }
 kyubi-feature-pins = { workspace = true, optional = true }
 kyubi-feature-polls = { workspace = true, optional = true }

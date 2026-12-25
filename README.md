@@ -166,6 +166,7 @@ fallback renderer and source viewer for unclaimed events:
 | `kyubi-feature-pins` | Pinned events (`m.room.pinned_events`) and pinned-events list | Built and tested |
 | `kyubi-feature-reporting` | Reporting rooms, users, and events (MSC4151, MSC4260, MSC4277) | Built and tested |
 | `kyubi-feature-broadcast` | Sending one message to several rooms (`/broadcast`), chosen in a picker or by what is open | Built and tested |
+| `kyubi-feature-bots` | The commands that a room's bots offer (MSC4391), in the composer's `/` menu | Built; off by default |
 
 Core timeline support also includes replies, edits, reactions, rich text
 with `matrix:` and `matrix.to` links, avatars, a filterable member list

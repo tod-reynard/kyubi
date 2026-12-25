@@ -4884,6 +4884,7 @@ dependencies = [
  "kyubi-automation",
  "kyubi-core",
  "kyubi-feature-api",
+ "kyubi-feature-bots",
  "kyubi-feature-broadcast",
  "kyubi-feature-pins",
  "kyubi-feature-polls",
@@ -5012,6 +5013,17 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "kyubi-feature-bots"
+version = "0.0.0"
+dependencies = [
+ "gpui",
+ "kyubi-core",
+ "kyubi-feature-api",
+ "kyubi-matrix",
+ "kyubi-settings",
 ]
 
 [[package]]

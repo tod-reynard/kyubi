@@ -79,6 +79,7 @@ pub use account_manager::{ManagerSnap, RenameSnap};
 mod announcer;
 mod attachment_review;
 mod avatars;
+mod bot_commands;
 mod broadcast;
 mod broadcast_tree;
 mod broadcast_view;
@@ -278,6 +279,7 @@ mod threads;
 mod threads_view;
 mod timeline_list;
 mod timeline_view;
+mod to_bot;
 mod trust_mark;
 mod typed_in;
 mod typing;
@@ -550,6 +552,8 @@ pub struct Workspace {
     file_facts: file_facts::FileFactsUi,
     /// The image packs of the rooms (`custom_emoji.rs`).
     packs: custom_emoji::PacksUi,
+    /// The commands of the rooms' bots (`bot_commands.rs`).
+    bots: bot_commands::BotsUi,
     /// The files being saved (`media.rs`).
     media: media::MediaUi,
     /// A message being forwarded (`forward.rs`).
@@ -854,6 +858,7 @@ impl Workspace {
             texts: texts::TextsUi::new(cx),
             file_facts: file_facts::FileFactsUi::new(cx),
             packs: custom_emoji::PacksUi::new(cx),
+            bots: bot_commands::BotsUi::default(),
             media: media::MediaUi::default(),
             forwards: forward::ForwardUi::default(),
             viewer: None,
@@ -1936,6 +1941,17 @@ impl Workspace {
                     composer.update(cx, |state, cx| state.set_value("", window, cx));
                     self.vim.refilled(composer.entity_id());
                 }
+                return;
+            }
+            slash::Composed::ToBot(_) if reply.is_some() => {
+                self.refuse(
+                    "Refused: a command to a bot answers no message. Cancel the reply first",
+                    cx,
+                );
+                return;
+            }
+            slash::Composed::ToBot(order) => {
+                self.send_order(at, *order, window, cx);
                 return;
             }
         };
@@ -5783,6 +5799,14 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::ImagePacks { room, packs } => {
                 this.packs_loaded(index, room, packs, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::BotCommands {
+                room,
+                commands,
+                answered,
+            } => {
+                this.bots_loaded(index, room, commands, answered, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Quotes { room } => {

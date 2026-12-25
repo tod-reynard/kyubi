@@ -2071,6 +2071,9 @@ mod message_edit;
 /// (`view_tests/drafts.rs`).
 mod drafts;
 
+/// The commands of a room's bots (`bot_commands.rs`, `to_bot.rs`).
+mod bot_commands;
+
 /// The slash commands (`slash.rs`, `room_commands.rs`, `command_line.rs`).
 mod commands;
 /// The completion menu and the emoji picker, with a fake account that says

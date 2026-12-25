@@ -40,7 +40,7 @@ use super::Workspace;
 use super::broadcast::ForwardRoom;
 use super::focused_row::{MessagePanel, PanelRow};
 use super::media::file_of;
-use super::send_as::PendingSend;
+use super::row_actions::TimelineUi;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::switcher::{Destination, How};
@@ -570,7 +570,7 @@ impl Workspace {
         let asks = self
             .timeline_ui
             .get(&at.panel)
-            .is_some_and(|ui| matches!(ui.send_confirm, Some(PendingSend::Text { .. })));
+            .is_some_and(TimelineUi::asks_to_send);
         let waits = asks
             || self
                 .panel_numbered(at.panel)

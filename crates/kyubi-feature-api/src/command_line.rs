@@ -14,7 +14,8 @@ use std::fmt::Write as _;
 use std::ops::Range;
 
 use kyubi_core::command::{
-    self, Arguments, Flag, Follows, Holds, Mistake, MistakeKind, Span, Spot, Table, Takes, Target,
+    self, Arguments, Flag, Follows, Holds, Mistake, MistakeKind, Reading, Span, Spot, Table, Takes,
+    Target,
 };
 use kyubi_core::composer::Mention;
 use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo};
@@ -53,7 +54,7 @@ enum Value {
 /// What a command was given.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Parsed {
-    flags: Vec<(&'static str, Option<Value>)>,
+    flags: Vec<(String, Option<Value>)>,
     /// The arguments, in the draft's order.
     pub named: Vec<Named>,
     /// The message or the reason, with its mentions; empty where there is
@@ -64,7 +65,7 @@ pub struct Parsed {
 impl std::fmt::Debug for Parsed {
     /// What a person wrote is never printed.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let flags: Vec<&str> = self.flags.iter().map(|(long, _)| *long).collect();
+        let flags: Vec<&str> = self.flags.iter().map(|(long, _)| long.as_str()).collect();
         f.debug_struct("Parsed")
             .field("flags", &flags)
             .field("named", &self.named.len())
@@ -77,14 +78,14 @@ impl Parsed {
     /// Whether the flag `long` was given.
     #[must_use]
     pub fn has(&self, long: &str) -> bool {
-        self.flags.iter().any(|(name, _)| *name == long)
+        self.flags.iter().any(|(name, _)| name == long)
     }
 
     /// The text given with the flag `long`.
     #[must_use]
     pub fn text(&self, long: &str) -> Option<&str> {
         self.flags.iter().find_map(|(name, value)| match value {
-            Some(Value::Text(text)) if *name == long => Some(text.as_str()),
+            Some(Value::Text(text)) if name == long => Some(text.as_str()),
             _ => None,
         })
     }
@@ -95,7 +96,7 @@ impl Parsed {
         self.flags
             .iter()
             .filter_map(|(name, value)| match value {
-                Some(Value::Text(text)) if *name == long => Some(text.as_str()),
+                Some(Value::Text(text)) if name == long => Some(text.as_str()),
                 _ => None,
             })
             .collect()
@@ -107,7 +108,7 @@ impl Parsed {
         self.flags
             .iter()
             .filter_map(|(name, value)| match value {
-                Some(Value::Named(named)) if *name == long => Some(named.clone()),
+                Some(Value::Named(named)) if name == long => Some(named.clone()),
                 _ => None,
             })
             .collect()
@@ -137,7 +138,7 @@ impl std::fmt::Debug for Problem {
 }
 
 /// The core's flags for a command's.
-fn flags(spec: &CommandSpec) -> Vec<Flag<'static>> {
+fn flags<'a>(spec: &CommandSpec<'a>) -> Vec<Flag<'a>> {
     spec.flags
         .iter()
         .map(|flag| Flag {
@@ -153,7 +154,8 @@ fn flags(spec: &CommandSpec) -> Vec<Flag<'static>> {
 }
 
 /// A draft's mentions as the core takes them.
-fn core_mentions(draft: &DraftText) -> Vec<Mention> {
+#[must_use]
+pub fn core_mentions(draft: &DraftText) -> Vec<Mention> {
     draft
         .mentions
         .iter()
@@ -164,23 +166,32 @@ fn core_mentions(draft: &DraftText) -> Vec<Mention> {
         .collect()
 }
 
+/// What the core reads in `draft` from the byte `from` on, behind the name of
+/// the command `spec`: the spans alone, for a command that has more kinds of
+/// values than a [`Parsed`] holds, as a bot's has.
+///
+/// # Errors
+///
+/// The core's first mistake, which [`problem`] puts in words.
+pub fn reading(spec: &CommandSpec<'_>, draft: &DraftText, from: usize) -> Result<Reading, Mistake> {
+    let flags = flags(spec);
+    let table = Table {
+        flags: &flags,
+        arguments: spec.arguments,
+        follows: spec.follows,
+    };
+    command::read(&table, draft.text.as_bytes(), from, &core_mentions(draft))
+}
+
 /// Reads what `draft` holds from the byte `from` on, behind the name of the
 /// command `spec`.
 ///
 /// # Errors
 ///
 /// The first thing that is wrong with it.
-pub fn read(spec: &CommandSpec, draft: &DraftText, from: usize) -> Result<Parsed, Problem> {
-    let table_flags = flags(spec);
-    let table = Table {
-        flags: &table_flags,
-        arguments: spec.arguments,
-        follows: spec.follows,
-    };
+pub fn read(spec: &CommandSpec<'_>, draft: &DraftText, from: usize) -> Result<Parsed, Problem> {
     let mentions = core_mentions(draft);
-    let text = draft.text.as_bytes();
-    let reading = command::read(&table, text, from, &mentions)
-        .map_err(|mistake| problem(spec, draft, mistake))?;
+    let reading = reading(spec, draft, from).map_err(|mistake| problem(spec, draft, mistake))?;
     let mut parsed = Parsed::default();
     for given in reading.flags {
         let Some(flag) = spec.flags.get(given.flag) else {
@@ -192,7 +203,7 @@ pub fn read(spec: &CommandSpec, draft: &DraftText, from: usize) -> Result<Parsed
             }
             _ => None,
         };
-        parsed.flags.push((flag.long, value));
+        parsed.flags.push((flag.long.to_owned(), value));
     }
     let kind = match spec.arguments {
         Arguments::Rooms { .. } => ValueKind::Room,
@@ -210,7 +221,7 @@ pub fn read(spec: &CommandSpec, draft: &DraftText, from: usize) -> Result<Parsed
 
 /// What stands at the byte `caret` of a command, for the completion menu.
 #[must_use]
-pub fn spot(spec: &CommandSpec, draft: &DraftText, from: usize, caret: usize) -> Spot {
+pub fn spot(spec: &CommandSpec<'_>, draft: &DraftText, from: usize, caret: usize) -> Spot {
     let flags = flags(spec);
     let table = Table {
         flags: &flags,
@@ -239,13 +250,16 @@ fn behind(draft: &DraftText, start: usize) -> DraftText {
 }
 
 /// The text of a span, without its quotation marks.
-fn unquoted(draft: &DraftText, mentions: &[Mention], span: Span) -> String {
+#[must_use]
+pub fn unquoted(draft: &DraftText, mentions: &[Mention], span: Span) -> String {
     let bytes = command::unquote(draft.text.as_bytes(), mentions, span);
     // Only bytes of ASCII are left out of UTF-8.
     String::from_utf8(bytes).unwrap_or_default()
 }
 
-fn refused(span: Span, text: impl Into<String>) -> Problem {
+/// What is wrong with what stands at `span`, in the words of `text`.
+#[must_use]
+pub fn refused(span: Span, text: impl Into<String>) -> Problem {
     Problem {
         text: text.into(),
         at: span.start..span.end,
@@ -255,9 +269,9 @@ fn refused(span: Span, text: impl Into<String>) -> Problem {
 
 /// A flag's value.
 fn value(
-    spec: &CommandSpec,
-    flag: &FlagSpec,
-    kind: ValueKind,
+    spec: &CommandSpec<'_>,
+    flag: &FlagSpec<'_>,
+    kind: ValueKind<'_>,
     draft: &DraftText,
     mentions: &[Mention],
     span: Span,
@@ -287,7 +301,7 @@ fn value(
 /// core's `target` calls a whole identifier. Anything else is refused, since
 /// a bare name may be two people's.
 fn named(
-    kind: ValueKind,
+    kind: ValueKind<'_>,
     patterns: bool,
     draft: &DraftText,
     mentions: &[Mention],
@@ -335,7 +349,7 @@ fn named(
 }
 
 /// `--long`, or the letter of a flag that has only one.
-fn dashed(flag: Option<&FlagSpec>) -> String {
+fn dashed(flag: Option<&FlagSpec<'_>>) -> String {
     flag.map_or_else(|| "the flag".to_owned(), |flag| format!("--{}", flag.long))
 }
 
@@ -366,7 +380,8 @@ pub fn meant<'a>(typed: &str, names: impl IntoIterator<Item = &'a str>) -> Optio
 }
 
 /// The core's mistake in words.
-fn problem(spec: &CommandSpec, draft: &DraftText, mistake: Mistake) -> Problem {
+#[must_use]
+pub fn problem(spec: &CommandSpec<'_>, draft: &DraftText, mistake: Mistake) -> Problem {
     let at = mistake.span.start..mistake.span.end;
     let flag = |place: usize| dashed(spec.flags.get(place));
     let unfinished = matches!(
@@ -462,7 +477,7 @@ fn problem(spec: &CommandSpec, draft: &DraftText, mistake: Mistake) -> Problem {
     }
 }
 
-fn unknown_flag(spec: &CommandSpec, draft: &DraftText, at: &Range<usize>) -> String {
+fn unknown_flag(spec: &CommandSpec<'_>, draft: &DraftText, at: &Range<usize>) -> String {
     let typed = typed_flag(draft, at);
     let mut text = typed.as_ref().map_or_else(
         || "it has no such flag".to_owned(),
@@ -507,7 +522,7 @@ pub enum Piece {
 /// How a command is written, piece by piece, such as `/ban`,
 /// `<person>...`, `[--in <room>]...` and `[<reason>]`.
 #[must_use]
-pub fn usage(spec: &CommandSpec) -> Vec<(Piece, String)> {
+pub fn usage(spec: &CommandSpec<'_>) -> Vec<(Piece, String)> {
     let optional = |word: String, needed: bool| if needed { word } else { format!("[{word}]") };
     let mut pieces = vec![(Piece::Name, format!("/{}", spec.name))];
     let arguments = match spec.arguments {
@@ -545,7 +560,7 @@ pub fn usage(spec: &CommandSpec) -> Vec<(Piece, String)> {
 
 /// The usage line in one piece.
 #[must_use]
-pub fn usage_line(spec: &CommandSpec) -> String {
+pub fn usage_line(spec: &CommandSpec<'_>) -> String {
     let pieces: Vec<String> = usage(spec).into_iter().map(|(_, text)| text).collect();
     pieces.join(" ")
 }
@@ -554,7 +569,7 @@ pub fn usage_line(spec: &CommandSpec) -> String {
 /// name is of ASCII letters, digits and `-`, does not start with one, and no
 /// two flags share a name or a letter.
 #[must_use]
-pub fn well_formed(spec: &CommandSpec) -> bool {
+pub fn well_formed(spec: &CommandSpec<'_>) -> bool {
     let plain = |name: &str| {
         !name.is_empty()
             && !name.starts_with('-')

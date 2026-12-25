@@ -670,6 +670,27 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Empties the draft of `place` once the command to a bot that it held,
+    /// `sent`, is queued, unless it was changed meanwhile.
+    pub(super) fn command_sent(
+        &mut self,
+        account: usize,
+        place: DraftPlace,
+        sent: &DraftText,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.absorb_drafts(cx);
+        let place = (account, place);
+        let kept = self.drafts.kept(place);
+        if kept.draft.text != *sent {
+            return;
+        }
+        kept.draft.text = DraftText::default();
+        kept.typed = true;
+        self.store_draft(place, false, cx);
+        cx.notify();
+    }
+
     /// Has the draft of `at` answer no message any more. Whether it did.
     pub(super) fn drop_waiting_reply(
         &mut self,
