@@ -16,13 +16,14 @@ use kyubi_core::layout::{OpenKind, PanelId};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_settings::groups::{KeepPreviews, Tabs};
 
+use super::row_actions::TimelineUi;
 use super::{PanelKind, Workspace};
 use crate::settings::SettingsGlobal;
 
 /// What is not finished in a preview, and would end with its panel.
 enum Unfinished {
-    /// An edit of a message.
-    Edit,
+    /// An edit of a message, by its account's index and its room.
+    Edit(usize, RoomKey),
     /// Changes of a room's settings that are not saved.
     Changes,
     /// A recovery key, which is shown once, by the account's index.
@@ -93,7 +94,9 @@ impl Workspace {
         let with = previews.map(|panel| {
             let raw = panel.raw();
             let unfinished = match self.panel_kind(panel) {
-                PanelKind::Timeline(..) if self.is_editing(raw) => Some(Unfinished::Edit),
+                PanelKind::Timeline(account, room) if self.is_editing(raw) => {
+                    Some(Unfinished::Edit(account, room))
+                }
                 PanelKind::Manage(..) if self.manage.is_changed(raw, cx) => {
                     Some(Unfinished::Changes)
                 }
@@ -108,7 +111,12 @@ impl Workspace {
     /// Keeps what is not finished in each preview of `before` whose place
     /// another preview has taken. One that the user closed is not kept: the
     /// close ends it, as it does a tab's.
-    pub(super) fn set_aside(&mut self, before: &Leaving, cx: &mut Context<'_, Self>) {
+    pub(super) fn set_aside(
+        &mut self,
+        before: &Leaving,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let now = self.layout.panels();
         let replaced = now.iter().any(|p| {
             self.layout.is_preview(*p) && !before.0.iter().any(|(earlier, _)| earlier == p)
@@ -121,17 +129,45 @@ impl Workspace {
                 continue;
             }
             match unfinished {
-                Some(Unfinished::Edit) => {
+                Some(Unfinished::Edit(account, room)) => {
                     // The draft that waits behind the edit is its room's.
                     self.absorb_drafts(cx);
                     if let Some(composer) = self.composers.remove(&panel.raw()) {
                         self.edits.set_aside(panel.raw(), composer);
                     }
+                    self.edit_goes_on(*account, *room, window, cx);
                 }
                 Some(Unfinished::Changes) => self.manage.set_aside(panel.raw()),
                 Some(Unfinished::Key(account)) => self.key_waits(*account),
                 None => {}
             }
+        }
+    }
+
+    /// Has another panel that shows (`account`, `room`) already go on with
+    /// the edit set aside there, since a click on the room leads to that
+    /// one. A panel with an edit or a question of its own keeps it, and the
+    /// edit waits.
+    fn edit_goes_on(
+        &mut self,
+        account: usize,
+        room: RoomKey,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let free = self.layout.panels().into_iter().find(|p| {
+            let raw = p.raw();
+            self.panel_kind(*p) == PanelKind::Timeline(account, room)
+                && !self.is_editing(raw)
+                && self.composers.contains_key(&raw)
+                && self.timeline_ui.get(&raw).is_none_or(TimelineUi::is_idle)
+        });
+        if let Some(panel) = free
+            && let Some(from) = self.edits.bring_back(account, room, panel)
+            && let Some(composer) = self.composers.get(&panel.raw()).cloned()
+        {
+            let text = self.draft_in(&from, account, cx);
+            self.put_draft(&composer, account, &text, window, cx);
         }
     }
 }

@@ -28,6 +28,7 @@ use kyubi_matrix::account::room_admin::{
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::AcctId;
+use tokio::sync::mpsc::UnboundedSender;
 
 use super::super::acting::{Target, Wanted};
 use super::super::context_menu_tests::{click, drawn};
@@ -36,7 +37,7 @@ use super::super::members::actions as members;
 use super::super::one_place_tests::only_when_asked;
 use super::super::{PanelKind, Workspace};
 use super::navigator::entry;
-use super::workspace;
+use super::{workspace, workspace_of};
 use crate::snapshot::{ManageLineSnap, ModelSnap};
 use crate::workspace::ActingSnap;
 
@@ -1024,14 +1025,7 @@ fn changes_wait_for_the_next_manage_view(cx: &mut TestAppContext) {
     only_when_asked(cx);
     let (workspace, _heard, cx) = open(cx);
     cx.dispatch_action(crate::actions::OpenNavigator);
-    let manage = |cx: &mut VisualTestContext| {
-        workspace.update_in(cx, |ws, window, cx| {
-            ws.open_manage(0, RoomKey(1), window, cx);
-        });
-        cx.run_until_parked();
-        deliver(&workspace, cx, room(100));
-    };
-    manage(cx);
+    manage_again(&workspace, cx);
     let first = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
     let at = drawn(cx, "kyubi.panel.manage.", ".topic.field");
     click(cx, at);
@@ -1040,10 +1034,7 @@ fn changes_wait_for_the_next_manage_view(cx: &mut TestAppContext) {
     click(cx, at);
     assert_eq!(managed(&workspace, cx).changes, 2);
 
-    workspace.update_in(cx, |ws, window, cx| {
-        ws.preview_room(0, RoomKey(2), true, window, cx);
-    });
-    cx.run_until_parked();
+    look_elsewhere(&workspace, cx);
     let views = |cx: &mut VisualTestContext| {
         cx.update(|_, cx| {
             let ws = workspace.read(cx);
@@ -1055,7 +1046,7 @@ fn changes_wait_for_the_next_manage_view(cx: &mut TestAppContext) {
     };
     assert_eq!(views(cx), 0, "no tab was made of it");
 
-    manage(cx);
+    manage_again(&workspace, cx);
     let now = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
     assert_ne!(now, first);
     let view = managed(&workspace, cx);
@@ -1071,6 +1062,124 @@ fn changes_wait_for_the_next_manage_view(cx: &mut TestAppContext) {
         !view.line("topic").changed,
         "the new panel hears its fields"
     );
+
+    cx.dispatch_action(crate::actions::Close);
+    cx.run_until_parked();
+    manage_again(&workspace, cx);
+    let view = managed(&workspace, cx);
+    assert_eq!(view.changes, 0, "closed by the user, so dropped");
+}
+
+/// Opens the Manage view of room 1, and has the account say what it is set
+/// to.
+fn manage_again(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_manage(0, RoomKey(1), window, cx);
+    });
+    cx.run_until_parked();
+    deliver(workspace, cx, room(100));
+}
+
+/// Goes to another room, which takes a preview's place.
+fn look_elsewhere(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.preview_room(0, RoomKey(2), true, window, cx);
+    });
+    cx.run_until_parked();
+}
+
+/// A save goes on while its view makes way: what it did is no change any
+/// more in the view opened next, whether that opens before the answer or
+/// after it, and what it did not do still is one.
+#[gpui::test]
+fn a_save_ends_in_the_next_manage_view(cx: &mut TestAppContext) {
+    only_when_asked(cx);
+    let (workspace, heard, cx) = open(cx);
+    cx.dispatch_action(crate::actions::OpenNavigator);
+    for before in [true, false] {
+        manage_again(&workspace, cx);
+        let at = managed(&workspace, cx).at("encrypt");
+        select(cx, at);
+        press(cx, "enter");
+        let at = managed(&workspace, cx).at("level.invite");
+        select(cx, at);
+        press(cx, "l");
+        assert_eq!(managed(&workspace, cx).changes, 2);
+        // The look goes through, and the save itself waits.
+        heard.lock().expect("nobody panicked").hold = true;
+        press(cx, "ctrl-s");
+        answer_held(&heard, cx, &[EditAnswer::Ready, EditAnswer::Ready]);
+        assert_eq!(managed(&workspace, cx).saving, Some("saving"));
+
+        look_elsewhere(&workspace, cx);
+        let done = [EditAnswer::Done, EditAnswer::Failed(Failure::NotAllowed)];
+        if before {
+            manage_again(&workspace, cx);
+            assert_eq!(managed(&workspace, cx).saving, Some("saving"));
+            answer_held(&heard, cx, &done);
+        } else {
+            answer_held(&heard, cx, &done);
+            manage_again(&workspace, cx);
+        }
+        let view = managed(&workspace, cx);
+        assert_eq!((view.saving, view.changes), (None, 1), "{before}");
+        heard.lock().expect("nobody panicked").hold = false;
+        cx.dispatch_action(crate::actions::Close);
+        cx.run_until_parked();
+    }
+}
+
+/// Answers the changes that are held back, in their order.
+fn answer_held(heard: &Mutex<Heard>, cx: &mut VisualTestContext, answers: &[EditAnswer]) {
+    let held = heard.lock().expect("nobody panicked").held.pop();
+    let (_, channel) = held.expect("the account was asked");
+    let to = channel
+        .downcast::<UnboundedSender<(usize, EditAnswer)>>()
+        .expect("changes were asked about");
+    for answer in answers.iter().cloned().enumerate() {
+        let _sent = to.send(answer);
+    }
+    drop(to);
+    cx.run_until_parked();
+}
+
+/// Another account in the same room gets nothing of the changes that wait,
+/// and an account that is removed takes its own with it.
+#[gpui::test]
+fn changes_wait_for_their_own_account(cx: &mut TestAppContext) {
+    only_when_asked(cx);
+    let handles = (0..2).map(|_| {
+        let handle: Arc<dyn AccountHandle> = Arc::new(Moderating {
+            acct: AcctId::new_random(),
+            heard: Arc::default(),
+        });
+        handle
+    });
+    let (workspace, cx) = workspace_of(cx, handles.collect());
+    cx.dispatch_action(crate::actions::OpenNavigator);
+    manage_again(&workspace, cx);
+    let at = managed(&workspace, cx).at("encrypt");
+    select(cx, at);
+    press(cx, "enter");
+    assert_eq!(managed(&workspace, cx).changes, 1);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_manage(1, RoomKey(1), window, cx);
+    });
+    cx.run_until_parked();
+    workspace.update(cx, |ws, cx| {
+        let event = RoomEvent {
+            room: RoomKey(1),
+            outcome: Ok(Box::new(room(100))),
+        };
+        ws.manage_event(1, ModerationEvent::Room(event), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(managed(&workspace, cx).changes, 0);
+    workspace.update(cx, |ws, cx| {
+        assert!(ws.manage.waits_in(0, RoomKey(1)));
+        ws.account_removed(0, cx);
+        assert!(!ws.manage.waits_in(0, RoomKey(1)));
+    });
 }
 
 /// What is drawn stays where it is as a server's name is typed, so that the

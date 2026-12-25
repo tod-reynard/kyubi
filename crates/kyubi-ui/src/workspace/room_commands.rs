@@ -62,6 +62,10 @@ use super::{Workspace, id_draw};
 use crate::assets::MONO;
 use crate::theme::scaled;
 
+/// Said where a carried message came to a composer that edits a message.
+const BEHIND_EDIT: &str =
+    "Your message waits behind the edit here: send or cancel the edit to go on with it";
+
 /// The question's actions (D25).
 pub mod actions {
     gpui::actions!(
@@ -1207,7 +1211,14 @@ impl Workspace {
         if carried.message.text.trim().is_empty() {
             return;
         }
-        let mut draft = self.draft_in(&composer, to.account, cx);
+        // An edit is of another message: what is carried goes to the draft
+        // that waits behind it (B990).
+        let held = self.edits.held(to.panel);
+        let held = held.map(|(text, reply)| (text.clone(), reply));
+        let mut draft = match &held {
+            Some((text, _)) => text.clone(),
+            None => self.draft_in(&composer, to.account, cx),
+        };
         if !draft.text.is_empty() {
             draft.text.push('\n');
         }
@@ -1220,7 +1231,12 @@ impl Workspace {
                 mention.range.end += start;
                 mention
             }));
-        self.put_draft(&composer, to.account, &draft, window, cx);
+        if let Some((_, reply)) = held {
+            self.edits.hold(to.panel, &draft, reply);
+            self.status = Some(BEHIND_EDIT.into());
+        } else {
+            self.put_draft(&composer, to.account, &draft, window, cx);
+        }
         self.keep_used(to.panel, cx);
         self.data_revision += 1;
         cx.notify();

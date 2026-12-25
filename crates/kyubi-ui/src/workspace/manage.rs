@@ -704,6 +704,18 @@ impl PanelState {
         }
     }
 
+    /// Every change of `saving` has its answer: notes those of this room
+    /// that it has now.
+    fn note_saved(&mut self, saving: &mut Saving) {
+        for (change, answer) in &mut saving.changes {
+            let answer = answer.get_or_insert(EditAnswer::Failed(Failure::Unclear));
+            let same = matches!(answer, EditAnswer::Refused(EditRefusal::Unchanged));
+            if change.room == self.at.1 && (*answer == EditAnswer::Done || same) {
+                self.saved.push(change.edit.kind());
+            }
+        }
+    }
+
     /// Whether something was changed and not saved.
     fn is_changed(&self, cx: &App) -> bool {
         self.draft != Draft::default()
@@ -744,14 +756,46 @@ impl ManageUi {
     }
 
     /// Keeps the changes made in panel `panel`, a preview that made way for
-    /// another panel. A question before a save goes with the panel. What is
-    /// being saved goes on, and the status bar says how it ends.
+    /// another panel. A question before a save goes with the panel. A save
+    /// goes on, and the state hears what of it was done.
     pub(super) fn set_aside(&mut self, panel: u64) {
         if let Some(mut state) = self.panels.remove(&panel) {
             state.drop_check();
-            state.saving = None;
+            state.saving.take_if(|s| s.stage != Stage::Saving);
             self.aside.insert(state.at, state);
         }
+    }
+
+    /// The save that is run `run`, in a panel or set aside.
+    fn saving_of(&mut self, run: u64) -> Option<&mut Saving> {
+        let states = self.panels.values_mut().chain(self.aside.values_mut());
+        states
+            .filter_map(|state| state.saving.as_mut())
+            .find(|saving| saving.run == run)
+    }
+
+    /// The panel whose save is run `run`.
+    fn panel_of(&self, run: u64) -> Option<u64> {
+        let mut panels = self.panels.iter();
+        let (panel, _) =
+            panels.find(|(_, state)| state.saving.as_ref().is_some_and(|s| s.run == run))?;
+        Some(*panel)
+    }
+
+    /// Run `run` is over: what it did is no change any more in the state
+    /// set aside that asked for it.
+    fn saved_aside(&mut self, run: u64) {
+        for state in self.aside.values_mut() {
+            if let Some(mut saving) = state.saving.take_if(|s| s.run == run) {
+                state.note_saved(&mut saving);
+            }
+        }
+    }
+
+    /// Whether changes are set aside in (`account`, `room`).
+    #[cfg(test)]
+    pub(super) fn waits_in(&self, account: usize, room: RoomKey) -> bool {
+        self.aside.contains_key(&(account, room))
     }
 
     /// Drops the changes set aside in `account`'s rooms.
@@ -1840,7 +1884,7 @@ impl Workspace {
             while let Some((at, answer)) = come.recv().await {
                 undone += usize::from(answer != EditAnswer::Done);
                 let _updated = this.update(cx, |this, cx| {
-                    if let Some(saving) = this.saving_of(panel, run)
+                    if let Some(saving) = this.manage.saving_of(run)
                         && let Some((_, slot)) = saving.changes.get_mut(at)
                     {
                         *slot = Some(answer);
@@ -1851,13 +1895,15 @@ impl Workspace {
             }
             let _updated = this.update_in(cx, |this, window, cx| {
                 this.manage.pending = this.manage.pending.saturating_sub(1);
-                if this.saving_of(panel, run).is_some() {
+                // A preview opened again has another number by now (D960).
+                if let Some(panel) = this.manage.panel_of(run) {
                     if dry {
                         this.manage_checked(panel, window, cx);
                     } else {
                         this.manage_saved(panel, cx);
                     }
                 } else if !dry {
+                    this.manage.saved_aside(run);
                     // The panel is gone: the status bar says how it ended.
                     if undone == 0 {
                         this.notice = Some("The room's settings are saved".into());
@@ -1872,16 +1918,6 @@ impl Workspace {
             });
         })
         .detach();
-    }
-
-    /// Panel `panel`'s save, while it is run `run`.
-    fn saving_of(&mut self, panel: u64, run: u64) -> Option<&mut Saving> {
-        self.manage
-            .panels
-            .get_mut(&panel)?
-            .saving
-            .as_mut()
-            .filter(|saving| saving.run == run)
     }
 
     /// The account said what each change would do: they are sent, asked
@@ -1930,21 +1966,14 @@ impl Workspace {
         let Some(state) = self.manage.panels.get_mut(&panel) else {
             return;
         };
-        let Some(Some(Ok(admin))) = self.manage.rooms.get(&state.at) else {
-            state.saving = None;
-            return;
-        };
         let Some(mut saving) = state.saving.take() else {
             return;
         };
         let room = state.at.1;
-        for (change, answer) in &mut saving.changes {
-            let answer = answer.get_or_insert(EditAnswer::Failed(Failure::Unclear));
-            let same = matches!(answer, EditAnswer::Refused(EditRefusal::Unchanged));
-            if change.room == room && (*answer == EditAnswer::Done || same) {
-                state.saved.push(change.edit.kind());
-            }
-        }
+        state.note_saved(&mut saving);
+        let Some(Some(Ok(admin))) = self.manage.rooms.get(&state.at) else {
+            return;
+        };
         if saving.questions().next().is_some() {
             // The room changed since the user was asked, so it says more
             // now: ask again.

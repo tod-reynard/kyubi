@@ -6065,7 +6065,8 @@ to a verified rule begins with the verus-specifier.
       `workspace::one_place_tests`,
       `view_tests::message_edit::an_edit_waits_in_its_room` and
       `an_edit_left_on_its_way_ends_with_its_answer`, and
-      `view_tests::moderation::changes_wait_for_the_next_manage_view`.
+      `view_tests::moderation::changes_wait_for_the_next_manage_view`
+      and `a_save_ends_in_the_next_manage_view`.
 
 - [x] Onion addresses that end in a dot, and certificate checks under
       "IPv4 only" (2026-12-23, B802 and B803 in

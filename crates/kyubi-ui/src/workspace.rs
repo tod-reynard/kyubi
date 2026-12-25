@@ -1770,7 +1770,10 @@ impl Workspace {
             cx.notify();
             return;
         };
-        if !lists && !go {
+        // A list in the centre may be where the preview is drawn, as a room
+        // may.
+        let covered = self.layout.region_of(self.layout.focus()) == Some(Region::Centre);
+        if from != focused && (!lists || covered) && !go {
             self.activate_panel(from.raw(), window, cx);
         }
         let opened = self.edited(window, cx, |l| {
@@ -2381,7 +2384,7 @@ impl Workspace {
             Ok(made) => {
                 self.status = None;
                 self.notice = None;
-                self.set_aside(&leaving, cx);
+                self.set_aside(&leaving, window, cx);
                 self.layout_changed(cx);
                 Some(made)
             }

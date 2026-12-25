@@ -12293,11 +12293,15 @@ to [Q500](open-questions.md#for-the-user).
 - **Nothing that was written is lost.** A draft is its room's already
   (D412). An edit that was not sent, and the changes in a Manage view
   that were not saved, wait in memory and go on in the next panel of
-  their room. A recovery key that is shown waits for the account's next
-  verification panel, and the notice says so, because nothing could show
-  it again. When the user closes the panel, all three end as they do in
-  a tab. An open question, an open field for a recovery key and a dialog
-  end with the preview, as they did (**proposed**).
+  their room, or at once in a tab that shows the room too. A save that
+  is under way goes on, and what it did is no change any more there. An
+  edit can be sent only once its message is loaded again, as in any
+  panel; its text stays until then. A recovery key that is shown waits
+  for the account's next verification panel, and the notice says so,
+  because nothing could show it again. When the user closes the panel,
+  all three end as they do in a tab. An open question, an open field for
+  a recovery key and a dialog end with the preview, as they did
+  (**proposed**).
 - **A request to verify that arrives opens no panel** behind the room
   with `when-asked`: the notice alone says it (**proposed**).
 - **Views beside a room are as before.** Room info, a search, members, a

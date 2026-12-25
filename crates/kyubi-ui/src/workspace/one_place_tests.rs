@@ -9,6 +9,7 @@
 //! (`view_tests/message_edit.rs`, `view_tests/moderation.rs`).
 
 use gpui::{Entity, TestAppContext, VisualTestContext};
+use kyubi_core::layout::{Dest, Region};
 use kyubi_matrix::account::actor::AccountEvent;
 use kyubi_matrix::account::crypto::{FlowKey, RecoveryKey, VerificationStep};
 use kyubi_matrix::account::rows::RoomKey;
@@ -21,6 +22,7 @@ use super::stage_tests::Config;
 use super::{PanelKind, Workspace};
 use crate::actions;
 use crate::settings::SettingsGlobal;
+use crate::views::ViewKind;
 
 /// Has previews become tabs only when that is asked for.
 pub(super) fn only_when_asked(cx: &mut TestAppContext) {
@@ -133,6 +135,7 @@ fn another_list_leads_to_the_same_place(cx: &mut TestAppContext) {
                 .find(|p| matches!(ws.panel_kind(*p), PanelKind::Search(..)))
                 .expect("the search is open");
             ws.activate_panel(search.raw(), window, cx);
+            assert_eq!(ws.layout.focused_panel(), search);
             if go {
                 ws.show_room(0, RoomKey(place), window, cx);
             } else {
@@ -142,6 +145,46 @@ fn another_list_leads_to_the_same_place(cx: &mut TestAppContext) {
         cx.run_until_parked();
         assert_eq!(open(&workspace, cx), [(place, true)]);
     }
+}
+
+/// A list in the centre is where the preview is drawn: a look at a room
+/// from there leaves the focus, and so the keys and what is marked as read,
+/// with the navigator. One in a dock keeps it.
+#[gpui::test]
+fn a_look_from_a_list_leaves_the_room_unfocused(cx: &mut TestAppContext) {
+    only_when_asked(cx);
+    let (workspace, cx) = rooms(cx);
+    let look = |cx: &mut VisualTestContext, place| {
+        workspace.update_in(cx, |ws, window, cx| {
+            ws.preview_room(0, RoomKey(place), false, window, cx);
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            ws.panel_kind(ws.layout.focused_panel())
+        })
+    };
+    click_room(cx, 0);
+    run(cx, crate::notify::actions::OpenInbox);
+    let inbox = look(cx, 2);
+    assert!(
+        matches!(inbox, PanelKind::View(ViewKind::Notifications)),
+        "{inbox:?}"
+    );
+    assert_eq!(open(&workspace, cx), [(2, true)]);
+    workspace.update_in(cx, |ws, window, cx| {
+        let inbox = ws.layout.focused_panel();
+        let to = Dest::Region(Region::Centre);
+        ws.edited(window, cx, |l| l.move_panel(inbox, to));
+        ws.activate_panel(inbox.raw(), window, cx);
+    });
+    cx.run_until_parked();
+    let list = look(cx, 3);
+    assert!(
+        matches!(list, PanelKind::View(ViewKind::Navigator)),
+        "{list:?}"
+    );
+    assert_eq!(open(&workspace, cx), [(3, true)]);
 }
 
 /// Without the setting, a room gone to is a tab, as before.
@@ -178,6 +221,7 @@ fn a_recovery_key_waits_for_the_next_panel(cx: &mut TestAppContext) {
         assert_eq!(centre(&workspace, cx).0.len(), 1, "no tab was made");
         let said = cx.update(|_, cx| workspace.read(cx).notice.is_some());
         assert!(said, "the notice says where the key is");
+        workspace.update(cx, |ws, _| ws.verification_again(0));
         verify(cx);
         assert_eq!(centre(&workspace, cx).0, [PanelKind::Verification(0)]);
         assert!(shown(cx));

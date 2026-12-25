@@ -235,6 +235,12 @@ impl EditsUi {
         Some(composer)
     }
 
+    /// Whether an edit is set aside in (`account`, `room`).
+    #[cfg(test)]
+    pub(super) fn waits_in(&self, account: usize, room: RoomKey) -> bool {
+        self.aside.contains_key(&(account, room))
+    }
+
     /// Drops the edits set aside in `account`'s rooms.
     pub(super) fn forget_account(&mut self, account: usize) {
         self.aside.retain(|(of, _), _| *of != account);

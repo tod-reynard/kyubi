@@ -146,7 +146,7 @@ fn edit_to(text: &str) -> Change {
 }
 
 /// The account's own text message `key`.
-fn own(key: u64) -> TimelineRow {
+pub(super) fn own(key: u64) -> TimelineRow {
     let mut row = message_row(key, false);
     row.own = true;
     row.source = Some(Arc::new(RowSource {
@@ -1020,6 +1020,64 @@ fn an_edit_left_on_its_way_ends_with_its_answer(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let back = show(&workspace, cx, 1);
     assert_eq!(state(&workspace, cx, back).0, None, "closed, so ended");
+}
+
+/// Another account in the same room gets nothing of an edit that waits, and
+/// an account that is removed takes its edit with it.
+#[gpui::test]
+fn an_edit_waits_for_its_own_account(cx: &mut TestAppContext) {
+    only_when_asked(cx);
+    let (one, _) = Changing::start(false, false);
+    let (two, _) = Changing::start(false, false);
+    let (workspace, cx) = workspace_of(cx, vec![one, two]);
+    edited_preview(&workspace, cx);
+    let look = |cx: &mut VisualTestContext, account| {
+        workspace.update_in(cx, |ws, window, cx| {
+            ws.show_room(account, RoomKey(1), window, cx);
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| workspace.read(cx).layout.focused_panel())
+    };
+    let other = look(cx, 1);
+    assert_eq!(state(&workspace, cx, other).0, None);
+    assert_eq!(draft(&workspace, cx, other, false), "");
+    let back = look(cx, 0);
+    assert_eq!(state(&workspace, cx, back).0, Some(1));
+    assert_eq!(draft(&workspace, cx, back, false), "better");
+
+    let _other = look(cx, 1);
+    workspace.update(cx, |ws, cx| {
+        assert!(ws.edits.waits_in(0, RoomKey(1)));
+        ws.account_removed(0, cx);
+        assert!(!ws.edits.waits_in(0, RoomKey(1)));
+    });
+}
+
+/// A room that is open in a tab too is gone to there, so the edit goes on
+/// there when the preview makes way.
+#[gpui::test]
+fn an_edit_goes_on_in_the_rooms_other_tab(cx: &mut TestAppContext) {
+    only_when_asked(cx);
+    let (handle, changes) = Changing::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    edited_preview(&workspace, cx);
+    let preview = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    let tab = split(&workspace, cx);
+    assert_eq!(draft(&workspace, cx, tab, false), "half a thought");
+    workspace.update_in(cx, |ws, window, cx| {
+        assert!(ws.layout.is_preview(preview) && !ws.layout.is_preview(tab));
+        ws.preview_room(0, RoomKey(2), true, window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(state(&workspace, cx, tab).0, Some(1));
+    assert_eq!(draft(&workspace, cx, tab, false), "better");
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.activate_panel(tab.raw(), window, cx);
+    });
+    cx.simulate_keystrokes("i enter");
+    cx.run_until_parked();
+    assert_eq!(sent(&changes), [(None, 1, edit_to("better"), false)]);
+    assert_eq!(draft(&workspace, cx, tab, false), "half a thought");
 }
 
 /// A deletion that has to be confirmed after another layout was opened asks
