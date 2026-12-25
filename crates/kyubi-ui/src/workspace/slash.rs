@@ -261,6 +261,8 @@ impl Workspace {
                     self.run_people_command(what, name, account, room, &given, body, window, cx);
                     Composed::Command(false)
                 }
+                // An answer takes the draft's place once there is one.
+                Does::Sum(kind) => self.run_sum(kind, name, given.rest.text, body, window, cx),
             },
             Known::Module(command, _) => match (command.parse)(&given) {
                 Ok(action) => {

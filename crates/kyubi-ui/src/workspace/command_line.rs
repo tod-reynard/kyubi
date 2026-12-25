@@ -200,6 +200,7 @@ impl Workspace {
                 // A word that is still being typed is not wrong yet.
                 .filter(|problem| !problem.unfinished && problem.at.end != caret)
                 .map(|problem| problem.text)
+                .or_else(|| self.sum_problem(known, &draft.text[rest..]).map(str::to_owned))
         };
         Some(Hint {
             pieces: command_line::usage(spec)

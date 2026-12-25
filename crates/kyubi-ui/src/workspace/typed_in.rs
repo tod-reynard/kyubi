@@ -99,6 +99,31 @@ impl Workspace {
         typed
     }
 
+    /// Puts `answer` where the command `typed` stands, with the caret behind
+    /// it, or in an empty composer where an action ran the command. `false`
+    /// where the composer holds a draft of its own.
+    pub(super) fn put_answer(
+        &mut self,
+        typed: &TypedIn,
+        answer: String,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let free = typed.held == typed.body || typed.held.text.is_empty();
+        let Some(composer) = self.composer_at(typed.at).filter(|_| free) else {
+            return false;
+        };
+        composer.update(cx, |state, cx| {
+            let all = 0..state.value().len();
+            state.set_selected_range(all, cx);
+            state.replace(answer, window, cx);
+        });
+        self.keep_preview(typed.at.panel.raw(), cx);
+        self.data_revision += 1;
+        cx.notify();
+        true
+    }
+
     /// A command's question in `panel` is about to close: the composer it
     /// was typed in gets the keys, if the question had them. Whatever else
     /// has them keeps them, such as the palette or another panel.

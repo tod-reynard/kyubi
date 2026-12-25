@@ -1306,7 +1306,8 @@ impl From<(&'static str, String)> for VimSnap {
 /// The composer's open completion menu (`completion.rs`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompletionSnap {
-    /// `people`, `rooms`, `emoji`, `commands`, `flags` or `values`.
+    /// `people`, `rooms`, `emoji`, `commands`, `flags`, `values` or
+    /// `answers`.
     pub kind: &'static str,
     /// The entries' labels, which hold no user ID.
     pub entries: Vec<String>,

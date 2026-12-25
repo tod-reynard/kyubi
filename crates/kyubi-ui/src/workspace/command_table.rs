@@ -17,6 +17,7 @@ use kyubi_feature_api::composer::{CommandSpec, FlagSpec, FlagTakes, ValueKind};
 use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo, ReadAs, SentAs};
 
 use super::people_commands::PeopleCommand;
+use super::sums::SumKind;
 
 /// A command of the composer's own.
 pub(super) struct OwnCommand {
@@ -33,6 +34,8 @@ pub(super) enum Does {
     Rooms(RoomCommand),
     /// Acts on people, in one room or several.
     People(PeopleCommand),
+    /// Puts an answer in the composer.
+    Sum(SumKind),
 }
 
 /// A command about rooms.
@@ -215,7 +218,7 @@ fn with_face(given: Parsed, face: &str) -> DraftText {
 }
 
 /// Every command of the composer's own.
-pub(super) static COMMANDS: [OwnCommand; 20] = [
+pub(super) static COMMANDS: [OwnCommand; 22] = [
     OwnCommand {
         spec: message("me", "Say what you are doing", "<what you do>"),
         does: Does::Message(|given| DraftText {
@@ -427,6 +430,21 @@ pub(super) static COMMANDS: [OwnCommand; 20] = [
             ],
         ),
         does: Does::Rooms(RoomCommand::Name),
+    },
+    OwnCommand {
+        spec: CommandSpec {
+            aliases: &["calc"],
+            ..message("calculate", "Work out a sum, with units if you like", "<sum>")
+        },
+        does: Does::Sum(SumKind::Calculate),
+    },
+    OwnCommand {
+        spec: message(
+            "convert",
+            "Convert units, as in 5 ft to m",
+            "<amount> to <unit>",
+        ),
+        does: Does::Sum(SumKind::Convert),
     },
 ];
 
