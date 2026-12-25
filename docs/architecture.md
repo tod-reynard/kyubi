@@ -12366,3 +12366,30 @@ a red stays a red, and needs only whole numbers, so it can be proved.
 
 Reason: messages have to be read, and what lies behind a window is never
 under a theme's control.
+
+### D885. Security marks are no values of a theme, and Kyubi's theme is always the last (proposed)
+
+Settles Q1170 and Q1171, which came up with the spec of the lookup, and
+fills in D881 to D883.
+
+- **A mark's colour cannot be set.** The colours of the security marks
+  (safe, careful, broken) are not among the values that a theme or
+  `appearance.custom` holds. They are `success`, `warning` and `danger`
+  of Kyubi's bundled theme in the same scheme, whatever the interface
+  uses for those. A theme's own `danger` still colours an ordinary
+  error.
+- **A mark is made readable on the one surface it is drawn on**, at
+  4.5:1, which one of white and black always has on a single surface. In
+  high contrast it is made to have 7:1, or where no mix has that, 4.5:1.
+  So a mark always has a colour, and never needs D883's way out.
+- **Kyubi's bundled theme is found by the core**, by its name among the
+  bundled themes. A folder that calls itself `kyubi` is the user's own
+  theme of that name and never counts as the last one.
+- **A theme that extends another brings all of it.** Where a part is
+  taken from a theme that extends `kyubi`, Kyubi's values come before
+  the chosen theme's (D881). A theme that means no more than "the rest
+  is Kyubi's" therefore extends nothing. The bundled themes do so.
+
+Reason: which values a theme may not touch is safest as values it has no
+name for, and a lock that a badly chosen surface can hide is the attack
+that D882 rules out.

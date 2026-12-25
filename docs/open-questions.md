@@ -5753,6 +5753,8 @@ document in brackets at the end of an entry is the one that raised it.
   the greater contrast. Or: (c) keep the text colour. Recommended: (a)
   for security marks, at 3:1, and 7:1 in high contrast with (b) where
   even that is out of reach. [verification.md, Theme lookup]
+  *Settled 2026-12-25 by [D885](architecture.md#decision-records):* (a),
+  at 4.5:1, and in high contrast at 7:1 or, out of its reach, 4.5:1.
 
 - **Q1171. Does a theme that extends Kyubi's hide the chosen theme?**
   (Raised 2026-12-25 with component 156,
@@ -5767,6 +5769,7 @@ document in brackets at the end of an entry is the one that raised it.
   Kyubi's theme, which every look ends in anyway. Or: (b) leave Kyubi's
   own theme out of the chain of the theme a part is taken from. Built as
   D881 says. Recommended: (a). [verification.md, Theme lookup]
+  *Settled 2026-12-25 by [D885](architecture.md#decision-records):* (a).
 
 ## Settled by a test or prototype
 

@@ -13,6 +13,21 @@ A theme can change every colour, corner, font and icon in Kyubi. The
 user's own values always win over it, and parts of several themes can be
 combined. A theme is safe to take from a stranger.
 
+The editor can be tried in the
+[workspace mockup](../design/mockups/workspace.html), scene "Theming"
+(`?scene=theming`, with `&look=`, `&theme=` and `&tab=` for a theme, a
+scheme and a tab).
+
+## Choices the owner approved
+
+| Question | Answer | Why |
+|---|---|---|
+| Is a see-through window on by default? | No, only in themes that ask for it | GPUI turns subpixel text (ClearType) off for the whole window once it is see-through |
+| What does saving a bundled theme write? | Only what the user changed | The copy extends the bundled theme, so later fixes to that theme still arrive |
+| May a downloaded theme load its own fonts? | After asking once for each theme | The system parses font files, and a font can make one letter look like another |
+| Is Liquid Glass built now? | No, macOS gets ordinary blur first | GPUI has no support for it, and nobody here can look at the result |
+| Which themes are ported first? | Gruvbox, Nord, Catppuccin, Solarized | They are widely known, and different enough to test the format |
+
 ## What a theme is
 
 A directory `<config>/themes/<id>/` with one `theme.toml`, `theme.jsonc`
@@ -21,7 +36,6 @@ any. Kyubi writes `theme.schema.json` beside its other schemas.
 
 ```toml
 name = "Aizome"
-extends = "kyubi"
 
 [palette]
 indigo = "oklch(0.40 0.14 268)"
@@ -53,7 +67,15 @@ grain = 0.09
   it leaves out comes from what it extends.
 - **Colours** are `"#rrggbb"`, `"#rgb"`, `"oklch(L C H)"` or a name from
   the theme's own `[palette]`. All are opaque.
-- **Everything is optional** but `name`.
+- **Everything is optional** but `name`. What a theme leaves out comes
+  from the theme that it extends, and in the end from Kyubi's own, which
+  no theme needs to name (D885).
+- **Shape** covers corners, spacing, gaps between panels, the thickness
+  of lines, shadows, raised edges and focus borders.
+- **Assets** come from the theme's directory, from Kyubi or from the
+  system's fonts.
+- **One theme for each system** is possible with the `[os=windows]`
+  blocks that settings have (D530), once those have landed.
 
 ## Which value wins
 
@@ -64,8 +86,29 @@ grain = 0.09
 3. The chosen theme, `appearance.theme`, with what it extends.
 4. Kyubi's own theme, which has every value.
 
+Each value is looked up by itself, so one missing or changed value never
+affects the rest. Light or dark, contrast and zoom stay the user's
+alone. A theme can suggest an emoji set, the thickness of icons and the
+focus border, and the user's setting still wins.
+
 [D881](../architecture.md#decision-records) has the rules for names,
 chains and mistakes.
+
+## What a theme may not do
+
+A theme may come from a stranger, so it is treated like received media
+([D882, D885](../architecture.md#decision-records)).
+
+- **No code and no network.** Scripts and shaders have no place in the
+  format, and a web address in a theme is an error.
+- **No false security marks.** The lock, the shield, the key and their
+  colours always come from Kyubi, so that no theme can make an
+  unencrypted room look encrypted. They are no values of a theme file.
+- **No disguised addresses.** User IDs, room addresses and server names
+  keep Kyubi's code face unless the user chooses another.
+- **No unreadable window.** Sizes, gaps and opacity have bounds.
+- **Images and fonts are checked** in the locked-down process that
+  decodes received pictures. For fonts that is new work.
 
 ## What GPUI 0.3.0 can draw
 
@@ -100,6 +143,15 @@ base
 ([materials](https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/materials),
 read 2026-12-25), so `wallpaper` is what the bundled system theme uses.
 
+Rules that keep it readable (D884):
+
+- Only the window bar, the navigator and the status bar are see-through.
+  Messages and the composer stay solid.
+- The window is solid when the system's transparency is off and in high
+  contrast.
+- Text over a see-through part has its contrast against both black and
+  white behind it.
+
 Kyubi reads the accent colour itself: `UISettings` on Windows,
 `NSColor.controlAccentColor` on macOS, and `accent-color` of the
 [settings portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Settings.html)
@@ -107,13 +159,25 @@ on Linux, where a value out of range means that none is set.
 
 ## The theme editor
 
-A docked panel beside the live interface, with the themes as cards,
-light, dark and high contrast, and a tab each for colours, shape, text,
-icons and window. Each tab can take its part from another theme. A
-colour that lacks contrast says so and offers to be fixed (D883).
-Pointing at something in the interface opens the value it is drawn with.
-The editor's own text stays readable whatever is chosen. Every control
-is a named action (D25).
+A panel in the right dock beside the live interface, so that each change
+shows at once in the user's own rooms.
+
+- **Pick and mix.** The tabs are Colours, Shape, Text, Icons and Window.
+  Each can take its part from another theme.
+- **Point at a colour.** A click in the interface opens the colour that
+  the element is drawn with.
+- **Contrast in place.** A colour that is hard to read says so and
+  offers "Fix it" (D883).
+- **The editor stays readable.** It corrects its own text, so that a bad
+  choice can always be taken back.
+- **Saving** a bundled theme writes the user's own copy, which is used
+  in its place. Deleting the copy brings the original back. "Save as
+  new" makes a separate theme.
+- **The file is equal.** "Open the file" shows the theme as text, and
+  Kyubi reads it again when it is saved there. A file with a mistake
+  keeps the last good version on screen and names the line.
+- **By keyboard and by mouse.** Every control is a named action (D25).
+  "Use Kyubi's own theme" always works, whatever is on screen.
 
 ## Themes to bundle
 
@@ -125,9 +189,10 @@ is a named action (D25).
 | Easier to see | Clear Sight, and a low-glare theme |
 | Made from colour theory | Aizome, and one each with neighbouring hues, three even hues, and greys |
 
-Each has all four schemes and passes the contrast tests of the built-in
-theme. A port's licence is checked, and its notice kept, before it goes
-in.
+The names are working names. Each has all four schemes and passes the
+contrast tests of the built-in theme. A port that has no light or no
+dark side gets one made for it. A port's licence is checked, and its
+notice kept, before it goes in.
 
 ## Steps
 
@@ -143,3 +208,24 @@ Left for later: Liquid Glass, a place to share themes, a converter for
 [design tokens](https://www.designtokens.org/tr/2025.10/format/), and
 different themes in two windows
 ([Q424](../open-questions.md#for-the-user)).
+
+## Sources
+
+Read on 2026-12-25 unless noted.
+
+- GPUI 0.3.0 and gpui-component 1.0.0: the locked source. Not run yet.
+- Windows:
+  [Mica](https://learn.microsoft.com/windows/apps/design/style/mica) and
+  [materials](https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/materials).
+- macOS:
+  [Adopting Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass),
+  and [rio-window 0.4.11](https://docs.rs/crate/rio-window/0.4.11), a
+  Rust library that already does it.
+- Linux:
+  [the portal's settings](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Settings.html),
+  [blur in the beta of GNOME 51](https://www.phoronix.com/news/GNOME-Shell-Mutter-51-Beta)
+  and
+  [Zed's work on blur in Wayland](https://github.com/zed-industries/zed/pull/59842).
+
+Not confirmed: whether two open pull requests of GPUI, 999 and 1020, add
+blur inside a window.
