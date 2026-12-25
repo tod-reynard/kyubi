@@ -105,6 +105,7 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
             tab_rooms: eyeball_im::Vector::new(),
             tab_rooms_for: Some(Tab::Outside),
             space_children: Vec::new(),
+            told: crate::accounts::Told::default(),
             own_profile: None,
             user_id: None,
         };

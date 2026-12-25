@@ -1045,6 +1045,7 @@ pub(crate) const ROWS: &[Row] = &[
         "Sort this space in the usual order again",
     ),
     each(NAVIGATOR, ANYWHERE, "navigator::SetRows", room_rows),
+    each(NAVIGATOR, ANYWHERE, "navigator::ToggleFollow", follow_open),
     one(
         NAVIGATOR,
         IN_NAVIGATOR,
@@ -1973,6 +1974,16 @@ fn room_rows(offer: &Offer) -> Vec<Filled> {
     .filter(|(rows, _)| *rows != now)
     .map(|(rows, title)| filled(navigator::SetRows { rows }, title))
     .collect()
+}
+
+/// Whether the navigator shows the open room by itself, the other way.
+fn follow_open(offer: &Offer) -> Vec<Filled> {
+    let title = match offer.listed.as_ref().map(|listed| listed.follow_open_room) {
+        Some(true) => "Stop always showing the open room in the navigator",
+        Some(false) => "Always show the open room in the navigator",
+        None => return Vec::new(),
+    };
+    vec![filled(navigator::ToggleFollow, title)]
 }
 
 fn reveal_room(offer: &Offer) -> Vec<Filled> {

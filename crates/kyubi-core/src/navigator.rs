@@ -675,6 +675,7 @@ fn same_room(a: Option<OpenRoom>, b: Option<OpenRoom>) -> (r: bool)
 }
 
 /// How many rows apart two places are.
+#[expect(clippy::manual_abs_diff, reason = "vstd has no specification of `usize::abs_diff`")]
 fn apart(a: usize, b: usize) -> (r: usize)
     ensures
         r == spec_apart(a as int, b as int),
@@ -857,7 +858,7 @@ pub fn kept_row(rows: &[Entry], was: Entry, at: usize) -> (r: Option<usize>)
             assert(!spec_hit(was, false)(rows@[j]));
         }
     }
-    if rows.len() == 0 {
+    if rows.is_empty() {
         None
     } else if at < rows.len() {
         Some(at)
@@ -873,7 +874,7 @@ pub fn kept_row(rows: &[Entry], was: Entry, at: usize) -> (r: Option<usize>)
 /// can go to the open room: it is on screen, no text stands in its filter, no
 /// form is open in it, and the room's account has told its spaces and lists
 /// the room. `shown` is the room it was last taken to, and `held` whether a
-/// panel still has that room. `open` is the room in view. `row` is that
+/// panel still has that room. `open` is the focused panel's room. `row` is that
 /// room's row in the tree the navigator shows, as [`row_of`] answers from the
 /// selection once [`kept_row`] has placed it, and `None` also when the tree
 /// is another account's. `before` is how the open room stood before a change

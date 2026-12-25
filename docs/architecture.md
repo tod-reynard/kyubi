@@ -9690,10 +9690,11 @@ as `navigator.sync`.
   moving between two rooms side by side would otherwise take the
   navigator back and forth. It belongs to the profile, since one
   navigator shows all its accounts.
-- **The open room** is the one the navigator marks as open: the focused
-  panel's, or from the navigator and from other views without a room the
-  one last looked at. A thread, a member list or a search in a room
-  count as that room.
+- **The open room** is the focused panel's, or from the navigator the
+  one last looked at. While another view without a room has the focus,
+  such as the settings or the inbox, there is none, so a second room
+  beside it does not draw the navigator away. A thread, a member list or
+  a search in a room count as that room.
 - **When another room becomes the open one**, however that came about,
   the navigator shows it: it selects the room's row and scrolls to it.
   Where the tree it shows has a row for the room, nothing else changes.

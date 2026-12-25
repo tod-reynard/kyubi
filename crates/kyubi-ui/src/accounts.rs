@@ -430,6 +430,10 @@ pub mod navigator {
             /// navigator, with a larger picture, or go back to one line for
             /// each room. The choice is a setting, `navigator.rows` (D175).
             ToggleRows,
+            /// Have the navigator show the open room by itself, whenever
+            /// another one is opened or focused, or stop that. The choice
+            /// is a setting, `navigator.follow_open_room` (D453).
+            ToggleFollow,
             /// Show the tab of direct messages, the second of the strip,
             /// whatever space holds them (D176).
             ShowDirect,
@@ -644,6 +648,18 @@ pub struct AccountModel {
     /// The account's own Matrix profile, once read: its display name, its
     /// user ID and its avatar.
     pub own_profile: Option<Profile>,
+    /// What the account has told of its spaces.
+    pub told: Told,
+}
+
+/// Whether an account has told what places its rooms in the navigator:
+/// until it has, nothing says which tab a room is in.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Told {
+    /// Its top-level spaces.
+    pub spaces: bool,
+    /// What its spaces hold.
+    pub children: bool,
 }
 
 impl AccountModel {
@@ -704,11 +720,15 @@ impl AccountModel {
                 // browsed or not, so it is right when the account is
                 // browsed. The core says whether it shows the mirror.
                 match kyubi_core::room_list::strip_after(&kinds) {
-                    kyubi_core::room_list::StripStep::Show => self.strip = self.spaces.clone(),
+                    kyubi_core::room_list::StripStep::Show => {
+                        self.strip = self.spaces.clone();
+                        self.told.spaces = true;
+                    }
                     kyubi_core::room_list::StripStep::Hold => {}
                 }
             }
             AccountEvent::SpaceChildren(children) => {
+                self.told.children = true;
                 self.space_children = children
                     .into_iter()
                     .map(|(space, children)| SpaceChildren {

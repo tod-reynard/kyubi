@@ -72,6 +72,7 @@ pub(super) fn account_one() -> AccountModel {
         tab_rooms: eyeball_im::Vector::new(),
         tab_rooms_for: Some(Tab::Outside),
         space_children: Vec::new(),
+        told: crate::accounts::Told::default(),
         own_profile: None,
         user_id: None,
     };
