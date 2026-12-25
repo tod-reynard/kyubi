@@ -389,6 +389,7 @@ impl Kyubi {
                 | AccountEvent::TextPreview { .. }
                 | AccountEvent::FileFacts { .. }
                 | AccountEvent::ImagePacks { .. }
+                | AccountEvent::BotCommands { .. }
                 | AccountEvent::Mutes(_)
                 | AccountEvent::ServiceStatus { .. } => {}
                 AccountEvent::Focused(event) => self.focused.push(event),

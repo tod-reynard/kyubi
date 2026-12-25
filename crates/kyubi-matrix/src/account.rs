@@ -20,6 +20,7 @@ pub mod adding;
 pub mod advice;
 pub mod attachments;
 pub mod avatars;
+pub mod bots;
 pub mod broadcast;
 pub mod crypto;
 mod databases;

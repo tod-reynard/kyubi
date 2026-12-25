@@ -223,7 +223,7 @@ fn code(text: &str) -> Option<Arc<str>> {
 }
 
 /// A stranger's text as one line of at most `most` characters.
-fn label(text: &str, most: usize) -> Option<Arc<str>> {
+pub(super) fn label(text: &str, most: usize) -> Option<Arc<str>> {
     let words = text.split(|c: char| c.is_whitespace() || c.is_control());
     let line = words
         .filter(|w| !w.is_empty())

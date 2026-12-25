@@ -22,6 +22,7 @@ use kyubi_matrix::account::actor::{
     SendError, SessionWriter, page_reply, resets_list,
 };
 use kyubi_matrix::account::attachments::{self, NotSent, Reviewed, ReviewedFile, RoomAttachments};
+use kyubi_matrix::account::bots::BotCommand;
 use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastError, BroadcastSend};
 use kyubi_matrix::account::crypto::{CryptoError, InviteKey, Invitee};
 use kyubi_matrix::account::edits::RedactRights;
@@ -266,6 +267,9 @@ pub(crate) struct Account {
     pub(crate) held: Option<Held>,
     /// The rooms the actor lists.
     pub(crate) listed: Vector<RoomEntry>,
+    /// The room's bot commands, as each answer gave them, and whether the
+    /// homeserver had been heard.
+    pub(crate) bot_commands: Vec<(Vec<BotCommand>, bool)>,
     /// The room's image packs, as each answer gave them.
     pub(crate) packs: Vec<Vec<ImagePack>>,
     /// The same of other rooms.
@@ -351,6 +355,7 @@ impl Account {
             rights: Vec::new(),
             held: None,
             listed,
+            bot_commands: Vec::new(),
             packs: Vec::new(),
             other_packs: Vec::new(),
             spaces: Vector::new(),
@@ -388,6 +393,15 @@ impl Account {
                 for diff in diffs {
                     diff.apply(&mut self.spaces);
                 }
+                return;
+            }
+            AccountEvent::BotCommands {
+                room,
+                commands,
+                answered,
+            } => {
+                assert_eq!(room, self.room);
+                self.bot_commands.push((commands, answered));
                 return;
             }
             AccountEvent::ImagePacks { room, packs } => {

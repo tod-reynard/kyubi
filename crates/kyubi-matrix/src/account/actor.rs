@@ -65,6 +65,7 @@ use tracing::Instrument as _;
 
 use super::attachments::{self, Attachment, AttachmentSend, Items, NotSent, PrepareError, Review};
 use super::avatars::{AvatarImage, AvatarKey, AvatarWant, Avatars, Profile};
+use super::bots::{BotCommand, BotCommandSend, Bots, Invocation};
 use super::broadcast::{
     self as broadcasts, BroadcastCommand, BroadcastError, BroadcastSend, Queued, Ready, SEND_WAIT,
     file_wait,
@@ -316,6 +317,16 @@ pub enum Command {
     },
     /// Send a pack's picture as a sticker, under the send-as check.
     SendSticker(StickerSend),
+    /// Read the commands the bots of a room describe (`super::bots`, D920).
+    /// Answered with [`AccountEvent::BotCommands`] at once, and again when
+    /// asking the homeserver changed them.
+    LoadBotCommands {
+        /// The room.
+        room: RoomKey,
+    },
+    /// Send a bot's command, as a message or without one, under the send-as
+    /// check (D920).
+    SendToBot(BotCommandSend),
     /// Show this tab's rooms in [`AccountEvent::TabRooms`]: the rooms
     /// outside any space, or one joined space's rooms (the navigator, D38).
     /// Nothing leaves the machine: the tab is an SDK room-list filter over
@@ -1010,6 +1021,16 @@ pub enum AccountEvent {
         /// The packs.
         packs: Vec<ImagePack>,
     },
+    /// The commands the bots of a room offer, in the order they are listed.
+    BotCommands {
+        /// The room.
+        room: RoomKey,
+        /// The commands.
+        commands: Vec<BotCommand>,
+        /// Whether the homeserver was ever heard about them: until then a
+        /// command that is missing may exist.
+        answered: bool,
+    },
     /// The account's top-level joined spaces changed: the navigator's
     /// space tabs, in the SDK's order.
     Spaces(Vec<VectorDiff<SpaceTab>>),
@@ -1277,6 +1298,10 @@ pub enum SendError {
     /// The message is not one the account may delete.
     #[error("this account may not delete this message")]
     NotDeletable,
+    /// The bot a command is for, or a person, a room or an event that one of
+    /// its values names, is not one the account can name.
+    #[error("the bot, or something the command names, is not known")]
+    NotNamed,
     /// What was to be sent again or given up holds nothing back any more.
     #[error("it no longer waits to be sent")]
     NothingFailed,
@@ -2247,6 +2272,7 @@ pub async fn start_prepared(
         events.clone(),
         busy.clone(),
     );
+    let bots = Bots::new(client.clone(), keys.clone(), events.clone(), busy.clone());
     let downloads = Downloads::new(
         client.clone(),
         acct,
@@ -2339,6 +2365,7 @@ pub async fn start_prepared(
             previews,
             texts,
             packs,
+            bots,
             downloads,
             file_looks,
             items: Items::default(),
@@ -2487,6 +2514,7 @@ struct Actor {
     texts: Texts,
     /// The image packs of its rooms.
     packs: Packs,
+    bots: Bots,
     /// The files the user saves or views.
     downloads: Downloads,
     /// What the files the UI draws give away.
@@ -2818,6 +2846,15 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::LoadImagePacks { room, drawn } => {
                 let online = matches!(actor.sync.state().get(), SyncState::Running);
                 actor.packs.load(room, drawn, online);
+            }
+            Command::LoadBotCommands { room } => {
+                let online = matches!(actor.sync.state().get(), SyncState::Running);
+                actor.bots.load(room, online);
+            }
+            Command::SendToBot(send) => {
+                let _busy = actor.busy.raise();
+                let result = actor.bot_command(&send).await;
+                let _answered = send.done.send(sent_logged(result));
             }
             Command::SendSticker(send) => {
                 let _busy = actor.busy.raise();
@@ -3546,6 +3583,7 @@ async fn serve(mut actor: Actor) {
     actor.previews.stop().await;
     actor.texts.stop().await;
     actor.packs.stop().await;
+    actor.bots.stop().await;
     actor.downloads.stop().await;
     actor.file_looks.stop().await;
     actor.gate.stop_all().await;
@@ -3616,6 +3654,7 @@ fn sent_logged(result: Result<(), SendError>) -> Result<(), SendError> {
             SendError::NoSuchRow => "no_such_row",
             SendError::NotEditable => "not_editable",
             SendError::NotDeletable => "not_deletable",
+            SendError::NotNamed => "not_named",
             SendError::NothingFailed => "nothing_failed",
             SendError::SentMeanwhile => "sent_meanwhile",
             SendError::MarkdownChanged => "markdown_changed",
@@ -5130,6 +5169,21 @@ async fn answering(
     Ok(quoted::sticker_relation(message))
 }
 
+/// Why something was not queued in a thread, as the composer is told.
+fn unqueued(error: ThreadError) -> SendError {
+    match error {
+        ThreadError::SendAs(error) => error,
+        ThreadError::Queue(error) => SendError::Queue(error),
+        ThreadError::NeedsConfirmation => SendError::NeedsConfirmation,
+        ThreadError::Gone => SendError::Gone,
+        ThreadError::Unknown
+        | ThreadError::NotOpen
+        | ThreadError::Unavailable
+        | ThreadError::Request(_)
+        | ThreadError::NoPermit => SendError::NotOpen,
+    }
+}
+
 impl Actor {
     /// Checks and sends a sticker that answers nothing.
     async fn sticker(
@@ -5195,17 +5249,60 @@ impl Actor {
             .queue_reply(permit, thread, sticker, confirmed, main)
             .await
             .map(|_handle| ())
-            .map_err(|error| match error {
-                ThreadError::SendAs(error) => error,
-                ThreadError::Queue(error) => SendError::Queue(error),
-                ThreadError::NeedsConfirmation => SendError::NeedsConfirmation,
-                ThreadError::Gone => SendError::Gone,
-                ThreadError::Unknown
-                | ThreadError::NotOpen
-                | ThreadError::Unavailable
-                | ThreadError::Request(_)
-                | ThreadError::NoPermit => SendError::NotOpen,
-            })
+            .map_err(unqueued)
+    }
+
+    /// Checks and sends a bot's command (D920), in a thread as
+    /// [`Self::sticker_in_thread`] sends a sticker.
+    async fn bot_command(&mut self, send: &BotCommandSend) -> Result<(), SendError> {
+        let room = send.room;
+        let mut main = None;
+        if let Some(thread) = send.thread {
+            let open = self.timelines.get(&room);
+            main = open.map(|open| (Arc::clone(&open.timeline), open.generation));
+            let timeline = main.as_ref().map(|(timeline, _)| Arc::clone(timeline));
+            if !send.confirmed && self.threads.asks_at(room, thread, timeline).await {
+                return Err(SendError::NeedsConfirmation);
+            }
+        }
+        let permit = self
+            .send_checks
+            .check(
+                &self.client,
+                &self.keys,
+                send.send_as,
+                room,
+                LookupFor::of(send.thread.as_ref()),
+                Some(send.target),
+            )
+            .await?;
+        let invocation = Invocation::of(&self.client, &self.keys, send)
+            .await
+            .ok_or(SendError::NotNamed)?;
+        let Some(thread) = send.thread else {
+            return self.invoke(permit, invocation).await;
+        };
+        self.permitted_room(&permit)?;
+        let message = ThreadMessage::Command(invocation);
+        self.threads
+            .queue_reply(permit, thread, message, send.confirmed, main)
+            .await
+            .map(|_handle| ())
+            .map_err(unqueued)
+    }
+
+    /// Queues a bot's command in the room `permit` names, under the send-as
+    /// check's permit, taken by value (SA-7).
+    async fn invoke(&self, permit: SendPermit, invocation: Invocation) -> Result<(), SendError> {
+        let room = self.permitted_room(&permit)?;
+        let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
+        let raw = invocation.into_raw();
+        let (content, kind) = raw.map_err(|e| SendError::Queue(Box::new(e)))?;
+        let queue = open.timeline.room().send_queue();
+        let queued = queue.send_raw(content, kind).await;
+        queued
+            .map(|_handle| ())
+            .map_err(|e| SendError::Queue(Box::new(e.into())))
     }
 
     /// Carries out a draft command, one at a time, so that the store holds

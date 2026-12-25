@@ -101,6 +101,8 @@ account.preview debug outcome:string
 account.text_preview debug outcome:string
 account.image_packs debug packs:number
 account.image_packs_asked debug rooms:number,ok:boolean
+account.bot_commands debug commands:number
+account.bot_commands_asked debug bots:number,ok:boolean
 account.file debug outcome:string
 account.file_saved debug outcome:string
 account.file_viewed debug outcome:string

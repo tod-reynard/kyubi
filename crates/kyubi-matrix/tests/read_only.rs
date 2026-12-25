@@ -15,6 +15,7 @@ use kyubi_core::layout::AcctRef;
 use kyubi_core::room_list::space_edit_permit;
 use kyubi_matrix::account::actor::{Command, SendError, StickerSend};
 use kyubi_matrix::account::attachments::AttachmentSend;
+use kyubi_matrix::account::bots::BotCommandSend;
 use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastSend};
 use kyubi_matrix::account::crypto::{InviteKey, Invitee, OtherUser};
 use kyubi_matrix::account::edits::{Change, ChangeMessage, Place};
@@ -236,6 +237,29 @@ fn sticker(
     })
 }
 
+/// The command that sends a bot's command to `room`, or to its `thread`,
+/// without a message.
+fn bot_command(
+    r: &Rooms,
+    room: RoomKey,
+    thread: Option<ThreadKey>,
+    done: oneshot::Sender<Result<(), SendError>>,
+) -> Command {
+    Command::SendToBot(BotCommandSend {
+        send_as: SendAs::new(r.acct),
+        room,
+        target: Target { acct: r.acct, room },
+        thread,
+        bot: UserKey(1),
+        name: "nap".into(),
+        arguments: Vec::new(),
+        body: String::new(),
+        hidden: true,
+        confirmed: true,
+        done,
+    })
+}
+
 /// Every command that writes in `room`, by a name for the test's messages,
 /// and what the gate did with it.
 async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static str, Answer)> {
@@ -300,6 +324,14 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
         (
             "sticker in a thread",
             put!(r, gate, |done| sticker(r, room, Some(thread), done)),
+        ),
+        (
+            "bot's command",
+            put!(r, gate, |done| bot_command(r, room, None, done)),
+        ),
+        (
+            "bot's command in a thread",
+            put!(r, gate, |done| bot_command(r, room, Some(thread), done)),
         ),
         ("edit", change(r, gate, room, None, edit()).await),
         (

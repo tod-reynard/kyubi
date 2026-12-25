@@ -61,6 +61,7 @@ use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, SendError};
 use super::attachments::{Reviewed, upload};
+use super::bots::Invocation;
 use super::edits::RightsWatch;
 use super::mentions::DraftText;
 use super::polls::PollWatch;
@@ -288,6 +289,8 @@ pub(crate) enum ThreadMessage {
     File(AttachmentPermit, Reviewed),
     /// A sticker.
     Sticker(Box<StickerEventContent>),
+    /// A bot's command, as a message or without one.
+    Command(Invocation),
 }
 
 impl From<RoomMessageEventContentWithoutRelation> for ThreadMessage {
@@ -1055,6 +1058,18 @@ impl Threads {
             ThreadMessage::Sticker(sticker) => Box::pin(open.timeline.send((*sticker).into()))
                 .await
                 .map_err(|e| ThreadError::Queue(Box::new(e)))?,
+            // The SDK's relation would mention whom the newest message is by.
+            ThreadMessage::Command(command) => {
+                let newest = newest_in(&open.timeline).await;
+                let newest = newest.as_deref().unwrap_or(&root);
+                let raw = command.in_thread(&root, newest).into_raw();
+                let (content, kind) = raw.map_err(|e| ThreadError::Queue(Box::new(e)))?;
+                let queue = open.timeline.room().send_queue();
+                queue
+                    .send_raw(content, kind)
+                    .await
+                    .map_err(|e| ThreadError::Queue(Box::new(e.into())))?
+            }
             ThreadMessage::File(file, item) => {
                 let room = open.timeline.room();
                 let newest = newest_in(&open.timeline).await;
