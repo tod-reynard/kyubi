@@ -597,7 +597,7 @@ impl Workspace {
     /// reads them again and keeps the selected room selected. `wanted` says
     /// whether what was read is what was written: where something else
     /// still decides the setting, the status line says so.
-    fn write_nav_style(
+    pub(super) fn write_nav_style(
         &mut self,
         (key, value): (&'static str, &'static str),
         scope: WriteScope,

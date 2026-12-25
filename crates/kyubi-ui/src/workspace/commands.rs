@@ -20,6 +20,7 @@ use kyubi_settings::write::{Edit as SettingsEdit, Target};
 
 use super::Workspace;
 use super::completion;
+use super::rails::OnRail;
 use super::rich_rows::actions::{OpenLink, ToggleDetails, ToggleSpoilers};
 use super::status::StatusLine;
 use super::switcher::Places;
@@ -45,10 +46,9 @@ impl Workspace {
     /// already typed, if one is given.
     pub(super) fn palette_offer(&self, query: Option<&str>, listing: Listing, cx: &App) -> Offer {
         let accounts = self
-            .accounts
-            .iter()
-            .enumerate()
-            .filter(|(_, a)| !a.removed)
+            .live_accounts()
+            .into_iter()
+            .filter_map(|i| Some((i, self.accounts.get(i)?)))
             .map(|(i, a)| (i + 1, Text::new(|reader| a.name(reader).to_owned())))
             .collect();
         let profiles = self.listed_profiles(cx);
@@ -130,6 +130,12 @@ impl Workspace {
             message: row.is_some(),
             mutable,
             on_space: browsing && matches!(self.nav.tab, Tab::Space(_)),
+            pinnable: self.pinnable().is_some(),
+            space_steps: match self.nav.tab {
+                Tab::Space(space) => self.steps(OnRail::Space(space)),
+                Tab::Outside | Tab::Direct => [false; 2],
+            },
+            account_steps: self.steps(OnRail::Account(self.nav.account)),
             muted,
             muted_accounts: (0..self.accounts.len())
                 .filter(|account| self.account_mute_holds(*account))

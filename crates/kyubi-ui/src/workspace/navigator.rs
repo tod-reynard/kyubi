@@ -37,6 +37,7 @@ use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
 
 use super::{PanelKind, SettingsOf, Workspace, labels, move_in, nav_style};
+use crate::accounts::AccountModel;
 use crate::palette::fold;
 use crate::views::ViewKind;
 
@@ -187,8 +188,8 @@ fn named_room(entry: &RoomEntry, by_name: bool) -> NamedRoom {
 impl Workspace {
     /// The navigator's space tabs for the browsed account, as the core's
     /// `nav_tabs` lists them (RL-10): the pinned tabs of rooms outside any
-    /// space and of direct chats (D176), then each top-level joined space the strip shows, in the
-    /// SDK's order (D38). The strip holds while the spaces are being
+    /// space and of direct chats (D176), then each space of the rail, in the
+    /// user's order (D940). The strip holds while the spaces are being
     /// replaced (RL-20).
     pub(super) fn nav_tabs(&self) -> Vec<Tab> {
         let spaces: Vec<u64> = self
@@ -238,8 +239,17 @@ impl Workspace {
         let named = |entries: &eyeball_im::Vector<RoomEntry>| -> Vec<NamedRoom> {
             entries.iter().map(|e| named_room(e, by_name)).collect()
         };
-        let top = named(&model.tab_rooms);
+        let mut top = named(&model.tab_rooms);
         let rooms = named(&model.rooms);
+        // A space the user took off the rail is an entry of the tab of rooms
+        // outside spaces (D940), where the account's list has it.
+        if self.nav.tab == Tab::Outside && !model.outside_spaces.is_empty() {
+            let places: HashMap<u64, usize> = rooms.iter().map(|r| r.room).zip(0..).collect();
+            let listed = model.rooms.iter();
+            let outside = listed.filter(|e| model.outside_spaces.contains(&e.room));
+            top.extend(outside.map(|e| named_room(e, by_name)));
+            top.sort_by_key(|r| places.get(&r.room).copied().unwrap_or(usize::MAX));
+        }
         // The tab's own entries last, so their names are the ones kept.
         let names: HashMap<u64, &str> = model
             .rooms
@@ -882,14 +892,19 @@ impl Workspace {
             })
             .collect();
         let tab = tab.into();
-        let listed: Vec<(u64, RoomBadge)> = model
+        let mut listed: HashMap<u64, RoomBadge> = model
             .rooms
             .iter()
             .filter_map(|e| Some((e, *marked.badges.get(&e.room.0)?)))
             .filter(|(e, _)| room_list::tab_lists(tab, listed_facts(e), &lists))
             .map(|(e, badge)| (e.room.0, badge))
             .collect();
-        total_marks(&listed)
+        if tab == room_list::Tab::Outside {
+            // And those in the spaces it lists (D940).
+            let spaces = model.outside_spaces.iter();
+            listed.extend(spaces.flat_map(|s| Self::marked_in(model, marked, *s)));
+        }
+        total_marks(&listed.into_iter().collect::<Vec<_>>())
     }
 
     /// The marks of `space`: those of the rooms in it together, through all
@@ -900,15 +915,23 @@ impl Workspace {
         marked: &MarkedRooms,
         space: RoomKey,
     ) -> RoomBadge {
-        let children = self
-            .accounts
-            .get(account)
-            .map_or(&[][..], |model| model.space_children.as_slice());
+        let model = self.accounts.get(account);
+        total_marks(&model.map_or_else(Vec::new, |model| Self::marked_in(model, marked, space)))
+    }
+
+    /// The rooms in `space` that show a mark, through all its subspaces, each
+    /// once.
+    fn marked_in(
+        model: &AccountModel,
+        marked: &MarkedRooms,
+        space: RoomKey,
+    ) -> Vec<(u64, RoomBadge)> {
+        let children = model.space_children.as_slice();
         let Some(own) = children.iter().find(|s| s.space == space.0) else {
-            return total_marks(&[]);
+            return Vec::new();
         };
         if marked.badges.is_empty() {
-            return total_marks(&[]);
+            return Vec::new();
         }
         let top: Vec<TreeRoom> = marked
             .rooms
@@ -918,10 +941,8 @@ impl Workspace {
             .collect();
         // Nothing is folded here: what a fold hides counts too.
         let rows = room_tree::tree_rows(Some(space.0), &top, &marked.rooms, children, &[]);
-        let listed: Vec<(u64, RoomBadge)> = rows
-            .iter()
+        rows.iter()
             .filter_map(|row| Some((row.room, *marked.badges.get(&row.room)?)))
-            .collect();
-        total_marks(&listed)
+            .collect()
     }
 }

@@ -189,7 +189,10 @@ pub(super) fn browsing(
 
 /// The navigator's rows, each as its name under its indentation, `>` for a
 /// folded space and `v` for an unfolded one, and the selected row's place.
-fn tree(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (Vec<String>, Option<usize>) {
+pub(super) fn tree(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> (Vec<String>, Option<usize>) {
     cx.update(|_, cx| {
         let ws = workspace.read(cx);
         let navigator = ws

@@ -10,7 +10,7 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Div, Focusable as _, FontWeight, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
+    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, StyledText, WeakEntity, Window, div, px,
     transparent_black, uniform_list,
 };
@@ -25,7 +25,7 @@ use kyubi_core::room_tree::{self, Presence};
 use kyubi_core::thread_rules::RoomBadge;
 use kyubi_matrix::account::actor::{AccountState, Tab};
 use kyubi_matrix::account::rows::RoomKey;
-use kyubi_settings::groups::RoomRows;
+use kyubi_settings::groups::{AccountRail, RoomRows};
 
 use super::add_account::actions as add_account;
 use super::badges::Badged as _;
@@ -38,6 +38,7 @@ use super::key_tip::Words;
 use super::keys_mark::wedge;
 use super::nav_style::LatestLine;
 use super::navigator::{NavRow, OpenRoom};
+use super::rails::OnRail;
 use super::{CLEAR_FILTER, PanelKind, Workspace, labels, nav_style};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, AccountModel, navigator};
@@ -200,6 +201,7 @@ impl Workspace {
     ) -> AnyElement {
         let t = &self.tokens;
         let p = panel.raw();
+        let rail = self.account_rail();
         let label = self
             .browsed()
             .map_or_else(|| NO_ACCOUNT.to_owned(), |a| a.label.clone());
@@ -211,14 +213,16 @@ impl Workspace {
             .flex_col()
             .size_full()
             .min_h_0()
-            .child(self.render_accounts(p))
+            .when(rail == AccountRail::Top, |d| {
+                d.child(self.render_accounts(p, rail, cx))
+            })
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .flex_1()
                     .min_h_0()
-                    .child(self.render_space_rail(p, &label))
+                    .child(self.render_space_rail(p, &label, cx))
                     .child(
                         div()
                             .flex()
@@ -246,14 +250,18 @@ impl Workspace {
                             ),
                     ),
             )
+            .when(rail == AccountRail::Bottom, |d| {
+                d.child(self.render_accounts(p, rail, cx))
+            })
             .into_any_element()
     }
 
-    /// The accounts along the top, each its avatar: the browsed one framed
-    /// and underlined in its marker's colour, one that does not sync framed
-    /// with dashes, a dot on one with an open panel, a count on one with
-    /// mentions, a shield on one whose encryption needs care.
-    fn render_accounts(&self, p: u64) -> AnyElement {
+    /// The accounts along the top, or the bottom (D941), each its avatar: the
+    /// browsed one framed and marked, towards the rooms, with a line in its
+    /// marker's colour, one that does not sync framed with dashes, a dot on
+    /// one with an open panel, a count on one with mentions, a shield on one
+    /// whose encryption needs care.
+    fn render_accounts(&self, p: u64, rail: AccountRail, cx: &Context<'_, Self>) -> AnyElement {
         let t = &self.tokens;
         let panels = self.account_panels();
         let live = self.live_accounts();
@@ -261,21 +269,28 @@ impl Workspace {
         let chips: Vec<AnyElement> = live
             .into_iter()
             .enumerate()
-            .map(|(at, i)| self.render_account_chip(p, i, (at, count), &panels))
+            .map(|(at, i)| {
+                let chip = self.render_account_chip((p, rail), i, (at, count), &panels);
+                let title = self.accounts.get(i).map_or("", |a| a.shown_name());
+                self.rail_item(chip, OnRail::Account(i), title.to_owned(), cx)
+                    .into_any_element()
+            })
             .collect();
         div()
+            .debug_selector(|| format!("rail-{p}-strip"))
             .flex_none()
             .flex()
             .flex_row()
             .items_center()
             .gap(scaled(5.))
             .px(scaled(7.))
-            .pt(scaled(6.))
-            .pb(scaled(7.))
             .bg(t.background)
-            .border_b_1()
             .border_color(t.divider)
-            .child(
+            .map(|d| match rail {
+                AccountRail::Top => d.pt(scaled(6.)).pb(scaled(7.)).border_b_1(),
+                AccountRail::Bottom => d.pt(scaled(7.)).pb(scaled(6.)).border_t_1(),
+            })
+            .child(Self::rail_frame(
                 div()
                     .id(SharedString::from(format!("rail-{p}")))
                     .role(Role::TabList)
@@ -285,7 +300,9 @@ impl Workspace {
                     .flex_wrap()
                     .gap(scaled(6.))
                     .children(chips),
-            )
+                OnRail::Account(0),
+                cx,
+            ))
             .child(self.icon_button(
                 format!("kyubi.panel.navigator.{p}.add_account"),
                 Icon::Plus,
@@ -309,14 +326,15 @@ impl Workspace {
     /// One account's avatar in the strip.
     fn render_account_chip(
         &self,
-        p: u64,
+        (p, rail): (u64, AccountRail),
         i: usize,
         (at, of): (usize, usize),
         panels: &[(u64, bool)],
-    ) -> AnyElement {
+    ) -> Stateful<Div> {
         let t = &self.tokens;
+        let chip = div().id(SharedString::from(format!("rail-{p}-{}", i + 1)));
         let Some(a) = self.accounts.get(i) else {
-            return div().into_any_element();
+            return chip;
         };
         let selected = i == self.nav.account;
         // The mark under the chosen account and the dot of its open panels
@@ -347,7 +365,7 @@ impl Workspace {
         let tip = self.badge_tip(
             Words::naming(&said, a.drawn_id().as_slice()),
             Some(p),
-            Box::new(browse.clone()),
+            Box::new(navigator::BrowseNthAccount { place: at + 1 }),
         );
         let tip = tip.acting_anywhere(self);
         // The chosen account has no ring: its indicator and its tile mark it
@@ -364,7 +382,10 @@ impl Workspace {
             .debug_selector(|| format!("rail-{p}-{}-edge", i + 1));
         let underline = div()
             .absolute()
-            .bottom(scaled(-7.5))
+            .map(|d| match rail {
+                AccountRail::Top => d.bottom(scaled(-7.5)),
+                AccountRail::Bottom => d.top(scaled(-7.5)),
+            })
             .left(scaled(6.5))
             .right(scaled(6.5))
             .h(scaled(2.5))
@@ -379,15 +400,13 @@ impl Workspace {
             .rounded_full()
             .bg(t.background)
             .child(icon(Icon::ShieldWarning, 11.).text_color(t.warning));
-        div()
-            .id(SharedString::from(format!("rail-{p}-{}", i + 1)))
-            .role(Role::Tab)
+        chip.role(Role::Tab)
             .aria_label(label)
             .aria_selected(selected)
             .aria_position_in_set(at + 1)
             .aria_size_of_set(of)
             .when_some(
-                self.frame_keys.rail(p, i + 1),
+                self.frame_keys.rail(p, at + 1),
                 gpui::StatefulInteractiveElement::aria_keyshortcuts,
             )
             .on_a11y_action(
@@ -422,7 +441,6 @@ impl Workspace {
                 d.child(self.corner_badge(mentions, name))
             })
             .when(!marks.is_empty(), |d| d.child(shield))
-            .into_any_element()
     }
 
     /// The edge of a mark on an avatar's corner: a disc of its own under the
@@ -535,9 +553,10 @@ impl Workspace {
     }
 
     /// The browsed account's spaces down the side: first the rooms outside
-    /// any space, then the direct messages, then each top-level space's avatar. A dot says a room in
-    /// the space is unread, in the accent where one mentions the account.
-    fn render_space_rail(&self, p: u64, label: &str) -> AnyElement {
+    /// any space, then the direct messages, then the avatar of each space the
+    /// rail has (D940), in the user's order. A dot says a room in the space
+    /// is unread, in the accent where one mentions the account.
+    fn render_space_rail(&self, p: u64, label: &str, cx: &Context<'_, Self>) -> AnyElement {
         let t = &self.tokens;
         let account = self.nav.account;
         let marked = self.marked_rooms(account);
@@ -559,6 +578,7 @@ impl Workspace {
             let mark = self.pinned_mark(account, &marked, tab);
             at += 1;
             self.render_space_tab(p, (tab, None), (at, of), title, face, mark)
+                .into_any_element()
         });
         let spaces: Vec<AnyElement> = self.accounts.get(account).map_or_else(Vec::new, |m| {
             m.strip
@@ -577,7 +597,9 @@ impl Workspace {
                         .debug_selector(|| format!("navigator-{p}-space-{at}"));
                     let mark = self.space_mark(account, &marked, s.space);
                     let tab = (Tab::Space(s.space), Some(s.face.seed));
-                    self.render_space_tab(p, tab, (at + 3, of), &s.name, face, mark)
+                    let tab = self.render_space_tab(p, tab, (at + 3, of), &s.name, face, mark);
+                    self.rail_item(tab, OnRail::Space(s.space), s.name.clone(), cx)
+                        .into_any_element()
                 })
                 .collect()
         });
@@ -589,6 +611,7 @@ impl Workspace {
             .bg(t.background)
             .border_r_1()
             .border_color(t.divider);
+        let frame = Self::rail_frame(frame, OnRail::Space(RoomKey(0)), cx);
         let tabs = div()
             .id(SharedString::from(format!("navtabs-{p}")))
             .role(Role::TabList)
@@ -640,7 +663,7 @@ impl Workspace {
         name: &str,
         face: Div,
         mark: RoomBadge,
-    ) -> AnyElement {
+    ) -> Stateful<Div> {
         let t = &self.tokens;
         let selected = tab == self.nav.tab;
         let indicator = seed
@@ -743,7 +766,6 @@ impl Workspace {
                         ),
                 )
             })
-            .into_any_element()
     }
 
     /// The dot on an unread space or room (D128, D451): in the colour of its

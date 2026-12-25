@@ -990,6 +990,7 @@ configuration contribution fields where they mean the same thing
 | enum descriptions | Markdown per variant | the variants' doc comments | Shown in dropdowns, emitted to the schema |
 | `identifies` | bool | none | Whether the value can say who the user is, or name a room or a person. It is then kept out of any text shown outside kyubi ([D621](architecture.md#decision-records)). A setting that takes free text and may be set on an account, a space or a room must say `true` or `false`; a registry test checks it |
 | `feature` | module ID | none | Set for groups a feature module contributes |
+| `unlisted` | bool | `false` | Whether the settings editor leaves it out, because only the interface writes it, such as a space's place on the rail (D940). A file may still set it, and the schema has it |
 
 Rules on the metadata, checked by the derive at compile time or by a
 registry test:

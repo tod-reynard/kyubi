@@ -172,19 +172,23 @@ fn kind_name(kind: RemovalKind) -> &'static str {
 }
 
 /// The account manager `kyubi` installed, if this build has one.
-fn manager(cx: &gpui::App) -> Option<Arc<Manager>> {
+pub(super) fn manager(cx: &gpui::App) -> Option<Arc<Manager>> {
     cx.try_global::<AccountsGlobal>().map(|g| Arc::clone(&g.0))
 }
 
 impl Workspace {
-    /// The indices of the accounts that are not removed, in order.
+    /// The indices of the accounts that are not removed, in the order the
+    /// user gave them (D941).
     pub(super) fn live_accounts(&self) -> Vec<usize> {
-        self.accounts
+        let mut live: Vec<(u32, usize)> = self
+            .accounts
             .iter()
             .enumerate()
             .filter(|(_, a)| !a.removed)
-            .map(|(i, _)| i)
-            .collect()
+            .map(|(i, a)| (a.order, i))
+            .collect();
+        live.sort_unstable();
+        live.into_iter().map(|(_, i)| i).collect()
     }
 
     /// `account_manager::RemoveAccount` and `ForgetAccount`: opens the
@@ -581,6 +585,7 @@ impl Workspace {
         model.held.clear();
         model.spaces.clear();
         model.strip.clear();
+        model.outside_spaces.clear();
         model.tab_rooms.clear();
         model.tab_rooms_for = None;
         model.space_children.clear();

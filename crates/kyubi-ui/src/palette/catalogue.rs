@@ -403,7 +403,7 @@ pub(crate) const ROWS: &[Row] = &[
         "privacy::ShowAccount",
         finding_accounts,
     ),
-    each(GO, ANYWHERE, "navigator::BrowseAccount", browse_accounts),
+    each(GO, ANYWHERE, "navigator::BrowseNthAccount", browse_accounts),
     each(GO, ANYWHERE, "navigator::ShowNthSpace", show_spaces),
     each(GO, ANYWHERE, "navigator::ShowDirect", show_direct),
     each(GO, ANYWHERE, "navigator::ShowOutside", show_outside),
@@ -1098,6 +1098,28 @@ pub(crate) const ROWS: &[Row] = &[
         "Sort this space in the usual order again",
     ),
     each(NAVIGATOR, ANYWHERE, "navigator::SetRows", room_rows),
+    each(NAVIGATOR, ANYWHERE, "navigator::MoveSpaceUp", space_up),
+    each(NAVIGATOR, ANYWHERE, "navigator::MoveSpaceDown", space_down),
+    each(NAVIGATOR, ANYWHERE, "navigator::UnpinSpace", space_off),
+    each(NAVIGATOR, ANYWHERE, "navigator::PinSpace", space_on),
+    each(
+        NAVIGATOR,
+        ANYWHERE,
+        "navigator::MoveAccountLeft",
+        account_left,
+    ),
+    each(
+        NAVIGATOR,
+        ANYWHERE,
+        "navigator::MoveAccountRight",
+        account_right,
+    ),
+    each(
+        NAVIGATOR,
+        ANYWHERE,
+        "navigator::ToggleAccountRail",
+        account_rail,
+    ),
     one(
         NAVIGATOR,
         IN_NAVIGATOR,
@@ -1587,6 +1609,10 @@ const BY_KEYS: &[(&str, &str)] = &[
     ("navigator::NextSort", "Put the rooms in the next order"),
     ("notifications::SelectFirst", "Go to the first notification"),
     ("navigator::ToggleRows", "Show or hide the latest messages"),
+    (
+        "navigator::ToggleAccountRail",
+        "Put the account rail at the other end",
+    ),
     ("privacy::SelectFirst", "Go to the first finding"),
     ("settings_editor::SelectFirst", "Go to the first setting"),
     ("source::ScrollToTop", "Go to the top"),
@@ -1902,12 +1928,12 @@ fn contrasts(offer: &Offer) -> Vec<Filled> {
 }
 
 fn browse_accounts(offer: &Offer) -> Vec<Filled> {
-    let others = offer.accounts.iter().filter(|(a, _)| *a != offer.browsed);
+    let places = offer.accounts.iter().zip(1..);
+    let others = places.filter(|((account, _), _)| *account != offer.browsed);
     others
-        .map(|(account, name)| {
-            let account = *account;
+        .map(|((_, name), place)| {
             naming(
-                navigator::BrowseAccount { account },
+                navigator::BrowseNthAccount { place },
                 "Browse the rooms of",
                 name,
             )
@@ -2017,6 +2043,53 @@ fn show_spaces(offer: &Offer) -> Vec<Filled> {
                 format!("Show the space {name}"),
             )
         })
+        .collect()
+}
+
+/// `title` for `action`, where it does something.
+fn when(does: bool, action: impl Action, title: &str) -> Vec<Filled> {
+    does.then(|| filled(action, title)).into_iter().collect()
+}
+
+fn space_up(offer: &Offer) -> Vec<Filled> {
+    let title = "Move this space up on the space rail";
+    when(offer.space_steps[0], navigator::MoveSpaceUp, title)
+}
+
+fn space_down(offer: &Offer) -> Vec<Filled> {
+    let title = "Move this space down on the space rail";
+    when(offer.space_steps[1], navigator::MoveSpaceDown, title)
+}
+
+fn space_on(offer: &Offer) -> Vec<Filled> {
+    let title = "Pin the selected space to the space rail";
+    when(offer.pinnable, navigator::PinSpace::default(), title)
+}
+
+fn space_off(offer: &Offer) -> Vec<Filled> {
+    let title = "Unpin this space from the space rail";
+    when(offer.on_space, navigator::UnpinSpace::default(), title)
+}
+
+fn account_left(offer: &Offer) -> Vec<Filled> {
+    let title = "Move this account to the left on the account rail";
+    when(offer.account_steps[0], navigator::MoveAccountLeft, title)
+}
+
+fn account_right(offer: &Offer) -> Vec<Filled> {
+    let title = "Move this account to the right on the account rail";
+    when(offer.account_steps[1], navigator::MoveAccountRight, title)
+}
+
+fn account_rail(offer: &Offer) -> Vec<Filled> {
+    use kyubi_settings::groups::AccountRail;
+    let style = offer.listed.iter();
+    style
+        .map(|style| match style.account_rail {
+            AccountRail::Top => "Put the account rail at the bottom",
+            AccountRail::Bottom => "Put the account rail at the top",
+        })
+        .map(|title| filled(navigator::ToggleAccountRail, title))
         .collect()
 }
 

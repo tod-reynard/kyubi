@@ -379,6 +379,21 @@ pub mod navigator {
             SelectNext,
             /// Select the previous room of the room tree.
             SelectPrev,
+            /// Move the space shown up the space rail by one place
+            /// (D940).
+            MoveSpaceUp,
+            /// Move the space shown down the space rail by one place.
+            MoveSpaceDown,
+            /// Move the browsed account to the left on the account rail by
+            /// one place (D941).
+            MoveAccountLeft,
+            /// Move the browsed account to the right on the account rail by
+            /// one place.
+            MoveAccountRight,
+            /// Put the account rail at the bottom of the navigator, or back
+            /// at its top. The choice is a setting, `navigator.account_rail`
+            /// (D941).
+            ToggleAccountRail,
             /// Browse the next account on the account rail.
             NextAccount,
             /// Browse the previous account on the account rail.
@@ -484,12 +499,63 @@ pub mod navigator {
         pub rows: kyubi_settings::groups::RoomRows,
     }
 
-    /// Browse one account of the rail, by its position from 1.
+    /// Browse one account of the rail, by its number.
     #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = navigator)]
     pub struct BrowseAccount {
-        /// The account's position on the rail, from 1 (its `acct:<n>`).
+        /// The account's number (its `acct:<n>`), which stays when the rail
+        /// is arranged.
         pub account: usize,
+    }
+
+    /// Browse the account at a place of the account rail (D941).
+    #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct BrowseNthAccount {
+        /// The place on the rail, from 1.
+        pub place: usize,
+    }
+
+    /// Move an account to a place of the account rail (D941). What dropping
+    /// it there does.
+    #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct MoveAccount {
+        /// The account's number (its `acct:<n>`).
+        pub account: usize,
+        /// Its place afterwards, from 1.
+        pub place: usize,
+    }
+
+    /// Move a space of the browsed account to a place of the space rail
+    /// (D940). What dropping it there does.
+    #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct MoveSpace {
+        /// The space's interned key, as in its `.tab.<key>` ID.
+        pub space: u64,
+        /// Its place afterwards, from 1, among the rail's spaces.
+        pub place: usize,
+    }
+
+    /// Give a space of the browsed account a tab on the space rail (D940).
+    #[derive(Clone, PartialEq, Debug, Default, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct PinSpace {
+        /// The space's interned key; the one selected in the navigator's
+        /// list when absent.
+        #[serde(default)]
+        pub space: Option<u64>,
+    }
+
+    /// Take a space off the space rail (D940). A top-level one is listed
+    /// among the rooms outside spaces from then on.
+    #[derive(Clone, PartialEq, Debug, Default, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct UnpinSpace {
+        /// The space's interned key; the one shown when absent.
+        #[serde(default)]
+        pub space: Option<u64>,
     }
 
     /// Show one of the browsed account's tabs, as in its `.tab.<key>` ID.
@@ -646,13 +712,22 @@ pub struct AccountModel {
     /// What holds back a room's sends (D251), for each room where something
     /// does.
     pub held: HashMap<RoomKey, Held>,
-    /// Its top-level joined spaces, as the actor's batches leave them:
-    /// what the core's `kept_tab_after` reads.
+    /// Its place among the accounts of its profile: the registry's number
+    /// (D941).
+    pub order: u32,
+    /// The spaces of its space rail (D940), as the actor's batches leave
+    /// them: what the core's `kept_tab_after` reads.
     pub spaces: Vector<SpaceTab>,
     /// The spaces the navigator's tab strip shows for it (RL-20): the
     /// mirror [`Self::spaces`] once a batch is applied, except while the
-    /// list is being replaced, when it keeps what it showed.
+    /// list is being replaced, when it keeps what it showed, and while a
+    /// move of the user's is on its way, which it shows already.
     pub strip: Vector<SpaceTab>,
+    /// How many moves of its spaces the actor has yet to answer.
+    pub space_moves: usize,
+    /// Its top-level spaces that are not on the rail (D940): the tab of
+    /// rooms outside spaces lists them.
+    pub outside_spaces: Vec<RoomKey>,
     /// The rooms of the tab the actor last sent changes for.
     pub tab_rooms: Vector<RoomEntry>,
     /// Which tab [`Self::tab_rooms`] belongs to; none before the first.
@@ -723,10 +798,13 @@ impl AccountModel {
                 // browsed or not, so it is right when the account is
                 // browsed. The core says whether it shows the mirror.
                 match kyubi_core::room_list::strip_after(&kinds) {
-                    kyubi_core::room_list::StripStep::Show => self.strip = self.spaces.clone(),
-                    kyubi_core::room_list::StripStep::Hold => {}
+                    kyubi_core::room_list::StripStep::Show if self.space_moves == 0 => {
+                        self.strip = self.spaces.clone();
+                    }
+                    _ => {}
                 }
             }
+            AccountEvent::OutsideSpaces(spaces) => self.outside_spaces = spaces,
             AccountEvent::SpaceChildren(children) => {
                 self.space_children = children
                     .into_iter()
@@ -822,6 +900,7 @@ impl AccountModel {
             | AccountEvent::ImagePacks { .. }
             // And why an account was not started to the status line.
             | AccountEvent::TorRequired
+            | AccountEvent::SpaceOrderNotShared
             | AccountEvent::DatabaseShut
             // And a notification's facts to the window's notifier, and what
             // was read, deleted or active to its inbox (`workspace/inbox.rs`).

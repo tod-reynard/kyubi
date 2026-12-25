@@ -33,7 +33,7 @@ use kyubi_core::thread_rules;
 use kyubi_matrix::account::actor::Tab;
 use kyubi_matrix::account::rows::{FileKind, Membership, QuoteShown, RoomKey, RowContent, RowKey};
 use kyubi_matrix::account::threads::ThreadKey;
-use kyubi_settings::groups::RoomSort;
+use kyubi_settings::groups::{AccountRail, RoomSort};
 
 use self::actions::{At, Subject};
 use super::account_page::actions as account_actions;
@@ -44,6 +44,7 @@ use super::message_edit::actions as edits;
 use super::navigator::tab_key;
 use super::pointed::pointed;
 use super::quiet::actions as quiet_actions;
+use super::rails::OnRail;
 use super::status_bar::actions::Part;
 use super::threads::wants_reading;
 use super::timeline_view::{SHOW_THREADS, THREADS};
@@ -93,8 +94,7 @@ pub mod actions {
         },
         /// A tab of the navigator's strip of spaces.
         Space {
-            /// The account whose strip it is, by its position on the rail
-            /// from 1.
+            /// The account whose strip it is, by its number (its `acct:<n>`).
             account: usize,
             /// `outside`, `direct` or the space's interned key, as in its
             /// `.tab.<k>` ID.
@@ -107,7 +107,7 @@ pub mod actions {
         },
         /// An account of the navigator's rail.
         Account {
-            /// Its position on the rail, from 1.
+            /// Its number (its `acct:<n>`).
             account: usize,
         },
         /// An open panel, by its tab, its header or its row under *On
@@ -238,6 +238,8 @@ pub(super) const APP_MENU: &str = "kyubi.bar.menu";
 
 /// The way back from a space's own order (D450).
 const USUAL_ORDER: &str = "Use the usual order";
+/// Takes a space off the space rail (D940).
+const UNPIN_SPACE: &str = "Unpin from the space rail";
 
 /// One entry of a menu.
 struct Item {
@@ -665,6 +667,11 @@ impl Workspace {
                     );
                     Self::settings_items(&mut items, true);
                     items.line();
+                    let on_rail = OnRail::Space(RoomKey(space));
+                    self.step_items(&mut items, on_rail, ["Move up", "Move down"]);
+                    let unpin = navigator::UnpinSpace { space: Some(space) };
+                    items.named("unpin", UNPIN_SPACE, unpin);
+                    items.line();
                     items.on_chosen("leave", "Leave space", membership::LeaveSpace);
                 }
                 "Space"
@@ -983,6 +990,14 @@ impl Workspace {
             items.on_chosen("levels", "Notifications…", quiet_actions::Levels::default());
             Self::settings_items(items, false);
             items.line();
+            if self.rail_place(OnRail::Space(row.room)).is_some() {
+                let space = Some(row.room.0);
+                items.named("unpin", UNPIN_SPACE, navigator::UnpinSpace { space });
+            } else {
+                let pin = navigator::PinSpace::default();
+                items.on_chosen("pin", "Pin to the space rail", pin);
+            }
+            items.line();
             items.on_chosen("leave", "Leave space", membership::Leave);
             return true;
         }
@@ -1155,6 +1170,16 @@ impl Workspace {
         }
     }
 
+    /// The entries that move `what` one step along its rail, back and on, as
+    /// `labels` calls them, where there is one to take.
+    fn step_items(&self, items: &mut Items, what: OnRail, labels: [&'static str; 2]) {
+        for ((forward, id), label) in [(false, "back"), (true, "on")].into_iter().zip(labels) {
+            if let Some(step) = self.step_action(what, forward) {
+                items.push(id, label, step, false);
+            }
+        }
+    }
+
     /// The entries of the account at `account` on the rail, from 1: the same
     /// menu on the rail and in the status bar. It has what is done every
     /// day, and removing, which asks first. Deactivating is not in it
@@ -1210,6 +1235,14 @@ impl Workspace {
             };
             items.named("mute", "Mute…", mute);
         }
+        items.line();
+        let on_rail = OnRail::Account(account - 1);
+        self.step_items(items, on_rail, ["Move left", "Move right"]);
+        let to = match self.account_rail() {
+            AccountRail::Top => "Show the accounts at the bottom",
+            AccountRail::Bottom => "Show the accounts at the top",
+        };
+        items.named("rail", to, navigator::ToggleAccountRail);
         items.line();
         items.named(
             "manage",

@@ -140,6 +140,7 @@ What a change to the interface is asked, before it is done:
 | The source panel copies with a button | built (D268) |
 | Dividers and docks' edges drag | built (D161) |
 | A tab closes with its X or a middle click, and moves by dragging | built (D100, D102) |
+| The accounts and the spaces are put in order by dragging, and a space is pinned or unpinned from its menu | built 2026-12-25 (D940, D941, [Arranging the rails](#arranging-the-rails)) |
 | The empty window says what to click | built for the start panel (D205) |
 | A filter is emptied by a button in its field, and by one where nothing matches | built 2026-12-23: the rooms, the members, the log, the settings and a new tab; the message search has the one in its field |
 | Verification opens in the one place too, and a click elsewhere does not end it | built 2026-12-23 (D811) |
@@ -2360,30 +2361,33 @@ in the left dock of the default layout. Its context is the set of the
 window's accounts, and it browses one of them at a time; the
 all-accounts item is proposed in D38 and not built. The account rail
 shows one marker per account of the window's profile, in the order the
-accounts were added, which is registry order. The space tabs are a
+accounts were added until the user gives them another
+([Arranging the rails](#arranging-the-rails)). The space tabs are a
 pinned tab, "Rooms", for the browsed account's rooms that are not spaces
 or direct chats and that no space's list holds, a pinned tab for its
 direct messages (D176, built 2026-12-21), then one tab per top-level
-space it has joined, in the SDK's order. Which tabs there are, which
-rooms a tab lists and which tab stays when the account's spaces change
-are `kyubi-core` decisions (`kyubi_core::room_list`, RL-10 to RL-14,
-RL-16 and RL-17 in [verification.md §14](verification.md#14-room-list)),
-which the actor and the navigator call since 2026-12-05 (TODO.md, "The
-navigator's lists from the core"). Each tab's rooms come from one SDK
-room-list filter that the account's actor sets on the account's room
-list, a closure that converts each room into the core's `RoomFacts` (its
-key, whether the account has left it, by `room_facts`, whether it is a
-space and whether it is a direct chat) and asks `tab_lists` whether the
-tab lists it. The actor converts the SDK's `SpaceFilter`s into the
-core's `SpaceList`s for it, a level-0 filter being a top-level space's
-list, and sets the filter again when the tab or the space graph changes.
-The navigator asks `nav_tabs` for its tabs over the spaces its tab strip
-shows, which the core's `strip_after` holds while the SDK replaces the
-list (RL-20). Nothing is requested from the server to browse. The core's
-rule lists a room unless the account has left it or is banned from it,
-so an invited room is listed ([Q137](open-questions.md#for-the-user)),
-and since 2026-12-22 an invitation to a space too, as a room on the
-Rooms tab (RL-24). Such a row says "Invited" or "Asked to join"
+space it has joined, in the SDK's order; since 2026-12-25 in the user's,
+with the subspaces the user pinned and without the spaces taken off
+(D940). Which tabs there are, which rooms a tab lists and which tab
+stays when the account's spaces change are `kyubi-core` decisions
+(`kyubi_core::room_list`, RL-10 to RL-14, RL-16 and RL-17 in
+[verification.md §14](verification.md#14-room-list)), which the actor
+and the navigator call since 2026-12-05 (TODO.md, "The navigator's lists
+from the core"). Each tab's rooms come from one SDK room-list filter
+that the account's actor sets on the account's room list, a closure that
+converts each room into the core's `RoomFacts` (its key, whether the
+account has left it, by `room_facts`, whether it is a space and whether
+it is a direct chat) and asks `tab_lists` whether the tab lists it. The
+actor converts the SDK's `SpaceFilter`s into the core's `SpaceList`s for
+it, a level-0 filter being a top-level space's list, and sets the filter
+again when the tab or the space graph changes. The navigator asks
+`nav_tabs` for its tabs over the spaces its tab strip shows, which the
+core's `strip_after` holds while the SDK replaces the list (RL-20).
+Nothing is requested from the server to browse. The core's rule lists a
+room unless the account has left it or is banned from it, so an invited
+room is listed ([Q137](open-questions.md#for-the-user)), and since
+2026-12-22 an invitation to a space too, as a room on the Rooms tab
+(RL-24). Such a row says "Invited" or "Asked to join"
 ([Invitations and leaving](#invitations-and-leaving)).
 Every entry carries the browsed account's marker and opens through that
 account alone. When a space browser leaves the space whose tab the
@@ -2468,8 +2472,10 @@ rooms are a tree.
 |---|---|---|
 | `j` / `down`, `k` / `up` | next / previous room of the tree (`navigator::SelectNext`, `SelectPrev`) | yes |
 | `a` / `shift-a` | browse the next / previous account on the rail (`navigator::NextAccount`, `PrevAccount`) | yes |
-| `1` … `9` | browse that account of the rail (`navigator::BrowseAccount {account}`) | yes |
+| `1` … `9` | browse the account at that place of the rail (`navigator::BrowseNthAccount {place}`) | yes |
+| `>` / `<` | move the browsed account one place to the right / left on the rail (`navigator::MoveAccountRight`, `MoveAccountLeft`, D941) | yes |
 | `]` / `[` | the next / previous space tab (`navigator::NextTab`, `PrevTab`) | yes |
+| `}` / `{`, `alt-down` / `alt-up` | move the space shown one place down / up on the space rail (`navigator::MoveSpaceDown`, `MoveSpaceUp`, D940) | yes |
 | `enter`, `o` | open the selected room through the browsed account as the preview and focus it, or fold or unfold the selected space (`navigator::Open`) | yes |
 | `i` | the same, and go to the room's composer, as a click does (`navigator::Write`, D205) | yes |
 | `shift-enter` | open the selected room as a tab that stays, and focus it (`navigator::OpenTab`) | yes |
@@ -2490,7 +2496,11 @@ direct messages (`navigator::ShowDirect`), `space n s` lists the rooms
 in the next order (`navigator::NextSort`), `space n u` takes the shown
 space's own order away (`navigator::UseUsualOrder`), `space n v` changes
 the rows (`navigator::ToggleRows`) and `space n c` creates or joins
-(`navigator::OpenCreateJoin`). `navigator::SetSort {sort}` and
+(`navigator::OpenCreateJoin`). `space n p` pins the subspace selected in
+the tree to the space rail (`navigator::PinSpace`), `space n shift-p`
+takes the space shown off it (`navigator::UnpinSpace`), and `space n b`
+puts the account rail at the bottom or back at the top
+(`navigator::ToggleAccountRail`). `navigator::SetSort {sort}` and
 `navigator::SetRows {rows}` name an order and the rows for a keymap.
 `navigator::Select {entry, under}` selects a row by its room's key, and
 by the subspace it stands under where it has several rows. Every
@@ -2500,6 +2510,31 @@ core's `kyubi_core::navigator::move_selection` (NV-1 to NV-5,
 account's avatar, the browsed one underlined and with no ring (D127;
 [Account identity markers](#account-identity-markers)); the tree's
 heading names the browsed account, so its entries carry no marker.
+
+##### Arranging the rails
+
+**Decided** ([D940, D941](architecture.md#decision-records)), built
+2026-12-25 (`kyubi-ui`'s `workspace/rails.rs`).
+
+- **By the mouse.** An account is dragged along the account rail and a
+  space along the space rail. A line shows between which two it would
+  stand, and none is shown where letting go changes nothing. The Rooms
+  and Direct messages tabs stay first. The right-click menu of either
+  has the same moves by one place.
+- **By key and by command.** The keys are in the table above, and the
+  palette has each move where there is one to make.
+  `navigator::MoveAccount {account, place}` and
+  `navigator::MoveSpace {space, place}` are what a drop dispatches.
+- **Pinning.** "Pin to the space rail" in the menu of a subspace in the
+  tree gives it a tab. "Unpin from the space rail" takes any space off.
+  A subspace is then only in the list of the space that holds it, and a
+  top-level space is a folded row of the Rooms tab, with its rooms under
+  it. The number or the dot on that tab counts them too.
+- **The account rail at the bottom** (`navigator.account_rail`) is under
+  the rooms and the space rail, with the mark of the browsed account on
+  its upper edge. The menu of an account changes it.
+- **What is kept** is in D940 and D941. The rail changes at once. A move
+  that could not be kept goes back, and the status line says why.
 
 **Creating and joining** (D177, built 2026-12-21). The `+` after the
 last space opens a dialog in place of the tree, for the browsed account,
@@ -4336,6 +4371,8 @@ mouse must reach by itself, is in
 | Drag a tab, a lone room's header or an *On screen* row to another group or an edge | `alt-shift-h/j/k/l` (`ctrl-alt-shift` on macOS) in the `kyubi` preset; `ctrl-w shift-h/j/k/l`; `ctrl-shift-pageup/pagedown` within a group; `ctrl-w shift-v`/`shift-s` to split it out; `ctrl-w m` to merge |
 | Drag a group by the free part of its tab bar | `alt-shift` and an arrow (`ctrl-alt-shift` on macOS) in the `kyubi` preset; `ctrl-w m` to join the group before it; `space m shift-l`/`j`/`c` for a dock |
 | Drag a room from the navigator | `shift-enter` for a tab, `v` or `s` for a new group |
+| Drag a space along the space rail (built 2026-12-25, D940) | `}` / `{` or `alt-down` / `alt-up` in the navigator, for the space it shows |
+| Drag an account along the account rail (built 2026-12-25, D941) | `>` / `<` in the navigator, for the account it browses |
 | Click Kyubi's mark in the window bar (D810) | the key of each entry, which the menu shows, or the palette |
 | Press the X in a filter field, or *Clear the filter* where nothing matches | `escape` in the field |
 | *Mark all* under the members once one is marked | `secondary-a` in the member list |
@@ -4394,10 +4431,10 @@ names the subject by its per-process key and `at` a place in the window.
 | A message in a thread panel | open image and save file, where it holds one; forward, edit, copy text, send again or give up what was not sent, delete |
 | A room | open, open in a new tab, to the right, below; search messages, room info; notifications, mute or take the mute off, "Does this room notify?"; settings, reset settings; report room; leave |
 | An invitation or a request to join | open and its places; room info; accept and decline, or withdraw |
-| A subspace | fold or unfold; notifications; settings, reset settings; leave |
-| A space's tab | show its rooms, use the usual order (a space with an order of its own), browse space; notifications; space settings, reset space settings; leave space |
+| A subspace | fold or unfold; notifications; settings, reset settings; pin to the space rail, or unpin; leave |
+| A space's tab | show its rooms, use the usual order (a space with an order of its own), browse space; notifications; space settings, reset space settings; move up or down, unpin from the space rail; leave space |
 | The button for the order of the rooms | the orders the list is not in, use the usual order (D450) |
-| An account of the rail | show its rooms, verification and recovery, settings, mute or take the mute off, manage accounts, move to another profile |
+| An account of the rail | show its rooms, verification and recovery, settings, mute or take the mute off; move left or right, show the accounts at the bottom or the top; manage accounts, move to another profile |
 | The profile's chip in the window bar | switch profile, rename profile, new profile, disconnect |
 | A panel, by its tab, a room's header or its row under *On screen* | keep open (a preview); for a room, go to the first unread message, search messages, room info; close, close other tabs, close the group; move to a split right or below; zoom; collapse to a strip, or keep expanded, beside other groups; move to the centre, the right or the bottom dock |
 | The same in a dock | close; move to the centre or the other dock; hide and auto-hide the dock |
@@ -4527,6 +4564,10 @@ has no drag of a whole group.
   `panel::Drop { what, onto, place }`, which `kyubi-ctl do` can run too;
   `tab_group::MovePanel` asks the core's `move_plan`, and
   `tab_group::MoveGroup` its `move_group_plan`.
+
+The rails' own drags are apart from these: what is dragged along a rail
+is dropped on that rail alone
+([Arranging the rails](#arranging-the-rails)).
 
 Dragging out of the window and dragging a room onto the composer are not
 built.

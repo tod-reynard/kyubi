@@ -54,12 +54,23 @@ pub(super) struct Dragging {
 }
 
 /// What follows the pointer.
-struct Ghost {
+pub(super) struct Ghost {
     title: SharedString,
     tokens: Tokens,
     /// Where in its source the drag began, which GPUI keeps under the
     /// pointer.
     offset: Point<Pixels>,
+}
+
+impl Ghost {
+    /// What is called `title`, dragged from `offset` in its source.
+    pub(super) const fn new(title: SharedString, tokens: Tokens, offset: Point<Pixels>) -> Self {
+        Self {
+            title,
+            tokens,
+            offset,
+        }
+    }
 }
 
 impl Render for Ghost {
@@ -177,13 +188,8 @@ impl Workspace {
         let title = SharedString::from(title);
         source
             .on_drag(Dragging { what, title }, move |dragging, offset, _, cx| {
-                let title = dragging.title.clone();
-                let tokens = tokens.clone();
-                cx.new(|_| Ghost {
-                    title,
-                    tokens,
-                    offset,
-                })
+                let ghost = Ghost::new(dragging.title.clone(), tokens.clone(), offset);
+                cx.new(|_| ghost)
             })
             .when(self.drag.what == Some(what), |d| d.opacity(SOURCE_OPACITY))
     }

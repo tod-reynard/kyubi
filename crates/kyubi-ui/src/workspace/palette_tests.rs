@@ -55,8 +55,17 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("layouts::RenameSelected", &["workspace::OpenLayout"]),
     ("layouts::DeleteSelected", &["workspace::OpenLayout"]),
     ("layouts::ToggleRooms", &["workspace::SaveLayout"]),
-    ("navigator::NextAccount", &["navigator::BrowseAccount"]),
-    ("navigator::PrevAccount", &["navigator::BrowseAccount"]),
+    ("navigator::NextAccount", &["navigator::BrowseNthAccount"]),
+    ("navigator::PrevAccount", &["navigator::BrowseNthAccount"]),
+    ("navigator::BrowseAccount", &["navigator::BrowseNthAccount"]),
+    (
+        "navigator::MoveAccount",
+        &["navigator::MoveAccountLeft", "navigator::MoveAccountRight"],
+    ),
+    (
+        "navigator::MoveSpace",
+        &["navigator::MoveSpaceUp", "navigator::MoveSpaceDown"],
+    ),
     (
         "navigator::NextTab",
         &["navigator::ShowNthSpace", "navigator::ShowOutside"],

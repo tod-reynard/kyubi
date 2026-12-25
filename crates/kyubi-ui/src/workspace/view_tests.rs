@@ -160,6 +160,9 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         held: std::collections::HashMap::new(),
         spaces: eyeball_im::Vector::new(),
         strip: eyeball_im::Vector::new(),
+        space_moves: 0,
+        outside_spaces: Vec::new(),
+        order,
         tab_rooms: eyeball_im::Vector::new(),
         tab_rooms_for: None,
         space_children: Vec::new(),
@@ -2026,6 +2029,8 @@ mod settings;
 /// The status bar (`view_tests/status_bar.rs`, D420).
 mod status_bar;
 
+/// The rails being arranged (`view_tests/rails.rs`, D940, D941).
+mod rails;
 /// A space's own room order (`view_tests/space_order.rs`, D450).
 mod space_order;
 

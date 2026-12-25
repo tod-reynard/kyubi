@@ -62403,3 +62403,30 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_ra13_two_moves_in_values` were proved with a few hints each, so
   they are true; `reveal_with_fuel` on `spec_less` or `spec_number_at`
   and the first byte of each order named did most of it.
+
+### 2026-12-25, Which setting pins or unpins a space (RA-15), verified
+
+- **Component and properties**:
+  [162. How the rails are arranged](verification.md#162-how-the-rails-are-arranged),
+  RA-15 alone: `choice_for`, the setting that puts a space on the rail
+  or takes it off, with the default wherever the default does it. Added
+  when the actor was written: the decision was the shell's otherwise
+  (D15).
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6` in Claude Code, a cloud
+  container. Specified and proved by the implementer of the shell, which
+  is no second look at the statement: the contract says through
+  `spec_has_tab` that the space is on the rail exactly as wanted, and
+  that `Automatic` is the answer wherever it does that.
+- **Effort**: one session, one run of the module (2 minutes 21 seconds),
+  no failed proof.
+- **Second check**: the actor's test `spaces_are_pinned_and_taken_off`
+  has a top-level space and a subspace, each on and off. The property
+  test owed for the component covers it too.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing of RA-15.
