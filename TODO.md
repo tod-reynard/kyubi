@@ -6104,6 +6104,31 @@ to a verified rule begins with the verus-specifier.
       server shows a clicked preview arriving after more than 60
       seconds.
 
+- [ ] The Windows check of who can read a directory is as strict as the
+      Unix one (Q159). *Problem:* ST-1 reads neither the owner of a
+      directory nor whether its entries are inherited, and looks at no
+      file in it, so a directory of another user can pass. *Outcome:*
+      the check refuses an owner outside ST-1's trustees and entries
+      that are not inheritable, and looks at each file and subdirectory
+      it is about to open. *Done when* ST-1 and ST-2 say so and are
+      proved, and a test on Windows shows each case refused.
+
+- [ ] Verification while an account is locked (Q258 (2) to (4)).
+      *Problem:* a locked account, and one not started yet, are left out
+      of the list of own accounts, so a request to one of them goes
+      through. *Outcome:* the user ID of every account kyubi can read is
+      on the list; while one cannot be read, kyubi refuses and says that
+      an account is locked; and this comparison takes server names in
+      lower case. *Done when* KV-13 to KV-16 say so and are proved, and
+      a test with a locked account shows the refusal and no request.
+
+- [ ] No link preview for an event that came encrypted (Q385 (b)).
+      *Problem:* `preview_requested` knows the room's state alone, so in
+      a room that reads as not encrypted the link of a decrypted event
+      could go to the homeserver. Nothing calls it yet. *Outcome:* it
+      takes whether the event came encrypted, and answers no.
+      *Done when* EG-23 says so and is proved, before anything calls it.
+
 - [ ] Ideas from the research of 2026-12-22, none of them accepted
   ([record](docs/research/2026-12-22-new-ideas.md), which has the
   evidence and a rough size for each). *Problem:* nineteen features that
