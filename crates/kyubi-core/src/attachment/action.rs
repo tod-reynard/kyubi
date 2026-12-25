@@ -138,7 +138,7 @@ pub enum Class {
     /// strips it by allow-list.
     Raster,
     /// A HEIC or AVIF image: kyubi bundles no decoder, and the user's ffmpeg
-    /// converts it before the image pipeline (D51, D52).
+    /// converts it before the image pipeline (D51, D637).
     Converted,
     /// An MP4 or `QuickTime` video: the user's ffmpeg copies its streams
     /// without the metadata.

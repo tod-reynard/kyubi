@@ -72,6 +72,11 @@ impl MediaGate {
         }
     }
 
+    /// The account.
+    pub(super) const fn acct(&self) -> AcctId {
+        self.acct
+    }
+
     /// Whether the `kind` of item at `uri` loads under `rules`: the core's
     /// answer. `clicked` says that the user asked for this item.
     pub(super) fn allows(

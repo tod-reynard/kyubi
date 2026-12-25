@@ -205,13 +205,17 @@ def packages() -> dict[str, Package]:
     """Both workspaces' members, from `cargo metadata --no-deps`."""
     cargo = os.environ.get("KYUBI_CHECK_PLAN_CARGO", "cargo")
     found: dict[str, Package] = {}
-    for workspace, prefix in WORKSPACES.items():
-        meta = json.loads(
+    members = {
+        workspace: json.loads(
             run(cargo, "metadata", "--no-deps", "--format-version", "1", "--offline",
                 "--manifest-path", str(ROOT / prefix / "Cargo.toml"))
-        )
-        by_dir = {relative(Path(p["manifest_path"]).parent) + "/": p["name"] for p in meta["packages"]}
-        for p in meta["packages"]:
+        )["packages"]
+        for workspace, prefix in WORKSPACES.items()
+    }
+    # Over both: a package may use one of the other workspace.
+    by_dir = {relative(Path(p["manifest_path"]).parent) + "/": p["name"] for ps in members.values() for p in ps}
+    for workspace, ps in members.items():
+        for p in ps:
             deps = frozenset(
                 by_dir[relative(Path(d["path"])) + "/"]
                 for d in p["dependencies"]
@@ -337,7 +341,11 @@ def plan(paths: list[str], verified: list[str], erased: list[str]) -> list[Stage
         everything(f"{path} is not classified")
 
     for name, path in changed.items():
-        by_name[f"clippy-{pkgs[name].workspace}"].reasons.append(path)
+        # The other workspace too, where one of its packages uses this one:
+        # kyubi-tor uses kyubi-platform (D632).
+        workspaces = {pkgs[name].workspace} | {p.workspace for p in pkgs.values() if name in closure(p.name, pkgs)}
+        for workspace in sorted(workspaces):
+            by_name[f"clippy-{workspace}"].reasons.append(path)
     for s in stages:
         crate = s.name.partition(":")[2]
         if not crate or not pkgs:

@@ -29,9 +29,14 @@
 //! to the account's own `session.enc` (`session_place`, ST-9), so a refreshed
 //! token never writes this file. [`PassphraseStore`] refuses one all the same,
 //! as [`StoreError::TooLarge`].
+//!
+//! Key files (D634) may have to be there beside the passphrase. The header
+//! does not say so: a wrong passphrase, a missing key file and a changed file
+//! all look alike.
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -39,9 +44,10 @@ use argon2::{Algorithm, Argon2, Block, Params, Version};
 use chacha20poly1305::aead::{Aead as _, Generate as _, KeyInit as _, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use kyubi_core::storage::{PassphraseStart, passphrase_start};
+use kyubi_platform::secret_mem::SecretKey;
 use zeroize::Zeroizing;
 
-use super::keys::random_key;
+use super::keys::{from_stored, random_key};
 use super::secrets::{AcctId, SecretName, SecretStore, StoreError};
 
 /// The key file's name in the data directory.
@@ -62,7 +68,7 @@ const HEADER_LEN: usize = MAGIC.len() + 3 * 4 + SALT_LEN + NONCE_LEN;
 const FIXED_LEN: usize = HEADER_LEN - NONCE_LEN;
 
 /// A key, wiped when dropped.
-type KeyBytes = Zeroizing<[u8; 32]>;
+type KeyBytes = SecretKey;
 
 /// The numbers Argon2id is run with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,6 +91,77 @@ impl Stretch {
     };
 }
 
+/// How much of a key file counts.
+const KEY_FILE_READ: u64 = 1 << 20;
+
+/// What the key files beside a passphrase come to: one value from all of
+/// them, in no order, or none (D634).
+#[derive(Clone, Default)]
+pub struct KeyFiles(Option<KeyBytes>);
+
+impl fmt::Debug for KeyFiles {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("KeyFiles(..)")
+    }
+}
+
+impl KeyFiles {
+    /// Reads the first MiB of each file and hashes them into one value. The
+    /// order plays no part, and a file given twice counts once.
+    ///
+    /// # Errors
+    ///
+    /// [`KeyFileError::KeyFile`] when one cannot be read,
+    /// [`KeyFileError::EmptyKeyFile`] when one holds nothing.
+    pub fn read(paths: &[PathBuf]) -> Result<Self, KeyFileError> {
+        if paths.is_empty() {
+            return Ok(Self(None));
+        }
+        let mut hashes = Vec::with_capacity(paths.len());
+        for path in paths {
+            let mut held = Zeroizing::new(Vec::new());
+            std::fs::File::open(path)
+                .and_then(|file| file.take(KEY_FILE_READ).read_to_end(&mut held))
+                .map_err(KeyFileError::KeyFile)?;
+            if held.is_empty() {
+                return Err(KeyFileError::EmptyKeyFile);
+            }
+            hashes.push(Zeroizing::new(blake3::derive_key(
+                "kyubi key file v1",
+                &held,
+            )));
+        }
+        hashes.sort_unstable_by(|a, b| a.as_slice().cmp(b.as_slice()));
+        hashes.dedup_by(|a, b| a.as_slice() == b.as_slice());
+        let mut all = blake3::Hasher::new_derive_key("kyubi key files v1");
+        for hash in &hashes {
+            all.update(hash.as_slice());
+        }
+        let all = Zeroizing::new(*all.finalize().as_bytes());
+        Ok(Self(Some(SecretKey::copied(&all))))
+    }
+}
+
+/// What opens a `keys.enc`: a passphrase, and the key files beside it.
+#[derive(Clone, Copy)]
+pub struct Unlocking<'a> {
+    /// The passphrase.
+    pub passphrase: &'a str,
+    /// The key files.
+    pub key_files: &'a KeyFiles,
+}
+
+impl<'a> From<&'a str> for Unlocking<'a> {
+    /// A passphrase alone.
+    fn from(passphrase: &'a str) -> Self {
+        const NONE: &KeyFiles = &KeyFiles(None);
+        Self {
+            passphrase,
+            key_files: NONE,
+        }
+    }
+}
+
 /// The key file could not be made, opened or written.
 #[derive(Debug, thiserror::Error)]
 pub enum KeyFileError {
@@ -102,6 +179,12 @@ pub enum KeyFileError {
     /// file would shut out (ST-20).
     #[error("there are accounts whose keys are not in a key file")]
     Accounts,
+    /// A key file beside the passphrase could not be read.
+    #[error("a key file could not be read")]
+    KeyFile(#[source] std::io::Error),
+    /// A key file beside the passphrase holds nothing.
+    #[error("a key file is empty")]
+    EmptyKeyFile,
     /// There was not enough memory to stretch the passphrase.
     #[error("there is not enough memory to use the passphrase")]
     Memory,
@@ -125,10 +208,10 @@ pub fn key_file_exists(data: &Path) -> std::io::Result<bool> {
 }
 
 /// The keys of the file.
-#[derive(Clone)]
-struct Keys {
-    state: KeyBytes,
-    stores: BTreeMap<AcctId, KeyBytes>,
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct Keys {
+    pub(super) state: KeyBytes,
+    pub(super) stores: BTreeMap<AcctId, KeyBytes>,
 }
 
 impl Keys {
@@ -154,15 +237,12 @@ impl Keys {
             .iter()
             .map(|entry| {
                 let (acct, key) = entry.split_first_chunk::<16>()?;
-                let key: [u8; 32] = key.try_into().ok()?;
-                Some((
-                    AcctId::from_u128(u128::from_be_bytes(*acct)),
-                    Zeroizing::new(key),
-                ))
+                let key = SecretKey::copied(key.try_into().ok()?);
+                Some((AcctId::from_u128(u128::from_be_bytes(*acct)), key))
             })
             .collect::<Option<_>>()?;
         Some(Self {
-            state: Zeroizing::new(*state),
+            state: SecretKey::copied(state),
             stores,
         })
     }
@@ -172,45 +252,27 @@ impl Keys {
 /// only the key it was stretched to, which seals every later write.
 pub struct PassphraseStore {
     path: PathBuf,
-    /// The header without its nonce: the numbers and the salt `kek` came
-    /// from.
+    open: Mutex<Open>,
+}
+
+/// An opened key file.
+#[derive(Clone)]
+struct Open {
+    seal: Seal,
+    keys: Keys,
+}
+
+/// What seals the file: the header without its nonce, and the key that the
+/// passphrase was stretched to with the numbers and the salt in it.
+#[derive(Clone)]
+struct Seal {
     fixed: [u8; FIXED_LEN],
     kek: KeyBytes,
-    keys: Mutex<Keys>,
 }
 
-impl fmt::Debug for PassphraseStore {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("PassphraseStore(..)")
-    }
-}
-
-impl PassphraseStore {
-    /// Makes the key file of `data` under `passphrase`, with a new state key
-    /// in it. Blocks for as long as the passphrase takes to stretch.
-    ///
-    /// # Errors
-    ///
-    /// [`KeyFileError::Exists`] when there is one, and
-    /// [`KeyFileError::Accounts`] when there are accounts without one;
-    /// otherwise when memory, randomness or the disk fails.
-    pub fn create(data: &Path, passphrase: &str) -> Result<Self, KeyFileError> {
-        Self::create_with(data, passphrase, Stretch::CHOSEN)
-    }
-
-    /// [`Self::create`] with other numbers, for tests that would otherwise
-    /// spend their time stretching.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::create`], and [`KeyFileError::Damaged`] for numbers the
-    /// core refuses.
-    pub fn create_with(
-        data: &Path,
-        passphrase: &str,
-        stretch: Stretch,
-    ) -> Result<Self, KeyFileError> {
-        may_create(data)?;
+impl Seal {
+    /// A seal under `with`, with a new salt.
+    fn new(with: Unlocking<'_>, stretch: Stretch) -> Result<Self, KeyFileError> {
         let random = random_key().map_err(|_rng| KeyFileError::Random)?;
         let salt = random
             .first_chunk::<SALT_LEN>()
@@ -221,85 +283,26 @@ impl PassphraseStore {
             fixed.extend_from_slice(&number.to_le_bytes());
         }
         fixed.extend_from_slice(salt);
-        let store = Self {
-            path: data.join(KEYS_FILE),
+        Ok(Self {
             fixed: fixed.try_into().map_err(|_len| KeyFileError::Damaged)?,
-            kek: stretched(passphrase, stretch, salt)?,
-            keys: Mutex::new(Keys {
-                state: random_key().map_err(|_rng| KeyFileError::Random)?,
-                stores: BTreeMap::new(),
-            }),
-        };
-        // Asked again where no other kyubi can write in between: the window
-        // may have stood open while another one was started (ST-20).
-        std::fs::create_dir_all(data).map_err(|e| KeyFileError::Io("made", e))?;
-        let _locked = store.lock_file()?;
-        may_create(data)?;
-        let keys = store.lock().clone();
-        store.write(&keys)?;
-        drop(keys);
-        Ok(store)
+            kek: stretched(with, stretch, salt)?,
+        })
     }
 
-    /// Opens the key file of `data` with `passphrase`. Blocks for as long as
-    /// the passphrase takes to stretch. Changes nothing on the disk.
-    ///
-    /// # Errors
-    ///
-    /// [`KeyFileError::Closed`] for a passphrase that is not the file's;
-    /// [`KeyFileError::Damaged`] for a file that is no key file, or whose
-    /// numbers the core refuses before any memory is taken for them;
-    /// otherwise when memory or the disk fails.
-    pub fn open(data: &Path, passphrase: &str) -> Result<Self, KeyFileError> {
-        let path = data.join(KEYS_FILE);
-        let bytes = std::fs::read(&path).map_err(|e| KeyFileError::Io("read", e))?;
+    /// The seal that `bytes`, a key file, has if `with` opens it.
+    fn of(bytes: &[u8], with: Unlocking<'_>) -> Result<Self, KeyFileError> {
         let fixed = *bytes
             .first_chunk::<FIXED_LEN>()
             .ok_or(KeyFileError::Damaged)?;
         let (stretch, salt) = read_fixed(&fixed).ok_or(KeyFileError::Damaged)?;
-        let kek = stretched(passphrase, stretch, &salt)?;
-        let keys = unsealed(&kek, &bytes)?;
         Ok(Self {
-            path,
             fixed,
-            kek,
-            keys: Mutex::new(keys),
+            kek: stretched(with, stretch, &salt)?,
         })
     }
 
-    /// Waits until no other kyubi changes the key file, and keeps them out
-    /// until the returned file is dropped.
-    fn lock_file(&self) -> Result<std::fs::File, KeyFileError> {
-        let locked = || {
-            let file = std::fs::File::options()
-                .write(true)
-                .create(true)
-                .truncate(false)
-                .open(self.path.with_file_name(LOCK_FILE))?;
-            file.lock()?;
-            Ok(file)
-        };
-        locked().map_err(|e| KeyFileError::Io("locked", e))
-    }
-
-    /// The keys the file holds now, which another kyubi on the same data
-    /// may have changed since this one opened it.
-    fn on_disk(&self) -> Result<Keys, KeyFileError> {
-        let bytes = std::fs::read(&self.path).map_err(|e| KeyFileError::Io("read", e))?;
-        unsealed(&self.kek, &bytes)
-    }
-
-    /// The keys as they are on the disk. A writer changes a copy and puts it
-    /// here once it is written, so a panic leaves nothing half changed and a
-    /// poisoned lock can be used.
-    fn lock(&self) -> std::sync::MutexGuard<'_, Keys> {
-        self.keys
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    /// Seals `keys` under a new nonce and replaces the file with them.
-    fn write(&self, keys: &Keys) -> Result<(), KeyFileError> {
+    /// `keys` as a key file, under a new nonce.
+    fn sealed(&self, keys: &Keys) -> Result<Vec<u8>, KeyFileError> {
         let nonce = XNonce::try_generate().map_err(|_rng| KeyFileError::Random)?;
         let mut out = Vec::with_capacity(HEADER_LEN + 64 + keys.stores.len() * 48);
         out.extend_from_slice(&self.fixed);
@@ -314,7 +317,200 @@ impl PassphraseStore {
             )
             .map_err(|_aead| KeyFileError::Damaged)?;
         out.extend_from_slice(&sealed);
-        super::sealed::write_atomically(&self.path, &out)
+        Ok(out)
+    }
+
+    /// The keys in the key file `bytes`.
+    fn opened(&self, bytes: &[u8]) -> Result<Keys, KeyFileError> {
+        let (header, sealed) = bytes
+            .split_first_chunk::<HEADER_LEN>()
+            .ok_or(KeyFileError::Damaged)?;
+        let nonce = header
+            .last_chunk::<NONCE_LEN>()
+            .ok_or(KeyFileError::Damaged)?;
+        let nonce = XNonce::try_from(nonce.as_slice()).map_err(|_len| KeyFileError::Damaged)?;
+        let opened = XChaCha20Poly1305::new((&*self.kek).into())
+            .decrypt(
+                &nonce,
+                Payload {
+                    msg: sealed,
+                    aad: header,
+                },
+            )
+            .map(Zeroizing::new)
+            .map_err(|_aead| KeyFileError::Closed)?;
+        Keys::from_bytes(&opened).ok_or(KeyFileError::Damaged)
+    }
+}
+
+impl fmt::Debug for PassphraseStore {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("PassphraseStore(..)")
+    }
+}
+
+impl PassphraseStore {
+    /// Makes the key file of `data` under a passphrase, with a new state key
+    /// in it. Blocks for as long as the passphrase takes to stretch.
+    ///
+    /// # Errors
+    ///
+    /// [`KeyFileError::Exists`] when there is one, and
+    /// [`KeyFileError::Accounts`] when there are accounts without one;
+    /// otherwise when memory, randomness or the disk fails.
+    pub fn create<'a>(data: &Path, with: impl Into<Unlocking<'a>>) -> Result<Self, KeyFileError> {
+        Self::create_with(data, with, Stretch::CHOSEN)
+    }
+
+    /// [`Self::create`] with other numbers, for tests that would otherwise
+    /// spend their time stretching.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::create`], and [`KeyFileError::Damaged`] for numbers the
+    /// core refuses.
+    pub fn create_with<'a>(
+        data: &Path,
+        with: impl Into<Unlocking<'a>>,
+        stretch: Stretch,
+    ) -> Result<Self, KeyFileError> {
+        // Asked before the passphrase is stretched, and again below.
+        may_create(data)?;
+        let keys = Keys {
+            state: random_key().map_err(|_rng| KeyFileError::Random)?,
+            stores: BTreeMap::new(),
+        };
+        Self::put(data, with.into(), stretch, keys, may_create)
+    }
+
+    /// Makes the key file of `data` with `keys` in it, which is where they
+    /// are from then on, though there are accounts (D634).
+    pub(super) fn take_over(
+        data: &Path,
+        with: Unlocking<'_>,
+        stretch: Stretch,
+        keys: Keys,
+    ) -> Result<Self, KeyFileError> {
+        Self::put(data, with, stretch, keys, |data| {
+            if key_file_exists(data).map_err(|e| KeyFileError::Io("looked for", e))? {
+                Err(KeyFileError::Exists)
+            } else {
+                Ok(())
+            }
+        })
+    }
+
+    /// Writes a new key file where `may` allows one.
+    fn put(
+        data: &Path,
+        with: Unlocking<'_>,
+        stretch: Stretch,
+        keys: Keys,
+        may: impl Fn(&Path) -> Result<(), KeyFileError>,
+    ) -> Result<Self, KeyFileError> {
+        let seal = Seal::new(with, stretch)?;
+        let store = Self {
+            path: data.join(KEYS_FILE),
+            open: Mutex::new(Open { seal, keys }),
+        };
+        // Asked where no other kyubi can write in between: the window may
+        // have stood open while another one was started (ST-20).
+        kyubi_platform::make_private_dir(data).map_err(|e| KeyFileError::Io("made", e))?;
+        let _locked = store.lock_file()?;
+        may(data)?;
+        let open = store.lock().clone();
+        store.write(&open)?;
+        Ok(store)
+    }
+
+    /// Opens the key file of `data`. Blocks for as long as the passphrase
+    /// takes to stretch. Changes nothing on the disk.
+    ///
+    /// # Errors
+    ///
+    /// [`KeyFileError::Closed`] for a passphrase or key files that are not
+    /// the file's; [`KeyFileError::Damaged`] for a file that is no key file,
+    /// or whose numbers the core refuses before any memory is taken for them;
+    /// otherwise when memory or the disk fails.
+    pub fn open<'a>(data: &Path, with: impl Into<Unlocking<'a>>) -> Result<Self, KeyFileError> {
+        let path = data.join(KEYS_FILE);
+        let bytes = std::fs::read(&path).map_err(|e| KeyFileError::Io("read", e))?;
+        let seal = Seal::of(&bytes, with.into())?;
+        let keys = seal.opened(&bytes)?;
+        Ok(Self {
+            path,
+            open: Mutex::new(Open { seal, keys }),
+        })
+    }
+
+    /// Seals the keys under another passphrase, or other key files, once
+    /// `old` has opened the file as it is on the disk. The keys stay the
+    /// same. Blocks for as long as both take to stretch.
+    ///
+    /// # Errors
+    ///
+    /// [`KeyFileError::Closed`] when `old` does not open the file; nothing
+    /// was changed then, nor after any other error.
+    pub fn change_passphrase<'a>(
+        &self,
+        old: impl Into<Unlocking<'a>>,
+        new: impl Into<Unlocking<'a>>,
+        stretch: Stretch,
+    ) -> Result<(), KeyFileError> {
+        let _locked = self.lock_file()?;
+        let mut open = self.lock();
+        let bytes = std::fs::read(&self.path).map_err(|e| KeyFileError::Io("read", e))?;
+        let keys = Seal::of(&bytes, old.into())?.opened(&bytes)?;
+        let changed = Open {
+            seal: Seal::new(new.into(), stretch)?,
+            keys,
+        };
+        self.write(&changed)?;
+        *open = changed;
+        Ok(())
+    }
+
+    /// The keys, for a move to another store.
+    pub(super) fn keys(&self) -> Keys {
+        self.lock().keys.clone()
+    }
+
+    /// Waits until no other kyubi changes the key file, and keeps them out
+    /// until the returned file is dropped. Always before the keys in memory
+    /// are locked, or two threads would wait for each other.
+    pub(super) fn lock_file(&self) -> Result<std::fs::File, KeyFileError> {
+        let locked = || {
+            let file = std::fs::File::options()
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(self.path.with_file_name(LOCK_FILE))?;
+            file.lock()?;
+            Ok(file)
+        };
+        locked().map_err(|e| KeyFileError::Io("locked", e))
+    }
+
+    /// Whether the file on the disk holds the keys this store has, under the
+    /// seal it has.
+    pub(super) fn is_as_on_disk(&self) -> Result<bool, KeyFileError> {
+        let open = self.lock();
+        let bytes = std::fs::read(&self.path).map_err(|e| KeyFileError::Io("read", e))?;
+        Ok(open.seal.opened(&bytes)? == open.keys)
+    }
+
+    /// The keys as they are on the disk. A writer changes a copy and puts it
+    /// here once it is written, so a panic leaves nothing half changed and a
+    /// poisoned lock can be used.
+    fn lock(&self) -> std::sync::MutexGuard<'_, Open> {
+        self.open
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Replaces the file with the keys of `open`, sealed under a new nonce.
+    fn write(&self, open: &Open) -> Result<(), KeyFileError> {
+        super::sealed::write_atomically(&self.path, &open.seal.sealed(&open.keys)?)
             .map_err(|e| KeyFileError::Io("written", e))
     }
 
@@ -322,12 +518,21 @@ impl PassphraseStore {
     /// the disk holds now, so that a second kyubi on the same data loses no
     /// key the first one has added since.
     fn change(&self, change: impl FnOnce(&mut Keys)) -> Result<(), StoreError> {
-        let mut keys = self.lock();
         let _locked = self.lock_file().map_err(StoreError::KeyFile)?;
-        let mut changed = self.on_disk().map_err(StoreError::KeyFile)?;
-        change(&mut changed);
-        self.write(&changed).map_err(StoreError::KeyFile)?;
-        *keys = changed;
+        let mut open = self.lock();
+        let write = || {
+            // Another kyubi on the same data may have changed them.
+            let bytes = std::fs::read(&self.path).map_err(|e| KeyFileError::Io("read", e))?;
+            let mut changed = Open {
+                keys: open.seal.opened(&bytes)?,
+                seal: open.seal.clone(),
+            };
+            change(&mut changed.keys);
+            self.write(&changed)?;
+            Ok(changed)
+        };
+        let changed = write().map_err(StoreError::KeyFile)?;
+        *open = changed;
         Ok(())
     }
 }
@@ -348,28 +553,6 @@ fn may_create(data: &Path) -> Result<(), KeyFileError> {
     }
 }
 
-/// The keys in the key file `bytes`, opened with the stretched key `kek`.
-fn unsealed(kek: &KeyBytes, bytes: &[u8]) -> Result<Keys, KeyFileError> {
-    let (header, sealed) = bytes
-        .split_first_chunk::<HEADER_LEN>()
-        .ok_or(KeyFileError::Damaged)?;
-    let nonce = header
-        .last_chunk::<NONCE_LEN>()
-        .ok_or(KeyFileError::Damaged)?;
-    let nonce = XNonce::try_from(nonce.as_slice()).map_err(|_len| KeyFileError::Damaged)?;
-    let opened = XChaCha20Poly1305::new((&**kek).into())
-        .decrypt(
-            &nonce,
-            Payload {
-                msg: sealed,
-                aad: header,
-            },
-        )
-        .map(Zeroizing::new)
-        .map_err(|_aead| KeyFileError::Closed)?;
-    Keys::from_bytes(&opened).ok_or(KeyFileError::Damaged)
-}
-
 /// The numbers and the salt of a header, if the core accepts the numbers.
 fn read_fixed(fixed: &[u8; FIXED_LEN]) -> Option<(Stretch, [u8; SALT_LEN])> {
     let rest = fixed.strip_prefix(MAGIC)?;
@@ -384,11 +567,11 @@ fn read_fixed(fixed: &[u8; FIXED_LEN]) -> Option<(Stretch, [u8; SALT_LEN])> {
     Some((stretch, salt.try_into().ok()?))
 }
 
-/// The key `passphrase` stretches to, by Argon2id version 1.3. The core
-/// says first whether the numbers may be used (ST-21), and the memory is
+/// The key `with` stretches to, by Argon2id version 1.3, its key files as the
+/// secret input. The core says first whether the numbers may be used (ST-21), and the memory is
 /// wiped afterwards.
 fn stretched(
-    passphrase: &str,
+    with: Unlocking<'_>,
     stretch: Stretch,
     salt: &[u8; SALT_LEN],
 ) -> Result<KeyBytes, KeyFileError> {
@@ -408,16 +591,23 @@ fn stretched(
         .try_reserve_exact(blocks)
         .map_err(|_oom| KeyFileError::Memory)?;
     memory.resize(blocks, Block::default());
-    let mut key = Zeroizing::new([0u8; 32]);
-    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
-        .hash_password_into_with_memory(
-            passphrase.as_bytes(),
-            salt,
-            key.as_mut_slice(),
-            memory.as_mut_slice(),
-        )
+    let secret = with
+        .key_files
+        .0
+        .as_ref()
+        .map_or(&[][..], |hash| hash.as_slice());
+    let argon2 = Argon2::new_with_secret(secret, Algorithm::Argon2id, Version::V0x13, params)
         .map_err(|_argon2| KeyFileError::Damaged)?;
-    Ok(key)
+    SecretKey::filled(|key| {
+        argon2
+            .hash_password_into_with_memory(
+                with.passphrase.as_bytes(),
+                salt,
+                key,
+                memory.as_mut_slice(),
+            )
+            .map_err(|_argon2| KeyFileError::Damaged)
+    })
 }
 
 impl SecretStore for PassphraseStore {
@@ -426,7 +616,8 @@ impl SecretStore for PassphraseStore {
     }
 
     fn get(&self, name: SecretName) -> Result<Option<Zeroizing<Vec<u8>>>, StoreError> {
-        let keys = self.lock();
+        let open = self.lock();
+        let keys = &open.keys;
         let key = match name {
             SecretName::StateKey => Some(&keys.state),
             SecretName::StoreKey(acct) => keys.stores.get(&acct),
@@ -443,8 +634,7 @@ impl SecretStore for PassphraseStore {
             SecretName::StateKey => None,
             SecretName::StoreKey(acct) => Some(acct),
         };
-        let key: [u8; 32] = value.try_into().map_err(|_len| StoreError::BadName)?;
-        let key = Zeroizing::new(key);
+        let key = from_stored(value)?;
         self.change(|keys| match acct {
             None => keys.state = key,
             Some(acct) => {
@@ -455,11 +645,10 @@ impl SecretStore for PassphraseStore {
 
     fn delete(&self, name: SecretName) -> Result<(), StoreError> {
         match name {
-            SecretName::StoreKey(acct) if self.lock().stores.contains_key(&acct) => {
-                self.change(|keys| {
+            SecretName::StoreKey(acct) if self.lock().keys.stores.contains_key(&acct) => self
+                .change(|keys| {
                     keys.stores.remove(&acct);
-                })
-            }
+                }),
             // The file is never without a state key; nothing deletes it.
             SecretName::StateKey => Err(StoreError::BadName),
             SecretName::StoreKey(_) | SecretName::Session(_) => Ok(()),

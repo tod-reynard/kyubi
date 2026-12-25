@@ -104,7 +104,18 @@ fn parse_args() -> Result<Args, &'static str> {
 }
 
 fn main() -> ExitCode {
+    // Before anything is read, and in release builds alone: a debugger has to
+    // reach the others.
+    let hardened = (!cfg!(debug_assertions))
+        .then(|| kyubi_platform::harden_process(kyubi_platform::Program::Helper));
     init_logging();
+    if let Some(got) = hardened {
+        info!(
+            event = "helper.hardened",
+            no_dumps = got.no_dumps,
+            closed_to_others = got.closed_to_others
+        );
+    }
     let args = match parse_args() {
         Ok(args) => args,
         Err(why) => {

@@ -432,8 +432,37 @@ impl LogReader {
                 _ => true,
             },
     {
-        let _ = (self.next, self.closed, left, head);
-        FrameStep::Refuse(FrameRefusal::AfterTheLast)
+        if left == 0 {
+            return FrameStep::End(
+                if self.closed {
+                    LogEnd::Closed
+                } else {
+                    LogEnd::NotClosed
+                },
+            );
+        }
+        if self.closed {
+            return FrameStep::Refuse(FrameRefusal::AfterTheLast);
+        }
+        let Some(head) = head else {
+            return FrameStep::End(LogEnd::CutShort);
+        };
+        if left < FRAME_HEAD_BYTES {
+            return FrameStep::End(LogEnd::CutShort);
+        }
+        if head.kind != FRAME_DATA && head.kind != FRAME_LAST {
+            return FrameStep::Refuse(FrameRefusal::Kind);
+        }
+        if head.seq != self.next || head.seq == u64::MAX {
+            return FrameStep::Refuse(FrameRefusal::Number);
+        }
+        if head.len < FRAME_TAG_BYTES || head.len > LONGEST_FRAME_BYTES {
+            return FrameStep::Refuse(FrameRefusal::Length);
+        }
+        if left - FRAME_HEAD_BYTES < u64::from(head.len) {
+            return FrameStep::End(LogEnd::CutShort);
+        }
+        FrameStep::Take(FrameTicket { seq: head.seq, len: head.len, last: head.kind == FRAME_LAST })
     }
 }
 
@@ -480,8 +509,10 @@ impl FrameTicket {
             r.model().next == self.model().seq + 1,
             r.model().closed == self.model().last,
     {
-        let _ = (self.seq, self.last);
-        LogReader::start()
+        proof {
+            use_type_invariant(&self);
+        }
+        LogReader { next: self.seq + 1, closed: self.last }
     }
 }
 
@@ -522,8 +553,17 @@ pub fn log_file_step(to_file: bool, key: bool, open: bool, ending: bool) -> (r: 
         r == LogFileStep::Hold <==> !ending && to_file && !key && !open,
         r == LogFileStep::Nothing <==> !open && (ending || !to_file),
 {
-    let _ = (to_file, key, open, ending);
-    LogFileStep::Nothing
+    let wanted = to_file && !ending;
+    match (wanted && key, open) {
+        (true, true) => LogFileStep::Write,
+        (true, false) => LogFileStep::Begin,
+        (false, true) => LogFileStep::Close,
+        (false, false) => if wanted {
+            LogFileStep::Hold
+        } else {
+            LogFileStep::Nothing
+        },
+    }
 }
 
 /// Says what a log file is, for the shell that is to show it. `start` is the
@@ -550,8 +590,31 @@ pub fn log_file_kind(start: &[u8]) -> (r: LogFileKind)
             ||| start@.len() >= 4 && start@[3] != 49
         },
 {
-    let _ = start;
-    LogFileKind::Unknown
+    let mark: [u8; 8] = [0x4b, 0x59, 0x4c, 0x31, 1, 1, 0, 0];
+    let mut agree: usize = 0;
+    while agree < mark.len() && agree < start.len() && start[agree] == mark[agree]
+        invariant
+            agree <= 8,
+            agree <= start@.len(),
+            mark@ == spec_log_mark(),
+            forall|k: int| 0 <= k < agree ==> #[trigger] start@[k] == spec_log_mark()[k],
+        ensures
+            agree <= 8,
+            agree <= start@.len(),
+            forall|k: int| 0 <= k < agree ==> #[trigger] start@[k] == spec_log_mark()[k],
+            agree < 8 && agree < start@.len() ==> start@[agree as int]
+                != spec_log_mark()[agree as int],
+        decreases 8 - agree,
+    {
+        agree += 1;
+    }
+    if agree == mark.len() && start.len() >= LOG_HEADER_BYTES {
+        LogFileKind::Known
+    } else if agree >= 4 || agree > 0 && agree == start.len() {
+        LogFileKind::Unknown
+    } else {
+        LogFileKind::Plain
+    }
 }
 
 /// Whether a file is ended before more is written: `written` is the number of
@@ -563,8 +626,7 @@ pub fn file_is_full(written: u64) -> (r: bool)
         r == spec_file_is_full(written),
         r <==> written >= 8 * 1024 * 1024,
 {
-    let _ = written;
-    true
+    written >= FULL_FILE_BYTES
 }
 
 /// How many log files are deleted, the oldest first. `there_are` is how many
@@ -577,8 +639,7 @@ pub fn files_to_delete(there_are: usize) -> (r: usize)
         there_are <= 10 ==> r == 0,
         there_are > 10 ==> there_are - r == 10,
 {
-    let _ = there_are;
-    0
+    there_are.saturating_sub(FILES_KEPT)
 }
 
 /// LE-1, LE-2, LE-5. A file of three frames, read to its end in values: two
@@ -697,6 +758,35 @@ pub proof fn lemma_le4_a_cut_is_never_refused(
 {
 }
 
+/// LE-5 for one run, with what the induction needs besides: each frame is of one
+/// of the two kinds, and the reader's own flag says whether the newest is a last
+/// one.
+proof fn lemma_run_by_frame(asked: Seq<Asked>)
+    requires
+        spec_run(asked) is Some,
+    ensures
+        ({
+            let reader = spec_run(asked)->0;
+            &&& reader.next == asked.len()
+            &&& reader.closed <==> asked.len() > 0 && asked.last().head->0.kind == FRAME_LAST
+            &&& forall|i: int|
+                0 <= i < asked.len() ==> (#[trigger] asked[i]).head is Some && asked[i].head->0.seq
+                    == i && (asked[i].head->0.kind == FRAME_DATA || i == asked.len() - 1
+                    && asked[i].head->0.kind == FRAME_LAST)
+        }),
+    decreases asked.len(),
+{
+    if asked.len() > 0 {
+        let before = asked.drop_last();
+        lemma_run_by_frame(before);
+        assert forall|i: int| 0 <= i < asked.len() implies (#[trigger] asked[i]).head is Some
+            && asked[i].head->0.seq == i && (asked[i].head->0.kind == FRAME_DATA || i == asked.len()
+            - 1 && asked[i].head->0.kind == FRAME_LAST) by {
+            assert(i < before.len() ==> before[i] == asked[i]);
+        }
+    }
+}
+
 /// LE-5. Over a whole run. The frames that were read are numbered 0, 1, 2 and
 /// so on without a gap; every one before the newest holds records; the file
 /// counts as closed exactly when the newest is a last one, so one that was read
@@ -724,6 +814,7 @@ pub proof fn lemma_le5_a_run_is_in_order_and_ends_once(asked: Seq<Asked>)
         }),
     decreases asked.len(),
 {
+    lemma_run_by_frame(asked);
 }
 
 /// LE-6. What a run does with its file, in values.
@@ -791,6 +882,45 @@ pub proof fn lemma_le6_an_ending_run_begins_nothing(open: bool, asked: Seq<RunAs
 {
 }
 
+/// LE-10. The kind of a file byte by byte, for its first bytes in values.
+proof fn lemma_kind_by_byte(start: Seq<u8>)
+    ensures
+        spec_log_file_kind(start) == LogFileKind::Known <==> start.len() >= 40 && start[0] == 75
+            && start[1] == 89 && start[2] == 76 && start[3] == 49 && start[4] == 1 && start[5] == 1
+            && start[6] == 0 && start[7] == 0,
+        spec_log_file_kind(start) == LogFileKind::Plain <==> {
+            ||| start.len() == 0
+            ||| start[0] != 75
+            ||| start.len() >= 2 && start[1] != 89
+            ||| start.len() >= 3 && start[2] != 76
+            ||| start.len() >= 4 && start[3] != 49
+        },
+{
+    let letters = spec_log_letters();
+    let mark = spec_log_mark();
+    if start.len() >= 8 {
+        let same = start.subrange(0, 8);
+        assert(forall|i: int| 0 <= i < 8 ==> same[i] == #[trigger] start[i]);
+        if start[0] == 75 && start[1] == 89 && start[2] == 76 && start[3] == 49 && start[4] == 1
+            && start[5] == 1 && start[6] == 0 && start[7] == 0 {
+            assert(mark =~= same);
+        }
+    }
+    if start.len() >= 4 {
+        let same = start.subrange(0, 4);
+        assert(forall|i: int| 0 <= i < 4 ==> same[i] == #[trigger] start[i]);
+        if start[0] == 75 && start[1] == 89 && start[2] == 76 && start[3] == 49 {
+            assert(letters =~= same);
+        }
+    } else {
+        let same = letters.subrange(0, start.len() as int);
+        if start.len() > 0 && start[0] == 75 && (start.len() >= 2 ==> start[1] == 89) && (
+        start.len() >= 3 ==> start[2] == 76) {
+            assert(start =~= same);
+        }
+    }
+}
+
 /// LE-10. First bytes in values: a header with any 32 random bytes, and with a
 /// frame behind it; the same cut anywhere, of another version or mode, and with
 /// something in the two bytes that are zero; no byte; a line of JSON, whatever
@@ -820,6 +950,25 @@ pub proof fn lemma_le10_first_bytes_in_values(random: Seq<u8>, more: Seq<u8>)
         spec_log_file_kind(seq![75u8, 10]) == LogFileKind::Plain,
         spec_log_file_kind(seq![107u8, 121, 108, 49]) == LogFileKind::Plain,
 {
+    let header = seq![75u8, 89, 76, 49, 1, 1, 0, 0] + random;
+    lemma_kind_by_byte(header);
+    lemma_kind_by_byte(header + more);
+    assert forall|cut: int| 0 < cut < 40 implies spec_log_file_kind(#[trigger] header.take(cut))
+        == LogFileKind::Unknown by {
+        lemma_kind_by_byte(header.take(cut));
+    }
+    lemma_kind_by_byte(header.update(4, 2));
+    lemma_kind_by_byte(header.update(5, 2));
+    lemma_kind_by_byte(header.update(6, 1));
+    lemma_kind_by_byte(header.update(7, 1));
+    lemma_kind_by_byte(header.update(3, 50));
+    lemma_kind_by_byte(Seq::empty());
+    lemma_kind_by_byte(seq![123u8] + more);
+    lemma_kind_by_byte(seq![75u8]);
+    lemma_kind_by_byte(seq![75u8, 89, 76, 49]);
+    lemma_kind_by_byte(seq![75u8, 89, 76, 50]);
+    lemma_kind_by_byte(seq![75u8, 10]);
+    lemma_kind_by_byte(seq![107u8, 121, 108, 49]);
 }
 
 /// LE-7, LE-8. The two limits in values: 8 MiB, a byte below and none; and 0,

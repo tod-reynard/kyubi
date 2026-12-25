@@ -49,7 +49,7 @@ fn session() -> MatrixSession {
     }
 }
 
-async fn restore(client: &Client) {
+pub(crate) async fn restore(client: &Client) {
     client
         .matrix_auth()
         .restore_session(session(), RoomLoadSettings::default())
@@ -132,17 +132,17 @@ async fn held(client: &Client) -> (Option<String>, Option<String>, Vec<String>, 
 }
 
 /// An account that was never started, and its server.
-struct Fixture {
-    server: MatrixMockServer,
+pub(crate) struct Fixture {
+    pub(crate) server: MatrixMockServer,
     _temp: Temp,
     uri: String,
     harness: [UrlParts; 1],
     key: StoreKey,
-    dirs: AccountDirs,
+    pub(crate) dirs: AccountDirs,
 }
 
 impl Fixture {
-    async fn new() -> Self {
+    pub(crate) async fn new() -> Self {
         let server = MatrixMockServer::new().await;
         server
             .mock_versions()
@@ -163,7 +163,7 @@ impl Fixture {
         }
     }
 
-    fn spec(&self) -> ClientSpec<'_> {
+    pub(crate) fn spec(&self) -> ClientSpec<'_> {
         ClientSpec {
             key_exchange: kyubi_matrix::account::KeyExchange::default(),
             homeserver: &self.uri,

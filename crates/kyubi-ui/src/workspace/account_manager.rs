@@ -175,6 +175,33 @@ pub(super) fn add_button(none: bool) -> Answer {
     }
 }
 
+/// The buttons for where the keys of every account are (D634): a passphrase
+/// to set, or one to lock with, change or give up. None in a test session.
+pub(super) fn key_buttons(cx: &gpui::App) -> Vec<Answer> {
+    use crate::at_rest::actions::{Change, Set, UseKeyring};
+    match crate::at_rest::has_passphrase(cx) {
+        None => Vec::new(),
+        Some(false) => vec![Answer::plain(
+            "set_passphrase",
+            "Protect Kyubi with a passphrase".to_owned(),
+            Set,
+        )],
+        Some(true) => vec![
+            Answer::plain("lock", "Lock Kyubi".to_owned(), crate::actions::Lock),
+            Answer::plain(
+                "change_passphrase",
+                "Change the passphrase".to_owned(),
+                Change,
+            ),
+            Answer::plain(
+                "use_keyring",
+                "Stop asking for the passphrase".to_owned(),
+                UseKeyring,
+            ),
+        ],
+    }
+}
+
 /// The account manager panels' state.
 #[derive(Default)]
 pub(super) struct ManagerUi {

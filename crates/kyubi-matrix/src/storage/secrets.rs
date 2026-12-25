@@ -9,8 +9,9 @@
 //! or a label (D23).
 
 use std::fmt;
+use std::path::Path;
 #[cfg(debug_assertions)]
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use keyring_core::{CredentialStore, Entry};
@@ -99,7 +100,8 @@ pub enum SecretName {
 
 impl SecretName {
     /// The entry's user string: `acct-<uuid>/store-key`,
-    /// `acct-<uuid>/session` or `app/state-key`.
+    /// `acct-<uuid>/session` or `app/state-key`. The keyring adds an
+    /// installation's own id to the last ([`OsKeyring::of_installation`]).
     #[must_use]
     pub fn user(&self) -> String {
         match self {
@@ -124,8 +126,8 @@ pub enum StoreError {
     /// The keyring failed in another way.
     #[error("the keyring operation failed")]
     Keyring(#[source] keyring_core::Error),
-    /// The file-backed store failed.
-    #[error("the fixture credential store could not be {0}")]
+    /// A file beside the keyring, or of the fixture store, failed.
+    #[error("a file of the credential store could not be {0}")]
     File(&'static str, #[source] std::io::Error),
     /// The key file could not be written.
     #[error("the keys could not be stored")]
@@ -178,6 +180,34 @@ pub trait SecretStore: Send + Sync {
 pub struct OsKeyring {
     store: Arc<CredentialStore>,
     service: String,
+    /// The state key's user string, when it is not the plain one.
+    state_key: Option<String>,
+}
+
+/// The file in the data directory that says which state key in the keyring
+/// is this installation's (D634): 32 hexadecimal digits, drawn at random.
+const KEYRING_ID_FILE: &str = "keyring-id";
+
+/// The user string of the state key of the installation `id`.
+fn own_state_key(id: uuid::Uuid) -> String {
+    format!("app/state-key-{}", id.simple())
+}
+
+/// Whether `key` opens the registry of `data`; not where there is none.
+///
+/// # Errors
+///
+/// When the registry cannot be read, which says nothing about the key: taken
+/// for a "no", the only key of the accounts here would be given up.
+fn opens_registry(data: &Path, key: &super::StateKey) -> Result<bool, StoreError> {
+    use super::SealError;
+    let registry = data.join(super::registry::REGISTRY_FILE);
+    match super::sealed::read_sealed(&registry, key.as_bytes(), super::Purpose::Registry) {
+        Ok(opened) => Ok(opened.is_some()),
+        Err(SealError::Unreadable) => Ok(false),
+        Err(SealError::Io(_, e)) => Err(StoreError::File("read", e)),
+        Err(SealError::Random) => Err(StoreError::Random),
+    }
 }
 
 impl fmt::Debug for OsKeyring {
@@ -201,11 +231,67 @@ impl OsKeyring {
         Ok(Self {
             store: platform_store()?,
             service: service.to_owned(),
+            state_key: None,
         })
     }
 
+    /// This keyring with a state key entry that belongs to the installation
+    /// at `data` alone, for one under `--data-root` (D634). At its first
+    /// start with this, an installation that has accounts takes over the
+    /// entry that all of them shared.
+    ///
+    /// # Errors
+    ///
+    /// When the id cannot be read or made, or the keyring not used.
+    pub fn of_installation(mut self, data: &Path) -> Result<Self, StoreError> {
+        self = self.of_installation_as_it_is(data)?;
+        if self.state_key.is_some() {
+            return Ok(self);
+        }
+        // The shared entry is this installation's when it opens what is here.
+        let shared = match super::StateKey::read(&self)? {
+            Some(key) => opens_registry(data, &key)?.then_some(key),
+            None => None,
+        };
+        let id = uuid::Uuid::new_v4();
+        self.state_key = Some(own_state_key(id));
+        if let Some(key) = shared {
+            self.set(SecretName::StateKey, key.as_bytes())?;
+        }
+        // Last: until the file is there, the shared entry counts. And for
+        // good, before anything is sealed under a key that only it names.
+        let file = data.join(KEYRING_ID_FILE);
+        kyubi_platform::make_private_dir(data).map_err(|e| StoreError::File("created", e))?;
+        super::sealed::write_atomically(&file, id.simple().to_string().as_bytes())
+            .and_then(|()| super::sealed::flush_name(&file))
+            .map_err(|e| StoreError::File("written", e))?;
+        Ok(self)
+    }
+
+    /// [`Self::of_installation`] for a command that only reads: an
+    /// installation that has not taken its own entry yet is read with the
+    /// shared one, and nothing is changed.
+    ///
+    /// # Errors
+    ///
+    /// When there is an id and it cannot be read.
+    pub fn of_installation_as_it_is(mut self, data: &Path) -> Result<Self, StoreError> {
+        match std::fs::read_to_string(data.join(KEYRING_ID_FILE)) {
+            Ok(id) => {
+                let id = uuid::Uuid::try_parse(id.trim()).map_err(|_id| StoreError::BadName)?;
+                self.state_key = Some(own_state_key(id));
+                Ok(self)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(self),
+            Err(e) => Err(StoreError::File("read", e)),
+        }
+    }
+
     fn entry(&self, name: SecretName) -> Result<Entry, StoreError> {
-        let user = name.user();
+        let user = match (&self.state_key, name) {
+            (Some(own), SecretName::StateKey) => own.clone(),
+            _ => name.user(),
+        };
         #[cfg(windows)]
         {
             let modifiers = std::collections::HashMap::from([("persistence", "Local")]);
@@ -365,5 +451,123 @@ impl SecretStore for FileStore {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(StoreError::File("written", e)),
         }
+    }
+}
+
+#[cfg(test)]
+#[cfg(not(windows))]
+mod tests {
+    //! An installation's own entry in the keyring (D634), against
+    //! `keyring-core`'s store in memory; on Windows that store refuses the
+    //! persistence kyubi asks for.
+
+    use super::*;
+    use crate::storage::{Registry, StateKey};
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            let name = format!("kyubi-keyring-id-{}", AcctId::new_random());
+            let dir = std::env::temp_dir().join(name);
+            std::fs::create_dir_all(&dir).expect("a directory");
+            Self(dir)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _removed = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    const SHARED: [u8; 32] = [7; 32];
+
+    /// The keyring that every installation shared, with a state key in it.
+    fn shared() -> OsKeyring {
+        let keyring = OsKeyring {
+            store: keyring_core::mock::Store::new().expect("a store in memory"),
+            service: "kyubi-test".to_owned(),
+            state_key: None,
+        };
+        keyring.set(SecretName::StateKey, &SHARED).expect("stored");
+        keyring
+    }
+
+    fn of(shared: &OsKeyring, data: &Path) -> Result<OsKeyring, StoreError> {
+        let keyring = OsKeyring {
+            store: Arc::clone(&shared.store),
+            service: shared.service.clone(),
+            state_key: None,
+        };
+        keyring.of_installation(data)
+    }
+
+    fn state_key(keyring: &OsKeyring) -> Option<Vec<u8>> {
+        let key = keyring.get(SecretName::StateKey).expect("read");
+        key.map(|key| key.to_vec())
+    }
+
+    fn registry_under(key: [u8; 32], data: &Path) {
+        let store = shared();
+        store.set(SecretName::StateKey, &key).expect("stored");
+        let key = StateKey::read(&store).expect("read").expect("a key");
+        let registry = Registry::default();
+        registry.save(data, &key).expect("a registry");
+    }
+
+    /// One with accounts takes the shared key over, once, and keeps it when
+    /// the others lose theirs; one without gets none; one whose accounts are
+    /// under another key does not take it.
+    #[test]
+    fn an_installation_takes_over_the_key_that_opens_it() {
+        let shared = shared();
+        let (own, fresh, other) = (TempDir::new(), TempDir::new(), TempDir::new());
+        registry_under(SHARED, &own.0);
+        registry_under([9; 32], &other.0);
+        let taken = of(&shared, &own.0).expect("told");
+        assert_eq!(state_key(&taken).as_deref(), Some(SHARED.as_slice()));
+        assert_eq!(state_key(&of(&shared, &fresh.0).expect("told")), None);
+        assert_eq!(state_key(&of(&shared, &other.0).expect("told")), None);
+        shared.delete(SecretName::StateKey).expect("deleted");
+        let again = of(&shared, &own.0).expect("told");
+        assert_eq!(state_key(&again).as_deref(), Some(SHARED.as_slice()));
+    }
+
+    /// A list of accounts that cannot be read says nothing about whose the
+    /// key is: the start stops and has changed nothing.
+    #[test]
+    fn an_unreadable_registry_gives_up_no_key() {
+        let shared = shared();
+        let own = TempDir::new();
+        let registry = own.0.join(crate::storage::registry::REGISTRY_FILE);
+        std::fs::create_dir(&registry).expect("in the way");
+        assert!(matches!(
+            of(&shared, &own.0),
+            Err(StoreError::File("read", _))
+        ));
+        assert!(!own.0.join(KEYRING_ID_FILE).exists());
+        std::fs::remove_dir(&registry).expect("out of the way");
+        registry_under(SHARED, &own.0);
+        let taken = of(&shared, &own.0).expect("told");
+        assert_eq!(state_key(&taken).as_deref(), Some(SHARED.as_slice()));
+    }
+
+    /// A command that only reads leaves an installation as it is.
+    #[test]
+    fn a_reader_takes_nothing_over() {
+        let shared = shared();
+        let own = TempDir::new();
+        registry_under(SHARED, &own.0);
+        let read = OsKeyring {
+            store: Arc::clone(&shared.store),
+            service: shared.service.clone(),
+            state_key: None,
+        };
+        let read = read.of_installation_as_it_is(&own.0).expect("told");
+        assert_eq!(state_key(&read).as_deref(), Some(SHARED.as_slice()));
+        assert!(!own.0.join(KEYRING_ID_FILE).exists());
+        std::fs::write(own.0.join(KEYRING_ID_FILE), b"no id").expect("damaged");
+        assert!(matches!(of(&shared, &own.0), Err(StoreError::BadName)));
     }
 }

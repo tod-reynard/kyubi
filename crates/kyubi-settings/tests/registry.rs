@@ -241,6 +241,11 @@ fn documented_scopes_and_merge_kinds() {
         "privacy.timing.apart",
         "privacy.timing.apart_min_minutes",
         "privacy.timing.apart_max_minutes",
+        "privacy.at_rest.key_storage",
+        "privacy.at_rest.auto_lock_minutes",
+        "privacy.at_rest.lock_on_screen_lock",
+        "privacy.at_rest.lock_on_sleep",
+        "privacy.logs.to_file",
     ];
     expected.sort_unstable();
     assert_eq!(application, expected);

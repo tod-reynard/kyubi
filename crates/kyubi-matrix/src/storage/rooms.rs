@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
 use super::keys::StoreKey;
-use super::sealed::{Purpose, SealError, read_sealed, set_aside, write_sealed};
+use super::sealed::{Purpose, SealError, flush_name, read_sealed, set_aside, write_sealed};
 use super::secrets::AcctId;
 
 /// The file, in the account's data directory.
@@ -108,14 +108,16 @@ pub fn write(data: &Path, acct: AcctId, key: &StoreKey, text: &str) -> Result<()
     )
 }
 
-/// Pads and seals `text`, a JSON document, and writes it atomically.
+/// Pads and seals `text`, a JSON document, and writes it atomically, on the
+/// disk to stay: the plain file that it was read from may go next (D620).
 pub(super) fn write_padded(
     file: &Path,
     key: &[u8; 32],
     purpose: Purpose,
     text: &str,
 ) -> Result<(), SealError> {
-    write_sealed(file, key, purpose, padded(text).as_bytes())
+    write_sealed(file, key, purpose, padded(text).as_bytes())?;
+    flush_name(file).map_err(|e| SealError::Io("written", e))
 }
 
 /// Sets the file aside as `rooms.enc.rejected-<n>`, still sealed, so the

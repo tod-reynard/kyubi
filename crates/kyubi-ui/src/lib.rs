@@ -15,6 +15,7 @@ mod announce_runs_tests;
 #[cfg(test)]
 mod announce_tests;
 pub mod assets;
+pub mod at_rest;
 #[cfg(test)]
 mod broadcast_rules_tests;
 pub mod capture;
