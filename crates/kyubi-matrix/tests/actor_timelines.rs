@@ -1081,23 +1081,7 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
 /// is shared it follows the SDK's own request, and is tried once.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_invitation_keeps_its_reason() {
-    // The first sync answer says that the room is encrypted. One without
-    // that would say it is not, whenever it is taken in.
-    let mut first = first_sync(1, 1);
-    let state = first["rooms"][ROOM]["required_state"].as_array_mut();
-    state.expect("the state").push(json!({
-        "type": "m.room.encryption",
-        "state_key": "",
-        "event_id": "$encryption:hs.test",
-        "sender": SENDER,
-        "origin_server_ts": 0,
-        "content": { "algorithm": "m.megolm.v1.aes-sha2" },
-    }));
-    let syncs = Syncs {
-        first: Mutex::new(Some(first)),
-    };
-    let options = Options::default();
-    let mut account = Account::start_over("invite-why", syncs, options, async |_| {}).await;
+    let mut account = Account::start("invite-why", 1, 1).await;
     account
         .server
         .mock_room_state_encryption()
