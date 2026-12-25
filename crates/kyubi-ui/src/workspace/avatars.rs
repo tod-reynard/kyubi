@@ -404,7 +404,8 @@ impl Workspace {
     }
 
     /// The letters that stand for account `account`: its marker's tag, or
-    /// its name's initials, or its place.
+    /// the initials of its display name or, until that is known, of its user
+    /// name, or its place.
     pub(super) fn account_initials(&self, account: usize) -> String {
         let Some(model) = self.accounts.get(account) else {
             return String::new();
@@ -416,6 +417,7 @@ impl Workspace {
             .own_profile
             .as_ref()
             .and_then(|p| p.display_name.as_deref())
+            .or_else(|| model.user_id.as_deref()?.split(':').next())
             .map(initials)
             .filter(|letters| !letters.is_empty());
         named.unwrap_or_else(|| (account + 1).to_string())

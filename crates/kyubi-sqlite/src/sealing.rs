@@ -551,8 +551,15 @@ fn flush_beside(path: &Path) -> std::io::Result<()> {
     flush_directory(path)
 }
 
-/// Has the disk hold which files are beside `path`, and under which names.
-fn flush_directory(path: &Path) -> std::io::Result<()> {
+/// Has the disk hold which files are beside `path`, and under which names: a
+/// file that was written and renamed may otherwise be gone after a power cut,
+/// although its own bytes were flushed. Wanted before anything is deleted that
+/// the new file stands for.
+///
+/// # Errors
+///
+/// When the disk does not say that it holds them.
+pub fn flush_directory(path: &Path) -> std::io::Result<()> {
     #[cfg(test)]
     tests::may_flush()?;
     let dir = path.parent().unwrap_or(path);

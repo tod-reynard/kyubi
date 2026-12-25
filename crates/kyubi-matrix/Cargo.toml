@@ -59,6 +59,7 @@ apple-native-keyring-store.workspace = true
 zbus-secret-service-keyring-store.workspace = true
 
 [dev-dependencies]
+image.workspace = true
 # Pictures decoded in the test itself, where the test is not about the
 # decoding process.
 kyubi-decoder = { workspace = true, features = ["in-process"] }

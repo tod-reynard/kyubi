@@ -72,7 +72,7 @@ fn joined() -> &'static RoomId {
 /// A settings route that answers `privacy.media.autoload` with `autoload` the
 /// first time and with `then` after that, and whether other servers' media
 /// may load.
-fn settings(
+pub(crate) fn settings(
     mut autoload: &'static str,
     then: &'static str,
     other_servers: bool,

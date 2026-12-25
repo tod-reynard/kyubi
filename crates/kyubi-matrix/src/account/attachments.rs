@@ -195,7 +195,7 @@ pub enum PrepareError {
     #[error("the processing step stopped")]
     Stopped,
     /// The actor has stopped.
-    #[error("the account actor has stopped")]
+    #[error("the account is not connected")]
     Gone,
 }
 

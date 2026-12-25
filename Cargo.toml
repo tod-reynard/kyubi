@@ -95,6 +95,7 @@ matrix-sdk-base = "0.20.1"
 matrix-sdk-test = "0.20.1"
 matrix-sdk-ui = "0.20.1"
 ruma = "0.18.0"
+rpassword = "7.5.5"
 eyeball = "0.8.8"
 eyeball-im = "0.9.1"
 futures-channel = "0.3.34"
@@ -227,6 +228,10 @@ ashpd = { version = "0.13", default-features = false, features = ["async-io", "s
 # they already enable, so the lockfile gains no crate.
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSString"] }
+block2 = "0.6.2"
+# logind on Linux, for the screen's lock and sleep (D636): the version ashpd
+# has, so the lockfile gains no crate.
+zbus = { version = "5.19", default-features = false, features = ["async-io"] }
 wayland-client = "0.31.15"
 wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
 wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
