@@ -172,7 +172,12 @@ impl Workspace {
         // number shows something else.
         let here = self.messages_at(at.panel) == Some(at);
         match outcome {
-            Ok(()) => self.draft_sent(at.account, at.place(), None, answered, cx),
+            Ok(()) => {
+                if here {
+                    self.sent_from(at.panel.raw(), cx);
+                }
+                self.draft_sent(at.account, at.place(), None, answered, cx);
+            }
             Err(SendError::ConfirmSend | SendError::NeedsConfirmation) if !here => {
                 self.status = Some(StatusLine::failed(PANEL_GONE));
             }

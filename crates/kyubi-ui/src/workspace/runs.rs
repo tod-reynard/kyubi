@@ -47,9 +47,12 @@ fn opens_closes(row: &TimelineRow) -> (bool, bool) {
 }
 
 /// How each row of a list stands among its sender's messages, where `drawn`
-/// says whether the panel draws anything for the row at a place.
+/// says whether the panel draws anything for the row at a place, and `line`
+/// names the row that the line "New messages" stands over, which ends a run
+/// above it.
 pub(super) fn runs<'r>(
     rows: impl IntoIterator<Item = &'r TimelineRow>,
+    line: Option<u64>,
     drawn: impl Fn(usize, &TimelineRow) -> bool,
 ) -> Vec<Run> {
     // A look is the name, the user ID and the avatar as they are drawn.
@@ -76,7 +79,7 @@ pub(super) fn runs<'r>(
                             ))
                             .or_insert(next),
                         sent_at: row.time,
-                        opens,
+                        opens: opens || line == Some(row.key.0),
                         closes,
                     }),
             }
@@ -181,7 +184,10 @@ mod tests {
 
     /// Whether each of `rows` has a head, where all of them are drawn.
     fn heads(rows: &[TimelineRow]) -> Vec<bool> {
-        runs(rows, |_, _| true).iter().map(|run| run.head).collect()
+        runs(rows, None, |_, _| true)
+            .iter()
+            .map(|run| run.head)
+            .collect()
     }
 
     /// The two facts of every case of a quote and a place in a thread, also
@@ -242,7 +248,7 @@ mod tests {
         let mut between = said(2);
         between.sender = Some(UserKey(2));
         let rows = [said(1), between, said(3), said(9)];
-        let runs = runs(&rows, |_, row| row.key != RowKey(2));
+        let runs = runs(&rows, None, |_, row| row.key != RowKey(2));
         let run = |head, goes_on| Run { head, goes_on };
         assert_eq!(runs[0], run(true, true));
         assert_eq!(runs[2], run(false, false));
@@ -323,7 +329,7 @@ mod tests {
         /// message without a head, the first head names its sender.
         #[test]
         fn heads_are_as_the_design_says(rows in prop::collection::vec(any_row(), 0..12)) {
-            let answers = runs(rows.iter().map(|(row, _)| row), |at, _| rows[at].1);
+            let answers = runs(rows.iter().map(|(row, _)| row), None, |at, _| rows[at].1);
             prop_assert_eq!(answers.len(), rows.len());
             for (at, run) in answers.iter().enumerate() {
                 prop_assert_eq!(run.head, !goes_on(&rows, at), "row {}", at);

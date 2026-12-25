@@ -485,7 +485,9 @@ impl ThreadsUi {
         let Some(rows) = self.rows(account, room, thread) else {
             return Vec::new();
         };
-        let runs = runs::runs(rows, |ix, _| places.get(ix).copied().flatten().is_some());
+        let runs = runs::runs(rows, None, |ix, _| {
+            places.get(ix).copied().flatten().is_some()
+        });
         shown.runs.settle(&shown.list, rows, &runs);
         runs
     }
@@ -1346,7 +1348,7 @@ impl Workspace {
             list.set_follow_mode(FollowMode::Tail);
         } else {
             list.pause_following_tail();
-            list.scroll_to_reveal_item(at.place);
+            super::timeline_list::reveal_row(list, at.place);
         }
     }
 

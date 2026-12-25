@@ -19,7 +19,9 @@ use kyubi_matrix::account::actor::{
     self, AccountEvent, AccountHandle as _, ActorHandle, Command, Events, Options, SendError,
 };
 use kyubi_matrix::account::filter::TimelineClaims;
-use kyubi_matrix::account::rows::{Person, RoomKey, RowContent, RowThread, TimelineRow};
+use kyubi_matrix::account::rows::{
+    ContentKind, Person, RoomKey, RowContent, RowThread, TimelineRow,
+};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadEvent, ThreadKey};
 use matrix_sdk::ruma::{event_id, room_id, user_id};
@@ -439,6 +441,181 @@ fn react(n: u64, sender: &str, key: &str) -> Value {
             "rel_type": "m.annotation", "event_id": "$m1:hs.test", "key": key,
         } },
     })
+}
+
+/// The event `kind`, `$x{n}`, by Carol. It belongs to message 1 if `rel`
+/// names how.
+fn about(n: usize, kind: &str, rel: Option<&str>, mut content: Value) -> Value {
+    if let Some(rel) = rel {
+        content["m.relates_to"] = json!({ "rel_type": rel, "event_id": "$m1:hs.test" });
+    }
+    json!({
+        "type": kind,
+        "event_id": format!("$x{n}:hs.test"),
+        "sender": CAROL,
+        "origin_server_ts": 3_000 + n,
+        "content": content,
+    })
+}
+
+/// Whoever has read everything stands at the last message's row, whatever
+/// the newest event is (B1000). Most of these events are joined onto another
+/// message and have no row of their own, and a state event's row takes no
+/// receipts (`TimelineReadReceiptTracking::MessageLikeEvents`).
+#[tokio::test(flavor = "multi_thread")]
+async fn who_has_read_everything_stands_at_the_last_message() {
+    let text = |body: &str| json!({ "msgtype": "m.text", "body": body });
+    let poll = json!({
+        "question": { "org.matrix.msc1767.text": "Tea?" },
+        "kind": "org.matrix.msc3381.poll.disclosed",
+        "max_selections": 1,
+        "answers": [
+            { "id": "y", "org.matrix.msc1767.text": "Yes" },
+            { "id": "n", "org.matrix.msc1767.text": "No" },
+        ],
+    });
+    let beacon = |live: bool| {
+        json!({
+            "org.matrix.msc3488.ts": 1, "timeout": 60_000, "live": live,
+            "org.matrix.msc3488.asset": { "type": "m.self" },
+        })
+    };
+    let newest = [
+        (
+            "m.reaction",
+            None,
+            json!({ "m.relates_to": {
+            "rel_type": "m.annotation", "event_id": "$m1:hs.test", "key": "a",
+        } }),
+        ),
+        (
+            "m.room.message",
+            Some("m.replace"),
+            json!({
+                "msgtype": "m.text", "body": "* new", "m.new_content": text("new"),
+            }),
+        ),
+        (
+            "org.matrix.msc3381.poll.start",
+            None,
+            json!({
+                "org.matrix.msc1767.text": "Tea?", "org.matrix.msc3381.poll.start": poll,
+            }),
+        ),
+        (
+            "org.matrix.msc3381.poll.start",
+            Some("m.replace"),
+            json!({
+                "org.matrix.msc1767.text": "* Tea?", "m.new_content": {
+                    "org.matrix.msc1767.text": "Tea?", "org.matrix.msc3381.poll.start": poll,
+                },
+            }),
+        ),
+        (
+            "org.matrix.msc3381.poll.response",
+            Some("m.reference"),
+            json!({
+                "org.matrix.msc3381.poll.response": { "answers": ["y"] },
+            }),
+        ),
+        (
+            "org.matrix.msc3381.poll.end",
+            Some("m.reference"),
+            json!({
+                "org.matrix.msc3381.poll.end": {}, "org.matrix.msc1767.text": "Over",
+            }),
+        ),
+        (
+            "org.matrix.msc4310.rtc.decline",
+            Some("m.reference"),
+            json!({}),
+        ),
+        ("org.matrix.msc3672.beacon_info", None, beacon(true)),
+        (
+            "org.matrix.msc3672.beacon",
+            Some("m.reference"),
+            json!({
+                "org.matrix.msc3488.location": { "uri": "geo:0,0" }, "org.matrix.msc3488.ts": 2,
+            }),
+        ),
+        ("org.matrix.msc3672.beacon_info", None, beacon(false)),
+        (
+            "m.room.redaction",
+            None,
+            json!({ "redacts": "$m2:hs.test" }),
+        ),
+        ("m.key.verification.done", Some("m.reference"), json!({})),
+        ("m.room.topic", None, json!({ "topic": "Tea" })),
+        ("org.example.note", None, json!({ "body": "hi" })),
+        (
+            "m.room.message",
+            None,
+            json!({ "msgtype": "org.example.odd", "body": "hi" }),
+        ),
+        ("m.room.message", None, text("last")),
+        // What a deleted reaction leaves behind.
+        ("m.reaction", None, json!({})),
+    ];
+    let mut account =
+        Account::start("read-all", &[message(1, CAROL), message(2, CAROL)], false).await;
+    for (n, (kind, rel, content)) in newest.into_iter().enumerate() {
+        let mut event = about(n, kind, rel, content);
+        if kind.contains("beacon_info") {
+            event["state_key"] = json!(CAROL);
+        } else if kind == "m.room.topic" {
+            event["state_key"] = json!("");
+        } else if event["content"] == json!({}) {
+            event["unsigned"] = json!({ "redacted_because": {
+                "type": "m.room.redaction", "event_id": "$gone:hs.test", "sender": CAROL,
+                "origin_server_ts": 9_000, "content": { "redacts": format!("$x{n}:hs.test") },
+            } });
+        }
+        account.sync(json!({ "rooms": { ROOM: { "timeline": [event] } } }));
+        let mut read = receipt(DAN, 1, None);
+        let content = &mut read["extensions"]["receipts"]["rooms"][ROOM]["content"];
+        *content = json!({ format!("$x{n}:hs.test"): { "m.read": { DAN: { "ts": 6_000 } } } });
+        account.sync(read);
+        account
+            .until(
+                &format!("Dan at the last message after {kind} ({n})"),
+                |a| {
+                    let places: Vec<usize> = (0..a.rows.len())
+                        .filter(|&row| {
+                            let mut readers = a.rows[row].readers.iter();
+                            readers.any(|r| r.person.name == DAN)
+                        })
+                        .collect();
+                    let last = a.rows.iter().rposition(|row| {
+                        !matches!(
+                            row.content,
+                            RowContent::OtherState { .. }
+                                | RowContent::Other
+                                | RowContent::Virtual(_)
+                                | RowContent::Typed {
+                                    kind: ContentKind::LiveLocation
+                                }
+                        )
+                    });
+                    last.is_some_and(|last| places == [last])
+                },
+            )
+            .await;
+    }
+    account.stop().await;
+}
+
+/// A reaction and a second message by the account move nobody else.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_message_leaves_the_readers_of_the_first() {
+    let mut account = Account::start("second", &[message(1, OWN)], false).await;
+    account.sync(json!({ "rooms": { ROOM: { "timeline": [react(1, BOB, "a")] } } }));
+    account.sync(json!({ "rooms": { ROOM: { "timeline": [message(2, OWN)] } } }));
+    account
+        .until("Bob, who reacted, at the first message", |a| {
+            read_by(&a.rows, &[("m1", &["Bob"]), ("m2", &[])])
+        })
+        .await;
+    account.stop().await;
 }
 
 /// So is who wrote the latest reply in a thread, on the thread's root

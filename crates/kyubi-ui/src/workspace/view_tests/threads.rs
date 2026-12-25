@@ -30,6 +30,7 @@ use kyubi_matrix::account::rows::{
 use kyubi_matrix::account::threads::{
     ListUpdate, Paging, ThreadCommand, ThreadEntry, ThreadError, ThreadEvent, ThreadInfo, ThreadKey,
 };
+use kyubi_matrix::account::unread::{ReceiptAnswer, ReceiptAt, UnreadCommand};
 use kyubi_matrix::storage::AcctId;
 
 use super::super::send_as::SEND_WAITS;
@@ -119,6 +120,12 @@ impl AccountHandle for Recording {
                     Ok(())
                 };
                 let _answered = done.send(answer);
+            }
+            Command::Unread(UnreadCommand::Receipt { done, .. }) => {
+                let _answered = done.send(ReceiptAnswer {
+                    at: ReceiptAt::Never,
+                    newest: None,
+                });
             }
             Command::Receipts(ReceiptCommand::Permitted(permit)) => {
                 let acct = kyubi_core::key_pool::AcctId::new(self.acct.as_u128());

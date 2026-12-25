@@ -1146,7 +1146,11 @@ fn mark_of(rows: &[ReadRow], read: ReadUpTo) -> (mark: Mark)
         mark == spec_mark(rows@, read),
 {
     match read {
-        ReadUpTo::Row { key, .. } => Mark::Row(key),
+        ReadUpTo::Row { key, .. } => if places(rows, Some(key), None).0.is_some() {
+            Mark::Row(key)
+        } else {
+            Mark::Before
+        },
         ReadUpTo::Earlier { .. } => Mark::Before,
         ReadUpTo::Never => if rows.is_empty() {
             Mark::Nowhere
@@ -1684,6 +1688,20 @@ impl Reading {
         };
         proof {
             lemma_first_new(rows@, spec_mark(rows@, read));
+            if let ReadUpTo::Row { key, .. } = read {
+                lemma_place(rows@, key);
+                lemma_first_new(rows@, Mark::Row(key));
+                if spec_place(rows@, key) is None {
+                    assert(forall|i: int|
+                        #![trigger spec_unread(rows@, Mark::Row(key), i)]
+                        #![trigger spec_unread(rows@, Mark::Before, i)]
+                        spec_unread(rows@, Mark::Row(key), i) == spec_unread(
+                            rows@,
+                            Mark::Before,
+                            i,
+                        ));
+                }
+            }
             lemma_unread(rows@, self@.mark);
             assert(rows@.len() == rows.len());
             lemma_sought(rows@, read, self@.jumps, 0, false, false, false);
@@ -1720,7 +1738,11 @@ impl Reading {
         }
         self.opening = opening;
         self.event = event_of(read);
-        self.mark = mark_of(rows, read);
+        self.mark = match read {
+            ReadUpTo::Row { key, .. } if !found.1 => Mark::Row(key),
+            ReadUpTo::Never => mark_of(rows, read),
+            ReadUpTo::Row { .. } | ReadUpTo::Earlier { .. } => Mark::Before,
+        };
         self.line = match read {
             ReadUpTo::Never => None,
             _ => line_over(rows, found, Ghost(self.mark)),
@@ -2176,8 +2198,8 @@ impl Reading {
         let from = after_mark(rows, self.mark, at);
         let past = behind(seen_at);
         let unplaced = unplaced(self.mark, at, Ghost(rows@));
-        let first = !self.searching() && !self.reached && (self.line.is_some() || unplaced)
-            && !shows(rows, screen, self.line);
+        let first = !self.searching() && !self.reached && (self.line.is_some() || (
+        self.event.is_some() && unplaced)) && !shows(rows, screen, self.line);
         let ghost waits = |i: int| spec_waiting(self@, rows@, screen, i);
         let ghost news = |i: int|
             spec_new(rows@, self@.mark, i) && spec_after(rows@, self@.seen, i);
@@ -2687,6 +2709,37 @@ proof fn lemma_sought(
         }),
 {
     lemma_first_new(rows, spec_mark(rows, read));
+    if let ReadUpTo::Row { key, .. } = read {
+        lemma_place(rows, key);
+    }
+}
+
+/// RR-7. A line is only held together with an event: that of a reader who has
+/// just opened or starts over is so, and each step keeps it.
+proof fn lemma_a_line_has_an_event(
+    state: ReadingModel,
+    rows: Seq<ReadRow>,
+    read: ReadUpTo,
+    page: Option<PageOutcome>,
+    screen: Screen,
+    from: Option<u64>,
+    to: u64,
+    moved: Seq<(u64, u64)>,
+    lands: bool,
+)
+    ensures
+        ({
+            let holds = |now: ReadingModel| now.line is Some ==> now.event is Some;
+            &&& holds(spec_opened(rows, read, lands).0)
+            &&& holds(state) ==> {
+                &&& holds(spec_look(state, rows, read, page).0)
+                &&& holds(spec_again(state, rows, read).0)
+                &&& holds(spec_drawn(state, rows, screen))
+                &&& holds(spec_jumped(state, rows, screen, from, to))
+                &&& holds(spec_carried(state, moved))
+            }
+        }),
+{
 }
 
 /// RR-6. Whether a place is after the newest new row that was on screen, in
@@ -3214,7 +3267,7 @@ pub proof fn lemma_rr4_what_comes_after_a_moved_receipt(
     lemma_first_new(rows, mark);
     lemma_first_new(more, mark);
     lemma_unread(more, state.mark);
-    if let Mark::Row(key) = mark {
+    if let ReadUpTo::Row { key, .. } = read {
         lemma_place(rows, key);
         lemma_place_with_one_more(rows, row, key);
     }
@@ -3290,6 +3343,12 @@ pub proof fn lemma_rr4_a_receipt_ahead_is_taken_up_when_it_arrives(
 {
     lemma_unread(rows, state.mark);
     lemma_first_new(later, Mark::Row(key));
+    lemma_first_new(later, Mark::Before);
+    lemma_place(later, key);
+    assert(spec_place(later, key) is None ==> forall|i: int|
+        #![trigger spec_unread(later, Mark::Row(key), i)]
+        #![trigger spec_unread(later, Mark::Before, i)]
+        spec_unread(later, Mark::Row(key), i) == spec_unread(later, Mark::Before, i));
 }
 
 /// RR-5. A room that opened before its receipt's row was loaded, whether that
@@ -3326,6 +3385,9 @@ pub proof fn lemma_rr5_found_is_opened(
         }),
 {
     lemma_place(rows, key);
+    if let ReadUpTo::Row { key: then, .. } = named {
+        lemma_place(early, then);
+    }
 }
 
 /// RR-5, RR-7. Step by step: a room opens with its receipt named at a row that
@@ -3366,6 +3428,13 @@ pub proof fn lemma_rr5_a_row_named_before_it_came_brings_the_line(
                     != rows[first].key
         }),
 {
+    lemma_place(rows, key);
+    lemma_place(early, key);
+    lemma_first_new(rows, Mark::Row(key));
+    assert(forall|i: int|
+        #![trigger rows[i]]
+        0 <= i < rows.len() ==> spec_on_screen(rows, screen, i) == (screen.first <= i
+            < screen.end));
 }
 
 /// RR-7, RR-8. The numbers count: a message that arrives below the view, with
@@ -3595,6 +3664,7 @@ pub proof fn lemma_rr2_in_values()
     let rows = spec_example();
     assert(rows =~= rows.subrange(0, 9));
     assert(rows.skip(3) =~= rows.subrange(3, 9));
+    lemma_example(0, 5, Mark::Row(6));
     lemma_example(0, 9, Mark::Row(1));
     lemma_example(0, 9, Mark::Row(3));
     lemma_example(0, 9, Mark::Row(6));
@@ -3717,6 +3787,20 @@ pub proof fn lemma_rr6_in_values()
     lemma_newest_below(rows, past);
     lemma_newest_below(rows.take(5), Screen { first: 2, end: 4 });
     assert(spec_message(rows[5]));
+    lemma_example(0, 4, Mark::Row(4));
+    lemma_example(5, 9, Mark::Row(4));
+    let gap = spec_start(
+        rows.take(4),
+        ReadUpTo::Row { key: 4, event: 50 },
+        Opening::Settled,
+        seq![],
+    );
+    let never = spec_start(rows.take(4), ReadUpTo::Never, Opening::Settled, seq![]);
+    let none = Screen { first: 0, end: 0 };
+    assert(spec_new_below(gap, rows.skip(5), none) == 3 && spec_new_below(never, rows.skip(5), none)
+        == 3) by {
+        reveal_with_fuel(spec_count, 10);
+    }
     lemma_example_mentions(opened, top, true, true);
     lemma_example_mentions(opened, at, false, true);
     lemma_example_mentions(seen, top, false, true);

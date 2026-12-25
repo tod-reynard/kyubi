@@ -170,6 +170,35 @@ impl FocusedPanel {
         self.rows.iter().position(|r| r.key == at)
     }
 
+    /// The message at the top of the view, where the list's own place is a
+    /// row above it that is no message: how many of those there are, and
+    /// its key.
+    fn first_shown(&self) -> Option<(usize, RowKey)> {
+        let top = self.list.logical_scroll_top().item_ix;
+        let mut rows = self.rows.iter().skip(top).enumerate();
+        rows.find(|(_, row)| !matches!(row.content, RowContent::Virtual(_)))
+            .filter(|(above, _)| *above > 0)
+            .map(|(above, row)| (above, row.key))
+    }
+
+    /// Keeps the message `held`, as [`Self::first_shown`] gave it, at the
+    /// top once older rows came between it and the divider the list holds
+    /// its place by. The view would show the oldest of them otherwise, and
+    /// so ask for more and more until the room's first (B521).
+    fn keep_first(&self, held: Option<(usize, RowKey)>) {
+        let Some((above, key)) = held else {
+            return;
+        };
+        let top = self.list.logical_scroll_top().item_ix;
+        let place = self.rows.iter().position(|row| row.key == key);
+        if let Some(place) = place.filter(|place| *place > top + above) {
+            self.list.scroll_to(ListOffset {
+                item_ix: place,
+                offset_in_item: px(0.),
+            });
+        }
+    }
+
     /// What the list's latest layout says of the rows on screen.
     fn on_screen(&self) -> OnScreen {
         self.record.on_screen(&self.list, self.revision)
@@ -338,6 +367,7 @@ impl FocusedUi {
                     && panel.account == index
                     && !panel.unfit
                 {
+                    let held = panel.first_shown();
                     let mut len = panel.rows.len();
                     let mut kinds = Vec::with_capacity(diffs.len());
                     for diff in diffs {
@@ -362,6 +392,7 @@ impl FocusedUi {
                     if !panel.unfit {
                         panel.at = target;
                     }
+                    panel.keep_first(held);
                 }
             }
             FocusEvent::Failed { focus } => {
@@ -762,7 +793,7 @@ impl Workspace {
             Loading::Shown if focused.at.is_none() => Some("The message is not among those loaded"),
             Loading::Shown => None,
         };
-        let runs = runs::runs(&focused.rows, |_, row| {
+        let runs = runs::runs(&focused.rows, None, |_, row| {
             row_text(self, panel.raw(), Reader::Eye, row).is_some()
         });
         focused.runs.settle(&focused.list, &focused.rows, &runs);
@@ -1006,7 +1037,7 @@ impl Workspace {
         let screen = screen_of(panel.on_screen());
         if let Some(to) = step.to(&rows, panel.chosen().map(|k| k.0), screen) {
             panel.selected = rows.get(to.place).map(|r| RowKey(r.key));
-            panel.list.scroll_to_reveal_item(to.place);
+            super::timeline_list::reveal_row(&panel.list, to.place);
         }
         let ask = self.step_focused_paging(focus);
         self.data_revision += 1;

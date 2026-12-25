@@ -1741,3 +1741,13 @@ fn hint_mode_gives_the_keys_to_a_dialog_that_opened_meanwhile() {
     take(&mut running, &Step::Key("enter"));
     end(running);
 }
+
+/// `reason::Leave` run by name leaves the keys where they are when they are
+/// in no question's field, here a new tab's filter (B528).
+#[test]
+fn leaving_a_reason_that_is_not_there_moves_no_keys() {
+    let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    act(&mut running, Box::new(crate::actions::NewTab));
+    act(&mut running, Box::new(super::reason_field::actions::Leave));
+    end(running);
+}

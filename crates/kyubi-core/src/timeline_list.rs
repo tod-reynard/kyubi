@@ -1703,6 +1703,15 @@ impl PageWatch {
         ask
     }
 
+    /// Whether a request for older rows is outstanding, so that an answer
+    /// is still to come (TL-12).
+    pub fn waits(&self) -> (waits: bool)
+        ensures
+            waits == self@.outstanding,
+    {
+        self.outstanding
+    }
+
     /// Notes the actor's answer to a request for older rows, and says
     /// whether the shell steps the watch again now.
     ///

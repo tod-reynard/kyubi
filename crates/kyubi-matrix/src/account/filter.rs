@@ -11,6 +11,12 @@
 //! This module converts each event into the core's [`EventFacts`] and ors
 //! the two answers, in that order.
 //!
+//! Before the terms stands what the SDK leaves no choice about: an event it
+//! joins onto another item ([`joined`]) never gets an item of its own, so
+//! the filter says so. The SDK takes the filter's yes for "this event has a
+//! row", and draws the readers whose receipt stands on it there: a yes for
+//! a reaction left them nowhere.
+//!
 //! The actor never sees a module. `kyubi-ui` computes the claim set of a
 //! timeline's (account, room) from the modules' event types and the
 //! resolved gates, and sends it in `Command::OpenTimeline` as a
@@ -21,7 +27,12 @@ use std::sync::Arc;
 
 use kyubi_core::registry::EventKind;
 use kyubi_core::timeline::{ClaimSet, EventFacts, admits, claim_set};
-use matrix_sdk::ruma::events::AnySyncTimelineEvent;
+use matrix_sdk::ruma::events::poll::unstable_start::UnstablePollStartEventContent;
+use matrix_sdk::ruma::events::room::message::Relation;
+use matrix_sdk::ruma::events::{
+    AnyMessageLikeEventContent, AnySyncMessageLikeEvent, AnySyncStateEvent, AnySyncTimelineEvent,
+    MessageLikeEventType, SyncStateEvent,
+};
 use matrix_sdk::ruma::room_version_rules::RoomVersionRules;
 use matrix_sdk_ui::timeline::default_event_filter;
 
@@ -73,10 +84,47 @@ pub fn event_facts(event: &AnySyncTimelineEvent) -> EventFacts {
     }
 }
 
-/// Whether a timeline built with `claims` admits `event`: term 1, else
-/// terms 2 and 3 as the core decides them.
+/// Whether matrix-sdk-ui 0.20.1 changes another item with `event` and adds
+/// none for it, or drops it: the arms of its `TimelineAction::from_event`
+/// and `from_content` (`timeline/event_handler.rs`) that add no item.
+/// `tests/readers.rs` sends one of each and looks for its reader.
+pub fn joined(event: &AnySyncTimelineEvent, rules: &RoomVersionRules) -> bool {
+    match event {
+        AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomRedaction(redaction)) => {
+            redaction.redacts(&rules.redaction).is_some()
+        }
+        AnySyncTimelineEvent::MessageLike(event) => match event.original_content() {
+            // Redacted: only a reaction leaves nothing behind.
+            None => event.event_type() == MessageLikeEventType::Reaction,
+            Some(AnyMessageLikeEventContent::RoomMessage(message)) => {
+                matches!(message.relates_to, Some(Relation::Replacement(_)))
+            }
+            Some(AnyMessageLikeEventContent::UnstablePollStart(poll)) => {
+                matches!(poll, UnstablePollStartEventContent::Replacement(_))
+            }
+            Some(content) => matches!(
+                content,
+                AnyMessageLikeEventContent::Reaction(_)
+                    | AnyMessageLikeEventContent::UnstablePollResponse(_)
+                    | AnyMessageLikeEventContent::UnstablePollEnd(_)
+                    | AnyMessageLikeEventContent::Beacon(_)
+                    | AnyMessageLikeEventContent::RtcDecline(_)
+            ),
+        },
+        // The end of a shared live location changes the row of its start.
+        AnySyncTimelineEvent::State(AnySyncStateEvent::BeaconInfo(SyncStateEvent::Original(
+            beacon,
+        ))) => !beacon.content.live,
+        AnySyncTimelineEvent::State(_) => false,
+    }
+}
+
+/// Whether a timeline built with `claims` admits `event`: never one the SDK
+/// joins onto another item, else by term 1, else by terms 2 and 3 as the
+/// core decides them.
 pub fn admitted(event: &AnySyncTimelineEvent, rules: &RoomVersionRules, claims: &ClaimSet) -> bool {
-    default_event_filter(event, rules) || admits(&event_facts(event), claims)
+    !joined(event, rules)
+        && (default_event_filter(event, rules) || admits(&event_facts(event), claims))
 }
 
 /// The filter closure for `TimelineBuilder::event_filter`.

@@ -387,6 +387,11 @@ impl Workspace {
         let mut confirms = false;
         match outcome {
             Ok(()) => {
+                if let (PendingSend::Text { .. } | PendingSend::Attachment { .. }, Some(panel)) =
+                    (&pending, shown)
+                {
+                    self.sent_from(panel, cx);
+                }
                 if let PendingSend::Text { body, .. } = &pending {
                     self.draft_sent(account, whole(room), Some(body), answered, cx);
                 }

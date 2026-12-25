@@ -34,6 +34,7 @@ pub mod facts;
 pub mod file_facts;
 pub mod filter;
 pub mod focused;
+mod heard;
 pub mod held;
 pub mod identity_reset;
 pub mod image_packs;

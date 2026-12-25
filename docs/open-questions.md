@@ -5437,8 +5437,11 @@ document in brackets at the end of an entry is the one that raised it.
   the room was opened, and send nothing? Recommended: the second, which
   adds nothing to the wire. *Built in part, 2026-12-22:* `g u` jumps to
   the first message after where the receipt stood when the room last
-  came into focus, and sends nothing. The line itself is still for the
-  owner. [ui-and-keyboard.md, The timeline]
+  came into focus, and sends nothing. *Answered 2026-12-23* by the
+  owner's request that rooms open at the unread mark, read as the
+  recommendation: a line of kyubi's own, from where its receipt stood,
+  and nothing sent ([D520](architecture.md#decision-records)).
+  [ui-and-keyboard.md, The timeline]
 
 - **Q740. Blocking one device of a person.** Other clients can keep a
   single device of a person from reading what one sends. matrix-sdk

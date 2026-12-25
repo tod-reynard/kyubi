@@ -345,7 +345,7 @@ impl Workspace {
                 if let Some(row) = found {
                     // Selected where the core finds its row, and scrolled
                     // into view wherever it stands in the list.
-                    this.status = if this.select_key(from, row, AskedBy::Later, cx) {
+                    this.status = if this.jump_to_row(from, row, None, AskedBy::Later, cx) {
                         None
                     } else {
                         Some("Refused: that message is not here any more".into())
