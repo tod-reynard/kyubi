@@ -61578,3 +61578,94 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `membership` tests.
 
 - **Notes**: none.
+
+### 2026-12-25, Which form of a room's topic is shown, not verified
+
+- **Component and properties**:
+  [163. Which form of a room's topic is shown](verification.md#163-which-form-of-a-rooms-topic-is-shown),
+  a new component, TP-1 to TP-4, in a new module, `kyubi-core::topic`
+  (`topic_shown`), for [D950](architecture.md#decision-records).
+  Specified with a stub body and frozen in the commit that adds this
+  entry; the body is not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, as the verus-specifier, a
+  subagent in the Claude Code harness in a cloud container, at a
+  reasoning-effort setting of 8. No switch of model; no subagent was
+  started.
+
+- **Size**: `topic.rs` 146 lines, 84 without blank and comment lines:
+  three types, three specification functions, one lemma and one exec
+  function, a stub.
+
+- **Effort**: one session. Verus ran in the container: the first focused
+  run found the specification well formed and proved the lemma. The gate
+  on the whole crate gave 8,850 verified and 1 error, the stub, on the
+  first two clauses of its contract, in 6 min 42 s with the build of
+  `vstd`.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: TP-1: the clause of `topic_shown` on `Unset`.
+  TP-2: the clause on `Form`, and `lemma_tp2_topics_by_example`. TP-3:
+  the clause on `Topic`, and the same lemma. TP-4: the signature.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, applied to the specification functions and the body
+  together:
+  1. TP-1, a blank `topic` is no topic only when no form can be shown:
+     the clause on `Unset`, and the lemma;
+  2. TP-2, HTML is preferred to plain text that stands before it: the
+     clause on `Form`, and the lemma;
+  3. TP-2, plain text in the list is passed over, as `topic` says the
+     same: the clauses on `Form` and `Topic`, and the lemma;
+  4. TP-2, the last form that may be shown is taken: the clause on
+     `Form`, and the lemma;
+  5. TP-2, a blank form counts, as the first one understood: the clause
+     on `Form`, and the lemma;
+  6. TP-2, the first form with text counts whatever its kind: the same;
+  7. TP-3, only the first form is looked at, and `topic` is shown when
+     it cannot be: the clause on `Topic`, and the lemma.
+
+  Slips, the body alone: (8) TP-1, `topic_blank` negated; (9) TP-2, the
+  walk starts at the second form; (10) TP-2, the place after the one
+  found is answered; (11) TP-3, `Unset` in the place of `Topic` when the
+  walk ends; (12) the stub.
+
+  The specifier ran 1 to 6 on the specification functions alone against
+  the lemma, in a copy outside the tree: Verus rejected each. The
+  clauses of the contract wait for a body.
+
+- **Second check**: the row "Which form of a room's topic is shown" of
+  verification.md's *Property tests in the shell*. It does not exist; it
+  is an open item of [TODO.md](../TODO.md), for neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D950 and the text of
+  `m.room.topic` in Matrix 1.20, read the same day, and against ruma
+  0.36.0's `room/topic.rs` for how an event is delivered. The three
+  literal clauses determine the result without the specification
+  function: each answer has its condition, and a form that is answered
+  is the only one with none before it. A body that always answers
+  `Unset` or always `Topic` fails. The caller was not written yet;
+  section 163 says what it is to give. Not yet audited by the
+  verus-auditor (D89). Not on the high-stakes list: it decides nothing
+  that leaves the machine or is kept secret. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body; what section 163 lists under
+  *Not proved*.
+
+- **Notes**: for the prover. The recursion of `spec_shown_from` goes
+  forward, so a loop invariant of the kind "what is shown from here is
+  what is shown from the start" fits it.

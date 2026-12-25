@@ -3148,6 +3148,15 @@ What M6 built is under Done. What is left of the rules in
       Done when it stands in `kyubi-ui` and `kyubi-feature-api` and
       passes on the proved bodies.
 
+- [ ] The property test of a room's topic (TP-1 to TP-4, component 163;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by an agent that has not read the
+      specification functions of `kyubi-core::topic` (D77), and the
+      independent mutation pass (D84). What the test covers is in that
+      table's row, "Which form of a room's topic is shown". Done when it
+      stands in `kyubi-matrix` and passes on the proved body, and the
+      pass has run with each survivor fixed or explained.
+
 - [ ] **Turning off what notifications show leaves what was shown.** On
       Windows, with `notifications.content` at `full`, turning off
       `notifications.show_encrypted_text`, choosing a lower content or

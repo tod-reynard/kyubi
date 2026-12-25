@@ -142,6 +142,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [133. What a feature switch turns off](#133-what-a-feature-switch-turns-off)
   - [139. The message a reply answers](#139-the-message-a-reply-answers)
   - [148. Where a closed panel goes](#148-where-a-closed-panel-goes)
+  - [163. Which form of a room's topic is shown](#163-which-form-of-a-rooms-topic-is-shown)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -262,6 +263,7 @@ attempt, successful or not, is recorded in
 | 133 | What a feature switch turns off | `kyubi-core::switch` | SW-1 to SW-6 | A module without a switch is on, whatever a settings file holds, and one with a switch only when it was read as `true`; what a module shows in a room, beyond acting there, is offered exactly where every check of the gate but the room predicate passes, so never in a room known to have its switch off; and `timeline.unsupported_events = hide` leaves a stub of an event whose module is not active ([D650](architecture.md#decision-records)); verified 2026-12-23 |
 | 139 | The message a reply answers | `kyubi-core::replied` | RP-1 to RP-12 | Over any run of inputs the account's homeserver is asked for the message that a reply answers at most once, and once more for each press of *Try again* and each return of the account, never two at once if the shell says truly whether one is out, and only when the device does not hold it and it is on screen at its account's turn or the user pressed; a deleted message stays deleted, whatever answer was on its way, and what was found or refused is never asked for again; of a list's rows exactly the ones on screen are asked for, each message once; the quote says that the message was deleted before anything else and shows nothing of a person the account ignores, and another account's text only as the key pool's; and a stored draft goes out only as the reply it is, asking first for a pooled message ([D690, D691, D692](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); verified 2026-12-23 |
+| 163 | Which form of a room's topic is shown | `kyubi-core::topic` | TP-1 to TP-4 | A room whose `topic` is blank has no topic, whatever `m.topic` holds, and no other room has none; otherwise the first form of the list that is plain text or HTML with text in it is shown, and `topic` where there is no such form ([D950](architecture.md#decision-records)); specified 2026-12-25 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -580,6 +582,7 @@ existing one:
 | Whether a log value holds a credential, so that the ring keeps no clear form of it | [6. Log redactor](#6-log-redactor), LR-13 | [D155](architecture.md#decision-records) |
 | Whether an edit meant for the centre's tab groups may run on a tab group, or which dock the group is in | [61. Docks and the centre's edits](#61-docks-and-the-centres-edits) | [D160](architecture.md#decision-records) |
 | Which panels go back to the dock their view belongs in when they would be closed | [148. Where a closed panel goes](#148-where-a-closed-panel-goes) | [D780](architecture.md#decision-records) |
+| Whether a room has a topic, and which of the forms its event holds is shown | [163. Which form of a room's topic is shown](#163-which-form-of-a-rooms-topic-is-shown) | [D950](architecture.md#decision-records) |
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
 | Which file an image message's preview is made from, whether it waits for a click because of its size, how many bytes of it are accepted, and what it is when its body has more | [82. Image previews](#82-image-previews) | [plans/media.md](plans/media.md#1-image-previews), [Q355](open-questions.md#for-the-user) |
 | Whether the media viewer reads an image from the account's store, fetches it whole or finds it too large, and which body it accepts | [97. Received files](#97-received-files) | [D301](architecture.md#decision-records), [Q355](open-questions.md#for-the-user) |
@@ -36456,6 +36459,82 @@ is to do:
 
 **Effort.** Small; the ledger entry gives what was measured.
 
+### 163. Which form of a room's topic is shown
+
+**Purpose.** An `m.room.topic` event has the plain `topic` and, since
+Matrix 1.15, `m.topic`, whose `m.text` lists the same text in several
+forms ([Matrix 1.20][spec-topic], read 2026-12-25). Which of them kyubi
+shows, or that the room has no topic, is a choice over plain data
+([D950](architecture.md#decision-records), D15): `kyubi-core::topic`.
+
+**Status.** Specified with a stub body on 2026-12-25 (ledger entry
+"Which form of a room's topic is shown, not verified").
+
+*Sketch (as frozen):*
+
+```rust
+pub enum TopicForm { Plain, Html, Other }
+pub struct TopicText { pub form: TopicForm, pub blank: bool }
+pub enum TopicShown { Unset, Topic, Form(usize) }
+
+pub fn topic_shown(topic_blank: bool, forms: &[TopicText]) -> TopicShown;
+```
+
+**The caller** is `kyubi-matrix`'s `account/topic.rs`, planned for the
+same change. It reads the event's content as JSON, since ruma's type
+refuses an event whose `topic` is missing or null, and is to:
+
+- give `topic_blank` as true when `topic` is missing, null, not a
+  string, or has nothing but white space;
+- give one `TopicText` for each entry of `m.text`, in the event's order.
+  An entry it cannot read is given as `Other` or blank and not left out,
+  so that `Form(i)` is entry `i` of the event. Without a readable
+  `m.topic` it gives none;
+- take a missing `mimetype` as plain text, as the specification does;
+- call HTML blank by what is left of it to draw, not by its source:
+  `<p></p>` has no text in it.
+
+**Properties.**
+
+- TP-1. No topic. The room has no topic exactly when `topic` is blank,
+  whatever the forms hold. Second statement: the literal clause on
+  `Unset`.
+- TP-2. The first form that is understood. With a `topic` that is not
+  blank, the first form is shown that is plain text or HTML and is not
+  blank. The sender's order decides: HTML is not preferred to plain text
+  before it. Second statements: the literal clause on `Form`, which says
+  what the form is and what every form before it is; and
+  `lemma_tp2_topics_by_example`, which has the specification's example.
+- TP-3. Otherwise `topic`. It is shown exactly when it is not blank and
+  every form is of another kind or blank, as when there are none. Second
+  statements: the literal clause on `Topic`, and the same lemma.
+- TP-4. Totality. `topic_shown` has no precondition, does not panic and
+  sets no limit on the number of forms. The signature carries it.
+
+**Readings chosen**, where the specification or D950 leaves room:
+
+1. *White space alone is no text.* The specification calls a topic unset
+   when `topic` is "absent, null, or empty". A `topic` of spaces counts
+   as empty too, as the room info and the navigator have it.
+2. *A form without text is passed over*, by D950. The specification's
+   "first representation in the array that they understand" could also
+   mean that an empty first form is shown as nothing.
+3. *The forms are never read without a `topic`.* An event with only
+   `m.topic` leaves the room without a topic, as the specification says.
+
+**Not proved.**
+
+- That the shell reads the event as said above, and shows the text of
+  the entry that was answered.
+- That the forms say the same as `topic`. The specification asks it of
+  the sender only as a SHOULD, so a place that draws the answer and one
+  that has `topic` alone, such as a room's row in a list, may show two
+  different texts of one event.
+- That the text shown is safe to draw: the sanitizer's part
+  ([component 16](#16-rich-text-sanitizer)).
+
+**Effort.** Small; the ledger entry gives what was measured.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -36686,6 +36765,7 @@ island lands.
 | Editing an account | `kyubi-matrix` | Not built: `kyubi-core::account_edit` is specified and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The property test of editing an account"), for neither Verus role ([D77](architecture.md#decision-records)), written from D540 to D544 and accounts-and-crypto.md without reading the specification functions |
 | Encrypted databases | `kyubi-sqlite` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of encrypted databases"), by neither Verus role and by somebody who has not read `database`'s specification functions ([D77](architecture.md#decision-records)), from D630 and the prose of DB-1 to DB-7: the four functions over every input (10, 2,560, 10 and 48), the lists built through a `match` with no wildcard arm, against tables written from D630; and, with real SQLite files, a move stopped after each of its steps, after each of which the next start reads every row of the original, with a copy left over, whole, half written or of another database, beside it, and one whose directory could not be flushed after the rename, which is not opened |
 | Where a closed panel goes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a closed panel goes"), by neither Verus role ([D77](architecture.md#decision-records)). `workspace/home_tests.rs` holds what the shell does with the answer |
+| Which form of a room's topic is shown | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of a room's topic"), by neither Verus role ([D77](architecture.md#decision-records)), from D950 and Matrix 1.20's `m.room.topic` and not from the specification functions: every list of up to four forms, each of every kind, built through a `match` with no wildcard, with text and without, under a `topic` that is blank and one that is not, against a walk with the standard library's iterators; and in the shell, through the function that reads the event: the specification's example, `topic` missing, null, empty and white space, `m.topic` missing and malformed, an entry that is malformed before one that is not, a `mimetype` that is missing, and HTML that draws nothing |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 | Reactions of one meaning | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of merged reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D513 and the prose of RX-1 to RX-7 and not from the specification functions: random reactions of few meanings and few people, empty and repeated ones among them, with the account's user known, unknown and not among them, against a model that groups with the standard library's maps and sets; and random runs of presses and of other people's reactions on a message the test keeps itself, after each of which a press on a marked reaction leaves none of its keys from the account, and one on any other adds exactly one key |
@@ -37001,6 +37081,7 @@ merge kind, with policy files holding plain values only (SR-2, SR-4).
 [spec-event-ids]: https://spec.matrix.org/v1.19/appendices/#event-ids
 [spec-matrix-uri]: https://spec.matrix.org/v1.19/appendices/#matrix-uri-scheme
 [spec-mxc]: https://spec.matrix.org/v1.19/client-server-api/#matrix-content-mxc-uris
+[spec-topic]: https://spec.matrix.org/v1.20/client-server-api/#mroomtopic
 [spec-devices]: https://spec.matrix.org/v1.19/client-server-api/#device-management
 [rfc1928]: https://www.rfc-editor.org/rfc/rfc1928
 [rfc1929]: https://www.rfc-editor.org/rfc/rfc1929
