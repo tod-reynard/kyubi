@@ -142,6 +142,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [133. What a feature switch turns off](#133-what-a-feature-switch-turns-off)
   - [139. The message a reply answers](#139-the-message-a-reply-answers)
   - [148. Where a closed panel goes](#148-where-a-closed-panel-goes)
+  - [164. How a sum is spelled](#164-how-a-sum-is-spelled)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -262,6 +263,7 @@ attempt, successful or not, is recorded in
 | 133 | What a feature switch turns off | `kyubi-core::switch` | SW-1 to SW-6 | A module without a switch is on, whatever a settings file holds, and one with a switch only when it was read as `true`; what a module shows in a room, beyond acting there, is offered exactly where every check of the gate but the room predicate passes, so never in a room known to have its switch off; and `timeline.unsupported_events = hide` leaves a stub of an event whose module is not active ([D650](architecture.md#decision-records)); verified 2026-12-23 |
 | 139 | The message a reply answers | `kyubi-core::replied` | RP-1 to RP-12 | Over any run of inputs the account's homeserver is asked for the message that a reply answers at most once, and once more for each press of *Try again* and each return of the account, never two at once if the shell says truly whether one is out, and only when the device does not hold it and it is on screen at its account's turn or the user pressed; a deleted message stays deleted, whatever answer was on its way, and what was found or refused is never asked for again; of a list's rows exactly the ones on screen are asked for, each message once; the quote says that the message was deleted before anything else and shows nothing of a person the account ignores, and another account's text only as the key pool's; and a stored draft goes out only as the reply it is, asking first for a pooled message ([D690, D691, D692](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); verified 2026-12-23 |
+| 164 | How a sum is spelled | `kyubi-core::sums` | SU-1 to SU-7 | Before the calculator reads a sum, a comma between two digits separates thousands in strict groups of three or refuses the text; the edits written into it are exactly the `in` that are the inch and the `fl oz`, in order, and nothing else changes; the last separator with something before it splits an amount from its target; and no offset cuts a character ([D464, D465](architecture.md#decision-records)); specified 2026-12-25 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -613,6 +615,7 @@ existing one:
 | Where the `matrix:` URIs, user IDs and room aliases stand that somebody typed in a text, and where each leads | [112. Message text](#112-message-text) | [D269](architecture.md#decision-records) |
 | Whether a layout may be saved or renamed under a name, whether it replaces another, and which layout a name opens | [116. Names of saved layouts](#116-names-of-saved-layouts) | [D480](architecture.md#decision-records) |
 | Whether a feature module's switch lets it run, and that a module without one runs; whether what it shows in a room is offered there; and how `timeline.unsupported_events` counts for an event whose module is not active | [133. What a feature switch turns off](#133-what-a-feature-switch-turns-off) | [D650](architecture.md#decision-records) |
+| Which comma refuses a sum, which `in` of it is the inch and which converts, where `fl oz` is one unit, and where the amount of a conversion ends and its target starts | [164. How a sum is spelled](#164-how-a-sum-is-spelled) | [D464, D465](architecture.md#decision-records) |
 | Which notification level applies in a room, which messages it lets through, which marks a room and a space show, and what "Does this notify?" names as the reason | [117. Notification levels](#117-notification-levels) | [D500 to D502](architecture.md#decision-records) |
 | Whether a message's file is looked at for metadata, or downloaded for it, in which order and after which wait; which kind an EXIF tag is; which values found reach the window; whether a line warns the user, a note marks the message for a moderator, and a draft to the sender is offered; the count for the privacy dashboard | [125. What a file gives away](#125-what-a-file-gives-away) | [D580, D581, D582](architecture.md#decision-records), [Q870](open-questions.md#for-the-user) |
 | What a Vim key means in a mode after the keys before it; what a command does to a text, its caret, its selection and the steps to undo; which registers and whether the clipboard take a yanked or removed text, and where a put reads; what `.` repeats; how often a count repeats a key in a list | [123. Vim keys](#123-vim-keys) | [D560 to D563](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#vim-keys) |
@@ -36456,6 +36459,154 @@ is to do:
 
 **Effort.** Small; the ledger entry gives what was measured.
 
+### 164. How a sum is spelled
+
+**Purpose.** The composer's `/calculate` and `/convert`
+([D464, D465](architecture.md#decision-records)) leave the arithmetic
+and the units to a library, `fend-core` 1.5.9 (EX-3). It reads three
+spellings wrongly or not at all (read in its source and run on
+2026-12-25): it takes any comma between digits away, so `1,5 + 1` gives
+16 and `0,125 l to ml` 125000 ml; `in` is only its word for "convert
+to", so `5 ft 3 in` is an error; and its fluid ounce is `floz`, not
+`fl oz`. What is made of a text before the library reads it, and where
+the parts of a conversion stand for the completion menu, are choices
+over plain bytes, so the core makes them (D15): `kyubi-core::sums`.
+
+**Status.** Specified with stub bodies on 2026-12-25 and audited the
+same day by the verus-auditor (Claude Fable 5.2, D89), with one finding
+WRONG, two in doubt and one weak. All four were accepted and the frozen
+spec amended for them before any proof (ledger entry "How a sum is
+spelled, not verified"). Not proved.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum Put { Inch, FluidOunce }
+pub struct Edit { pub start: usize, pub end: usize, pub put: Put }
+pub enum Spelled { Comma { at: usize }, Sum { edits: Vec<Edit> } }
+pub struct Asked { pub amount_end: usize, pub target: Option<usize> }
+pub fn spelled(text: &[u8]) -> Spelled;
+pub fn asked(text: &[u8]) -> Asked;
+```
+
+**The caller**, planned for the same feature, is `kyubi-ui`'s composer.
+It asks `spelled` for the text behind the command's name, refuses it at
+the comma or writes `inch` and `floz` over the edits, and gives the
+result to the library. It asks `asked` at each keystroke for the menu of
+units. Both take the bytes of a UTF-8 text, unfinished or not.
+
+**Words.** A *word* is a longest run of ASCII letters, `_` and bytes
+from 0x80 on. A digit before it is no part of it (`5in`), and with a
+digit right behind it it is none of the words named here (`in2`), as in
+the library. A *number* starts at a digit, or at a full stop before one.
+*Spaces* are ASCII white space: space, tab, line feed, form feed and
+carriage return. An *operator* is `+`, `-`, `*`, `/` or `^`. All words
+are compared with case.
+
+**Properties.**
+
+- SU-1. Commas. A comma between two digits separates thousands exactly
+  when three digits and no fourth stand behind it, and before it either
+  three digits behind another comma, or one to three that start the
+  number, so behind no full stop, and with no `0`, since `0,125` is a
+  decimal comma. The first one that does not refuses the text; without
+  one, the text is a sum. A comma that is not between two digits is left
+  to the library. So `1,234.5`, `1,234,567` and `10,125` pass, and
+  `1,5`, `0,125`, `0,750 * 2`, `12,34`, `1.234,5`, `1234,567` and
+  `1,2345` are refused. Second statements:
+  `lemma_su1_a_comma_by_its_neighbours`, by the bytes around the comma
+  and without counting; the clause of `spelled` on what is refused; and
+  `lemma_su1_commas_by_example`.
+- SU-2. The inch. The word `in` is the inch where nothing stands before
+  it that could be converted: nothing at all, an operator, the word
+  `per`, an opening bracket, or a separator. Behind a digit, a full stop
+  or a closing bracket it is the inch too, unless a target follows.
+  Everywhere else it is a *separator*, as `to` and `as` always are. A
+  target starts with a number, a word, `%`, `(`, `'` or `"`, but not
+  with `to`, `as` or `per`, and with `in` only when that ends the text
+  or an operator or a closing bracket follows it. So `3/8 in %`,
+  `(10 m/s) in (km/h)` and `(5 ft) in "` convert, and get no edit.
+  Second statements: `lemma_su2_inches_by_example`, with each of those
+  signs, and the clause of `spelled` on the bytes an edit covers.
+- SU-3. The fluid ounce. The word `fl`, one space or more and the word
+  `oz` are one edit over all of it. Second statements: the clause of
+  `spelled` on its bytes, and `lemma_su3_fluid_ounces_by_example`.
+- SU-4. The edits. Each edit is an inch or a fluid ounce, each of these
+  has its edit, and they stand in the order of the text, none over
+  another. So a text has one list of edits, and nothing else is changed.
+  Stated by `spec_edits`; second statements: the clause of `spelled`
+  that gives each edit's bounds and bytes in literal terms, and
+  `lemma_su4_edits_by_example`.
+- SU-5. What is asked. The last separator with something other than
+  spaces before it splits the text. The amount ends where the separator
+  starts, less the spaces before it, and the target starts behind it and
+  its spaces, which is the text's end while nothing stands there.
+  Without one the amount is the text without the spaces at its end, and
+  there is no target. Stated by a walk from the end (`spec_last_split`);
+  second statements: the clauses of `asked` that a target is there
+  exactly when something splits the text, that nothing splits it behind
+  the target's start and that neither part has a space at the cut; and
+  `lemma_su5_asked_by_example`.
+- SU-6. No character is cut. Every offset of an edit and of `asked` is
+  an end of the text or stands beside a byte of ASCII (`spec_edge`).
+  Second statement: `lemma_su6_an_edge_cuts_no_character`, against
+  `vstd`'s `is_char_boundary` for every UTF-8 text. The refused comma is
+  a byte of ASCII itself.
+- SU-7. Totality. Neither function has a precondition or panics,
+  whatever the bytes and however many. The signatures carry it.
+
+**Readings chosen.** The first three go beyond the rule the feature was
+planned with, which knew an inch only behind a number, a closing bracket
+or a separator. They agree with all of its examples, and what they
+change is, but for what the reading on operators names, an error of the
+library otherwise (run with 1.5.9 on 2026-12-25). Those on `per` before
+an `in`, on `in in` at the end and on a first group that starts with `0`
+are as the audit left them:
+
+- *An `in` that has nothing before it to convert is the inch.* So the
+  inch of `30 lbf/in^2`, `1/in` and `(in)` is one, and `in to cm` asks
+  what an inch is.
+- *`per` is an operator on both its sides*, since the library reads it
+  as a division. It starts no target, so the `in` of `5 in per hour` is
+  the inch, and an `in` behind it is one too: `300 dots per in`,
+  `30 lb per in^2 to psi`.
+- *Of `in in`, the second is the inch where it ends the text or an
+  operator or a closing bracket follows it*: `(1 m + 5 cm) in in`,
+  `5 m^2 in in`, `100 cm^2 in in^2`. The first is the separator then,
+  behind a number as behind a bracket, so `5 in in` converts a bare 5,
+  which the library refuses. Where anything else follows, a `per` among
+  it, the first is the inch behind a number or a bracket: `5 in in cm`.
+- *An operator behind an `in` always makes it the inch*: `5 in*2`,
+  `5 in + 3 in`. The library also takes a target that starts with a sign
+  or a division, so some odd texts get another answer than it gives
+  alone, or an error: `5 in / %`, `5 in per %`, `(5 ft) in + m`.
+- *A bracket behind an `in` is a target*, never a factor. So `5 in (3)`
+  is the library's error, and `5 in * (3)` is 15 inches.
+- *A comma behind a first group that starts with `0` is a decimal comma*,
+  in `01,234` too. A later group may start with one: `1,000`.
+- *An unfinished target may change its mind.* While `5 in t` stands
+  there, `t` is a target; with `5 in to` the `in` is the inch again.
+- *Everything outside ASCII is a letter*, as the plan has it. So a sign
+  such as `×` counts as a target behind `5 in`, and an `in` behind a
+  no-break space is part of a longer word. The library itself takes `×`,
+  `÷` and `−`; the shell may write `*`, `/` and `-` for them first.
+- *What precedes a group is not looked at beyond one comma or full stop*:
+  `,234,567` passes to the library, which refuses it.
+- *Texts in quotation marks and comments*, which the library knows, are
+  read like the rest. So a text that is only quoted, `"5 in to m"`,
+  which the library gives back as it is, comes back with `inch`.
+
+**Not proved.**
+
+- That the library reads `inch`, `floz` and a grouped number as said
+  here, or that a sum without a wrong comma has a right answer.
+- That the shell writes the edits where they belong, from the last to
+  the first or with the offsets moved, and calculates no text that
+  `spelled` refused.
+- That the menu's target is a unit.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -36686,6 +36837,7 @@ island lands.
 | Editing an account | `kyubi-matrix` | Not built: `kyubi-core::account_edit` is specified and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The property test of editing an account"), for neither Verus role ([D77](architecture.md#decision-records)), written from D540 to D544 and accounts-and-crypto.md without reading the specification functions |
 | Encrypted databases | `kyubi-sqlite` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of encrypted databases"), by neither Verus role and by somebody who has not read `database`'s specification functions ([D77](architecture.md#decision-records)), from D630 and the prose of DB-1 to DB-7: the four functions over every input (10, 2,560, 10 and 48), the lists built through a `match` with no wildcard arm, against tables written from D630; and, with real SQLite files, a move stopped after each of its steps, after each of which the next start reads every row of the original, with a copy left over, whole, half written or of another database, beside it, and one whose directory could not be flushed after the rename, which is not opened |
 | Where a closed panel goes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a closed panel goes"), by neither Verus role ([D77](architecture.md#decision-records)). `workspace/home_tests.rs` holds what the shell does with the answer |
+| How a sum is spelled | `kyubi-ui` | Not built: `kyubi-core::sums` is specified (2026-12-25). An open item of [TODO.md](../TODO.md) ("The property test of how a sum is spelled"), by neither Verus role ([D77](architecture.md#decision-records)), from D464, D465 and the prose of section 164: random texts put together from numbers, units, brackets, operators, `%`, quotation marks, spaces, `in`, `to`, `as`, `per`, `fl` and `oz`, against a reader written over a list of tokens, not of bytes; grouped and ungrouped numbers against a regular expression; every prefix of each text for `asked`; texts with characters outside ASCII, cut at every offset given; and the sums of section 164 through `fend-core` itself, with the edits written in |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 | Reactions of one meaning | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of merged reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D513 and the prose of RX-1 to RX-7 and not from the specification functions: random reactions of few meanings and few people, empty and repeated ones among them, with the account's user known, unknown and not among them, against a model that groups with the standard library's maps and sets; and random runs of presses and of other people's reactions on a message the test keeps itself, after each of which a press on a marked reaction leaves none of its keys from the account, and one on any other adds exactly one key |
