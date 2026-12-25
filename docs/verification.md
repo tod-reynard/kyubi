@@ -142,6 +142,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [130. Encrypted databases](#130-encrypted-databases)
   - [132. Reactions of one meaning](#132-reactions-of-one-meaning)
   - [133. What a feature switch turns off](#133-what-a-feature-switch-turns-off)
+  - [135. Long messages](#135-long-messages)
   - [136. The lock](#136-the-lock)
   - [137. Log files](#137-log-files)
   - [139. The message a reply answers](#139-the-message-a-reply-answers)
@@ -270,6 +271,7 @@ attempt, successful or not, is recorded in
 | 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 132 | Reactions of one meaning | `kyubi-core::reactions` | RX-1 to RX-7 | Keys that mean one emoji are shown as one reaction, where the first of them stands; whoever sent any of them is counted once; it is marked as the account's own exactly if the account sent one of its keys, and a press then takes back each that the account sent, and else sends the emoji ([D513](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 133 | What a feature switch turns off | `kyubi-core::switch` | SW-1 to SW-6 | A module without a switch is on, whatever a settings file holds, and one with a switch only when it was read as `true`; what a module shows in a room, beyond acting there, is offered exactly where every check of the gate but the room predicate passes, so never in a room known to have its switch off; and `timeline.unsupported_events = hide` leaves a stub of an event whose module is not active ([D650](architecture.md#decision-records)); verified 2026-12-23 |
+| 135 | Long messages | `kyubi-core::long_message` | LM-1 to LM-13 | A message goes as a message exactly when it fits into an event and the user said so, or said nothing and it is within the comfort limit or the setting is `off`; it goes as a file unasked only under `automatic` and only where the file loses nothing; everything else is asked about, a setting that cannot be read included, and no question offers a message that cannot be sent; an event fits with a content of up to 61,440 bytes, or 44,800 where it is encrypted; a room whose encryption is not known counts as encrypted; a remembered file writes `automatic` and a remembered message `off`, in the profile, the account or the room by where the value in force comes from, and nowhere where the room's plain value would not win; the file is Markdown only where the text was read so, or for `/paste --as md`; an extension has 1 to 8 of `a` to `z` and `0` to `9`; and a caption is empty where the text hides something, and else the whole first line or ends with a word in the second half of what is allowed, where one ends there ([D670](architecture.md#decision-records)); specified 2026-12-23, not proved yet |
 | 136 | The lock | `kyubi-core::lock` | LK-1 to LK-6 | Kyubi locks only where a passphrase opens its keys: always when the user asks, and by itself exactly as each setting says, after so many minutes without input, with the system's own lock, or when the machine goes to sleep; without a passphrase the user is told so, and the wait until the next look ends exactly when the lock is due ([D636](architecture.md#decision-records)); specified, frozen, audited and proved 2026-12-23 |
 | 137 | Log files | `kyubi-core::log_file` | LE-1 to LE-10 | The frames read from a log file are numbered from 0 without a gap, nothing is read after one that did not open or after the last, a file counts as closed only with its last frame, one that was cut is read up to the cut, and anything else that does not fit is refused; a run writes only where the setting wants a file and the key is there, and begins nothing once it is ending, a file ends at 8 MiB, and the newest ten are kept; by its first bytes a file is plain text, a log of this version, or one kyubi does not know ([D635](architecture.md#decision-records)); specified, audited, frozen again and proved 2026-12-23 |
 | 139 | The message a reply answers | `kyubi-core::replied` | RP-1 to RP-12 | Over any run of inputs the account's homeserver is asked for the message that a reply answers at most once, and once more for each press of *Try again* and each return of the account, never two at once if the shell says truly whether one is out, and only when the device does not hold it and it is on screen at its account's turn or the user pressed; a deleted message stays deleted, whatever answer was on its way, and what was found or refused is never asked for again; of a list's rows exactly the ones on screen are asked for, each message once; the quote says that the message was deleted before anything else and shows nothing of a person the account ignores, and another account's text only as the key pool's; and a stored draft goes out only as the reply it is, asking first for a pooled message ([D690, D691, D692](architecture.md#decision-records)); specified and proved 2026-12-23 |
@@ -647,6 +649,7 @@ existing one:
 | What a start does with a folder that others can reach; which storage an installation with accounts goes by; whether its keys may move between the keyring and a passphrase, and which are then deleted from the keyring; what becomes of the key file that a move to the keyring leaves; how long the next try of a passphrase waits | [20. Storage decisions](#20-storage-decisions), ST-23 to ST-30 | [D633, D634](architecture.md#decision-records) |
 | Whether kyubi locks, for each thing that can lock it, and how long until a time without input does | [136. The lock](#136-the-lock) | [D636](architecture.md#decision-records) |
 | What a log file is by its first bytes; which frame of an encrypted one is read next, and when the file is over or refused; whether a run writes one, when it is full, and how many are kept | [137. Log files](#137-log-files) | [D635](architecture.md#decision-records) |
+| Whether a long message goes as a message or a file or is asked about; whether its content fits into an event; what "Remember my choice" writes and where; the kind, extension and caption of the file | [135. Long messages](#135-long-messages) | [D670](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -37588,6 +37591,221 @@ pub fn fallback_setting(reason: FallbackReason, setting: UnsupportedEvents) -> U
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 135. Long messages
+
+**Purpose.** A message that is too long can go as a file: by itself,
+after a question, or not at all, as a setting says
+([D670](architecture.md#decision-records)). Whether it does, whether an
+event can hold it, what a remembered answer writes and where, and the
+kind, extension and caption of the file are choices over plain data, so
+under D15 the core makes them: `kyubi-core::long_message`, specified on
+2026-12-23 by the verus-specifier (ledger entry "Long messages"). Not
+proved yet.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum LongMode { Automatic, Ask, Off }
+pub enum ModeRead { Value(LongMode), Failed }
+pub struct Limits { pub chars: u64, pub lines: u64 } // 0: no limit
+pub enum Choice { Unsaid, Message, File }
+pub struct Draft { pub chars: u64, pub lines: u64, pub fits: bool, pub loses: bool }
+pub enum Step { Message, File, Ask { message: bool } }
+pub fn step(draft: Draft, limits: Limits, read: ModeRead, choice: Choice) -> (r: Step);
+pub enum Encryption { Encrypted, Clear, Unknown }
+pub fn event_fits(content: usize, encryption: Encryption) -> (r: bool);
+pub enum Decides { Default, Application, Profile, Account, Narrower, Stronger }
+pub enum KeepIn { Profile, Account, Room }
+pub fn keep_in(decides: Decides) -> (r: Option<KeepIn>);
+pub enum Kept { Automatic, Off }
+pub fn kept(answer: Choice, message_possible: bool) -> (r: Option<Kept>);
+pub enum FileKind { Markdown, Text }
+pub fn file_kind(read_as_markdown: bool, setting: FileKind) -> (r: FileKind);
+pub fn kind_of(ext: &[char]) -> (r: FileKind);
+pub fn extension_ok(ext: &[char]) -> (r: bool);
+pub const CAPTION_CHARS: usize = 100;
+pub fn caption_end(line: &[char], most: usize, hides: bool) -> (end: usize);
+```
+
+**The callers** are planned in the same feature: `kyubi-matrix`'s
+`account/long_messages.rs` (`step`, `event_fits`, `file_kind`,
+`caption_end`), and `kyubi-ui`'s question (`kept`, `keep_in`) and
+`/paste` (`extension_ok`, `kind_of`).
+
+**What the shell supplies**, assumed and not proved:
+
+- `Draft::chars` counts the Unicode scalar values of the text as typed,
+  `Draft::lines` its line breaks and one more.
+- `Draft::fits` is `event_fits` of the very content that would be
+  queued, with its formatting, mentions and relation.
+- `Encryption` is `EncryptionState` of matrix-sdk-base 0.20.1 (read
+  2026-12-23, `room/encryption.rs`): `Encrypted`, `NotEncrypted` as
+  `Clear`, and `Unknown`. Its fourth, `StateEncrypted`, exists only with
+  a feature kyubi does not enable, and would be `Encrypted`.
+- The file's own event can be too large as well: with a `--caption` of
+  50,000 characters, or with thousands of people mentioned. The shell
+  asks `event_fits` about that content too, with its caption, mentions,
+  relation and, where it is encrypted, the file's key, and with room for
+  the address the upload will give it, before anything is queued. What
+  does not fit is refused with that reason, and the text stays where it
+  was. `step` knows nothing of this: its `File` says which form the
+  message takes, not that the form can be sent.
+- `Draft::loses` holds where the text hides something, or the message is
+  an emote or a notice. `hides` of `caption_end` is the first of the two
+  alone, and is about the whole text, not its first line.
+- What matrix-sdk 0.20.1 adds to a content (read 2026-12-23, `encrypt`
+  and `encrypt_inner` in matrix-sdk-crypto's
+  `olm/group_sessions/outbound.rs`). It encrypts a JSON object of the
+  type, the content and the room ID, which has at most 255 bytes, and
+  Megolm adds padding, a MAC and a signature: together under the 512
+  bytes of LM-7. The envelope holds the algorithm, two keys, the device
+  ID and the content's `m.relates_to` once more in clear, with at most
+  two event IDs: under its 1,024. The 4,096 bytes for the server's part
+  (IDs, hashes, signatures, the events before this one) are an estimate
+  on the safe side.
+- `Decides` is the scope whose value holds now for the room and the
+  account. `Narrower` is a space, the room's plain value, or a condition
+  block of a scope wider than the room; `Stronger` is a condition block
+  of the room's own table, the session or a policy file, and a setting
+  that could not be read (`ModeRead::Failed`). Where `keep_in` gives
+  nothing the question has no *Remember my choice*
+  ([Q960](open-questions.md#for-the-user), the built default).
+- What it does with an answer. On `Ask` nothing is queued, and
+  *Send as a file* and *Send as a message* go through `step` again with
+  the draft measured anew. *Cancel* does not: the shell drops the send
+  that waited and keeps the text. `step` with `Unsaid` would decide the
+  message afresh, and send it if the setting had changed meanwhile.
+  `Choice::Unsaid` is *Cancel* for `kept` alone.
+- What it does with the caption. It passes `CAPTION_CHARS` as `most`.
+  Where the text hides something the file has no caption at all, so the
+  people mentioned are not written there either; `m.mentions` names them
+  all the same. A `--caption` of `/paste` is the user's own and is not
+  cut by `caption_end`.
+
+**Properties.**
+
+- LM-1. The comfort limit. A draft is past it when it has more
+  characters than the one limit or more lines than the other; a count
+  equal to its limit is not past it, and a limit of 0 is none. Second
+  statements: the clauses of `step` on `Message` and on `File`, which
+  spell the comparison out, and `lemma_lm4_the_defaults_in_values`,
+  D670's 4,000 and 100.
+- LM-2. What the user said. A file is a file, whatever the setting, the
+  length and what it loses. A message is a message where it fits, and
+  otherwise is asked about without that answer. Second statements: the
+  same two clauses, and `lemma_lm2_an_answer_is_not_asked_about_again`:
+  *as a file* always gives the file, and *as a message* the message
+  wherever the question offered it, whatever the setting has become.
+  *Cancel* is no answer to `step`.
+- LM-3. A short message. Where nothing is said, a draft within the
+  comfort limit that fits is a message under every setting, and where
+  the setting cannot be read. Second statements: the clause on
+  `Message`, and the values.
+- LM-4. A long message that fits. Where nothing is said, `off` sends the
+  message; `automatic` sends a file, but asks where the file would lose
+  something; `ask`, and a setting that cannot be read, ask. Second
+  statements: the two clauses, the values, and `lemma_lm4_unread_asks`.
+- LM-5. A message that does not fit, however short its text. Where
+  nothing is said, `automatic` sends a file unless something would be
+  lost; everything else asks. Second statements: the clause on `File`,
+  and the values, among them a draft without any comfort limit.
+- LM-6. What never happens. A message that cannot be sent is never
+  handed on as one, and no question offers it; a file goes unasked only
+  under `automatic` and only where nothing is lost. Second statements:
+  the three clauses of `step`, each "exactly when": when it is a
+  message, when a file, and that a question offers the message where it
+  fits. They determine every answer without the specification function.
+- LM-7. The hard limit. An event fits when its parts have at most 65,536
+  bytes together: the content and 4,096 for the server; where it is
+  encrypted the content and 512 bytes, written as base64 without
+  padding, four characters for each three bytes, rounded up, with 1,024
+  for the envelope and the 4,096. A room of which it is not known
+  whether it is encrypted counts as encrypted. Second statements: the
+  clauses of `event_fits` that give the greatest content, 44,800 bytes
+  encrypted, 61,440 in clear and 44,800 where that is not known; and
+  `lemma_lm7_sizes_in_values`, which also has that what fits encrypted,
+  or in a room that is not known, fits in clear.
+- LM-8. What is remembered. *As a file* writes `automatic`;
+  *as a message* writes `off`, only where a message was possible;
+  anything else writes nothing. Second statements: a clause for each
+  value, as "exactly when", and
+  `lemma_lm8_what_is_kept_is_done_next_time`: with that value a draft
+  like the one asked about goes the chosen way unasked, unless a file
+  would lose something.
+- LM-9. Where it is written. In the profile where the value in force is
+  the default, all profiles' or the profile's; in the account where it
+  is the account's; in the room where it is narrower and the room's
+  plain value wins over it; and nowhere, so that nothing is offered,
+  where that would not win, or where the setting could not be read.
+  Second statements: a clause for each place and for none, as "exactly
+  when", and `lemma_lm9_the_widest_place_that_wins`: of the three places
+  it is the widest that comes no earlier in the
+  [layer order](configuration.md#layer-order) than the value in force,
+  and there is none only where all three come earlier.
+- LM-10. The kind of file. Markdown exactly where the text was read as
+  Markdown and the setting is not `text`. Where `/paste --as` names the
+  extension that alone decides, whatever the setting and however the
+  text was read: Markdown exactly for `md`, plain text for any other.
+  Second statements: the clause of `file_kind` on `Markdown`; the clause
+  of `kind_of` on `Markdown`, by the characters' codes, and
+  `lemma_lm10_kinds_in_values`.
+- LM-11. An extension has one to eight characters, each `a` to `z` or
+  `0` to `9`. Second statements: the clause of `extension_ok` on what is
+  refused, by the characters' codes, and
+  `lemma_lm11_extensions_in_values`.
+- LM-12. The caption. Of a text that hides something, anywhere in it,
+  nothing is taken, however short its first line is. Of any other, a
+  line of at most `most` characters is taken whole. A longer one is cut
+  where the last word ends that leaves at least half of `most`: white
+  space follows and none stands before the cut. Where no word ends there
+  it is cut at `most`. The shell's `most` is `CAPTION_CHARS`, 100.
+  Second statements: the clause of `caption_end` on `hides`; its other
+  clauses, which describe the cut by what stands around it and by the
+  words that end near it, where the specification function looks for it
+  backwards; and `lemma_lm12_captions_in_values`, which also has the
+  100.
+- LM-13. Totality. The functions have no precondition and never panic,
+  also for a `content` or a `most` near the greatest `usize`.
+
+The stubs of the frozen spec fail it: `step` always asks and never
+offers the message, `event_fits` and `extension_ok` always refuse,
+`keep_in` has no place, `kept` remembers nothing, `file_kind` and
+`kind_of` are plain text, and `caption_end` cuts everything.
+
+**Readings chosen**, where D670 is silent:
+
+- **A message that does not fit is long, whatever the comfort limit.**
+  With both limits 0, `automatic` still sends the file.
+- **What the user asked for as a file is one**, also where it loses
+  something: the question said what would be lost, and `/paste` asks for
+  a file in so many words.
+- ***As a file* is remembered as `automatic` also where something would
+  be lost.** A later message that loses something asks all the same.
+- **A value from a profile that this one extends is the profile's**, and
+  is written in the window's profile, not in the base.
+- **Capitals are no part of an extension.** D670 says letters and
+  digits. The shell folds what is typed first if `RS` is to work. So
+  `kind_of` reads `MD` as plain text, which `extension_ok` refuses.
+- **`--as md` is Markdown also where the text was not read so**, and
+  where the setting is `text`: the user named the kind.
+- **Where a caption is cut.** D670 says only that it is the beginning of
+  the first line. Half of `most` is what is left without the white
+  space, so after a run of white space that begins before the half the
+  cut is at `most`, which then can stand behind white space or within a
+  word. A line taken whole keeps its white space, and white space is
+  Unicode's.
+- **Characters are scalar values**, in the caption as in the limits, so
+  a cut within a word can part a letter from its accent or an emoji from
+  its joined half.
+
+**Not proved.** What the shell supplies, above: above all that `fits` is
+measured on what is queued, that `loses` and `hides` are told rightly,
+that *Cancel* drops the send, that the file's own event is measured too,
+and that every way a message is sent passes `step`. An edit and a
+message to several rooms ask `event_fits` alone (D670).
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 136. The lock
 
 **Purpose.** Locking kyubi is ending the process and starting it again
@@ -39624,6 +39842,7 @@ island lands.
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 | Reactions of one meaning | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of merged reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D513 and the prose of RX-1 to RX-7 and not from the specification functions: random reactions of few meanings and few people, empty and repeated ones among them, with the account's user known, unknown and not among them, against a model that groups with the standard library's maps and sets; and random runs of presses and of other people's reactions on a message the test keeps itself, after each of which a press on a marked reaction leaves none of its keys from the account, and one on any other adds exactly one key |
 | The message a reply answers | `kyubi-matrix`; `kyubi-ui` (the callers) | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the message a reply answers"), for neither Verus role ([D77](architecture.md#decision-records)), from D690 to D692 and the prose of RP-1 to RP-12 and not from the specification functions. Random runs of every input at every moment against a model that keeps the whole list of what happened and works out from it, each time, what is known of the message and which requests are allowed, with the requests counted; runs as a homeserver would make them, an answer for each request and none without; every stage under every input, each list built through a `match` with no wildcard; random rows with few numbers, screens that end before they begin or past the list, and numbers that wait, against a walk with the standard library's sets; `quote_shown` over every input against D691's table, and `draft_step` over every input against D692's sentences. In the shell: one request goes for a reply on screen and none for one scrolled past; a redaction that comes while the request is out; the network lost and back; an answer that is another event counts as a failure |
+| Long messages | `kyubi-matrix`; `kyubi-ui` (the question and `/paste`) | Not built: owed by neither Verus role and by somebody who has not read `kyubi-core::long_message`'s specification functions ([D77](architecture.md#decision-records)), an open item of [TODO.md](../TODO.md). From D670's words: `step` for every setting, a setting that cannot be read, every answer, `fits` and `loses`, each list built through a `match` with no wildcard, with counts one below, at and one above each limit and with limits of 0; `event_fits` at 65,536 bytes for a room that is encrypted, one that is not and one of which that is not known, and against the size of an event that matrix-sdk really encrypts, with the longest room ID and a reply in a thread; `keep_in` against the layer order of configuration.md, with the settings resolver: written there, the value is the one that holds, and where it names no place, written in none of the three would it hold; `kept`, `file_kind`, `kind_of` and `extension_ok` over every small input; captions of at most 100 characters of random lines with white space of several kinds against a reference of its own, and none where the text hides something, on its first line or a later one; that *Cancel* sends nothing though the setting has become `automatic` or `off`; and that a file whose own event is too large, by a long `--caption` or by many mentions, is refused with the text kept |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

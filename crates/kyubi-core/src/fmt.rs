@@ -9881,3 +9881,74 @@ impl fmt::Debug for crate::room_sidebar::RoomSidebar {
             .finish()
     }
 }
+
+// A long message (LM-1 to LM-12): counts, settings and answers, never the text.
+debug_variants!(crate::long_message::LongMode {
+    Automatic,
+    Ask,
+    Off
+});
+debug_variants!(crate::long_message::Choice {
+    Unsaid,
+    Message,
+    File
+});
+debug_variants!(crate::long_message::Decides {
+    Default,
+    Application,
+    Profile,
+    Account,
+    Narrower,
+    Stronger
+});
+debug_variants!(crate::long_message::Encryption {
+    Encrypted,
+    Clear,
+    Unknown
+});
+debug_variants!(crate::long_message::KeepIn {
+    Profile,
+    Account,
+    Room
+});
+debug_variants!(crate::long_message::Kept { Automatic, Off });
+debug_variants!(crate::long_message::FileKind { Markdown, Text });
+
+impl fmt::Debug for crate::long_message::ModeRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Value(mode) => f.debug_tuple("Value").field(mode).finish(),
+            Self::Failed => f.write_str("Failed"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::long_message::Limits {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Limits")
+            .field("chars", &self.chars)
+            .field("lines", &self.lines)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::long_message::Draft {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Draft")
+            .field("chars", &self.chars)
+            .field("lines", &self.lines)
+            .field("fits", &self.fits)
+            .field("loses", &self.loses)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::long_message::Step {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Message => f.write_str("Message"),
+            Self::File => f.write_str("File"),
+            Self::Ask { message } => f.debug_struct("Ask").field("message", message).finish(),
+        }
+    }
+}
