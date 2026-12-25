@@ -12561,12 +12561,19 @@ as before, threads by
   such as the settings that took the room's place, the view closes with
   its room: left there, it would be a tab nobody asked for. What was not
   saved in it waits as D960 says.
+- **The room and its view go in one step** (proposed): one undo brings
+  both back.
+- **Back leads to the views too, beside the room** (proposed). From a
+  person, back brings the members again in the person's place, and the
+  room stays where it is. Only a room that back leads to takes the
+  preview's place ([D205](#decision-records)).
 - **What asks for a split or a tab still makes one:** a person "to the
   right", a split, `threads.open_in = "tab"`, and the new-tab panel. The
-  log opens in the bottom dock as before.
-
-Going back leads through rooms, threads and spaces, as before (LT-35),
-so it does not lead from a person to the members that stood there.
+  log opens in the bottom dock as before. With `threads.open_in = "tab"`
+  the room still has one view, and the first decides where it stands: a
+  thread that is first is a tab of the room's own group, and later views
+  take its place there. With `threads.tab_replaces` off, each thread is
+  one more tab, as that setting says.
 
 Reason: D960 with a tab bar that fills beside the room is half of what
 was asked. The thread place is the place beside a room already, and a
