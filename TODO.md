@@ -5204,35 +5204,17 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       a compile/dependency test blocks `kyubi-i18n` from `kyubi-matrix`,
       and a11y tests pin `en`.
 
-- [ ] Runtime declarative theming beyond colours
-      ([plan](docs/plans/runtime-theming.md),
-      [design/themes/](docs/design/themes/),
-      [ui-and-keyboard.md](docs/ui-and-keyboard.md#theme-files-and-tokens),
-      [Q177](docs/open-questions.md#for-the-user)). *Problem:* the
-      existing theme table covers only semantic colours, while themes
-      should safely customise widget geometry and material at runtime
-      (rounded/squared/folder/pill tabs, flat vs faux-3D bevels, drop
-      shadows, 2-stop gradients, borders, panel gaps, density) from
-      TOML/JSONC/YAML files without code execution or network access.
-      *Intended outcome:* a three-layer versioned theme schema
-      (palette/semantic fills, global geometry/bevel/shadow/density/type
-      tokens, and curated `[widgets.*]` recipes) built on `gpui-pre`
-      0.3.14's native primitives — including GPU-rendered `inset: true`
-      `BoxShadow`s (`shaders.wgsl:1123` / `shaders.hlsl:996`) for
-      faux-3D bevels without per-side border colours — mapping into both
-      Kyubi's `WidgetKit` and `gpui-component` 0.11.0's
-      `SemanticThemeConfig`, with hot reload, cycle-checked `inherits`,
-      `theme.schema.json`, verified bounds clamping and anti-spoofing
-      opacity minimums (so themes cannot hide encryption shields,
-      key-pool badges or account markers), gradient-endpoint contrast
-      checks, and `theme::ResetToBuiltIn`. *Done when:* the three-layer
-      schema loads TOML/YAML/JSONC themes at runtime with verified core
-      clamping and contrast checks, at least two visually distinct
-      themes (flat and bevelled/compact) render cleanly in screenshot
-      tests, and invalid theme files fall back safely with diagnostics,
-      among them one that still names the palette `[users].user_colors`,
-      which loads with a diagnostic naming `[hashed].hashed_colors`
-      ([D106](docs/architecture.md#decision-records)).
+- [ ] Themes ([plan](docs/plans/runtime-theming.md),
+      [D880 to D884](docs/architecture.md#decision-records)). *Problem:*
+      Kyubi has one look, its four colour schemes are constants, and
+      corners, spacing and fonts are too. *Intended outcome:* theme
+      directories with colours, shape, fonts, icons and a window
+      material, the user's own values over them, parts of several themes
+      combined, a theme editor, and the bundled themes the plan lists.
+      *Done when:* the five steps of the plan have landed: colours;
+      shape, fonts and icons; the editor; see-through windows, accent
+      colour, grain and images; the remaining themes and high-contrast
+      schemes made from the others.
 
 - [ ] Exploratory: sandboxed plugin / extension system ("maybe")
       ([plan](docs/plans/plugin-system.md),
