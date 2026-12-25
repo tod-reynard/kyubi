@@ -6728,6 +6728,26 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test names them.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-23, `actor_timelines::a_failed_invitation_keeps_its_reason`, wrong test
+
+- **Check**: `kyubi-matrix`'s integration tests in the cloud container,
+  under load: once in a whole run, and once in 60 runs with twelve at a
+  time.
+- **Change under test**: none; the test came with the reasons for
+  invitations (D463).
+- **What failed**: "the invitation fails: Ok(())". The invitation had
+  gone out without the room's history, in one request where the test
+  counts on two.
+- **Cause**: the mock server's first sync answer had no
+  `m.room.encryption`, which the SDK had asked for, so matrix-sdk 0.20.1
+  took the room for unencrypted as soon as it had kept the answer. The
+  test passed only while its first invitation was faster. With a wait of
+  5 ms before that invitation it failed every time.
+- **Bug**: none in Kyubi: a homeserver sends the event.
+- **Follow-up**: the first answer holds the event. 0 of 300 runs fail
+  with twelve at a time, where 3 of 150 did.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, `stage_tests::a_quit_stops_each_profile_at_its_own_moment` by chance, flake
 
 - **Check**: the 50-seed view tests on Windows (`test-ui`), in a shared

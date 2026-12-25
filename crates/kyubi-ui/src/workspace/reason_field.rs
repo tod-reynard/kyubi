@@ -54,7 +54,7 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &mut Context<'_, Wo
         this.focus_reason(window, cx);
     }))
     .on_action(cx.listener(|this, _: &actions::Leave, window, cx| {
-        this.leave_reason(window, cx);
+        this.keys_from_reason(window, cx);
     }))
 }
 
@@ -129,22 +129,18 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `reason::Leave`.
-    fn leave_reason(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let panel = self.layout.focused_panel();
-        let handle = self.handle_for(panel, cx);
-        window.focus(&handle, cx);
-        cx.notify();
-    }
-
-    /// Gives the keys back to the question if its field has them, before the
-    /// field goes.
+    /// `reason::Leave`, and before the field goes: gives the keys back to the
+    /// question if its field has them. Anywhere else they stay where they
+    /// are (B481).
     pub(super) fn keys_from_reason(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel();
         let has_them = self
-            .shown_reason(self.layout.focused_panel())
+            .shown_reason(panel)
             .is_some_and(|field| field.read(cx).focus_handle(cx).is_focused(window));
         if has_them {
-            self.leave_reason(window, cx);
+            let handle = self.handle_for(panel, cx);
+            window.focus(&handle, cx);
+            cx.notify();
         }
     }
 
