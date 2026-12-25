@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Kyubi, a keyboard-driven Matrix client: startup, wiring, the tokio runtime
-//! and the window ([crate map](../../docs/architecture.md#crate-map)).
+//! Kyubi, a Matrix client for mouse and keyboard alike: startup, wiring, the
+//! tokio runtime and the window
+//! ([crate map](../../docs/architecture.md#crate-map)).
 //!
 //! Startup converts its inputs and asks the core: which directories to use
 //! (`kyubi_core::dirs::choose_root`, DR-1 to DR-4) and, in a development

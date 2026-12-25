@@ -12,8 +12,8 @@ app.yml builds the artifact app-<os>-<commit> for each landing on master of
 this clone's `origin` (a fork's own, in a fork). The files go to
 
     Windows   %LOCALAPPDATA%\\Programs\\Kyubi, with a Start menu entry
-    Linux     $XDG_DATA_HOME/kyubi-app, with a link in ~/.local/bin and an
-              entry for the desktop's menu
+    Linux     $XDG_DATA_HOME/kyubi-app, with a link in ~/.local/bin, an
+              entry for the desktop's menu and its icon
 
 and need no administrator. The version replaced is kept in `previous`
 beside them. Nothing here touches kyubi's settings, accounts or messages,
@@ -30,6 +30,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -43,6 +44,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import origin_repo  # noqa: E402
 
 ROOT = origin_repo.ROOT
+PACKAGING = ROOT / "packaging/linux"
 POLL_SECONDS = 30
 WINDOWS = os.name == "nt"
 OS_NAME = "windows" if WINDOWS else "linux"
@@ -213,14 +215,23 @@ def menu_entry(where: Path) -> None:
         link.symlink_to(program)
     else:
         say(f"{link} is not a link, so it was left alone")
+    # The entry and icons of the package (packaging/linux/AppRun writes the
+    # same ones); a path in Exec is escaped once as an argument and once as
+    # a value.
     entry = where.parent / "applications/kyubi.desktop"
     entry.parent.mkdir(parents=True, exist_ok=True)
-    quoted = str(program).replace("\\", "\\\\").replace('"', '\\"')
+    value = str(program).replace("\\", "\\\\")
+    argument = re.sub(r'([\\"`$])', r"\\\1", str(program)).replace("%", "%%").replace("\\", "\\\\")
+    lines = (PACKAGING / "kyubi.desktop").read_text(encoding="utf-8").splitlines()
+    changed = {"Exec": f'Exec="{argument}"', "TryExec": f"TryExec={value}"}
     entry.write_text(
-        "[Desktop Entry]\nType=Application\nName=Kyubi\nComment=Matrix client\n"
-        f'Exec="{quoted}"\nTerminal=false\nCategories=Network;InstantMessaging;\n',
+        "".join(f"{changed.get(line.partition('=')[0], line)}\n" for line in lines if not line.startswith("#")),
         encoding="utf-8",
     )
+    for icon in sorted((PACKAGING / "icons").glob("*.png")):
+        to = where.parent / f"icons/hicolor/{icon.stem}x{icon.stem}/apps/kyubi.png"
+        to.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(icon, to)
 
 
 def install(source: Path, where: Path, commit: str) -> None:

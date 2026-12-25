@@ -119,7 +119,7 @@ What a change to the interface is asked, before it is done:
 - **In words:** does it say what it does without kyubi's own terms? The
   [glossary](architecture.md#glossary) is for the documents.
 
-| What someone with a mouse expects | State on 2026-12-22 |
+| What someone with a mouse expects | State on 2026-12-23 |
 |---|---|
 | A click shows a room in the same place as the last | built; a room that was written in stays as a tab, by decision (D99) |
 | Typing after a click on a room writes in its composer | built (D205) |
@@ -140,10 +140,13 @@ What a change to the interface is asked, before it is done:
 | The source panel copies with a button | built (D268) |
 | Dividers and docks' edges drag | built (D161) |
 | A tab closes with its X or a middle click, and moves by dragging | built (D100, D102) |
-| The empty window says what to click | built for the start panel (D205); a filter that matches nothing still offers no button |
+| The empty window says what to click | built for the start panel (D205) |
+| A filter is emptied by a button in its field, and by one where nothing matches | built 2026-12-23: the rooms, the members, the log, the settings and a new tab; the message search has the one in its field |
+| Verification opens in the one place too, and a click elsewhere does not end it | built 2026-12-23 (D811) |
+| One place has what is of no room: search everywhere, zoom, do not disturb, layouts, quit | built 2026-12-23: the menu of the mark in the window bar (D810) |
 
-[TODO.md](../TODO.md) has the items: "One place that a click opens into"
-and "What the mouse cannot do yet", under *Workspace*.
+[TODO.md](../TODO.md) has the items, done: "One place that a click opens
+into" and "What the mouse cannot do yet", under *Workspace*.
 
 ## What kyubi-core decides
 
@@ -481,11 +484,11 @@ a room in the navigator, `p` and `enter` open one, by the rules above
 navigator, `enter` focuses the preview, and a click puts the keyboard in
 the room's composer ([D200](architecture.md#decision-records), built on
 2026-12-22), as `i` in the navigator does (`navigator::Write`).
-Settings, the account manager and the Features view open as previews
-too, with focus (D205). Its title is in italics in the tab, in the
-header of a room without a tab bar and in the navigator's *On screen*,
-and its accessible name ends in "preview", the convention of VS Code's
-preview editors
+Settings, the account manager, the Features view (D205) and an account's
+verification (D811) open as previews too, with focus. Its title is in
+italics in the tab, in the header of a room without a tab bar and in the
+navigator's *On screen*, and its accessible name ends in "preview", the
+convention of VS Code's preview editors
 ([VS Code user interface](https://code.visualstudio.com/docs/editing/getting-started/userinterface),
 read 2026-11-28). The next preview from the same navigation panel
 replaces it, and so does a closed room that back or forward leads to
@@ -496,6 +499,8 @@ replaces it, and so does a closed room that back or forward leads to
   `panel::KeepOpen` (`shift-p`, the pin in a lone preview's header)
   keeps the panel;
 - it is moved or dragged;
+- it is a verification panel and something is done in it, a request
+  arrives, or it shows a recovery key (D811);
 - a draft is typed in it or quoted into it, or a message is sent from
   it;
 - its navigation panel's target link changes. Without this rule, a
@@ -1023,7 +1028,7 @@ each row:
 | `focus_dock(dock)`, `toggle_dock_focus()` | `focus_dock` focuses the dock's first group in `mru`, else its first group in reading order, showing the dock if hidden. It fails with `EmptyDock` on a dock with no panels. The toggle goes from the centre to the dock whose group comes first in `mru`; with none in `mru`, to the first non-empty dock in the order left, right, bottom; with every dock empty it fails with `NoDock`. From a dock it goes back to the centre's first group in `mru`, else the centre's first in reading order. |
 | `set_dock_visibility(dock, visibility)`, `resize_dock(dock, delta)` | Change a dock's visibility, or its size clamped to between its minimum and `DOCK_MAX`. Neither touches any tree. Hiding the dock that holds focus moves focus to the centre's most recent group. |
 | `link(link)`, `unlink(link)`, `clear_links(panel)`, `clear_incoming(group)` | Edit the link graph. A `Target` link replaces its source's previous one and fails with `NotNavigation` unless the source is a navigation panel or a timeline (whose target is its thread place), and with `SelfTarget` when `to` is the group that holds the source. Changing a navigation panel's target ends its preview. A `Filter` link fails with `Cycle` when it would close a cycle and with `Incompatible` for a pair the views do not support, an account-list link to a one-account panel included. `space l f` on an existing filter link calls `unlink`. `clear_incoming` removes the target links that name `group` (`space l shift-c`). |
-| `pin_preview(panel)` | Ends a panel's preview, or its thread mark (`panel::KeepOpen`). Nothing else but a move, a draft, a sent message or a changed target link ends a preview (D99). |
+| `pin_preview(panel)` | Ends a panel's preview, or its thread mark (`panel::KeepOpen`). Nothing else but a move, a draft, a sent message, something done in a verification panel (D811) or a changed target link ends a preview (D99). |
 | `reopen_closed()` | Takes the front of `closed` and opens it again: open-existing first, else as a tab at its old index in its old group if that group is still live, else in the default target. Fails with `NothingClosed` when the list is empty. |
 | `jump(back)`, `jump(forward)` | Walks `jumps`, which records each room, thread or space panel that receives focus, dropping the entries after `jump_at` as vim's jump list does. Back goes to the current entry when no tab group has it in front, and otherwise to the one before it; forward goes to the one after it. The entry's panel is focused when it is open. Otherwise a new panel takes the place of a preview, the first preview tab of the most recently focused centre group that holds one, and is the same navigation panel's preview; with no such preview it opens in the centre's most recent group (D205, both rules for back proposed). |
 | `undo()`, `redo()` | Restore the arrangement on top of `undo` (or `redo`) and push the current one onto the other stack. Every restored node gets a generation higher than any its slot has had, so a `NodeId` the shell held before the restore never resolves to a restored node, and `next_panel` keeps its current value, so no `PanelId` is reused. Panels the restored arrangement lacks are closed; panels it brings back are re-created by `kyubi-ui` from the specs it keeps for every key an undo entry names. |
@@ -4251,9 +4256,13 @@ mouse must reach by itself, is in
 | Mouse gesture | Keyboard equivalent |
 |---|---|
 | Drag a split divider (built 2026-12-21, D161) | `ctrl-w <`, `>`, `-`, `+`, `=`; the divider is also an accessibility `Splitter` with increment and decrement actions |
+| Double-click a split divider for sides of equal size (built 2026-12-23) | `ctrl-w =`, for the focused region |
 | Drag a tab, a lone room's header or an *On screen* row to another group or an edge | `alt-shift-h/j/k/l` (`ctrl-alt-shift` on macOS) in the `kyubi` preset; `ctrl-w shift-h/j/k/l`; `ctrl-shift-pageup/pagedown` within a group; `ctrl-w shift-v`/`shift-s` to split it out; `ctrl-w m` to merge |
 | Drag a group by the free part of its tab bar | `alt-shift` and an arrow (`ctrl-alt-shift` on macOS) in the `kyubi` preset; `ctrl-w m` to join the group before it; `space m shift-l`/`j`/`c` for a dock |
 | Drag a room from the navigator | `shift-enter` for a tab, `v` or `s` for a new group |
+| Click Kyubi's mark in the window bar (D810) | the key of each entry, which the menu shows, or the palette |
+| Press the X in a filter field, or *Clear the filter* where nothing matches | `escape` in the field |
+| *Mark all* under the members once one is marked | `secondary-a` in the member list |
 | Press the X of a tab, or of a lone room's header | `secondary-w` in the `kyubi` preset; `ctrl-w q` |
 | Middle-click a tab, a dock's too | the same in the centre; in a dock, *Close* in the panel's menu |
 | Double-click a tab, or press the pin in a lone preview's header | `shift-p` |
@@ -4305,7 +4314,7 @@ names the subject by its per-process key and `at` a place in the window.
 |---|---|
 | A message | open image and save file, where it holds one; reply, reply in thread, react, who reacted, emoji in this message, quote, forward, edit; copy text (or the selected text), select text, copy link, view source; show sender's profile, or show it to the right; "Did this notify?"; send again or give up what was not sent; pin or unpin, report message, report sender; delete |
 | A message in a thread panel | open image and save file, where it holds one; forward, edit, copy text, send again or give up what was not sent, delete |
-| A room | open, open in a new tab, to the right, below; search messages, room info; notifications, mute or take the mute off, "Does this room notify?"; settings, reset settings; leave |
+| A room | open, open in a new tab, to the right, below; search messages, room info; notifications, mute or take the mute off, "Does this room notify?"; settings, reset settings; report room; leave |
 | An invitation or a request to join | open and its places; room info; accept and decline, or withdraw |
 | A subspace | fold or unfold; notifications; settings, reset settings; leave |
 | A space's tab | show its rooms, use the usual order (a space with an order of its own), browse space; notifications; space settings, reset space settings; leave space |
@@ -4317,7 +4326,10 @@ names the subject by its per-process key and `at` a place in the window.
 | A dock, by its button in the window bar or the free part of its tab bar; the navigator | show or hide, auto-hide or stop |
 | The status bar | hide or show the keys, the log button, the accounts; keep messages; hide the bar |
 | A member | show profile, show it to the right; open direct chat, verify |
-| The composer of a room or a thread | insert an emoji, attach a file (in a room), send to several rooms |
+| The composer of a room or a thread | insert an emoji, attach a file and create a poll (in a room), send to several rooms |
+| The log, by a right click on a record or its "More" button (built 2026-12-23) | on a record: copy, copy redacted, show or hide its fields; by the button: follow the newest record or stop; both: select all; show errors only, warnings and errors, info, debug or every level; only the account used last; change what is logged, log as this run started |
+| A row of the account manager | what its account has on the rail |
+| Kyubi as a whole, by the mark in the window bar (D810; a click opens it too) | search the rooms of the focused account; new tab, reopen closed tab; do not disturb; zoom in, out, reset; layouts, reset the layout; inbox, accounts, settings, log, show the status bar while it is hidden; quit |
 
 - **It points at its subject**
   ([D492](architecture.md#decision-records)): a tip on the menu's edge

@@ -202,7 +202,7 @@ impl Workspace {
     /// The actions that would be refused, or would do nothing, if they ran
     /// now, for want of what is named with each. The palette leaves them
     /// out; their keys still say why.
-    fn idle(&self, cx: &App) -> Vec<&'static str> {
+    pub(super) fn idle(&self, cx: &App) -> Vec<&'static str> {
         let group = self.layout.focus();
         let panel = self.layout.focused_panel();
         let region = self.layout.region_of(group).unwrap_or(Region::Centre);

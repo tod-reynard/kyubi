@@ -40,16 +40,19 @@ Milestones M0–M5 are implemented and M6 is in progress (see
 | `fuzz/` | The fuzz targets, a third workspace on the nightly toolchain (`just fuzz`) |
 | `scripts/sweep.py` | Deletes build output cargo no longer uses (`just sweep`) |
 | `scripts/make-small-mark.py` | Draws the nine-stroke mark (D129): `docs/design/brand/kyubi-icon-mono.svg`, its bundled copy `crates/kyubi-ui/assets/icons/kamon.svg`, and the small application icon `kyubi-icon-small.svg`; run it with `python3` when its parameters change, then render `kyubi-icon-small.png` (1024 px) and make the `.ico` again |
-| `scripts/make-windows-icon.py` | Makes `crates/kyubi/resources/kyubi.ico`, the icon the `kyubi` binary's build script embeds, from the small icon at 48 px and below and the detailed icon above (D129); run it with `uv run --no-project --with pillow python scripts/make-windows-icon.py` when either changes |
+| `scripts/make-icons.py` | Makes `crates/kyubi/resources/kyubi.ico`, the icon the `kyubi` binary's build script embeds, and the Linux menu's `packaging/linux/icons/`, from the small icon at 48 px and below and the detailed icon above (D129); run it with `uv run --no-project --with pillow python scripts/make-icons.py` when either changes |
 | `scripts/check-target.sh`, `scripts/check-seed.py` | Name the worktree's own target directory for `just check`, and seed a new one from the main checkout's registry-crate units; `scripts/check-target-test.sh` tests both (`just check-target-test`) |
 | `scripts/check-plan.py` | Chooses the cargo stages of `just check` and the files of `just lint`'s format check from the changes since the merge base with `origin/master` (D83); `scripts/check-plan-test.py` tests it (`just check-plan-test`) |
 | `scripts/ctl-fetch.sh` | Installs CI's automation build of a pushed commit for a live session (`just ctl-fetch`; tested end to end with a launch on Windows, 2026-12-14) |
 | `scripts/land.py`, `scripts/app-install.py` | Land a feature through CI and install the landed app (D93; `just land`, `just app-install`); `scripts/land-test.py` tests both (`just land-test`) |
+| `scripts/release_build.py`, `scripts/build_paths.py` | The one way to make a release binary, and the check that it holds no path of the machine that built it (D801); `build_paths.py --self-test` tests the check |
+| `scripts/package.py`, `scripts/third_party.py`, `packaging/` | Make the Windows installer and the Linux AppImage from the built programs, with the licences of others, and try them on clean machines (D800; `packaging/windows/try.ps1`, `packaging/linux/try.py`) |
 | `scripts/attention.py` | Lists what no landing waits for: failed nightlies, issues workflows filed, security alerts (`just attention`) |
 | `docs/upstream.toml`, `scripts/upstream.py` | What kyubi waits for in other projects, and the check of it (D760; `just upstream`); `scripts/upstream-test.py` tests it (`just upstream-test`) |
 | `scripts/origin_repo.py` | Names this clone's own repository to `gh`, in a fork too (`just gh`) |
 | `REUSE.toml`, [LICENSES/](../LICENSES/) | REUSE licence metadata and texts |
 | `.github/workflows/ci.yml` | The full CI for Windows and Linux (macOS nightly, in `ci-macos.yml`); its `gate` job decides whether a commit may reach `origin/master` (D93) |
+| `.github/workflows/packages.yml` | Makes the installer and the AppImage from the programs `app.yml` built and tries them on new machines (D800) |
 | `.github/workflows/check.yml`, `check-verus.yml` | Feedback on a push to a working branch; gates nothing |
 | `.github/workflows/on-ci.yml` | Runs any command on a CI machine on request |
 | `.github/workflows/app.yml` | Builds the app `just app-install` installs, after each landing |

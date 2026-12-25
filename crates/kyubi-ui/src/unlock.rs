@@ -371,6 +371,8 @@ impl Unlock {
             Ask::Change => (Form::Change, None, Vec::new()),
             Ask::ToKeyring { keyring } => (Form::ToKeyring, Some(keyring), Vec::new()),
         };
+        // What the taskbar and the window switcher call it.
+        window.set_window_title(crate::notify::APP_NAME);
         let tokens = look(window, cx);
         cx.observe_global_in::<SystemContrast>(window, |this, window, cx| {
             this.tokens = look(window, cx);
