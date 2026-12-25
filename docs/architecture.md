@@ -12276,7 +12276,7 @@ split.
 - **A click opens a card** (**proposed**) over the messages, under the
   header, with the whole topic. Nothing moves, no panel opens and no
   split is made, so whoever only clicks stays in the one conversation
-  (D200). `timeline::ShowTopic` (`space o t`, the panel's menu, the
+  (D200). `timeline::ShowTopic` (`space o d`, the panel's menu, the
   palette) opens and closes it as the click does. `escape`, its button
   and a press elsewhere close it. It leaves the keys with the messages
   and scrolls with `pagedown` and `pageup`. Its buttons lead to the room
@@ -12287,9 +12287,10 @@ split.
   event has the plain `topic` and, since Matrix 1.15, `m.topic`, a list
   of the same text in several forms
   ([Matrix 1.20](https://spec.matrix.org/v1.20/client-server-api/#mroomtopic),
-  read 2026-12-25). An empty `topic` is no topic, whatever `m.topic`
-  holds. Otherwise the first form kyubi understands counts, which is
-  plain text or HTML with text in it, and `topic` where there is none.
+  read 2026-12-25). A `topic` that is empty or white space alone is no
+  topic, whatever `m.topic` holds. Otherwise the first form kyubi
+  understands counts, which is plain text or HTML with text in it, and
+  `topic` where there is none.
 - **Formatting is a message's.** The same sanitizer and the same drawing
   as a message's: nothing is fetched, a custom emoji is its name, a
   spoiler is masked until it is pressed, and a link is asked about and

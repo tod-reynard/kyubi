@@ -130,9 +130,9 @@ panel draw.
 
 ### Timeline
 
-- The **header** has the room's avatar, its name, its topic, and whether
-  it is encrypted, in words. The account is its colour down the left
-  edge.
+- The **header** has the room's avatar, its name, one line of its topic,
+  which a click shows whole in a card, and whether it is encrypted, in
+  words. The account is its colour down the left edge.
 - A **message** is its sender's avatar, name and user ID, with the time
   at the row's right edge, over its text; all of them stand on one
   baseline, the same device pixel row (D125, D126). The time comes last,

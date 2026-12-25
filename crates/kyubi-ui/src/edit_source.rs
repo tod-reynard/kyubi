@@ -96,6 +96,28 @@ pub(crate) fn nameless_draft(body: &str, html: Option<&str>, hides: bool) -> Opt
     draft_by(&ways, Units::Named, body, html, hides, true).map(|draft| draft.text)
 }
 
+/// The Markdown a room's topic is edited from, and whether sending it gives
+/// the topic again (D950). `typed` is the plain text its sender gave with
+/// `html`, and `text` what it says, with what `hides` in it masked.
+pub(crate) fn topic_draft(
+    typed: &str,
+    html: Option<&str>,
+    hides: bool,
+    text: &str,
+) -> (String, bool) {
+    let ways = [(false, false), (false, true)];
+    // A custom emoji has no Markdown a topic is sent from: it stays as its
+    // name.
+    for units in [Units::Kept, Units::EmojiNamed] {
+        let draft = draft_by(&ways, units, typed, html, hides, true);
+        if let Some(draft) = draft.filter(|draft| draft.mentions.is_empty()) {
+            let kept = units == Units::Kept && gives(&draft, &Laid::of(typed, html), true);
+            return (draft.text, kept);
+        }
+    }
+    (text.to_owned(), false)
+}
+
 /// What stays of the pieces of a message that stand for something else.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Units {
@@ -1206,6 +1228,35 @@ mod tests {
             let draft = nameless_draft("x", Some(&html), hides);
             assert_eq!(draft.as_deref(), Some(text), "{html}");
         }
+    }
+
+    /// A topic starts from what its sender typed where that gives it again,
+    /// and from Markdown made of it otherwise. A custom emoji, a colour and a
+    /// spoiler's reason have none, which is said (D950).
+    #[test]
+    fn a_topic_starts_from_markdown_and_says_what_is_lost() {
+        let draft = |typed: &str, html: Option<&str>, text: &str| {
+            let hides = html.is_some_and(|h| h.contains("data-mx-spoiler"));
+            topic_draft(typed, html, hides, text)
+        };
+        let whole = |text: &str| (text.to_owned(), true);
+        let part = |text: &str| (text.to_owned(), false);
+        let bold = Some("<b>Tea</b> time");
+        assert_eq!(draft("__Tea__ time", None, "x"), whole(r"\_\_Tea\_\_ time"));
+        assert_eq!(draft("**Tea** time", bold, "x"), whole("**Tea** time"));
+        assert_eq!(draft("Tea time", bold, "x"), whole("**Tea** time"));
+        assert_eq!(draft("Tea & trains", None, "x"), whole("Tea & trains"));
+        let hana = "<a href=\"https://matrix.to/#/@hana:example.org\">Hana</a>";
+        assert_eq!(
+            draft("Ask Hana", Some(&format!("Ask {hana}")), "x"),
+            whole("Ask [Hana](https://matrix.to/#/@hana:example.org)")
+        );
+        let emoji = "<b>Tea</b> <img data-mx-emoticon src=\"mxc://example.org/a\" alt=\":cup:\">";
+        assert_eq!(draft("Tea :cup:", Some(emoji), "x"), part("**Tea** :cup:"));
+        let coloured = "<span data-mx-color=\"#ff0000\">Tea</span>";
+        assert_eq!(draft("Tea", Some(coloured), "x"), part("Tea"));
+        let reason = "<span data-mx-spoiler=\"the end\">rain</span>";
+        assert_eq!(draft("rain", Some(reason), "[Spoiler]"), part("[Spoiler]"));
     }
 
     /// Formatting no Markdown makes is lost, and only a message that hides

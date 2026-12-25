@@ -26,6 +26,7 @@ use kyubi_matrix::account::room_admin::{
     RoomEvent, Servers,
 };
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
+use kyubi_matrix::account::topic::Topic;
 use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::AcctId;
 
@@ -605,7 +606,7 @@ fn a_ban_from_a_space_takes_in_its_rooms(cx: &mut TestAppContext) {
 
 /// What room 1 is set to: the account is an administrator with level
 /// `own`, two servers have people there and one is shut out.
-fn room(own: i64) -> RoomAdmin {
+pub(super) fn room(own: i64) -> RoomAdmin {
     let server = |name: &str, members, own| MemberServer {
         name: name.to_owned(),
         members,
@@ -615,7 +616,7 @@ fn room(own: i64) -> RoomAdmin {
     RoomAdmin {
         space: false,
         name: Some("Garden".to_owned()),
-        topic: Some("Plants".to_owned()),
+        topic: Topic::plain("Plants"),
         now: RoomNow {
             encrypted: false,
             join: JoinRule::Invite,
@@ -1175,7 +1176,7 @@ fn a_name_with_a_line_break_is_no_change(cx: &mut TestAppContext) {
     open_manage(&workspace, cx, 100);
     let mut now = room(100);
     now.name = Some("Kitchen\n\tgarden".to_owned());
-    now.topic = Some("Plants\r\nand\ttools".to_owned());
+    now.topic = Topic::plain("Plants\r\nand\ttools");
     deliver(&workspace, cx, now);
     assert_eq!(managed(&workspace, cx).changes, 0);
     let mut now = room(100);

@@ -2032,6 +2032,10 @@ mod person;
 /// The search view and the room info view.
 mod search;
 
+/// A room's topic: its card, its formatting and its field
+/// (`view_tests/topics.rs`, D950).
+mod topics;
+
 /// The quick switcher (`view_tests/switcher.rs`, D370).
 mod switcher;
 

@@ -278,6 +278,7 @@ mod threads;
 mod threads_view;
 mod timeline_list;
 mod timeline_view;
+mod topic;
 mod trust_mark;
 mod typed_in;
 mod typing;
@@ -351,6 +352,7 @@ pub use status::ActionAnswer;
 use status::{Serial, StatusLine};
 pub use text_dialog::actions as message_text_actions;
 pub use threads::actions as thread_select_actions;
+pub use topic::actions as topic_actions;
 pub use unsent::actions as unsent_actions;
 pub use verification::actions as verification_actions;
 pub use vim::actions as vim_actions;
@@ -657,6 +659,8 @@ pub struct Workspace {
     search: search::SearchUi,
     /// The room info views (`room_info.rs`).
     room_info: room_info::RoomInfoUi,
+    /// The topics' open cards and revealed spoilers (D950).
+    topics: topic::TopicsUi,
     /// The person views (`person.rs`).
     person: person::PersonUi,
     /// The source panels (`source.rs`).
@@ -901,6 +905,7 @@ impl Workspace {
             manage: manage::ManageUi::default(),
             search: search::SearchUi::default(),
             room_info: room_info::RoomInfoUi::default(),
+            topics: topic::TopicsUi::default(),
             person: person::PersonUi::default(),
             source: source::SourceUi::default(),
             log: log_view::LogUi::default(),
@@ -3184,6 +3189,9 @@ impl Workspace {
                 }
                 PanelKind::Timeline(..) if self.link_asking(panel.raw()) => "Timeline link_asking",
                 PanelKind::Timeline(..) if self.dialog_open(panel.raw()) => "Timeline dialog_open",
+                PanelKind::Timeline(..) if self.topics.is_open(panel.raw()) => {
+                    "Timeline topic_open"
+                }
                 PanelKind::Timeline(..) if self.card_open(panel.raw()) => "Timeline reactions_open",
                 PanelKind::Timeline(..) => "Timeline",
                 PanelKind::Settings(_) if self.asks_room_reset(panel.raw()) => {
@@ -3212,10 +3220,14 @@ impl Workspace {
                     "Navigation Members chat_asking"
                 }
                 PanelKind::Members(..) => "Navigation Members",
+                PanelKind::Manage(..) if self.link_asking(panel.raw()) => "Manage link_asking",
                 PanelKind::Manage(..) if self.manage.asking(panel.raw()) => "Manage manage_asking",
                 PanelKind::Manage(..) if self.manage.busy(panel.raw()) => "Manage manage_saving",
                 PanelKind::Manage(..) => "Manage",
                 PanelKind::Search(..) => "Navigation MessageSearch",
+                PanelKind::RoomInfo(..) if self.link_asking(panel.raw()) => {
+                    "Navigation RoomInfo link_asking"
+                }
                 PanelKind::RoomInfo(..) => "Navigation RoomInfo",
                 PanelKind::Person(..) if self.person_chat_asking(panel.raw()) => {
                     "Navigation Person chat_asking"
@@ -3821,6 +3833,7 @@ impl Render for Workspace {
         self.reconcile_manage(window, cx);
         self.reconcile_search(window, cx);
         self.reconcile_room_info();
+        self.reconcile_topics(cx);
         self.reconcile_people(cx);
         self.reconcile_verification(window, cx);
         self.reconcile_browsers();
@@ -4941,6 +4954,29 @@ impl Render for Workspace {
             )
             .on_action(cx.listener(|this, _: &search::actions::LoadOlder, _, cx| {
                 this.load_older_found(cx);
+            }))
+            .on_action(cx.listener(|this, _: &topic::actions::ShowTopic, _, cx| {
+                this.show_topic(cx);
+            }))
+            .on_action(cx.listener(|this, _: &topic::actions::Close, _, cx| {
+                this.close_topic(cx);
+            }))
+            .on_action(cx.listener(|this, _: &topic::actions::ScrollDown, _, cx| {
+                this.scroll_topic(true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &topic::actions::ScrollUp, _, cx| {
+                this.scroll_topic(false, cx);
+            }))
+            .on_action(cx.listener(|this, a: &topic::actions::OpenLink, w, cx| {
+                this.open_topic_link(a, w, cx);
+            }))
+            .on_action(
+                cx.listener(|this, a: &topic::actions::ToggleSpoilers, _, cx| {
+                    this.toggle_topic_spoilers(a, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &topic::actions::Edit, w, cx| {
+                this.edit_topic(w, cx);
             }))
             .on_action(cx.listener(|this, _: &room_info::actions::Open, w, cx| {
                 this.open_room_info(w, cx);

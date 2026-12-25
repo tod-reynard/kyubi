@@ -334,7 +334,7 @@ impl Workspace {
     /// account.
     fn take_link(&mut self) -> Option<(u64, usize, LinkAsk)> {
         let panel = self.layout.focused_panel();
-        let account = self.message_panel(panel)?.account;
+        let account = self.panel_account(panel)?;
         let ask = self.timeline_ui.get_mut(&panel.raw())?.link.take()?;
         Some((panel.raw(), account, ask))
     }
@@ -499,7 +499,12 @@ impl Workspace {
         let ask = self.timeline_ui.get(&p)?.link.as_ref()?;
         let t = &self.tokens;
         let text = ask.text();
-        let id = format!("kyubi.panel.{}.{p}.link", self.message_view(p));
+        let view = match self.panel_numbered(p).map(|panel| self.panel_kind(panel)) {
+            Some(PanelKind::RoomInfo(..)) => super::room_info::ROOM_INFO_VIEW,
+            Some(PanelKind::Manage(..)) => super::manage::MANAGE_VIEW,
+            _ => self.message_view(p),
+        };
+        let id = format!("kyubi.panel.{view}.{p}.link");
         Some(
             self.question(Role::AlertDialog, &id, text.clone())
                 .child(crate::emoji::text(text))

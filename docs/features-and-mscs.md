@@ -715,8 +715,9 @@ differs between the rooms named. Whom the menu offers follows the
 command too: the banned for `/unban`, and the people of the room `--in`
 named last. `/topic` and `/roomname` change one room at once and list
 several first; there `--in` with a space means that space alone, since
-one name for all of its rooms is never meant. The draft of a command
-that could not be carried out stays in the composer.
+one name for all of its rooms is never meant. A topic is Markdown
+([D950](architecture.md#decision-records)). The draft of a command that
+could not be carried out stays in the composer.
 
 A command is described by its table, which the core's reader
 ([verification.md §114](verification.md#114-the-command-language)), the
@@ -2625,6 +2626,7 @@ with what each one reveals and how each network policy routes it.
 | 2545 | Image packs | v1.19 | `m.room.image_pack`, `m.image_pack.rooms`, `m.sticker`, `data-mx-emoticon` / `im.ponies.room_emotes`, `im.ponies.emote_rooms`, `im.ponies.user_emotes` | `matrix_sdk_ui::image_packs::image_packs`; `Timeline::send` for a sticker | core | core | Built 2026-12-23: custom emoji and stickers are shown and sent, and both forms of the names are read ([D510 to D512](architecture.md#decision-records)). kyubi writes no pack. v1.19 has no per-user pack type, only references to room packs ([spec](https://spec.matrix.org/v1.19/client-server-api/#image-packs)) |
 | 4027 | Custom images in reactions | open (2026-12-23, [PR](https://github.com/matrix-org/matrix-spec-proposals/pull/4027)) | an `mxc://` address as the `key` of an `m.annotation`; its `shortcode` / `com.beeper.reaction.shortcode` | `Timeline::toggle_reaction`, which takes the key alone | core | core | Built 2026-12-23: shown and sent, by the address alone. The shortcode is neither sent nor read: the SDK's timeline does not give it out |
 | 1767 | Extensible events | FCP done, spec PR missing; sub-MSCs in review | `m.text` blocks / prefix `org.matrix.msc1767`, room version `org.matrix.msc1767.10` | none (ruma `unstable-extensible-events`) | fallback renderer | later (read); not planned (send) | The fallback reads `m.text` |
+| 3765 | Rich text in topics | v1.15 | `m.topic` in `m.room.topic` / `org.matrix.msc3765.topic` | ruma's `RoomTopicEventContent::html`; `Room::topic` gives the plain `topic` alone | core | core | Built 2026-12-25 ([D950](architecture.md#decision-records)): read by the stable name, written in both forms from Markdown |
 | 3489 (+3488) | Live location | In review | `m.beacon_info`, `m.beacon` / `org.matrix.msc3672.beacon_info`, `org.matrix.msc3672.beacon`, `org.matrix.msc3488.*` keys | `Room::start_live_location_share`, `stop_live_location_share`, `send_location_beacon`, `live_locations_observer`; `MsgLikeKind::LiveLocation` | `location` | later | Experimental, off by default, `tighten-only`. Coordinates shown as text; map tiles only on click, after the egress review ([third parties](#modules-that-reach-third-parties)) |
 | 4140 | Delayed events | v1.20 | `m.delayed_events` capability / flag `org.matrix.msc4140` (+`.stable`), `…/unstable/org.matrix.msc4140/…` | `SendRawMessageLikeEvent::into_delayed`, `SendRawStateEvent::into_delayed`, `Client::update_delayed_event` | `calls` (infra); `scheduled_send` | later | Capability checked per account |
 | 4354 | Sticky events | v1.20 | ruma `StickyObject { duration_ms }`, max 1 h (research records `sticky_duration_ms`; wire key unchecked) / flag `org.matrix.msc4354` | `with_sticky_duration`, `Client::supports_sticky_events` (feature `unstable-msc4354`) | `calls` (infra) | later | |

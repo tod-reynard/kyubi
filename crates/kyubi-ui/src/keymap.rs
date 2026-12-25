@@ -48,6 +48,7 @@ use crate::workspace::message_text_actions as message_text;
 use crate::workspace::reactions_actions as reactions;
 use crate::workspace::room_settings_actions as room_settings;
 use crate::workspace::source_actions as source;
+use crate::workspace::topic_actions as topic;
 
 /// One binding of the default keymap, as the table writes it.
 pub struct DefaultBinding {
@@ -425,6 +426,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // While the card of who reacted, or of the emoji, is open and no dialog
     // is.
     const REACTED: &str = "(Timeline || ThreadPanel) && reactions_open && !Input";
+    // While the card of the room's topic is open, and nothing completes what
+    // is typed.
+    const TOPIC: &str = "Timeline && topic_open && !Input";
+    const TOPIC_WRITING: &str = "(Timeline && topic_open) > (Composer && !completing) > Input";
     const EVENT: &str = "EventPanel && !Input";
     // The panels that show messages, whose rich text acts in each (D136).
     const MESSAGES: &str = "(Timeline || ThreadPanel || EventPanel) && !Input";
@@ -777,6 +782,13 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("escape", reactions::Close, REACTED),
         all("pagedown", reactions::ScrollDown, REACTED),
         all("pageup", reactions::ScrollUp, REACTED),
+        // The topic's card (`topic.rs`), which leaves the keys with the
+        // messages or the composer (D950).
+        vim("space o d", topic::ShowTopic, TL),
+        all("escape", topic::Close, TOPIC),
+        all("pagedown", topic::ScrollDown, TOPIC),
+        all("pageup", topic::ScrollUp, TOPIC),
+        all("escape", topic::Close, TOPIC_WRITING),
         // The source panel's copy and its scrolling (`source.rs`); its
         // paging keys wait on Q272, as the timeline's do.
         bare("g c", accounts::CopySource, SOURCE),
@@ -914,8 +926,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // which the panel's context names `link_asking` while it waits.
     {
         use crate::workspace::link_actions as link;
-        const LINK: &str = "(Timeline || ThreadPanel || EventPanel || MediaViewer) \
-                            && link_asking && !Input";
+        const LINK: &str = "(Timeline || ThreadPanel || EventPanel || MediaViewer || RoomInfo \
+                            || Manage) && link_asking && !Input";
         rows.extend([
             all("enter", link::Confirm, LINK),
             all("ctrl-c", link::Copy, LINK),
@@ -1348,7 +1360,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // `escape` goes back to the lines, and saving works from everywhere.
     {
         use crate::workspace::manage_actions as manage;
-        const LINES: &str = "Manage && !Input && !manage_asking && !manage_saving";
+        const LINES: &str = "Manage && !Input && !manage_asking && !manage_saving \
+                             && !link_asking";
         const OPEN: &str = "Manage && !manage_asking && !manage_saving";
         const ASKING: &str = "Manage && manage_asking && !Input";
         const SAVING: &str = "Manage && manage_saving && !Input";

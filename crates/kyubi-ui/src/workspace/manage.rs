@@ -51,13 +51,15 @@ use kyubi_matrix::account::room_admin::{
     EditAnswer, EditKind, LevelChange, LevelName, Levels, Question, RoomAdmin, RoomChange,
     RoomEdit, Servers, ServersEdit, entry_of, fault_of,
 };
-use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::account::rows::{RoomKey, may_hold_spoiler};
 
 use super::acting::{ROLES, counted};
 use super::people::listed;
+use super::room_commands::SPOILER_TOO_LONG;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace, move_in};
 use crate::accounts::Reader;
+use crate::edit_source::topic_draft;
 use crate::snapshot::{ManageLineSnap, ModelSnap};
 
 /// The view name in accessibility IDs and saved windows, and its key
@@ -660,6 +662,10 @@ pub(super) struct PanelState {
     /// What the name and the topic fields held once they were filled, which
     /// is not always what the room has: a field takes no line break.
     filled: Option<(String, String)>,
+    /// Whether the topic's field gives all of its formatting again.
+    pub(super) topic_whole: bool,
+    /// Whether the keys go to the topic's field once the room was read.
+    writes_topic: bool,
     pub(super) draft: Draft,
     /// What was saved and not heard back from the room yet: shown as it was
     /// saved, and no change any more.
@@ -693,6 +699,11 @@ impl PanelState {
         if let Some(saving) = &self.saving {
             saving.drop_check();
         }
+    }
+
+    /// The account and the room it is of.
+    pub(super) const fn at(&self) -> (usize, RoomKey) {
+        self.at
     }
 
     /// The room it is of.
@@ -786,6 +797,9 @@ fn answer_text(change: &RoomChange, answer: &EditAnswer, admin: &RoomAdmin) -> O
         }
         EditAnswer::NoSpace => {
             return Some("The room is in no space whose members could be let in.".to_owned());
+        }
+        EditAnswer::SpoilerTooLong => {
+            return Some(format!("{what} is not saved: {SPOILER_TOO_LONG}."));
         }
         EditAnswer::Failed(failure) => failure,
     };
@@ -978,6 +992,10 @@ impl Workspace {
             if now.present.is_err() {
                 now.present = was.present;
             }
+            // The same topic keeps what was made of it to draw it.
+            if now.topic == was.topic {
+                now.topic = was.topic;
+            }
         }
         *held = Some(outcome);
         for state in self.manage.panels.values_mut().filter(|s| s.at == at) {
@@ -997,7 +1015,11 @@ impl Workspace {
             return;
         };
         let mut name = admin.name.clone().unwrap_or_default();
-        let mut topic = admin.topic.clone().unwrap_or_default();
+        let (mut topic, whole) = admin.topic.as_ref().map_or((String::new(), true), |topic| {
+            let html = topic.html.as_deref();
+            let hides = html.is_some_and(may_hold_spoiler);
+            topic_draft(&topic.typed, html, hides, &topic.text)
+        });
         let (was_name, was_topic) = state.filled.clone().unwrap_or_default();
         let first = state.filled.is_none();
         if first
@@ -1016,6 +1038,7 @@ impl Workspace {
             field.update(cx, |field, cx| field.set_value(topic, window, cx));
             topic = state.topic.read(cx).value().to_string();
         }
+        state.topic_whole = whole;
         state.filled = Some((name, topic));
         let draft = &mut state.draft;
         for kind in state.saved.drain(..) {
@@ -1034,6 +1057,42 @@ impl Workspace {
         }
         settle(draft, admin);
         self.relist(panel, cx);
+        if self.layout.focused_panel().raw() == panel {
+            self.write_topic_now(window, cx);
+        }
+    }
+
+    /// Puts the keys in the topic's field of the focused Manage view, at once
+    /// or once the room was read.
+    pub(super) fn write_topic(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some((panel, ..)) = self.managed() else {
+            return;
+        };
+        if let Some(state) = self.manage.panels.get_mut(&panel) {
+            state.writes_topic = true;
+            if !state.lines.is_empty() {
+                self.write_topic_now(window, cx);
+            }
+        }
+    }
+
+    /// [`Self::write_topic`], where it was asked for and nothing has taken
+    /// the keys since.
+    fn write_topic_now(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let held = self.holds_the_keys();
+        let Some((panel, ..)) = self.managed() else {
+            return;
+        };
+        let Some(state) = self.manage.panels.get_mut(&panel) else {
+            return;
+        };
+        if !std::mem::take(&mut state.writes_topic) || held {
+            return;
+        }
+        if let Some(line) = state.lines.iter().position(|line| *line == Line::Topic) {
+            state.selected = line;
+            self.edit_line(window, cx);
+        }
     }
 
     /// Makes panel `panel`'s lines again, with how each server among them
@@ -2442,6 +2501,8 @@ fn new_panel(
         numbering: None,
         stale: true,
         filled: None,
+        topic_whole: true,
+        writes_topic: false,
         draft: Draft::default(),
         saved: Vec::new(),
         saving: None,

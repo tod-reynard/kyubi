@@ -22,6 +22,7 @@ use kyubi_matrix::account::search::{
     Found, Older, SearchCommand, SearchEvent, SearchResults, SearchScope,
 };
 use kyubi_matrix::account::spaces::JoinRule;
+use kyubi_matrix::account::topic::Topic;
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::KeymapPreset;
 use tokio::sync::oneshot;
@@ -369,10 +370,11 @@ fn a_search_says_how_far_it_reached(cx: &mut TestAppContext) {
     assert!(!model.contains("example.org"), "{model}");
 }
 
-fn details() -> RoomDetails {
+pub(super) fn details() -> RoomDetails {
     RoomDetails {
         name: "general".to_owned(),
-        topic: Some("Tea and trains".to_owned()),
+        topic: Topic::plain("Tea and trains"),
+        may_set_topic: false,
         face: Face::default(),
         address: Some("#general:example.org".to_owned()),
         id: "!general:example.org".to_owned(),
@@ -520,7 +522,7 @@ fn a_long_room_info_scrolls_by_key(cx: &mut TestAppContext) {
     cx.run_until_parked();
     workspace.update(cx, |ws, cx| {
         let mut long = details();
-        long.topic = Some("Tea and trains\n".repeat(200));
+        long.topic = Topic::plain(&"Tea and trains\n".repeat(200));
         ws.room_info_event(
             0,
             RoomInfoEvent::Read {

@@ -353,6 +353,14 @@ impl Workspace {
             self.room_in_focus().is_some(),
             &["search::InRoom", "room_info::Open"],
         );
+        needs(self.has_topic_to_show(), &["timeline::ShowTopic"]);
+        needs(self.may_set_topic(), &["topic::Edit"]);
+        needs(
+            self.topic_with_spoilers(None).is_ok(),
+            &["topic::ToggleSpoilers"],
+        );
+        let link = super::topic::actions::OpenLink::default();
+        needs(self.find_topic_link(&link).is_ok(), &["topic::OpenLink"]);
         needs(!self.accounts.is_empty(), &["search::InAccount"]);
         needs(self.search_selected(panel.raw()), &["search::Open"]);
         needs(self.search_has_room(panel), &["search::ToggleScope"]);

@@ -3453,6 +3453,12 @@ lets it in. Each list shows 60 entries or servers at most; what is typed
 there narrows a longer one. By mouse every value, box and button is a
 control of its own.
 
+The topic is written as Markdown, whatever `composer.markdown` says of
+the room's messages (D950). Its field starts from the Markdown that
+gives the topic again; where no Markdown does, a line under the field
+says that saving a change loses the rest of the formatting. A topic that
+hides something and is too long to be sent with formatting is not sent.
+
 A changed line has a dot, and a bar at the foot counts the changes. A
 save asks the account what each would do first: if the core refuses one,
 nothing is sent and the foot says why; what it asks about stands in one
@@ -3531,11 +3537,12 @@ messages are redacted unless values are asked for.
 ([D362](architecture.md#decision-records), `workspace/room_info.rs`,
 `kyubi-matrix`'s `account/room_info.rs`). `room_info::Open`
 (`space o i`, a timeline's info button, a room's menu, the palette)
-opens it for the room in focus. It shows the avatar, name and whole
-topic, how many members there are, whether messages are encrypted, who
-can join and who can read earlier messages, the account's own role, the
-room's version, its address and its room ID. Buttons lead to the search,
-the members, the [Manage view](#manage-view) and, once the account has
+opens it for the room in focus. It shows the avatar, name and
+[whole topic](#the-topic), with a button to change it for whoever may,
+how many members there are, whether messages are encrypted, who can join
+and who can read earlier messages, the account's own role, the room's
+version, its address and its room ID. Buttons lead to the search, the
+members, the [Manage view](#manage-view) and, once the account has
 joined, the room's own settings (`room::OpenSettings`, D146). It follows
 the room while it is open and sends nothing but, at most, the fetch of
 the room's avatar.
@@ -3548,8 +3555,9 @@ the room's avatar.
 | `j` / `k`, `down` / `up` | scroll by a line, with the source panel's actions (`source::ScrollDown`, `source::ScrollUp`) |
 | `g g` / `shift-g`, `home` / `end` | scroll to the start or the end (`source::ScrollToTop`, `source::ScrollToBottom`) |
 
-Key context `Navigation RoomInfo`. The address and the room ID are drawn
-and copied, and are in no label, accessibility ID or snapshot (D92).
+Key context `Navigation RoomInfo`, with `link_asking` while a link of
+the topic asks. The address and the room ID are drawn and copied, and
+are in no label, accessibility ID or snapshot (D92).
 
 #### Profile
 
@@ -4239,6 +4247,7 @@ mouse must reach by itself, is in
 | The title bar's back and forward buttons, or the mouse's own (D205, D494) | `alt-left` and `alt-right`, on macOS `cmd-[` and `cmd-]`; `ctrl-o` and `ctrl-i` too with Vim keys |
 | Click a subspace (folds or unfolds it) | `z`, or `h` and `l`, in the navigator |
 | Click a timeline's members button | `m` |
+| Click the topic in a timeline's header (D950) | `space o d`, or the palette |
 | Click a timeline's search or info button | `/` or `secondary-f`; `space o i`, or the palette |
 | Click a message a search found | `enter`, `o` or `l` on it |
 | Scroll the timeline | `j`/`k`, `ctrl-d`/`ctrl-u`, `pageup`/`pagedown`, `g g`, `shift-g` |
@@ -5319,6 +5328,46 @@ Where each reader stands, the order and the number of avatars are
 SDK's receipts and the account's stored member list. A name or avatar
 that changes is drawn at once. The snapshot's rows have the number as
 `readers` (automation protocol 38).
+
+### The topic
+
+The header of a room has one line of its topic, without formatting. A
+click on it shows all of it in a card over the messages, under the
+header ([D950](architecture.md#decision-records)); another click closes
+it, and so does `escape`, its button or a press elsewhere. Nothing moves
+and nothing opens. From the keys it is `timeline::ShowTopic`
+(`space o d`, "Show the topic" in the menu of the room's panel, the
+palette).
+
+| Keys | Where | Action |
+|---|---|---|
+| `space o d` | a timeline | show the topic, or close it (`timeline::ShowTopic`), as a click on it does |
+| `escape` | the messages or the composer, while the card is open and nothing completes what is typed | close it (`topic::Close`) |
+| `pagedown` / `pageup` | the messages, while the card is open | scroll it (`topic::ScrollDown`, `topic::ScrollUp`) |
+
+- **It takes no keys** from the messages or the composer, and has at
+  most three fifths of the panel's height; a longer topic scrolls.
+- **Formatting is drawn as in a message**, here, in the
+  [room info](#room-info) and, for whoever cannot change it, in the
+  [Manage view](#manage-view). A spoiler is masked until it is pressed
+  (`topic::ToggleSpoilers`), for that panel alone. A link asks and opens
+  as one in a message does (`topic::OpenLink`), with its question in the
+  same panel; hint mode reaches both. A custom emoji is its name, and
+  nothing is fetched.
+- **Its buttons** lead to the room info and, where the account may
+  change the topic, to the field that does: `topic::Edit` ("Change the
+  topic" in the palette) opens the Manage view with the keys there.
+- An invitation has no card: its page says the whole topic.
+
+While the card is open the panel's key context is `Timeline topic_open`.
+Accessibility IDs `kyubi.panel.timeline.<p>.topic` for the line in the
+header, a `Button` that says whether it is expanded, `.topic_card` with
+`.edit`, `.info` and `.close`, and `.topic_text` with `.link.<n>` and
+`.spoiler.<block>.<n>`, which room info and the Manage view have too.
+
+*Built (2026-12-25):* `workspace/topic.rs` and
+`workspace/rich_rows/topic_text.rs`, over `kyubi-matrix`'s
+`account/topic.rs`.
 
 ### Who reacted
 

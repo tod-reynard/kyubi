@@ -51,6 +51,7 @@ use super::room_sidebar::{self, keeps_keys};
 use super::row_actions::{Pointed, PointedAt};
 use super::row_readers::{self, Group};
 use super::runs::{self, Run};
+use super::topic::one_line;
 use super::{
     DrawnRows, Workspace, labels, row_actions, row_notes, send_as, thread_rows, trust_mark,
     who_reacted,
@@ -490,6 +491,7 @@ impl Workspace {
                     .min_h_0()
                     .child(self.beside(p, cx).draw(messages, below, sidebar)),
             )
+            .children(self.render_topic_card(panel, account, room, cx))
             .child(self.render_drop_hint(dropped))
             .into_any_element()
     }
@@ -577,17 +579,22 @@ impl Workspace {
         room: RoomKey,
         model: &AccountModel,
         room_name: &str,
-        cx: &App,
+        cx: &Context<'_, Self>,
     ) -> AnyElement {
         let t = &self.tokens;
         let p = panel.raw();
         let alone = self.alone(panel);
         let preview = self.layout.is_preview(panel);
+        // Of a room the account is not in, its members and threads are not
+        // to be had, and the invitation says nothing of its encryption.
+        let joined = !self.not_joined_yet(account, room);
         let entry = Self::timeline_entry(model, room);
-        let topic = entry.and_then(|e| e.topic.as_deref()).map(|topic| {
-            // One line: a topic's own line breaks would grow the header.
-            topic.split_whitespace().collect::<Vec<_>>().join(" ")
-        });
+        // One line: a topic's own line breaks would grow the header.
+        let topic = if joined {
+            self.topic_text(account, room).map(one_line)
+        } else {
+            entry.and_then(|e| e.topic.as_deref()).map(one_line)
+        };
         let face = entry.map_or_default(|e| e.face);
         let tooltip = match entry {
             Some(entry) => format!(
@@ -617,9 +624,6 @@ impl Workspace {
             )
         };
         let shown = self.sidebar_on(p, SidebarList::Members);
-        // Of a room the account is not in, its members and threads are not
-        // to be had, and the invitation says nothing of its encryption.
-        let joined = !self.not_joined_yet(account, room);
         let dock = self
             .layout
             .group_of(panel)
@@ -698,11 +702,12 @@ impl Workspace {
             .text_color(t.text_muted)
             .child(div().h_full().w(px(1.)))
             .children(topic.map(|topic| {
-                div()
-                    .flex_1()
-                    .min_w(scaled(90.))
-                    .truncate()
-                    .child(crate::emoji::text(topic))
+                let line = div().flex_1().min_w(scaled(90.)).truncate();
+                if !joined {
+                    // The invitation below says all of it.
+                    return line.child(crate::emoji::text(topic)).into_any_element();
+                }
+                self.topic_button(line, p, topic, cx).into_any_element()
             }));
         let mut buttons = Buttons::default();
         if let Some(keep) = keep {

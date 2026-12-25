@@ -738,6 +738,27 @@ pub(crate) const ROWS: &[Row] = &[
         "Search the messages of this room",
     ),
     one(ROOM, ANYWHERE, "room_info::Open", "Show room info"),
+    found_by(
+        ROOM,
+        IN_TIMELINE,
+        "timeline::ShowTopic",
+        "Show or close the whole topic",
+        "description about",
+    ),
+    found_by(
+        ROOM,
+        ANYWHERE,
+        "topic::Edit",
+        "Change the topic",
+        "description about markdown",
+    ),
+    one(ROOM, ANYWHERE, "topic::OpenLink", "Open the topic's link"),
+    one(
+        ROOM,
+        ANYWHERE,
+        "topic::ToggleSpoilers",
+        "Reveal or hide the topic's spoilers",
+    ),
     one(
         ROOM,
         IN_ROOM_INFO,

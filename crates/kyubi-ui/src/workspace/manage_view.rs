@@ -190,6 +190,11 @@ impl Workspace {
                 .turn(self.manage_count(p, cx)),
             )
             .children(foot)
+            // Of a link in the topic.
+            .children(
+                self.render_link_ask(p, false)
+                    .map(|ask| div().flex_none().px(scaled(14.)).child(ask)),
+            )
             .into_any_element()
     }
 
@@ -613,10 +618,14 @@ impl Workspace {
         match line {
             Line::Name | Line::Topic => {
                 let topic = *line == Line::Topic;
-                let text = if topic { &admin.topic } else { &admin.name };
+                if !open && let Some(shown) = admin.topic.as_ref().filter(|_| topic) {
+                    let shown = self.draw_topic((MANAGE_VIEW, p), state.at(), shown);
+                    let shown = div().py(scaled(5.)).text_color(t.text_muted).child(shown);
+                    return (String::new(), vec![shown.into_any_element()]);
+                }
                 if !open {
-                    let text = text.clone().filter(|text| !text.is_empty());
-                    let shown = text.unwrap_or_else(|| "None".to_owned());
+                    let name = admin.name.clone().filter(|name| !topic && !name.is_empty());
+                    let shown = name.unwrap_or_else(|| "None".to_owned());
                     return (
                         String::new(),
                         vec![
@@ -645,7 +654,23 @@ impl Workspace {
                     )
                     .child(Input::new(&state.name))
                 };
-                (String::new(), vec![field.into_any_element()])
+                let mut shown = vec![field.into_any_element()];
+                if topic {
+                    let note = if state.topic_whole {
+                        "Markdown works here."
+                    } else {
+                        "Markdown works here. It cannot write some of this topic's formatting, \
+                         which is lost once you save a change."
+                    };
+                    shown.push(
+                        div()
+                            .text_size(scaled(11.5))
+                            .text_color(t.text_muted)
+                            .child(note)
+                            .into_any_element(),
+                    );
+                }
+                (String::new(), shown)
             }
             Line::Encrypt => toggle(
                 "On",

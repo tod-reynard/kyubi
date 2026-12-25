@@ -311,6 +311,7 @@ impl Workspace {
         self.members.forget_panels();
         self.sidebars.forget_panels();
         self.manage.forget_panels();
+        self.topics.forget_panels();
         self.acting.keep(&none);
         self.file_facts.keep(&none);
         self.end_searches(|_| false);
