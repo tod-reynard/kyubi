@@ -1659,6 +1659,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Features | `Features` | none; one section per account | each account's account-level gate resolutions and its module services' last statuses, as `kyubi-ui`'s `FeatureState` keeps them ([features-and-mscs.md](features-and-mscs.md#the-gate)) | `kyubi-ui` (built 2026-12-13) | |
 | Tor status | `TorStatus` | none; one entry per account whose network policy is `tor` or `tor-external` | `kyubi-net` bootstrap status stream | `kyubi-ui` | |
 | Notifications, titled "Inbox" | `Notifications` | none; the accounts of the window's profile | each account's room list for the counts, and the events its push rules flagged while kyubi ran ([The inbox](#the-inbox), D430) | `kyubi-ui` (built 2026-12-22) | yes; opens the room at the event |
+| Privacy dashboard, titled "Privacy" | `PrivacyDashboard` | none; the accounts of the window's profile | the settings store, the account registry, the room lists, each account's own store of devices, and what its homeserver answered when the user asked ([The privacy dashboard](#the-privacy-dashboard), D590) | `kyubi-ui` (built 2026-12-23) | |
 | Start (the start panel) | `Start` | none | the window's jump list for recent contexts, the keymap for the main keys; the centre's empty state ([Panel chrome and empty states](#panel-chrome-and-empty-states)) | `kyubi-ui` | |
 | New tab (the new-tab panel) | `NewTab`, its filter under `Palette mode=new_tab` | none | every account's room list in the window's profile, and the views that open in a tab; what is chosen opens in its place (`open_in_place`, [D112](architecture.md#decision-records)) | `kyubi-ui` | no: it opens nothing elsewhere |
 
@@ -1761,7 +1762,8 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
     waiting.
   - *Tor.* While a login waits for Tor the form says how far it is, and
     that it seems blocked where it does. "Restart Tor" (`tor::Restart`)
-    is in the palette once Tor has given up.
+    is in the palette once Tor has given up, and on the page of an
+    account that uses it.
   - *Stopping and failing.* "Cancel" (`escape`) stops a login and undoes
     what it did. A login that adds no account is told in the form in an
     `Alert` (`.add.problem`), with everything but the password kept, and
@@ -1823,6 +1825,9 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
     Kyubi never goes back by itself.
   - *New Tor circuit* (`t`, `account::NewTorCircuit`), for an account
     over Tor alone.
+  - *Kyubi's own Tor gave up.* The page of an account that uses it says
+    so and has "Restart Tor" (`.restart_tor`, `tor::Restart`), which is
+    in the palette then too. The account connects no other way.
   - *Devices* (`d`, `account::Devices {account, device}`). The list
     takes the page's place, and the panel's context says `devices`. Each
     row (`.devices.device.<n>`) has the device's name, whether it is
@@ -1933,6 +1938,55 @@ are there; a reply that stands in its thread alone opens the thread, and
 one older than what the timeline holds an event panel (D68), but neither
 from a preview. What is left is in [TODO.md](../TODO.md) ("The inbox:
 what is left").
+
+### The privacy dashboard
+
+The view `PrivacyDashboard`, titled "Privacy"
+([D590 to D593](architecture.md#decision-records)). It lists what the
+accounts of the window's profile give away, how serious each thing is,
+who can see it, and the way to the remedy. `space o y`, the palette, the
+new-tab panel and the button in the status bar open it as a tab of the
+centre.
+
+- **The head** holds the filters by severity, each with its number of
+  findings, "Show addresses" and, with several accounts, "Check all" and
+  a filter by account.
+- **What homeservers see**: one line for each account with its avatar,
+  its name, how it connects, the address its homeserver saw, when it was
+  checked, and *Check*. The address is drawn as ten dots until the user
+  shows addresses, and again when the window loses the focus. An account
+  that was not asked says so.
+- **Check** asks the account's own homeserver for its devices, its
+  profile and the addresses bound to it (D591). Nothing else in the view
+  sends anything, but for the button that removes the time zone.
+- **The findings** stand in four sections: between your accounts,
+  devices, profile and chats, and settings less safe than kyubi's
+  defaults. Each has its severity as a word and as a coloured bar, what
+  is exposed, what follows, "Visible to" with who sees it, and its
+  buttons.
+- **The buttons**: a setting's default is put back, the rooms that set
+  their own are reset, the settings editor opens at the setting, the
+  time zone goes off the profile, direct chats are shown in the
+  navigator, and devices and connections lead to the account manager.
+  What kyubi cannot change, such as rooms in common, has no button.
+- **Dismiss** takes a finding out of the list and the status bar's count
+  until it gets worse (D593). The line at the foot shows the dismissed
+  ones again, each with "Bring back".
+- **By mouse**, a click on a line selects it and each button acts on its
+  own line. **By key**, `j` and `k` go through the accounts and the
+  findings, and `enter` does what the first button of a finding does.
+- **The foot** says what the view did not look at: accounts of other
+  profiles that have not run since kyubi started. They are counted and
+  never named.
+- **An empty list** never says that all is well. It says that nothing
+  was found in what kyubi compares, or that an account was not checked.
+
+*Built (2026-12-23)* in `workspace/privacy.rs`, `privacy_view.rs`,
+`privacy_words.rs` and `privacy_settings.rs`; what each account reports
+comes from `kyubi-matrix`'s `account/exposure.rs` and
+`account/linked.rs`. Addresses, names of devices and bound addresses are
+drawn and in no label or snapshot. The findings themselves are the
+core's ([verification.md §126](verification.md#126-the-privacy-audit)).
 
 ## The keyboard model
 
@@ -2173,6 +2227,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `?` | `help::Bindings` (all bindings for the focused context) | yes |
 | `secondary-,` | `workspace::OpenSettings`, the window's settings ([SettingsEditor](#settingseditor)) | |
 | `space o r` / `o s` / `o k` / `o a` | open the navigator (D38; the room list before M3) / settings / keymap editor / account manager; an open one is focused, so `space o r` is the way to reach the navigator wherever it is | yes |
+| `space o y` | open the privacy dashboard, or focus it where it is (`privacy::OpenDashboard`, D590) | yes |
 | `space o n` | open the inbox in the bottom dock, or focus it where it is (`notifications::OpenInbox`, D430) | yes |
 | `space n n` | open the next unread room of any account, mentions first (`notifications::OpenNextUnread`, D430) | yes |
 | none; the palette | open the room of the latest desktop notification, through the account it names first (`notifications::Open`, built 2026-12-05, D62); activating a notification dispatches the same action with its number (`id`) | |
@@ -2824,6 +2879,25 @@ The inbox ([The inbox](#the-inbox), D430), beside the keys of
 | `shift-a` | mark every unread room the filter shows as read, after a question (`notifications::MarkAllRead`, D431) |
 | `]` / `[` | the next or previous filter (`notifications::NextFilter`, `PrevFilter`; `notifications::SetFilter {filter}`) |
 | `r` | show or hide the messages already read (`notifications::ToggleRead`) |
+
+#### PrivacyDashboard
+
+The privacy dashboard ([The privacy dashboard](#the-privacy-dashboard),
+D590). `privacy::Fix`, `Dismiss` and `Check` take the finding or the
+account as an argument too, for the palette and `kyubi-ctl`.
+
+| Keys | Action |
+|---|---|
+| `j` / `k`, `down` / `up` | select the next or previous line (`privacy::SelectNext`, `SelectPrev`; `privacy::Select {account, finding}`) |
+| `g g` / `shift-g`, `home` / `end` | select the first or last line (`privacy::SelectFirst`, `SelectLast`) |
+| `enter` | do what the finding's first button does; on an account, open it in the account manager (`privacy::Fix {finding, way}`) |
+| `s` | open the settings editor at the finding's setting (`privacy::Fix {way: setting}`) |
+| `r` | reset the rooms that set the setting themselves (`privacy::Fix {way: rooms}`) |
+| `x`, `delete` | dismiss the finding, or bring a dismissed one back (`privacy::Dismiss`) |
+| `c` / `shift-c` | ask the selected account's homeserver, or every account's in turn (`privacy::Check`, `CheckAll`, D591) |
+| `v` | show or hide the addresses (`privacy::ToggleAddresses`) |
+| `d` | show or hide the dismissed findings (`privacy::ToggleDismissed`) |
+| `]` / `[` | the next or previous severity (`privacy::NextFilter`, `PrevFilter`; `privacy::SetFilter {severity}`, `privacy::ShowAccount {account}`) |
 
 #### RoomList
 
@@ -6238,6 +6312,7 @@ documents is the message in it, the text an action leaves.
 | Message, in the place's and the keys' stead | what the last action said, with an icon when it was refused or failed | dismisses it | `status_bar::Dismiss`, in the palette |
 | Keys | up to three keys that lead on from where the keyboard is, and the word for each | does what the key does | the key |
 | A message to several rooms, while it is sent or when rooms were not reached | how far it is, or the rooms ([Sending to several rooms](#sending-to-several-rooms)) | its buttons: stop, try again, dismiss | `broadcast::Stop`, `RetryFailed`, `DismissFailed` |
+| Privacy, while a finding of high severity is open | how many are | opens [the privacy dashboard](#the-privacy-dashboard) | `privacy::OpenDashboard` |
 | Do not disturb | that it is on | ends it | `notifications::DoNotDisturb` |
 | Log | a scroll | shows the [log viewer](#logviewer), or hides its dock while it is shown | `workspace::ToggleLog` |
 | Inbox | how many rooms and invitations wait in [the inbox](#the-inbox), in the mention colour where one mentions the user | shows the inbox, or hides its dock while it is shown | `notifications::ToggleInbox` |

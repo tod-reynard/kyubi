@@ -290,6 +290,7 @@ async fn an_account_that_signs_in_during_the_key_query_is_asked_nothing() {
     own.record(writer.acct, "default", user_id!("@alice:hs.test"));
     let options = Options {
         own_users: Some(own.profile("default")),
+        linked: None,
         ..Options::default()
     };
     let before = carol_queries(&server).await;
