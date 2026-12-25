@@ -1848,11 +1848,16 @@ nothing is done and the notice says what is true now.
   verification is through or the user goes on without, over a restart
   too. The same is done before the account accepts a verification that
   such a person asks for. Once the person is verified nothing is owed
-  any more, and the standing is "nothing to say". The SDK leaves the old
-  key remembered where nothing was taken back first, as when the user
-  verified the person on another device, so kyubi has it remember the
-  new one; else a later reset of the account's own identity would show
-  the person as broken instead of lapsed.
+  any more, and the standing is "nothing to say".
+
+The SDK leaves the old key remembered where somebody is verified without
+anything being taken back first, as when the user verified them on
+another device. So kyubi has it remember the key of each verified person
+the first time it reads them after a start, and again whenever they were
+not verified, or had another key, at the last reading. Else a later
+reset of the account's own identity would show the person as broken
+instead of lapsed, and a homeserver that brought the old key back would
+be told as lapsed, "nothing changed on their side", instead of broken.
 
 All three are local, for every room of the account, and are told to
 nobody. Another account of the user keeps its own view.
