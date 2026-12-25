@@ -19,6 +19,7 @@ use kyubi_matrix::account::avatars::AuthenticatedMedia;
 use kyubi_matrix::account::downloads::{
     Downloads, InternetMark, NotFetched, NotSaved, ReceivedFile, SentFile, Writes,
 };
+use kyubi_matrix::account::pictures::Pictures;
 use kyubi_matrix::account::previews::PreviewAnswer;
 use kyubi_matrix::account::rows::{FileKind, Keys, RowFile, row};
 use kyubi_matrix::storage::AcctId;
@@ -92,7 +93,7 @@ impl Account {
             keys.clone(),
             busy.clone(),
             None,
-            kyubi_decoder::Decoder::in_process(),
+            Pictures::new(kyubi_decoder::Decoder::in_process()),
         );
         Self {
             server,

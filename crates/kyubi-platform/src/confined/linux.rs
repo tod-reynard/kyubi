@@ -6,8 +6,9 @@
 //! descriptor, a process or a thread, or names another process is on it, so
 //! neither namespaces nor Landlock have anything left to refuse. Those are
 //! not used: distributions restrict user namespaces, and `seccomp` with
-//! `no_new_privs` works for any user on every kernel since 3.17 that is
-//! built with it, inside Flatpak too.
+//! `no_new_privs` works for any user on a kernel built with it, inside
+//! Flatpak too. The newest call used is `close_range`, of Linux 5.9; where
+//! it is missing no process is confined and no picture is shown.
 
 use std::io;
 

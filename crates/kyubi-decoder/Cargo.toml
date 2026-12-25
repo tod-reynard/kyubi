@@ -36,6 +36,9 @@ path = "src/main.rs"
 # D841 forbids it.
 in-process = []
 
+[dev-dependencies]
+moxcms.workspace = true
+
 [dependencies]
 image.workspace = true
 kyubi-core.workspace = true

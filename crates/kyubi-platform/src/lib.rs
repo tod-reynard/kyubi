@@ -30,7 +30,9 @@ mod wake;
 #[cfg(windows)]
 mod windows;
 
-pub use confined::{Attempts, Confined, Pipes, Reach, confine_self, reach, spawn_confined};
+pub use confined::{
+    Attempts, Confined, Pipes, Reach, STARTED_BY_REACH, confine_self, reach, spawn_confined,
+};
 pub use instance::{INSTANCE_LOCK, InstanceError, SoleInstance, hold_instance, runs_on};
 pub use received::{InternetMark, Writes, write_received};
 pub use wake::{WakeCause, WakeSink, WakeWatch, watch_wakes};
@@ -223,6 +225,22 @@ pub fn error_dialog(title: &str, text: &str) {
     }
 }
 
+/// Held while this process starts another, by every place that does.
+///
+/// A handle or descriptor meant for one child is, for a moment, one that any
+/// child would get: Windows gives a process started with inherited handles
+/// all that are marked so, and macOS cannot make a pipe that is closed in a
+/// child from the start. One that got a decoding process's pipe would keep
+/// it open, and kyubi would wait for an answer from a process long gone
+/// (B863).
+#[must_use = "it holds only as long as it is kept"]
+pub fn starting() -> impl Drop {
+    static STARTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    STARTING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// A child process started by [`spawn_detached`].
 #[derive(Debug)]
 pub struct DetachedChild {
@@ -279,6 +297,7 @@ pub fn spawn_detached(
     env_remove: &[&str],
     stderr: Option<File>,
 ) -> io::Result<DetachedChild> {
+    let _alone = starting();
     #[cfg(windows)]
     {
         windows::spawn_detached(program, args, env_remove, stderr)

@@ -18,6 +18,7 @@ use kyubi_matrix::account::actor::{AccountEvent, Busy};
 use kyubi_matrix::account::avatars::AuthenticatedMedia;
 use kyubi_matrix::account::downloads::{Downloads, FileKey, SentFile};
 use kyubi_matrix::account::file_facts::{FileAnswer, FileFacts, FileLooks, FileWant};
+use kyubi_matrix::account::pictures::Pictures;
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::Keys;
 use kyubi_matrix::storage::AcctId;
@@ -137,7 +138,7 @@ impl Account {
             keys.clone(),
             busy.clone(),
             Some(route.clone()),
-            kyubi_decoder::Decoder::in_process(),
+            Pictures::new(kyubi_decoder::Decoder::in_process()),
         );
         let looks = FileLooks::new(
             client.clone(),

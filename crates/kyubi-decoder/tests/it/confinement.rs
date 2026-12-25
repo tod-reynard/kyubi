@@ -9,6 +9,7 @@ use std::ffi::OsStr;
 use std::io::Read as _;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use kyubi_platform::spawn_confined;
 
@@ -75,6 +76,45 @@ fn a_confined_process_reaches_nothing() {
         said,
         format!("first {nothing}\nearlier {nothing}\n{limit}\n")
     );
+}
+
+/// A process that faults is gone, and does not fault for ever: `seccomp`
+/// refuses what Rust's own handler does to end it (B861).
+#[test]
+fn a_confined_process_that_faults_ends() {
+    for fault in ["overflows", "aborts"] {
+        ends(fault, Duration::from_secs(10));
+    }
+}
+
+/// One that never ends by itself is ended by the system, where nobody is
+/// left to end it. Windows ends it with the process that started it.
+#[cfg(unix)]
+#[test]
+fn a_confined_process_has_only_so_much_of_the_processor() {
+    ends("spins", Duration::from_secs(30));
+}
+
+/// Starts the program to do `what`, and waits until it is gone by itself.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test without an executor waits for a process"
+)]
+fn ends(what: &str, within: Duration) {
+    let args = [OsStr::new(what), OsStr::new("1073741824")];
+    let (mut process, mut pipes) =
+        spawn_confined(Path::new(PROGRAM), &args, MEMORY).expect("the process starts");
+    let mut said = [0; 8];
+    pipes
+        .output
+        .read_exact(&mut said)
+        .expect("it says when it is confined");
+    assert_eq!(&said, b"confined", "{what}");
+    let from = Instant::now();
+    while process.runs() {
+        assert!(from.elapsed() < within, "{what}: it still runs");
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// The same attempts work in a process that is not confined, so their

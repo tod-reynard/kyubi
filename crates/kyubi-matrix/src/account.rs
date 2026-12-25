@@ -57,7 +57,7 @@ pub mod new_room;
 pub mod notify;
 pub mod own_users;
 pub mod person;
-mod pictures;
+pub mod pictures;
 pub mod pins;
 pub mod poll_start;
 pub mod polls;

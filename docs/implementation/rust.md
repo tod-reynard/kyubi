@@ -671,10 +671,19 @@ Each sanctioned function carries
 - **Decoding a file** (since 2026-12-25, D841, D850): the functions of
   `kyubi-media` that decode or parse one, `image`'s own and GPUI's. A
   received picture goes through `kyubi_decoder::Decoder`. The sites
-  elsewhere read a file the user sends (`kyubi-media`'s `item.rs` and
+  elsewhere are the decoders themselves (`kyubi-media`'s `decode.rs`),
+  or read a file the user sends (`kyubi-media`'s `item.rs` and
   `process.rs`, `kyubi_matrix::account::attachments::picture`) or a PNG
   kyubi wrote itself (`kyubi-ui`'s `avatars.rs`). One reads received
-  files: `file_facts.rs`, until its TODO.md item is done.
+  files: `file_facts.rs`, until its TODO.md item is done. `kyubi-e2e`'s
+  inventory test lists every site.
+- **Sockets that must fail** (since 2026-12-25, D850):
+  `kyubi_platform::reach` tries to bind and connect one in the confined
+  process.
+- **Starting a process** (since 2026-12-25, D850, B863): shipping code
+  that starts one holds `kyubi_platform::starting()` from before it
+  makes the child's pipes until the child has started. No lint sees
+  this.
 - **Attachment uploads** (since 2026-12-07): every SDK upload and
   attachment method (`Timeline::send_attachment`,
   `Timeline::edit_with_attachment`, `Room::send_attachment`,

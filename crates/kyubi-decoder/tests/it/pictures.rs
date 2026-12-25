@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+use image::ImageEncoder as _;
 use kyubi_decoder::{Decoder, Kind, NotDecoded, Program, decode};
 
 fn decoder() -> Decoder {
@@ -37,6 +38,60 @@ fn it_shows_every_format_as_it_is() {
             let there = decoder.picture(kind, side, &file);
             assert!(there == Ok(here), "{name} as {kind:?}");
         }
+    }
+}
+
+/// Noise that no format makes small: `width` by `height` pixels of
+/// `channels` bytes.
+fn noise(width: u32, height: u32, channels: u32) -> Vec<u8> {
+    let mut state = 1_u32;
+    (0..width * height * channels)
+        .map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            state.to_be_bytes()[0]
+        })
+        .collect()
+}
+
+/// A camera's photos fit in the memory a process has, at the largest side
+/// kyubi asks for: the viewer's, from `kyubi_matrix::account::downloads`
+/// (B862). They are turned and carry a colour profile, both of which take a
+/// copy.
+#[test]
+fn large_photos_are_shown_in_the_viewer() {
+    const VIEWER: u32 = 4096;
+    // For a build without optimisation. That one with it is quick enough is
+    // the cost example's to show.
+    let decoder = Decoder::new(
+        Program::at(env!("CARGO_BIN_EXE_kyubi-decoder").into())
+            .with_limit(std::time::Duration::from_secs(120)),
+    );
+    let turned =
+        [b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0".as_slice()].concat();
+    let colours = moxcms::ColorProfile::new_display_p3()
+        .encode()
+        .expect("a profile encodes");
+    for (width, height) in [(5200, 3900), (8160, 6120)] {
+        let mut file = Vec::new();
+        let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut file, 60);
+        encoder
+            .set_exif_metadata(turned.clone())
+            .expect("JPEG has Exif");
+        encoder
+            .set_icc_profile(colours.clone())
+            .expect("JPEG has a profile");
+        encoder
+            .encode(
+                &noise(width, height, 3),
+                width,
+                height,
+                image::ExtendedColorType::Rgb8,
+            )
+            .expect("a JPEG encodes");
+        let shown = decoder
+            .picture(Kind::Preview, VIEWER, &file)
+            .map(|image| image.dimensions());
+        assert_eq!(shown, Ok((3072, VIEWER)), "{width} by {height}");
     }
 }
 

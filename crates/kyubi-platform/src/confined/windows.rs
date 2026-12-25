@@ -18,6 +18,7 @@ use std::ffi::{OsStr, c_void};
 use std::io::{self, PipeReader, PipeWriter};
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
+use std::time::Duration;
 
 use windows::Win32::Foundation::{HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_TIMEOUT};
 use windows::Win32::Security::{
@@ -419,10 +420,17 @@ pub(super) fn spawn(
     push_arg(&mut line, OsStr::new(&std::process::id().to_string()));
     line.push(0);
     let environment = environment();
+    // Not kyubi's own directory, whose handle and name it would have. Without
+    // the variable Windows takes that one, as it did for this process.
+    let directory = std::env::var_os("SystemRoot").map(|root| wide(&root));
+    let directory = directory
+        .as_ref()
+        .map_or_else(PCWSTR::null, |root| PCWSTR(root.as_ptr()));
     let mut made = PROCESS_INFORMATION::default();
     // SAFETY: every pointer is valid for the call: the NUL-terminated
     // application name, the mutable NUL-terminated command line, the
     // double-NUL-terminated Unicode environment block (flagged as such), the
+    // NUL-terminated directory or none, the
     // STARTUPINFOEXW (flagged) with its attribute list, and the out-struct.
     // bInheritHandles is true, which the handle list narrows to two.
     unsafe {
@@ -438,7 +446,7 @@ pub(super) fn spawn(
                 | CREATE_UNICODE_ENVIRONMENT
                 | EXTENDED_STARTUPINFO_PRESENT,
             Some(environment.as_ptr().cast()),
-            PCWSTR::null(),
+            directory,
             &raw const info.StartupInfo,
             &raw mut made,
         )
@@ -465,7 +473,7 @@ pub(super) fn spawn(
 // --- The process's own half --------------------------------------------------
 
 #[expect(unsafe_code, reason = "Win32 giving up a token (D850)")]
-pub(super) fn confine_self(_memory: u64) -> io::Result<()> {
+pub(super) fn confine_self(_memory: u64, _processor: Duration) -> io::Result<()> {
     // SAFETY: the call takes a number. No dialog of Windows reports a crash.
     unsafe { SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX) };
     let untrusted = well_known_sid(WinUntrustedLabelSid)?;

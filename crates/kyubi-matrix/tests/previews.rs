@@ -20,6 +20,7 @@ use kyubi_core::egress::NetworkPolicy;
 use kyubi_matrix::account::actor::AccountEvent;
 use kyubi_matrix::account::attachments::{self, RoomAttachments};
 use kyubi_matrix::account::avatars::AuthenticatedMedia;
+use kyubi_matrix::account::pictures::Pictures;
 use kyubi_matrix::account::previews::{
     PreviewAnswer, PreviewFiles, PreviewKey, PreviewWant, Previews,
 };
@@ -136,7 +137,7 @@ impl Account {
             keys.clone(),
             sender,
             Some(settings),
-            kyubi_decoder::Decoder::in_process(),
+            Pictures::new(kyubi_decoder::Decoder::in_process()),
         );
         Self {
             server,

@@ -30,7 +30,6 @@ use std::time::Duration;
 use kyubi_core::attachment::saved_name;
 use kyubi_core::egress::MediaKind;
 use kyubi_core::received::{ReceivedImage, WholeFetch, image_fetch, image_kept};
-use kyubi_decoder::Decoder;
 use kyubi_platform::write_received;
 use matrix_sdk::Client;
 use matrix_sdk::media::{MediaFetcher as _, MediaFormat, MediaRequestParameters};
@@ -45,6 +44,7 @@ use super::actor::{Busy, BusyGuard};
 use super::avatars::AuthenticatedMedia;
 use super::file_facts::Known;
 use super::media_rules::MediaGate;
+use super::pictures::Pictures;
 use super::previews::{PreviewAnswer, cached, decoded, keep, kept_as, len, locked, uri};
 use super::room_settings::RoomSettingsLookups;
 use super::rows::{FileKind, Keys, RoomKey};
@@ -270,7 +270,7 @@ impl Downloads {
         keys: Keys,
         busy: Busy,
         settings: Option<RoomSettingsLookups>,
-        decoder: Decoder,
+        pictures: Pictures,
     ) -> Self {
         Self {
             loader: Loader {
@@ -281,7 +281,7 @@ impl Downloads {
                 slots: Arc::new(Semaphore::new(AT_A_TIME)),
                 measured: Arc::default(),
                 known: Known::default(),
-                decoder,
+                pictures,
             },
             tasks: JoinSet::new(),
         }
@@ -353,7 +353,7 @@ struct Loader {
     /// What files were found to say: one saved while its details are open is
     /// read here, since the account does not keep it (D580).
     known: Known,
-    decoder: Decoder,
+    pictures: Pictures,
 }
 
 impl Loader {
@@ -418,7 +418,7 @@ impl Loader {
             return PreviewAnswer::TooLarge;
         }
         let bytes = Arc::new(bytes);
-        let answer = decoded(&self.decoder, Arc::clone(&bytes), VIEW_SIDE).await;
+        let answer = decoded(&self.pictures, Arc::clone(&bytes), VIEW_SIDE).await;
         if fetched && matches!(answer, PreviewAnswer::Loaded(_)) {
             keep(&self.client, &kept, &bytes).await;
         }

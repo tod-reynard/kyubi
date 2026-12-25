@@ -13,6 +13,7 @@
 //! no pixels before the core has said how many may follow.
 
 use std::io::{self, Read, Write};
+use std::time::Duration;
 
 use image::RgbaImage;
 use kyubi_core::decoding::{Bound, PROTOCOL, ProcessReport, Request};
@@ -39,6 +40,17 @@ impl Kind {
         match self {
             Self::Avatar | Self::Thumbnail => Bound::Shorter(side),
             Self::Preview => Bound::Longer(side),
+        }
+    }
+
+    /// How long one may take, from being handed over to its last pixel. A
+    /// photo of 50 megapixels takes one or two seconds; avatars and
+    /// thumbnails are far smaller. What takes longer keeps others waiting.
+    #[must_use]
+    pub const fn limit(self) -> Duration {
+        match self {
+            Self::Avatar | Self::Thumbnail => Duration::from_secs(8),
+            Self::Preview => Duration::from_secs(15),
         }
     }
 

@@ -6568,3 +6568,34 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test expects the new sentence, in this entry's
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, the inventory test does not know the decoding process, wrong check
+
+- **Check**: `kyubi-e2e`'s `inventory` tests,
+  `every_lint_exception_is_a_sanctioned_site` and
+  `constructors_appear_only_at_sanctioned_sites`, in a cloud container
+  and in CI's `check`.
+- **Change under test**: `clippy.toml` refuses the decoders outside the
+  decoding process (D850).
+- **What failed**: fourteen new exceptions were not on the test's list,
+  nor the sockets that the confined process tries to open.
+- **Cause**: the list was not extended with the lint.
+- **Bug**: none.
+- **Follow-up**: the sites are listed, with two reasons of their own, in
+  this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, a large photo is refused in a build without optimisation, wrong check
+
+- **Check**: `kyubi-decoder`'s `large_photos_are_shown_in_the_viewer`,
+  on its first run.
+- **Change under test**: the resize that goes row by row, and the limit
+  on the processor time (B861, B862).
+- **What failed**: a photo of 20 megapixels was refused after twice 30
+  seconds, the new limit.
+- **Cause**: the decoders took minutes in a development build. There a
+  large photo would also have passed kyubi's own limit of 15 seconds.
+- **Bug**: none in what ships.
+- **Follow-up**: `Cargo.toml` optimises the picture decoders in
+  development builds too.
+- **Model**: `claude-opus-5-6`, in Claude Code.

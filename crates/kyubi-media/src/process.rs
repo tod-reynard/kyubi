@@ -95,6 +95,7 @@ pub fn examine(bytes: &[u8]) -> Examined {
 
 /// Whether an image has more than one frame, as its decoder or, for a GIF,
 /// the count of its image blocks says.
+#[expect(clippy::disallowed_methods, reason = "a file the user sends (D850)")]
 pub(crate) fn animated(mime: Option<MimeKey>, bytes: &[u8]) -> bool {
     use image::codecs::webp::WebPDecoder;
     use std::io::Cursor;

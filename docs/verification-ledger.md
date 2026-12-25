@@ -62285,9 +62285,16 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   copy outside the tree Verus accepted the module with either type
   `Copy`, and with either argument borrowed, and the doctests are on
   `DecodePermit` alone. The code is right as it stands; only a later
-  slip would pass. The third freeze was not audited. The owner has not
-  read the clauses of DC-1, DC-3, DC-4 and DC-5; the component is on the
-  high-stakes list since this entry.
+  slip would pass. (Doctests for `Request` and `Again` stand in the
+  module since the same day.) The third freeze was not audited before
+  the proof. The verus-auditor read it afterwards, on 2026-12-25 and
+  without a run of Verus: no clause is wrong, and each wrong body it
+  tried by hand fails one. It named what the core leaves to the shell:
+  which bound a kind of picture has, that an unknown bit of the report
+  counts as a reach, that a file of 512 MiB fits in no process, and the
+  counts of processes. `TODO.md` has the item; a test holds that three
+  work at once. The owner has not read the clauses of DC-1, DC-3, DC-4
+  and DC-5; the component is on the high-stakes list since this entry.
 
 - **Upgrade breakage**: none yet.
 

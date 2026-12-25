@@ -127,9 +127,9 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-feature-api` | lib | The `FeatureModule` trait, `Gate`, the renderer, action, keybinding and settings registries, and the widget-kit trait that `kyubi-ui` implements for module renderers | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma` types, `gpui`, `schemars`, `serde`, `serde_json`, `thiserror`, `inventory` |
 | `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `image-packs`, ... | `kyubi-feature-api`, `kyubi-matrix`, and `gpui` directly (its macros expand to literal `gpui::` paths); `kyubi-settings` for a module with settings of its own under its `<id>.` prefix (`#[derive(Setting)]` expands to `::kyubi_settings` paths) |
 | `kyubi-matrix` | lib, Verus `verify = true` for a verified island | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; attachment uploads, each under the core's `AttachmentPermit` after `kyubi-media`'s processing step; the key pool's local decryption requests (D46); device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `kyubi-media`, `kyubi-decoder` (every received picture), `kyubi-platform` (the host and OS user names, and `WakeCause` for the wakes of D111), `kyubi-sqlite` (D630), `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
-| `kyubi-net` | lib | `make_http_client(EgressPermit)`, carrying out `kyubi-core`'s egress decisions (D16); the Tor helper supervisor; the bootstrap status stream; Tails and Whonix detection | `kyubi-core` (its requests carry the core's `EgressPermit`), `reqwest` with `socks`, tokio |
+| `kyubi-net` | lib | `make_http_client(EgressPermit)`, carrying out `kyubi-core`'s egress decisions (D16); the Tor helper supervisor; the bootstrap status stream; Tails and Whonix detection | `kyubi-core` (its requests carry the core's `EgressPermit`), `kyubi-platform` (one process starts at a time, D850), `reqwest` with `socks`, tokio |
 | `kyubi-settings` | lib, Verus `verify = true` for a verified island | The `Setting` registry, per-scope JSON Schema generation, the JSONC, YAML and TOML adapters (read, validate, lossless edit), file watching, diagnostics, conversion into `kyubi-core`'s layer model | `kyubi-core`, `kyubi-settings-macros`, `schemars`, `jsonschema`, `jsonc-parser`, `toml_edit`, `serde-saphyr`, `yaml-edit`, `notify` |
-| `kyubi-media` | lib, Verus `verify = true` for a verified island | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `image`, `blurhash` and the format crates in [dependencies.md](dependencies.md) |
+| `kyubi-media` | lib, Verus `verify = true` for a verified island | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `kyubi-platform` (as `kyubi-net`), `image`, `blurhash` and the format crates in [dependencies.md](dependencies.md) |
 | `kyubi-decoder` | lib and bin | The program that decodes one received file in a process of its own and ends (D850), and kyubi's side of it: starting it confined, keeping some ready, asking it and checking what it answers, by `kyubi_core::decoding`'s decisions | `kyubi-core`, `kyubi-media`, `kyubi-platform`, `image` |
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
 | `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-pool policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
@@ -12452,8 +12452,8 @@ process.
   | System | Means |
   |---|---|
   | Windows | a token with every group turned off, no privilege and a restricting list with nobody on it, so no object with an access list admits it; the untrusted integrity level; a job of one process with a memory limit; no `win32k` calls, no child process, no new code, no library from elsewhere |
-  | Linux | a `seccomp` list of 26 allowed system calls for all its threads, none of which takes a path or makes a descriptor, thread or process; no memory that is code; limits on memory and files |
-  | macOS | a sandbox profile that denies everything. The system does not enforce a limit on memory |
+  | Linux | a `seccomp` list of 26 allowed system calls for all its threads, none of which takes a path or makes a descriptor, thread or process; no memory that is code; limits on memory, files and processor time |
+  | macOS | a sandbox profile that denies everything; a limit on processor time. The system does not enforce one on memory |
 
   It is not built on user namespaces, which some distributions refuse,
   nor on Landlock, which has nothing left to refuse here.
@@ -12466,6 +12466,19 @@ process.
   component 153), and a permit is good for one file. In a process that
   has threads, they run before it is confined, since a system may refuse
   what the C library does at a thread's start (B860).
+
+- **It ends with kyubi.** On Windows the job ends it. On Linux and macOS
+  a process that waits sees its pipe close, and one that computes for
+  ever is ended after 30 seconds of the processor's time. A fault ends
+  it at once: the system's own handling is put back before it is
+  confined, since `seccomp` refuses Rust's handler what it needs (B861).
+  What is accepted: a process that was taken over can sleep on after
+  kyubi has ended, and still reaches nothing.
+
+- **One process starts at a time** in all of kyubi
+  (`kyubi_platform::starting`). Windows gives a child every handle that
+  is marked for inheriting at that moment, and `kyubi-tor` could get the
+  pipe of a decoding process (B863).
 
 - **What it answers is hostile too.** An answer is a size and pixels,
   never a file that something else would decode. The core says which
@@ -12490,8 +12503,17 @@ process.
   unused ones wait ready, confined and judged. All accounts share them,
   over the profiles too: a process has no account and ends with its one
   file, so nothing passes from one account to another through it. Each
-  may hold 768 MiB (**proposed**): one photo of 50 megapixels takes
-  about 450 MB.
+  may hold 768 MiB (**proposed**), which a photo of 50 megapixels fits
+  in, turned and with a colour profile. An avatar or thumbnail may take
+  8 seconds and any other picture 15 (**proposed**).
+
+- **One account's pictures hold up no other's requests** (D134). An
+  account has at most two of the three processes, and it asks its server
+  for the next file without waiting for the last one to be decoded, up
+  to eight previews in memory. What is accepted: pictures of several
+  accounts that each take the whole time make another account's appear
+  later on the screen. Its server sees nothing of that until eight of
+  its previews wait.
 
 - **Nothing else in kyubi decodes received files.** `clippy.toml`
   refuses the functions that do, and each other place that calls one

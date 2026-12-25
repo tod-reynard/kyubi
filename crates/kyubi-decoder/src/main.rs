@@ -16,15 +16,20 @@ use std::process::ExitCode;
 
 use kyubi_core::decoding::MOST_FILE_BYTES;
 use kyubi_decoder::wire::{Head, Hello, Question};
-use kyubi_decoder::{MEMORY, decode};
-use kyubi_platform::{Attempts, confine_self, reach};
+use kyubi_decoder::{MEMORY, PROCESSOR, decode};
+use kyubi_platform::{Attempts, STARTED_BY_REACH, confine_self, reach};
 
 fn main() -> ExitCode {
     std::panic::set_hook(Box::new(|_| {}));
+    // Started by one that is not confined: a report of this one's would
+    // stand for that one's, whose output it shares.
+    if std::env::args_os().any(|arg| arg == STARTED_BY_REACH) {
+        return ExitCode::SUCCESS;
+    }
     let Ok(attempts) = Attempts::usual() else {
         return ExitCode::FAILURE;
     };
-    if confine_self(MEMORY).is_err() {
+    if confine_self(MEMORY, PROCESSOR).is_err() {
         return ExitCode::FAILURE;
     }
     let hello = Hello::of(reach(&attempts));

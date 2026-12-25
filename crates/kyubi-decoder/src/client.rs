@@ -34,10 +34,6 @@ use crate::{MEMORY, log_events};
 /// How long a process may take from its start to its report.
 const TO_REPORT: Duration = Duration::from_secs(10);
 
-/// How long a picture may take, from being handed over to its last pixel.
-/// A photo of 50 megapixels takes one or two seconds.
-const TO_ANSWER: Duration = Duration::from_secs(15);
-
 /// How long processes wait ready after the last question.
 const READY_FOR: Duration = Duration::from_secs(20);
 
@@ -58,7 +54,8 @@ pub enum NotDecoded {
 pub struct Program {
     path: PathBuf,
     args: Vec<OsString>,
-    to_answer: Duration,
+    /// Instead of [`Kind::limit`].
+    limit: Option<Duration>,
 }
 
 impl Program {
@@ -80,7 +77,7 @@ impl Program {
         Self {
             path,
             args: Vec::new(),
-            to_answer: TO_ANSWER,
+            limit: None,
         }
     }
 
@@ -94,8 +91,8 @@ impl Program {
     /// The same with another limit on how long a picture may take, for a
     /// test that waits for it.
     #[must_use]
-    pub const fn with_limit(mut self, to_answer: Duration) -> Self {
-        self.to_answer = to_answer;
+    pub const fn with_limit(mut self, limit: Duration) -> Self {
+        self.limit = Some(limit);
         self
     }
 }
@@ -235,11 +232,15 @@ impl Process {
     /// Runs `exchange` over the pipes, which ends at the latest when `limit`
     /// is over: the process is ended then, and both pipes with it. Says also
     /// whether it was.
+    ///
+    /// # Errors
+    ///
+    /// When nothing could watch the time, and nothing was exchanged.
     fn within<T>(
         &mut self,
         limit: Duration,
         exchange: impl FnOnce(&mut PipeWriter, &mut PipeReader) -> io::Result<T>,
-    ) -> (io::Result<T>, bool) {
+    ) -> io::Result<(io::Result<T>, bool)> {
         let (done, watched) = mpsc::channel::<()>();
         let confined = Arc::clone(&self.confined);
         let watch = std::thread::Builder::new()
@@ -250,20 +251,16 @@ impl Process {
                     lock(&confined).kill();
                 }
                 late
-            });
-        // Without the watch a process could keep this thread for good.
-        let watch = match watch {
-            Ok(watch) => watch,
-            Err(e) => return (Err(e), false),
-        };
+            })?;
         let outcome = exchange(&mut self.input, &mut self.output);
         drop(done);
-        (outcome, watch.join().unwrap_or(false))
+        Ok((outcome, watch.join().unwrap_or(false)))
     }
 
     /// What it says of itself, if it does in time.
     fn report(&mut self) -> Option<ProcessReport> {
         self.within(TO_REPORT, |_, output| Hello::read(output))
+            .ok()?
             .0
             .ok()
             .map(Hello::report)
@@ -327,17 +324,25 @@ impl Shared {
             side,
             bytes: len,
         };
-        let (answer, late) = process.within(self.program.to_answer, |input, output| {
+        let exchange = |input: &mut PipeWriter, output: &mut PipeReader| {
             question.write(input)?;
             input.write_all(bytes)?;
             match Head::read(output)?.size {
                 Some((width, height)) => read_pixels(output, &request, width, height).map(Some),
                 None => Ok(None),
             }
-        });
+        };
+        // Kyubi's own lack of a thread or of memory says nothing of the
+        // file.
+        let (answer, late) = process
+            .within(self.program.limit.unwrap_or_else(|| kind.limit()), exchange)
+            .map_err(|_no_watch| NotDecoded::Unavailable)?;
         let (why, reason) = match answer {
             Ok(Some(image)) => return Ok(Ok(image)),
             Ok(None) => (Unanswered::Refused, None),
+            Err(e) if e.kind() == io::ErrorKind::OutOfMemory => {
+                return Err(NotDecoded::Unavailable);
+            }
             Err(_) if late => (Unanswered::TookTooLong, Some("took_too_long")),
             Err(e) if e.kind() == io::ErrorKind::InvalidData => {
                 (Unanswered::Ended, Some("bad_answer"))

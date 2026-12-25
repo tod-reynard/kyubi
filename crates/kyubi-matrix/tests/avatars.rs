@@ -20,6 +20,7 @@ use std::time::Duration;
 
 use kyubi_matrix::account::actor::AccountEvent;
 use kyubi_matrix::account::avatars::{AuthenticatedMedia, AvatarWant, Avatars};
+use kyubi_matrix::account::pictures::Pictures;
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::Keys;
 use kyubi_matrix::storage::AcctId;
@@ -132,7 +133,7 @@ async fn load(
         keys.clone(),
         events,
         settings.into(),
-        kyubi_decoder::Decoder::in_process(),
+        Pictures::new(kyubi_decoder::Decoder::in_process()),
     );
     avatars.load(vec![AvatarWant {
         avatar,
@@ -330,7 +331,7 @@ async fn no_request_goes_out_after_a_stop() {
         keys.clone(),
         events,
         Some(settings("joined", true)),
-        kyubi_decoder::Decoder::in_process(),
+        Pictures::new(kyubi_decoder::Decoder::in_process()),
     );
     let wants = ["a", "b", "c", "d", "e", "f", "g", "h"].map(|id| AvatarWant {
         avatar: keys.avatar(&OwnedMxcUri::from(format!("mxc://example.org/{id}"))),
@@ -398,7 +399,7 @@ async fn only_the_own_avatar_loads_without_a_room() {
             keys.clone(),
             events,
             Some(settings(autoload, true)),
-            kyubi_decoder::Decoder::in_process(),
+            Pictures::new(kyubi_decoder::Decoder::in_process()),
         );
         avatars.own_profile().await;
         let mut own = None;

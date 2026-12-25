@@ -4969,6 +4969,7 @@ dependencies = [
  "kyubi-core",
  "kyubi-media",
  "kyubi-platform",
+ "moxcms",
  "thiserror 2.0.21",
  "tracing",
 ]
@@ -5159,6 +5160,7 @@ dependencies = [
  "img-parts",
  "kamadak-exif",
  "kyubi-core",
+ "kyubi-platform",
  "lofty",
  "lopdf",
  "moxcms",
@@ -5176,6 +5178,7 @@ version = "0.0.0"
 dependencies = [
  "getrandom 0.4.3",
  "kyubi-core",
+ "kyubi-platform",
  "reqwest",
  "secrecy",
  "serde",

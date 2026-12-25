@@ -7,12 +7,11 @@
 //! (D850). [`avatar_png`] makes a PNG of the pixels in kyubi's own, so the
 //! interface's decoder reads only kyubi's PNG.
 
-use image::imageops::FilterType;
 use image::{DynamicImage, RgbaImage};
 
 use crate::MediaError;
 use crate::decode::{Bounds, EncodeTarget, ImageFormat, OutputFormat, encode, prepare_within};
-use crate::sized::{Fit, resample};
+use crate::sized::{Filter, Fit, resample};
 use crate::sniff::sniff;
 
 /// What decoding an avatar may take: far less than an attachment, since the
@@ -43,7 +42,7 @@ pub fn avatar(bytes: &[u8], side: u32) -> Result<RgbaImage, MediaError> {
         &image,
         width,
         height,
-        FilterType::Lanczos3,
+        Filter::Lanczos3,
         Fit::Exact,
     ))
 }

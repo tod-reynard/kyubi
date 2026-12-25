@@ -3229,6 +3229,24 @@ What M6 built is under Done. What is left of the rules in
       macOS, where no runner was free on 2026-12-23. Done when
       `kyubi-decoder`'s tests have passed there.
 
+- [ ] More of the decoding process's rules in the core (D15, component
+      153; the audit of 2026-12-25). `kyubi-decoder` still decides which
+      bound a kind of picture has and that an undefined bit of a report
+      counts as a reach, and the core lets a file of 512 MiB be asked
+      for, which no process of 768 MiB can hold (no caller sends one
+      over 64 MiB). Intended outcome: the core takes the kind and the
+      raw report, and its limit on a file is one that fits. Done with
+      the first new kind, a received SVG or a video, in one new freeze.
+
+- [ ] No crash dump of the decoding process on Windows (D850, Q38).
+      `privacy-and-security.md` wants `WerAddExcludedApplication` for
+      kyubi's programs, and nothing calls it yet. A crashed
+      `kyubi-decoder` shows no dialog and is ended by its job, but where
+      `LocalDumps` is set, Windows may write its memory, the picture in
+      it, to the disk. Done when the call is made for every program that
+      ships, `kyubi-decoder` too, and a crash on a machine with
+      `LocalDumps` leaves no file, or Q38 says that it cannot be helped.
+
 - [ ] Read what a received file gives away in the decoding process
       (D841, D580). `kyubi_matrix::account::file_facts::read` runs
       `kyubi_media::traces` on received files in the main process: a

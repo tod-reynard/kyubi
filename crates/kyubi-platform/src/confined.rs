@@ -13,8 +13,8 @@
 //! | System | At the start | In [`confine_self`] |
 //! |---|---|---|
 //! | Windows | a token that no access list admits, a job of one process with a memory limit and no window access, no child processes, no `win32k` system calls, no new code | gives up the token it started with, and its integrity level |
-//! | Linux | an empty environment | closes other descriptors, resource limits, a `seccomp` allow-list for all its threads |
-//! | macOS | an empty environment | closes other descriptors, resource limits, a sandbox profile that denies everything |
+//! | Linux | an empty environment | closes other descriptors, faults end it, resource limits, a `seccomp` allow-list for all its threads |
+//! | macOS | an empty environment | closes other descriptors, faults end it, resource limits, a sandbox profile that denies everything |
 //!
 //! Whether that held is not assumed: [`reach`] tries what must fail and
 //! says what did not. Deciding on the answer is `kyubi-core`'s.
@@ -22,6 +22,7 @@
 use std::ffi::OsStr;
 use std::io::{self, PipeReader, PipeWriter};
 use std::path::Path;
+use std::time::Duration;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -90,6 +91,9 @@ pub fn spawn_confined(
     args: &[&OsStr],
     memory: u64,
 ) -> io::Result<(Confined, Pipes)> {
+    // Until the process has started, its ends of the pipes could go to any
+    // other that starts, which would keep them open (B863).
+    let _alone = crate::starting();
     let (theirs_in, input) = io::pipe()?;
     let (output, theirs_out) = io::pipe()?;
     let process = system::spawn(program, args, memory, theirs_in, theirs_out)?;
@@ -101,13 +105,15 @@ pub fn spawn_confined(
 /// them first and waits until each has run a line of its own: what the C
 /// library does at a thread's start is refused by then too, and glibc ends
 /// the process for it (B860). It must have read nothing yet. It may take
-/// `memory` bytes.
+/// `memory` bytes, and on Unix `processor` of the processor's time, in whole
+/// seconds: whoever started it may be gone and end it no more. On Windows
+/// its job ends it with the process that started it.
 ///
 /// # Errors
 ///
 /// When a part of it failed. The process must then end.
-pub fn confine_self(memory: u64) -> io::Result<()> {
-    system::confine_self(memory)
+pub fn confine_self(memory: u64, processor: Duration) -> io::Result<()> {
+    system::confine_self(memory, processor)
 }
 
 /// What a process that should be confined can still do.
@@ -163,6 +169,11 @@ impl Attempts {
     }
 }
 
+/// The one argument [`reach`] starts [`Attempts::program`] with, where it
+/// can. The program shares this process's standard output, so one that may
+/// be tried ends at once when it is given this, and writes nothing.
+pub const STARTED_BY_REACH: &str = "--started-by-reach";
+
 /// Tries each of `attempts` and says which worked. In a confined process
 /// none does.
 #[must_use]
@@ -201,11 +212,13 @@ pub fn reach(attempts: &Attempts) -> Reach {
         bound || connected
     })
     .unwrap_or(false);
+    // It gets what this process has: opening the null device would fail
+    // here, before a program was tried at all (B864).
     let started = std::process::Command::new(&attempts.program)
-        .arg("--started-by-reach")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+        .arg(STARTED_BY_REACH)
+        .stdin(std::process::Stdio::inherit())
+        .stdout(std::process::Stdio::inherit())
+        .stderr(std::process::Stdio::inherit())
         .spawn();
     let programs = match started {
         Ok(mut child) => {

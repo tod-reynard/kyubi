@@ -37,6 +37,22 @@ fn a_process_that_lies_or_ends_costs_only_its_own_file() {
     }
 }
 
+/// Three files are worked on at once, over all accounts, and no more: each
+/// process may take 768 MiB (D850).
+#[test]
+fn three_are_decoded_at_once() {
+    assert_eq!(kyubi_core::decoding::MOST_IN_HAND, 3);
+    let decoder = hostile("honest");
+    let from = Instant::now();
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| assert_eq!(ask(&decoder, "slow"), Ok((1, 1))));
+        }
+    });
+    // Each takes half a second, and the fourth waits for one of the others.
+    assert!(from.elapsed() >= Duration::from_secs(1));
+}
+
 /// What a process writes after its answer reaches nobody.
 #[test]
 fn what_follows_an_answer_is_no_ones() {

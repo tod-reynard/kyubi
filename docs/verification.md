@@ -36778,6 +36778,10 @@ What the shell is to do beside that:
 - **A waiting process that has ended is dropped with its permit**, not
   asked. A file whose first process had ended while it waited, and whose
   second one had too, would be given up for no fault of its own.
+- **Kyubi's own lack is no end of a request.** Where no process starts,
+  no thread can watch the time, or there is no memory for the pixels,
+  the file is neither shown nor refused, and whoever wants it asks
+  later, from the start.
 - **A `Request` is sent once**, nothing else is written to the pipe, and
   the process ends with its answer. Where `request` gives none, the
   permit is spent all the same and the process ends unused.
@@ -36785,8 +36789,10 @@ What the shell is to do beside that:
   request the answer belongs to. On `None` the shell ends the process,
   and the request is then `Ended`.
 - **Each request that got no whole answer goes to `after_unanswered`.**
-  An `Again` waits there for the next process. A file that waits before
-  it has a request was not handed over, so that does not count.
+  An `Again` is used for the next process at once. Where none starts it
+  is dropped, and a later question is a first one again. A file that
+  waits before it has a request was not handed over, so that does not
+  count.
 - **The clock is monotonic**, in milliseconds, and one for a `Starts`.
 
 **Properties.** DC-1, DC-3, DC-4 and DC-5 are the ones for the owner to

@@ -8,6 +8,7 @@ use std::ffi::OsStr;
 use std::io::{self, PipeReader, PipeWriter};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::time::Duration;
 
 #[cfg(target_os = "linux")]
 use super::linux as own;
@@ -47,8 +48,10 @@ pub(super) fn spawn(
         .map(Process)
 }
 
-pub(super) fn confine_self(memory: u64) -> io::Result<()> {
+pub(super) fn confine_self(memory: u64, processor: Duration) -> io::Result<()> {
     own::close_others()?;
+    faults_end_it()?;
+    limit(libc::RLIMIT_CPU, processor.as_secs().max(1))?;
     limit(libc::RLIMIT_CORE, 0)?;
     limit(libc::RLIMIT_FSIZE, 0)?;
     // macOS has the limit and does not enforce it.
@@ -60,6 +63,29 @@ pub(super) fn confine_self(memory: u64) -> io::Result<()> {
         }
     })?;
     own::confine()?;
+    Ok(())
+}
+
+/// Gives every signal a fault raises back to the system, which ends the
+/// process. Rust's own handler asks the system for that itself and runs the
+/// fault again. `seccomp` refuses the asking, so the process would fault for
+/// ever (B861).
+#[expect(unsafe_code, reason = "POSIX signal disposition (D850)")]
+fn faults_end_it() -> io::Result<()> {
+    for signal in [
+        libc::SIGSEGV,
+        libc::SIGBUS,
+        libc::SIGILL,
+        libc::SIGFPE,
+        libc::SIGABRT,
+        libc::SIGTRAP,
+        libc::SIGSYS,
+    ] {
+        // SAFETY: the system's own disposition runs no code of this process.
+        if unsafe { libc::signal(signal, libc::SIG_DFL) } == libc::SIG_ERR {
+            return Err(io::Error::last_os_error());
+        }
+    }
     Ok(())
 }
 

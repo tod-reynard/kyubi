@@ -25,9 +25,14 @@ use image::RgbaImage;
 pub use client::{Decoder, NotDecoded, Program};
 pub use wire::Kind;
 
-/// The memory a decoding process may take (D850): a photo of 50 megapixels
-/// takes about 450 MB of it. macOS enforces none.
+/// The memory a decoding process may take (D850). A photo of 50 megapixels
+/// that is turned and has a colour profile fits in it, and a test holds
+/// that. macOS enforces none.
 pub const MEMORY: u64 = 768 * 1024 * 1024;
+
+/// The processor time a decoding process may take: more than any picture has
+/// until kyubi ends it, and an end where kyubi itself is gone.
+pub const PROCESSOR: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Decodes `bytes` in this process. Only the decoding process calls this,
 /// and tests that have none.

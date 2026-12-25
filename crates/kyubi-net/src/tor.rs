@@ -775,7 +775,12 @@ impl Actor {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
-        match cmd.spawn() {
+        // In a statement of its own: the guard goes once it has started.
+        let started = {
+            let _alone = kyubi_platform::starting();
+            cmd.spawn()
+        };
+        match started {
             Ok(mut child) => {
                 tracing::info!(name: log_events::TOR_HELPER_SPAWNED, port_hint = self.port_hint);
                 let (Some(stdin), Some(stdout), Some(stderr)) =

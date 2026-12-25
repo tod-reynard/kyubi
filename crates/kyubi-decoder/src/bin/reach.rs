@@ -9,17 +9,24 @@
 //!
 //! `kyubi-decoder-reach confined|free <memory> <file> <new file> <address>`,
 //! and on Windows `--parent <process>`.
+//!
+//! `kyubi-decoder-reach overflows|aborts|spins <memory>` confines itself,
+//! says so, and then does that.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use std::io::Write as _;
 use std::process::ExitCode;
 use std::sync::mpsc;
+use std::time::Duration;
 
 use kyubi_platform::{Attempts, Reach, confine_self, reach};
 
 /// Longer than any answer: the process takes this much memory at the end.
 const TOO_MUCH: usize = 2 << 30;
+
+/// The processor time it may take.
+const PROCESSOR: Duration = Duration::from_secs(2);
 
 fn say(line: &str) {
     let mut out = std::io::stdout();
@@ -31,10 +38,42 @@ fn told(who: &str, reach: Reach) {
     say(&format!("{who} {reach:?}"));
 }
 
+/// Falls over as `mode` says, once confined. The end is the system's to make.
+fn fall(mode: &str, memory: &str) -> ExitCode {
+    if !memory
+        .parse()
+        .is_ok_and(|memory| confine_self(memory, PROCESSOR).is_ok())
+    {
+        return ExitCode::FAILURE;
+    }
+    say("confined");
+    match mode {
+        "overflows" => {
+            let _depth = deeper(1);
+        }
+        "aborts" => std::process::abort(),
+        "spins" => loop {
+            std::hint::spin_loop();
+        },
+        _ => {}
+    }
+    ExitCode::SUCCESS
+}
+
+/// Calls itself until its stack is used up.
+#[expect(unconditional_recursion, reason = "the stack's end is a fault")]
+fn deeper(depth: u64) -> u64 {
+    let here = std::hint::black_box([depth; 512]);
+    deeper(depth + 1) + here[usize::from(depth.is_multiple_of(2))]
+}
+
 fn main() -> ExitCode {
     // No message of a panic goes anywhere, and none reads a file for it.
     std::panic::set_hook(Box::new(|_| {}));
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let [mode, memory] | [mode, memory, _, _] = args.as_slice() {
+        return fall(mode, memory);
+    }
     let [mode, memory, file, new_file, address, ..] = args.as_slice() else {
         return ExitCode::SUCCESS;
     };
@@ -57,7 +96,7 @@ fn main() -> ExitCode {
     });
     let _runs = running.recv();
     if mode == "confined"
-        && let Err(e) = confine_self(memory)
+        && let Err(e) = confine_self(memory, PROCESSOR)
     {
         say(&format!("not confined: {e}"));
         return ExitCode::FAILURE;

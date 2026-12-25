@@ -102,6 +102,7 @@ use super::new_room::{self, CreateRoom};
 use super::notify::{self, NotifyFacts, ProfileIds, ReadPart, ThreadsActive};
 use super::own_users::ProfileUsers;
 use super::person::{People, PersonCommand, PersonEvent};
+use super::pictures::Pictures;
 use super::pins::{PinCommand, PinEvent, Pins};
 use super::polls::{PollCommand, PollWatch, Polls};
 use super::previews::{PreviewAnswer, PreviewKey, PreviewWant, Previews};
@@ -2251,13 +2252,14 @@ pub async fn start_prepared(
         events.clone(),
         busy.clone(),
     );
+    let pictures = Pictures::new(options.decoder.clone());
     let avatars = Avatars::new(
         client.clone(),
         acct,
         keys.clone(),
         events.clone(),
         options.room_settings.clone(),
-        options.decoder.clone(),
+        pictures.clone(),
     )
     .recording(options.linked.clone());
     let previews = Previews::new(
@@ -2266,7 +2268,7 @@ pub async fn start_prepared(
         keys.clone(),
         events.clone(),
         options.room_settings.clone(),
-        options.decoder.clone(),
+        pictures.clone(),
     );
     let packs = Packs::new(
         client.clone(),
@@ -2281,7 +2283,7 @@ pub async fn start_prepared(
         keys.clone(),
         busy.clone(),
         options.room_settings.clone(),
-        options.decoder.clone(),
+        pictures.clone(),
     );
     let texts = Texts::new(
         client.clone(),
