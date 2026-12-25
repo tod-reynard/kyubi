@@ -5350,11 +5350,11 @@ over the lower edge of the messages, in the middle:
 - **IDs.** `kyubi.panel.timeline.<p>.go_back`, `.next_mention` and
   `.newest`; the button at the top that leads to a first new message the
   room did not open at is `.first_unread` (`timeline::GoToUnread`), and
-  beside it is `.mark_read` (`timeline::MarkRead`) while the room is not
-  being read at its end. These two show their label in words. Each says
-  its number in its label ("Newest message, 5 new"), and its tooltip
-  names its key. The line is a `Status` labelled "New messages". The
-  quote over a reply is a `Link` labelled "Go to the message this
+  beside it is `.mark_read` (`timeline::MarkRead`) while the newest
+  message is below the view. These two show their label in words. Each
+  says its number in its label ("Newest message, 5 new"), and its
+  tooltip names its key. The line is a `Status` labelled "New messages".
+  The quote over a reply is a `Link` labelled "Go to the message this
   replies to", `.row.<k>.quote`.
 - **The message gone to** is drawn as selected also while the composer
   has the keys. Its buttons name their keys only while those act on it.
