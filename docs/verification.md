@@ -135,6 +135,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [123. Vim keys](#123-vim-keys)
   - [124. Text files](#124-text-files)
   - [125. What a file gives away](#125-what-a-file-gives-away)
+  - [126. The privacy audit](#126-the-privacy-audit)
   - [128. The room's sidebar](#128-the-rooms-sidebar)
   - [129. Sealed settings](#129-sealed-settings)
   - [130. Encrypted databases](#130-encrypted-databases)
@@ -142,6 +143,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [133. What a feature switch turns off](#133-what-a-feature-switch-turns-off)
   - [139. The message a reply answers](#139-the-message-a-reply-answers)
   - [148. Where a closed panel goes](#148-where-a-closed-panel-goes)
+  - [154. Key badges](#154-key-badges)
   - [158. Which browser a link opens in](#158-which-browser-a-link-opens-in)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -254,6 +256,7 @@ attempt, successful or not, is recorded in
 | 118 | Image packs | `kyubi-core::image_packs` | IP-1 to IP-7 | Every image pack that was seen is listed once, the nearest first, in the content of the specification's event where there is one; an image is for what it says, or what its pack says, or both uses; a custom emoji is called by its title, or else its alt, without colons and white space at the ends; a room's packs are asked for again only after ten minutes ([D510, D511](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 121 | Editing an account | `kyubi-core::account_edit` | AE-1 to AE-13 | An account is restarted only for a change of its connection or, under a Tor policy, for new circuits, and starts again only with the policy the registry was read to hold, if that hides the address or was asked for and written: one that asked for Tor never starts under `direct` or `proxy`; the device it runs on is never signed out with others, also where the list names it twice, and nothing is where that device is not known; nothing is sent to the server before the user agreed, for a deactivation by typing its word; one request is out at a time, a cancel counts only while none is, and a deed ends as done only on the server's word, as unknown where no clear answer came; an account with an OAuth session has no such deed ([D540 to D544](architecture.md#decision-records)); specified 2026-12-23, amended after the audit and proved the same day |
 | 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-23 to KT-26), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23, PA-6 amended and proved again the same day for D551 |
+| 126 | The privacy audit | `kyubi-core::privacy_audit` | PD-1 to PD-14 | The privacy dashboard lists everything D590's table calls a finding, nothing else and nothing twice, by section and the more serious first; what accounts of one profile have in common is Info, and more only where another profile has it; what is not known is never a finding, and what the shell left out counts as the worse case; restoring a default leaves the setting at the default or safer unless the command line, a policy, a session toggle or, for a setting no profile may hold, the application's file holds it, which the answer says, and changes no file of another profile; a dismissal covers a finding until another account, one of another profile included, another address, name or homeserver, a greater number, a higher severity or a new reason joins it, and the status bar counts the High findings that no dismissal covers; specified, audited and proved 2026-12-23 |
 | 128 | The room's sidebar | `kyubi-core::room_sidebar` | RB-1 to RB-7 | A timeline panel's one sidebar, its room's members or threads, is drawn beside the messages where both fit and over them only while it has the panel's keys; a list's button is on exactly while its list is drawn, and a press on it hides a list that is drawn and shows one that is not, with the keys only where both do not fit; the keys' own action shows its list with them; giving or taking the keys changes no list; a thread's new split leaves the sidebar beside the messages where the thread still gets its least width ([D610, D611, D613](architecture.md#decision-records)) |
 | 123 | Vim keys | `kyubi-core::vim` | VI-1 to VI-22 | Each key of the design's table means what it says after every pending key, and outside Insert and Replace no key reaches the text field; two presses of `escape` lead to Normal from anywhere; each motion, object and operator changes, yanks and leaves the caret by its rule, with a caret, a selection and a mode that are valid for the text after it; a text that is read alone is never changed; what is yanked is what was removed or named, and what was removed goes to the clipboard only where a deletion or a change names `+` or `*`; a put adds at most 65,536 characters, and 100 steps can be taken back ([D560 to D563](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 125 | What a file gives away | `kyubi-core::exposure` | MX-1 to MX-11 | Of somebody else's file only the camera, the lens and the exposure are shown as values, each a closed list of EXIF tags and of a video's entries, and what is in no list is other data; it is looked at only when the user asks for it or where a moderator's marks are on, and never downloaded for this; the account's own picture is downloaded for it only under `privacy.media.check_own` `fetch`, where media loads without a click, and up to a declared 8 MiB, one at a time, after half a minute to five minutes, and never twice by one actor once a download was started; the user is warned of whatever an own file holds, and a message is marked only for a kind whose value is held back ([D580, D581, D582](architecture.md#decision-records)); specified and proved 2026-12-23 |
@@ -263,6 +266,7 @@ attempt, successful or not, is recorded in
 | 133 | What a feature switch turns off | `kyubi-core::switch` | SW-1 to SW-6 | A module without a switch is on, whatever a settings file holds, and one with a switch only when it was read as `true`; what a module shows in a room, beyond acting there, is offered exactly where every check of the gate but the room predicate passes, so never in a room known to have its switch off; and `timeline.unsupported_events = hide` leaves a stub of an event whose module is not active ([D650](architecture.md#decision-records)); verified 2026-12-23 |
 | 139 | The message a reply answers | `kyubi-core::replied` | RP-1 to RP-12 | Over any run of inputs the account's homeserver is asked for the message that a reply answers at most once, and once more for each press of *Try again* and each return of the account, never two at once if the shell says truly whether one is out, and only when the device does not hold it and it is on screen at its account's turn or the user pressed; a deleted message stays deleted, whatever answer was on its way, and what was found or refused is never asked for again; of a list's rows exactly the ones on screen are asked for, each message once; the quote says that the message was deleted before anything else and shows nothing of a person the account ignores, and another account's text only as the key pool's; and a stored draft goes out only as the reply it is, asking first for a pooled message ([D690, D691, D692](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); verified 2026-12-23 |
+| 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 158 | Which browser a link opens in | `kyubi-core::link_browser` | LB-1 to LB-14 | A link in a message opens at once only in what the user chose, and where that would leave Tor or the account's proxy behind only in Tor Browser or with a consent stored for that; else a panel asks, warns, and marks no browser but Tor Browser where the link would leave Tor; what the panel offers opens under every connection, unless the link would by then leave more behind than the panel said; a browser gets `http` and `https` links alone, and a Tor Browser that runs and takes no links gets none; the links of a pooled message open nowhere; "Don't ask again" raises the consent to what the panel warned of and never lowers it ([D900, D901, D902](architecture.md#decision-records)); LB-1 to LB-14 verified 2026-12-25 |
 
 Components 8 to 39 are decisions that
@@ -540,6 +544,7 @@ existing one:
 | Whether a request may leave and by which route, and the `EgressPermit` (`kyubi-core::egress`); whether a redirect hop is followed; which action a clicked link gets, also in a panel whose policy the shell does not know, and what a Matrix link opens; which isolated slot a third party's request takes over Tor, which ICE server URIs a calls module keeps, whether a homeserver URL preview is requested and whether one media item loads; which network policies an account may have, and whether the system the markers name counts; accepted homeserver and proxy URLs; the Tor helper's restart rule, what a failed spawn counts as, when a lease is sent to the helper, and whether the helper is needed | [13. Network decisions](#13-network-decisions) | [D16](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#the-egress-decision), [Redirects](privacy-and-security.md#the-one-http-client-constructor), [Links and permalinks](privacy-and-security.md#matrix-leak-controls), [privacy-and-security.md](privacy-and-security.md#tor) |
 | The navigator's tabs for an account, which rooms a tab lists, which memberships count as having left a room, the tab kept when the account's spaces change, which accounts are offered for a space edit and which of them is shown, what a space without a level for `m.space.child` asks of them, and the `SpaceEditPermit` | [14. Room list](#14-room-list) | [D38](architecture.md#decision-records), [D59](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#spaces-across-accounts) |
 | Which-key entries and hint labels | [15. Keyboard tools](#15-keyboard-tools) | [ui-and-keyboard.md](ui-and-keyboard.md#keyboard-tools-which-key-palette-switcher-hints) |
+| Which key an element shows while a modifier is held, and when such badges are on screen | [154. Key badges](#154-key-badges) | [D861](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#key-badges) |
 | The keymap's conflict findings and their severities | [15. Keyboard tools](#15-keyboard-tools), KT-12 to KT-18 | [ui-and-keyboard.md](ui-and-keyboard.md#conflict-detection) |
 | The rich-text sanitizer's allowlist and limits | [16. Rich-text sanitizer](#16-rich-text-sanitizer) | [ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model) |
 | Neutral attachment names, `body` and `filename`, fixed-language generated text, the attachment send permit; what is done with an attachment (re-encode, strip, leave as it is, ask, refuse), which segments, chunks and blocks of a stripped image are kept, the flags of a stripped WebP file, the orientation transform and the orientation block kyubi writes; the name the save dialog offers for an inbound file; the size a re-encoded image is scaled to and the format it is written in; which parts of an image are benign and which are findings | [17. Attachment decisions](#17-attachment-decisions) | [privacy-and-security.md](privacy-and-security.md#core-and-shell) |
@@ -621,6 +626,7 @@ existing one:
 | What a Vim key means in a mode after the keys before it; what a command does to a text, its caret, its selection and the steps to undo; which registers and whether the clipboard take a yanked or removed text, and where a put reads; what `.` repeats; how often a count repeats a key in a list | [123. Vim keys](#123-vim-keys) | [D560 to D563](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#vim-keys) |
 | Which of an account's settings files counts, and when the old plain one is moved or deleted; what becomes of a save, of a change made in the app, and of the file, while sealed settings are edited as text | [129. Sealed settings](#129-sealed-settings) | [D620, D622](architecture.md#decision-records) |
 | Whether an account may be restarted for another connection or new Tor circuits and with which policy it starts again; which of its devices are signed out and what the question warns of; when the request for that, or for a deactivation, is sent, what its answer means and how the deed ends; and whether kyubi sends it at all | [121. Editing an account](#121-editing-an-account) | [D540 to D544](architecture.md#decision-records) |
+| What the privacy dashboard lists as exposed, how serious each finding is and in which order they stand; what a device's public name gives away; what restoring a setting's default changes; whether a finding is dismissed, and how many the status bar counts | [126. The privacy audit](#126-the-privacy-audit) | [D590 to D593](architecture.md#decision-records) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
 
 #### Decisions without a section yet
@@ -16666,10 +16672,11 @@ change.
 Since 2026-12-18 `kyubi-core::navigator` also says which row of the room
 tree is the n-th room, for the `kyubi` preset's `alt-1` … `alt-9`
 ([D104, D105](architecture.md#decision-records); since D119 the panel
-modifier's digits, `ctrl-alt` on macOS): NV-6 and NV-7, specified and
-frozen that day by the verus-specifier (ledger entry "Selection moves
-(the n-th room)"), not yet proved. `kyubi-ui`'s `workspace/navigator.rs`
-calls it from `navigator::OpenNthRoom`, written the same day.
+modifier's digits, `ctrl-alt` on macOS; `alt-shift` elsewhere since
+D860): NV-6 and NV-7, specified and frozen that day by the
+verus-specifier (ledger entry "Selection moves (the n-th room)"), not
+yet proved. `kyubi-ui`'s `workspace/navigator.rs` calls it from
+`navigator::OpenNthRoom`, written the same day.
 
 *Sketch (as verified):*
 
@@ -16763,9 +16770,9 @@ because each is an existing decision of the core used as it stands: the
 n-th space tab (`navigator::ShowNthTab`) is place `n - 1` of the tabs
 `room_list::nav_tabs` lists (RL-10; the tab of direct messages is the
 second), and since D119 the n-th space (`secondary-1` … `secondary-8`,
-`navigator::ShowNthSpace`) is place `n - 1` of that list's space tabs
-and `secondary-9` the last of them; the n-th tab of the focused group
-(`secondary-shift-1` … `secondary-shift-9` since D119) is
+since D860 `ctrl`, `navigator::ShowNthSpace`) is place `n - 1` of that
+list's space tabs and `secondary-9` the last of them; the n-th tab of
+the focused group (`alt-1` … `alt-9` since D860, on macOS `cmd`) is
 `Layout::activate(group, n - 1)`, which refuses with `OutOfRange` a
 place the group lacks, and the n-th centre group
 (`workspace::FocusGroup`, the palette's in `kyubi` since D119) is place
@@ -35271,6 +35278,262 @@ there is to return.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 126. The privacy audit
+
+**Purpose.** The privacy dashboard lists what the accounts of the
+window's profile give away ([D590](architecture.md#decision-records) to
+D593). What is a finding, how serious it is, what restoring a setting's
+default changes, what a dismissal covers and what the status bar counts
+are choices over plain data, so under D15 the core makes them:
+`kyubi-core::privacy_audit`, specified on 2026-12-23 by the
+verus-specifier, audited (D89), amended and proved the same day (ledger
+entry "The privacy audit").
+
+*Sketch (as frozen again after the audit):*
+
+```rust
+pub const STALE_AFTER_MS: u64 = 7_776_000_000;
+pub enum Severity { High, Medium, Info }
+pub enum Shared { Address, Name, Server }
+pub enum DeviceName { Unnamed, Reveals, Software, Other }
+pub struct Facts { accounts: Vec<AccountFacts>, elsewhere: Elsewhere, rooms: Vec<RoomFacts>,
+    devices: Vec<DeviceFacts>, settings: Vec<SettingFacts> }
+pub enum Finding {
+    Common { what: Shared, accounts: Vec<usize>, elsewhere: u32 },
+    SharedRooms { accounts: Vec<usize>, rooms: usize },
+    RoomsElsewhere { account: usize, rooms: usize },
+    KeyPool { accounts: Vec<usize> },
+    Device { device: usize, account: usize, name: bool, stale: bool, unsigned: bool },
+    TimeZone { account: usize },
+    Bound { account: usize, count: u32 },
+    PlainChats { account: usize, count: u32 },
+    Pictures { account: usize, places: u32, others: u32 },
+    Relaxed { setting: usize, accounts: Vec<usize>, room_accounts: Vec<usize>, in_rooms: u32 },
+}
+pub struct Listed { finding: Finding, severity: Severity }
+pub enum Section { Between, Devices, Profile, Settings }
+pub struct Places { application, base, profile, account, command_line, session, policy: Option<bool> }
+pub enum OwnValue { Keep, Remove, SetDefault }
+pub struct Undoing { profile: OwnValue, account: bool, held: bool }
+pub struct Mark { kind: Kind, subject: u64, accounts: Vec<u64>, room_accounts: Vec<u64>,
+    severity: Severity, count: u32, others: u32, name: bool, stale: bool, unsigned: bool }
+pub fn audit(facts: &Facts) -> (listed: Vec<Listed>);
+pub fn section(finding: &Finding) -> (part: Section);
+pub fn is_looser(order: SafeOrder, value: &Value, default: &Value) -> (looser: bool);
+pub fn name_kind(name: Option<&str>, own: &[String]) -> (kind: DeviceName);
+pub fn undo(places: Places, in_profile: bool) -> (undoing: Undoing);
+pub fn mark(listed: &Listed, ids: &[u64], subject: u64) -> (mark: Option<Mark>);
+pub fn covers(dismissed: &Mark, now: &Mark) -> (covered: bool);
+pub fn is_dismissed(dismissals: &[Mark], now: Option<&Mark>) -> (dismissed: bool);
+pub fn open_high(listed: &[Listed], dismissed: &[bool]) -> (open: usize);
+```
+
+**The caller** is the dashboard's shell, in the same feature: the view
+in `kyubi-ui` and, for what the SDK knows, `kyubi-matrix`. No address,
+name or identifier enters, but for the text `name_kind` is given. What
+the shell is to do:
+
+- **Numbers that stand for something** (`server`, `address`, `name`) are
+  equal exactly for equal things. `None` is for what is not known, and
+  for the address of an account that has a Tor circuit of its own. The
+  lists of `Elsewhere` have one entry for each account of another
+  profile, so that the entries equal to a value are the accounts that
+  have it.
+- **`rooms`** holds each room once, and need hold only those that
+  several accounts are in. There may be 20,000, so the core is to count
+  them in time linear in their number.
+- **`signed`** is `None` only where the account's cross-signing identity
+  is not known, for which matrix-sdk 0.20.1
+  (`Device::is_cross_signed_by_owner`) answers `false`. Where it is
+  known, a device of the homeserver's list that the crypto store does
+  not have has no device keys, and is `Some(false)` (D590). `seen` is
+  the homeserver's `last_seen_ts`, which ruma-client-api 0.26.0 has as
+  optional, and `asked` the time its answer came (D591).
+- **`pool`** is `key_pool.enabled` as it resolves for the account.
+- **`settings`** holds the settings with a safety order that are tagged
+  `privacy`, `security` or `network`, each value judged by `is_looser`
+  as it resolves for the account outside any room. The key pool is on by
+  default, so it is never looser than that and is a finding of its own.
+- **`undo`** is asked once for each of the profile's accounts. The
+  answer for the profile's file is the same for each. `in_profile` is
+  false exactly for a max scope of `application`.
+- **`ids`** are stable numbers of the accounts, in the order of `Facts`,
+  no two the same. `subject` is a stable number of the setting's key, of
+  the device's ID with its name, so that a new name is a new subject, or
+  of the address, display name or homeserver in common (D593): not the
+  number in `Facts`, which need be good only until kyubi ends.
+- **To bring a finding back**, the shell forgets every dismissal that
+  `covers` it.
+
+**Properties.** The first clause of each contract names a specification
+function; what is listed as the second statement says the rule again in
+other terms.
+
+- PD-1. In common. Accounts of the profile with one address, display
+  name or homeserver are one finding with all of them, when two or more
+  have it or an account of another profile has it too, with the number
+  of those that do. Second statements: the rows of `spec_is_found`,
+  which `audit` promises beside the walk over the lists, and
+  `lemma_pa1_in_common_in_values`.
+- PD-2. Rooms and keys. The rooms that two or more accounts of the
+  profile are in are one finding, with these accounts and the number of
+  rooms; the rooms an account has in common with another profile are one
+  finding for each account; and the key pool is one finding, with all
+  accounts of the profile it is on for, when they are two or more.
+  Second statements: the rows of `spec_is_found`, which count by the
+  size of a set, `lemma_pa2_rooms_in_values` and
+  `lemma_pa2_key_pool_in_values`.
+- PD-3. Devices. A device is a finding when it has a public name, and
+  another device than this one also when it was last seen 90 days or
+  more before the homeserver was asked, or is known not to be signed.
+  One finding says all its reasons. Second statements: the row of
+  `spec_is_found` and `lemma_pa3_devices_in_values`.
+- PD-4. The profile. A published time zone, bound addresses with their
+  number, and the account's own pictures that carry data, those with a
+  place counted apart. Second statements: the rows of `spec_is_found`
+  and `lemma_pa4_profiles_in_values`.
+- PD-5. Settings and chats. Direct chats without encryption with their
+  number, and a setting that is looser than its default for an account
+  or in rooms, with the accounts of each and the number of rooms. Second
+  statements: the rows of `spec_is_found` and
+  `lemma_pa5_settings_in_values`.
+- PD-6. Severity. As D590's table has it. What accounts of one profile
+  have in common is Info, and more only where another profile has it.
+  Second statements: the severity in each row of `spec_is_found`, the
+  lemmas in values, and
+  `lemma_pa6_only_another_profile_makes_it_serious`.
+- PD-7. The list. It holds every finding, nothing else and nothing
+  twice, in the order of the sections, in each the more serious first,
+  then by the rows of D590's table, then as the shell's lists have it.
+  `section` names the section. Second statements:
+  `lemma_pa7_everything_and_nothing_else`, `lemma_pa7_in_order` with
+  `spec_before`, and the clauses of `section`, which name the findings
+  of each.
+- PD-8. Looser. A value is looser exactly when it is not at least as
+  safe as the default by the setting's order (SR-3). Second statements:
+  the clauses of `is_looser`, order by order, and
+  `lemma_pa8_looser_in_values`.
+- PD-9. A device's name. None, or one of white space alone, gives away
+  nothing; one that holds one of the user's own strings reveals it,
+  whatever else it says; any other that holds one of 48 words says which
+  app or system it is; the rest are other names. Both lists are matched
+  as DN-6 matches. Second statements: the clauses of `name_kind`,
+  `lemma_pa9_names_in_values`, and `lemma_pa9_the_words` on the list.
+- PD-10. Restoring a default. A looser value in the account's or the
+  profile's own file is taken out; over a looser one that the profile
+  inherits, its own file gets the default; what the command line, a
+  policy or a session toggle holds is left, and so is the application's
+  value of a setting that no profile may hold, and the answer says so
+  whatever else has a value. Only the files of this profile and its
+  accounts change. Second statements: the clauses of `undo`,
+  `lemma_pa10_places_in_values`, and the relation
+  `lemma_pa10_the_default_or_safer`: unless the answer says that a value
+  is held, the setting then resolves to the default or safer, and one
+  that did already keeps its value, whatever stands, ignored, in a
+  profile or an account that may not hold the setting.
+- PD-11. The mark of a finding holds its kind, its accounts by their
+  stable numbers, the setting, device, address, name or homeserver it is
+  about, its severity, a device's reasons and the numbers whose growth
+  brings it back, that of the accounts of other profiles with the same
+  in common among them. There is none when an account has no number.
+  Second statements: the clauses of `mark`, finding by finding, and
+  `lemma_pa11_no_number_no_mark`.
+- PD-12. What a dismissal covers. The same finding of the same setting,
+  device, address, name or homeserver, for no other account, with no
+  greater number, no more serious and with no other reason. A finding is
+  dismissed when one dismissal covers it. Second statements: the clauses
+  of `covers`, one for each thing that brings a finding back,
+  `lemma_pa12_a_dismissal_covers_its_own`,
+  `lemma_pa12_what_brings_a_finding_back` and
+  `lemma_pa12_devices_and_settings_come_back`.
+- PD-13. The status bar counts the High findings that are not dismissed.
+  Second statements: the clauses of `open_high`, by the size of a set
+  and by what zero means.
+- PD-14. Totality. No function has a precondition, and none panics,
+  whatever places and numbers it is given.
+
+**Readings chosen**, where D590 to D593 are silent:
+
+- **What the shell left out is read as the worse case.** An account
+  without an entry in a setting counts as looser, and a line that
+  `dismissed` says nothing about as open. A finding without a mark
+  cannot be dismissed. What is not known is never a reason.
+- **Places that name nothing.** A place in a room's list that no account
+  has counts for nothing, and an account named twice once. A device of
+  no account is still listed, and has no mark.
+- **Exactly 90 days** is long ago. A time in the future is not.
+- **This device** is a finding only for its name.
+- **A device without a name** may still be long unseen or unsigned, and
+  is as serious as the most serious of its reasons.
+- **Pictures** of one account are one finding: High where one says where
+  it was taken, else Medium. More of either kind bring it back.
+- **The key pool** stands last among what links accounts, as in D590's
+  table.
+- **A number of rooms never brings a finding back**, neither of those
+  shared within the profile, as D593 says, nor of those with another
+  profile, by the same reason. Of these rooms only that an account of
+  another profile is in them enters, not how many are, so a second such
+  account brings nothing back there either.
+- **Of the accounts of another profile** that have the same in common
+  only the number is kept. That one leaves and another joins between two
+  looks is not told apart from no change. The view need not say the
+  number.
+- **A finding across profiles that is no longer one** stays dismissed;
+  the other way round it comes back, being more serious.
+- **A setting names two lists of accounts**, those with the looser value
+  and those with rooms that have one. D593's "those accounts and no
+  more" holds for each.
+- **A value the order cannot compare** with the default is looser, such
+  as a list that has other entries than the default's.
+- **A looser value in a profile that this one extends** is treated as
+  one in the application's file: it stays, and this profile gets the
+  default as its own.
+- **A value of the profile's own that is not looser stays**, also where
+  it stands over a looser one: the default could be looser than it.
+- **A setting that no profile may hold** (max scope `application`) and
+  that is looser in the application's file is not undone here, since
+  that would change every profile: the answer says that it is held, also
+  where the profile's file or the account's has a safe value of it,
+  which is ignored. No setting with a safety order is such today.
+- **A held value is told of even where another stands over it**, since
+  it would come through later. A looser session toggle is one (D592).
+- **The words** for apps and systems are **proposed**: Matrix clients,
+  browsers, and systems and makes of phones. None stands in a name
+  `generate` can give (DN-1), for which "edge", "brave", "arch", "app"
+  and "tor" were left out.
+
+**Assumed of the settings.** PD-10 takes a setting outside any room to
+have the value of the narrowest place that sets one: the fold of a
+`replace` setting. It says nothing of rooms. A `tighten-only` setting
+shows the difference: its broadest value is an anchor that a room's own
+value cannot loosen, so taking out one that is looser than the default,
+but stricter than what a room sets, frees the room's looser value, and
+the answer does not say so. No registered setting is concerned
+(2026-12-23). The one `tighten-only` setting that a room may hold,
+`privacy.attachments.unstrippable`, has the loosest value as its
+default, so nothing is looser; `network.require_tor`,
+`encryption.receive_from` and `encryption.send_to` cannot be set in a
+room, and outside rooms the same promise holds of the `tighten-only`
+fold (every combination of four values in seven places was tried once).
+A new `tighten-only` setting of max scope `room` with more than one
+value looser than its default needs another look.
+
+**Not proved.**
+
+- That the numbers are equal exactly for equal things, that the stable
+  ones are stable and different, that they are passed in the accounts'
+  order, and that `Elsewhere` has one entry for each account.
+- That the shell passes every account, room, device and setting it knows
+  of, and says of the others that it did not look.
+- That `own` holds the user's own strings, and none so short that it
+  stands in every name: the shell leaves out words of less than three
+  characters.
+- That no name `generate` gives holds one of the words: a script checked
+  it once, and the second check is to.
+- That the shell does what `undo` says, in the files it was asked about.
+
+**Effort.** The ledger entry gives what the specification took.
+
 ### 128. The room's sidebar
 
 **Purpose.** A timeline panel has one sidebar, which lists its room's
@@ -36473,6 +36736,162 @@ is to do:
 
 **Effort.** Small; the ledger entry gives what was measured.
 
+### 154. Key badges
+
+**Purpose.** While a modifier is held, what is on screen shows the rest
+of its key ([D861](architecture.md#decision-records)). Which key an
+element shows, and when badges are on screen at all, are choices over
+plain data, so under D15 the core makes them: `kyubi-core::keys`, in its
+`badges` module, specified on 2026-12-23 by the verus-specifier, audited
+and proved the same day.
+
+*Sketch (as frozen, and proved):*
+
+```rust
+pub struct HeldModifiers { control: bool, alt: bool, shift: bool, platform: bool, function: bool }
+pub struct KeyBadge { binding: usize, bright: bool, digit: Option<char> }
+pub fn key_badge(held: HeldModifiers, acts: bool, bindings: &[Chord]) -> (badge: Option<KeyBadge>);
+
+pub enum BadgeState { Idle, Waiting, Shown, Spent }
+pub enum BadgeEvent { Modifiers(HeldModifiers), KeyPressed, MousePressed, DelayOver, WindowInactive }
+pub struct BadgeStep { state: BadgeState, start_delay: bool }
+pub fn badge_step(state: BadgeState, event: BadgeEvent, on: bool, at_once: bool)
+    -> (step: BadgeStep);
+```
+
+**The caller** is `kyubi-ui`'s workspace, in the same feature. Each
+window keeps a `BadgeState`, gives `badge_step` what it hears, and while
+the state is `Shown` asks `key_badge` for each element it draws that has
+a key. `Chord` is the keymap checker's (KT-20). What the shell is to do:
+
+- **`bindings`** are the first keystrokes of what GPUI's
+  `bindings_for_action_in` returns, in its order: "for display, the last
+  binding should take precedence" (`key_dispatch.rs`, gpui 0.3.0). It
+  leaves out what another binding shadows. Modifiers and key are
+  `KeybindingKeystroke`'s own `modifiers()` and `key()`, not those of
+  its `inner()`: on Windows that one has lost `shift` and holds the
+  layout's shifted character.
+- **`acts`** is whether the element's action is for where the focus is:
+  its panel, dialog or the window.
+- **`held`** is what the window last heard. A state of `Shown` says
+  nothing of which modifiers.
+- **The timer** is started exactly when `start_delay` says so and
+  dropped whenever the state is not `Waiting`. A timer that was not
+  dropped could end the wait of a later press too early, and nothing
+  tells the core which one ran out.
+- **`KeyPressed` is a key of this window.** `cx.intercept_keystrokes`
+  hears those of every window.
+- **The keystroke GPUI makes up is no `KeyPressed`.** When a modifier
+  that was pressed alone is let go, GPUI hands the interceptors a
+  keystroke named after it, such as `control` or `alt`, before the
+  listeners hear that the modifiers changed (`dispatch_key_event`,
+  `window.rs`). If a keymap binds that keystroke, the listeners do not
+  hear of the change at all, and a state of `Spent` would outlast the
+  modifier. So for this keystroke the shell passes `Modifiers` with what
+  the window says is held then, and not `KeyPressed`.
+- **A turn of the mouse wheel** is passed as `MousePressed`: a modifier
+  held to scroll faster or to zoom is used, and brings no badges.
+- **A window that becomes active** passes `Modifiers` with what is held
+  and then `KeyPressed`. A modifier held at that moment was meant for
+  another window, so it counts as used, and `alt-tab` to kyubi shows
+  none. This holds as far as the window knows of the modifier by then.
+  On Wayland GPUI 0.3.0 says that the window is active before it passes
+  on the modifiers held (`wayland/client.rs`, `Enter` and `Modifiers`),
+  so there one that is still held starts the delay.
+- **`on` and `at_once`** are the settings as they are at the event.
+  Badges on screen when the setting is turned off go at the next event,
+  so the shell takes a step or draws none if they are to go sooner.
+
+**Properties.**
+
+- KB-1. Where nothing shows. An element shows no badge when it does not
+  act where the focus is, and when none of control, alt and the platform
+  key is held: shift and the function key bring none by themselves.
+  Second statements: the clause of `key_badge` on `None`, and
+  `lemma_kb1_shift_brings_none`.
+- KB-2. Bright. An element with a binding whose first keystroke takes
+  exactly the held modifiers, all five compared, shows one of these,
+  brightly. Second statements: the clauses of `key_badge` that compare
+  what shows with `held`, and `lemma_kb2_examples_in_values`, D861's own
+  examples.
+- KB-3. Dim. Where there is no such binding and shift is not held, one
+  whose first keystroke takes shift as well, and nothing else beside the
+  held modifiers, shows dimly. Holding shift too then makes that badge
+  bright, and takes each bright one away or puts another key in its
+  place. Second statements: the last clause of `key_badge`, and
+  `lemma_kb3_shift_makes_it_bright`.
+- KB-4. The last. Of several bindings that would show alike the last one
+  does, and an element has one badge at most. Second statements: the
+  last clause of `key_badge`, `lemma_kb2_examples_in_values` and
+  `lemma_kb4_one_badge`.
+- KB-5. Shifted digits. A keystroke whose key is one of `!`, `@`, `#`,
+  `$`, `%`, `^`, `&`, `*` and `(` takes shift, and its badge has the
+  digit from `1` to `9` that a US layout types it from. No other key has
+  a digit. Second statements: `lemma_kb5_digits_in_values`, and the room
+  in `lemma_kb2_examples_in_values`.
+- KB-6. The start. The delay starts exactly when control, alt or the
+  platform key is first held, and never again while it runs, whatever
+  modifier joins; the badges are shown when it is over, or at once where
+  the delay is zero. While they are shown a change of modifiers leaves
+  them, as long as one of the three is held. Second statements: the two
+  clauses of `badge_step` on `start_delay` and those on `Shown` and
+  `Waiting`, and `lemma_kb6_a_start_in_values`.
+- KB-7. A press. A key or a mouse button pressed while the delay runs or
+  badges are shown ends both, and none come until control, alt and the
+  platform key are all let go. A press with none of them held changes
+  nothing. Second statements: the clause of `badge_step` on `Spent`, and
+  `lemma_kb7_a_press_ends_them`, over any run of events.
+- KB-8. The end. No badge is shown and no delay runs once the three are
+  let go, shift held or not, once the window is not the active one, and
+  after any event that comes with the setting off. The next press of a
+  modifier begins anew. Second statements: the clauses of `badge_step`
+  by the state that is left, and `lemma_kb8_where_they_end`.
+- KB-9. Totality. Neither function has a precondition, and neither
+  panics. Second statement: the signatures.
+
+*Determinacy.* The literal clauses of each function alone allow one
+answer for each input: for `key_badge` Verus proved it in a copy, and
+those of `badge_step` name the state. The stubs (no badge; `Idle` and no
+timer) fail both contracts.
+
+**Readings chosen**, where D861 and
+[ui-and-keyboard.md](ui-and-keyboard.md#key-badges) are silent:
+
+- **The function key counts in the comparison.** With `fn` and `ctrl`
+  held only a key bound with both shows.
+- **A shifted digit's character counts on every system**, not on Linux
+  alone: a user may bind `cmd-!` on macOS, where it arrives so too.
+- **Other signs that take shift do not count.** `ctrl-?` shows a bright
+  `?`, since which key types it is the layout's to say.
+- **A binding written with both shift and such a character** takes shift
+  once and shows the digit.
+- **What was pressed before the modifier does not count.** A modifier
+  that joins a mouse button already held starts the delay.
+- **A mouse button or a key at `Idle` leaves `Idle`**, also in the rare
+  case that a modifier is held then: one that was held as the window
+  became active and that the window has not heard of.
+- **A modifier held while the window becomes active** starts the delay
+  if the window hears of it, as it does on Windows (`events.rs` of
+  `gpui_platform_windows` 0.3.0 reports the modifiers on activation).
+  The core has no event for a window that becomes active; the
+  `KeyPressed` the caller passes then ends what this started.
+- **A window that went inactive, or a setting turned off, forgets a
+  press.** A further modifier afterwards starts anew, though the first
+  was never let go.
+- **A delay set to zero while it runs** runs to its end.
+
+**Not proved.**
+
+- What the shell passes and does, as listed above, and that a window
+  that is not the active one hears of no modifier: GPUI 0.3.0 sends the
+  change to the window with the keyboard on X11, Wayland and Windows
+  (read in its source); of macOS this was not read. The core is not told
+  whether the window is active, only when it ceases to be.
+- What is drawn: the rest of a sequence (`w v`), the `⇧`, and that no
+  badge takes a key, a click or the focus.
+
+**Effort.** The ledger entry gives it.
+
 ### 158. Which browser a link opens in
 
 **Purpose.** A click on a link in a message lets the user choose the
@@ -37014,12 +37433,14 @@ island lands.
 | Message text, typed Matrix names | `kyubi-ui` | Not built: `matrix_names` and `name_target` of `kyubi-core::message_text` are specified, frozen and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("Matrix names typed as text, component 112"), for neither Verus role ([D77](architecture.md#decision-records)), written from D269 without reading the specification functions. Names: random texts put together from sigils, colons, server names with and without dots, digits, ports, `matrix:` URIs of every type in mixed case, web addresses, brackets, the characters that D269 names and those beside them, and Japanese text, against a reference written with a regular expression over the text's parts between the addresses that `addresses` finds; and D269's examples, each with the text of its link. Targets: each name found is given to ruma's own parsers (`UserId`, `RoomAliasId`, `MatrixUri`, `MatrixToUri`), and the target of a user ID or an alias, read by ruma, names the text of the link; a name with no target is one that ruma refuses, or one of kyubi's own restrictions |
 | Names of saved layouts | `kyubi-ui` | Built 2026-12-23 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `workspace/saved_layout_name_tests.rs`, from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It asks through the shell's own `typed`, `folded` and `reserved`: a table of names by hand, names one in case alone (ΟΔΟΣ and οδος, STRASSE and straße, with the capital ẞ), every character against the fold of its upper and its lower case, each preset and `previous` reserved, a full profile, a damaged list, and random runs of saves, renames and deletions against a model that keeps plain text. It found B430 in the shell's fold and nothing in the core. Its mutation pass by someone who wrote neither ([D84](architecture.md#decision-records)) is open |
 | What a feature switch turns off | `kyubi-ui`, `kyubi-feature-api` | Not built: `kyubi-core::switch` is verified (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The property test of the feature switches"), by neither Verus role ([D77](architecture.md#decision-records)), from D650 and the gate's table in features-and-mscs.md, every list built through a `match` with no wildcard: a module with and without a switch under every read; every pair of an account's and a room's resolution, none included, made by `resolve` from facts that fail each check in turn, the two arguments never the same; and every reason under every setting, carried through `fallback_row` for a message, an edit and a state event |
+| The privacy audit | `kyubi-ui` | Not built: `kyubi-core::privacy_audit` is specified, audited and proved (2026-12-23). An open item of [TODO.md](../TODO.md) ("The property test of the privacy audit"), by neither Verus role ([D77](architecture.md#decision-records)), written from D590 to D593 and the prose of PD-1 to PD-14 without reading the module's specification functions: `audit` over random facts of up to five accounts, with values that repeat within the profile and across, there by none, one or several accounts, rooms that name accounts twice or name none, the key pool on for none, one or several, devices around 90 days before answers of different times, unknown facts and entries left out, against a naive listing row by row of D590's table, sorted; 20,000 rooms in bounded time; `is_looser` for every setting with a safety order at its default, and against the resolver's own lock check (SR-3); `name_kind` over names that `generate` gives, which are never `Software`, and over the names matrix clients and browsers register, with the user's strings in any case; `undo` over all 4,374 inputs, by building real layers, a session toggle and settings of max scope `application` among them, applying the answer and resolving again with `kyubi_core::settings`; `mark` and `covers` over pairs of findings that differ in one thing, against D593's sentences; and `open_high` against a count over short, long and equal lists |
 | Notification levels | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the notification levels"), by neither Verus role ([D77](architecture.md#decision-records)), from D500 to D502 without reading the specification functions: every combination of an own level, a rule, a direct room and its default against the order D500 lists; every level against every kind of rule and thread; and random lists of rooms against a sum of their mentions |
 | What a file gives away | `kyubi-matrix` | Built 2026-12-23: `tests/exposure_properties.rs`, by neither Verus role and an author who has not read `exposure`'s specification functions ([D77](architecture.md#decision-records)), from the text of D580 to D582 and the prose of MX-1 to MX-11. Exhaustive, every list of inputs built through a `match` with no wildcard: `value_shown` for the ten kinds of an own and of another's file; `exif_kind` for all 65,536 numbers in each of the five directories, against lists written from the EXIF standard's tag names and section 125's table; `track_kind` for its ten entries; `Checks` for random runs of its calls against a plain list and a set, `ended` also with numbers that are not under way, with every number `next` gives and none given again once a download was started for it; `check_wait_ms` at and beside the ends of its range; `look` for every combination of its facts, with declared sizes of none, 0, 8 MiB, one byte more and the largest number; `warns`, `marks` and `may_tell` for every other argument with every set of kinds; `tally` for random lists of files, with kinds repeated and in any order, against counts over sets |
 | Vim keys | `kyubi-ui` | Not built ([TODO.md](../TODO.md#verified-core)). By neither Verus role and by an agent that has not read `vim`'s specification functions ([D77](architecture.md#decision-records)), through the shell's own cells and its carrying out of an edit: tables of texts, keys and results from [ui-and-keyboard.md](ui-and-keyboard.md#vim-keys), and from Vim 9.1 where the design lists no difference (VI-1, VI-2, VI-5 to VI-12, VI-15, VI-18); random keys over random texts with emoji and mentions, after each of which the caret, the selection and the yank are valid, no character was typed outside Insert and Replace, and a text that is read alone is as it was (VI-3, VI-4, VI-13, VI-14, VI-19 to VI-22); a pointer (VI-16); and every removal with each register, after which the clipboard is as it was but for `+` and `*` (VI-17) |
 | Sealed settings | `kyubi-settings` for an account's files, `kyubi-ui` for the editing session | Not built: `kyubi-core::sealed_settings` is specified (2026-12-23) and not proved. The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D620, D622 and the prose of [section 129](#129-sealed-settings) without reading the module's specification functions, and exhaustive, each list built through a `match` with no wildcard: `account_settings_source` over its twelve inputs and `text_edit_step` over its thirty, against tables written by hand. And through the shells: a move cut short before the sealed file is written, before it is read back and before the plain file is deleted, each followed by a start; a sealed file that does not open, with its bytes unchanged afterwards; a session with a save by truncating, one by deleting and creating, one with a mistake and one that cannot be applied, each followed by "Done" and by the editor closing; and a change made in the app while the file holds the same, a save, a mistake, and is gone |
 | Editing an account | `kyubi-matrix` | Not built: `kyubi-core::account_edit` is specified and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The property test of editing an account"), for neither Verus role ([D77](architecture.md#decision-records)), written from D540 to D544 and accounts-and-crypto.md without reading the specification functions |
 | Encrypted databases | `kyubi-sqlite` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of encrypted databases"), by neither Verus role and by somebody who has not read `database`'s specification functions ([D77](architecture.md#decision-records)), from D630 and the prose of DB-1 to DB-7: the four functions over every input (10, 2,560, 10 and 48), the lists built through a `match` with no wildcard arm, against tables written from D630; and, with real SQLite files, a move stopped after each of its steps, after each of which the next start reads every row of the original, with a copy left over, whole, half written or of another database, beside it, and one whose directory could not be flushed after the rename, which is not opened |
+| Key badges | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("Key badges, component 154"), by neither Verus role and by somebody who has not read the specification functions of `keys/badges.rs` ([D77](architecture.md#decision-records)), from D861 and ui-and-keyboard.md's section: `key_badge` over every set of held modifiers and every list of up to three first keystrokes from a small set (with `b`, `1`, `!`, `(` and `)`, each with and without shift, and with the function key), acting and not, against a reference that filters the list with the standard library and takes the last; and `badge_step` over every run of up to five events, the settings changing among them, against a model that holds no state but looks back over the whole run: whether one of the three modifiers has been held since, whether anything was pressed since, and how many timers were started |
 | Where a closed panel goes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a closed panel goes"), by neither Verus role ([D77](architecture.md#decision-records)). `workspace/home_tests.rs` holds what the shell does with the answer |
 | Which browser a link opens in | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of which browser a link opens in"), by neither Verus role ([D77](architecture.md#decision-records)), from D900, D901, D902 and the prose of LB-1 to LB-14 and not from the specification functions: `leaves_behind` and `may_set_for_profile` over all nine policies; `decide` and `may_open` over every kind of link, every policy, every rule, every consent, `doubtful`, `ask` and `pooled`, with every list of up to three browsers over three keys, repeated keys among them, and every last and system browser, the lists built through a `match` with no wildcard, against the sentences of D900 and D902 written as code; `offered` over the same lists; `start` over all eight cases; `consent_after` over all 18; and `names_another_site` on random host names with and without `www.`, dots and capitals, against the same comparison written with the standard library's string functions |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |

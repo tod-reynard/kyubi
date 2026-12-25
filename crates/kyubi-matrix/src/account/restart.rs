@@ -369,6 +369,9 @@ impl Again {
             written = tokio::task::spawn_blocking(move || book.set_network(acct, &network))
                 .await
                 .is_ok_and(|written| matches!(written, Ok(true)));
+            // The address it shares with others may be another one now
+            // (D590).
+            self.shared.linked.touch();
         }
         // Read back, whatever became of the write.
         let holds = self.shared.book.registry().ok().and_then(|registry| {

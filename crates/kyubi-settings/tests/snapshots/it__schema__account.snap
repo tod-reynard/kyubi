@@ -425,6 +425,39 @@ expression: s
         "safe": true
       }
     },
+    "network.key_exchange": {
+      "description": "How the encrypted connection to a homeserver agrees on its key.\nPost-quantum keeps traffic that someone records today safe from\ncomputers that break the older methods later. Choose classical only if\na server cannot be reached otherwise, because an old device on the way\ncannot take the longer first message. A login uses a new value at\nonce. This is about the connection only: the end-to-end encryption of\nmessages stays as it is.",
+      "type": "string",
+      "enum": [
+        "post-quantum",
+        "classical"
+      ],
+      "enumDescriptions": [
+        "Post-quantum with every server that supports it, and one of the older\nmethods with the others.",
+        "Never post-quantum. A connection then starts with a shorter message."
+      ],
+      "markdownEnumDescriptions": [
+        "Post-quantum with every server that supports it, and one of the older\nmethods with the others.",
+        "Never post-quantum. A connection then starts with a shorter message."
+      ],
+      "title": "Key exchange of connections",
+      "markdownDescription": "How the encrypted connection to a homeserver agrees on its key.\nPost-quantum keeps traffic that someone records today safe from\ncomputers that break the older methods later. Choose classical only if\na server cannot be reached otherwise, because an old device on the way\ncannot take the longer first message. A login uses a new value at\nonce. This is about the connection only: the end-to-end encryption of\nmessages stays as it is.",
+      "default": "post-quantum",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy",
+        "security"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "post-quantum",
+          "classical"
+        ]
+      }
+    },
     "notifications.content": {
       "description": "What a notification shows: generic (\"New message\" and the\naccount), sender (the sender's name as well) or full (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
       "type": "string",
@@ -1658,6 +1691,39 @@ expression: s
           ],
           "x-kyubi-safe-order": {
             "safe": true
+          }
+        },
+        "key_exchange": {
+          "description": "How the encrypted connection to a homeserver agrees on its key.\nPost-quantum keeps traffic that someone records today safe from\ncomputers that break the older methods later. Choose classical only if\na server cannot be reached otherwise, because an old device on the way\ncannot take the longer first message. A login uses a new value at\nonce. This is about the connection only: the end-to-end encryption of\nmessages stays as it is.",
+          "type": "string",
+          "enum": [
+            "post-quantum",
+            "classical"
+          ],
+          "enumDescriptions": [
+            "Post-quantum with every server that supports it, and one of the older\nmethods with the others.",
+            "Never post-quantum. A connection then starts with a shorter message."
+          ],
+          "markdownEnumDescriptions": [
+            "Post-quantum with every server that supports it, and one of the older\nmethods with the others.",
+            "Never post-quantum. A connection then starts with a shorter message."
+          ],
+          "title": "Key exchange of connections",
+          "markdownDescription": "How the encrypted connection to a homeserver agrees on its key.\nPost-quantum keeps traffic that someone records today safe from\ncomputers that break the older methods later. Choose classical only if\na server cannot be reached otherwise, because an old device on the way\ncannot take the longer first message. A login uses a new value at\nonce. This is about the connection only: the end-to-end encryption of\nmessages stays as it is.",
+          "default": "post-quantum",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy",
+            "security"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "post-quantum",
+              "classical"
+            ]
           }
         },
         "direct": {

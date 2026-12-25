@@ -552,6 +552,56 @@ fn only_the_activated_profiles_accounts_are_read_and_started() {
     });
 }
 
+/// D590: accounts are compared by the registry: over Tor there is no
+/// address, one proxy is one address whatever the credentials, and an
+/// account of another profile is among the others and never named.
+#[test]
+fn accounts_are_compared_by_the_registry() {
+    let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+    runtime.block_on(async {
+        let temp = Temp::new("links");
+        let store = Arc::new(MemoryStore::default());
+        let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
+        let proxy = |user: &str| NetworkPolicy::Proxy {
+            url: format!("socks5h://{user}:x@127.0.0.1:1080"),
+        };
+        let mut own = Vec::new();
+        for (url, network, profile) in [
+            ("https://a.test", NetworkPolicy::Direct, DEFAULT_PROFILE),
+            ("https://a.test/", NetworkPolicy::Tor, DEFAULT_PROFILE),
+            ("https://b.test", proxy("one"), DEFAULT_PROFILE),
+            ("https://c.test", proxy("two"), DEFAULT_PROFILE),
+            ("https://a.test", NetworkPolicy::Direct, "other"),
+            ("https://d.test", NetworkPolicy::Tor, "other"),
+        ] {
+            let acct = AcctId::new_random();
+            book.add(acct, url, network, profile).expect("entry");
+            if profile == DEFAULT_PROFILE {
+                own.push(acct);
+            }
+        }
+        drop(book);
+        let manager = manager(&temp, &store, &[]);
+        let links = manager.links(DEFAULT_PROFILE, &own);
+        assert!(!links.unreadable);
+        let [first, over_tor, one, two] = &links.accounts[..] else {
+            unreachable!("four accounts were asked about")
+        };
+        assert!(first.server == over_tor.server, "one homeserver");
+        assert!(first.address.is_some() && over_tor.address.is_none());
+        assert!(one.address.is_some() && one.address == two.address);
+        assert_ne!(one.address, first.address);
+        assert_eq!(links.elsewhere.servers.len(), 2);
+        assert!(links.elsewhere.servers.contains(&first.server));
+        assert_eq!(
+            links.elsewhere.addresses.as_slice(),
+            first.address.as_slice()
+        );
+        assert_eq!((links.unread, links.unnamed), (2, 4));
+        assert_eq!(manager.links("other", &[]).elsewhere.servers.len(), 4);
+    });
+}
+
 /// D242: an account that moves ends, is then its new profile's in the
 /// registry, and starts there at once when that profile is connected; when
 /// it is not, nothing starts it until that profile is activated. Its old
@@ -1636,6 +1686,7 @@ fn a_restored_account_builds_its_client_with_its_own_threading() {
         drop((events, handle, first));
 
         let own = ClientSettings {
+            key_exchange: kyubi_matrix::account::KeyExchange::default(),
             require_tor: false,
             ipv4_only: false,
             backup_download: BackupDownload::Once,
@@ -1720,6 +1771,7 @@ fn a_restored_account_is_built_with_its_own_receive_from() {
         drop((events, handle, first));
 
         let own = ClientSettings {
+            key_exchange: kyubi_matrix::account::KeyExchange::default(),
             require_tor: false,
             ipv4_only: false,
             backup_download: BackupDownload::Once,

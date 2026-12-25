@@ -947,6 +947,28 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "keyboard.key_badges": {
+      "type": "boolean",
+      "title": "Show keys while a modifier is held",
+      "description": "Hold ctrl, alt or cmd to see, on everything on screen that has\na key with it, which key that is.",
+      "markdownDescription": "Hold `ctrl`, `alt` or `cmd` to see, on everything on screen that has\na key with it, which key that is.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "keyboard.key_badges_delay_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 5000,
+      "title": "Delay before the keys show",
+      "description": "How many milliseconds the modifier is held before its keys show,\nfrom 0, which shows them at once, to 5000.",
+      "markdownDescription": "How many milliseconds the modifier is held before its keys show,\nfrom 0, which shows them at once, to 5000.",
+      "default": 500,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "links.browsers": {
       "type": "array",
       "items": {
@@ -1034,6 +1056,28 @@ expression: s
         "privacy"
       ],
       "x-kyubi-restricted": true
+    },
+    "mouse.fast_scroll": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "title": "Fast scrolling",
+      "description": "How many times faster everything scrolls while alt is held, from\n1 to 20.",
+      "markdownDescription": "How many times faster everything scrolls while `alt` is held, from\n1 to 20.",
+      "default": 5,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "mouse.wheel_zoom": {
+      "type": "boolean",
+      "title": "Zoom with the wheel",
+      "description": "Scrolling with ctrl held, or cmd on macOS, draws everything\nlarger or smaller.",
+      "markdownDescription": "Scrolling with `ctrl` held, or `cmd` on macOS, draws everything\nlarger or smaller.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
     },
     "navigator.rows": {
       "description": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
@@ -1129,6 +1173,39 @@ expression: s
       ],
       "x-kyubi-safe-order": {
         "safe": true
+      }
+    },
+    "network.key_exchange": {
+      "description": "How the encrypted connection to a homeserver agrees on its key.\nPost-quantum keeps traffic that someone records today safe from\ncomputers that break the older methods later. Choose classical only if\na server cannot be reached otherwise, because an old device on the way\ncannot take the longer first message. A login uses a new value at\nonce. This is about the connection only: the end-to-end encryption of\nmessages stays as it is.",
+      "type": "string",
+      "enum": [
+        "post-quantum",
+        "classical"
+      ],
+      "enumDescriptions": [
+        "Post-quantum with every server that supports it, and one of the older\nmethods with the others.",
+        "Never post-quantum. A connection then starts with a shorter message."
+      ],
+      "markdownEnumDescriptions": [
+        "Post-quantum with every server that supports it, and one of the older\nmethods with the others.",
+        "Never post-quantum. A connection then starts with a shorter message."
+      ],
+      "title": "Key exchange of connections",
+      "markdownDescription": "How the encrypted connection to a homeserver agrees on its key.\nPost-quantum keeps traffic that someone records today safe from\ncomputers that break the older methods later. Choose classical only if\na server cannot be reached otherwise, because an old device on the way\ncannot take the longer first message. A login uses a new value at\nonce. This is about the connection only: the end-to-end encryption of\nmessages stays as it is.",
+      "default": "post-quantum",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy",
+        "security"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "post-quantum",
+          "classical"
+        ]
       }
     },
     "network.require_tor": {
@@ -3371,6 +3448,28 @@ expression: s
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
+        },
+        "key_badges": {
+          "type": "boolean",
+          "title": "Show keys while a modifier is held",
+          "description": "Hold ctrl, alt or cmd to see, on everything on screen that has\na key with it, which key that is.",
+          "markdownDescription": "Hold `ctrl`, `alt` or `cmd` to see, on everything on screen that has\na key with it, which key that is.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "key_badges_delay_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5000,
+          "title": "Delay before the keys show",
+          "description": "How many milliseconds the modifier is held before its keys show,\nfrom 0, which shows them at once, to 5000.",
+          "markdownDescription": "How many milliseconds the modifier is held before its keys show,\nfrom 0, which shows them at once, to 5000.",
+          "default": 500,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
         }
       },
       "additionalProperties": false
@@ -3465,6 +3564,34 @@ expression: s
             "privacy"
           ],
           "x-kyubi-restricted": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "mouse": {
+      "type": "object",
+      "properties": {
+        "fast_scroll": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "title": "Fast scrolling",
+          "description": "How many times faster everything scrolls while alt is held, from\n1 to 20.",
+          "markdownDescription": "How many times faster everything scrolls while `alt` is held, from\n1 to 20.",
+          "default": 5,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "wheel_zoom": {
+          "type": "boolean",
+          "title": "Zoom with the wheel",
+          "description": "Scrolling with ctrl held, or cmd on macOS, draws everything\nlarger or smaller.",
+          "markdownDescription": "Scrolling with `ctrl` held, or `cmd` on macOS, draws everything\nlarger or smaller.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
         }
       },
       "additionalProperties": false
@@ -3572,6 +3699,39 @@ expression: s
           ],
           "x-kyubi-safe-order": {
             "safe": true
+          }
+        },
+        "key_exchange": {
+          "description": "How the encrypted connection to a homeserver agrees on its key.\nPost-quantum keeps traffic that someone records today safe from\ncomputers that break the older methods later. Choose classical only if\na server cannot be reached otherwise, because an old device on the way\ncannot take the longer first message. A login uses a new value at\nonce. This is about the connection only: the end-to-end encryption of\nmessages stays as it is.",
+          "type": "string",
+          "enum": [
+            "post-quantum",
+            "classical"
+          ],
+          "enumDescriptions": [
+            "Post-quantum with every server that supports it, and one of the older\nmethods with the others.",
+            "Never post-quantum. A connection then starts with a shorter message."
+          ],
+          "markdownEnumDescriptions": [
+            "Post-quantum with every server that supports it, and one of the older\nmethods with the others.",
+            "Never post-quantum. A connection then starts with a shorter message."
+          ],
+          "title": "Key exchange of connections",
+          "markdownDescription": "How the encrypted connection to a homeserver agrees on its key.\nPost-quantum keeps traffic that someone records today safe from\ncomputers that break the older methods later. Choose classical only if\na server cannot be reached otherwise, because an old device on the way\ncannot take the longer first message. A login uses a new value at\nonce. This is about the connection only: the end-to-end encryption of\nmessages stays as it is.",
+          "default": "post-quantum",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy",
+            "security"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "post-quantum",
+              "classical"
+            ]
           }
         },
         "require_tor": {

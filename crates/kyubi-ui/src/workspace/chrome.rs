@@ -21,6 +21,7 @@ use kyubi_core::layout::{Axis, DockPress, Layout, NodeId, PanelId, Region};
 use kyubi_core::thread_rules::RoomBadge;
 use kyubi_matrix::account::rows::RoomKey;
 
+use super::badges::Badged as _;
 use super::context_menu::actions::{At, Open as OpenMenu, Subject};
 use super::context_menu::{APP_MENU, HasMenu as _, side_of};
 use super::identity::{Element, quiet_frame};
@@ -132,9 +133,9 @@ impl Workspace {
         panel: Option<u64>,
         action: Box<dyn Action>,
     ) -> Stateful<gpui::Div> {
-        let tip = self.key_tip(Words::say(label), panel, action.boxed_clone());
+        let tip = self.badge_tip(Words::say(label), panel, action.boxed_clone());
         self.icon_button_with(accessibility_id, which, label, on, panel, action)
-            .tooltip(tip)
+            .key_tipped(tip)
     }
 
     /// [`Self::icon_button`] without its tooltip, for one that names the key
@@ -279,13 +280,13 @@ impl Workspace {
             (own_left.is_some(), own_right.is_some()),
         );
         let half = |id: &'static str, label: &'static str, action: Box<dyn Action>| {
-            let tip = self.key_tip(Words::say(label), None, action.boxed_clone());
+            let tip = self.badge_tip(Words::say(label), None, action.boxed_clone());
             div()
                 .id(id)
                 .role(Role::Button)
                 .aria_label(label)
                 .pressable(id, a11y::click_handler(None, action))
-                .tooltip(tip)
+                .key_tipped(tip)
                 .cursor_pointer()
                 .flex_1()
                 .min_w_0()
@@ -462,7 +463,7 @@ impl Workspace {
                 window.dispatch_action(Box::new(open(Some(at_click(event)))), cx);
             })
             .menu_of(Subject::App)
-            .tooltip(self.key_tip(Words::say("Kyubi menu"), None, Box::new(open(None))))
+            .key_tipped(self.badge_tip(Words::say("Kyubi menu"), None, Box::new(open(None))))
             .occlude()
             .cursor_pointer()
             // The hover's ground stands around the mark, which stays where
@@ -518,7 +519,7 @@ impl Workspace {
         let name = self.window_profile().to_owned();
         let title = crate::stage::title(&name, cx);
         let action = || Box::new(actions::profile::OpenSwitcher);
-        let tip = self.key_tip(Words::say("Switch profile"), None, action());
+        let tip = self.badge_tip(Words::say("Switch profile"), None, action());
         let open = a11y::click_handler(None, action());
         let behind = stage.clone();
         Some(
@@ -534,7 +535,7 @@ impl Workspace {
                     }
                 })
                 .menu_of(Subject::Profile { name: None })
-                .tooltip(tip)
+                .key_tipped(tip)
                 .occlude()
                 .cursor_pointer()
                 .relative()
@@ -842,6 +843,8 @@ impl Workspace {
                 PanelKind::SpaceBrowser(context) => self.browsers.get(&context).map(|b| b.account),
                 _ => self.panel_room(*panel).map(|(account, _)| account),
             });
+        // Whether the digits choose among these tabs (D860).
+        let numbered = self.group_of_tabs() == id;
         let first = tab_accounts.next();
         let mixed = tab_accounts.any(|account| Some(account) != first);
         let tabs = panels.iter().enumerate().map(|(i, panel)| {
@@ -893,6 +896,11 @@ impl Workspace {
             let tab = self.draggable(tab, What::Panel(p), self.tab_title(*panel));
             let tab = self.drop_tab(tab, (id, i), *panel, cx);
             tab.menu_of(Subject::Panel { panel: p })
+                .when(numbered, |d| {
+                    d.key_badge(self.focused_place(), move |_| {
+                        vec![Box::new(actions::ActivateTab { tab: i + 1 })]
+                    })
+                })
                 .on_mouse_up(MouseButton::Middle, move |_, window, cx| close(window, cx))
                 .tooltip(id_tip(
                     self.title_for(Reader::Eye, *panel),
@@ -968,11 +976,17 @@ impl Workspace {
                             cx.stop_propagation();
                             close(window, cx);
                         })
-                        .tooltip(self.key_tip(
-                            Words::say("Close"),
-                            shown.then_some(p),
-                            Box::new(actions::Close),
-                        ))
+                        .map(|d| {
+                            let of = shown.then_some(p);
+                            let tip =
+                                self.badge_tip(Words::say("Close"), of, Box::new(actions::Close));
+                            // The key closes the tab that is shown.
+                            if shown {
+                                d.key_tipped(tip)
+                            } else {
+                                d.tooltip(tip.alone())
+                            }
+                        })
                         .size(scaled(17.))
                         .flex()
                         .items_center()
@@ -1045,7 +1059,7 @@ impl Workspace {
             .pressable(format!("kyubi.group.{name}.unzoom"), |_, window, cx| {
                 window.dispatch_action(Box::new(actions::ToggleZoom), cx);
             })
-            .tooltip(self.key_tip(
+            .key_tipped(self.badge_tip(
                 Words::say("Show the other groups"),
                 shown.as_ref().map(PanelId::raw),
                 Box::new(actions::ToggleZoom),
