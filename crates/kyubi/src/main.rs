@@ -28,6 +28,8 @@
 mod authenticate;
 mod config;
 mod contrast;
+#[cfg(test)]
+mod core_rules_tests;
 mod features;
 mod folders;
 mod locking;

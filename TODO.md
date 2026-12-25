@@ -3259,19 +3259,6 @@ What M6 built is under Done. What is left of the rules in
       when those of the functions fail on the frozen spec's stub bodies,
       and all pass on the proved ones.
 
-- [ ] The tests of folders, moves of the keys, the lock and log files
-      (ST-23 to ST-30, LK-1 to LK-6 and LE-1 to LE-10, components 20,
-      136 and 137;
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
-      by neither Verus role and by somebody who has not read the
-      specification functions of `kyubi-core`'s `storage`, `lock` and
-      `log_file` (D77), written from
-      [D633 to D636](docs/architecture.md#decision-records) and the
-      prose of the properties. What they cover is in the three rows
-      "Folders and moves of the keys", "The lock" and "Log files". Done
-      when all three stand in `kyubi`, fail on the frozen spec's stub
-      bodies, and pass on the proved ones.
-
 - [ ] The test of a press on a dock's button (LT-59,
       [D491](docs/architecture.md#decision-records)), by neither Verus
       role and by an agent that has not read LT-59's specification
@@ -6165,6 +6152,16 @@ to a verified rule begins with the verus-specifier.
       (servers with and without the hybrid, P-256 alone, TLS 1.2 alone)
       and `kyubi-e2e`'s `tls` tests, which read the ClientHello of
       `direct`, `proxy` and `tor-external` clients.
+
+- [x] The tests of folders, moves of the keys, the lock and log files
+      (ST-23 to ST-30, LK-1 to LK-6 and LE-1 to LE-10), and of the
+      permit for received files (RF-12 to RF-17). *Done 2026-12-25* by
+      an agent that read no specification function
+      ([D77](docs/architecture.md#decision-records)): 27 tests in
+      `kyubi`'s `core_rules_tests` and two in `kyubi-ui`'s
+      `tests/core/received.rs`. All 29 pass on the proved functions and
+      fail on the frozen spec's stub bodies. They disagreed with the
+      proofs nowhere.
 
 - [x] The Unix startup check of file modes. *Done 2026-12-23* by the
       check of the data folders
