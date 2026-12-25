@@ -965,7 +965,8 @@ pub struct Timeline {
     /// order; keys send the first three too. Each is an emoji or its name,
     /// such as `:tada:`. A custom emoji goes by its name, and is offered in
     /// the rooms that have it. The first eight count.
-    #[setting(keywords = ["emoji", "react", "default", "favourite"])]
+    // A custom emoji may be named after a person or a room.
+    #[setting(identifies = true, keywords = ["emoji", "react", "default", "favourite"])]
     pub quick_reactions: Vec<String>,
 
     /// # Most used reactions
