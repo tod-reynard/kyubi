@@ -2,29 +2,32 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! T0 tests of what the actor knows and asks of a person
-//! (`kyubi_matrix::account::person`, D440, D441) against matrix-sdk's
+//! (`kyubi_matrix::account::person`, D440 to D443) against matrix-sdk's
 //! `MatrixMockServer`: a panel that came back with a saved window asks the
 //! homeserver nothing; opening one asks once for the profile and, of a
 //! homeserver that offers it, for the mutual rooms, page by page; a room the
 //! server names counts only if the account is in it; a refresh that fails
 //! keeps what was there; the devices are asked for by their own button only,
 //! and only of a person whose list the account does not follow; a member
-//! event is followed; and a closed person sends nothing more. Every
-//! identifier is synthetic.
+//! event is followed; and a closed person sends nothing more. An account
+//! another one's panel looks through asks nothing until its turn comes, then
+//! only what the core lets out, and the names it is given never reach its
+//! crypto store. Every identifier is synthetic.
 
 use std::time::Duration;
 
 use kyubi_core::person::{Cause, DeviceReads, Unsent};
 use kyubi_matrix::account::SendTo;
 use kyubi_matrix::account::actor::{AccountEvent, Busy};
-use kyubi_matrix::account::members::{Membership, Role};
+use kyubi_matrix::account::members::{Membership, Power, Role};
 use kyubi_matrix::account::person::{
-    Asked, People, PersonCommand, PersonDetails, PersonEvent, PersonIn, Verified,
+    Asked, People, PersonCommand, PersonDetails, PersonEvent, PersonIn, PersonRef, RoleThere, Seen,
+    SeenRoom, Turn, Verified,
 };
 use kyubi_matrix::account::rows::Keys;
 use matrix_sdk::Client;
 use matrix_sdk::encryption::LocalTrust;
-use matrix_sdk::ruma::{RoomId, UserId, room_id, user_id};
+use matrix_sdk::ruma::{RoomId, RoomVersionId, UserId, room_id, user_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::test_utils::wiremock::matchers::{
     method, path, path_regex, query_param, query_param_is_missing,
@@ -76,6 +79,33 @@ impl Rig {
         self.people.command(PersonCommand::Open { person, cause });
     }
 
+    fn look(&mut self, who: &UserId) {
+        let who = person_ref(who);
+        self.people.command(PersonCommand::Look { who });
+    }
+
+    fn look_ask(&mut self, who: &UserId, cause: Cause, turn: Turn) {
+        let who = person_ref(who);
+        self.people
+            .command(PersonCommand::LookAsk { who, cause, turn });
+    }
+
+    /// The next reading for another account's panel that `wanted` holds of.
+    async fn seen(&mut self, wanted: impl Fn(&Seen) -> bool) -> Seen {
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                match self.received.recv().await.expect("the person is followed") {
+                    AccountEvent::Person(PersonEvent::Looked { seen, .. }) if wanted(&seen) => {
+                        return *seen;
+                    }
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .expect("a reading in time")
+    }
+
     fn ask(&mut self, cause: Cause) {
         let person = self.person;
         self.people.command(PersonCommand::Ask { person, cause });
@@ -100,6 +130,15 @@ impl Rig {
         .await
         .expect("a reading in time")
     }
+}
+
+fn person_ref(user: &UserId) -> PersonRef {
+    PersonRef::of(user.as_str()).expect("a user ID")
+}
+
+/// The rooms of `rooms` the person is in.
+fn shared(rooms: &[SeenRoom]) -> Vec<&SeenRoom> {
+    rooms.iter().filter(|room| room.person).collect()
 }
 
 /// A client in `!tea` and `!garden` with Ken in the first, and in `!quiet`
@@ -154,13 +193,17 @@ async fn a_restored_panel_asks_nothing_and_reads_the_store() {
     assert_eq!(read.name.as_deref(), Some("Ken Sato"));
     assert_eq!(read.user_id, "@ken:hs.test");
     assert_eq!(read.membership, Some(Membership::Joined));
-    assert_eq!(read.role.map(|(role, _)| role), Some(Role::User));
     assert_eq!(read.verified, Verified::Unknown);
     assert_eq!(
         (read.profile_asked, read.mutual_asked),
         (Asked::No, Asked::No)
     );
-    assert_eq!(read.mutual.len(), 1, "the room the store has him in");
+    assert_eq!(read.rooms.len(), 3, "every room the account is in");
+    let shared = shared(&read.rooms);
+    assert_eq!(shared.len(), 1, "the room the store has him in");
+    let nick = shared[0].nick.as_ref().map(|nick| nick.text.as_str());
+    assert_eq!(nick, Some("Ken Sato"));
+    assert!(!shared[0].space);
     assert!(!read.own && read.devices.is_empty());
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(asked(&server).await, before);
@@ -225,11 +268,10 @@ async fn opening_asks_for_the_profile_and_the_mutual_rooms_once() {
     );
     assert_eq!(
         read.name.as_deref(),
-        Some("Ken Sato"),
-        "the room's name first"
+        Some("Ken"),
+        "the profile's name first"
     );
-    let mut rooms: Vec<_> = read
-        .mutual
+    let mut rooms: Vec<_> = shared(&read.rooms)
         .iter()
         .filter_map(|room| keys.room_id(room.room))
         .collect();
@@ -245,7 +287,7 @@ async fn opening_asks_for_the_profile_and_the_mutual_rooms_once() {
         .next(|read| read.profile_asked == Asked::Failed && done(read))
         .await;
     assert!(read.profile.is_some(), "what was there stays");
-    assert_eq!(read.mutual.len(), 2);
+    assert_eq!(shared(&read.rooms).len(), 2);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -276,7 +318,7 @@ async fn the_own_user_has_no_mutual_rooms_and_its_devices_are_followed() {
     let mut rig = Rig::new(&client, &Keys::default(), &own);
     rig.open(Cause::Restored);
     let read = rig.next(|_| true).await;
-    assert!(read.own && read.mutual.is_empty());
+    assert!(read.own && read.rooms.is_empty());
     assert!(read.devices_followed && !read.devices_askable);
     let here: Vec<_> = read.devices.iter().filter(|device| device.this).collect();
     assert!(here.iter().all(|device| device.reads == DeviceReads::Reads));
@@ -489,4 +531,164 @@ async fn a_verified_person_whose_identity_changed_is_said_to_have() {
         let says = bobs_device(&alice, &bob, send_to).await;
         assert_eq!(says, (reads, Verified::Changed), "{send_to:?}");
     }
+}
+
+/// A room's role is the person's there, with the exact power level; a space
+/// says it is one; and an invited room shares nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_shared_room_has_its_own_role() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let space = room_id!("!allotments:hs.test");
+    for (room, level) in [(tea(), 50), (space, 30)] {
+        let f = EventFactory::new().room(room).sender(ken());
+        let mut levels = f.power_levels().set_users([(ken(), level)]).into_content();
+        levels.users_default = if room == space { 30 } else { 0 }.into();
+        let mut builder = JoinedRoomBuilder::new(room)
+            .add_state_event(f.member(ken()).display_name("Ken Sato"))
+            .add_state_event(f.event(levels).state_key(""));
+        let create = f.create(ken(), RoomVersionId::V10);
+        builder = builder.add_state_event(if room == space {
+            create.with_space_type()
+        } else {
+            create
+        });
+        server.sync_room(&client, builder).await;
+    }
+    let keys = Keys::default();
+    let mut rig = Rig::new(&client, &keys, ken());
+    rig.open(Cause::Restored);
+    let read = rig.next(|_| true).await;
+    let there = |role, level, everyone| {
+        Some(RoleThere {
+            role,
+            power: Power::Level(level),
+            everyone,
+        })
+    };
+    let role = |room: &RoomId| {
+        let seen = read.rooms.iter().find(|seen| seen.room == keys.room(room));
+        let seen = seen.expect("the account is in it");
+        (seen.space, seen.role)
+    };
+    assert_eq!(
+        role(tea()),
+        (false, there(Role::Moderator, 50, 0)),
+        "a moderator"
+    );
+    assert_eq!(
+        role(space),
+        (true, there(Role::User, 30, 30)),
+        "as everyone in that one"
+    );
+}
+
+/// How another account's panel looks through this one.
+const THROUGH: Turn = Turn {
+    online: true,
+    rooms: true,
+    names: true,
+};
+
+/// Looking through an account reads its store and asks nothing, whatever it
+/// has; when its turn comes it asks once for what the core lets out. The
+/// names it is given stay out of its crypto store, and nothing printed names
+/// anybody.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_account_looked_through_asks_only_at_its_turn() {
+    let server = MatrixMockServer::new().await;
+    server
+        .mock_versions()
+        .with_feature("uk.half-shot.msc2666.query_mutual_rooms.stable", true)
+        .ok()
+        .mount()
+        .await;
+    let client = server.client_builder().no_server_versions().build().await;
+    client.supported_versions().await.expect("versions");
+    joined(&server, &client).await;
+    Mock::given(method("GET"))
+        .and(path("/_matrix/client/v1/mutual_rooms"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "count": 1, "joined": ["!garden:hs.test"]
+        })))
+        .mount(server.server())
+        .await;
+    Mock::given(method("POST"))
+        .and(path_regex("/keys/query$"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "device_keys": {
+            "@ken:hs.test": { "TABLET": {
+                "algorithms": [], "device_id": "TABLET", "user_id": "@ken:hs.test",
+                "keys": {}, "signatures": {},
+                "unsigned": { "device_display_name": "Kitchen tablet" }
+            } }
+        } })),
+        )
+        .mount(server.server())
+        .await;
+    let mut rig = Rig::new(&client, &Keys::default(), ken());
+    let before = asked(&server).await;
+    rig.look(ken());
+    let seen = rig.seen(|_| true).await;
+    assert_eq!(shared(&seen.rooms).len(), 1);
+    assert_eq!((seen.rooms_asked, seen.names_asked), (Asked::No, Asked::No));
+    assert!(!seen.own && !seen.follows && seen.names.is_empty());
+
+    // Neither an account that is offline nor a view that came back asks.
+    let offline = Turn {
+        online: false,
+        ..THROUGH
+    };
+    rig.look_ask(ken(), Cause::Opened, offline);
+    rig.look_ask(ken(), Cause::Restored, THROUGH);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(asked(&server).await, before);
+
+    rig.look_ask(ken(), Cause::Opened, THROUGH);
+    let seen = rig
+        .seen(|seen| (seen.rooms_asked, seen.names_asked) == (Asked::Answered, Asked::Answered))
+        .await;
+    assert_eq!(shared(&seen.rooms).len(), 2);
+    let name = seen.names.get("TABLET").map(|name| name.text.as_str());
+    assert_eq!(name, Some("Kitchen tablet"));
+    let after = asked(&server).await;
+    assert_eq!(after.len(), before.len() + 2, "{after:?}");
+    let devices = client.encryption().get_user_devices(ken()).await;
+    let devices = devices.expect("the store is open");
+    assert_eq!(devices.devices().count(), 0, "the names are only words");
+    let printed = format!("{seen:?}");
+    for word in ["Kitchen", "TABLET", "hs.test", "Ken"] {
+        assert!(!printed.contains(word), "{word} in {printed}");
+    }
+}
+
+/// Once the other account's panel is closed, its turn asks nothing, and a
+/// change is not sent on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_look_that_ended_asks_and_says_nothing() {
+    let server = MatrixMockServer::new().await;
+    server
+        .mock_versions()
+        .with_feature("uk.half-shot.msc2666.query_mutual_rooms.stable", true)
+        .ok()
+        .mount()
+        .await;
+    let client = server.client_builder().no_server_versions().build().await;
+    client.supported_versions().await.expect("versions");
+    joined(&server, &client).await;
+    let mut rig = Rig::new(&client, &Keys::default(), ken());
+    rig.look(ken());
+    rig.seen(|_| true).await;
+    let who = person_ref(ken());
+    rig.people.command(PersonCommand::EndLook { who });
+    rig.look_ask(ken(), Cause::Opened, THROUGH);
+    let f = EventFactory::new().room(tea()).sender(ken());
+    let renamed =
+        JoinedRoomBuilder::new(tea()).add_timeline_event(f.member(ken()).display_name("Ken S."));
+    server.sync_room(&client, renamed).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    // The client's own requests after a sync are about keys only.
+    let asked = asked(&server).await;
+    assert!(!asked.iter().any(|path| path.contains("mutual_rooms")));
+    let _nothing = rig.received.try_recv().unwrap_err();
 }

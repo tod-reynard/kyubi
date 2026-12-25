@@ -81,6 +81,11 @@ impl SpaceRef {
         keys.room_id(room).map(Self)
     }
 
+    /// The handle of `room`.
+    pub(crate) fn to(room: &RoomId) -> Self {
+        Self(room.to_owned())
+    }
+
     /// The room's ID, for the account's own client (`super::space_edits`).
     pub(crate) fn room_id(&self) -> &RoomId {
         &self.0

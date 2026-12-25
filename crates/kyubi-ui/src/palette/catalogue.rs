@@ -1085,6 +1085,12 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         MEMBERS,
+        IN_PERSON,
+        "person::NextAccount",
+        "Open the selected room as another account",
+    ),
+    one(
+        MEMBERS,
         "Person && chat_asking",
         "person::StartChat",
         "Start the direct chat",

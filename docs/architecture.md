@@ -9453,7 +9453,7 @@ gets a button that does the same.
   (`kyubi_core::status_bar::view_press`,
   [verification.md §109](verification.md#109-the-status-bar)).
 
-### D440. The person panel (accepted; the choices listed as proposed are proposed)
+### D440. The person panel (accepted; the choices listed as proposed are proposed; the name and the role in the room superseded by D443 on 2026-12-23)
 
 The owner asked on 2026-12-22 for a view of one user: the avatar in full
 size, the bio, the devices, the mutual rooms, in a split or a tab of its
@@ -9557,11 +9557,11 @@ as said below. The rest of D441 stands.
   through from then on, and asks its homeserver nothing until the user
   refreshes.
 - **One account is the panel's** (D11), as before: the one it was opened
-  from. The profile, the pictures, the name and the role in the room,
-  whether the person is verified, whether a device can read, and every
-  action (message, verify, report) are that account's. Where the profile
-  has more than one, the panel names it. Of the others it takes two
-  things only: which rooms they share, and what the devices are called.
+  from. The profile, the pictures, whether the person is verified,
+  whether a device can read, and every action (message, verify, report)
+  are that account's. Where the profile has more than one, the panel
+  names it. Of the others it takes two things only: which rooms they
+  share, and what the devices are called.
 - **Shared rooms and spaces** are those of every account of the profile,
   each once, with a badge for each account in it where the profile has
   more than one: an account that is joined has its badge also where only
@@ -9570,14 +9570,18 @@ as said below. The rest of D441 stands.
   navigator. A room opens as the panel's account where that one is in
   it, and otherwise as the first of the rail that is. A click on a
   badge, or `a` on the selected room before `enter`, opens it as another
-  (**proposed**). Its name and picture are the ones that account sees.
+  (**proposed**). Its name is the one that account sees. Its picture is
+  asked for only where the panel's account is in the room, as that one
+  sees it; where it is not, one that is here already is drawn, or the
+  room's initials, so that drawing the list has no other account ask.
 - **Each account asks its own homeserver** which rooms it shares, over
   its own route, when the user opens the panel or refreshes it, where
   that homeserver offers the request. So each of those homeservers
   learns that its account looked at the person. The panel's account asks
   at once and the others take turns in the queue of D332, one to five
-  seconds apart. Another account that is not syncing is not asked: the
-  panel lists what its store has and says that it was offline.
+  seconds apart. An answer that comes in pages is read to its end in one
+  turn. Another account that is not syncing is not asked: the panel
+  lists what its store has and says that it was offline.
 - **Names of devices** come from the panel's account where it has them.
   A homeserver need not tell others what its users call their devices,
   and Synapse by default does not
@@ -9609,6 +9613,41 @@ own verifications: "verified" by one says nothing of the other.
 Not chosen: asking through every account in the same instant, which D11
 rules out; and the stores of the other accounts alone, which know only
 the members they have met, so that most shared rooms would be missing.
+
+### D443. The person panel belongs to no single room (accepted; the choices listed as proposed are proposed)
+
+The owner found it awkward on 2026-12-23 that a panel which stands in a
+split of its own, and speaks of every account's rooms, showed the
+person's role in one room. They asked for the role beside each shared
+room, and for the menu's *Change role* to say the role somebody has now.
+The record replaces what D440's *What it shows* says of the name and of
+the role in the room.
+
+- **The role stands with the room it is of**: on each shared room and
+  space, quietly for an ordinary member and clearly for a moderator and
+  above. The role is one state of the room and the same through every
+  account; it is read by the account the room opens as, or by another
+  where that one has not read it.
+- **A power level is never rounded to a name** (**proposed**). Only the
+  levels that are a role's own (100, 50, and what everyone has) are
+  called by it; any other is shown as its number, such as "Power 30".
+  The exact level is in the tooltip and in what a screen reader hears.
+- **The head is the profile's.** The name and the picture are those of
+  the profile once it was given, and those of the room the panel was
+  opened from until then or where the profile has none. A name the
+  person has only in one room stands with that room, as "as <name>".
+- **The room it was opened from** is said only where it matters: when
+  the person is no joined member of it, one line says so and names it
+  (invited, asking, gone, banned). A report still goes to that room's
+  homeserver as before.
+- **The menu of a member** says the role where it is changed, "Change
+  role (now: Moderator, power level 50)", and as a line that does
+  nothing for an account that may not change it. The question marks the
+  role they have now among the choices, and says the level beside them
+  where it is none of those.
+
+Reason: a role, a nickname and a membership are facts of one room. Shown
+once for the whole panel, they read as facts of the person.
 
 ### D450. A space may have a room order of its own, kept sealed (accepted; the choices listed as proposed are proposed)
 

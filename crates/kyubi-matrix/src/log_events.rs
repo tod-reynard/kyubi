@@ -205,8 +205,12 @@ pub const ACCOUNT_MEMBER_CHAT_STARTED: &str = "account.member_chat_started";
 /// out happened; `profile`, `mutual` and `devices` say which requests go
 /// out (PV-1 to PV-4).
 pub const ACCOUNT_PERSON_ASKED: &str = "account.person_asked";
+/// An account's turn came to ask its homeserver about a person that a panel
+/// of another account of its profile shows (D442); `rooms` and `names` say
+/// which requests go out (PV-21, PV-22).
+pub const ACCOUNT_PERSON_LOOKED: &str = "account.person_looked";
 /// One of the person panel's requests ended; `what` is `profile`,
-/// `mutual_rooms` or `devices`, `outcome` how.
+/// `mutual_rooms`, `devices` or `device_names`, `outcome` how.
 pub const ACCOUNT_PERSON_ANSWERED: &str = "account.person_answered";
 /// A search ended a run; `scope` is `room` or `account`, `looked` counts the
 /// messages looked through, `found` those found and `unreadable` those the
@@ -841,6 +845,11 @@ pub const EVENTS: &[EventDecl] = &[
             ("mutual", "boolean"),
             ("devices", "boolean"),
         ],
+    },
+    EventDecl {
+        name: ACCOUNT_PERSON_LOOKED,
+        level: "info",
+        fields: &[("rooms", "boolean"), ("names", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_PERSON_ANSWERED,

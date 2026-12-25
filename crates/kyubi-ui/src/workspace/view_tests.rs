@@ -2032,6 +2032,10 @@ mod space_order;
 /// The person view (`view_tests/person.rs`, D440).
 mod person;
 
+/// What it takes from the profile's other accounts
+/// (`view_tests/shared_rooms.rs`, D442, D443).
+mod shared_rooms;
+
 /// The search view and the room info view.
 mod search;
 
@@ -2075,7 +2079,7 @@ mod message_edit;
 mod drafts;
 
 /// The slash commands (`slash.rs`, `room_commands.rs`, `command_line.rs`).
-mod commands;
+pub(super) mod commands;
 /// The completion menu and the emoji picker, with a fake account that says
 /// whom it may mention (`view_tests/completion.rs`).
 mod completion;

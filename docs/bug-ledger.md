@@ -6782,6 +6782,58 @@ found is answered under I or V, which would have come before it.
   `view_tests::person::opening_somebody_again_asks_what_was_not_asked`.
 - **Fixed by**: this entry's commit.
 
+### B383. 2026-12-23, a profile's requests wait for a read of the store
+
+- **Found by**: the `shell-reviewer` (D90), reading the code.
+- **Where**: `kyubi-matrix`'s `account/person.rs`, the follower and the
+  looker, unverified shell.
+- **What goes wrong**: a request was put among those the task waits for
+  and went out only when the task waited again, after it had read what
+  the store has of every joined room. With a slow disk or many rooms the
+  first account's requests left seconds late, at the turn of the next
+  account, so two accounts asked about one person at about the same
+  time.
+- **Since**: e47a447b; that two accounts asked, only with D442.
+- **Would have caught it first**: account timing
+  ([T](#checks-the-entries-call-for)): two accounts, one action, a store
+  read of random length, judged by the instants their requests leave.
+- **Regression test**:
+  `account::person::tests::a_request_does_not_wait_for_the_store`.
+- **Fixed by**: this entry's commit.
+
+### B384. 2026-12-23, drawing shared rooms has several accounts ask for pictures
+
+- **Found by**: the `shell-reviewer` (D90), reading the code.
+- **Where**: `kyubi-ui`'s `workspace/shared_rooms.rs`, unverified shell.
+- **What goes wrong**: a room only another account is in was drawn with
+  that account's picture of it, which has it asked for. A profile view
+  that came back with its window, or an account that joined the profile,
+  so had several accounts ask their homeservers within a second, for
+  nothing the user did.
+- **Since**: D442's view; never landed.
+- **Would have caught it first**: account timing
+  ([T](#checks-the-entries-call-for)), over every request and not only
+  the ones the view means to make.
+- **Regression test**:
+  `view_tests::shared_rooms::drawing_the_rooms_has_no_other_account_ask`.
+- **Fixed by**: this entry's commit.
+
+### B385. 2026-12-23, a refresh loses the names of devices asked for before
+
+- **Found by**: the `shell-reviewer` (D90), reading the code.
+- **Where**: `kyubi-ui`'s `workspace/shared_rooms.rs`,
+  `others_take_turns`, unverified shell.
+- **What goes wrong**: when the user asked for the devices and then
+  refreshed the view before they came, nobody was asked what the devices
+  are called.
+- **Since**: D442's view; never landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), which lets an account answer
+  between any two steps, by the rule B382 asks for.
+- **Regression test**:
+  `view_tests::shared_rooms::names_are_asked_for_when_the_devices_have_come`.
+- **Fixed by**: this entry's commit.
+
 ### B390. 2026-12-22, the activity dot and the open lock stand on two lines
 
 - **Found by**: the owner using the app.

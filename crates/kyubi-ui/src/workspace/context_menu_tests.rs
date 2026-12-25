@@ -12,11 +12,13 @@ use gpui::{
     VisualTestContext, point, px,
 };
 use kyubi_core::layout::{NodeView, Region, Visibility};
+use kyubi_matrix::account::members::MembersEvent;
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::context_menu::actions::{At, Open, Subject};
 use super::drag_tests::{groups, open, panel_of, press, reading, rooms, run, status, two_and_one};
 use super::navigator::tab_key;
+use super::view_tests::commands::ordinary;
 use super::view_tests::{feed, members_two, message_row};
 use super::{Workspace, node_name};
 use crate::a11y::Pressables;
@@ -731,15 +733,23 @@ fn a_member_has_a_menu(cx: &mut TestAppContext) {
     let (workspace, cx) = rooms(cx);
     press(cx, "shift-enter");
     run(cx, super::members::actions::OpenMembers);
-    workspace.update(cx, |ws, cx| ws.members_event(0, members_two(), cx));
+    let mut read = members_two();
+    let MembersEvent::List { rights, .. } = &mut read;
+    *rights = Some(ordinary());
+    workspace.update(cx, |ws, cx| ws.members_event(0, read, cx));
     cx.run_until_parked();
     let (panel, _) = focused(&workspace, cx);
     let at = drawn(cx, "kyubi.panel.", ".member.42");
     right_click(cx, at);
     assert_eq!(
         entries(&workspace, cx),
-        ["profile", "profile_right", "chat", "verify"]
+        ["profile", "profile_right", "chat", "verify", "role"]
     );
+    // The role is only said here: the keys go past it.
+    press(cx, "k");
+    assert_eq!(menu(&workspace, cx).map(|(_, at)| at), Some(3));
+    press(cx, "j");
+    assert_eq!(menu(&workspace, cx).map(|(_, at)| at), Some(0));
     let selected = cx.update(|_, cx| workspace.read(cx).members_selected(panel));
     assert_eq!(selected.map(|m| m.0), Some(42));
 }
