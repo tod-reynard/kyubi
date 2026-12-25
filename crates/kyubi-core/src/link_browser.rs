@@ -24,12 +24,14 @@
 //! The shell finds the browsers and starts them, and gives each a number of
 //! its own, its key. Where two entries have one key, the first counts and the
 //! others are as if they were not there (LB-11).
-use crate::egress::{LinkFacts, PanelPolicy};
+use crate::egress::{LinkFacts, NetworkPolicy, PanelPolicy, is_file, is_ftp, is_magnet, is_mailto};
 #[cfg(verus_only)]
-use crate::egress::{LinkModel, NetworkPolicy, file, ftp, magnet, mailto, spec_link_action};
+use crate::egress::{LinkModel, file, ftp, magnet, mailto, spec_link_action};
+use crate::network::{eq_folded, is_http, is_https, utf8};
 #[cfg(verus_only)]
-use crate::network::{http, https, same_folded};
+use crate::network::{fold, http, https, same_folded};
 use vstd::prelude::*;
+use vstd::slice::slice_subrange;
 
 verus! {
 
@@ -423,6 +425,52 @@ pub open spec fn says_enough(given: Leaves, policy: PanelPolicy) -> bool {
     }
 }
 
+/// LB-4 to LB-6. What a click on a web link does, in a message that is not
+/// pooled.
+closed spec fn spec_decide_web(browsers: Seq<Browser>, click: Click) -> Decision {
+    match spec_named(browsers, click) {
+        Some(with) if !click.doubtful && !click.ask && spec_unasked(
+            browsers,
+            click,
+            with,
+        ) => Decision::Open { with },
+        _ => Decision::Ask {
+            marked: spec_marked(browsers, click),
+            leaves: spec_leaves(click.policy),
+        },
+    }
+}
+
+/// LB-7. The places of the browsers that are shown, in the order given.
+closed spec fn shown_places(browsers: Seq<Browser>) -> Seq<int>
+    decreases browsers.len(),
+{
+    if browsers.len() == 0 {
+        Seq::empty()
+    } else {
+        let before = browsers.drop_last();
+        let b = browsers.last();
+        if b.shown && spec_find(before, b.key) is None {
+            shown_places(before).push(browsers.len() - 1)
+        } else {
+            shown_places(before)
+        }
+    }
+}
+
+/// LB-7. The place of the browser with a key, if it counts and is shown.
+closed spec fn choose_shown(browsers: Seq<Browser>, key: u64) -> Option<int> {
+    if exists|i: int| #[trigger]
+        counts(browsers, i) && browsers[i].key == key && browsers[i].shown {
+        Some(
+            choose|i: int| #[trigger]
+                counts(browsers, i) && browsers[i].key == key && browsers[i].shown,
+        )
+    } else {
+        None
+    }
+}
+
 /// Says what a link opened in a browser other than Tor Browser leaves behind,
 /// for a panel whose network policy is `policy`.
 ///
@@ -441,9 +489,19 @@ pub fn leaves_behind(policy: PanelPolicy) -> (r: Leaves)
         }),
         r is Nothing <==> like_a_browser(policy),
 {
-    // Stub of the frozen spec: nothing is ever left behind. The prover writes the body.
-    let _ = policy;
-    Leaves::Nothing
+    match policy {
+        PanelPolicy::Unknown => Leaves::Tor,
+        PanelPolicy::Known { policy, require_tor } => {
+            if require_tor {
+                return Leaves::Tor;
+            }
+            match policy {
+                NetworkPolicy::Tor | NetworkPolicy::TorExternal => Leaves::Tor,
+                NetworkPolicy::Proxy => Leaves::Proxy,
+                NetworkPolicy::Direct => Leaves::Nothing,
+            }
+        },
+    }
 }
 
 /// Decides what a click on a link does, from what the shell read of the link,
@@ -524,9 +582,203 @@ pub fn decide(link: &LinkFacts, browsers: &[Browser], click: Click) -> (r: Decis
             }
         }),
 {
-    // Stub of the frozen spec: every link is refused. The prover writes the body.
-    let _ = (link, browsers, click);
+    proof {
+        lemma_schemes_are_told_apart(link@.scheme);
+        lemma_what_is_found(browsers@);
+        lemma_what_is_shown(browsers@);
+    }
+    if click.pooled {
+        return Decision::Refuse;
+    }
+    if link.matrix {
+        return Decision::InApp;
+    }
+    let scheme = utf8(link.scheme.as_str());
+    if link.unc_path || is_file(scheme) {
+        return Decision::Refuse;
+    }
+    if is_magnet(scheme) {
+        return Decision::CopyOnly;
+    }
+    if is_http(scheme) || is_https(scheme) {
+        return decide_web(browsers, click);
+    }
+    if is_ftp(scheme) || is_mailto(scheme) {
+        return Decision::AskSystem { leaves: leaves_behind(click.policy) };
+    }
     Decision::Refuse
+}
+
+/// LB-4 to LB-6. What a click on a web link does, in a message that is not
+/// pooled.
+fn decide_web(browsers: &[Browser], click: Click) -> (r: Decision)
+    ensures
+        r == spec_decide_web(browsers@, click),
+{
+    let leaves = leaves_behind(click.policy);
+    let at_once = !click.doubtful && !click.ask;
+    let unasked = covers(click.agreed, leaves);
+    match named(browsers, click) {
+        Some(with) if at_once && (unasked || is_tor(browsers, with)) => Decision::Open { with },
+        _ => Decision::Ask { marked: mark(browsers, click, leaves), leaves },
+    }
+}
+
+/// LB-4. What `links.open_with` names, if it is there.
+fn named(browsers: &[Browser], click: Click) -> (r: Option<Target>)
+    ensures
+        r == spec_named(browsers@, click),
+{
+    let key = match click.rule {
+        Rule::Ask => None,
+        Rule::System => return Some(Target::System),
+        Rule::Last => click.last,
+        Rule::Browser(key) => Some(key),
+    };
+    match key {
+        Some(key) if find(browsers, key).is_some() => Some(Target::Browser(key)),
+        _ => None,
+    }
+}
+
+/// LB-6. What `enter` opens in the panel, for a link that leaves `leaves`
+/// behind.
+fn mark(browsers: &[Browser], click: Click, leaves: Leaves) -> (r: Option<Target>)
+    requires
+        leaves == spec_leaves(click.policy),
+    ensures
+        r == spec_marked(browsers@, click),
+{
+    if click.doubtful {
+        return None;
+    }
+    let shown = shown_browsers(browsers);
+    if matches!(leaves, Leaves::Tor) {
+        return first_tor(shown.as_slice());
+    }
+    if let Some(key) = shown_key(browsers, click.last) {
+        return Some(Target::Browser(key));
+    }
+    if let Some(key) = shown_key(browsers, click.system) {
+        return Some(Target::Browser(key));
+    }
+    if shown.is_empty() {
+        Some(Target::System)
+    } else {
+        Some(Target::Browser(shown[0].key))
+    }
+}
+
+/// LB-6. The key, if it is one of a browser that is shown.
+fn shown_key(browsers: &[Browser], key: Option<u64>) -> (r: Option<u64>)
+    ensures
+        r == if spec_is_shown(browsers@, key) {
+            key
+        } else {
+            None
+        },
+{
+    match key {
+        Some(sought) => match find(browsers, sought) {
+            Some(b) if b.shown => key,
+            _ => None,
+        },
+        None => None,
+    }
+}
+
+/// LB-6. The first Tor Browser of a list.
+fn first_tor(shown: &[Browser]) -> (r: Option<Target>)
+    ensures
+        r == spec_first_tor(shown@),
+{
+    assert(shown@.skip(0) =~= shown@);
+    let mut at: usize = 0;
+    while at < shown.len()
+        invariant
+            at <= shown@.len(),
+            spec_first_tor(shown@.skip(at as int)) == spec_first_tor(shown@),
+        decreases shown@.len() - at,
+    {
+        if shown[at].tor {
+            return Some(Target::Browser(shown[at].key));
+        }
+        assert(shown@.skip(at as int).drop_first() =~= shown@.skip(at + 1));
+        at += 1;
+    }
+    None
+}
+
+/// LB-11. The browser with a key: the first entry that has it.
+fn find(browsers: &[Browser], key: u64) -> (r: Option<Browser>)
+    ensures
+        r == spec_find(browsers@, key),
+{
+    assert(browsers@.skip(0) =~= browsers@);
+    let mut at: usize = 0;
+    while at < browsers.len()
+        invariant
+            at <= browsers@.len(),
+            spec_find(browsers@.skip(at as int), key) == spec_find(browsers@, key),
+        decreases browsers@.len() - at,
+    {
+        if browsers[at].key == key {
+            return Some(browsers[at]);
+        }
+        assert(browsers@.skip(at as int).drop_first() =~= browsers@.skip(at + 1));
+        at += 1;
+    }
+    None
+}
+
+/// LB-5. Whether a target is Tor Browser.
+fn is_tor(browsers: &[Browser], target: Target) -> (r: bool)
+    ensures
+        r == spec_is_tor(browsers@, target),
+{
+    match target {
+        Target::System => false,
+        Target::Browser(key) => match find(browsers, key) {
+            Some(b) => b.tor,
+            None => false,
+        },
+    }
+}
+
+/// LB-5 and LB-8. Whether what a panel warned of, or what the user agreed to,
+/// covers what a browser leaves behind now.
+fn covers(given: Leaves, now: Leaves) -> (r: bool)
+    ensures
+        r == spec_covers(given, now),
+{
+    matches!(
+        (given, now),
+        (_, Leaves::Nothing) | (Leaves::Tor, _) | (Leaves::Proxy, Leaves::Proxy)
+    )
+}
+
+/// LB-7. The browsers that are shown, in the order given.
+fn shown_browsers(browsers: &[Browser]) -> (r: Vec<Browser>)
+    ensures
+        r@ == spec_shown(browsers@),
+{
+    let mut shown: Vec<Browser> = Vec::new();
+    let mut at: usize = 0;
+    while at < browsers.len()
+        invariant
+            at <= browsers@.len(),
+            shown@ == spec_shown(browsers@.take(at as int)),
+        decreases browsers@.len() - at,
+    {
+        let b = browsers[at];
+        assert(browsers@.take(at + 1).drop_last() =~= browsers@.take(at as int));
+        if b.shown && find(slice_subrange(browsers, 0, at), b.key).is_none() {
+            shown.push(b);
+        }
+        at += 1;
+    }
+    assert(browsers@.take(at as int) =~= browsers@);
+    shown
 }
 
 /// Lists what the panel offers for a web link.
@@ -553,9 +805,48 @@ pub fn offered(browsers: &[Browser]) -> (r: Vec<Target>)
         r@.contains(Target::System) ==> r@.len() == 1,
         r@.len() > 0,
 {
-    // Stub of the frozen spec: offers nothing. The prover writes the body.
-    let _ = browsers;
-    Vec::new()
+    proof {
+        lemma_what_is_shown(browsers@);
+    }
+    let shown = shown_browsers(browsers);
+    let mut targets: Vec<Target> = Vec::new();
+    if shown.is_empty() {
+        targets.push(Target::System);
+        assert(targets@[0] == Target::System);
+        return targets;
+    }
+    let mut at: usize = 0;
+    while at < shown.len()
+        invariant
+            at <= shown@.len(),
+            targets@ == shown@.take(at as int).map_values(|b: Browser| Target::Browser(b.key)),
+        decreases shown@.len() - at,
+    {
+        targets.push(Target::Browser(shown[at].key));
+        at += 1;
+    }
+    proof {
+        let places = shown_places(browsers@);
+        assert forall|key: u64| #[trigger]
+            targets@.contains(Target::Browser(key)) <==> exists|i: int| #[trigger]
+                counts(browsers@, i) && browsers@[i].key == key && browsers@[i].shown by {
+            if targets@.contains(Target::Browser(key)) {
+                let a = targets@.index_of(Target::Browser(key));
+                assert(counts(browsers@, places[a]));
+            }
+            if let Some(i) = choose_shown(browsers@, key) {
+                let a = places.index_of(i);
+                assert(targets@[a] == Target::Browser(key));
+            }
+        }
+        assert forall|a: int, b: int| 0 <= a < b < targets@.len() implies exists|i: int, j: int|
+            i < j && #[trigger] counts(browsers@, i) && #[trigger] counts(browsers@, j)
+                && #[trigger] targets@[a] == Target::Browser(browsers@[i].key)
+                && #[trigger] targets@[b] == Target::Browser(browsers@[j].key) by {
+            assert(counts(browsers@, places[a]) && counts(browsers@, places[b]));
+        }
+    }
+    targets
 }
 
 /// Decides whether a link may be opened with `target`, asked when the user
@@ -601,9 +892,26 @@ pub fn may_open(
             &&& target is System ==> (r <==> (web || program) && told)
         }),
 {
-    // Stub of the frozen spec: nothing may be opened. The prover writes the body.
-    let _ = (link, target, browsers, warned, policy);
-    false
+    proof {
+        lemma_schemes_are_told_apart(link@.scheme);
+        lemma_what_is_found(browsers@);
+    }
+    if link.matrix {
+        return false;
+    }
+    let scheme = utf8(link.scheme.as_str());
+    if link.unc_path || is_file(scheme) {
+        return false;
+    }
+    let web = is_http(scheme) || is_https(scheme);
+    let told = covers(warned, leaves_behind(policy));
+    match target {
+        Target::System => (web || is_ftp(scheme) || is_mailto(scheme)) && told,
+        Target::Browser(key) => match find(browsers, key) {
+            Some(b) => web && (told || b.tor),
+            None => false,
+        },
+    }
 }
 
 /// Decides whether "Don't ask again" offers to set the browser for the whole
@@ -619,9 +927,7 @@ pub fn may_set_for_profile(policy: PanelPolicy) -> (r: bool)
         // on.
         r <==> like_a_browser(policy),
 {
-    // Stub of the frozen spec: never offered. The prover writes the body.
-    let _ = policy;
-    false
+    matches!(leaves_behind(policy), Leaves::Nothing)
 }
 
 /// Decides whether a link may pass one site off as another. `shown` is the
@@ -647,9 +953,46 @@ pub fn names_another_site(shown: Option<&str>, host: &str, credentials: bool) ->
         shown is None ==> r == credentials,
         shown matches Some(named) && named@ == host@ ==> r == credentials,
 {
-    // Stub of the frozen spec: raises no doubt. The prover writes the body.
-    let _ = (shown, host, credentials);
-    false
+    if credentials {
+        return true;
+    }
+    match shown {
+        Some(named) => {
+            let named = utf8(named);
+            let host = utf8(host);
+            proof {
+                crate::network::lemma_np1_comparison_is_an_equivalence(
+                    spec_site(host@),
+                    spec_site(host@),
+                    spec_site(host@),
+                );
+            }
+            !eq_folded(site(named), site(host))
+        },
+        None => false,
+    }
+}
+
+/// LB-10. The site a host is of: the host without the one dot it may end in,
+/// and then without the one `www.` it may begin with.
+fn site(host: &[u8]) -> (r: &[u8])
+    ensures
+        r@ == spec_site(host@),
+{
+    let len = host.len();
+    let end = if len > 0 && host[len - 1] == 0x2e {
+        len - 1
+    } else {
+        len
+    };
+    let name = slice_subrange(host, 0, end);
+    assert(name@ =~= spec_undotted(host@));
+    let prefix: [u8; 4] = [0x77, 0x77, 0x77, 0x2e];
+    if end >= 4 && eq_folded(slice_subrange(name, 0, 4), prefix.as_slice()) {
+        slice_subrange(name, 4, end)
+    } else {
+        name
+    }
 }
 
 /// Decides how a link gets to the browser it may be opened with: `tor` is
@@ -667,9 +1010,360 @@ pub fn start(tor: bool, running: Running) -> (r: Start)
         r is CopyInstead <==> tor && running is TakesNone,
         r is Launch <==> !tor || running is No || running is TakesLinks || running is Unknown,
 {
-    // Stub of the frozen spec: always copies. The prover writes the body.
-    let _ = (tor, running);
-    Start::CopyInstead
+    if tor && matches!(running, Running::TakesNone) {
+        Start::CopyInstead
+    } else {
+        Start::Launch
+    }
+}
+
+/// LB-1, LB-3. No scheme is of two kinds: the six words are told apart by the
+/// comparison.
+proof fn lemma_schemes_are_told_apart(scheme: Seq<u8>)
+    ensures
+        ({
+            let web = same_folded(scheme, http()) || same_folded(scheme, https());
+            let program = same_folded(scheme, ftp()) || same_folded(scheme, mailto());
+            &&& same_folded(scheme, file()) ==> !same_folded(scheme, magnet()) && !web && !program
+            &&& same_folded(scheme, magnet()) ==> !web && !program
+            &&& web ==> !program
+        }),
+{
+    let link = LinkModel { scheme, matrix: false, unc_path: false };
+    crate::egress::lemma_la7_the_answer_is_a_function_of_the_link(
+        link,
+        NetworkPolicy::Direct,
+        false,
+    );
+    lemma_words(scheme);
+}
+
+/// What it takes for a scheme to equal one of the six words: their bytes and
+/// what the comparison reads.
+proof fn lemma_words(scheme: Seq<u8>)
+    ensures
+        http() == seq![0x68u8, 0x74u8, 0x74u8, 0x70u8],
+        https() == seq![0x68u8, 0x74u8, 0x74u8, 0x70u8, 0x73u8],
+        magnet() == seq![0x6du8, 0x61u8, 0x67u8, 0x6eu8, 0x65u8, 0x74u8],
+        file() == seq![0x66u8, 0x69u8, 0x6cu8, 0x65u8],
+        ftp() == seq![0x66u8, 0x74u8, 0x70u8],
+        mailto() == seq![0x6du8, 0x61u8, 0x69u8, 0x6cu8, 0x74u8, 0x6fu8],
+        forall|word: Seq<u8>| #[trigger]
+            same_folded(scheme, word) <==> scheme.len() == word.len() && forall|i: int|
+                0 <= i < scheme.len() ==> fold(#[trigger] scheme[i]) == fold(word[i]),
+        forall|byte: u8| #[trigger]
+            fold(byte) == if 0x41 <= byte <= 0x5a {
+                (byte + 0x20) as u8
+            } else {
+                byte
+            },
+{
+    crate::network::lemma_np1_words_are_their_ascii_bytes();
+    crate::egress::lemma_la5_words_are_their_ascii_bytes();
+    assert forall|word: Seq<u8>| #[trigger]
+        same_folded(scheme, word) <==> scheme.len() == word.len() && forall|i: int|
+            0 <= i < scheme.len() ==> fold(#[trigger] scheme[i]) == fold(word[i]) by {
+        crate::network::lemma_np1_comparison_is_ascii_case_insensitive(scheme, word);
+    }
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(scheme, scheme);
+}
+
+/// LB-11. Where the browser with a key stands, or that no entry has it.
+proof fn lemma_place_found(browsers: Seq<Browser>, key: u64) -> (at: int)
+    ensures
+        match spec_find(browsers, key) {
+            Some(b) => counts(browsers, at) && browsers[at] == b && b.key == key,
+            None => forall|j: int| 0 <= j < browsers.len() ==> (#[trigger] browsers[j]).key != key,
+        },
+    decreases browsers.len(),
+{
+    if browsers.len() == 0 {
+        0
+    } else if browsers[0].key == key {
+        0
+    } else {
+        let rest = browsers.drop_first();
+        let at = lemma_place_found(rest, key);
+        assert forall|j: int| 0 < j < browsers.len() implies #[trigger] browsers[j] == rest[j
+            - 1] by {}
+        at + 1
+    }
+}
+
+/// LB-11. The entries that count are the ones the search finds.
+proof fn lemma_what_is_found(browsers: Seq<Browser>)
+    ensures
+        forall|i: int| #[trigger]
+            counts(browsers, i) ==> spec_find(browsers, browsers[i].key) == Some(browsers[i]),
+        forall|key: u64|
+            (#[trigger] spec_find(browsers, key)) is Some ==> exists|i: int| #[trigger]
+                counts(browsers, i) && browsers[i] == spec_find(browsers, key)->0 && browsers[i].key
+                    == key,
+{
+    assert forall|i: int| #[trigger] counts(browsers, i) implies spec_find(
+        browsers,
+        browsers[i].key,
+    ) == Some(browsers[i]) by {
+        lemma_place_found(browsers, browsers[i].key);
+    }
+    assert forall|key: u64| (#[trigger] spec_find(browsers, key)) is Some implies exists|i: int|
+     #[trigger]
+        counts(browsers, i) && browsers[i] == spec_find(browsers, key)->0 && browsers[i].key
+            == key by {
+        lemma_place_found(browsers, key);
+    }
+}
+
+/// LB-7. What the list of shown browsers holds, by the places it takes them
+/// from: the entries that count and are shown, in the order given.
+proof fn lemma_shown_places(browsers: Seq<Browser>)
+    ensures
+        ({
+            let shown = spec_shown(browsers);
+            let places = shown_places(browsers);
+            &&& shown.len() == places.len()
+            &&& forall|k: int|
+                0 <= k < places.len() ==> counts(browsers, #[trigger] places[k])
+                    && browsers[places[k]].shown && shown[k] == browsers[places[k]]
+            &&& forall|a: int, b: int|
+                0 <= a < b < places.len() ==> #[trigger] places[a] < #[trigger] places[b]
+            &&& forall|i: int| #[trigger]
+                counts(browsers, i) && browsers[i].shown ==> places.contains(i)
+        }),
+    decreases browsers.len(),
+{
+    if browsers.len() > 0 {
+        let before = browsers.drop_last();
+        let last = browsers.len() - 1;
+        let b = browsers.last();
+        lemma_shown_places(before);
+        assert forall|i: int| 0 <= i < last implies #[trigger] counts(before, i) == counts(
+            browsers,
+            i,
+        ) by {
+            assert forall|j: int| 0 <= j < last implies before[j] == #[trigger] browsers[j] by {}
+        }
+        lemma_place_found(before, b.key);
+        if spec_find(before, b.key) is None {
+            assert forall|j: int| 0 <= j < last implies (#[trigger] browsers[j]).key != b.key by {
+                assert(before[j].key != b.key);
+            }
+        }
+        let old_places = shown_places(before);
+        let places = shown_places(browsers);
+        assert forall|i: int| #[trigger]
+            counts(browsers, i) && browsers[i].shown implies places.contains(i) by {
+            if i < last {
+                assert(counts(before, i));
+                let k = old_places.index_of(i);
+                assert(places[k] == i);
+            } else {
+                assert(places.last() == i);
+            }
+        }
+    }
+}
+
+/// LB-6, LB-7. What the list of shown browsers and its first Tor Browser say
+/// of the entries that count.
+proof fn lemma_what_is_shown(browsers: Seq<Browser>)
+    ensures
+        ({
+            let shown = spec_shown(browsers);
+            let places = shown_places(browsers);
+            &&& shown.len() == places.len()
+            &&& forall|k: int|
+                0 <= k < places.len() ==> counts(browsers, #[trigger] places[k])
+                    && browsers[places[k]].shown && shown[k] == browsers[places[k]]
+            &&& forall|a: int, b: int|
+                0 <= a < b < places.len() ==> #[trigger] places[a] < #[trigger] places[b]
+            &&& forall|i: int| #[trigger]
+                counts(browsers, i) && browsers[i].shown ==> places.contains(i)
+            &&& shown.len() == 0 <==> forall|i: int| #[trigger]
+                counts(browsers, i) ==> !browsers[i].shown
+            &&& match spec_first_tor(shown) {
+                Some(target) => exists|i: int| #[trigger]
+                    counts(browsers, i) && target == Target::Browser(browsers[i].key)
+                        && browsers[i].tor && browsers[i].shown,
+                None => forall|i: int| #[trigger]
+                    counts(browsers, i) ==> !(browsers[i].tor && browsers[i].shown),
+            }
+        }),
+{
+    let shown = spec_shown(browsers);
+    let places = shown_places(browsers);
+    lemma_shown_places(browsers);
+    if shown.len() > 0 {
+        assert(counts(browsers, places[0]));
+    }
+    let k = lemma_first_tor(shown);
+    if spec_first_tor(shown) is Some {
+        assert(counts(browsers, places[k]));
+    }
+}
+
+/// LB-6. Where the first Tor Browser of a list stands, or that there is none.
+proof fn lemma_first_tor(shown: Seq<Browser>) -> (at: int)
+    ensures
+        match spec_first_tor(shown) {
+            Some(target) => 0 <= at < shown.len() && target == Target::Browser(shown[at].key)
+                && shown[at].tor,
+            None => forall|j: int| 0 <= j < shown.len() ==> !(#[trigger] shown[j]).tor,
+        },
+    decreases shown.len(),
+{
+    if shown.len() == 0 || shown[0].tor {
+        0
+    } else {
+        let rest = shown.drop_first();
+        let at = lemma_first_tor(rest);
+        assert forall|j: int| 0 < j < shown.len() implies #[trigger] shown[j] == rest[j - 1] by {}
+        at + 1
+    }
+}
+
+/// LB-7. A browser that is offered is one that is shown, and so one that is
+/// found.
+proof fn lemma_what_is_offered(browsers: Seq<Browser>, target: Target)
+    requires
+        spec_offered(browsers).contains(target),
+    ensures
+        match target {
+            Target::System => spec_shown(browsers).len() == 0,
+            Target::Browser(key) => spec_find(browsers, key) is Some,
+        },
+{
+    lemma_what_is_shown(browsers);
+    lemma_what_is_found(browsers);
+    if spec_shown(browsers).len() > 0 {
+        let k = spec_offered(browsers).index_of(target);
+        assert(counts(browsers, shown_places(browsers)[k]));
+    }
+}
+
+/// The browsers of [`example`], as the search, the panel's list and the mark
+/// see them.
+proof fn lemma_example()
+    ensures
+        ({
+            let all = example();
+            &&& forall|key: u64| #[trigger]
+                spec_find(all, key) == if 1 <= key <= 4 {
+                    Some(all[key - 1])
+                } else {
+                    None
+                }
+            &&& spec_shown(all) == seq![all[0], all[1], all[3]]
+            &&& spec_first_tor(spec_shown(all)) == Some(Target::Browser(2))
+        }),
+{
+    let all = example();
+    lemma_what_is_found(all);
+    assert forall|key: u64| #[trigger]
+        spec_find(all, key) == if 1 <= key <= 4 {
+            Some(all[key - 1])
+        } else {
+            None
+        } by {
+        if 1 <= key <= 4 {
+            assert(counts(all, key - 1));
+        }
+    }
+    lemma_shown_of_example();
+    reveal_with_fuel(spec_first_tor, 3);
+}
+
+/// LB-7. The shown browsers of [`example`], one entry after another.
+proof fn lemma_shown_of_example()
+    ensures
+        spec_shown(example()) == seq![example()[0], example()[1], example()[3]],
+{
+    let all = example();
+    lemma_place_found(all.take(3), 4);
+    reveal_with_fuel(spec_find, 2);
+    reveal_with_fuel(spec_shown, 5);
+}
+
+/// Lists of none and of one browser, as the search, the panel's list and the
+/// mark see them.
+proof fn lemma_short_lists(b: Browser)
+    ensures
+        spec_shown(Seq::empty()) == Seq::<Browser>::empty(),
+        spec_first_tor(Seq::empty()) is None,
+        spec_shown(seq![b]) == if b.shown {
+            seq![b]
+        } else {
+            Seq::empty()
+        },
+        spec_first_tor(seq![b]) == if b.tor {
+            Some(Target::Browser(b.key))
+        } else {
+            None
+        },
+        forall|key: u64| #[trigger]
+            spec_find(seq![b], key) == if key == b.key {
+                Some(b)
+            } else {
+                None
+            },
+{
+    reveal_with_fuel(spec_find, 2);
+    assert(seq![b].drop_last() =~= Seq::empty());
+    assert(seq![b].drop_first() =~= Seq::empty());
+}
+
+/// LB-7. A list of two browsers, as the panel's list sees it.
+proof fn lemma_two_browsers(a: Browser, b: Browser)
+    ensures
+        spec_shown(seq![a, b]) == if b.shown && a.key != b.key {
+            spec_shown(seq![a]).push(b)
+        } else {
+            spec_shown(seq![a])
+        },
+        spec_find(seq![a, b], a.key) == Some(a),
+{
+    lemma_short_lists(a);
+    assert(seq![a, b].drop_last() =~= seq![a]);
+}
+
+/// LB-10. What the comparison with `www.` reads.
+proof fn lemma_www(name: Seq<u8>)
+    ensures
+        name.len() >= 4 ==> (same_folded(name.take(4), www()) <==> fold(name[0]) == 0x77 && fold(
+            name[1],
+        ) == 0x77 && fold(name[2]) == 0x77 && fold(name[3]) == 0x2e),
+        forall|byte: u8| #[trigger]
+            fold(byte) == if 0x41 <= byte <= 0x5a {
+                (byte + 0x20) as u8
+            } else {
+                byte
+            },
+{
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(name.take(4), www());
+    if name.len() >= 4 {
+        let head = name.take(4);
+        assert(head[0] == name[0] && head[1] == name[1] && head[2] == name[2] && head[3]
+            == name[3]);
+    }
+}
+
+/// LB-10. The site of a name with `www.` before it, in any case.
+proof fn lemma_site_with_www(prefix: Seq<u8>, site: Seq<u8>)
+    requires
+        prefix.len() == 4,
+        fold(prefix[0]) == 0x77,
+        fold(prefix[1]) == 0x77,
+        fold(prefix[2]) == 0x77,
+        prefix[3] == 0x2eu8,
+        site.len() > 0,
+    ensures
+        site.last() != 0x2eu8 ==> spec_site(prefix + site) == site,
+        spec_site(prefix + site + seq![0x2eu8]) == site,
+{
+    let name = prefix + site;
+    let dotted = name + seq![0x2eu8];
+    lemma_www(name);
+    assert(dotted.drop_last() =~= name);
 }
 
 /// LB-1. A pooled message's links are all refused. For every other message,
@@ -702,6 +1396,12 @@ pub proof fn lemma_lb1_as_component_13_says(
             false,
         ) is CopyOnly),
 {
+    crate::egress::lemma_la7_the_answer_is_a_function_of_the_link(link, policy, require_tor);
+    crate::egress::lemma_la7_the_answer_is_a_function_of_the_link(
+        link,
+        NetworkPolicy::Direct,
+        false,
+    );
 }
 
 /// LB-1 and LB-3, on addresses written out: `HTTPS:`, `http:`, `mailto:`,
@@ -739,6 +1439,22 @@ pub proof fn lemma_lb1_lb3_by_example(browsers: Seq<Browser>, click: Click)
                 click,
             ) is Refuse,
 {
+    let upper_https = seq![0x48u8, 0x54u8, 0x54u8, 0x50u8, 0x53u8];
+    let plain_http = seq![0x68u8, 0x74u8, 0x74u8, 0x70u8];
+    let plain_mailto = seq![0x6du8, 0x61u8, 0x69u8, 0x6cu8, 0x74u8, 0x6fu8];
+    let upper_ftp = seq![0x46u8, 0x54u8, 0x50u8];
+    let plain_magnet = seq![0x6du8, 0x61u8, 0x67u8, 0x6eu8, 0x65u8, 0x74u8];
+    let mixed_file = seq![0x46u8, 0x69u8, 0x6cu8, 0x65u8];
+    let ssh = seq![0x73u8, 0x73u8, 0x68u8];
+    let none = Seq::<u8>::empty();
+    lemma_words(upper_https);
+    lemma_words(plain_http);
+    lemma_words(plain_mailto);
+    lemma_words(upper_ftp);
+    lemma_words(plain_magnet);
+    lemma_words(mixed_file);
+    lemma_words(ssh);
+    lemma_words(none);
 }
 
 /// The browsers of the examples below, by their keys: 1, any browser; 2, Tor
@@ -876,6 +1592,7 @@ pub proof fn lemma_lb4_lb5_by_example(link: LinkModel)
             &&& asks(Click { rule: Rule::System, system: Some(2), ..tor })
         }),
 {
+    lemma_example();
 }
 
 /// LB-5, over every link, list and click: a link opens unasked in nothing but
@@ -901,6 +1618,7 @@ pub proof fn lemma_lb5_nothing_is_left_without_consent(
             ||| like_a_browser(click.policy)
         }),
 {
+    lemma_what_is_found(browsers);
 }
 
 /// LB-5. "Don't ask again", as D902 has it: after a panel that raised no
@@ -939,6 +1657,8 @@ pub proof fn lemma_lb5_dont_ask_again(
             &&& warned is Tor ==> opens
         }),
 {
+    lemma_what_is_found(browsers);
+    lemma_what_is_offered(browsers, Target::Browser(key));
 }
 
 /// LB-6, on D900's own cases, for the browsers of [`example`].
@@ -1041,6 +1761,13 @@ pub proof fn lemma_lb6_by_example(link: LinkModel)
             &&& asks(Seq::empty(), direct, Some(Target::System), Leaves::Nothing)
         }),
 {
+    let all = example();
+    let any = Browser { key: 1, tor: false, shown: true };
+    let hidden = Browser { key: 2, tor: true, shown: false };
+    lemma_example();
+    lemma_short_lists(any);
+    lemma_two_browsers(any, hidden);
+    assert(all.take(1) =~= seq![any]);
 }
 
 /// LB-7. What is marked is always one of what the panel offers.
@@ -1053,6 +1780,16 @@ pub proof fn lemma_lb7_the_marked_one_is_offered(
         spec_decide(link, browsers, click) matches Decision::Ask { marked: Some(target), leaves: _ }
             ==> spec_offered(browsers).contains(target),
 {
+    lemma_what_is_found(browsers);
+    lemma_what_is_shown(browsers);
+    let offered = spec_offered(browsers);
+    let places = shown_places(browsers);
+    assert forall|i: int| #[trigger]
+        counts(browsers, i) && browsers[i].shown implies offered.contains(
+        Target::Browser(browsers[i].key),
+    ) by {
+        assert(offered[places.index_of(i)] == Target::Browser(browsers[i].key));
+    }
 }
 
 /// LB-7, in values: the browsers of [`example`] but the hidden one, in their
@@ -1063,6 +1800,8 @@ pub proof fn lemma_lb7_by_example()
         spec_offered(seq![Browser { key: 3, tor: false, shown: false }]) == seq![Target::System],
         spec_offered(Seq::empty()) == seq![Target::System],
 {
+    lemma_example();
+    lemma_short_lists(Browser { key: 3, tor: false, shown: false });
 }
 
 /// LB-8. Kyubi informs and does not prevent: while nothing changed since the
@@ -1101,6 +1840,9 @@ pub proof fn lemma_lb8_what_was_offered_opens(
             }
         }),
 {
+    if spec_offered(browsers).contains(target) {
+        lemma_what_is_offered(browsers, target);
+    }
 }
 
 /// LB-8. A link that opens at once goes by the connection there is when it
@@ -1164,6 +1906,7 @@ pub proof fn lemma_lb8_a_change_of_connection_by_example(link: LinkModel)
             &&& !opens(Target::Browser(9), Leaves::Tor, direct)
         }),
 {
+    lemma_example();
 }
 
 /// LB-9. Where "Don't ask again" offers the profile, a choice for the profile
@@ -1190,6 +1933,7 @@ pub proof fn lemma_lb9_a_choice_for_the_profile(
         Decision::Open { with: Target::Browser(key) }),
         spec_leaves(click.policy) is Nothing <==> !(spec_decide(link, browsers, click) is Ask),
 {
+    lemma_what_is_found(browsers);
 }
 
 /// LB-13, in values: Tor Browser and another one, in each state.
@@ -1229,6 +1973,20 @@ pub proof fn lemma_lb10_one_site_in_every_form(site: Seq<u8>)
             &&& site.len() > 3 ==> spec_site(site + dot + dot) == site + dot
         }),
 {
+    let dot = seq![0x2eu8];
+    let small = seq![0x77u8, 0x77u8, 0x77u8, 0x2eu8];
+    let large = seq![0x57u8, 0x57u8, 0x57u8, 0x2eu8];
+    lemma_www(site);
+    assert((site + dot).drop_last() =~= site);
+    lemma_site_with_www(small, site);
+    lemma_site_with_www(large, site);
+    lemma_site_with_www(small, small + site);
+    assert(small + small + site =~= small + (small + site));
+    if site.len() > 3 {
+        let once = site + dot;
+        lemma_www(once);
+        assert((once + dot).drop_last() =~= once);
+    }
 }
 
 /// LB-10, on hosts written out: `Ab.c` against `ab.c`, `www.ab.c.` and `ab.c`,
@@ -1257,6 +2015,25 @@ pub proof fn lemma_lb10_by_example()
             &&& other(seq![0x61u8, 0x62u8, 0x2eu8, 0x63u8, 0x2eu8, 0x64u8])
         }),
 {
+    let named = seq![0x41u8, 0x62u8, 0x2eu8, 0x63u8];
+    let bare = seq![0x61u8, 0x62u8, 0x2eu8, 0x63u8];
+    let dotted = seq![0x77u8, 0x77u8, 0x77u8, 0x2eu8, 0x61u8, 0x62u8, 0x2eu8, 0x63u8, 0x2eu8];
+    let ends_in_d = seq![0x61u8, 0x62u8, 0x2eu8, 0x64u8];
+    let below = seq![0x78u8, 0x2eu8, 0x61u8, 0x62u8, 0x2eu8, 0x63u8];
+    let longer = seq![0x61u8, 0x62u8, 0x2eu8, 0x63u8, 0x2eu8, 0x64u8];
+    lemma_www(named);
+    lemma_www(bare);
+    lemma_www(ends_in_d);
+    lemma_www(below);
+    lemma_www(longer);
+    let www = seq![0x77u8, 0x77u8, 0x77u8, 0x2eu8];
+    lemma_site_with_www(www, bare);
+    assert(www + bare + seq![0x2eu8] =~= dotted);
+    lemma_words(named);
+    lemma_words(bare);
+    lemma_words(ends_in_d);
+    lemma_words(below);
+    lemma_words(longer);
 }
 
 /// LB-11, in values: of two entries with one key the first counts, for
@@ -1285,6 +2062,13 @@ pub proof fn lemma_lb11_the_first_entry_counts(link: LinkModel)
             &&& spec_offered(seq![hidden, plain]) == seq![Target::System]
         }),
 {
+    let plain = Browser { key: 1, tor: false, shown: true };
+    let as_tor = Browser { key: 1, tor: true, shown: true };
+    let hidden = Browser { key: 1, tor: true, shown: false };
+    lemma_short_lists(plain);
+    lemma_short_lists(hidden);
+    lemma_two_browsers(plain, as_tor);
+    lemma_two_browsers(hidden, plain);
 }
 
 } // verus!

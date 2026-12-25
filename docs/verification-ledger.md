@@ -61753,3 +61753,86 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   rule it stated. A proof of LB-1 needs what `spec_link_action`,
   `local_path` and `confirmable_scheme` say to be exported from
   `egress::link` as lemmas, since they are closed.
+
+### 2026-12-25, Which browser a link opens in, verified
+
+- **Component and properties**:
+  [158. Which browser a link opens in](verification.md#158-which-browser-a-link-opens-in),
+  in `kyubi-core::link_browser`, against the spec frozen in `9910e21`.
+  Proved: LB-1 to LB-13, each with its second statements. Not proved:
+  none. The entry of the specification is the one above.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier; the proof, `claude-opus-5-6`, as the verus-prover, at
+  a reasoning-effort setting of 8. Claude Code harness, subagents in a
+  cloud container. No escalation to the specifier during the proof and
+  no switch of model.
+
+- **Size**: `link_browser.rs` went from 1,290 to 2,074 lines by `wc -l`:
+  the seven bodies, ten private exec functions with their own `ensures`,
+  three private specification functions and 14 private lemmas. In
+  `egress`, four private functions that compare a scheme with a word
+  (`is_file`, `is_ftp`, `is_magnet`, `is_mailto`) became `pub(crate)`,
+  so that they are not written twice; no contract there changed.
+
+- **Effort**: one session of about 50 minutes. Runs of the module in the
+  crate: the first, 61 verified and 2 errors; the second, 63 and 0. Both
+  errors were one missing hint, that a list without its first none is
+  the list (`skip(0)`), where a loop begins (`first_tor`, `find`). The
+  hints were then trimmed by a script on a copy with `egress` cut down
+  to what the module reads, at about 4 s a run: of 162 it took out 42.
+  The solver spends 1.7 s on the module, 8.8 million rlimit units,
+  before the trimming. The whole crate with `--no-cheating` and
+  `--check-toolchain`: 8,908 verified, 0 errors, in 6 min 38 s. Clippy
+  refused one function after a first gate run had passed (8,908
+  verified), so that run was repeated
+  ([check-ledger.md](check-ledger.md)).
+
+- **Exec bugs a failed proof exposed**: none; both failures needed a
+  hint.
+
+- **Second statements**: as in the specification's entry; all proved.
+  `lemma_lb8_at_once_only_by_consent` and `lemma_lb13_by_example` have
+  empty bodies.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specification's entry has it.
+
+- **Second check**: missing; the `TODO.md` item "The property test of
+  which browser a link opens in" stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: a `let` chain, which clippy asked for in
+  `decide_web`; one `match` with a guard took its place.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the specification's entry. The prover found no
+  clause that is false or cannot be proved, and changed none. It noticed
+  a gap, for the specifier. D902 was reworded after the freeze: "Don't
+  ask again" *raises* the consent to what the panel warned of, never
+  lowers it, and leaves it alone where Tor Browser was chosen. Step 7 of
+  the caller in section 158 and `lemma_lb5_dont_ask_again` still say
+  that it is *set* to what was warned of, which would lower a consent
+  for Tor to one for the proxy in a panel the user asked for. And which
+  consent to store is now a choice over plain data that no function of
+  the core makes (D15). The owner has not read the component's top-level
+  statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 158 lists under *Not proved*, and
+  which consent "Don't ask again" stores.
+
+- **Notes**: LB-1's comparison with component 13 needed no new lemma in
+  `egress::link`: `lemma_la7_the_answer_is_a_function_of_the_link`,
+  exported already, says in literal terms what the closed functions
+  decide. What the panel lists is proved through `shown_places`, the
+  places its browsers come from: strictly rising places give the order
+  and that each is there once.

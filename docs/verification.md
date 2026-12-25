@@ -263,7 +263,7 @@ attempt, successful or not, is recorded in
 | 133 | What a feature switch turns off | `kyubi-core::switch` | SW-1 to SW-6 | A module without a switch is on, whatever a settings file holds, and one with a switch only when it was read as `true`; what a module shows in a room, beyond acting there, is offered exactly where every check of the gate but the room predicate passes, so never in a room known to have its switch off; and `timeline.unsupported_events = hide` leaves a stub of an event whose module is not active ([D650](architecture.md#decision-records)); verified 2026-12-23 |
 | 139 | The message a reply answers | `kyubi-core::replied` | RP-1 to RP-12 | Over any run of inputs the account's homeserver is asked for the message that a reply answers at most once, and once more for each press of *Try again* and each return of the account, never two at once if the shell says truly whether one is out, and only when the device does not hold it and it is on screen at its account's turn or the user pressed; a deleted message stays deleted, whatever answer was on its way, and what was found or refused is never asked for again; of a list's rows exactly the ones on screen are asked for, each message once; the quote says that the message was deleted before anything else and shows nothing of a person the account ignores, and another account's text only as the key pool's; and a stored draft goes out only as the reply it is, asking first for a pooled message ([D690, D691, D692](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); verified 2026-12-23 |
-| 158 | Which browser a link opens in | `kyubi-core::link_browser` | LB-1 to LB-13 | A link in a message opens at once only in what the user chose, and where that would leave Tor or the account's proxy behind only in Tor Browser or with a consent stored for that; else a panel asks, warns, and marks no browser but Tor Browser where the link would leave Tor; what the panel offers opens under every connection, unless the link would by then leave more behind than the panel said; a browser gets `http` and `https` links alone, and a Tor Browser that runs and takes no links gets none; the links of a pooled message open nowhere ([D900, D901, D902](architecture.md#decision-records)); specified 2026-12-25, not proved |
+| 158 | Which browser a link opens in | `kyubi-core::link_browser` | LB-1 to LB-13 | A link in a message opens at once only in what the user chose, and where that would leave Tor or the account's proxy behind only in Tor Browser or with a consent stored for that; else a panel asks, warns, and marks no browser but Tor Browser where the link would leave Tor; what the panel offers opens under every connection, unless the link would by then leave more behind than the panel said; a browser gets `http` and `https` links alone, and a Tor Browser that runs and takes no links gets none; the links of a pooled message open nowhere ([D900, D901, D902](architecture.md#decision-records)); verified 2026-12-25 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -36493,12 +36493,12 @@ For links in messages it takes the place of LA-2, LA-6 and LA-11 of
 [component 13](#link-actions), whose `link_action` and `link_action_for`
 stay for the page of a browser login and of an identity reset.
 
-**Status.** Specified and frozen on 2026-12-25 (ledger entry "Which
-browser a link opens in, not verified"), audited the same day (D89), and
-frozen again with the answers of
-[D902](architecture.md#decision-records). Not proved, its mutants not
-run by the independent pass (D84), and its property test not written
-(D77).
+**Status.** Verified on 2026-12-25, LB-1 to LB-13 (ledger entry "Which
+browser a link opens in, verified"), against the spec frozen the same
+day, audited (D89) and frozen again with the answers of
+[D902](architecture.md#decision-records). Its mutants are not run by the
+independent pass (D84), and its property test is not written (D77)
+([TODO.md](../TODO.md)).
 
 *Sketch (as frozen):*
 

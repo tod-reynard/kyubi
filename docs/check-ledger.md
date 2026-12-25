@@ -6502,3 +6502,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test expects the new sentence, in this entry's
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, clippy on the proved body of which browser a link opens in, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets -- -D warnings`,
+  in a cloud container, after the module had verified.
+- **Change under test**: the bodies of `link_browser.rs` (component
+  158).
+- **What failed**: `collapsible_if`, twice, on an `if let` inside an
+  `if` in `decide_web`.
+- **Cause**: clippy asks for a `let` chain there, which Verus refuses.
+  [verus.md](implementation/verus.md) says so already, in its findings
+  of 2026-12-05 and 2026-12-07.
+- **Bug**: none.
+- **Follow-up**: one `match` with a guard, in this entry's commit.
+- **Model**: Claude Opus 5.6 as the verus-prover, in Claude Code.
