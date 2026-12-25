@@ -437,6 +437,11 @@ impl Workspace {
         needs(warned, &["media::HideWarning"]);
         needs(tells, &["media::TellSender"]);
         needs(self.has_exposed(), &["media::ShowExposed"]);
+        needs(
+            !self.live_accounts().is_empty(),
+            &["media::CheckOlderPhotos"],
+        );
+        needs(self.checks_photos(), &["media::StopCheckingPhotos"]);
         needs(self.offers_forward(), &["timeline::Forward"]);
 
         needs(self.preview_to_keep(None).is_some(), &["panel::KeepOpen"]);

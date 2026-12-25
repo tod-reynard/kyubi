@@ -106,6 +106,7 @@ account.file_saved debug outcome:string
 account.file_viewed debug outcome:string
 account.file_looked_at debug outcome:string
 account.own_picture_fetched debug outcome:string
+account.older_pictures_checked info left:number,stopped:boolean
 account.receipt_failed warn kind:string,reason:string
 account.space_edited info add:boolean,ok:boolean
 account.link_opened info 

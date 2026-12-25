@@ -661,8 +661,7 @@ pub enum Tried {
 pub enum End {
     /// It arrived whole.
     Arrived,
-    /// It brought more than its event declares, or than [`OWN_FETCH_BYTES`],
-    /// and nothing of it was kept.
+    /// It brought more than [`OWN_FETCH_BYTES`], and nothing of it was kept.
     TooLarge,
     /// It failed in any other way.
     Failed,
@@ -933,8 +932,12 @@ impl Checks {
             // and none exactly when nothing waits and nothing is under way.
             n == 0 <==> self@.queued == Seq::<u64>::empty() && self@.running is None,
     {
-        let _ = self;
-        0
+        assert(self@.queued.len() == 0 <==> self@.queued =~= Seq::<u64>::empty());
+        if self.running.is_some() {
+            self.queued.len().saturating_add(1)
+        } else {
+            self.queued.len()
+        }
     }
 }
 
@@ -1025,8 +1028,7 @@ pub fn older_wait_ms(random: u64) -> (r: u64)
         2_000 <= r <= 10_000,
         random <= 8_000 ==> r == random + 2_000,
 {
-    let _ = random;
-    0
+    2_000 + random % 8_001
 }
 
 /// Decides which kind of thing an EXIF tag gives away, by the directory it
@@ -1395,8 +1397,10 @@ pub fn check_own_counted(check_own: Option<CheckOwn>, covered: bool) -> (r: Opti
         // and which.
         r != check_own ==> r == Some(CheckOwn::Fetch),
 {
-    let _ = covered;
-    check_own
+    match check_own {
+        Some(CheckOwn::Downloaded) if covered => Some(CheckOwn::Fetch),
+        other => other,
+    }
 }
 
 /// Decides whether a file is downloaded now to be looked at. The shell asks it
@@ -1433,8 +1437,17 @@ pub fn may_fetch(how: Look, tried: Tried, asker: Asker, busy: bool) -> (r: bool)
         // and under way, here or too large.
         tried is Running || tried is Done ==> !r,
 {
-    let _ = (how, tried, asker, busy);
-    false
+    if busy || !matches!(how, Look::Fetch) {
+        return false;
+    }
+    match asker {
+        Asker::Drawn { .. } => matches!(tried, Tried::No),
+        Asker::Older { check, runs } => runs && match tried {
+            Tried::No => true,
+            Tried::Failed { check: failed } => failed < check,
+            Tried::Running | Tried::Done => false,
+        },
+    }
 }
 
 /// Says what the shell keeps of a file from the end of its download on, in place
@@ -1458,8 +1471,13 @@ pub fn kept_after(asker: Asker, end: End) -> (r: Tried)
         // and what arrived or is too large is done with.
         end is Arrived || end is TooLarge ==> r is Done,
 {
-    let _ = (asker, end);
-    Tried::No
+    match end {
+        End::Failed => match asker {
+            Asker::Drawn { newest } => Tried::Failed { check: newest },
+            Asker::Older { check, .. } => Tried::Failed { check },
+        },
+        End::Arrived | End::TooLarge => Tried::Done,
+    }
 }
 
 /// Decides whether a line under the message tells the user what their own file
@@ -2377,7 +2395,8 @@ pub proof fn lemma_mx12_what_a_started_check_changes(
             let before = spec_look(facts);
             let during = spec_look(LookFacts { check_own: counted, loads: loads, ..facts });
             // It only ever turns "if it is here" into a download,
-            &&& during != before ==> before is Here && during is Fetch
+            &&& during != before ==> before is Here
+                && during is Fetch
             // and does so exactly when.
             &&& during != before <==> {
                 &&& covered
@@ -2422,6 +2441,37 @@ pub proof fn lemma_mx13_every_wait_is_reached(wait: u64, random: u64, other: u64
 {
 }
 
+/// MX-14, for the lemma below. From the call after a start on, a file is never
+/// again as if no download was started for it, what is under way or failed is
+/// kept under no lower number, and a failure was one of the calls since.
+proof fn lemma_kept_since_a_start(calls: Seq<FetchCall>, first: int, n: int)
+    requires
+        0 <= first < n <= calls.len(),
+        spec_starts(calls, first),
+    ensures
+        ({
+            let kept = spec_kept(calls.take(n));
+            &&& !(kept.tried is No)
+            &&& kept.tried is Running ==> spec_number(calls[first]->asker) <= spec_number(
+                kept.asker,
+            )
+            &&& kept.tried is Failed ==> {
+                &&& spec_number(calls[first]->asker) <= kept.tried->check
+                &&& exists|k: int|
+                    first < k < n && (#[trigger] calls[k]) == (FetchCall::Ended {
+                        end: End::Failed,
+                    })
+            }
+        }),
+    decreases n,
+{
+    assert(calls.take(n).drop_last() =~= calls.take(n - 1));
+    assert(calls.take(n).last() == calls[n - 1]);
+    if n > first + 1 {
+        lemma_kept_since_a_start(calls, first, n - 1);
+    }
+}
+
 /// MX-14. Over any calls for one file, in any order and whoever asks: a second
 /// download is started only for a check that runs, and only after a download
 /// failed in between. The check's number is higher than that of the check the
@@ -2442,11 +2492,11 @@ pub proof fn lemma_mx14_a_second_download_needs_a_failure_and_a_later_check(
         calls[second]->asker is Older,
         calls[second]->asker->runs,
         calls[first]->asker is Older ==> calls[first]->asker->check < calls[second]->asker->check,
-        calls[first]->asker is Drawn ==> calls[first]->asker->newest
-            < calls[second]->asker->check,
+        calls[first]->asker is Drawn ==> calls[first]->asker->newest < calls[second]->asker->check,
         exists|k: int|
             first < k < second && (#[trigger] calls[k]) == (FetchCall::Ended { end: End::Failed }),
 {
+    lemma_kept_since_a_start(calls, first, second);
 }
 
 /// MX-14, in values. A picture whose download failed for its message, and what
@@ -2472,32 +2522,58 @@ pub proof fn lemma_mx14_a_picture_in_values()
             &&& spec_kept_after(drawn, End::Arrived) == Tried::Done
             &&& spec_kept_after(first, End::Arrived) == Tried::Done
             &&& spec_kept_after(drawn, End::TooLarge) == Tried::Done
-            &&& spec_kept_after(first, End::TooLarge) == Tried::Done
+            &&& spec_kept_after(first, End::TooLarge)
+                == Tried::Done
             // It is drawn, and drawn again after its download failed.
             &&& spec_may_fetch(Look::Fetch, Tried::No, drawn, false)
             &&& !spec_may_fetch(Look::Fetch, Tried::Running, drawn, false)
-            &&& !spec_may_fetch(Look::Fetch, failed_drawn, drawn, false)
+            &&& !spec_may_fetch(
+                Look::Fetch,
+                failed_drawn,
+                drawn,
+                false,
+            )
             // The first check tries it, once.
             &&& spec_may_fetch(Look::Fetch, failed_drawn, first, false)
             &&& !spec_may_fetch(Look::Fetch, Tried::Running, first, false)
-            &&& !spec_may_fetch(Look::Fetch, failed_first, first, false)
+            &&& !spec_may_fetch(
+                Look::Fetch,
+                failed_first,
+                first,
+                false,
+            )
             // Stopped before its turn, the check starts nothing, also for a
             // picture never tried, and what is drawn is as before the press.
             &&& !spec_may_fetch(Look::Fetch, failed_drawn, first_stopped, false)
             &&& !spec_may_fetch(Look::Fetch, Tried::No, first_stopped, false)
             &&& !spec_may_fetch(Look::Fetch, failed_drawn, drawn_later, false)
-            &&& spec_may_fetch(Look::Fetch, Tried::No, drawn_later, false)
+            &&& spec_may_fetch(
+                Look::Fetch,
+                Tried::No,
+                drawn_later,
+                false,
+            )
             // One that failed for its message while the first check ran is tried
             // neither by that check nor when it is drawn again.
             &&& !spec_may_fetch(Look::Fetch, failed_later, first, false)
-            &&& !spec_may_fetch(Look::Fetch, failed_later, drawn_later, false)
+            &&& !spec_may_fetch(
+                Look::Fetch,
+                failed_later,
+                drawn_later,
+                false,
+            )
             // The second check tries it whichever download failed, and nothing
             // that arrived or was too large.
             &&& spec_may_fetch(Look::Fetch, failed_drawn, second, false)
             &&& spec_may_fetch(Look::Fetch, failed_first, second, false)
             &&& spec_may_fetch(Look::Fetch, failed_later, second, false)
             &&& !spec_may_fetch(Look::Fetch, Tried::Done, second, false)
-            &&& !spec_may_fetch(Look::Fetch, Tried::Done, drawn, false)
+            &&& !spec_may_fetch(
+                Look::Fetch,
+                Tried::Done,
+                drawn,
+                false,
+            )
             // Nothing beside another download, and nothing `look` forbids.
             &&& !spec_may_fetch(Look::Fetch, Tried::No, drawn, true)
             &&& !spec_may_fetch(Look::Fetch, Tried::No, second, true)

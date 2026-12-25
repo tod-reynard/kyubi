@@ -6502,3 +6502,29 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test expects the new sentence, in this entry's
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, clippy on the check of older pictures, slip
+
+- **Check**: clippy over the workspace with warnings denied, in the
+  cloud container.
+- **Change under test**: the check the user starts (D584) and the fixes
+  its review asked for (B900 to B904).
+- **What failed**: two match arms with one body, `assert!` on an empty
+  list, text formatted onto a string, and a reply's type written out.
+- **Cause**: clippy ran only once the tests had passed.
+- **Bug**: none.
+- **Follow-up**: all written as clippy asks; it passes.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-25, the inventory names a function the change took away, slip
+
+- **Check**: `kyubi-e2e`'s
+  `inventory::inventory_rows_name_code_that_exists`, in the cloud
+  container, before the landing.
+- **Change under test**: the check of older pictures (D584).
+- **What failed**: row 3 of the egress inventory still named
+  `file_facts::check`, which is `file_facts::download` now.
+- **Cause**: the function was renamed without a look at the inventory.
+- **Bug**: none.
+- **Follow-up**: the row names the new function.
+- **Model**: Claude Opus 5.6 in Claude Code.

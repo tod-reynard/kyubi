@@ -61769,3 +61769,55 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   list is that long, so a plain sum could not be proved free of
   overflow. The shell keeps the record of what was tried, one `Tried`
   for each file; the core says only what follows from it.
+
+### 2026-12-23, What a file gives away (a check the user starts), verified
+
+- **Component and properties**:
+  [125. What a file gives away](verification.md#125-what-a-file-gives-away),
+  MX-12 to MX-15, against the third freeze: `check_own_counted`,
+  `older_wait_ms`, `may_fetch`, `kept_after`, `Checks::left` and their
+  five lemmas. No statement was changed. One comment was: a body counts
+  as too large above `OWN_FETCH_BYTES`, and not above what its event
+  declares, since one that has come is as well read.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, reasoning effort 8, in the
+  session that builds the shell, not a verus-prover of its own: the
+  bodies are matches over plain values. It had passed the findings of
+  both audits on to the specifier and wrote no statement.
+
+- **Size**: five bodies, one helper lemma (`lemma_kept_since_a_start`,
+  an induction over the calls since a download started) and one
+  assertion in `left`, that a sequence of length 0 is the empty one.
+
+- **Effort**: three runs of Verus on the module, 100 seconds each, and
+  one of the whole crate. The first, on the stubs, was the
+  specification's well-formedness check: it passed, the five stubs and
+  the lemma over runs failed, and the other four lemmas held as they
+  stood.
+
+- **Checked with**: `cargo verus verify -p kyubi-core` with
+  `--no-cheating` in the cloud container, with the release whose
+  checksum CI pins: 8,211 verified, 0 errors. verusfmt 0.7.4.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Mutants**: open, as the entry above lists them.
+
+- **Second check**: open, for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as above. Not read by the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 125 lists under *Not proved*.
