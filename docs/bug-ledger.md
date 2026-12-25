@@ -9623,3 +9623,25 @@ found is answered under I or V, which would have come before it.
   `a_keyring_that_does_not_open_once_costs_nothing`.
 - **Fixed by**: this entry's commit: a start stops where a keyring that
   opens gives no answer.
+
+### B889. 2026-12-25, an event can put another file in the place of an encrypted one
+
+- **Found by**: the verus-auditor, which asked whether a file read from
+  the store may be called checked (RF-13).
+- **Where**: `kyubi-matrix`'s `previews.rs` (`kept_as`) and `avatars.rs`
+  (the fetcher), unverified shell.
+- **What goes wrong**: a decrypted file is kept in the account's store
+  under `mxc://preview.invalid/` and a hash of its keys, which everybody
+  in the room can work out. An event could name that address as its own
+  unencrypted file. A homeserver that works together with its sender
+  then gives bytes of its choice for it, which are kept there, shown and
+  saved as the encrypted file of somebody else, if that was not kept
+  before. An honest homeserver finds no such server.
+- **Since**: 2026-12-23, with the place itself.
+- **Would have caught it first**: a test that every address kyubi makes
+  up for the store is refused when an event gives it.
+- **Regression test**: `no_event_names_the_place_of_another_file` and
+  `a_kept_file_is_compared_before_it_is_saved`. The first fails without
+  the refusal.
+- **Fixed by**: this entry's commit: the fetcher refuses the address,
+  and a file is compared again before it is saved or sent on.

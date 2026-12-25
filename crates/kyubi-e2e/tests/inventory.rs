@@ -295,6 +295,19 @@ const WRITERS: &[(&str, &str)] = &[
     ),
 ];
 
+/// What takes received bytes to the disk, and the one file that may call it:
+/// there the core is asked for a permit first (D841).
+const UNDER_PERMIT: &[(&str, &str)] = &[
+    (
+        "write_received(",
+        "crates/kyubi-matrix/src/account/downloads.rs",
+    ),
+    (
+        "add_media_content(",
+        "crates/kyubi-matrix/src/account/received.rs",
+    ),
+];
+
 /// `text` without the modules that hold tests alone, and without comments.
 fn shipping_code(text: &str) -> String {
     let mut lines = text.lines().peekable();
@@ -503,6 +516,38 @@ fn every_place_that_writes_a_file_is_listed() {
     );
     let gone: Vec<_> = listed.difference(&found).collect();
     assert!(gone.is_empty(), "listed, and write nothing: {gone:#?}");
+}
+
+/// Received bytes reach the disk by two functions alone, each of which asks
+/// the core for a permit first, and never by the SDK's own cache of what it
+/// fetches (D841; RF-12 to RF-17).
+#[test]
+fn received_bytes_are_written_under_a_permit() {
+    let mut stray = Vec::new();
+    for (path, text) in sources() {
+        if is_for_tests(&path) || path == "crates/kyubi-platform/src/received.rs" {
+            continue;
+        }
+        let code: String = shipping_code(&text).split_whitespace().collect();
+        for (token, place) in UNDER_PERMIT {
+            let calls = code.matches(token).count();
+            let right = if path == *place {
+                calls == 1
+            } else {
+                calls == 0
+            };
+            if !right {
+                stray.push(format!("{token} {calls} times in {path}"));
+            }
+        }
+        if code.contains("get_media_content(&request,true)") {
+            stray.push(format!("the SDK keeps what {path} fetches"));
+        }
+        if path == "crates/kyubi-matrix/src/account/received.rs" {
+            assert!(code.contains("file_permit(self.facts,asked)?"));
+        }
+    }
+    assert!(stray.is_empty(), "written without a permit: {stray:#?}");
 }
 
 /// The request that leaves a room is written in one shipping file only,

@@ -11720,6 +11720,38 @@ on disk unencrypted
 Reason: a temporary file is only deleted, not wiped, and is found again
 on a disk that is taken out.
 
+### D638. What may be done with a received file needs a permit of the core (accepted)
+
+The disk half of [D841](#decision-records)'s rules is held by the core,
+as that record asks.
+
+- **Four uses exist**: keeping a file in the account's encrypted store,
+  saving it where the user chose, opening it in another program, and
+  sending it on. `kyubi_core::received::file_permit` gives a
+  `FilePermit` for one use of one file of one account, or the reason
+  against it ([component 97](verification.md#97-received-files), RF-12
+  to RF-17). A file must be whole, and an encrypted one must have the
+  hash its event gives. There is no use for a temporary file, another
+  cache, the clipboard or a notification.
+- **`kyubi-matrix`'s `account/received.rs` is where received bytes come
+  in**, as a `Body` that says what is known of them, and the one place
+  that puts them into the media store. `ReceivedFile::save` is the one
+  place that writes them in the clear. `kyubi-e2e`'s `inventory` finds
+  another caller of either.
+- **matrix-sdk keeps nothing kyubi fetches.** It did so for avatars.
+- **The store proves nothing.** A file read from it to be saved or sent
+  on is compared with its hash again.
+- **No event may name the place of another file.** Kyubi keeps an
+  encrypted file under an address of its own making, at a server that
+  cannot exist, and the fetcher refuses an event that gives such an
+  address ([B889](bug-ledger.md)).
+- **A file that was changed on its way is said to be that**, where the
+  user saves or forwards it, and no longer "could not be fetched".
+
+Reason: that every fetch checks the hash and every store is encrypted
+was true of the code as it stood, and nothing kept the next change from
+undoing it.
+
 ### D640. The emoji setting is applied where GPUI lays out text, so it holds in input fields too (accepted)
 
 The owner reported on 2026-12-23 that the composer draws the system's

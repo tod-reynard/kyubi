@@ -258,7 +258,73 @@ async fn an_encrypted_file_is_decrypted_and_checked() {
     let other = Account::new().await;
     let source = other.encrypted("notes", b"Another file.\n").await;
     let refused = account.fetch(&sent(source, "notes.md")).await;
-    assert_eq!(refused, Err(NotFetched::Failed));
+    assert_eq!(refused, Err(NotFetched::Altered));
+}
+
+/// Where kyubi keeps the encrypted file of `source`. Everybody who can read
+/// the message can work it out.
+fn place_of(source: &MediaSource) -> MediaSource {
+    let MediaSource::Encrypted(file) = source else {
+        return source.clone();
+    };
+    let named = blake3::hash(json!(file).to_string().as_bytes());
+    MediaSource::Plain(OwnedMxcUri::from(format!(
+        "mxc://preview.invalid/{}",
+        named.to_hex()
+    )))
+}
+
+/// An event can't have a file kept in the place of another (B889): the server
+/// would give the bytes, and the other file would be shown and saved so.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_event_names_the_place_of_another_file() {
+    let mut account = Account::new().await;
+    let source = account.encrypted("hare", PIXEL).await;
+    let place = place_of(&source);
+    let id = match &place {
+        MediaSource::Plain(uri) => uri.media_id().expect("a media ID").to_owned(),
+        MediaSource::Encrypted(_) => String::new(),
+    };
+    let elsewhere = format!("/_matrix/client/v1/media/download/preview.invalid/{id}");
+    Mock::given(matchers::path(elsewhere))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(PIXEL.to_vec(), "image/png"))
+        .mount(account.server.server())
+        .await;
+    let crafted = sent(place, "fox.png");
+    assert_eq!(account.view(&crafted).await, PreviewAnswer::Failed);
+    assert_eq!(account.fetch(&crafted).await, Err(NotFetched::Failed));
+    assert_eq!(account.asked().await, 0);
+    // The file itself comes from the homeserver, as nothing lies in its place.
+    account
+        .fetch(&sent(source, "hare.png"))
+        .await
+        .expect("it is fetched");
+    assert_eq!(account.asked().await, 1);
+}
+
+/// What lies in a file's place in the store without having its hash is not
+/// saved: the file is fetched instead.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kept_file_is_compared_before_it_is_saved() {
+    let mut account = Account::new().await;
+    let source = account.encrypted("notes", b"The fox is in.\n").await;
+    account
+        .stores(&place_of(&source), b"The fox is out.\n")
+        .await;
+    let file = sent(source.clone(), "notes.md");
+    let fetched = account.fetch(&file).await.expect("it is fetched");
+    assert_eq!(bytes_of(&fetched), b"The fox is in.\n");
+    assert_eq!(account.asked().await, 1);
+    // One that has it is, with no request.
+    account
+        .stores(&place_of(&source), b"The fox is in.\n")
+        .await;
+    let kept = account.fetch(&file).await.expect("it is there");
+    assert_eq!(
+        kept.into_parts().expect("it may be sent on").0,
+        b"The fox is in.\n"
+    );
+    assert_eq!(account.asked().await, 1);
 }
 
 /// Saving knows no limit, declared or true.

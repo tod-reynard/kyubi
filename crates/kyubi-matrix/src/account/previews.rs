@@ -33,7 +33,6 @@ use matrix_sdk::Client;
 use matrix_sdk::media::{MediaFormat, MediaRequestParameters, MediaThumbnailSettings};
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::{MxcUri, OwnedMxcUri, uint};
-use matrix_sdk_base::media::store::IgnoreMediaRetentionPolicy;
 use tokio::sync::{Semaphore, mpsc};
 use tokio::task::JoinSet;
 use tracing::Instrument as _;
@@ -41,6 +40,7 @@ use tracing::Instrument as _;
 use super::actor::AccountEvent;
 use super::avatars::over_limit;
 use super::media_rules::{MediaGate, Rules};
+use super::received::{Body, keep};
 use super::room_settings::RoomSettingsLookups;
 use super::rows::{Keys, RoomKey};
 use crate::log_events;
@@ -437,7 +437,8 @@ impl Loader {
         let bytes = Arc::new(bytes);
         let answer = self.made(want, fetch, &bytes, side).await;
         if matches!(answer, PreviewAnswer::Loaded(_)) {
-            keep(&self.client, &kept, &bytes).await;
+            let body = Body::fetched(self.gate.acct(), &request, bytes);
+            keep(&self.client, &request, &body).await;
         }
         answer
     }
@@ -505,16 +506,6 @@ pub(super) async fn cached(client: &Client, request: &MediaRequestParameters) ->
     store.get_media_content(request).await.ok().flatten()
 }
 
-/// Keeps a fetched file in the account's own media cache, as the SDK keeps
-/// what it fetches. One that is not kept is fetched again later.
-pub(super) async fn keep(client: &Client, request: &MediaRequestParameters, bytes: &[u8]) {
-    if let Ok(store) = client.media_store().lock().await {
-        let _not_kept = store
-            .add_media_content(request, bytes.to_vec(), IgnoreMediaRetentionPolicy::No)
-            .await;
-    }
-}
-
 /// The core's answer for a body of `body` bytes, over the limit of `fetch`.
 fn over(fetch: PreviewFetch, clicked: bool, body: u64) -> PreviewAnswer {
     match preview_over(fetch, clicked, body) {
@@ -523,13 +514,18 @@ fn over(fetch: PreviewFetch, clicked: bool, body: u64) -> PreviewAnswer {
     }
 }
 
+/// The server name in the places [`kept_as`] makes.
+pub(super) const KEPT_SERVER: &str = "preview.invalid";
+
 /// The place in the account's media store of the file `request` names. The
 /// store tells files apart by their URI alone, and the server that has an
 /// encrypted file chooses its URI: were its bytes kept under that, a server
 /// could give one message's image the URI of another, and the second would be
 /// drawn from the store unchecked. So a decrypted file is kept under a hash
 /// of its keys and its own hash, which it was checked against. The name is no
-/// server's (RFC 6761), and nothing is ever fetched by it.
+/// server's (RFC 6761), and nothing is ever fetched by it: the fetcher refuses
+/// an event that names it, whose file would otherwise be kept in the place of
+/// another (B889).
 pub(super) fn kept_as(request: &MediaRequestParameters) -> MediaRequestParameters {
     let MediaSource::Encrypted(file) = &request.source else {
         return request.clone();
@@ -537,7 +533,7 @@ pub(super) fn kept_as(request: &MediaRequestParameters) -> MediaRequestParameter
     let named = blake3::hash(serde_json::json!(file).to_string().as_bytes());
     MediaRequestParameters {
         source: MediaSource::Plain(OwnedMxcUri::from(format!(
-            "mxc://preview.invalid/{}",
+            "mxc://{KEPT_SERVER}/{}",
             named.to_hex()
         ))),
         format: request.format.clone(),

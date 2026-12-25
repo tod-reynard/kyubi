@@ -311,19 +311,19 @@ account's actor turns it into the `OwnReceipt` its calls take),
 `TypingStop` (the end of a typing notice), `RequestPermit` (a step of a
 verification request), `GateOpening` (the opening of a Tor account's
 connect gate), `EgressPermit` (a route off the machine),
-`AttachmentPermit` (an upload), `Plan` (a message to several rooms, in
-`broadcast`), `HierarchyPermit` (a page of a space's hierarchy),
-`SpaceEditPermit` (an edit of a space's children), `LeavePermit`
-(leaving one room, one way), `ActPermit` (one act on one person in one
-room), `EditPermit` (one edit of a room's settings), `LevelsPermit` (one
-edit of its power levels), `AclPermit` (one server access list for one
-room), `RevealPermit` (something the automation endpoint shows in
-clear), `ReplacePermit` (the rename of an encrypted copy over its
-database) and `Authorized` (a SOCKS connection). Each has private
-fields, no public constructor other than its verified decision function
-and no `Clone`, and the shell's effect function takes it by value. The
-core cannot make the shell ask for a token, so a shell integration test
-checks each effect path
+`AttachmentPermit` (an upload), `FilePermit` (one use of a received
+file's bytes), `Plan` (a message to several rooms, in `broadcast`),
+`HierarchyPermit` (a page of a space's hierarchy), `SpaceEditPermit` (an
+edit of a space's children), `LeavePermit` (leaving one room, one way),
+`ActPermit` (one act on one person in one room), `EditPermit` (one edit
+of a room's settings), `LevelsPermit` (one edit of its power levels),
+`AclPermit` (one server access list for one room), `RevealPermit`
+(something the automation endpoint shows in clear), `ReplacePermit` (the
+rename of an encrypted copy over its database) and `Authorized` (a SOCKS
+connection). Each has private fields, no public constructor other than
+its verified decision function and no `Clone`, and the shell's effect
+function takes it by value. The core cannot make the shell ask for a
+token, so a shell integration test checks each effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
 

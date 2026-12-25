@@ -37,7 +37,8 @@ use tracing::Instrument as _;
 use super::actor::{AccountEvent, Busy};
 use super::downloads::{self, FileKey, NotFetched, SentFile, run_until_unheard, whole};
 use super::media_rules::MediaGate;
-use super::previews::{cached, keep, kept_as, len, locked};
+use super::previews::{cached, kept_as, len, locked};
+use super::received::{Body, keep};
 use super::room_settings::RoomSettingsLookups;
 use super::rows::{Keys, RoomKey};
 use crate::log_events;
@@ -127,7 +128,7 @@ impl From<NotFetched> for NoText {
     fn from(why: NotFetched) -> Self {
         match why {
             NotFetched::Held => Self::Held,
-            NotFetched::Failed => Self::Failed,
+            NotFetched::Failed | NotFetched::Altered => Self::Failed,
         }
     }
 }
@@ -309,7 +310,9 @@ impl Loader {
         learn(text.is_none());
         let text = text.ok_or(NoText::NotText)?;
         if fetched {
-            keep(&self.client, &kept, &bytes).await;
+            let request = whole(&file);
+            let body = Body::fetched(self.gate.acct(), &request, bytes);
+            keep(&self.client, &request, &body).await;
         }
         Ok(text)
     }

@@ -123,6 +123,14 @@ pub fn guard(root: &Path) -> Result<(), OpenError> {
     Ok(())
 }
 
+/// Whether SQLite refuses, from now on, every connection to a database file
+/// that has no key, in the whole program. A connection opened before the
+/// first call of this, [`guard`] or [`open`] is not looked at.
+#[must_use]
+pub fn refuses_unencrypted() -> bool {
+    keyed::install().is_ok()
+}
+
 /// Has the databases in `dir` opened with `key`, and makes the directory if
 /// there is none. [`Databases::move_existing`] comes next, before anything is
 /// opened: a database that is not encrypted does not open until then.

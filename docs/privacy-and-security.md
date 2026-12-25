@@ -3271,14 +3271,18 @@ second is a matter for
 **Today** (read in the source on 2026-12-23, at `f95a3d63`; what D637
 changed is named):
 
-- Rule 3 holds for previews and avatars as far as was read. They are
-  kept in matrix-sdk's media store, which opens with the account's store
-  key, and a plain file is written by "Save as" alone. Two tests hold it
-  ([D637](architecture.md#decision-records)): `media_on_disk.rs` in
-  `kyubi-matrix` receives known pictures and searches the disk for them,
-  and `inventory.rs` in `kyubi-e2e` lists every place that writes a
-  file. The permit of the core is not built yet ([TODO.md](../TODO.md),
-  "On-device data security, what is left").
+- Rule 3 holds for pictures, avatars and files as far as was read and
+  tested. They are kept in matrix-sdk's media store, which opens with
+  the account's store key, and a plain file is written by "Save as"
+  alone. Each asks the core for a `FilePermit` first (D638, since
+  2026-12-25; [component 97](verification.md#97-received-files), RF-12
+  to RF-17, proved). Two tests look for what goes round it:
+  `media_on_disk.rs` in `kyubi-matrix` receives known pictures and
+  searches the disk for them, and `inventory.rs` in `kyubi-e2e` lists
+  every place that writes a file and finds a second caller of the two
+  functions that write received bytes.
+- Rule 4 holds for whole files: a file that does not have its hash is
+  not shown, kept, saved or sent on. Nothing streams yet.
 - Rule 2 does not hold. JPEG, PNG, GIF and WebP are decoded in kyubi's
   main process, by the `image` crate's decoders under limits of size and
   memory (`kyubi-media`, `decode.rs`). Until the locked-down process

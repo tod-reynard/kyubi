@@ -43,7 +43,8 @@ use super::avatars::is_content_of;
 use super::downloads::{Downloads, FileKey, SentFile};
 use super::edits::RedactRights;
 use super::media_rules::{MediaGate, Rules};
-use super::previews::{cached, keep, kept_as, len, locked, uri};
+use super::previews::{cached, kept_as, len, locked, uri};
+use super::received::{Body, keep};
 use super::room_settings::{self, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
 use crate::log_events;
@@ -540,7 +541,8 @@ impl Looker {
                 // that it is not fetched again after a restart.
                 let bytes = Arc::new(bytes);
                 self.read(want.file, Arc::clone(&bytes)).await;
-                keep(&self.client, &kept_as(&request), &bytes).await;
+                let body = Body::fetched(self.acct, &request, bytes);
+                keep(&self.client, &request, &body).await;
                 "fetched"
             }
             Ok(Ok(_)) => "too_large",

@@ -43,6 +43,8 @@ use tracing::Instrument as _;
 
 use super::actor::AccountEvent;
 use super::media_rules::{MediaGate, Rules};
+use super::previews::{KEPT_SERVER, uri};
+use super::received::{Body, keep};
 use super::room_settings::RoomSettingsLookups;
 use super::rows::{Keys, RoomKey};
 use crate::log_events;
@@ -185,6 +187,10 @@ enum NotFetched {
     TooLarge,
     #[error("the encrypted file took too long")]
     TimedOut,
+    #[error("the file is not the one that was sent")]
+    Altered,
+    #[error("no server has the name in the file's address")]
+    NoServer,
 }
 
 impl From<NotFetched> for matrix_sdk::Error {
@@ -200,6 +206,15 @@ pub(super) fn over_limit(error: &matrix_sdk::Error) -> bool {
         return false;
     };
     matches!(why.downcast_ref(), Some(NotFetched::TooLarge))
+}
+
+/// Whether [`AuthenticatedMedia`] gave no media because an encrypted file did
+/// not have the hash its event gives.
+pub(super) fn altered(error: &matrix_sdk::Error) -> bool {
+    let matrix_sdk::Error::UnknownError(why) = error else {
+        return false;
+    };
+    matches!(why.downcast_ref(), Some(NotFetched::Altered))
 }
 
 impl MediaFetcher for AuthenticatedMedia {
@@ -222,6 +237,14 @@ impl MediaFetcher for AuthenticatedMedia {
         config: RequestConfig,
     ) -> BoxFuture<'a, matrix_sdk::Result<Vec<u8>>> {
         Box::pin(async move {
+            // Kyubi's own name for a place in the store, which no event has a
+            // reason to give (B889).
+            if uri(&request.source)
+                .server_name()
+                .is_ok_and(|server| server == KEPT_SERVER)
+            {
+                return Err(NotFetched::NoServer.into());
+            }
             let versions = client.supported_versions().await?;
             if !get_content::v1::Request::PATH_BUILDER.is_supported(&versions) {
                 return Err(NotFetched::Unauthenticated.into());
@@ -263,7 +286,10 @@ impl MediaFetcher for AuthenticatedMedia {
 fn decrypted(content: Vec<u8>, file: &EncryptedFile) -> matrix_sdk::Result<Vec<u8>> {
     let mut plain = Vec::with_capacity(content.len());
     let mut content = Cursor::new(content);
-    AttachmentDecryptor::new(&mut content, file.clone().into())?.read_to_end(&mut plain)?;
+    // Bytes in memory are always read, so an error is the wrong hash.
+    AttachmentDecryptor::new(&mut content, file.clone().into())?
+        .read_to_end(&mut plain)
+        .map_err(|_wrong_hash| NotFetched::Altered)?;
     Ok(plain)
 }
 
@@ -423,11 +449,14 @@ impl Loader {
             return Outcome::Held;
         }
         let media = self.client.media();
-        let fetched = tokio::time::timeout(TIMEOUT, media.get_media_content(&request, true));
+        // Not kept by the SDK: `keep` asks the core first (D841).
+        let fetched = tokio::time::timeout(TIMEOUT, media.get_media_content(&request, false));
         let Ok(Ok(bytes)) = fetched.await else {
             return Outcome::Failed;
         };
-        self.show(avatar, bytes).await
+        let body = Body::fetched(self.acct, &request, Arc::new(bytes));
+        keep(&self.client, &request, &body).await;
+        self.show(avatar, body.bytes().to_vec()).await
     }
 
     /// The thumbnail in the account's own media cache, if it is there.
