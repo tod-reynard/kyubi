@@ -18,8 +18,8 @@ any colour.
 01df5ca4, 2026-12-25) already draws SVG room avatars and can fill them
 with the colour of its sidebar's text, by a setting that is off at
 first. It takes the SVG from the room's normal avatar, the `url` of
-`m.room.avatar`. Most other clients show a broken picture there, so few
-rooms will set one.
+`m.room.avatar`, where a client without an SVG renderer shows nothing.
+So few rooms have a reason to set one.
 
 The way out is a second, optional picture: the normal avatar stays what
 it is, and the same state event also names an SVG for clients that can
@@ -155,7 +155,9 @@ kept for this is 159.
    picture. The SVG part writes a field into real rooms and waits until
    the proposal has a number.
 
-Steps 1 to 3 need no accepted proposal: they only read.
+Steps 1 to 3 need no accepted proposal: they only read. The
+[proposal process](https://spec.matrix.org/proposals/) in turn asks for
+a working implementation before it accepts one.
 
 ## Decisions it touches
 
