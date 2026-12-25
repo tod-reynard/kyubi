@@ -5761,6 +5761,9 @@ document in brackets at the end of an entry is the one that raised it.
   the events of a verification through. *Recommendation:* (a) now, since
   it says what happens, and (b) if it proves a nuisance. A test against
   the test homeserver settles first whether the request fails as read.
+  *Decided by recommendation, 2026-12-25, open to change:* (b)
+  ([D873](architecture.md#decision-records)). (a) would make the way
+  that protects the user the one that first drops the protection.
 
 ## Settled by a test or prototype
 

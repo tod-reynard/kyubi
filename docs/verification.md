@@ -36507,7 +36507,9 @@ proved:
   verified person, so the store does not say whether the key of a
   verified person is the one remembered. `was_previously_verified` is a
   latch: a key query sets it when the account's own trusted identity has
-  signed the key, and only `withdraw_verification` clears it. No
+  signed the key, and only `withdraw_verification` clears it. A person
+  whose verification is owed (D873) is handed over as verified before,
+  and with a new key where they were broken, whatever the SDK says. No
   identity in the store gives `known` as false. A read that fails is
   none of these: what is about to be sent then fails with an error and
   does not go out.

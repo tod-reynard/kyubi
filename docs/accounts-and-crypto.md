@@ -1834,13 +1834,25 @@ nothing is done and the notice says what is true now.
   (`UserIdentity::pin`).
 - *Go on without* (broken, lapsed): the account no longer counts as
   having verified the person, and the new key is remembered
-  (`UserIdentity::withdraw_verification`).
-- *Verify again*: the ordinary verification. Once it is through, the
-  standing is "nothing to say". The SDK leaves the old key remembered
-  then, so kyubi has it remember the new one; else a later reset of the
-  account's own identity would show the person as broken instead of
-  lapsed. *Open:* matrix-sdk may refuse to send the request in an
-  encrypted direct room ([Q1160](open-questions.md#for-the-user)).
+  (`UserIdentity::withdraw_verification`). A verification that was owed
+  is no longer.
+- *Verify again* (broken, lapsed): the ordinary verification, after a
+  step before it. matrix-sdk sends each step of a verification into the
+  direct room like any message, and refuses to encrypt it for exactly
+  these people under the default `encryption.send_to` *[source]*
+  ([Q1160](open-questions.md#for-the-user)). So kyubi first writes down,
+  in the account's encrypted store, that the person's verification is
+  *owed*, and then takes it back in the SDK. An owed verification counts
+  as "verified before", and as "new key" where the person was broken, so
+  the notice and the holding back stay as they were until the
+  verification is through or the user goes on without, over a restart
+  too. The same is done before the account accepts a verification that
+  such a person asks for. Once the person is verified nothing is owed
+  any more, and the standing is "nothing to say". The SDK leaves the old
+  key remembered where nothing was taken back first, as when the user
+  verified the person on another device, so kyubi has it remember the
+  new one; else a later reset of the account's own identity would show
+  the person as broken instead of lapsed.
 
 All three are local, for every room of the account, and are told to
 nobody. Another account of the user keeps its own view.
@@ -1871,8 +1883,8 @@ it goes out.
 
 **Not covered.** A change that happened before this device first saw the
 person cannot be noticed. Inviting a broken person with history shared
-([MSC4268](#key-sharing-between-own-accounts)) is not held back by this
-rule.
+([MSC4268](#route-1-msc4268-history-sharing-on-invite)) is not held back
+by this rule.
 
 ### Dehydrated devices
 

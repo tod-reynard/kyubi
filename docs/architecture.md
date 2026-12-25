@@ -12334,3 +12334,23 @@ Reason: whoever can replace the account's identity has its password or
 its homeserver, and the user should hear of that from kyubi and not from
 the people who see the changed key. MSC4153 requires that alert of the
 account's own devices.
+
+### D873. A verification that is asked for again stays owed until it is through (proposed; the owner may change it)
+
+The answer to [Q1160](open-questions.md#for-the-user), chosen by
+recommendation.
+
+- Before kyubi asks a *broken* or *lapsed* person for a new
+  verification, or accepts theirs, it writes in the account's own
+  encrypted store that their verification is owed, and only then takes
+  the old one back in the SDK, which else refuses to send the steps.
+- While it is owed the person stands as they did: the notice stays and
+  encrypted messages are held back (D871), also after a restart.
+- It ends when the person is verified, or when the user goes on without.
+  A verification that is refused, cancelled or times out ends nothing.
+
+Reason: taking the verification back is what lets the SDK encrypt for
+the person again. If that alone happened, one press on "Verify again"
+followed by nothing would silently drop the protection it is there to
+restore. Written first, a crash between the two leaves the room held
+back and not open.
