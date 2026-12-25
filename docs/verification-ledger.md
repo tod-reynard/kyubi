@@ -61755,3 +61755,95 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   so that it is spent, which clippy's `needless_pass_by_value` refused
   in the body that the specifier tried; `request_again` shows the
   `expect`.
+
+### 2026-12-25, The decoding process, third freeze, not verified
+
+- **Component and properties**:
+  [153. The decoding process](verification.md#153-the-decoding-process),
+  DC-1 to DC-10, in `kyubi-core::decoding`, for
+  [D850](architecture.md#decision-records) as changed on the same day:
+  every file gets a new process, because one was measured to start in
+  3.7 ms on Windows and 0.9 ms on Linux. The entry of 2026-12-23 has the
+  first two freezes (`a4b2b19d`, `3a538d45`). This one, the commit that
+  adds the entry, replaces them. Specified, not proved.
+
+  What changed: `request` and `request_again` take the `DecodePermit` by
+  value, so it is good for one file. `may_hand_over`, its model and its
+  two lemmas are gone, since no two files share a process. DC-10 is now
+  "a process is handed one file". The second request stays, no longer
+  alone. Starts may overlap, which changes no clause of DC-7 or DC-8 but
+  what they mean: "in a row" is the order in which starts are counted.
+  Every other clause and lemma is as it was.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model and no subagent.
+
+- **Size**: `decoding.rs` has 678 lines without blank and comment lines:
+  nine types, eight constants, six decision functions, five small ones
+  that read or make a value, 24 specification functions and ten lemmas.
+  The bodies are real ones since `69f350af`, written by the session that
+  builds the shell, and carry no proofs.
+
+- **Effort**: one session. Verus, run in the container on the module
+  (`cargo verus focus -p kyubi-core --check-toolchain -- --verify-module decoding`,
+  about 100 s), finds the spec well formed: 27 verified and 10 errors.
+  Those are five functions whose bodies need a proof
+  (`Request::answer_bytes`, `request`, `request_again`,
+  `after_unanswered`, `wait_ms`) and five lemmas
+  (`lemma_dc4_a_smaller_answer_fits`,
+  `lemma_dc5_the_most_is_out_of_the_way`,
+  `lemma_dc6_a_file_is_asked_at_most_twice`,
+  `lemma_dc7_the_waits_never_shrink`,
+  `lemma_dc8_only_failures_in_a_row_count`). Clippy, rustdoc and the
+  doctests passed on `kyubi-core`, and so did
+  `scripts/verus-api-check.py`. The whole crate's gate was not run.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: DC-1 to DC-9 as in the entry of 2026-12-23.
+  DC-10: the four doctests on `DecodePermit`. No lemma: the Rust
+  compiler holds it, and a lemma over a model would say nothing of the
+  code.
+
+- **Mutants**: planned as in the entry of 2026-12-23, without (36) to
+  (40) and (45), whose function is gone. The others were not tried
+  again, as no clause they are caught by has changed. Added for DC-10,
+  each a slip that Verus accepts: (46) `DecodePermit` is `Copy`; (47) it
+  is `Clone`; (48) `request` borrows the permit; (49) `request_again`
+  does. The specifier tried each on a copy outside the tree. The
+  doctests catch all four. The first draft of them let (49) through,
+  since a `compile_fail` test passes on any error, and the test that
+  must compile now calls both functions.
+
+- **Second check**: none yet: the `TODO.md` item "The tests of the
+  decoding process's decisions", for neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D850. On a copy
+  outside the tree the whole module verified with these bodies and short
+  proofs (45 verified, 0 errors), so the spec can be met. Those proofs
+  are not in the tree. The owner has not read the clauses of DC-1, DC-3,
+  DC-4 and DC-5, which are unchanged. The verus-auditor has read the
+  first freeze only, not this one.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the five bodies and the five lemmas, the
+  verus-prover's; the processes, their confinement and their pipes,
+  which are `kyubi-platform`'s and `kyubi-decoder`'s; what section 153
+  lists under *Not proved*.
+
+- **Notes**: until the proof lands no received file is handed to a
+  decoding process.

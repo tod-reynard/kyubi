@@ -3240,12 +3240,13 @@ in encrypted rooms and in others.
    own that reaches no network, opens no file, starts no program and
    holds no key or token. It gets bytes and gives back pixels and sound,
    and kyubi checks the sizes it names before it uses them. It is
-   sandboxed on Windows, Linux and macOS. The pictures of one profile
-   share a process, and each video gets a fresh one, because a process
-   that is broken into sees whatever else it decodes. Decoding runs on
-   the CPU, which keeps the graphics driver out of the sandbox. Where
-   that process cannot be started or locked down, the file is shown as a
-   file and not decoded.
+   sandboxed on Windows, Linux and macOS. Every file gets a new process,
+   which ends with its answer, because a process that is broken into
+   sees whatever else it decodes
+   ([D850](architecture.md#decision-records)). Decoding runs on the CPU,
+   which keeps the graphics driver out of the sandbox. Where that
+   process cannot be started or locked down, the file is shown as a file
+   and not decoded.
 3. **No decrypted or decoded byte reaches the disk unencrypted**, unless
    the user saves the file or opens it in another program. This covers
    temporary files, caches, a decoder's own scratch files, logs and
@@ -3290,7 +3291,7 @@ the core and is proved (D15); the rest is tested on every system.
 
 | Rule | Proved in the core | Tested |
 |---|---|---|
-| 2 | a decode is allowed only under a permit, and the permit is given only while the process is up and reports that it is locked down | on Windows, Linux and macOS, the process itself tries to open a file, to connect and to start a program, and fails at each; the decoders are fuzzed |
+| 2 | a decode is allowed only under a permit, which is spent on one file, and the permit is given only while the process is up and reports that it is locked down | on Windows, Linux and macOS, the process itself tries to open a file, to connect and to start a program, and fails at each; the decoders are fuzzed |
 | 3 | bytes of received media go to a place on disk only under a permit, given for an encrypted store or for a file the user chose | a picture with known bytes, encrypted and as pixels, is received, shown and closed, and then no file under the data, cache and temporary directories holds them; `clippy.toml` lists the functions that write files, so each place that calls one is named with its reason |
 | 4 | the state of a stream: it reads "checked" only after every byte was hashed and the hash matched, a mismatch is never left, and saving, keeping, opening and forwarding need "checked" | a file altered in one byte plays, then stops with the warning, and leaves nothing behind |
 

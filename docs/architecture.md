@@ -12198,7 +12198,7 @@ Reason: a question with one good answer costs the owner's attention and
 holds up work, and a choice that can be changed later costs little when
 it turns out wrong.
 
-### D841. Received media is hostile, decoded in a locked-down process, and never on disk unencrypted (accepted; the choices listed as proposed are proposed)
+### D841. Received media is hostile, decoded in a locked-down process, and never on disk unencrypted (accepted; one process for the pictures of a profile superseded by D850 on 2026-12-25; the choices listed as proposed are proposed)
 
 The owner set these rules on 2026-12-23, when they chose that videos
 play inside kyubi ([Q354](open-questions.md#for-the-user)), for pictures
@@ -12271,6 +12271,17 @@ passes by numbers while a fault in it could do harm.
 The owner asked on 2026-12-23 for received pictures and video to be
 decoded where a crafted file finds nothing worth taking, on Windows,
 Linux and macOS (D841). This record says how, for every kind of media.
+It supersedes D841 where that gives the pictures of one profile one
+process.
+
+- **Every file gets a new process**, pictures, video and sound alike,
+  which ends with its answer. So a file that takes its process over
+  finds no other file there, and none is blamed for what another did.
+  Wiping a shared process between pictures was considered and cannot be
+  relied on, since a decoder that was taken over can skip the wipe. A
+  process of its own costs little: it has started, confined itself and
+  proved it in 3.7 ms on Windows and 0.9 ms on Linux (medians of 100 on
+  GitHub's runners, 2026-12-25; macOS was not measured).
 
 - **A program of its own**, `kyubi-decoder`, stands beside `kyubi` as
   `kyubi-tor` does. It links the decoders, and neither the Matrix nor
@@ -12295,31 +12306,35 @@ Linux and macOS (D841). This record says how, for every kind of media.
   open the process that started it and make memory into code. It reports
   what worked. Only if nothing did does the core give the permit that a
   picture is handed over under ([verification.md](verification.md),
-  component 153). Its threads run before it is confined, since a system
-  may refuse what the C library does at a thread's start (B860).
+  component 153), and a permit is good for one file. In a process that
+  has threads, they run before it is confined, since a system may refuse
+  what the C library does at a thread's start (B860).
 
 - **What it answers is hostile too.** An answer is a size and pixels,
   never a file that something else would decode. The core says which
   sizes may answer which question before a byte of the pixels is read,
   and anything else ends the process.
 
-- **When it ends or takes too long**, each picture in hand is asked for
-  once more, alone in a new process, and after that refused. Alone, so
-  that a file which ends every process is given up without taking
-  another with it. Starts that fail wait longer each time (**proposed**:
-  1 second, doubled up to 64). A start failed when the process gave no
-  permit: it did not run, did not report in time, spoke another version
-  of the messages, or was not confined. One that got its permit and
-  ended later is no failed start and brings no wait. Otherwise the
-  hostile files of one sender would hold up every picture of the
-  profile. The price is that an installation whose decoder dies on every
-  file starts it up to twice for each picture.
+- **When it ends or takes too long**, the file is asked for once more,
+  in a new process, and after that refused. Once more, since a process
+  can also be ended from outside, for want of memory for example.
 
-- **Pictures**: one process for each profile, which works on three at
-  once and holds at most 1.5 GiB (**proposed**).
+- **Starts that fail wait longer each time** (**proposed**: 1 second,
+  doubled up to 64). Up to four starts may overlap, and they are counted
+  in the order they end. A start failed when the process gave no permit:
+  it did not run, did not report in time, spoke another version of the
+  messages, or was not confined. One that got its permit and ended later
+  is no failed start and brings no wait. Otherwise the hostile files of
+  one sender would hold up every picture of the profile. The price is
+  that an installation whose decoder dies on every file starts it up to
+  twice for each picture.
 
-- **Video and sound**: a fresh process for each, with the same
-  confinement. The library is chosen in a record of its own.
+- **Pictures**: at most three processes of a profile work at once, and
+  up to three unused ones wait ready, confined and judged. Each may hold
+  768 MiB (**proposed**): one photo of 50 megapixels takes about 450 MB.
+
+- **Video and sound**: the same confinement. The library is chosen in a
+  record of its own.
 
 - **A picture the user sends** is still decoded in the main process: it
   is their own file, and the metadata step reads far more of it than its

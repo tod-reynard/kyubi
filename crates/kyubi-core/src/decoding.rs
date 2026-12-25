@@ -1,21 +1,23 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The decoding process: when received media may be handed to it, which
-//! answers of it are believed, and what follows when it fails.
+//! The decoding process: when it may be handed a received file, which answers
+//! of it are believed, and what follows when it fails.
 //!
 //! Component 153 of [verification.md](../../../docs/verification.md), "The
 //! decoding process", properties DC-1 to DC-10, for D841 and D850 of
 //! [architecture.md](../../../docs/architecture.md#decision-records). All
 //! received media is hostile, so it is decoded in a confined process, and that
-//! process counts as hostile too from the first file on. The shell holds the
-//! process and its pipes, and asks:
+//! process counts as hostile too once it has a file. Each file gets a new one,
+//! which ends with its answer, and a few wait ready. The shell holds the
+//! processes and their pipes, and asks:
 //!
+//! - [`wait_ms`] before each start.
 //! - [`started`] once for each start, with what the process reported of itself,
-//!   before it is given anything. The [`DecodePermit`] stays with the process
-//!   and is dropped with it.
-//! - [`wait_ms`] before the next start.
-//! - [`may_hand_over`] before a file is handed over beside what the process has
-//!   in hand, and [`request`] for its [`Request`]. Only that is sent.
+//!   before it is given anything. The [`DecodePermit`] stays with the process.
+//!   Starts may overlap: each result is counted in the one [`Starts`], under a
+//!   lock, in the order they end.
+//! - [`request`] for the [`Request`] of a file, which spends the permit. Only
+//!   that is sent, and the process gets nothing after it.
 //! - [`Request::answer_bytes`] with the size an answer names, before a byte of
 //!   its pixels is read or room is made for them. `None` ends the process.
 //! - [`after_unanswered`] when a request ends without a whole answer. It takes
@@ -47,7 +49,8 @@ pub const MOST_SHORTER_SIDE: u32 = 2_896;
 /// asked: 256 MiB.
 pub const MOST_PIXEL_BYTES: u64 = 256 * 1024 * 1024;
 
-/// DC-10. The most files that one process has in hand at once.
+/// The most processes that work on a file at once. No decision here reads it:
+/// it is the shell's.
 pub const MOST_IN_HAND: u32 = 3;
 
 /// DC-7. The wait after one failed start: a second.
@@ -154,54 +157,6 @@ pub closed spec fn spec_times_asked(ends: Seq<Unanswered>, again: bool) -> nat
     }
 }
 
-/// DC-10. Whether a file may be handed over beside the `in_hand` others that
-/// the process has in hand. `again_in_hand` says that one of them is there for
-/// the second time, and `again` that this one would be.
-pub closed spec fn spec_may_hand_over(in_hand: nat, again_in_hand: bool, again: bool) -> bool {
-    if again {
-        in_hand == 0
-    } else {
-        in_hand < MOST_IN_HAND && !again_in_hand
-    }
-}
-
-/// DC-10. One thing that changes what a process has in hand.
-pub ghost enum HandModel {
-    /// The shell would hand a file over, for the second time or not.
-    Offered(bool),
-    /// The file at this place was answered or refused.
-    Done(int),
-}
-
-/// DC-10. What a process has in hand after such a run of things, the oldest
-/// first, when a file is handed over only where the rule allows it. Each entry
-/// says whether the file is there for the second time.
-pub closed spec fn spec_hand_after(steps: Seq<HandModel>) -> Seq<bool>
-    decreases steps.len(),
-{
-    if steps.len() == 0 {
-        Seq::empty()
-    } else {
-        let hand = spec_hand_after(steps.drop_last());
-        match steps.last() {
-            HandModel::Offered(again) => if spec_may_hand_over(
-                hand.len(),
-                hand.contains(true),
-                again,
-            ) {
-                hand.push(again)
-            } else {
-                hand
-            },
-            HandModel::Done(which) => if 0 <= which < hand.len() {
-                hand.remove(which)
-            } else {
-                hand
-            },
-        }
-    }
-}
-
 /// DC-7. How long after the last of so many failed starts in a row the next
 /// one waits: a second after the first, twice as long after each further one,
 /// and never more than 64 seconds.
@@ -219,8 +174,8 @@ pub closed spec fn spec_delay_ms(failures: nat) -> int
     }
 }
 
-/// DC-7. How much of that wait is left at `now`, where the last failure was at
-/// `last`. A time before it counts as that time itself.
+/// DC-7. How much of that wait is left at `now`, where the last failure was
+/// counted at `last`. A time before it counts as that time itself.
 pub closed spec fn spec_wait_ms(failures: nat, last: int, now: int) -> int {
     let passed = if now <= last {
         0
@@ -246,8 +201,8 @@ pub closed spec fn spec_counted(failures: nat, permitted: bool) -> nat {
     }
 }
 
-/// DC-8. The count after a run of starts, the oldest first, each of which got a
-/// permit or did not.
+/// DC-8. The count after a run of starts, each of which got a permit or did not,
+/// in the order they were counted.
 pub closed spec fn spec_count_of_run(permitted: Seq<bool>) -> nat
     decreases permitted.len(),
 {
@@ -290,10 +245,52 @@ pub enum Unfit {
     NoReport,
 }
 
-/// The permission to hand received media to one process. Only [`started`]
-/// makes one, and it cannot be copied. It does not say which process it was
-/// issued for: the shell keeps it in the same value as that process's pipes,
-/// and drops both together.
+/// The permission to hand one received file to one process. Only [`started`]
+/// makes one, it cannot be copied, and [`request`] and [`request_again`] take
+/// it, so that each permit leads to at most one request (DC-10). It does not
+/// say which process it was issued for: the shell keeps it in the same value as
+/// that process's pipes.
+///
+/// One permit, one request:
+///
+/// ```
+/// use kyubi_core::decoding::{Again, Bound, DecodePermit, Request, request, request_again};
+/// fn first(permit: DecodePermit) -> Option<Request> {
+///     request(permit, Bound::Longer(640), 1)
+/// }
+/// fn second(permit: DecodePermit, again: Again) -> Request {
+///     request_again(permit, again)
+/// }
+/// ```
+///
+/// Not two, since the first took the permit:
+///
+/// ```compile_fail,E0382
+/// use kyubi_core::decoding::{Bound, DecodePermit, Request, request};
+/// fn twice(permit: DecodePermit) -> Option<Request> {
+///     request(permit, Bound::Longer(640), 1);
+///     request(permit, Bound::Longer(640), 1)
+/// }
+/// ```
+///
+/// Nor one of a file asked for again, after another's:
+///
+/// ```compile_fail,E0382
+/// use kyubi_core::decoding::{Again, Bound, DecodePermit, Request, request, request_again};
+/// fn twice(permit: DecodePermit, again: Again) -> Request {
+///     request(permit, Bound::Longer(640), 1);
+///     request_again(permit, again)
+/// }
+/// ```
+///
+/// And there is no second permit:
+///
+/// ```compile_fail,E0599
+/// use kyubi_core::decoding::DecodePermit;
+/// fn copy(permit: &DecodePermit) -> DecodePermit {
+///     DecodePermit::clone(permit)
+/// }
+/// ```
 pub struct DecodePermit {
     /// What the process had reported. It is ghost state, erased from the built
     /// code; the underscore tells rustc the field is unread there on purpose.
@@ -392,8 +389,7 @@ impl Request {
         self.bytes
     }
 
-    /// Whether this is the second request for the file, which
-    /// [`may_hand_over`] asks.
+    /// Whether this is the second request for the file, for the log.
     ///
     /// DC-6: true exactly for what [`request_again`] made. DC-9: no
     /// precondition, never panics.
@@ -492,7 +488,7 @@ impl Again {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Unanswered {
     /// The process ended first, or the shell ended it: for an answer that did
-    /// not fit, for bytes that are no answer, or for another request.
+    /// not fit, or for bytes that are no answer.
     Ended,
     /// It took too long, and the shell ended the process.
     TookTooLong,
@@ -502,15 +498,15 @@ pub enum Unanswered {
 
 /// What follows such a request.
 pub enum NextStep {
-    /// The file is handed over once more, to a new process, and alone.
+    /// The file is handed over once more, to a new process.
     AskAgain(Again),
     /// It is not decoded.
     GiveUp,
 }
 
-/// The starts of a decoding process that failed since the last one that got a
-/// permit, and when the last of them did. The shell keeps one for each process
-/// it starts again.
+/// The starts of decoding processes that failed since the last one that got a
+/// permit, and when the last of them did, in the order [`started`] counted them.
+/// The shell keeps one for all the processes it starts of one program.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Starts {
     failures: u32,
@@ -551,10 +547,11 @@ impl Starts {
     }
 }
 
-/// Counts one start of the process, and decides whether received media may be
+/// Counts one start of a process, and decides whether a received file may be
 /// handed to it. `report` is what it reported of itself, and `None` when it did
 /// not start, ended or did not report in time; `now_ms` is the shell's
-/// monotonic clock then. It is asked once for each start.
+/// monotonic clock then. It is asked once for each start, when that has ended,
+/// so starts that overlap are counted in the order they end.
 ///
 /// - DC-1: a permit is given exactly when there is a report, the process speaks
 ///   [`PROTOCOL`] and it could do none of the six things it tried.
@@ -626,34 +623,9 @@ pub fn started(starts: Starts, report: Option<ProcessReport>, now_ms: u64) -> (r
     (Starts { failures, last_ms: now_ms }, Err(unfit))
 }
 
-/// Decides whether a file may be handed to a process now. The process has
-/// `in_hand` files that it has not answered yet, `again_in_hand` says that one
-/// of them was handed over for the second time, and `again` that this one would
-/// be ([`Request::again`]).
-///
-/// - DC-10: for the first time exactly when fewer than [`MOST_IN_HAND`] are in
-///   hand and none of them for the second time; for the second time exactly when
-///   none is in hand. So a file that is given up because its process ended was
-///   alone in its hands. With nothing in hand, `again_in_hand` is false.
-/// - DC-9: no precondition, never panics.
-pub fn may_hand_over(in_hand: u32, again_in_hand: bool, again: bool) -> (may: bool)
-    ensures
-        may == spec_may_hand_over(in_hand as nat, again_in_hand, again),
-        // DC-10. In literal terms.
-        again ==> (may <==> in_hand == 0),
-        !again && again_in_hand ==> !may,
-        !again && !again_in_hand ==> (may <==> in_hand == 0 || in_hand == 1 || in_hand == 2),
-{
-    if again {
-        in_hand == 0
-    } else {
-        in_hand < MOST_IN_HAND && !again_in_hand
-    }
-}
-
 /// Decides whether a file of `bytes` bytes may be asked for at all, from the
 /// process that `permit` was issued for, to be made a picture within `bound`.
-/// The request is a first one.
+/// The request is a first one. The permit is spent, also where there is none.
 ///
 /// - DC-3: there is a request exactly when the file has at most
 ///   [`MOST_FILE_BYTES`] bytes and the side in `bound` is at most
@@ -661,8 +633,13 @@ pub fn may_hand_over(in_hand: u32, again_in_hand: bool, again: bool) -> (may: bo
 ///   nothing else; and there is none without a permit, so none for a process
 ///   that is not confined or speaks another version. `None` means that the file
 ///   is not decoded.
+/// - DC-10: the permit is taken, so there is no second request under it.
 /// - DC-9: no precondition, never panics.
-pub fn request(permit: &DecodePermit, bound: Bound, bytes: u64) -> (r: Option<Request>)
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the permission is spent, so that the process gets one file"
+)]
+pub fn request(permit: DecodePermit, bound: Bound, bytes: u64) -> (r: Option<Request>)
     ensures
         r is Some <==> spec_askable(bound, bytes),
         // DC-3. In literal terms, and nothing else than what was asked.
@@ -701,12 +678,14 @@ pub fn request(permit: &DecodePermit, bound: Bound, bytes: u64) -> (r: Option<Re
 /// for. It cannot fail.
 ///
 /// - DC-6: it asks for what the first one did, and says that it is the second.
+/// - DC-10: both permissions are taken, so there is no other request under
+///   either.
 /// - DC-9: no precondition, never panics.
 #[expect(
     clippy::needless_pass_by_value,
-    reason = "the permission is spent, so that it makes one second request"
+    reason = "both permissions are spent, so that they make one second request"
 )]
-pub fn request_again(permit: &DecodePermit, again: Again) -> (r: Request)
+pub fn request_again(permit: DecodePermit, again: Again) -> (r: Request)
     ensures
         r.spec_bound() == again.spec_bound(),
         r.spec_bytes() == again.spec_bytes(),
@@ -763,12 +742,12 @@ pub fn after_unanswered(why: Unanswered, request: Request) -> (next: NextStep)
     }
 }
 
-/// Says for how many milliseconds the process is not to be started yet; 0 when
-/// it may be started now.
+/// Says for how many milliseconds no process is to be started yet; 0 when one
+/// may be started now. It says nothing of starts already under way.
 ///
 /// - DC-7: none without a failed start. After `n` in a row it is what is left at
-///   `now_ms` of a wait that began with the last of them, and lasts a second
-///   doubled `n - 1` times, at most 64 seconds. A time before that failure
+///   `now_ms` of a wait that began when the last of them was counted, and lasts
+///   a second doubled `n - 1` times, at most 64 seconds. A time before that
 ///   counts as no time passed.
 /// - DC-9: no precondition, never panics, never overflows.
 pub fn wait_ms(starts: Starts, now_ms: u64) -> (wait: u64)
@@ -989,44 +968,6 @@ pub proof fn lemma_dc6_a_file_is_asked_at_most_twice(ends: Seq<Unanswered>)
 {
 }
 
-/// DC-6, DC-10. Whatever was handed to a process and answered by it so far, it
-/// has at most three files in hand, and one that is given up when it ends or
-/// takes too long is alone in hand. So no other file that it had in hand can be
-/// to blame.
-pub proof fn lemma_dc10_who_is_given_up_was_alone(
-    steps: Seq<HandModel>,
-    which: int,
-    why: Unanswered,
-)
-    requires
-        0 <= which < spec_hand_after(steps).len(),
-        why == Unanswered::Ended || why == Unanswered::TookTooLong,
-    ensures
-        spec_hand_after(steps).len() <= 3,
-        !spec_asked_again(why, spec_hand_after(steps)[which]) ==> spec_hand_after(steps).len() == 1,
-{
-}
-
-/// DC-10. Runs, in values: three files go in beside each other and no fourth;
-/// one that comes for the second time waits until those are gone, and keeps all
-/// others out until it is gone itself.
-pub proof fn lemma_dc10_runs_in_values()
-    ensures
-        ({
-            let first = HandModel::Offered(false);
-            let second = HandModel::Offered(true);
-            let done = HandModel::Done(0);
-            &&& spec_hand_after(seq![first, first, first]) =~= seq![false, false, false]
-            &&& spec_hand_after(seq![first, first, first, first]) =~= seq![false, false, false]
-            &&& spec_hand_after(seq![first, second]) =~= seq![false]
-            &&& spec_hand_after(seq![first, done, second]) =~= seq![true]
-            &&& spec_hand_after(seq![second, first]) =~= seq![true]
-            &&& spec_hand_after(seq![second, second]) =~= seq![true]
-            &&& spec_hand_after(seq![second, done, first]) =~= seq![false]
-        }),
-{
-}
-
 /// DC-7. The waits, in values.
 pub proof fn lemma_dc7_the_waits_in_values()
     ensures
@@ -1076,8 +1017,8 @@ pub proof fn lemma_dc7_the_wait_is_enough_and_needed(failures: nat, last: int, n
 {
 }
 
-/// DC-8. The count is that of the failures since the last start that got a
-/// permit, or since the first start: where the last `failed` starts got none and
+/// DC-8. In the order they were counted, the count is that of the failures since
+/// the last start that got a permit, or since the first start: where the last `failed` starts got none and
 /// the one before them, if there is one, did, it is `failed`.
 pub proof fn lemma_dc8_only_failures_in_a_row_count(permitted: Seq<bool>, failed: nat)
     requires

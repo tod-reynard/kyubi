@@ -3238,7 +3238,7 @@ What M6 built is under Done. What is left of the rules in
       What they cover is in the row "The decoding process": each
       decision over every input or at its edges, and that every size
       `kyubi-media` makes for the sides kyubi asks for is a size the
-      core accepts. Done when they fail on the frozen spec's stub bodies
+      core accepts. Done when they fail on bodies that refuse everything
       and pass on the proved ones.
 
 - [ ] The test of a press on a dock's button (LT-59,
