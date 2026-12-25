@@ -6145,6 +6145,54 @@ Backfilled on 2026-12-19 (issue 2).
   now has the line alone.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, the AppImage in new containers, bug
+
+- **Check**: `packaging/linux/try.sh`, end-to-end, in a cloud container
+  against a release build, four distributions at once.
+- **Change under test**: the first packages (D800).
+- **What failed**: on Debian 12 and 13 and openSUSE Leap 16 kyubi ended
+  before or after its first window: "there is no reactor running".
+- **Cause**: the desktop's contrast was asked for on tokio, over the
+  connection GPUI shares.
+- **Bug**: B814.
+- **Follow-up**: the script now prints what the running kyubi said.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the scan for build paths on Windows, slip
+
+- **Check**: `scripts/build_paths.py` on the finished `kyubi-tor.exe`,
+  `app.yml` run 51390541657.
+- **Change under test**: the renamed paths of D801.
+- **What failed**: the runner's cargo home, 96 times.
+- **Cause**: Microsoft's C compiler was given no option for `__FILE__`,
+  which the C libraries' asserts keep, as bytes and as UTF-16.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: `scripts/release_build.py` sets `CL`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, clippy on a new test of `kyubi-net`, slip
+
+- **Check**: clippy (`check.yml` run 51394573865).
+- **Change under test**: a test of where kyubi looks for its Tor helper.
+- **What failed**: `clippy::assert_is_empty`.
+- **Cause**: the lint, new to the author.
+- **Bug**: none.
+- **Follow-up**: the assertion went, since the type says as much.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `every_click_handler_is_a_hint_target` on a divider's double click, slip
+
+- **Check**: `kyubi-ui`'s unit tests, in a cloud container.
+- **Change under test**: a double click on a split's divider evens the
+  split.
+- **What failed**: the click handler stood outside `Pressable` and was
+  not in the test's list of those that may.
+- **Cause**: the author did not know the list. The handle is no button:
+  its key is `workspace::Equalize`.
+- **Bug**: none.
+- **Follow-up**: listed with its reason.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, the view test of declining with a reason, caught a mistake before landing
 
 - **Check**: `an_invitation_is_declined_with_a_reason`, a new view test
@@ -6327,6 +6375,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none known.
 - **Follow-up**: none; whoever sees it again should look at its wait.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, the first trials of the Windows installer, slip
+
+- **Check**: `packaging/windows/try.ps1`, end-to-end, on a Windows
+  runner and in a Windows Server container (run 51397315800).
+- **Change under test**: the first Windows installer (D800).
+- **What failed**: the packing first, since `makensis` works in its
+  script's directory and was given relative paths; then the trial, after
+  the removal, on `.Name` of an empty list.
+- **Cause**: both scripts; the installer itself did what it should.
+- **Bug**: none.
+- **Follow-up**: `scripts/package.py` resolves its paths, and the trial
+  reads the names one by one. Run 51400589609 passed.
+- **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-23, the accessibility contract on a list with tick boxes, slip
 
