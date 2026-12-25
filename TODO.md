@@ -789,6 +789,14 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       homeserver's tests cover it; a real server's `limited` was tried
       by hand alone. Done when the test runs in the end-to-end tier.
 
+- [ ] Decline an invitation through the SDK again. Since B753 in
+      [docs/bug-ledger.md](docs/bug-ledger.md) kyubi sends the requests
+      of a decline itself, because matrix-sdk 0.20.1's `Room::leave` can
+      stop the account's sync afterwards. Done when kyubi uses
+      matrix-sdk 0.21 or later, `account/membership.rs` calls
+      `Room::leave` for an invitation too, and
+      `declining_twice_does_not_break_the_sync` still passes.
+
 - [ ] The inbox: what is left
   ([D430, D431](docs/architecture.md#decision-records), built
   2026-12-22). Each of these is missing, not broken; done when each is
