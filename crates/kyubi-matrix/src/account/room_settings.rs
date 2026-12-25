@@ -116,6 +116,8 @@ pub enum RoomRequest {
     Given(RoomsGiven),
     /// Say what the sealed text is with changes made to it.
     Edit(RoomEdit),
+    /// Say what it is with changes made in several spaces.
+    EditSpaces(SpacesEdit),
     /// Resolve one setting in each of the account's spaces.
     Spaces(SpacesLookup),
     /// Resolve one setting in many of the account's rooms.
@@ -136,7 +138,11 @@ impl RoomRequest {
                 let _gone = given.taken.send(());
                 None
             }
-            Self::Edit(_) | Self::Spaces(_) | Self::Rooms(_) | Self::Report(_) => None,
+            Self::Edit(_)
+            | Self::EditSpaces(_)
+            | Self::Spaces(_)
+            | Self::Rooms(_)
+            | Self::Report(_) => None,
         }
     }
 }
@@ -310,6 +316,25 @@ impl std::fmt::Debug for RoomEdit {
     }
 }
 
+/// Changes to the own settings of several spaces, which the store applies
+/// together or not at all. It carries room IDs, as [`RoomLookup`] does.
+pub struct SpacesEdit {
+    /// The account's `acct-id`.
+    pub account: String,
+    /// Each space, and what changes in its own settings.
+    pub changes: Vec<(OwnedRoomId, Vec<RoomChange>)>,
+    /// The new text, or why the changes are refused.
+    pub reply: oneshot::Sender<Result<Zeroizing<String>, String>>,
+}
+
+impl std::fmt::Debug for SpacesEdit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SpacesEdit")
+            .field("spaces", &self.changes.len())
+            .finish_non_exhaustive()
+    }
+}
+
 /// A request to report the settings of one room or space for the settings
 /// editor, which knows the room by its key alone: whoever serves it gives
 /// the editor the report under that key and the account. It carries a room
@@ -426,17 +451,44 @@ impl SealedRooms {
         space: bool,
         kind: RoomEditKind,
     ) -> Result<(), RoomSettingsError> {
-        let lookups = self.lookups.as_ref().ok_or(RoomSettingsError::NoStore)?;
         let (reply, answer) = oneshot::channel();
+        let account = self.acct.to_string();
+        let edit = RoomEdit {
+            account,
+            room_id,
+            space,
+            kind,
+            reply,
+        };
+        self.write(RoomRequest::Edit(edit), answer).await
+    }
+
+    /// Edits the own settings of several spaces together: all of it is
+    /// written, or nothing.
+    pub(crate) async fn edit_spaces(
+        &self,
+        changes: Vec<(OwnedRoomId, Vec<RoomChange>)>,
+    ) -> Result<(), RoomSettingsError> {
+        let (reply, answer) = oneshot::channel();
+        let edit = SpacesEdit {
+            account: self.acct.to_string(),
+            changes,
+            reply,
+        };
+        self.write(RoomRequest::EditSpaces(edit), answer).await
+    }
+
+    /// Asks the store for the text an edit makes, seals and writes it, and
+    /// gives it to the store.
+    async fn write(
+        &self,
+        edit: RoomRequest,
+        answer: oneshot::Receiver<Result<Zeroizing<String>, String>>,
+    ) -> Result<(), RoomSettingsError> {
+        let lookups = self.lookups.as_ref().ok_or(RoomSettingsError::NoStore)?;
         lookups
             .0
-            .send(RoomRequest::Edit(RoomEdit {
-                account: self.acct.to_string(),
-                room_id,
-                space,
-                kind,
-                reply,
-            }))
+            .send(edit)
             .map_err(|_closed| RoomSettingsError::NoStore)?;
         let text = answer
             .await

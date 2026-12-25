@@ -219,6 +219,9 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::WatchRoomFacts { .. }
         | Command::RefreshRoomSettings
         | Command::WatchSpaceSetting { .. }
+        // The rail is the user's own; no one else sees its order.
+        | Command::ArrangeSpace { .. }
+        | Command::PinSpace { .. }
         // The room's own settings, this one among them, are kept here.
         | Command::ChangeRoomSettings { .. }
         | Command::DiscardRoomSettings { .. }

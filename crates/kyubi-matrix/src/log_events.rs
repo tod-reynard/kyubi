@@ -62,6 +62,9 @@ pub const ACCOUNT_ROOM_SETTINGS: &str = "account.room_settings";
 pub const ACCOUNT_ROOMS_READ: &str = "account.rooms_read";
 /// The account's sealed room settings were written, or could not be.
 pub const ACCOUNT_ROOMS_WRITTEN: &str = "account.rooms_written";
+/// The homeserver answered the request that shares a space's place on the
+/// rail (D940), or no answer came.
+pub const ACCOUNT_SPACE_ORDER_SENT: &str = "account.space_order_sent";
 /// A message could not be queued.
 pub const ACCOUNT_SEND_FAILED: &str = "account.send_failed";
 /// A verification flow moved on; `step` is its step's name.
@@ -96,6 +99,9 @@ pub const ACCOUNT_REMOVAL_BEGAN: &str = "account.removal_began";
 /// An account was put in another profile (D242), or its move failed and it
 /// stays where it was.
 pub const ACCOUNT_MOVED: &str = "account.moved";
+/// The accounts of a profile got a new order (D941), or it could not be
+/// written and they stay in the old one.
+pub const ACCOUNT_ARRANGED: &str = "account.arranged";
 /// A step of a removal was reported done; `step` names it, `ok` says
 /// whether it succeeded and `next` is what the core answered: `step`,
 /// `finished`, `failed` or `not_running`.
@@ -577,6 +583,11 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("ok", "boolean")],
     },
     EventDecl {
+        name: ACCOUNT_SPACE_ORDER_SENT,
+        level: "info",
+        fields: &[("ok", "boolean")],
+    },
+    EventDecl {
         name: ACCOUNT_SEND_FAILED,
         level: "warn",
         fields: &[("reason", "string")],
@@ -633,6 +644,11 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_MOVED,
+        level: "info",
+        fields: &[("ok", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_ARRANGED,
         level: "info",
         fields: &[("ok", "boolean")],
     },

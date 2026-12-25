@@ -996,6 +996,16 @@ impl KeyPool {
         });
     }
 
+    /// Gives a registered account its new `order`, which the user changed
+    /// (D941); nothing for one that is not registered.
+    pub fn reorder(&self, acct: AcctId, order: u32) {
+        self.change_facts(|inner| {
+            if let Some(m) = inner.member_mut(acct) {
+                m.order = order;
+            }
+        });
+    }
+
     /// Forgets an account whose registry entry was deleted: it is no longer
     /// one of the facts the core reads, and the rows it asked about are
     /// dropped. An account whose actor still holds its seat is kept, since

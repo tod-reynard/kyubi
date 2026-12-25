@@ -107,6 +107,7 @@ fn field(
     let safe = safe_tokens(a.safe.as_ref(), &variants_fn);
     let session = a.session;
     let restricted = a.restricted;
+    let unlisted = a.unlisted;
     let identifies = match a.identifies {
         None => quote!(::core::option::Option::None),
         Some(declared) => quote!(::core::option::Option::Some(#declared)),
@@ -182,6 +183,7 @@ fn field(
             session: #session,
             restricted: #restricted,
             identifies: #identifies,
+            unlisted: #unlisted,
             nonempty_scopes: #nonempty,
             sync: #ks::SyncMode::#sync,
             storage: #ks::Storage::#storage,

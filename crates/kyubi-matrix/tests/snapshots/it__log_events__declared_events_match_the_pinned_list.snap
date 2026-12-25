@@ -16,6 +16,7 @@ account.timeline_closed info generation:number
 account.room_settings info keys:number
 account.rooms_read info outcome:string
 account.rooms_written info ok:boolean
+account.space_order_sent info ok:boolean
 account.send_failed warn reason:string
 account.verification_changed info step:string
 account.verification_rooms info rooms:number
@@ -28,6 +29,7 @@ account.own_keys_asked info number:number
 account.recovery_enabled info ok:boolean
 account.signed_out info ok:boolean
 account.moved info ok:boolean
+account.arranged info ok:boolean
 account.removal_began info kind:string,keep_settings:boolean
 account.removal_step info step:string,ok:boolean,next:string
 account.add_failed warn step:string,failure:string,left:string

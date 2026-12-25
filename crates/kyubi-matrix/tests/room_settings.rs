@@ -82,6 +82,8 @@ fn store(data: PathBuf, acct: AcctId, key: Arc<StoreKey>) -> (RoomSettingsLookup
                     };
                     let _gone = edit.reply.send(answer);
                 }
+                // The rail is not arranged here.
+                RoomRequest::EditSpaces(_) => {}
                 RoomRequest::Spaces(lookup) => {
                     assert!(lookup.spaces.iter().all(|(id, _)| id == SPACE));
                     let own = log

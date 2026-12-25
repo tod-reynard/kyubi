@@ -151,6 +151,7 @@ mod gate;
 mod halt;
 mod own_keys;
 mod quoted;
+mod rail;
 mod resend;
 mod restart;
 mod session;
@@ -163,6 +164,7 @@ use gate::GateInputs;
 pub use gate::{FactsTimer, SERVER_FACTS_PERIOD};
 pub use halt::{Halt, Halts};
 pub use kyubi_core::sync_restart::RestartBounds;
+use rail::Rail;
 use resend::Resend;
 use restart::{Restart, SyncSignal};
 use session::SessionTask;
@@ -617,6 +619,28 @@ pub enum Command {
         /// The setting.
         key: String,
     },
+    /// Move a space to a place on the space rail (D940), as the core
+    /// arranges it. With `navigator.share_space_order` on, the order of
+    /// top-level spaces goes to the account's homeserver too. A place or a
+    /// space that is not on the rail changes nothing.
+    ArrangeSpace {
+        /// The space.
+        space: RoomKey,
+        /// Its place afterwards, from 0.
+        to: usize,
+        /// Told once the move is on disk, and the rail reported with it.
+        done: oneshot::Sender<Result<(), RoomSettingsError>>,
+    },
+    /// Give a space a tab on the space rail, or take its tab away (D940).
+    /// Nothing is sent.
+    PinSpace {
+        /// The space.
+        space: RoomKey,
+        /// Whether it is to have a tab.
+        pinned: bool,
+        /// Told once the choice is on disk, and the rail reported with it.
+        done: oneshot::Sender<Result<(), RoomSettingsError>>,
+    },
     /// Stop watching a room's facts.
     UnwatchRoomFacts {
         /// The room.
@@ -1030,9 +1054,17 @@ pub enum AccountEvent {
         /// The packs.
         packs: Vec<ImagePack>,
     },
-    /// The account's top-level joined spaces changed: the navigator's
-    /// space tabs, in the SDK's order.
+    /// The spaces of the navigator's space rail changed (D940): the
+    /// top-level joined spaces and the pinned subspaces, in the user's
+    /// order.
     Spaces(Vec<VectorDiff<SpaceTab>>),
+    /// The top-level spaces the user took off the rail, which the Rooms tab
+    /// lists (D940). It comes before the [`AccountEvent::Spaces`] it belongs
+    /// to.
+    OutsideSpaces(Vec<RoomKey>),
+    /// The homeserver did not take the order of a space the user moved. The
+    /// order stays on this computer.
+    SpaceOrderNotShared,
     /// The browsed tab's rooms changed; a new tab starts with a reset.
     TabRooms {
         /// The tab the actor was browsing when it sent these changes, so
@@ -1961,38 +1993,8 @@ pub async fn start_prepared(
         }
         .instrument(span.clone()),
     ));
-    // The navigator's space tabs: the top-level joined spaces, from the
-    // space graph the SDK keeps over synced state (no request).
+    // The space graph the SDK keeps over synced state (no request).
     let spaces = Arc::new(SpaceService::new(client.clone()).await);
-    let space_events = events.clone();
-    let space_keys = keys.clone();
-    let space_service = Arc::clone(&spaces);
-    tasks.push(tokio::spawn(
-        async move {
-            let (initial, stream) = space_service.subscribe_to_top_level_joined_spaces().await;
-            let values = initial
-                .iter()
-                .map(|s| rows::space(&space_keys, s))
-                .collect();
-            if space_events
-                .send(AccountEvent::Spaces(vec![VectorDiff::Reset { values }]))
-                .is_err()
-            {
-                return;
-            }
-            let mut stream = std::pin::pin!(stream);
-            while let Some(diffs) = stream.next().await {
-                let diffs = diffs
-                    .into_iter()
-                    .map(|diff| diff.map(|s| rows::space(&space_keys, &s)))
-                    .collect();
-                if space_events.send(AccountEvent::Spaces(diffs)).is_err() {
-                    break;
-                }
-            }
-        }
-        .instrument(span.clone()),
-    ));
     // The browsed tab's rooms: a second view of the room list whose SDK
     // filter follows the tab, rebuilt when the space graph changes.
     let (tabs, tab_choices) = mpsc::unbounded_channel();
@@ -2303,6 +2305,16 @@ pub async fn start_prepared(
         let _entered = span.enter();
         gate.watch_levels(levels, keys.clone(), events.clone());
     }
+    let rail = Rail::start(
+        client.clone(),
+        keys.clone(),
+        Arc::clone(&spaces),
+        events.clone(),
+        gate.lookups(),
+        gate.refreshed(),
+    )
+    .instrument(span.clone())
+    .await;
     spawn_owner(
         serve(Actor {
             client,
@@ -2338,6 +2350,7 @@ pub async fn start_prepared(
             seat,
             rooms,
             gate,
+            rail,
             hierarchies: Hierarchies::default(),
             spaces,
             pins,
@@ -2465,6 +2478,8 @@ struct Actor {
     rooms: SealedRooms,
     /// What the feature-module gate reads, and the modules' services.
     gate: GateInputs,
+    /// The space rail (D940).
+    rail: Rail,
     /// The open space browsers' hierarchies.
     hierarchies: Hierarchies,
     /// The account's space service, which the navigator's tabs also
@@ -2567,7 +2582,6 @@ async fn browse_tabs(
     let mut lists = SpaceLists::new(initial);
     let mut filter_stream = std::pin::pin!(filter_stream);
     let mut tab = Tab::Outside;
-    controller.set_filter(tab_filter(tab, lists.whole(), &keys));
     // A space's child events order its rooms (D175). The SDK's filters hold
     // a space's rooms by room ID and do not change with that order, so the
     // events are followed themselves. Only the last one waits here, which
@@ -2575,6 +2589,7 @@ async fn browse_tabs(
     let child_events = client.observe_events::<SyncSpaceChildEvent, ()>();
     let mut child_events = child_events.subscribe();
     let mut children = space_children(&client, &spaces, &keys).await;
+    controller.set_filter(tab_filter(tab, lists.whole(), &children, &keys));
     if events
         .send(AccountEvent::SpaceChildren(children.clone()))
         .is_err()
@@ -2593,15 +2608,15 @@ async fn browse_tabs(
             choice = choices.recv() => {
                 let Some(choice) = choice else { break };
                 tab = choice;
-                controller.set_filter(tab_filter(tab, lists.whole(), &keys));
+                controller.set_filter(tab_filter(tab, lists.whole(), &children, &keys));
             }
             changed = filter_stream.next() => {
                 let Some(changed) = changed else { break };
                 if !lists.take(changed) {
                     continue;
                 }
-                controller.set_filter(tab_filter(tab, lists.whole(), &keys));
                 children = space_children(&client, &spaces, &keys).await;
+                controller.set_filter(tab_filter(tab, lists.whole(), &children, &keys));
                 if events.send(AccountEvent::SpaceChildren(children.clone())).is_err() {
                     break;
                 }
@@ -2610,6 +2625,9 @@ async fn browse_tabs(
                 let now = space_children(&client, &spaces, &keys).await;
                 if now != children {
                     children = now;
+                    if matches!(tab, Tab::Space(_)) {
+                        controller.set_filter(tab_filter(tab, lists.whole(), &children, &keys));
+                    }
                     if events.send(AccountEvent::SpaceChildren(children.clone())).is_err() {
                         break;
                     }
@@ -2625,12 +2643,19 @@ async fn browse_tabs(
 /// converted from the SDK's `SpaceFilter`s when the tab or the space graph
 /// changes. A level-0 filter is a top-level space's list, its direct
 /// children; a level-1 filter lists all of a subspace's descendants
-/// (matrix-sdk-ui 0.20.0 `SpaceFilter`). Which of the SDK's memberships
+/// (matrix-sdk-ui 0.20.0 `SpaceFilter`). A pinned subspace's tab (D940)
+/// lists its direct children as a top-level space's does, from `children`,
+/// since no filter of the SDK's has them. Which of the SDK's memberships
 /// count as having left a room is the core's `room_facts` (RL-17). Every
 /// room is interned on sight, so a room the keys have not seen is converted
 /// like any other.
-fn tab_filter(tab: Tab, filters: &eyeball_im::Vector<SpaceFilter>, keys: &Keys) -> BoxedFilterFn {
-    let lists: Vec<kyubi_core::room_list::SpaceList> = filters
+fn tab_filter(
+    tab: Tab,
+    filters: &eyeball_im::Vector<SpaceFilter>,
+    children: &[(RoomKey, Vec<RoomKey>)],
+    keys: &Keys,
+) -> BoxedFilterFn {
+    let mut lists: Vec<kyubi_core::room_list::SpaceList> = filters
         .iter()
         .map(|f| kyubi_core::room_list::SpaceList {
             space: keys.room(&f.space_room.room_id).0,
@@ -2638,6 +2663,16 @@ fn tab_filter(tab: Tab, filters: &eyeball_im::Vector<SpaceFilter>, keys: &Keys) 
             rooms: f.descendants.iter().map(|room| keys.room(room).0).collect(),
         })
         .collect();
+    if let Tab::Space(space) = tab
+        && !lists.iter().any(|l| l.top_level && l.space == space.0)
+    {
+        let below = children.iter().filter(|(parent, _)| *parent == space);
+        lists.extend(below.map(|(_, rooms)| kyubi_core::room_list::SpaceList {
+            space: space.0,
+            top_level: true,
+            rooms: rooms.iter().map(|room| room.0).collect(),
+        }));
+    }
     let tab = tab.into();
     let keys = keys.clone();
     Box::new(move |item: &RoomListItem| {
@@ -2720,6 +2755,11 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }
             report = resend::heard(&mut actor.resend.updates) => {
                 actor.resend.take(report);
+                continue;
+            }
+            answer = actor.rail.answered() => {
+                let _busy = actor.busy.raise();
+                actor.order_answered(answer).await;
                 continue;
             }
             Some(()) = actor.resend.asked.recv() => {
@@ -3119,6 +3159,18 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }
             Command::RefreshRoomSettings => actor.gate.refresh_room_settings(),
             Command::WatchSpaceSetting { key } => actor.watch_space_setting(key),
+            Command::ArrangeSpace { space, to, done } => {
+                let _busy = actor.busy.raise();
+                let _answered = done.send(actor.arrange_space(space, to).await);
+            }
+            Command::PinSpace {
+                space,
+                pinned,
+                done,
+            } => {
+                let _busy = actor.busy.raise();
+                let _answered = done.send(actor.pin_space(space, pinned).await);
+            }
             Command::UnwatchRoomFacts { room } => actor.gate.unwatch(room),
             Command::StartServices { module, services } => {
                 actor.start_services(module, &services);
@@ -3578,6 +3630,7 @@ async fn serve(mut actor: Actor) {
     actor.downloads.stop().await;
     actor.file_looks.stop().await;
     actor.gate.stop_all().await;
+    actor.rail.stop().await;
     actor.sync.stop().await;
     // The session task is stopped, and waited for, before the pool hears of
     // the stop: a token rejection it reported after the stop would be noted
@@ -3777,6 +3830,7 @@ impl Actor {
         self.gate.report_levels().await;
         if room.is_space() {
             self.gate.report_spaces().await;
+            self.rail.report().await;
         }
         Ok(())
     }
@@ -3804,6 +3858,7 @@ impl Actor {
         }
         if spaces {
             self.gate.report_spaces().await;
+            self.rail.report().await;
         }
         restored
     }

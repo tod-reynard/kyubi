@@ -260,6 +260,64 @@ impl AccountBook {
         self.set(acct, |entry| entry.network = network.clone())
     }
 
+    /// Moves `acct` to the place of `onto` among the accounts of its profile
+    /// (D941), with the numbers the core deals out (`arrange_accounts`,
+    /// RA-10), and writes the registry. Answers each account of the profile
+    /// with its number, in the order they stand in afterwards; `None` where
+    /// the two are not in one profile or the core has no number left, and
+    /// nothing is written then. Blocking: call it from `spawn_blocking`.
+    ///
+    /// # Errors
+    ///
+    /// When the registry cannot be written, in which case the accounts keep
+    /// their places in memory too.
+    pub fn arrange(
+        &self,
+        acct: AcctId,
+        onto: AcctId,
+    ) -> Result<Option<Vec<(AcctId, u32)>>, BookError> {
+        let mut registry = self
+            .registry
+            .lock()
+            .map_err(|_poison| BookError::Poisoned)?;
+        let Some(profile) = registry
+            .accounts
+            .iter()
+            .find(|e| e.acct == acct)
+            .map(|e| e.profile.clone())
+        else {
+            return Ok(None);
+        };
+        let mut rail: Vec<(u64, &RegistryEntry)> = (0..)
+            .zip(&registry.accounts)
+            .filter(|(_, e)| e.profile == profile)
+            .collect();
+        rail.sort_by_key(|(_, e)| e.order);
+        let place = |acct| rail.iter().position(|(_, e)| e.acct == acct);
+        let (Some(from), Some(to)) = (place(acct), place(onto)) else {
+            return Ok(None);
+        };
+        let numbers: Vec<(u64, u32)> = rail.iter().map(|(at, e)| (*at, e.order)).collect();
+        let Some(arranged) = kyubi_core::rail_order::arrange_accounts(&numbers, from, to) else {
+            return Ok(None);
+        };
+        let mut next = registry.clone();
+        let mut placed = Vec::new();
+        for (entry, at) in next.accounts.iter_mut().zip(0_u64..) {
+            if let Some((_, order)) = arranged.iter().find(|(id, _)| *id == at) {
+                entry.order = *order;
+                placed.push((entry.acct, entry.order));
+            }
+        }
+        placed.sort_by_key(|(_, order)| *order);
+        if arranged != numbers {
+            next.save(&self.data, &self.key)
+                .map_err(BookError::Registry)?;
+            *registry = next;
+        }
+        Ok(Some(placed))
+    }
+
     /// Changes the account's entry and writes the registry.
     fn set(
         &self,

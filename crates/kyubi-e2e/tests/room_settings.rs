@@ -131,6 +131,7 @@ fn serve(settings: &mut Settings, request: RoomRequest) {
                 .map_err(|refused| refused.to_string());
             let _gone = edit.reply.send(text);
         }
+        RoomRequest::EditSpaces(_) => {}
         RoomRequest::Spaces(lookup) => {
             let spaces: Vec<_> = lookup
                 .spaces

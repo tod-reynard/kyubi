@@ -907,6 +907,31 @@ pub enum RoomRows {
     Preview,
 }
 
+/// Where the navigator's account rail stands.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum AccountRail {
+    /// Above the rooms and spaces.
+    #[default]
+    Top,
+    /// Below them.
+    Bottom,
+}
+
+/// Whether a space has a tab in the space rail (D940).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SpaceInRail {
+    /// A tab unless the space is in another one.
+    #[default]
+    Automatic,
+    /// A tab, also when the space is in another one.
+    Shown,
+    /// No tab. A space that is in no other one is then listed with the rooms
+    /// outside spaces.
+    Hidden,
+}
+
 /// # Navigator
 /// The list of rooms and spaces.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
@@ -924,6 +949,31 @@ pub struct Navigator {
     /// server for anything.
     #[setting(max_scope = "account", keywords = ["list", "preview", "message", "compact", "rooms"])]
     pub rows: RoomRows,
+    /// # Account rail
+    /// Whether your accounts stand above the rooms and spaces or below
+    /// them.
+    #[setting(max_scope = "profile", keywords = ["accounts", "rail", "bottom", "top", "position"])]
+    pub account_rail: AccountRail,
+    /// # Keep the order of spaces on the homeserver
+    /// When you move a space in the space rail, save the order in your
+    /// account, where Element and other clients read it too. Your homeserver
+    /// then learns that order and when you change it. Turning this on sends
+    /// nothing yet: the next move does. Off, the order stays on this
+    /// computer. Which spaces you pin or take off the rail always does.
+    #[setting(max_scope = "account", tags = ["privacy", "homeserver"], keywords = ["space", "order", "sort", "account data", "element", "sync"])]
+    pub share_space_order: bool,
+    /// # Tab in the space rail
+    /// Whether the space has a tab in the space rail. Pinning a space and
+    /// taking it off the rail write it for that space; set anywhere else it
+    /// does nothing.
+    #[setting(max_scope = "space", unlisted, keywords = ["space", "pin", "rail"])]
+    pub space_tab: SpaceInRail,
+    /// # Place in the space rail
+    /// Where a space you moved stands among the others: the rail sorts them
+    /// by this text. Moving a space writes it for that space; set anywhere
+    /// else it does nothing.
+    #[setting(max_scope = "space", unlisted, identifies = false, keywords = ["space", "order", "rail"])]
+    pub space_place: String,
 }
 
 /// The key that sends a message.

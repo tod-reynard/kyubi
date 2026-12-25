@@ -6,7 +6,7 @@
 //! the accounts on their rail.
 //!
 //! Component 162 of [verification.md](../../../docs/verification.md),
-//! properties RA-1 to RA-14.
+//! properties RA-1 to RA-15.
 //!
 //! - [`rail`] and [`outside`]: the space rail, and the spaces that the Rooms
 //!   tab lists;
@@ -1208,6 +1208,28 @@ pub fn drop_to(from: usize, gap: usize, len: usize) -> (to: Option<usize>)
         Some(gap - 1)
     } else {
         Some(gap)
+    }
+}
+
+/// Decides what is chosen for a space that the user pins to the rail
+/// (`on_rail`) or takes off it. `top_level` says whether another joined space
+/// holds it.
+///
+/// RA-15: with this choice the space has a tab exactly when that is asked.
+/// `Automatic`, which is kept by keeping nothing, wherever it does that.
+/// RA-14: the function has no precondition and never panics.
+pub fn choice_for(top_level: bool, on_rail: bool) -> (choice: SpaceTab)
+    ensures
+        forall|one: RailSpaceModel| #[trigger]
+            spec_has_tab(one) == on_rail || one.top_level != top_level || one.choice != choice,
+        choice == SpaceTab::Automatic <==> top_level == on_rail,
+{
+    if top_level == on_rail {
+        SpaceTab::Automatic
+    } else if on_rail {
+        SpaceTab::Shown
+    } else {
+        SpaceTab::Hidden
     }
 }
 

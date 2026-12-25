@@ -109,6 +109,7 @@ pub const fn flag_meta(
         session: false,
         restricted,
         identifies: None,
+        unlisted: false,
         nonempty_scopes: None,
         sync: SyncMode::Never,
         storage: Storage::Files,

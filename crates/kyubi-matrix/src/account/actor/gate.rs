@@ -157,6 +157,16 @@ impl GateInputs {
         }
     }
 
+    /// The account and the route of its settings lookups.
+    pub(super) fn lookups(&self) -> Option<(String, RoomSettingsLookups)> {
+        self.lookups.clone()
+    }
+
+    /// Changes when the settings did.
+    pub(super) fn refreshed(&self) -> watch::Receiver<u64> {
+        self.refresh.subscribe()
+    }
+
     /// The settings changed: every room watch resolves its settings again.
     pub(super) fn refresh_room_settings(&self) {
         self.refresh.send_modify(|n| *n = n.wrapping_add(1));

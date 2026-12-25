@@ -763,6 +763,30 @@ impl Manager {
         moved
     }
 
+    /// Moves `acct` to the place of `onto` among the accounts of its profile
+    /// (D941), in the registry and in the key pool, whose order it is too.
+    /// No account stops. Answers whether the registry was written, and each
+    /// account with its number as the registry then has them.
+    pub fn arrange_account(
+        &self,
+        acct: AcctId,
+        onto: AcctId,
+    ) -> oneshot::Receiver<(bool, Vec<(AcctId, u32)>)> {
+        let (done, arranged) = oneshot::channel();
+        let shared = self.shared.clone();
+        drop(self.runtime.spawn_blocking(move || {
+            let placed = shared.book.arrange(acct, onto).ok().flatten();
+            for (acct, order) in placed.iter().flatten() {
+                shared.key_pool.reorder(*acct, *order);
+            }
+            tracing::info!(name: log_events::ACCOUNT_ARRANGED, ok = placed.is_some());
+            let registry = shared.book.registry().unwrap_or_default();
+            let orders = registry.accounts.iter().map(|e| (e.acct, e.order));
+            let _heard = done.send((placed.is_some(), orders.collect()));
+        }));
+        arranged
+    }
+
     /// Disconnects `profile` (D134): asks each of `accounts`, the profile's
     /// own, to stop, one that `inputs` spreads after its own random delay
     /// and the others at once, and answers once the last has ended, so the

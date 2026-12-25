@@ -839,7 +839,8 @@ pub fn ordered(settings: &Settings, notes: &ModuleNotes) -> Vec<&'static Setting
     groups
         .into_iter()
         .flat_map(|group| {
-            let mut metas: Vec<&'static SettingMeta> = group.metas.iter().collect();
+            let mut metas: Vec<&'static SettingMeta> =
+                group.metas.iter().filter(|m| !m.unlisted).collect();
             metas.sort_by_key(|m| m.order);
             metas
         })
