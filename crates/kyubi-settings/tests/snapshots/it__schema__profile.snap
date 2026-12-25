@@ -947,6 +947,94 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "links.browsers": {
+      "type": "array",
+      "items": {
+        "description": "One browser of `links.browsers`.",
+        "type": "object",
+        "properties": {
+          "browser": {
+            "description": "The browser: the name Kyubi gives one it found, or the full path of\na program.",
+            "type": "string"
+          },
+          "show": {
+            "description": "Whether it is offered for a link.",
+            "type": "boolean",
+            "default": true
+          },
+          "private": {
+            "description": "Whether it opens links in a private window, where it has them.",
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "browser"
+        ]
+      },
+      "title": "Browsers",
+      "description": "The browsers offered for a link, in this order. Browsers Kyubi finds\nand you have not listed come after them.",
+      "markdownDescription": "The browsers offered for a link, in this order. Browsers Kyubi finds\nand you have not listed come after them.",
+      "default": [],
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-restricted": true
+    },
+    "links.leave_unasked": {
+      "description": "Only Tor Browser keeps a link on Tor, and no browser uses the\naccount's proxy: any other shows the site your real address. Kyubi\nasks before that happens, unless you allow it here.",
+      "type": "string",
+      "enum": [
+        "never",
+        "proxy",
+        "tor"
+      ],
+      "enumDescriptions": [
+        "Nothing: Kyubi asks before a link of an account over Tor or a proxy\nopens in a browser that does not use it.",
+        "The account's proxy.",
+        "Tor, and a proxy as well."
+      ],
+      "markdownEnumDescriptions": [
+        "Nothing: Kyubi asks before a link of an account over Tor or a proxy\nopens in a browser that does not use it.",
+        "The account's proxy.",
+        "Tor, and a proxy as well."
+      ],
+      "title": "Leave Tor or a proxy without asking",
+      "markdownDescription": "Only Tor Browser keeps a link on Tor, and no browser uses the\naccount's proxy: any other shows the site your real address. Kyubi\nasks before that happens, unless you allow it here.",
+      "default": "never",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-restricted": true,
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "never",
+          "proxy",
+          "tor"
+        ]
+      }
+    },
+    "links.open_with": {
+      "type": "string",
+      "minLength": 1,
+      "title": "Open links with",
+      "description": "ask shows your browsers beside the link. last is the browser you\nused last and system the one your system opens links with. Anything\nelse names one browser. A link whose text names another site than it\ngoes to always asks.",
+      "markdownDescription": "`ask` shows your browsers beside the link. `last` is the browser you\nused last and `system` the one your system opens links with. Anything\nelse names one browser. A link whose text names another site than it\ngoes to always asks.",
+      "default": "ask",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-restricted": true
+    },
     "navigator.rows": {
       "description": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
       "type": "string",
@@ -3287,6 +3375,100 @@ expression: s
       },
       "additionalProperties": false
     },
+    "links": {
+      "type": "object",
+      "properties": {
+        "browsers": {
+          "type": "array",
+          "items": {
+            "description": "One browser of `links.browsers`.",
+            "type": "object",
+            "properties": {
+              "browser": {
+                "description": "The browser: the name Kyubi gives one it found, or the full path of\na program.",
+                "type": "string"
+              },
+              "show": {
+                "description": "Whether it is offered for a link.",
+                "type": "boolean",
+                "default": true
+              },
+              "private": {
+                "description": "Whether it opens links in a private window, where it has them.",
+                "type": "boolean",
+                "default": false
+              }
+            },
+            "required": [
+              "browser"
+            ]
+          },
+          "title": "Browsers",
+          "description": "The browsers offered for a link, in this order. Browsers Kyubi finds\nand you have not listed come after them.",
+          "markdownDescription": "The browsers offered for a link, in this order. Browsers Kyubi finds\nand you have not listed come after them.",
+          "default": [],
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-restricted": true
+        },
+        "leave_unasked": {
+          "description": "Only Tor Browser keeps a link on Tor, and no browser uses the\naccount's proxy: any other shows the site your real address. Kyubi\nasks before that happens, unless you allow it here.",
+          "type": "string",
+          "enum": [
+            "never",
+            "proxy",
+            "tor"
+          ],
+          "enumDescriptions": [
+            "Nothing: Kyubi asks before a link of an account over Tor or a proxy\nopens in a browser that does not use it.",
+            "The account's proxy.",
+            "Tor, and a proxy as well."
+          ],
+          "markdownEnumDescriptions": [
+            "Nothing: Kyubi asks before a link of an account over Tor or a proxy\nopens in a browser that does not use it.",
+            "The account's proxy.",
+            "Tor, and a proxy as well."
+          ],
+          "title": "Leave Tor or a proxy without asking",
+          "markdownDescription": "Only Tor Browser keeps a link on Tor, and no browser uses the\naccount's proxy: any other shows the site your real address. Kyubi\nasks before that happens, unless you allow it here.",
+          "default": "never",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-restricted": true,
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "never",
+              "proxy",
+              "tor"
+            ]
+          }
+        },
+        "open_with": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Open links with",
+          "description": "ask shows your browsers beside the link. last is the browser you\nused last and system the one your system opens links with. Anything\nelse names one browser. A link whose text names another site than it\ngoes to always asks.",
+          "markdownDescription": "`ask` shows your browsers beside the link. `last` is the browser you\nused last and `system` the one your system opens links with. Anything\nelse names one browser. A link whose text names another site than it\ngoes to always asks.",
+          "default": "ask",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-restricted": true
+        }
+      },
+      "additionalProperties": false
+    },
     "navigator": {
       "type": "object",
       "properties": {
@@ -4816,6 +4998,57 @@ expression: s
           ],
           "x-kyubi-safe-order": "subset"
         },
+        "links.leave_unasked": {
+          "description": "Only Tor Browser keeps a link on Tor, and no browser uses the\naccount's proxy: any other shows the site your real address. Kyubi\nasks before that happens, unless you allow it here.",
+          "type": "string",
+          "enum": [
+            "never",
+            "proxy",
+            "tor"
+          ],
+          "enumDescriptions": [
+            "Nothing: Kyubi asks before a link of an account over Tor or a proxy\nopens in a browser that does not use it.",
+            "The account's proxy.",
+            "Tor, and a proxy as well."
+          ],
+          "markdownEnumDescriptions": [
+            "Nothing: Kyubi asks before a link of an account over Tor or a proxy\nopens in a browser that does not use it.",
+            "The account's proxy.",
+            "Tor, and a proxy as well."
+          ],
+          "title": "Leave Tor or a proxy without asking",
+          "markdownDescription": "Only Tor Browser keeps a link on Tor, and no browser uses the\naccount's proxy: any other shows the site your real address. Kyubi\nasks before that happens, unless you allow it here.",
+          "default": "never",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-restricted": true,
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "never",
+              "proxy",
+              "tor"
+            ]
+          }
+        },
+        "links.open_with": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Open links with",
+          "description": "ask shows your browsers beside the link. last is the browser you\nused last and system the one your system opens links with. Anything\nelse names one browser. A link whose text names another site than it\ngoes to always asks.",
+          "markdownDescription": "`ask` shows your browsers beside the link. `last` is the browser you\nused last and `system` the one your system opens links with. Anything\nelse names one browser. A link whose text names another site than it\ngoes to always asks.",
+          "default": "ask",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-restricted": true
+        },
         "notifications.content": {
           "description": "What a notification shows: generic (\"New message\" and the\naccount), sender (the sender's name as well) or full (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
           "type": "string",
@@ -5680,6 +5913,63 @@ expression: s
                 "privacy"
               ],
               "x-kyubi-safe-order": "subset"
+            }
+          },
+          "additionalProperties": false
+        },
+        "links": {
+          "type": "object",
+          "properties": {
+            "leave_unasked": {
+              "description": "Only Tor Browser keeps a link on Tor, and no browser uses the\naccount's proxy: any other shows the site your real address. Kyubi\nasks before that happens, unless you allow it here.",
+              "type": "string",
+              "enum": [
+                "never",
+                "proxy",
+                "tor"
+              ],
+              "enumDescriptions": [
+                "Nothing: Kyubi asks before a link of an account over Tor or a proxy\nopens in a browser that does not use it.",
+                "The account's proxy.",
+                "Tor, and a proxy as well."
+              ],
+              "markdownEnumDescriptions": [
+                "Nothing: Kyubi asks before a link of an account over Tor or a proxy\nopens in a browser that does not use it.",
+                "The account's proxy.",
+                "Tor, and a proxy as well."
+              ],
+              "title": "Leave Tor or a proxy without asking",
+              "markdownDescription": "Only Tor Browser keeps a link on Tor, and no browser uses the\naccount's proxy: any other shows the site your real address. Kyubi\nasks before that happens, unless you allow it here.",
+              "default": "never",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-restricted": true,
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "never",
+                  "proxy",
+                  "tor"
+                ]
+              }
+            },
+            "open_with": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Open links with",
+              "description": "ask shows your browsers beside the link. last is the browser you\nused last and system the one your system opens links with. Anything\nelse names one browser. A link whose text names another site than it\ngoes to always asks.",
+              "markdownDescription": "`ask` shows your browsers beside the link. `last` is the browser you\nused last and `system` the one your system opens links with. Anything\nelse names one browser. A link whose text names another site than it\ngoes to always asks.",
+              "default": "ask",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-restricted": true
             }
           },
           "additionalProperties": false

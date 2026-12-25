@@ -42,6 +42,9 @@ fn inventory_collects_every_first_setting() {
         "timeline.unsupported_events",
         "broadcast.confirm_accounts",
         "broadcast.preselect",
+        "links.open_with",
+        "links.leave_unasked",
+        "links.browsers",
         "privacy.device_name",
         "privacy.media.autoload",
         "privacy.media.autoload_other_servers",
@@ -95,6 +98,9 @@ fn defaults_are_the_documented_ones() {
         .expect("every default should serialize");
     let expect = [
         ("log.filter", json!("warn,kyubi=info")),
+        ("links.open_with", json!("ask")),
+        ("links.leave_unasked", json!("never")),
+        ("links.browsers", json!([])),
         ("appearance.mode", json!("system")),
         ("appearance.contrast", json!("system")),
         ("appearance.zoom", json!(100)),
@@ -721,5 +727,12 @@ fn free_text_says_whether_it_identifies_someone() {
             identifying.push(meta.key);
         }
     }
-    assert_eq!(identifying, ["accounts.marker_tag", "privacy.device_name"]);
+    assert_eq!(
+        identifying,
+        [
+            "accounts.marker_tag",
+            "links.open_with",
+            "privacy.device_name"
+        ]
+    );
 }

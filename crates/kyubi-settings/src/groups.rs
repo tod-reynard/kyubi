@@ -971,6 +971,103 @@ impl Default for Timeline {
     }
 }
 
+/// What a link in a message opens with (D900): `ask`, `last`, `system`, or
+/// a browser as [`LinkBrowser::browser`] names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct OpenLinksWith(pub String);
+
+impl OpenLinksWith {
+    /// Ask at every link.
+    pub const ASK: &str = "ask";
+    /// The browser used last.
+    pub const LAST: &str = "last";
+    /// The system's browser.
+    pub const SYSTEM: &str = "system";
+}
+
+impl Default for OpenLinksWith {
+    fn default() -> Self {
+        Self(Self::ASK.to_owned())
+    }
+}
+
+impl JsonSchema for OpenLinksWith {
+    fn schema_name() -> Cow<'static, str> {
+        "OpenLinksWith".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "string", "minLength": 1 })
+    }
+}
+
+/// What a link may leave behind without a question (D902). Variants are
+/// listed from the safest to the least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum LeaveUnasked {
+    /// Nothing: Kyubi asks before a link of an account over Tor or a proxy
+    /// opens in a browser that does not use it.
+    #[default]
+    Never,
+    /// The account's proxy.
+    Proxy,
+    /// Tor, and a proxy as well.
+    Tor,
+}
+
+/// One browser of `links.browsers`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(inline)]
+pub struct LinkBrowser {
+    /// The browser: the name Kyubi gives one it found, or the full path of
+    /// a program.
+    pub browser: String,
+    /// Whether it is offered for a link.
+    #[serde(default = "shown")]
+    pub show: bool,
+    /// Whether it opens links in a private window, where it has them.
+    #[serde(default)]
+    pub private: bool,
+}
+
+/// A browser is offered unless its entry says otherwise.
+fn shown() -> bool {
+    true
+}
+
+/// # Links
+/// Which browser opens a link in a message.
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "links", order = 480)]
+pub struct Links {
+    /// # Open links with
+    /// `ask` shows your browsers beside the link. `last` is the browser you
+    /// used last and `system` the one your system opens links with. Anything
+    /// else names one browser. A link whose text names another site than it
+    /// goes to always asks.
+    #[setting(restricted, identifies = true, tags = ["privacy"], keywords = ["browser", "link", "url", "tor browser", "mullvad", "firefox", "chrome", "ask"], order = 10)]
+    pub open_with: OpenLinksWith,
+    /// # Leave Tor or a proxy without asking
+    /// Only Tor Browser keeps a link on Tor, and no browser uses the
+    /// account's proxy: any other shows the site your real address. Kyubi
+    /// asks before that happens, unless you allow it here.
+    #[setting(restricted, safe = "variants", tags = ["privacy"], keywords = ["browser", "link", "tor", "proxy", "address", "ask", "warning"], order = 20)]
+    pub leave_unasked: LeaveUnasked,
+    /// # Browsers
+    /// The browsers offered for a link, in this order. Browsers Kyubi finds
+    /// and you have not listed come after them.
+    #[setting(max_scope = "profile", restricted, tags = ["privacy"], keywords = ["browser", "link", "order", "hide", "private window", "incognito", "tor browser", "mullvad"], order = 30)]
+    pub browsers: Vec<LinkBrowser>,
+}
+
 /// # Privacy
 /// What Kyubi tells servers and other users about you and this computer.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
