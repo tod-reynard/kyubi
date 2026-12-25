@@ -19,6 +19,7 @@ use gpui_component::tooltip::Tooltip;
 use kyubi_core::appearance::RowMark;
 use kyubi_core::layout::{Axis, NodeView, OpenKind, PanelId, Region, Side};
 use kyubi_core::membership::offers;
+use kyubi_core::navigator::nth_room;
 use kyubi_core::notify::badge_total;
 use kyubi_core::room_tree::{self, Presence};
 use kyubi_core::thread_rules::RoomBadge;
@@ -27,6 +28,7 @@ use kyubi_matrix::account::rows::RoomKey;
 use kyubi_settings::groups::RoomRows;
 
 use super::add_account::actions as add_account;
+use super::badges::Badged as _;
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::Subject;
 use super::create_join::actions as create_join;
@@ -346,11 +348,12 @@ impl Workspace {
         let label = format!("{}, {state}{muted}{marks}{opened}", a.label);
         let said = format!("{}, {state}{muted}{marks}{opened}", a.drawn_name());
         let browse = navigator::BrowseAccount { account: i + 1 };
-        let tip = self.key_tip(
+        let tip = self.badge_tip(
             Words::naming(&said, a.drawn_id().as_slice()),
             Some(p),
             Box::new(browse.clone()),
         );
+        let tip = tip.acting_anywhere(self);
         // The chosen account has no ring: its indicator and its tile mark it
         // (D127). An account that is not syncing has a dashed edge, a layer
         // of its own: GPUI draws an element's border over its children, and
@@ -400,7 +403,7 @@ impl Workspace {
                 a11y::click_handler(None, Box::new(browse)),
             )
             .menu_of(Subject::Account { account: i + 1 })
-            .tooltip(tip)
+            .key_tipped(tip)
             .cursor_pointer()
             .relative()
             .flex_none()
@@ -652,7 +655,7 @@ impl Workspace {
         let spaces: Vec<Tab> = self.nav_spaces().collect();
         let place = spaces.iter().position(|space| *space == tab);
         let last = place.is_some_and(|at| at + 1 == spaces.len());
-        let tip = self.key_tip_for(Words::say(name.to_owned()), Some(p), {
+        let tip = self.badge_tip_for(Words::say(name.to_owned()), Some(p), {
             let show = show.clone();
             move |_| {
                 let mut acts: Vec<Box<dyn gpui::Action>> = vec![Box::new(show.clone())];
@@ -670,6 +673,7 @@ impl Workspace {
                 acts
             }
         });
+        let tip = tip.acting_anywhere(self);
         let bar = div()
             .absolute()
             .left_0()
@@ -702,7 +706,7 @@ impl Workspace {
                 account: self.nav.account + 1,
                 tab: key.clone(),
             })
-            .tooltip(tip)
+            .key_tipped(tip)
             .cursor_pointer()
             .relative()
             .flex_none()
@@ -973,6 +977,12 @@ impl Workspace {
             .as_ref()
             .is_some_and(|f| !f.query.is_empty());
         let here = self.room_in_view();
+        // The row of each room that a digit opens, its key's badge's (D860).
+        let spaces: Vec<bool> = rows.iter().map(|row| row.space).collect();
+        let digits: Vec<(usize, usize)> = (1..=9)
+            .filter(|_| self.nav_rows_here())
+            .filter_map(|room| Some((nth_room(&spaces, room)?, room)))
+            .collect();
         let list = uniform_list(
             SharedString::from(format!("tree-{p}-rows")),
             count,
@@ -982,7 +992,10 @@ impl Workspace {
                 this.navigator.drawn = range.clone();
                 range
                     .filter_map(|i| Some((i, rows.get(i)?)))
-                    .map(|(i, row)| this.render_tree_row(p, (i, count), row, here, &me))
+                    .map(|(i, row)| {
+                        let nth = digits.iter().find(|(at, _)| *at == i).map(|(_, n)| *n);
+                        this.render_tree_row(p, (i, count), row, nth, here, &me)
+                    })
                     .collect::<Vec<_>>()
             }),
         )
@@ -1074,12 +1087,14 @@ impl Workspace {
 
     /// Row `i` of the tree's `count`: a room with its avatar, whether it is
     /// encrypted and its badge, or a subspace with its fold and its avatar.
-    /// `here` is the room in view.
+    /// `nth` is a room's place, where a digit opens it, and `here` the room
+    /// in view.
     fn render_tree_row(
         &mut self,
         p: u64,
         (i, count): (usize, usize),
         row: &NavRow,
+        nth: Option<usize>,
         here: Option<(usize, RoomKey)>,
         me: &WeakEntity<Self>,
     ) -> AnyElement {
@@ -1313,6 +1328,11 @@ impl Workspace {
             .children(invited.map(|mark| self.word_pill(mark)))
             .children(marks.into_iter().flatten().map(in_column))
             .when(open_here, |d| d.child(edge))
+            .when_some(nth, |d, room| {
+                d.key_badge(self.focused_place(), move |_| {
+                    vec![Box::new(navigator::OpenNthRoom { room })]
+                })
+            })
             .when(keys == RowMark::Wedge, |d| {
                 d.child(
                     wedge(t, open_here).debug_selector(|| format!("navigator-{p}-keys-{place}")),
