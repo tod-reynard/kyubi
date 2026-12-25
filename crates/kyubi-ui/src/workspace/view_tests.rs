@@ -200,7 +200,25 @@ pub(super) fn workspace_of(
     cx: &mut TestAppContext,
     handles: Vec<Arc<dyn AccountHandle>>,
 ) -> (Entity<Workspace>, &mut VisualTestContext) {
-    workspace_in(cx, handles, kyubi_settings::groups::KeymapPreset::VimLike)
+    workspace_in(cx, handles, kyubi_settings::groups::KeymapPreset::Kyubi)
+}
+
+/// As [`workspace_of`], with Vim's keys laid over the preset, whose `space`
+/// sequences reach what the test is about.
+pub(super) fn vim_workspace_of(
+    cx: &mut TestAppContext,
+    handles: Vec<Arc<dyn AccountHandle>>,
+) -> (Entity<Workspace>, &mut VisualTestContext) {
+    let keys = kyubi_settings::groups::Keymap::vim(kyubi_settings::groups::KeymapPreset::Standard);
+    workspace_in(cx, handles, keys)
+}
+
+/// As [`vim_workspace_of`], with one account.
+pub(super) fn vim_workspace(
+    cx: &mut TestAppContext,
+    handle: Arc<dyn AccountHandle>,
+) -> (Entity<Workspace>, &mut VisualTestContext) {
+    vim_workspace_of(cx, vec![handle])
 }
 
 /// A workspace in a test window, with keymap preset `preset` bound and an
@@ -208,7 +226,7 @@ pub(super) fn workspace_of(
 pub(super) fn workspace_in(
     cx: &mut TestAppContext,
     handles: Vec<Arc<dyn AccountHandle>>,
-    preset: kyubi_settings::groups::KeymapPreset,
+    preset: impl Into<kyubi_settings::groups::Keymap>,
 ) -> (Entity<Workspace>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
@@ -590,6 +608,16 @@ pub(super) fn message_row(key: u64, pinned: bool) -> kyubi_matrix::account::rows
     }
 }
 
+/// The resolution of a module that is active.
+fn active() -> kyubi_core::gate::Resolution {
+    use kyubi_core::gate::{GateReason, Resolution, ServerTier};
+    Resolution {
+        active: true,
+        tier: ServerTier::Spec,
+        reason: GateReason::Active(ServerTier::Spec),
+    }
+}
+
 /// A pinned event's row carries the mark into the snapshot, and
 /// `timeline::GoToPinned` selects the list's selected entry among the
 /// timeline's rows where the actor finds it loaded. Where it does not, the
@@ -622,6 +650,13 @@ fn a_pinned_row_is_marked_and_the_list_goes_to_it(cx: &mut TestAppContext) {
         }],
     );
     workspace.update(cx, |ws, _| {
+        ws.features.set_account_resolutions(
+            0,
+            kyubi_matrix::account::facts::ServerFactsData::none(
+                kyubi_core::egress::NetworkPolicy::Direct,
+            ),
+            vec![(kyubi_feature_api::ModuleId::new("pins"), active())],
+        );
         ws.show_pinned_list(
             panel,
             0,
@@ -1927,6 +1962,8 @@ mod previews;
 
 /// Saving a message's file, and the media viewer (D300, D301).
 mod media;
+/// Text files on their cards and in the media viewer (D570, D571).
+pub(super) mod text_files;
 
 /// What the files of messages give away (D580 to D582).
 mod file_facts;
@@ -1957,12 +1994,22 @@ mod threads;
 /// The members or the threads at a timeline's side (`room_sidebar.rs`).
 mod room_sidebar;
 
+/// Reactions to a thread's messages (`thread_reactions.rs`).
+mod thread_reactions;
+
 /// The event panel's "in thread" link, reopening, pool marks and paging
 /// (`view_tests/focused.rs`).
 mod focused;
 
+/// Answers that open something and come once the user is elsewhere
+/// (`view_tests/late_answers.rs`).
+mod late_answers;
+
 /// The Features view (`view_tests/features.rs`).
 mod features;
+
+/// What is left of a feature module that is switched off (D650).
+mod switches;
 
 /// The inbox (`view_tests/inbox.rs`, D430).
 mod inbox;
@@ -2050,6 +2097,9 @@ mod paging;
 /// (`view_tests/page_turns.rs`).
 mod page_turns;
 
+// The messages that replies answer (`quotes.rs`), in their own file.
+mod quotes;
+
 /// Sending to several rooms: the picker, the question, the run and what a
 /// failed send leaves (`view_tests/broadcast.rs`).
 mod broadcast;
@@ -2058,6 +2108,9 @@ mod broadcast;
 mod typed_emoji;
 /// The jump to the first unread message (`unread.rs`).
 mod unread;
+
+/// Vim's modes in the composers (`view_tests/vim.rs`).
+mod vim;
 
 /// A feature module the slash-command test registers, which no build
 /// links: `/probe <n>` dispatches `kyubi_probe::Probe`, whose handler

@@ -36,6 +36,7 @@ use super::id_draw;
 use super::identity::Element;
 use super::key_tip::Words;
 use super::keys_mark::wedge;
+use super::nav_style::LatestLine;
 use super::navigator::{NavRow, OpenRoom};
 use super::{PanelKind, Workspace, labels, nav_style};
 use crate::a11y::{self, Pressable as _};
@@ -1183,14 +1184,13 @@ impl Workspace {
             .child(crate::emoji::text(row.name.clone()));
         // Under the name, what was written last (D175). A row without a
         // message keeps the name in its middle.
-        let under_name = latest.clone().filter(|line| !line.is_empty()).map(|line| {
-            div()
-                .min_w_0()
-                .truncate()
+        let said = latest.as_ref().map(LatestLine::said);
+        let under_name = latest.map(|line| {
+            let name = format!("navigator-{p}-latest-{place}");
+            line.draw(&name)
                 .text_size(scaled(11.5))
                 .text_color(t.text_muted)
-                .debug_selector(|| format!("navigator-{p}-latest-{place}"))
-                .child(crate::emoji::text(line))
+                .debug_selector(|| name)
         });
         let edge = div()
             .absolute()
@@ -1210,10 +1210,7 @@ impl Workspace {
                 labels::entry_label(&row.name, badge, invited, label),
                 muted,
             ))
-            .when_some(
-                latest.clone(),
-                gpui::StatefulInteractiveElement::aria_description,
-            )
+            .when_some(said, gpui::StatefulInteractiveElement::aria_description)
             .aria_selected(selected)
             .aria_position_in_set(i + 1)
             .aria_size_of_set(count)

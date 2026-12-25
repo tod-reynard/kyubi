@@ -73,9 +73,9 @@ ROOT = origin_repo.ROOT
 LOCK = "refs/heads/ci/landing"
 MASTER = "refs/remotes/origin/master"
 # Until then, features that wait share a CI run (D220, scripts/land_together.py).
-# The owner allowed that for these days alone; afterwards every commit that a
-# landing makes has a run of its own again, a frozen spec's aside (D71).
-TOGETHER_UNTIL = dt.datetime(2026, 12, 25, tzinfo=dt.timezone.utc)
+# The owner allowed that for these days alone (D229); afterwards every commit
+# that a landing makes has a run of its own again, a frozen spec's aside (D71).
+TOGETHER_UNTIL = dt.datetime(2027, 1, 4, tzinfo=dt.timezone.utc)
 POLL_SECONDS = 20
 # How often a thread that waits asks how the landing before it does. GitHub
 # answers an account 5000 calls an hour, whatever the number of threads.
@@ -175,14 +175,21 @@ def merged_tree(base: str, rev: str) -> str:
     # Git may put two declarations at one place in the wrong order without a
     # conflict, which the format check would find only on CI.
     fork = out("merge-base", base, rev)
-    changed = [set(git("diff", "--name-only", "--no-renames", "--diff-filter=M", "-z", fork, side, "--", "*.rs").stdout.split("\0"))
-               for side in (base, rev)]
+    changed = [set(git("diff", "--name-only", "--no-renames", "--diff-filter=M", "-z", fork, side, "--", "*.rs",
+                       *merge_records.RECORDS).stdout.split("\0")) for side in (base, rev)]
     for path in sorted((changed[0] & changed[1]) - {""} - settled.keys()):
         info, oid = out("ls-tree", tree, "--", path).split("\t")[0].rsplit(" ", 1)
         before = blob(oid)
         try:
-            after = merge_records.tidy(before, ".rs")
+            if path in merge_records.RECORDS:
+                # Nor does it see an entry that both sides brought (B174).
+                sides = (blob(out("rev-parse", f"{side}:{path}")).decode() for side in (base, rev))
+                after = merge_records.once(*sides, before.decode()).encode()
+            else:
+                after = merge_records.tidy(before, ".rs")
         except merge_records.Unsettled:
+            if path in merge_records.RECORDS:
+                raise Conflict(path) from None
             continue
         if after != before:
             settled[path], modes[path] = after, info.split()[0]

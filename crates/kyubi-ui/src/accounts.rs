@@ -777,6 +777,8 @@ impl AccountModel {
             | AccountEvent::Recovery(_)
             | AccountEvent::Backup(_)
             | AccountEvent::Device(_)
+            // And reads the invitations it shows again (`membership.rs`).
+            | AccountEvent::Identities
             | AccountEvent::IdentityReset(_)
             | AccountEvent::NewRecoveryKey(_)
             | AccountEvent::InviteFailed { .. }
@@ -796,6 +798,8 @@ impl AccountModel {
             | AccountEvent::Threads(_)
             // And a pinned-events list to the panels that show it.
             | AccountEvent::Pins(_)
+            // And what became of a message a draft answers to the drafts.
+            | AccountEvent::Quotes { .. }
             // And a member list to the members views that show it.
             | AccountEvent::Members(_)
             // And what a room is set to to the Manage views that show it.
@@ -810,6 +814,8 @@ impl AccountModel {
             // And an avatar to the window's images (`workspace/avatars.rs`).
             | AccountEvent::Avatar { .. }
             | AccountEvent::Preview { .. }
+            // And a text file's first lines to its card (`workspace/texts.rs`).
+            | AccountEvent::TextPreview { .. }
             // What a file holds too (`workspace/file_facts.rs`).
             | AccountEvent::FileFacts { .. }
             // And a room's image packs too (`workspace/custom_emoji.rs`).

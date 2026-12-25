@@ -1221,7 +1221,9 @@ fn a_sender_s_avatar_spans_the_head_and_the_first_body_line(cx: &mut TestAppCont
 #[gpui::test]
 fn every_written_text_of_a_room_is_drawn_with_the_chosen_emoji(cx: &mut TestAppContext) {
     use crate::emoji::drawn;
-    use kyubi_matrix::account::rows::{Reaction, ReplyPreview, RowContent, SentAs};
+    use kyubi_matrix::account::rows::{
+        QuoteShown, QuoteText, Reaction, ReplyPreview, RowContent, SentAs,
+    };
     const FLAG: &str = "\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}";
     let mut row = sent_by(1, Some("Sender \u{1f607}"), "@carol:example.org");
     row.content = RowContent::Message {
@@ -1229,10 +1231,11 @@ fn every_written_text_of_a_room_is_drawn_with_the_chosen_emoji(cx: &mut TestAppC
         sent_as: SentAs::Text,
     };
     row.reply = Some(Arc::new(ReplyPreview {
+        shown: QuoteShown::Own,
         sender: Some(kyubi_matrix::account::rows::UserKey(77)),
         sender_name: "Replied \u{2728}".to_owned(),
-        face: kyubi_matrix::account::avatars::Face::default(),
-        body: Some("quoted \u{1f919}".to_owned()),
+        text: Some(QuoteText::Said("quoted \u{1f919}".to_owned())),
+        ..ReplyPreview::default()
     }));
     row.reactions = vec![Reaction {
         key: FLAG.to_owned(),

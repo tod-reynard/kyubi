@@ -32,23 +32,23 @@ use kyubi_automation_proto::{
     CompletionSnapshot, ConfirmSnapshot, ConnectionSnapshot, CreateJoinSnapshot, DISCOVERY_DIR,
     DeedSnapshot, DeletionSnapshot, DeviceSnapshot, DevicesSnapshot, Discovery,
     EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
-    FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InboxRowSnapshot,
-    InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot, LogOutline,
-    LogRowSnapshot, ManageLineSnapshot, MemberSnapshot, MetadataSnapshot, NewTabEntrySnapshot,
-    NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot,
-    PersonDeviceSnapshot, PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
+    FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InCommonSnapshot,
+    InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot,
+    LogOutline, LogRowSnapshot, ManageLineSnapshot, MemberSnapshot, MetadataSnapshot,
+    NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel,
+    PanelSnapshot, PersonDeviceSnapshot, PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
     PollDraftSnapshot, PoolRowSnapshot, ProfileSnapshot, QuietDialogSnapshot, RailSnapshot,
     RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot,
     Response, RichSnapshot, RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL,
     SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
     SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot,
-    ViewerSnapshot,
+    ViewerSnapshot, VimSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
 use kyubi_core::network::UrlParts;
 use kyubi_ui::snapshot::{
-    CompletionSnap, EmojiPickerSnap, ModelSnap, NodeSnap, UnsentSnap, WorkspaceSnap,
+    CompletionSnap, EmojiPickerSnap, ModelSnap, NodeSnap, UnsentSnap, VimSnap, WorkspaceSnap,
 };
 use kyubi_ui::workspace::{CommandSnap, RoomsSnap};
 use kyubi_ui::{ActionAnswer, Stage};
@@ -1130,6 +1130,7 @@ fn rich(r: &kyubi_ui::snapshot::RichSnap) -> RichSnapshot {
         details: r.details.iter().map(|d| (*d).to_owned()).collect(),
         image: r.image.map(str::to_owned),
         file: r.file.map(str::to_owned),
+        text: r.text.map(str::to_owned),
         metadata: r.metadata.as_ref().map(|m| MetadataSnapshot {
             state: m.state.to_owned(),
             open: m.open,
@@ -1138,6 +1139,7 @@ fn rich(r: &kyubi_ui::snapshot::RichSnap) -> RichSnapshot {
             asks_chat: m.asks_chat,
             kinds: m.kinds.iter().map(|k| (*k).to_owned()).collect(),
         }),
+        quote: r.quote.map(str::to_owned),
     }
 }
 
@@ -1168,6 +1170,14 @@ fn completion_snapshot(menu: &CompletionSnap, clear: Option<&RevealPermit>) -> C
         kind: menu.kind.to_owned(),
         entries: menu.entries.iter().map(|e| shown(e, clear)).collect(),
         selected: menu.selected,
+    }
+}
+
+/// The mode of a composer, for the wire.
+fn vim_snapshot(vim: &VimSnap) -> VimSnapshot {
+    VimSnapshot {
+        mode: vim.mode.to_owned(),
+        pending: vim.pending.clone(),
     }
 }
 
@@ -1318,6 +1328,8 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
             panel: v.panel,
             row: v.row.map(|row| format!("msg:{row}")),
             image: v.image.to_owned(),
+            text: v.text.map(str::to_owned),
+            line: v.line,
             scale: v.scale,
             nth: v.nth,
             count: v.count,
@@ -1382,6 +1394,13 @@ fn convert_broadcast(snap: &kyubi_ui::workspace::BroadcastSnap) -> BroadcastSnap
             waiting: run.waiting,
         }),
         unsent: snap.unsent,
+    }
+}
+
+fn common_snapshot((all, listed): &(usize, Vec<u64>)) -> InCommonSnapshot {
+    InCommonSnapshot {
+        all: *all,
+        listed: listed.iter().map(|room| format!("room:{room}")).collect(),
     }
 }
 
@@ -1494,6 +1513,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             deletion,
             unsent,
             completion,
+            vim,
             command,
             rooms,
             emoji_picker,
@@ -1516,6 +1536,10 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     space: i.space,
                     inviter: i.inviter,
                     reason_chars: i.reason_chars,
+                    verified: i.verified.map(str::to_owned),
+                    encrypted: i.encrypted,
+                    rooms: common_snapshot(&i.rooms),
+                    spaces: common_snapshot(&i.spaces),
                     sending: i.sending.map(str::to_owned),
                 })
             }),
@@ -1580,6 +1604,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             completion: completion
                 .as_ref()
                 .map(|c| Box::new(completion_snapshot(c, clear))),
+            vim: vim.as_ref().map(vim_snapshot),
             command: command
                 .as_ref()
                 .map(|c| Box::new(command_snapshot(c, clear))),
@@ -1809,6 +1834,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             deletion,
             unsent,
             completion,
+            vim,
             command,
             rooms,
             emoji_picker,
@@ -1867,6 +1893,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             completion: completion
                 .as_ref()
                 .map(|c| Box::new(completion_snapshot(c, clear))),
+            vim: vim.as_ref().map(vim_snapshot),
             command: command
                 .as_ref()
                 .map(|c| Box::new(command_snapshot(c, clear))),

@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 
 use kyubi_automation_proto::{
     CommandSnapshot, CompletionSnapshot, EmojiPickerSnapshot, LinkAskSnapshot, NodeSnapshot,
-    PanelModel, PanelSnapshot, RoomsSnapshot, RowSnapshot, Snapshot, UnsentSnapshot,
+    PanelModel, PanelSnapshot, RoomsSnapshot, RowSnapshot, Snapshot, UnsentSnapshot, VimSnapshot,
 };
 use kyubi_core::ctl::{FocusRef, NodeSeen, PanelSeen};
 use serde_json::{Value, json};
@@ -124,6 +124,8 @@ pub(crate) fn tree(snapshot: &Snapshot) -> Node {
         window = window.child(
             node.attr("panel", viewer.panel.to_string())
                 .attr("image", viewer.image.clone())
+                .attr_opt("text", viewer.text.clone())
+                .attr_opt("line", viewer.line.map(|line| line.to_string()))
                 .attr_opt("scale", viewer.scale.map(|scale| scale.to_string()))
                 .attr_opt("place", place),
         );
@@ -204,7 +206,9 @@ fn rich_attrs(article: Node, row: &RowSnapshot) -> Node {
         .flag("shortened", rich.shortened)
         .attr_opt("spoilers", rich.spoilers.clone())
         .attr_opt("image", rich.image.clone())
+        .attr_opt("quote", rich.quote.clone())
         .attr_opt("file", rich.file.clone())
+        .attr_opt("text_file", rich.text.clone())
 }
 
 /// A link's question, while it waits.
@@ -338,6 +342,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             deletion,
             unsent,
             completion,
+            vim,
             command,
             rooms,
             emoji_picker,
@@ -417,6 +422,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             if let Some(completion) = completion {
                 panel = panel.child(completion_node(completion));
+            }
+            if let Some(vim) = vim {
+                panel = panel.child(vim_node(vim));
             }
             if let Some(command) = command {
                 panel = panel.child(command_node(command));
@@ -667,6 +675,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             deletion,
             unsent,
             completion,
+            vim,
             command,
             rooms,
             emoji_picker,
@@ -717,6 +726,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             if let Some(completion) = completion {
                 panel = panel.child(completion_node(completion));
+            }
+            if let Some(vim) = vim {
+                panel = panel.child(vim_node(vim));
             }
             if let Some(command) = command {
                 panel = panel.child(command_node(command));
@@ -1745,6 +1757,15 @@ fn completion_node(menu: &CompletionSnapshot) -> Node {
             list.child(Node::new("option", entry.clone()).flag("selected", n + 1 == menu.selected));
     }
     list
+}
+
+/// The mode of a composer with Vim's keys, and the keys that wait.
+fn vim_node(vim: &VimSnapshot) -> Node {
+    let mut node = Node::new("status", format!("{} mode", vim.mode));
+    if !vim.pending.is_empty() {
+        node = node.attr("pending", vim.pending.clone());
+    }
+    node
 }
 
 /// The slash command a composer holds.

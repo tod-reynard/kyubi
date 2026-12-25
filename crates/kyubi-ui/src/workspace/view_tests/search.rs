@@ -30,7 +30,7 @@ use super::super::context_menu_tests::{click, drawn};
 use super::super::room_info::actions as info;
 use super::super::search::actions as search;
 use super::super::{PanelKind, SettingsOf, Workspace};
-use super::{workspace, workspace_in, workspace_of};
+use super::{vim_workspace as workspace, vim_workspace_of as workspace_of, workspace_in};
 use crate::a11y::Pressables;
 use crate::snapshot::ModelSnap;
 

@@ -39,10 +39,8 @@ pub(super) enum Run {
     Levels,
     /// Turn "do not disturb" off.
     EndDoNotDisturb,
-    /// Open the settings at the one with this key.
+    /// Open the settings at the one with this key, on the account's tab.
     OpenSetting(&'static str),
-    /// The same, to change what the account itself says.
-    OpenAccountSetting(&'static str),
     /// Only close the dialog.
     Close,
 }

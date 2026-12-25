@@ -554,6 +554,10 @@ and asks `kyubi-core::egress`. The core's rule:
 - refuse a hop from `https` to `http`, unless the next host ends in
   `.onion` (onion homeservers use `http://`, so `https_only(true)` is
   not an option);
+- refuse a hop from or to an onion host written with trailing dots
+  ([D822](architecture.md#decision-records); proved as
+  [EG-28](verification.md#redirect-hops) on 2026-12-23, not yet tested
+  in the shell);
 - refuse a hop to a host the client's route does not cover: on an
   isolated slot, any other host, because that slot's credentials and
   circuit belong to one destination;
@@ -1119,6 +1123,11 @@ enough to prove.
   on every slot.
 - `http://` is accepted only when the host ends in `.onion`. Every other
   homeserver must use `https://`.
+- An onion host written with trailing dots, `name.onion.`, is refused
+  under every policy, because C tor would hand it to an exit relay as an
+  ordinary name ([D822](architecture.md#decision-records); proved as
+  [NP-10](verification.md#account-policy-and-accepted-urls) on
+  2026-12-23, tested in `kyubi-matrix`'s `tests/policy.rs`).
 - Such an account can only use `tor` or `tor-external`, and nothing
   falls back to the clear web (fail-closed rule 4).
 - The versions check and password login work end to end against an
@@ -1690,9 +1699,11 @@ kyubi clears its toast history on exit and when notifications are turned
 off (decided, [D62](architecture.md#decision-records)). Marking toasts
 to expire on reboot is an open gap: kyubi posts through GPUI's
 `SystemNotification`, whose Windows code does not set `ExpiresOnReboot`
-(checked in `gpui-pre-windows` 0.3.14, 2026-12-05).
-*Built (2026-12-05):* each window's notifier posts what
-`kyubi_core::notify::decide_notification` returns
+(checked in `gpui-pre-windows` 0.3.14, 2026-12-05; upstream wait
+`gpui-notification-reboot`). Nor does it tell of a toast that was
+dismissed or has expired, so its record here stays (upstream wait
+`gpui-notification-dismissed`). *Built (2026-12-05):* each window's
+notifier posts what `kyubi_core::notify::decide_notification` returns
 ([TODO.md](../TODO.md), desktop notifications), and kyubi clears its
 toast history with `ToastNotificationHistory::ClearWithId` on exit and
 after a settings write leaves `notifications.enabled` off. A
@@ -1754,6 +1765,8 @@ off does, on Windows (item 15).
   title names the room, by its `m.room.name` alone, at every level.
 - `notifications.images` (room scope, default `false`). Showing an
   avatar would mean writing a decrypted image file for the OS to read.
+  It does nothing yet, since GPUI's notifications take no image
+  (upstream wait `gpui-notification-image`).
 - The OS is never handed a URL to fetch.
 
 **Settings sync.** Off by default. Application-scope settings are never
@@ -1896,12 +1909,12 @@ is open.
 |---|---|---|---|---|---|---|---|---|---|---|
 | 1 | Client-Server API after login: sync, sending, keys, profile, account data, token refresh and account-management requests to the OAuth issuer, RTC transport discovery, and the server facts read again on each account's own timer (`/capabilities` only for a key a module's gate names, none in this release; [Q235](open-questions.md#for-the-user)). Since 2026-12-23 also a sliding sync request of kyubi's own for image packs under their older names, at most one in ten minutes for a room (D511) | the account's homeserver (the OAuth issuer may be another host it names) | TCP | To the homeserver: everything in [Adversaries](#adversaries). With `direct`, the real address. With `proxy`, the proxy operator sees the homeserver's host and `User-Agent: matrix-rust-sdk` (D23) in each `CONNECT` ([Fingerprinting](#fingerprinting)) | account slot | account slot | proxy | direct | on | D6 |
 | 2 | Before an account exists: server discovery (`.well-known/matrix/client`, then `/versions`) and the login itself (OAuth client registration, authorization-server metadata, token exchange, QR-login rendezvous, password `/login`). After a password login the onboarding client also gives the account a cross-signing identity if it has none, before the account's client starts (since 2026-12-02): device and one-time keys, a key query for the user, the cross-signing keys with the server's password challenge answered, and their signatures. The first key backup version is created by the account's client (row 1, since 2026-12-17) ([Cross-signing bootstrap](accounts-and-crypto.md#cross-signing-bootstrap)). A login that gave another user than the one typed is logged out again, before any of that is sent (since 2026-12-17, D96), and so is one that was stopped or could not be kept, in one `/logout` (since 2026-12-22, D310) | the account's homeserver (the server name's domain, the host it delegates to, and the OAuth issuer and rendezvous server it names) | TCP | To the domain owner: an address and a time, and that someone is considering this server; then the login, whose client metadata and device name are rows 40 and 41 | throwaway slot | throwaway slot | proxy | direct | on submit, after the policy is chosen ([Onboarding](#network-policies)) | P |
-| 3 | Authenticated media and avatars, including CDN redirects | the account's homeserver (and a CDN it redirects to) | TCP | Media ID and time, to the homeserver or CDN. The homeserver fetches remote media, so the remote server sees only the homeserver's address, but it learns when the homeserver first fetched each item: with autoload on, roughly when someone there first read it (inferred). Since 2026-12-22 also the previews of images in messages (D190): an unencrypted image's thumbnail, or an encrypted image's file or encrypted thumbnail, when its row is first drawn; and the whole file of a message, when the user saves it or opens it in the media viewer (D300, D301). Since 2026-12-23 also the thumbnails of stickers, custom emoji and custom reactions, when the row is first drawn, and of the pictures of image packs, when a picker or the `:` menu first draws them (D510 to D512). They are not encrypted, so the homeserver can tell which one a message in an encrypted room showed. Since 2026-12-23, only where the user sets `privacy.media.check_own` to `fetch`, also each picture of up to 8 MiB that the account itself sent, once, after a random wait of half a minute to five minutes, to look for metadata in it (D581): the homeserver has the file, but sees the whole of it fetched where a small copy was drawn, a habit that can help it recognise kyubi | account slot | account slot | proxy | direct | `privacy.media.autoload = joined`, `privacy.media.check_own = downloaded` | D6 |
+| 3 | Authenticated media and avatars, including CDN redirects | the account's homeserver (and a CDN it redirects to) | TCP | Media ID and time, to the homeserver or CDN. The homeserver fetches remote media, so the remote server sees only the homeserver's address, but it learns when the homeserver first fetched each item: with autoload on, roughly when someone there first read it (inferred). Since 2026-12-22 also the previews of images in messages (D190): an unencrypted image's thumbnail, or an encrypted image's file or encrypted thumbnail, when its row is first drawn; and the whole file of a message, when the user saves it or opens it in the media viewer (D300, D301). Since 2026-12-23 also a text file of at most 256 KiB, for the first lines on its card, under the same setting as an image's preview and after the same random delay (D570). Since 2026-12-23 also the thumbnails of stickers, custom emoji and custom reactions, when the row is first drawn, and of the pictures of image packs, when a picker or the `:` menu first draws them (D510 to D512). They are not encrypted, so the homeserver can tell which one a message in an encrypted room showed. Since 2026-12-23, only where the user sets `privacy.media.check_own` to `fetch`, also each picture of up to 8 MiB that the account itself sent, once, after a random wait of half a minute to five minutes, to look for metadata in it (D581): the homeserver has the file, but sees the whole of it fetched where a small copy was drawn, a habit that can help it recognise kyubi | account slot | account slot | proxy | direct | `privacy.media.autoload = joined`, `privacy.media.check_own = downloaded` | D6 |
 | 4 | Server-side URL previews, `/preview_url` | the account's homeserver, which then fetches the site | TCP | The URL, to the homeserver. The site sees the homeserver's address and the timing | account slot | account slot | proxy | direct | off; never in encrypted rooms | P |
 | 5 | OAuth and SSO authorization page | the operating system: the browser contacts the homeserver's authorization server | TCP, outside kyubi | The real address, the browser's User-Agent and fingerprint. MAS derives a device name from that User-Agent (row 41). With a `logo_uri`, kyubi's project host would see them too, so none is set (D23; [Login without leaving Tor](#login-without-leaving-tor)). The browser's way back is a listener on `127.0.0.1`, which any local program can reach while the form waits, and whose port nobody else can take until the login ends (D311) | never opened: copy, paste back (a QR code is not built) | as `tor` | opened in the browser after a warning that it bypasses the proxy; copy, paste back | opened in the browser; copy, paste back | when the user presses the form's button for the page; and at an identity reset whose server wants an approval ([D390](architecture.md#decision-records)): the panel shows the page's address and a press opens or copies it by the link rules | D311 (built 2026-12-22) |
 | 6 | Tor bootstrap, directory, guards, bridges, pluggable transports | a third party: the Tor network | TCP; a pluggable transport may use other protocols | The real address, to the guard or bridge, by design. That Tor is in use, unless a bridge hides it. A pluggable transport reveals what its own design does, which differs per transport: snowflake, for example, also reaches a broker through a domain front, STUN servers over UDP and volunteer WebRTC proxies, and transport binaries resolve names through the system resolver (inferred; see each transport's documentation, [Q30](open-questions.md#for-the-user)) | the `kyubi-tor` helper | the user's Tor, outside kyubi | n/a | n/a | while a `tor` account runs | D5 |
 | 7 | Resolving the proxy's host name | the operating system: the system resolver | DNS, outside the proxy | The proxy's host name, to the local resolver | n/a: the host is `127.0.0.1` | warning; an IP literal avoids it | warning; an IP literal avoids it | n/a | as entered | P |
-| 8 | Certificate revocation and AIA fetches by the platform verifier | the operating system, contacting a CA | the OS's own stack | The real address, to the CA; with OCSP, the certificate and so the homeserver | prevented: local roots, `tls_certs_only` | prevented | prevented | allowed | fixed | P, [Q76](open-questions.md#settled-by-a-test-or-prototype) |
+| 8 | Certificate revocation and AIA fetches by the platform verifier | the operating system, contacting a CA | the OS's own stack | The real address, to the CA; with OCSP, the certificate and so the homeserver | prevented: local roots, `tls_certs_only` | prevented | prevented | allowed; prevented while `network.direct.ipv4_only` is on (EG-29) | fixed | P, [Q76](open-questions.md#settled-by-a-test-or-prototype) |
 | 9 | A link opened in the system browser | the operating system: the browser contacts a third party | outside kyubi | The real address, the browser's fingerprint, the URL and the time of the click, to the site | copy only | copy only | after a confirmation showing the full URL and warning that the browser bypasses the proxy | after a confirmation showing the full URL | per click | P |
 | 10 | Permalinks: `matrix.to` and `matrix:` | none | none | Nothing: parsed locally, never fetched; a permalink `shift-y` copies is written from the store alone, its routing servers the SDK's `Room::route` over the room's server ACL and joined members (since 2026-12-13) ([Links and permalinks](#matrix-leak-controls)) | none | none | none | none | fixed | P |
 | 11 | Client-side URL previews or oEmbed | a third party | TCP | The address or exit, the full URL, the User-Agent and the time, to the site; oEmbed adds a second provider | isolated slot | isolated slot | proxy | direct | absent; if added, off and fetched only from the composer | P |
@@ -1979,11 +1992,18 @@ homeserver for that one event as it was sent
 homeserver which event the user inspected and when, and sends no
 receipt. Nothing else asks, and an ask that failed is made again only
 when the panel is opened again; the request is retried briefly
-(`RequestConfig::short_retry`). The members view asks the account's own
-homeserver for a room's members (`GET /rooms/{roomId}/members`, part of
-row 1, through `Room::members`) when the store does not hold them all,
-as with lazy-loaded members, only when the user opens the view; when
-they refresh it, or have acted on members of a room whose list is open
+(`RequestConfig::short_retry`). A reply on screen whose replied-to
+message neither the timeline nor the device holds asks the account's own
+homeserver for that one message (the same request, row 1,
+`kyubi_matrix::account::quotes`, D690), once, in its account's turn of
+the queue for older messages (D332): it tells that homeserver that a
+reply to the message was on screen at about that time, which loading
+pages of messages does not say ([Q980](open-questions.md#for-the-user)),
+and sends no receipt. The members view asks the account's own homeserver
+for a room's members (`GET /rooms/{roomId}/members`, part of row 1,
+through `Room::members`) when the store does not hold them all, as with
+lazy-loaded members, only when the user opens the view; when they
+refresh it, or have acted on members of a room whose list is open
 (D470), it asks whatever the store holds. A Manage view (row 56) asks in
 the same way when it opens, and again before a server access list is
 saved. The composer's menu of people asks as the member list does when
@@ -2146,7 +2166,7 @@ it.
 |---|---|
 | 1 | `kyubi_matrix::account::build_client` and the private `kyubi_matrix::account::build_client_telling` it shares with `login_password`, `kyubi_net::make_http_client`, `kyubi_matrix::account::actor::start`; and `kyubi_matrix::account::removal::sign_out` (since 2026-12-07: the actor's `SignOut` command calls the SDK's logout on the account's own client, which is the matrix-auth `/logout` or, for an OAuth session, token revocation at the account's OAuth issuer, row 1's account-management destination); and `kyubi_matrix::account::image_packs::request` (since 2026-12-23: the image packs under their older names, at most once in ten minutes for a room, D511); and `kyubi_matrix::account::missed::ask` (since 2026-12-23: a room's older messages where a sync answer was cut short, one room at a time, without the user opening it, so the homeserver sees that the client was running and asked, D432); and `kyubi_matrix::account::identity_reset::ask_own_user` and `ask_and_sign` (since 2026-12-23: a `/keys/query` for the account's own user 5 seconds after it came online, and up to two for a device that reads as unverified and could sign itself, with the signature's upload if the server lacks it, D393, D396) |
 | 2 | `kyubi_matrix::account::adding::start` (every login of the app, since 2026-12-22) and `kyubi_matrix::account::login_password` (the tests' and probes'), through `kyubi_matrix::account::login::onboard`, `kyubi_matrix::account::login::password`, `kyubi_matrix::account::login::publish` and `kyubi_matrix::account::login::browser_page`; `kyubi_matrix::account::build_client` |
-| 3 | `kyubi_matrix::account::build_client` (media travels on the account's client); since 2026-12-22 also `kyubi_matrix::account::downloads::fetch` (a file the user saves, D300) and `kyubi_matrix::account::downloads::view` (the image the media viewer shows, D301); since 2026-12-23 also `kyubi_matrix::account::file_facts::check` (the account's own pictures, D581). Stickers, custom emoji and the pictures of packs take the way of image previews (D510) |
+| 3 | `kyubi_matrix::account::build_client` (media travels on the account's client); since 2026-12-22 also `kyubi_matrix::account::downloads::fetch` (a file the user saves, D300) and `kyubi_matrix::account::downloads::view` (the image the media viewer shows, D301); since 2026-12-23 also `kyubi_matrix::account::file_facts::check` (the account's own pictures, D581) and `kyubi_matrix::account::texts::fetched` (a text file for its card and for the viewer, D570). Stickers, custom emoji and the pictures of packs take the way of image previews (D510) |
 | 5 | `kyubi_ui::workspace::link_opener::open_in_browser`, from the login form's button and its action `OpenPage`, where `login_page` allows it (AA-7); `kyubi_net::loopback::bind` (`LoopbackListener`, the listener the browser comes back to) |
 | 29 | `kyubi_matrix::account::spaces::page` (`/hierarchy`, which the homeserver fetches over federation for a remote space) and `kyubi_matrix::account::spaces::join` (a join over a space child's `via` servers) and `kyubi_matrix::account::spaces::preview` (the room summary of a child the account has not joined, over its `via` servers), and `kyubi_matrix::account::links::join` (since 2026-12-07: a join over the `via` servers a Matrix link names, or of the room an alias resolves to, only after the user confirms the link's question, or presses "Join" for an address in the navigator's dialog, D177, or runs `/join`, whose `--via` names the servers and whose `--reason` goes with the join), and `kyubi_matrix::account::links::named` (since 2026-12-22: `GET /directory/room/{alias}` for a link the user follows, only where a joined room claims its alias; 10 s, no retry), on the account's own client |
 | 6 | `kyubi_net::tor::start` (the supervisor, which spawns `tor/kyubi-tor`; arti makes the connections) |
@@ -2163,7 +2183,7 @@ it.
 | 46 | `kyubi_matrix::account::attachments::upload` (the only call of the SDK's upload and attachment methods, under the core's `AttachmentPermit`, with the send-as permit and the processed item; called by the actor for one room, and since 2026-12-23 through `kyubi_matrix::account::broadcast::queue_file` and for a thread through `kyubi_matrix::account::threads::queue_reply`), after `kyubi_matrix::account::attachments::prepare` (the processing step, which sends nothing), on the account's own client |
 | 47 | `kyubi_matrix::account::links::start_dm` (the one call of the SDK's `create_dm`, on the account's own client), from `kyubi_matrix::account::links::start_chat` for a link, the navigator's dialog or `/msg` and from `kyubi_matrix::account::members::command` for the members view's question (its start-chat command), each only when the core's `link_opens` answers `Chat`, which it does only for a confirmed question or the dialog's button |
 | 48 | `kyubi_media::ffmpeg::run` (since 2026-12-12: the one place kyubi starts ffmpeg, with an empty environment, from the methods `still_to_png` and `remux` of `Ffmpeg`, which refuse a `tor` or `tor-external` account), reached only from `kyubi_media::process::process` where the core's `attachment_action` answers an ffmpeg action. The account actor (`kyubi_matrix::account::attachments::settings`) gives it no ffmpeg yet, so nothing in the running client reaches it |
-| 1 | also `kyubi_matrix::account::search::load_older` (since 2026-12-22: loading older messages for a search pages back through one room, the `/messages` request scrolling back makes; the query is in no request, D360) |
+| 1 | also `kyubi_matrix::account::search::load_older` (since 2026-12-22: loading older messages for a search pages back through one room, the `/messages` request scrolling back makes; the query is in no request, D360); `kyubi_matrix::account::quotes::fetch` (since 2026-12-23: the one message a reply on screen answers, where neither the timeline nor the device holds it, once, D690) |
 | 49 | `kyubi_matrix::account::new_room::create` (the one call of the SDK's `create_room` in the app; `create_dm` is row 47's), from the actor's command to create a room, which only the navigator's dialog sends, on the account's own client |
 | 50 | `kyubi_matrix::account::membership::join` (the one call of the SDK's `join_room_by_id`), from `kyubi_matrix::account::membership::accept` for the actor's command to change a membership, and from its command to join a room, which nothing in the window sends, on the account's own client |
 | 51 | `kyubi_matrix::account::membership::leave` (the one function that leaves a room, under the core's `LeavePermit`), from the actor's command to change a membership and, for the rooms the user ticked in a space's leave question, from `kyubi_matrix::account::membership::leave_listed`, on the account's own client |
@@ -2358,7 +2378,7 @@ kyubi does about it (**proposed** unless marked):
 | WebRTC ICE candidates: host candidates carry LAN and global IPv6 addresses, server-reflexive candidates the public address a STUN server saw | No calls on Tor accounts (decided by D6 and D16; mechanisms proposed). Any calls module uses relay-only ICE over TURN-TLS or TCP ([Calls](#calls)). libwebrtc, as LiveKit ships it, does no mDNS obfuscation of host candidates (`GetMdnsResponder()` returns null) |
 | UDP of any kind under a Tor policy | Refused by the egress decision (D16). `kyubi-socks` rejects `UDP ASSOCIATE`. A test fails if any UDP socket opens under a Tor policy |
 | DNS sent to the local resolver | kyubi's own names resolve at the proxy (`socks5h`, [DNS](#dns)). The OS's own lookups are outside kyubi |
-| IPv6 outside an IPv4-only VPN | Under `tor`, `tor-external` and `proxy`, kyubi connects only to the configured endpoint. A `direct` account follows the OS's routing, so its connections can leave over IPv6 from the real address, unless the opt-in IPv4-only setting is on: then the egress permit restricts `direct` clients to IPv4 ([D43](architecture.md#decision-records), from [Q104](open-questions.md#for-the-user)). Built (M4, 2026-12-01): an `Ipv4` permit (EG-15) makes `make_http_client` bind to `0.0.0.0`, and hyper-util then keeps only IPv4 destinations; `crates/kyubi-net/tests/family.rs` shows such a client refuses `[::1]` and reaches `localhost` over IPv4 only, while an unbound client reaches `[::1]`. The setting is read once at startup |
+| IPv6 outside an IPv4-only VPN | Under `tor`, `tor-external` and `proxy`, kyubi connects only to the configured endpoint. A `direct` account follows the OS's routing, so its connections can leave over IPv6 from the real address, unless the opt-in IPv4-only setting is on: then the egress permit restricts `direct` clients to IPv4 ([D43](architecture.md#decision-records), from [Q104](open-questions.md#for-the-user)). Built (M4, 2026-12-01): an `Ipv4` permit (EG-15) makes `make_http_client` bind to `0.0.0.0`, and hyper-util then keeps only IPv4 destinations; `crates/kyubi-net/tests/family.rs` shows such a client refuses `[::1]` and reaches `localhost` over IPv4 only, while an unbound client reaches `[::1]`. The setting is read once at startup. The operating system's revocation fetches are not kyubi's sockets, so EG-29 (proved and tested 2026-12-23) refuses them while the setting is on; a link opened in the browser follows the OS's routing |
 | Split tunnelling and per-application VPN exclusions | Not preventable from inside kyubi. The documentation says that `direct` means whatever route the OS picks |
 | Fetches delegated to the OS: certificate revocation, the browser, `ShellExecute` of a link, notification images, webviews | Never delegated without a decision: local roots for Tor and proxy accounts (Q76), copy-only links on Tor accounts, no notification images, no webview |
 | OS connectivity checks, time sync, updates | Not preventable; out of scope |
@@ -3106,8 +3126,9 @@ becomes `AttachmentSource::File`.
 file pasted into the composer, and a file dropped on the timeline, open
 the review panel. A pasted picture has no name to keep. A Windows
 screenshot arrives as a bitmap and is made a PNG before the pipeline
-sees it. GPUI 0.3.0 gives no copied file on Linux, only the text beside
-it (its X11 and Wayland clipboards, read 2026-12-22).
+sees it. GPUI 0.3.0 gives no copied file on Linux (upstream wait
+`gpui-clipboard-types`), only the text beside it (its X11 and Wayland
+clipboards, read 2026-12-22).
 
 ### The pre-send review panel
 
@@ -4059,6 +4080,17 @@ first
 ([accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account)).
 Nothing of it is written beside the text on the clipboard, where every
 other program could read it.
+
+*Vim's registers, designed 2026-12-23
+([D562](architecture.md#decision-records)).* With `keymap.modal = "vim"`
+the composers of one account share registers, which hold message text.
+They are in memory alone, go when the account does, are seen by no other
+account, and never reach a log, a snapshot or a key context. A yank goes
+to the clipboard as a plain copy of that account, under the rules of
+this section, unless it names another register. What is deleted, changed
+or replaced by a put stays out of the clipboard unless `"+` or `"*` is
+named, since a clipboard history would keep every deleted word. A put
+from the clipboard is a paste, with the question of D351.
 
 *Plain copies, built 2026-12-15 (M6).* A message's source, a permalink
 and a link are no secrets and are copied unmarked through

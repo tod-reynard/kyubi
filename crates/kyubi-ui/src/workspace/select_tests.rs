@@ -50,7 +50,10 @@ impl AccountHandle for Quiet {
 fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
-        crate::keymap::bind_preset(cx, kyubi_settings::groups::KeymapPreset::VimLike);
+        crate::keymap::bind_preset(
+            cx,
+            kyubi_settings::groups::Keymap::vim(kyubi_settings::groups::KeymapPreset::Standard),
+        );
     });
     let (workspace, cx) = cx.add_window_view(Workspace::new);
     super::contract_tests::hold(&workspace, cx);
@@ -252,11 +255,8 @@ fn select_row_selects_a_listed_row_of_the_focused_timeline(cx: &mut TestAppConte
 
     cx.dispatch_action(crate::accounts::SelectRow { row: 99 });
     cx.run_until_parked();
-    assert_eq!(
-        selected(cx),
-        Some(RowKey(6)),
-        "an unlisted row moves nothing"
-    );
+    // What a press or a script does next is for the row it named (B615).
+    assert_eq!(selected(cx), None, "an unlisted row leaves none selected");
 }
 
 /// The centre's root split, by the name its dividers' IDs carry, and its

@@ -36,7 +36,7 @@ use kyubi_core::profiles::{
 };
 use kyubi_core::settings::DEFAULT_PROFILE;
 use kyubi_matrix::account::actor::{AccountHandle, Command};
-use kyubi_matrix::account::manager::{ClientSettings, Listing, RestoreInputs, WindowsRead};
+use kyubi_matrix::account::manager::{ClientSettings, Listing, RestoreInputs, Seeds, WindowsRead};
 use kyubi_matrix::storage::AcctId;
 use kyubi_matrix::storage::keys::random_seed;
 use kyubi_settings::edit::EditOp;
@@ -330,6 +330,8 @@ pub struct Stage {
     /// Where servers see each profile's accounts come from, as of the last
     /// time the switcher opened or a profile started or stopped.
     exits: BTreeMap<String, Vec<Exit>>,
+    /// What a quit draws its delays from: the OS, or a test's own numbers.
+    pub(crate) seeds: Seeds,
     quitting: bool,
     /// Whether an account is on its way from one profile to another. No
     /// profile starts or stops meanwhile: one that did could miss the
@@ -386,6 +388,7 @@ impl Stage {
             asked: None,
             hidden_since: None,
             exits: BTreeMap::new(),
+            seeds: Box::new(random_seed),
             quitting: false,
             moving: false,
             pressed_shut: false,
@@ -1319,7 +1322,7 @@ impl Stage {
                 profile: ProfileRef::new(*raw),
                 // Without a seed they stop together, which nothing here can
                 // mend: a quit is never refused.
-                seed: random_seed().unwrap_or(0),
+                seed: (self.seeds)().unwrap_or(0),
             });
         }
         let steps = profiles::quit_schedule(&draws);

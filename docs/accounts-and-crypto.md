@@ -46,6 +46,7 @@ source for this document. Claims marked *[inferred]* were not.
   - [What each account owns](#what-each-account-owns)
   - [Building an account's Client](#building-an-accounts-client)
   - [Store configuration with many accounts](#store-configuration-with-many-accounts)
+  - [One kyubi per data directory](#one-kyubi-per-data-directory)
 - [Account lifecycle](#account-lifecycle)
   - [States](#states)
   - [Adding an account](#adding-an-account)
@@ -270,9 +271,18 @@ answered).
 
 The SDK's default cross-process store lock
 (`CrossProcessLockConfig::MultiProcess`, holder `"main"`) stays as it
-is. kyubi runs one process per data directory and takes a
-single-instance lock on `<data>` at startup, so two kyubi processes
-never sync the same account.
+is.
+
+### One kyubi per data directory
+
+kyubi runs one process per data directory. At startup, before it reads
+the settings or asks for a key, it takes the operating system's lock on
+`<data>/kyubi.lock` and holds it until its accounts have ended, so two
+kyubi processes never sync the same account or write over each other's
+account list ([D790](architecture.md#decision-records), built
+2026-12-23: `kyubi_platform::hold_instance`). A start that finds the
+lock held waits eight seconds for a kyubi that may be quitting, then
+says that kyubi is already running and ends.
 
 ## Account lifecycle
 
@@ -988,7 +998,10 @@ sends from the wrong account.
    `never`) has a timeline or thread panel of another account ask before
    that text is pasted there ([D351](architecture.md#decision-records)).
    By default only accounts of different profiles ask. When to ask is
-   the core's `CopyNote`.
+   the core's `CopyNote`. Vim's registers belong to one account, so text
+   gets from one account to another through the clipboard alone, and a
+   put from it asks as a paste does
+   ([D562](architecture.md#decision-records)).
 
 *Built, 2026-12-22 (items 6 and 7, D350 and D351, both proposed).* The
 gate is `kyubi_matrix::account::read_only`, whose `match` names every
@@ -1055,8 +1068,9 @@ the core's `do_not_disturb`, and the loop that serves the actors'
 settings lookups ends a timed one whose minutes are over before it
 resolves anything, so an event that arrives after the end is not
 silenced while the timer waits for its next tick. Each window's status
-line says when a timed one has ended. GPUI has no taskbar badge, and
-mute has no setting yet ([Q148](open-questions.md#for-the-user)).
+line says when a timed one has ended. GPUI has no taskbar badge
+(upstream wait `gpui-taskbar-badge`), and mute has no setting yet
+([Q148](open-questions.md#for-the-user)).
 *Built (2026-12-23, [D432][dr]):* where several messages of a room
 arrive at once, the sync brings the newest alone and says that it was
 cut short. The account then asks for the others

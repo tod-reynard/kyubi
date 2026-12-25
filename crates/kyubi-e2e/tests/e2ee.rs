@@ -293,6 +293,7 @@ impl Account {
             | AccountEvent::DatabaseShut
             | AccountEvent::Recovery(_)
             | AccountEvent::Backup(_)
+            | AccountEvent::Identities
             | AccountEvent::ServerFacts(_)
             | AccountEvent::RoomFacts { .. }
             | AccountEvent::Notification(_)
@@ -307,10 +308,12 @@ impl Account {
             | AccountEvent::Profile(_)
             | AccountEvent::Avatar { .. }
             | AccountEvent::Preview { .. }
+            | AccountEvent::TextPreview { .. }
             | AccountEvent::FileFacts { .. }
             | AccountEvent::ImagePacks { .. }
             | AccountEvent::Threads(_)
             | AccountEvent::Pins(_)
+            | AccountEvent::Quotes { .. }
             | AccountEvent::Focused(_)
             | AccountEvent::Members(_)
             | AccountEvent::Moderation(_)
@@ -2366,7 +2369,10 @@ async fn msc4268_invite_shares_history_with_the_invitee() {
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
-    assert_eq!(why.as_deref(), Some("for the plans"));
+    assert_eq!(
+        why.as_ref().map(|why| why.text.as_str()),
+        Some("for the plans")
+    );
     invitee.join(at_invitee).await;
     invitee.open(at_invitee);
     // The join imports the history keys only if the inviter's to-device
@@ -2848,6 +2854,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
         .ask(|done| Command::React {
             send_as: SendAs::new(as_b),
             room: at_b,
+            thread: None,
             row,
             target: Target {
                 acct: as_b,

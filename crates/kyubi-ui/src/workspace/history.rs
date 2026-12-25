@@ -81,7 +81,7 @@ impl Workspace {
         }
         let typing = self.composer_has_keys(self.layout.focused_panel(), window, cx);
         if self.bring_back(window, cx, |l| l.jump(back)) && typing {
-            self.focus_composer(window, cx);
+            self.focus_composer_as_left(window, cx);
         }
     }
 
@@ -90,7 +90,7 @@ impl Workspace {
     /// nowhere leaves the keys where they are.
     fn jump_by_mouse(&mut self, back: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
         if !self.holds_the_keys() && self.bring_back(window, cx, |l| l.jump(back)) {
-            self.focus_composer(window, cx);
+            self.focus_composer_as_left(window, cx);
         }
     }
 

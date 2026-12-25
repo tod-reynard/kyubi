@@ -84,10 +84,11 @@ change.
   swap, rotate, flip axis, collapse, zoom, resize, equalize, tabs, and
   directional focus movement. All layout state lives in `kyubi-core`;
   `kyubi-ui` reconciles GPUI entities from it.
-- **Full keyboard control.** A default keymap of single chords, with a
-  modal `vim-like` and a chord-only `standard` preset beside it,
-  fuzzy-ranked command palette (`:`), `which-key` overlay for pending
-  key sequences, and hint mode (`f`).
+- **Full keyboard control.** A default keymap of single chords with a
+  chord-only `standard` preset beside it, optional Vim keys with a modal
+  composer on top of either (`keymap.modal = "vim"`), fuzzy-ranked
+  command palette (`:`), `which-key` overlay for pending key sequences,
+  and hint mode (`secondary-j`, which is `ctrl-j`, or `cmd-j` on macOS).
 - **Themes.** Built-in light and dark themes that follow the operating
   system's appearance or the `appearance.mode` setting, with their own
   bundled typefaces and contrast checked by the verified core.
@@ -127,7 +128,7 @@ change.
   revocation fetches are disallowed, per-hop redirect checks, and
   optional IPv4-only binding.
 - **Built-in Tor helper (`tor/kyubi-tor`, `tor/kyubi-socks`).** Separate
-  Cargo workspace embedding `arti-client` 0.48 behind a Verus-verified
+  Cargo workspace embedding `arti-client` 0.49 behind a Verus-verified
   local SOCKS5 bridge with per-account circuit isolation and fail-closed
   routing for `tor` and `tor-external` accounts.
 - **Wire parity and leak checks.** No kyubi-specific device name,

@@ -51,6 +51,9 @@
 //! setting is set in ([`settings_search`]). For a copy of a message's text:
 //! which parts of the stretch are copied as text, and which stand for a
 //! masked spoiler ([`copied`]).
+//! For Vim keys: what a key means in the composer's modes, what a command
+//! does to a text, its caret and the registers, and the counts outside text
+//! ([`vim`]).
 //! For the panel of one person: what it asks the homeserver, which rooms are
 //! mutual, whether a device reads what the account sends, and where a long
 //! text is cut ([`person`]).
@@ -73,6 +76,10 @@
 //! and why a message or a room does or does not notify ([`quiet`]). For
 //! received files: what opening a message does, whether the media viewer
 //! fetches an image whole, which body is accepted, and its zoom ([`received`]).
+//! For a text file: whether a file claims to be one, when it is fetched and
+//! which body is accepted, how its bytes are read, which characters are named
+//! because they cannot be seen, the rows it is drawn in, and how much of it is
+//! rendered and highlighted ([`text_file`]).
 //! For a message sent to several rooms: which rooms a flag or the picker names,
 //! through which account each goes, whether the user is asked first, and in
 //! which order they are sent ([`broadcast`]); and whether a room's send queue
@@ -106,15 +113,18 @@
 //! moves in the menu and in the emoji grid, and when a draft is shown, stored
 //! and mirrored ([`completion`]). For slash commands: what the text behind a
 //! command's name says by its table of flags, what the word at the caret is,
-//! and whom a word or a pattern names ([`command`]). For the sidebar of a
-//! timeline panel: whether its room's members or threads are drawn, beside the
-//! messages or over them, and what the lists' buttons and keys leave of it
-//! ([`room_sidebar`]). For image packs: which are listed and in which order,
-//! what an image of one is for, what a custom emoji is called, and when a
-//! room's packs are asked for again ([`image_packs`]). For the command palette:
-//! which commands it lists for what is typed, and in which order
-//! ([`command_search`]). For the reactions to a message: which keys are shown
-//! as one, who is counted for it, and what a press on one does ([`reactions`]).
+//! and whom a word or a pattern names ([`command`]). For the feature modules'
+//! switches: whether a module without one or with one runs, whether what it
+//! shows in a room is offered there, and that an event of a module that is not
+//! active leaves a trace ([`switch`]). For the sidebar of a timeline panel:
+//! whether its room's members or threads are drawn, beside the messages or over
+//! them, and what the lists' buttons and keys leave of it ([`room_sidebar`]).
+//! For image packs: which are listed and in which order, what an image of one
+//! is for, what a custom emoji is called, and when a room's packs are asked for
+//! again ([`image_packs`]). For the command palette: which commands it lists
+//! for what is typed, and in which order ([`command_search`]). For the
+//! reactions to a message: which keys are shown as one, who is counted for it,
+//! and what a press on one does ([`reactions`]).
 //!
 //! For settings that are sealed: which of an account's files counts at its
 //! start and when an old plain one may go, and what becomes of a save, and of
@@ -123,6 +133,9 @@
 //! For what a file gives away: which files are looked at for metadata, which
 //! are downloaded for that, which of the values found reach the window, and
 //! when the user is warned or a message marked ([`exposure`]).
+//!
+//! For the quote over a reply: when the message it answers is asked of the
+//! homeserver, what came of it, and what is shown ([`replied`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -274,6 +287,8 @@ pub mod registry;
 
 pub mod renderer;
 
+pub mod replied;
+
 pub mod rich_text;
 
 pub mod room_list;
@@ -304,9 +319,13 @@ pub mod status_bar;
 
 pub mod storage;
 
+pub mod switch;
+
 pub mod switcher;
 
 pub mod sync_restart;
+
+pub mod text_file;
 
 pub mod theme;
 
@@ -317,6 +336,8 @@ pub mod timeline;
 pub mod timeline_list;
 
 pub mod timing;
+
+pub mod vim;
 
 pub mod wrong_account;
 

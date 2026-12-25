@@ -315,7 +315,7 @@ impl Workspace {
             membership: self
                 .nav_entry(row.room)
                 .map_or("joined", |e| membership_name(e.membership)),
-            latest: self.nav_latest(row.room),
+            latest: self.nav_latest(row.room).map(|line| line.said()),
         }
     }
 }

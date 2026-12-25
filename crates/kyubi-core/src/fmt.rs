@@ -1277,6 +1277,7 @@ impl fmt::Debug for crate::egress::Denial {
             .field("require_tor", &self.require_tor)
             .field("tor_operating_system", &self.tor_operating_system)
             .field("proxy_revocation", &self.proxy_revocation)
+            .field("ipv4_only_revocation", &self.ipv4_only_revocation)
             .field("direct_udp", &self.direct_udp)
             .field("onboarding_destination", &self.onboarding_destination)
             .field("onboarding_udp", &self.onboarding_udp)
@@ -1477,7 +1478,12 @@ impl fmt::Debug for crate::egress::PreviewFetch {
 
 // What opening a message does and the viewer's zoom (RF-7 to RF-11): a kind
 // and a scale, which name nothing.
-debug_variants!(crate::received::MessageFile { None, Image, Other });
+debug_variants!(crate::received::MessageFile {
+    None,
+    Image,
+    Text,
+    Other
+});
 debug_variants!(crate::received::Opens {
     Viewer,
     Save,
@@ -1562,6 +1568,7 @@ impl fmt::Debug for crate::network::PolicyRefusals {
             .field("require_tor", &self.require_tor)
             .field("tor_over_tor", &self.tor_over_tor)
             .field("proxy_port", &self.proxy_port)
+            .field("onion_trailing_dot", &self.onion_trailing_dot)
             .finish()
     }
 }
@@ -2335,6 +2342,7 @@ impl fmt::Debug for crate::egress::HopRefusals {
             .field("unsplit", &self.unsplit)
             .field("downgrade", &self.downgrade)
             .field("off_onion", &self.off_onion)
+            .field("onion_trailing_dot", &self.onion_trailing_dot)
             .field("other_host", &self.other_host)
             .field("too_many", &self.too_many)
             .finish()
@@ -5394,8 +5402,8 @@ debug_variants!(crate::room_tree::Presence {
     Visible
 });
 
-// The navigator's orders (RO-1 to RO-8). A room's name is content: its length
-// is written, never its text.
+// The navigator's orders and the line of a room's latest message (RO-1 to
+// RO-9). A room's name is content: its length is written, never its text.
 debug_variants!(crate::room_order::RoomOrder {
     Recent,
     Name,
@@ -5403,6 +5411,19 @@ debug_variants!(crate::room_order::RoomOrder {
 });
 
 debug_variants!(crate::room_order::WriteScope { Account, Profile });
+
+debug_variants!(crate::room_order::LatestSays {
+    Message,
+    Emote,
+    Happening,
+    Invitation
+});
+
+debug_variants!(crate::room_order::LatestNames {
+    Nobody,
+    Before,
+    Begins
+});
 
 // A space's own order (SO-1 to SO-8). A state names no space, and a user's
 // own values are not written.
@@ -8083,6 +8104,61 @@ impl fmt::Debug for crate::saved_layouts::Named {
     }
 }
 
+// Text files (TF-1 to TF-21): kinds, sizes and places, never the text.
+debug_variants!(crate::text_file::TextClaim {
+    Nothing,
+    Text,
+    Markdown
+});
+debug_variants!(crate::text_file::TextFetch {
+    Stored,
+    Fetch,
+    NotLoaded,
+    TooLarge,
+    NotText
+});
+debug_variants!(crate::text_file::TextCode {
+    Utf8,
+    Utf16Le,
+    Utf16Be
+});
+debug_variants!(crate::text_file::CharShown { Itself, Tab, Named });
+debug_variants!(crate::text_file::MarkdownView {
+    Rendered,
+    TooLarge,
+    TooDeep,
+    TooMuchHtml
+});
+
+impl fmt::Debug for crate::text_file::SentText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SentText")
+            .field("claimed", &self.claimed)
+            .field("refused", &self.refused)
+            .field("pending", &self.pending)
+            .field("size", &self.size)
+            .field("opened", &self.opened)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::text_file::TextRow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TextRow")
+            .field("from", &self.from)
+            .field("to", &self.to)
+            .field("line", &self.line)
+            .field("first", &self.first)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::text_file::RowModel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RowModel").finish_non_exhaustive()
+    }
+}
+
 debug_variants!(crate::levels::Level {
     All,
     Mentions,
@@ -8123,6 +8199,85 @@ impl fmt::Debug for crate::levels::RoomLevel {
             .finish()
     }
 }
+
+// The message a reply answers (RP-1 to RP-12): what became of it and the
+// shell's own number for it, never an event, a name or a text.
+debug_variants!(crate::replied::Found {
+    Readable,
+    Undecryptable,
+    Deleted
+});
+
+impl fmt::Debug for crate::replied::Answer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Found(found) => f.debug_tuple("Found").field(found).finish(),
+            Self::Refused => f.write_str("Refused"),
+            Self::Failed => f.write_str("Failed"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::replied::Stage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Looking => f.write_str("Looking"),
+            Self::NotAsked => f.write_str("NotAsked"),
+            Self::Asked { again } => f.debug_struct("Asked").field("again", again).finish(),
+            Self::Readable => f.write_str("Readable"),
+            Self::Undecryptable => f.write_str("Undecryptable"),
+            Self::Deleted => f.write_str("Deleted"),
+            Self::Refused => f.write_str("Refused"),
+            Self::Failed => f.write_str("Failed"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::replied::Input {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Device(found) => f.debug_tuple("Device").field(found).finish(),
+            Self::Turn { busy } => f.debug_struct("Turn").field("busy", busy).finish(),
+            Self::Press { busy } => f.debug_struct("Press").field("busy", busy).finish(),
+            Self::Answer(answer) => f.debug_tuple("Answer").field(answer).finish(),
+            Self::Online => f.write_str("Online"),
+            Self::Deleted => f.write_str("Deleted"),
+            Self::Key => f.write_str("Key"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::replied::Replied {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Replied").field(&self.stage()).finish()
+    }
+}
+
+impl fmt::Debug for crate::replied::Quoted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Quoted")
+            .field("number", &self.number)
+            .field("stage", &self.stage)
+            .finish()
+    }
+}
+
+debug_variants!(crate::replied::QuoteShown {
+    Loading,
+    Own,
+    Pooled,
+    Undecryptable,
+    Deleted,
+    Ignored,
+    Refused,
+    Failed
+});
+debug_variants!(crate::replied::DraftStep {
+    Send,
+    AskFirst,
+    Wait,
+    Refuse
+});
 
 // Sealed settings (SD-1 to SD-8): what was found and what is done, no text.
 debug_variants!(crate::sealed_settings::SealedFound {
@@ -8560,6 +8715,343 @@ impl fmt::Debug for crate::reactions::Press {
             Self::Send => f.write_str("Send"),
             Self::TakeBack { keys } => f.debug_struct("TakeBack").field("keys", keys).finish(),
         }
+    }
+}
+
+// Vim keys (VI-1 to VI-22). A key, a find, a piece and a cell can hold a
+// character of the draft, so none is written; places, counts, the names of
+// registers and of brackets are.
+debug_variants!(crate::vim::Mode {
+    Insert,
+    Normal,
+    Visual,
+    VisualLine,
+    Replace
+});
+debug_variants!(crate::vim::Operator {
+    Delete,
+    Change,
+    Yank,
+    Indent,
+    Outdent,
+    Swap,
+    Lower,
+    Upper
+});
+debug_variants!(crate::vim::InsertAt {
+    Caret,
+    After,
+    FirstText,
+    LineEnd,
+    Below,
+    Above
+});
+debug_variants!(crate::vim::Then {
+    Nothing,
+    Undo,
+    Redo,
+    Repeat,
+    Send,
+    Palette,
+    Search,
+    Leave,
+    Above
+});
+debug_variants!(crate::vim::Reach {
+    Before,
+    Through,
+    Lines
+});
+
+impl fmt::Debug for crate::vim::Cell {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Cell")
+            .field("class", &self.class)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::vim::Find {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Find")
+            .field("back", &self.back)
+            .field("till", &self.till)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::vim::Motion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Left => f.write_str("Left"),
+            Self::Right => f.write_str("Right"),
+            Self::Up => f.write_str("Up"),
+            Self::Down => f.write_str("Down"),
+            Self::LineStart => f.write_str("LineStart"),
+            Self::FirstText => f.write_str("FirstText"),
+            Self::LineEnd => f.write_str("LineEnd"),
+            Self::TextStart => f.write_str("TextStart"),
+            Self::TextEnd => f.write_str("TextEnd"),
+            Self::Word { big } => f.debug_struct("Word").field("big", big).finish(),
+            Self::WordEnd { big } => f.debug_struct("WordEnd").field("big", big).finish(),
+            Self::WordBack { big } => f.debug_struct("WordBack").field("big", big).finish(),
+            Self::ParaNext => f.write_str("ParaNext"),
+            Self::ParaBack => f.write_str("ParaBack"),
+            Self::Match => f.write_str("Match"),
+            Self::Find(find) => f.debug_tuple("Find").field(find).finish(),
+            Self::FindAgain { back } => f.debug_struct("FindAgain").field("back", back).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::vim::Object {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Word { big } => f.debug_struct("Word").field("big", big).finish(),
+            Self::Quote(mark) => f.debug_tuple("Quote").field(mark).finish(),
+            Self::Bracket(open) => f.debug_tuple("Bracket").field(open).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::vim::Target {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Motion(motion) => f.debug_tuple("Motion").field(motion).finish(),
+            Self::Lines => f.write_str("Lines"),
+            Self::Object { object, around } => f
+                .debug_struct("Object")
+                .field("object", object)
+                .field("around", around)
+                .finish(),
+            Self::Selection => f.write_str("Selection"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::vim::Act {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Move(motion) => f.debug_tuple("Move").field(motion).finish(),
+            Self::Operate(operator, target) => f
+                .debug_tuple("Operate")
+                .field(operator)
+                .field(target)
+                .finish(),
+            Self::Select { object, around } => f
+                .debug_struct("Select")
+                .field("object", object)
+                .field("around", around)
+                .finish(),
+            Self::Put { before } => f.debug_struct("Put").field("before", before).finish(),
+            Self::Insert(at) => f.debug_tuple("Insert").field(at).finish(),
+            Self::ReplaceWith(_) => f.write_str("ReplaceWith(..)"),
+            Self::SwapCase => f.write_str("SwapCase"),
+            Self::Join => f.write_str("Join"),
+            Self::Undo => f.write_str("Undo"),
+            Self::Redo => f.write_str("Redo"),
+            Self::Repeat => f.write_str("Repeat"),
+            Self::Visual { lines } => f.debug_struct("Visual").field("lines", lines).finish(),
+            Self::SwapEnds => f.write_str("SwapEnds"),
+            Self::Overtype => f.write_str("Overtype"),
+            Self::Escape => f.write_str("Escape"),
+            Self::Send => f.write_str("Send"),
+            Self::Palette => f.write_str("Palette"),
+            Self::Search => f.write_str("Search"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::vim::Command {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Command")
+            .field("count", &self.count)
+            .field("register", &self.register)
+            .field("act", &self.act)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::vim::Key {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Char(_) => f.write_str("Char(..)"),
+            Self::Escape => f.write_str("Escape"),
+            Self::Enter => f.write_str("Enter"),
+            Self::Backspace => f.write_str("Backspace"),
+            Self::Delete => f.write_str("Delete"),
+            Self::Left => f.write_str("Left"),
+            Self::Right => f.write_str("Right"),
+            Self::Up => f.write_str("Up"),
+            Self::Down => f.write_str("Down"),
+            Self::Home => f.write_str("Home"),
+            Self::End => f.write_str("End"),
+            Self::Redo => f.write_str("Redo"),
+            Self::Other => f.write_str("Other"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::vim::Stage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Start => f.write_str("Start"),
+            Self::Register => f.write_str("Register"),
+            Self::G => f.write_str("G"),
+            Self::Find { back, till } => f
+                .debug_struct("Find")
+                .field("back", back)
+                .field("till", till)
+                .finish(),
+            Self::Replace => f.write_str("Replace"),
+            Self::Object { around } => f.debug_struct("Object").field("around", around).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::vim::Pending {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Pending")
+            .field("count", &self.count)
+            .field("register", &self.register)
+            .field("op", &self.op)
+            .field("op_count", &self.op_count)
+            .field("stage", &self.stage)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::vim::Press {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Wait(pending) => f.debug_tuple("Wait").field(pending).finish(),
+            Self::Cancel => f.write_str("Cancel"),
+            Self::Do(command) => f.debug_tuple("Do").field(command).finish(),
+            Self::NotMine => f.write_str("NotMine"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::vim::Goal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Column(column) => f.debug_tuple("Column").field(column).finish(),
+            Self::End => f.write_str("End"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::vim::Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Place")
+            .field("mode", &self.mode)
+            .field("caret", &self.caret)
+            .field("anchor", &self.anchor)
+            .field("goal", &self.goal)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::vim::Piece {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Old(at) => f.debug_tuple("Old").field(at).finish(),
+            Self::Swap(at) => f.debug_tuple("Swap").field(at).finish(),
+            Self::Lower(at) => f.debug_tuple("Lower").field(at).finish(),
+            Self::Upper(at) => f.debug_tuple("Upper").field(at).finish(),
+            Self::New(_) => f.write_str("New(..)"),
+            Self::Put(at) => f.debug_tuple("Put").field(at).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::vim::Edit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Edit")
+            .field("from", &self.from)
+            .field("to", &self.to)
+            .field("with", &self.with)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::vim::Span {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Span")
+            .field("from", &self.from)
+            .field("to", &self.to)
+            .field("lines", &self.lines)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::vim::Outcome {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Outcome")
+            .field("edit", &self.edit)
+            .field("yank", &self.yank)
+            .field("place", &self.place)
+            .field("then", &self.then)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::vim::Stores {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Stores")
+            .field("named", &self.named)
+            .field("zero", &self.zero)
+            .field("unnamed", &self.unnamed)
+            .field("clipboard", &self.clipboard)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::vim::Source {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unnamed => f.write_str("Unnamed"),
+            Self::Named(name) => f.debug_tuple("Named").field(name).finish(),
+            Self::Clipboard => f.write_str("Clipboard"),
+            Self::Nothing => f.write_str("Nothing"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::vim::Again {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Keep => f.write_str("Keep"),
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Do(command) => f.debug_tuple("Do").field(command).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::vim::Steps {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Steps")
+            .field("back", &self.back)
+            .field("ahead", &self.ahead)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::vim::Mark {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Mark(..)")
+    }
+}
+
+impl fmt::Debug for crate::vim::Change {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Change").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::vim::Done {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Done").finish_non_exhaustive()
     }
 }
 

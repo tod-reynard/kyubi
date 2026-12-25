@@ -36,7 +36,7 @@ use super::super::quiet::NO_HOURS;
 use super::super::stage_tests::{Config, connect, show, staged};
 use super::super::{PanelKind, Workspace};
 use super::rich::html_row;
-use super::{model, workspace_in, workspace_of};
+use super::{model, vim_workspace_of, workspace_in, workspace_of};
 use crate::notify::actions::{
     ConfirmMarkAll, FilterArg, MarkAllRead, MarkRead as MarkReadAction, OpenInbox, OpenNextUnread,
     OpenSelected, PreviewSelected, Select, SelectLast, SetFilter, ToggleRead,
@@ -949,7 +949,7 @@ fn it_works_by_mouse_alone(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_selected_rows_room_is_muted(cx: &mut TestAppContext) {
     let (handles, _) = accounts(1);
-    let (workspace, cx) = workspace_of(cx, handles);
+    let (workspace, cx) = vim_workspace_of(cx, handles);
     act(cx, OpenInbox);
     let mut invited = room(4, "book club", 0, 0);
     invited.membership = Membership::Invited;
