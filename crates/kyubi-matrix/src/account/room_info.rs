@@ -16,9 +16,10 @@
 
 use std::collections::HashMap;
 
+use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::room::history_visibility::HistoryVisibility;
 use matrix_sdk::ruma::events::room::join_rules::JoinRule as SdkJoinRule;
-use matrix_sdk::{Client, Room};
+use matrix_sdk::{Client, Room, RoomState};
 use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinSet};
 use tracing::Instrument as _;
@@ -28,6 +29,7 @@ use super::avatars::Face;
 use super::members::{self, Power, Role};
 use super::rows::{self, Keys, RoomKey};
 use super::spaces::JoinRule;
+use super::topic::{self, Topic};
 
 /// A room info command from the UI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,8 +80,10 @@ impl History {
 pub struct RoomDetails {
     /// Its display name as the SDK computed it.
     pub name: String,
-    /// Its whole topic, if it has one.
-    pub topic: Option<String>,
+    /// Its topic, if it has one.
+    pub topic: Option<Topic>,
+    /// Whether the account may change the topic.
+    pub may_set_topic: bool,
     /// Its avatar and colour seed.
     pub face: Face,
     /// Its main address, if it has one. Text to draw and copy only (D92).
@@ -201,8 +205,9 @@ impl RoomInfos {
                 // Subscribed before the first read, so no change is missed.
                 let mut changes = room.subscribe_info();
                 let mut sent = None;
+                let mut topic = topic::Held::default();
                 loop {
-                    let details = read(&keys, &room).await;
+                    let details = read(&keys, &room, &mut topic).await;
                     // Most changes of what the SDK holds are of a room's
                     // counts, which this view does not show.
                     if sent.as_ref() != Some(&details) && !send(Some(details.clone())) {
@@ -229,18 +234,23 @@ impl RoomInfos {
 }
 
 /// What `room` is, from the account's store alone.
-async fn read(keys: &Keys, room: &Room) -> RoomDetails {
+async fn read(keys: &Keys, room: &Room, topic: &mut topic::Held) -> RoomDetails {
     let own = room
         .get_member_no_sync(room.own_user_id())
         .await
         .ok()
-        .flatten()
-        .map(|member| {
-            (
-                members::role(&member.suggested_role_for_power_level()),
-                members::power(&member),
-            )
-        });
+        .flatten();
+    let joined = room.state() == RoomState::Joined;
+    let may_set_topic = joined
+        && own
+            .as_ref()
+            .is_some_and(|member| member.can_send_state(StateEventType::RoomTopic));
+    let own = own.map(|member| {
+        (
+            members::role(&member.suggested_role_for_power_level()),
+            members::power(&member),
+        )
+    });
     let info = room.clone_info();
     let direct = room.direct_targets_length();
     let avatar = room
@@ -251,7 +261,8 @@ async fn read(keys: &Keys, room: &Room) -> RoomDetails {
         name: room
             .cached_display_name()
             .map_or_else(String::new, |name| name.to_string()),
-        topic: room.topic().filter(|topic| !topic.trim().is_empty()),
+        topic: topic.read(room).await,
+        may_set_topic,
         face: keys.room_face(room.room_id(), avatar.as_deref()),
         address: room.canonical_alias().map(|alias| alias.to_string()),
         id: room.room_id().to_string(),

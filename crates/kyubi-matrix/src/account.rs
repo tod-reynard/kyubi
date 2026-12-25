@@ -82,6 +82,7 @@ pub mod space_edits;
 pub mod spaces;
 pub mod texts;
 pub mod threads;
+pub mod topic;
 pub mod tor_service;
 mod typing;
 pub mod unread;

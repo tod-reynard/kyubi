@@ -748,6 +748,47 @@ async fn settings_are_one_request_each() {
     );
 }
 
+/// A topic is Markdown and is written in every form over what the event
+/// holds, a clear one has no form left, and one that could not be sent
+/// without showing what it hides is not sent (D950).
+#[tokio::test]
+async fn a_topic_is_written_in_every_form() {
+    const TOPIC: &str = "m.room.topic";
+    let f = fixture_with(|held| {
+        held.set(
+            TOPIC,
+            "",
+            json!({
+                "topic": "old",
+                "m.topic": { "m.text": [{ "body": "old" }] },
+                "org.unknown": "kept",
+            }),
+        );
+    })
+    .await;
+    let set = |topic: &str| RoomEdit::Topic(topic.to_owned());
+    assert_eq!(
+        f.edit(set(" *Tea* and trains\n"), None).await,
+        EditAnswer::Done
+    );
+    let written = json!({
+        "topic": "*Tea* and trains",
+        "m.topic": { "m.text": [
+            { "body": "<em>Tea</em> and trains", "mimetype": "text/html" },
+            { "body": "*Tea* and trains" },
+        ] },
+        "org.unknown": "kept",
+    });
+    assert_eq!(f.held.sent(), [(TOPIC.into(), written)]);
+    let hidden = format!("||{}||", "a word ".repeat(9_000));
+    assert_eq!(f.edit(set(&hidden), None).await, EditAnswer::SpoilerTooLong);
+    assert_eq!(f.held.sent(), []);
+    assert_eq!(f.edit(set(" "), None).await, EditAnswer::Done);
+    let sent = f.held.sent();
+    assert_eq!(sent[0].1["topic"], "");
+    assert_eq!(sent[0].1["m.topic"], json!({ "m.text": [{ "body": "" }] }));
+}
+
 /// A new join rule lets in the rooms the user was shown, and none that an
 /// earlier rule left behind unused. The rooms a restricted rule names
 /// already stay, and so does what else is in the event.

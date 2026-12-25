@@ -25,11 +25,13 @@ use kyubi_matrix::account::search::{
 };
 use kyubi_matrix::account::spaces::JoinRule;
 use matrix_sdk::Client;
+use matrix_sdk::ruma::events::AnySyncStateEvent;
 use matrix_sdk::ruma::events::room::history_visibility::HistoryVisibility;
 use matrix_sdk::ruma::events::room::join_rules::JoinRule as SdkJoinRule;
 use matrix_sdk::ruma::events::room::message::{
     RoomMessageEventContent, RoomMessageEventContentWithoutRelation,
 };
+use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{RoomVersionId, UserId, event_id, room_alias_id, room_id, user_id};
 use matrix_sdk::test_utils::mocks::{MatrixMockServer, RoomMessagesResponseTemplate};
 use matrix_sdk_test::JoinedRoomBuilder;
@@ -578,7 +580,11 @@ async fn a_followed_room_is_sent_again_when_it_changes() {
     let room = keys.room(room_id);
     infos.command(RoomInfoCommand::Open { room });
     let read = next(&mut received).await.expect("the room is known");
-    assert_eq!(read.topic.as_deref(), Some("Tea and trains"));
+    let topic = |read: &RoomDetails| {
+        let topic = read.topic.clone()?;
+        Some((topic.text.to_string(), topic.html.map(|h| h.to_string())))
+    };
+    assert_eq!(topic(&read), Some(("Tea and trains".to_owned(), None)));
     assert_eq!(read.address.as_deref(), Some("#tea:hs.test"));
     assert_eq!(read.id, "!info:hs.test");
     assert_eq!(read.join_rule, JoinRule::Invite);
@@ -590,16 +596,32 @@ async fn a_followed_room_is_sent_again_when_it_changes() {
     server
         .sync_room(
             &client,
-            JoinedRoomBuilder::new(room_id).add_state_event(f.room_topic("Tea alone")),
+            JoinedRoomBuilder::new(room_id).add_state_event(
+                Raw::new(&serde_json::json!({
+                    "type": "m.room.topic", "state_key": "", "sender": hana(),
+                    "event_id": "$topic", "origin_server_ts": 2,
+                    "content": {
+                        "topic": "**Tea** alone",
+                        "m.topic": { "m.text": [
+                            { "mimetype": "text/html", "body": "<b>Tea</b> alone" },
+                        ] },
+                    },
+                }))
+                .expect("an event")
+                .cast_unchecked::<AnySyncStateEvent>(),
+            ),
         )
         .await;
     let read = loop {
         let read = next(&mut received).await.expect("still known");
-        if read.topic.as_deref() != Some("Tea and trains") {
+        if topic(&read) != Some(("Tea and trains".to_owned(), None)) {
             break read;
         }
     };
-    assert_eq!(read.topic.as_deref(), Some("Tea alone"));
+    assert_eq!(
+        topic(&read),
+        Some(("Tea alone".to_owned(), Some("<b>Tea</b> alone".to_owned())))
+    );
 
     infos.command(RoomInfoCommand::Open {
         room: keys.room(room_id!("!elsewhere:hs.test")),

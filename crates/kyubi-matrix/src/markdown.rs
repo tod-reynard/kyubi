@@ -1401,8 +1401,17 @@ fn plain_text(input: &[HtmlToken], rich: &RichText, mentions: &BTreeSet<usize>) 
 /// each spoiler, or nothing when the sanitizer kept no text. A link to a
 /// person or a room in Matrix is its text alone, as the message shows it.
 pub(crate) fn without_spoilers(html: &str) -> Option<String> {
-    let tokens = crate::html::tokens(html);
-    let rich = kept(&tokens);
+    said(&crate::html::tokens(html))
+}
+
+/// [`without_spoilers`], or nothing where reading `html` costs more than
+/// [`crate::html::tokens_within`] allows.
+pub(crate) fn said_within(html: &str, most: usize, until: std::time::Instant) -> Option<String> {
+    said(&crate::html::tokens_within(html, most, until)?)
+}
+
+fn said(tokens: &[HtmlToken]) -> Option<String> {
+    let rich = kept(tokens);
     let mentions = rich.tokens().iter().filter_map(|token| match token {
         RichToken::Open {
             kind: Kind::MatrixLink { .. },
@@ -1410,7 +1419,7 @@ pub(crate) fn without_spoilers(html: &str) -> Option<String> {
         } => Some(*source),
         _ => None,
     });
-    let text = plain_text(&tokens, &rich, &mentions.collect());
+    let text = plain_text(tokens, &rich, &mentions.collect());
     (!text.is_empty()).then_some(text)
 }
 

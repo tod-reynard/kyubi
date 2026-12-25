@@ -40,7 +40,6 @@ use matrix_sdk::ruma::events::room::history_visibility::HistoryVisibility;
 use matrix_sdk::ruma::events::room::join_rules::RoomJoinRulesEventContent;
 use matrix_sdk::ruma::events::room::power_levels::{RoomPowerLevels, UserPowerLevel};
 use matrix_sdk::ruma::events::room::server_acl::RoomServerAclEventContent;
-use matrix_sdk::ruma::events::room::topic::RoomTopicEventContent;
 use matrix_sdk::ruma::events::space::child::SpaceChildEventContent;
 use matrix_sdk::ruma::events::{AnySyncStateEvent, StateEventType, SyncStateEvent};
 use matrix_sdk::ruma::room::JoinRule;
@@ -58,7 +57,9 @@ use super::moderation::{
 };
 use super::read_only::ReadOnly;
 use super::rows::{Keys, RoomKey};
+use super::topic::{self, Topic};
 use crate::log_events;
+use crate::markdown::SpoilerTooLong;
 
 /// One of a room's permissions: a power level that something needs, or that
 /// someone has.
@@ -442,7 +443,7 @@ pub struct RoomAdmin {
     /// Its name, where one is set.
     pub name: Option<String>,
     /// Its topic, where one is set.
-    pub topic: Option<String>,
+    pub topic: Option<Topic>,
     /// What the core's edits compare with.
     pub now: RoomNow,
     /// Whether it is in the homeserver's public list; `None` where the
@@ -513,7 +514,7 @@ pub struct LevelChange {
 pub enum RoomEdit {
     /// Its name; empty for none.
     Name(String),
-    /// Its topic; empty for none.
+    /// Its topic, as Markdown (D950); empty for none.
     Topic(String),
     /// Encryption, which cannot be turned off again.
     Encrypt,
@@ -632,6 +633,9 @@ pub enum EditAnswer {
     ShutsOutOwn,
     /// Nothing was sent: there is no space whose members could be let in.
     NoSpace,
+    /// Nothing was sent: the topic hides text and is too long to be sent
+    /// formatted, and as it was typed it would show that text.
+    SpoilerTooLong,
     /// Done.
     Done,
     /// Not done, or not known to be done.
@@ -653,6 +657,7 @@ impl EditAnswer {
             Self::Entry(..) => "entry",
             Self::ShutsOutOwn => "shuts_out_own",
             Self::NoSpace => "no_space",
+            Self::SpoilerTooLong => "spoiler_too_long",
             Self::Done => "done",
             Self::Failed(failure) => failure.name(),
         }
@@ -881,7 +886,7 @@ async fn read(client: &Client, keys: &Keys, room: &Room) -> Result<Box<RoomAdmin
     Ok(Box::new(RoomAdmin {
         space: room.is_space(),
         name: room.name().filter(|name| !name.is_empty()),
-        topic: room.topic().filter(|topic| !topic.is_empty()),
+        topic: topic::Held::default().read(room).await,
         now: now(room, public.unwrap_or(false)),
         listed: public,
         joins: joins_of(room),
@@ -1264,20 +1269,6 @@ fn write_join(
     Ok(())
 }
 
-/// Writes a new topic over `content`, in its rich form too, so that a client
-/// that reads that one does not go on showing the old text.
-fn write_topic(content: &mut Map<String, Value>, topic: &str) -> Result<(), EditAnswer> {
-    match serde_json::to_value(RoomTopicEventContent::new(topic.to_owned())) {
-        Ok(Value::Object(new)) => {
-            // The rich form's name before it was in the specification.
-            content.remove("org.matrix.msc3765.topic");
-            content.extend(new);
-            Ok(())
-        }
-        _ => Err(EditAnswer::Failed(Failure::Refused)),
-    }
-}
-
 /// One change under way.
 struct Change<'a> {
     client: &'a Client,
@@ -1333,7 +1324,8 @@ impl Change<'_> {
             RoomEdit::Name(name) => {
                 content.insert("name".to_owned(), name.trim().into());
             }
-            RoomEdit::Topic(topic) => write_topic(&mut content, topic.trim())?,
+            RoomEdit::Topic(typed) => topic::write(&mut content, typed.trim())
+                .map_err(|SpoilerTooLong| EditAnswer::SpoilerTooLong)?,
             RoomEdit::Join(rule, rooms) => {
                 let rooms: Vec<_> = rooms
                     .iter()
