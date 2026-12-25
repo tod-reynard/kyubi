@@ -736,6 +736,11 @@ impl ManageUi {
             .is_some_and(|s| s.stage == Stage::Asked)
     }
 
+    /// Whether a panel holds what the user typed for `room`.
+    pub(super) fn holds(&self, account: usize, room: RoomKey) -> bool {
+        self.rooms.contains_key(&(account, room))
+    }
+
     /// The background task that panel `panel`'s save goes on as.
     pub(super) fn task(&self, panel: u64) -> Option<u64> {
         let saving = self.panels.get(&panel)?.saving.as_ref()?;

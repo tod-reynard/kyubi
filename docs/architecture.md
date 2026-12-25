@@ -11910,8 +11910,10 @@ in the panel they were typed in, which had to stay open.
   known.
 - **What a person agreed to is judged again after a pause**, like after
   a pause of the server's (D470): the room may have changed meanwhile.
-  The list never grows. A file that is fetched to be saved can be
-  cancelled but not paused, and images that load can be neither.
+  The list never grows. A leave is judged by whether the account is
+  still in the room; what its question warned of is not compared again
+  (**proposed**). A file that is fetched to be saved can be cancelled
+  but not paused, and images that load can be neither.
 - **When the homeserver asks for a pause**, the task waits as long as it
   asks, and the view counts down. Where the server names no time it is
   five seconds. A step that was put off again after five such pauses, or
@@ -11921,9 +11923,11 @@ in the panel they were typed in, which had to stay open.
   holds for all bulk work of that account, and resuming a paused task
   does not cut it short.
 - **One bulk request at a time for an account.** Two bulk commands of
-  one account take turns, request by request, and two accounts do not
-  wait for each other. A paused task holds up nothing, except that a
-  paused message to several rooms is still the profile's one (D132).
+  one account take turns, step by step: what a step reads and what it
+  then sends share one turn, so neither command writes over what the
+  other wrote in between. Two accounts do not wait for each other. A
+  paused task holds up nothing, except that a paused message to several
+  rooms is still the profile's one (D132).
 - **The question goes, the work stays.** The question that was agreed to
   shows the progress as before. It can be sent to the background, and
   closing its panel or starting another command does that by itself.

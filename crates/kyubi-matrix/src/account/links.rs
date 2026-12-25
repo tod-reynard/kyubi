@@ -70,7 +70,7 @@ use matrix_sdk::{Room, RoomState};
 use matrix_sdk_ui::timeline::Timeline;
 use tokio::sync::oneshot;
 
-use super::moderation::{Failure, Sent, Stop, Tries, once, patiently};
+use super::moderation::{Failure, Sent, Stop, Tries, failure, once, patiently};
 use super::notify::ProfileIds;
 use super::read_only::ReadOnly;
 use super::rows::{Keys, RoomKey, RowKey};
@@ -585,11 +585,20 @@ pub async fn join(
     if let Some(reason) = reason {
         return join_with_reason(client, id, via, reason).await;
     }
-    client
-        .join_room_by_id_or_alias(&id, &via)
-        .await
+    let joined = with_the_sdk(client, &id, &via).await;
+    joined
         .map(|room| room.room_id().to_owned())
         .map_err(|_failed| LinkError::JoinFailed)
+}
+
+/// The SDK's join, which for an invitation also takes the history the
+/// inviter shared.
+async fn with_the_sdk(
+    client: &Client,
+    id: &OwnedRoomOrAliasId,
+    via: &[OwnedServerName],
+) -> matrix_sdk::Result<Room> {
+    client.join_room_by_id_or_alias(id, via).await
 }
 
 /// How long a room that was joined with a reason may take to come with the
@@ -642,13 +651,13 @@ async fn join_with_reason(
     Ok(joined)
 }
 
-/// What the account is to the room `id` names, by its store. The homeserver
+/// The room `id` names, where the account's store has it. The homeserver
 /// says which room an alias names, as the SDK's join asks it first, too.
-async fn state_of(
+async fn held(
     client: &Client,
     id: &OwnedRoomOrAliasId,
     stop: &mut Stop,
-) -> Result<Option<RoomState>, Failure> {
+) -> Result<Option<Room>, Failure> {
     let room = match OwnedRoomId::try_from(id.clone()) {
         Ok(room) => room,
         Err(alias) => {
@@ -657,10 +666,17 @@ async fn state_of(
                 let request = request.with_request_config(once());
                 async move { request.await.map_err(Into::into) }
             };
-            patiently(stop, ask).await?.room_id
+            let asked = patiently(stop, ask).await;
+            // Without an answer nothing was joined: that is no doubt.
+            asked
+                .map_err(|failure| match failure {
+                    Failure::Unclear => Failure::Refused,
+                    known => known,
+                })?
+                .room_id
         }
     };
-    Ok(client.get_room(&room).map(|room| room.state()))
+    Ok(client.get_room(&room))
 }
 
 /// How long the SDK's join may take, which sends its request again by itself
@@ -690,6 +706,7 @@ pub async fn join_listed(
 ) -> Result<(), Failure> {
     let mut tries = Tries::new(stop, vec![0]);
     loop {
+        let _kept = tries.stop.keep().await?;
         let (uri, answer) = decide(client, keys, href, true)
             .await
             .map_err(|_unnamed| Failure::UnknownRoom)?;
@@ -704,8 +721,9 @@ pub async fn join_listed(
         }
         read_only.check_account(Act::Join).await?;
         let (id, via) = target(&uri).map_err(|_unnamed| Failure::UnknownRoom)?;
-        let state = state_of(client, &id, &mut tries.stop).await?;
-        let invited = state == Some(RoomState::Invited);
+        let held = held(client, &id, &mut tries.stop).await?;
+        let state = held.as_ref().map(|room| room.state());
+        let invited = held.filter(|room| room.state() == RoomState::Invited);
         match state {
             Some(RoomState::Invited) if reason.is_some() => {
                 return Err(Failure::ReasonForInvitation);
@@ -713,15 +731,21 @@ pub async fn join_listed(
             Some(RoomState::Joined) if reason.is_some() => return Err(Failure::ReasonForJoined),
             _ => {}
         }
-        let sent = if invited {
-            match tries
-                .sdk(JOIN_WAITS, Box::pin(join(client, &uri, None)))
-                .await?
-            {
-                Sent::Got(joined) => {
-                    Sent::Got(joined.map(drop).map_err(|_failed| Failure::Refused)?)
+        let sent = if let Some(room) = invited {
+            let join = Box::pin(with_the_sdk(client, &id, &via));
+            match tries.sdk(JOIN_WAITS, join).await {
+                Ok(Sent::Paused) => Sent::Paused,
+                Ok(Sent::Got(Ok(_joined))) => Sent::Got(()),
+                // What the SDK does after the request may fail, or its
+                // answer be lost: whether the account joined is read from
+                // the room.
+                Ok(Sent::Got(Err(_))) | Err(Failure::Unclear)
+                    if room.state() == RoomState::Joined =>
+                {
+                    Sent::Got(())
                 }
-                Sent::Paused => Sent::Paused,
+                Ok(Sent::Got(Err(error))) => return Err(failure(&error)),
+                Err(failure) => return Err(failure),
             }
         } else {
             let mut request = join_room_by_id_or_alias::v3::Request::new(id);

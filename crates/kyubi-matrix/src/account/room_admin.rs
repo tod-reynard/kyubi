@@ -54,7 +54,7 @@ use tracing::Instrument as _;
 use super::actor::{AccountEvent, Busy, BusyGuard};
 use super::moderation::{
     Failure, ModerationEvent, ROOM_CHANGE, Sent, Standing, Stop, Tries, failure, once, patiently,
-    room_of, state, stopper, write_state,
+    room_of, state, stopper, unread, write_state,
 };
 use super::read_only::ReadOnly;
 use super::rows::{Keys, RoomKey};
@@ -833,6 +833,7 @@ async fn listed(client: &Client, room: &Room, stop: &mut Stop) -> Result<bool, F
         }
     })
     .await
+    .map_err(unread)
 }
 
 /// The room's server access list as the homeserver holds it.
@@ -1471,6 +1472,13 @@ async fn once_made(
     dry: bool,
     tries: &mut Tries,
 ) -> Made {
+    // What is read and what is written go in one turn, so that no other
+    // change of this account's is written over.
+    let _kept = if dry {
+        None
+    } else {
+        Some(tries.stop.keep().await.map_err(EditAnswer::Failed)?)
+    };
     read_only
         .check_room(ROOM_CHANGE, change.room)
         .await

@@ -52,7 +52,7 @@ use super::members::{self, Member};
 use super::read_only::{HeldBack, ReadOnly};
 use super::room_admin::{self, EditAnswer, RoomChange, RoomEvent};
 use super::rows::{Keys, RoomKey, UserKey};
-use super::steer::Turns;
+use super::steer::{Kept, Turns};
 pub use super::steer::{Stop, Stopper, Way, Ways, stopper};
 use crate::log_events;
 use crate::reason::Reason;
@@ -636,7 +636,7 @@ impl Tries {
         request: impl Future<Output = matrix_sdk::Result<T>>,
     ) -> Result<Sent<T>, Failure> {
         let (_turn, waited) = self.stop.turn().await?;
-        if waited {
+        if self.stop.lost() || waited {
             return Ok(Sent::Paused);
         }
         self.tell(Way::Out);
@@ -660,7 +660,7 @@ impl Tries {
         work: impl Future<Output = T>,
     ) -> Result<Sent<T>, Failure> {
         let (_turn, waited) = self.stop.turn().await?;
-        if waited {
+        if self.stop.lost() || waited {
             return Ok(Sent::Paused);
         }
         self.tell(Way::Out);
@@ -707,6 +707,15 @@ where
     }
 }
 
+/// Why an act was not sent whose read failed with `failure`: a read that
+/// got no answer leaves nothing unclear.
+pub(super) const fn unread(failure: Failure) -> Failure {
+    match failure {
+        Failure::Stopped => Failure::Stopped,
+        _ => Failure::Unreadable,
+    }
+}
+
 /// The content of one state event as the homeserver holds it now; `None`
 /// where the room has none.
 pub(super) async fn state(
@@ -736,10 +745,7 @@ pub(super) async fn state(
         }
     })
     .await
-    .map_err(|failure| match failure {
-        Failure::Stopped => Failure::Stopped,
-        _ => Failure::Unreadable,
-    })?;
+    .map_err(unread)?;
     answer
         .map(|content| serde_json::from_str(content.get()).map_err(|_unread| Failure::Unreadable))
         .transpose()
@@ -852,6 +858,15 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
+    /// Keeps the account's turn while a step is judged and sent; a dry run
+    /// sends nothing.
+    async fn keep(&mut self) -> Result<Option<Kept>, Failure> {
+        if self.dry {
+            return Ok(None);
+        }
+        self.stop.keep().await.map(Some)
+    }
+
     /// Whether the user keeps `room` read-only (D350), which holds back
     /// every act its members would see.
     async fn held_back(&self, room: RoomKey) -> Result<(), Failure> {
@@ -902,6 +917,10 @@ impl Run<'_> {
     async fn one(&mut self, at: usize, pair: Pair) -> Answer {
         let mut tries = Tries::new(&self.stop, vec![at]);
         loop {
+            let kept = match self.keep().await {
+                Ok(kept) => kept,
+                Err(failure) => return Answer::Failed(failure),
+            };
             let judged = async {
                 self.held_back(pair.room).await?;
                 let room = room_of(self.client, self.keys, pair.room)?;
@@ -919,7 +938,7 @@ impl Run<'_> {
             };
             match self.send(permit, pair, &room, &mut tries).await {
                 Ok(Sent::Got(())) => return Answer::Done,
-                Ok(Sent::Paused) => {}
+                Ok(Sent::Paused) => drop(kept),
                 Err(failure) => return Answer::Failed(failure),
             }
         }
@@ -956,7 +975,15 @@ impl Run<'_> {
                 let shared = room.invite_user_by_id(&user);
                 match tries.sdk(SHARE_WAITS, Box::pin(shared)).await? {
                     Sent::Paused => return Ok(Sent::Paused),
-                    Sent::Got(sent) => sent.map_err(|_unsent| Failure::HistoryUnshared)?,
+                    Sent::Got(Ok(())) => {}
+                    // One of several requests failed. Only where the last
+                    // one, the invitation, did not arrive is it known that
+                    // nothing was done.
+                    Sent::Got(Err(_)) => match self.membership(pair, room).await {
+                        Ok(Some(Membership::Invited | Membership::Joined)) => {}
+                        Ok(_) => return Err(Failure::HistoryUnshared),
+                        Err(_unread) => return Err(Failure::Unclear),
+                    },
                 }
                 if given.is_some() {
                     self.say_why(pair, room, &user)
@@ -1024,7 +1051,8 @@ impl Run<'_> {
 
     /// Sets the levels of everyone the batch names in one room with one
     /// event, so that no change is written over by the next. The levels are
-    /// read from the homeserver last, just before they are written, and all
+    /// read from the homeserver last, just before they are written and in the
+    /// same turn, and all
     /// is read again after a pause: a level somebody else changed meanwhile
     /// is not put back.
     async fn levels(&mut self, pairs: &[(usize, Pair)]) -> Vec<(usize, Answer)> {
@@ -1051,6 +1079,7 @@ impl Run<'_> {
         let Some((_, first)) = pairs.first() else {
             return Ok(Sent::Got(Vec::new()));
         };
+        let _kept = self.keep().await?;
         self.held_back(first.room).await?;
         let room = room_of(self.client, self.keys, first.room)?;
         let mut memberships = Vec::with_capacity(pairs.len());

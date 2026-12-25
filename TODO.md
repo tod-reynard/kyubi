@@ -5089,9 +5089,7 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       2026-12-23 on its branch: the list, its button in the status bar,
       and commands on people and rooms, a room's settings, broadcasts,
       saved files and slow images in it, with pause, go on, cancel and
-      try again. *Left before it lands:* a walk through the running app
-      by mouse alone and by keyboard alone, the shell-reviewer's review,
-      and the end-to-end tests. *Left after that:*
+      try again. *Left:*
 
       - unfinished commands kept in the sealed session file and offered
         again after a restart (D682); `kyubi-core::tasks::kept` and

@@ -6644,3 +6644,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none known.
 - **Follow-up**: none; an entry to count by, should it fail again.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, rustdoc of kyubi-matrix on the background tasks, slip
+
+- **Check**: `check.yml`'s clippy job, its rustdoc step, on the pushed
+  branch.
+- **Change under test**: `account/steer.rs`, which pauses and cancels
+  bulk commands (D681).
+- **What failed**: the module's public text links to `Turns::put_off`,
+  which is private.
+- **Cause**: clippy and the tests ran before the push, rustdoc did not.
+- **Bug**: none.
+- **Follow-up**: the text names it without a link, and `cargo doc` runs
+  beside clippy before a push from here on.
+- **Model**: `claude-opus-5-6`, in Claude Code.

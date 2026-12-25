@@ -40,7 +40,7 @@ use kyubi_core::tasks::{
     spoken, summary, turns_in,
 };
 use kyubi_matrix::account::moderation::{Failure, Stopper, Way, Ways};
-use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::account::rows::{RoomKey, UserKey};
 use kyubi_matrix::reason::Reason;
 
 use super::acting::{Target, counted};
@@ -220,6 +220,8 @@ pub(super) enum What {
         reason: Option<Reason>,
         /// Whether the list came from a pattern.
         pattern: bool,
+        /// Whether the user chose to invite without the room's history.
+        unshared: bool,
     },
     /// It joins, leaves or changes rooms.
     Rooms {
@@ -509,18 +511,20 @@ impl TasksUi {
                 step.about = About::Unnamed;
             }
         }
+        // It may name somebody of the account, and has been said.
+        self.said = SharedString::default();
     }
 
     /// Whether nothing of an account is kept.
     #[cfg(test)]
     pub(super) fn holds_nothing_of(&self, account: usize) -> bool {
-        self.list.iter().all(|task| {
-            task.account != Some(account)
-                && !task
-                    .steps
-                    .iter()
-                    .any(|s| matches!(s.about, About::Sent { account: of, .. } if of == account))
-        })
+        self.said.is_empty()
+            && self.list.iter().all(|task| {
+                task.account != Some(account)
+                    && !task.steps.iter().any(
+                        |s| matches!(s.about, About::Sent { account: of, .. } if of == account),
+                    )
+            })
     }
 
     /// Brings the rows up to the time `now`, and drops what the core keeps
@@ -610,6 +614,8 @@ pub(super) const fn failed_item(failure: Failure) -> Item {
         Failure::Stopped => Item::NotSent,
         // The invitation is out.
         Failure::ReasonNotSent => Item::Done,
+        // The user's own rule, before anything was sent.
+        Failure::HeldBack(_) => Item::Refused,
         Failure::UnknownRoom
         | Failure::UnknownPerson
         | Failure::Unreadable
@@ -619,8 +625,7 @@ pub(super) const fn failed_item(failure: Failure) -> Item {
         | Failure::HistoryUnshared
         // A question that opens again has the reason to take away.
         | Failure::ReasonForInvitation
-        | Failure::ReasonForJoined
-        | Failure::HeldBack(_) => Item::Failed,
+        | Failure::ReasonForJoined => Item::Failed,
     }
 }
 
@@ -857,6 +862,45 @@ impl Workspace {
             task.work.cut();
             self.task_moved(id, cx);
         }
+    }
+
+    /// The actor of account `account` has ended, or another takes its place.
+    /// A command that has a request there hears of it by the answer that does
+    /// not come. A paused one has none, and must not go on at the next actor
+    /// (D682). Images that loaded there do not come any more.
+    pub(super) fn actor_gone(&mut self, account: usize, cx: &mut Context<'_, Self>) {
+        let paused = |task: &&Task| task.account == Some(account) && task.phase() == Phase::Held;
+        let paused: Vec<u64> = self
+            .tasks
+            .list
+            .iter()
+            .filter(paused)
+            .map(|t| t.id)
+            .collect();
+        for task in paused {
+            self.task_gone(task, cx);
+        }
+        self.previews_let_go(account, cx);
+    }
+
+    /// Whether task `id` was cut off.
+    pub(super) fn was_cut_off(&self, id: u64) -> bool {
+        let task = self.tasks.task(id);
+        task.is_some_and(|task| task.phase() == Phase::Over(Over::Cut))
+    }
+
+    /// Those that task `id`, which acts on people, did not do.
+    pub(super) fn people_left(&self, id: u64) -> Vec<(RoomKey, UserKey)> {
+        let Some(task) = self.tasks.task(id) else {
+            return Vec::new();
+        };
+        let left = task.work.left();
+        left.iter()
+            .filter_map(|at| match &task.steps.get(*at)?.about {
+                About::Person(target) => Some((target.room, target.user)),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Nothing more of task `id` is sent, by its own worker's word: what
@@ -1155,6 +1199,7 @@ impl Workspace {
                 act,
                 reason,
                 pattern,
+                unshared,
             } => {
                 let targets = left
                     .filter_map(|step| match &step.about {
@@ -1176,7 +1221,7 @@ impl Workspace {
                     dry: false,
                     typed: None,
                 };
-                self.act_on_the_rest(id, wanted, window, cx);
+                self.act_on_the_rest(id, (wanted, *unshared), window, cx);
             }
             What::Rooms { act, reason } => {
                 let rooms = left
@@ -1196,7 +1241,11 @@ impl Workspace {
                 let (Some(account), room) = (task.account, *room) else {
                     return;
                 };
+                let held = self.manage.holds(account, room);
                 self.open_manage(account, room, window, cx);
+                if !held {
+                    self.notice = Some("What was not saved is gone: change it again".into());
+                }
             }
             What::Broadcast { .. } => self.retry_broadcast(window, cx),
             What::Save { .. } | What::Images(_) => {}

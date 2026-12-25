@@ -613,17 +613,19 @@ impl Workspace {
     }
 
     /// Asks again about those that the background task `task` did not reach,
-    /// which leaves the list once the user agrees.
+    /// which leaves the list once the user agrees. What they chose of an
+    /// invitation's history (`unshared`) stays chosen.
     pub(super) fn act_on_the_rest(
         &mut self,
         task: u64,
-        wanted: Wanted,
+        (wanted, unshared): (Wanted, bool),
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
         self.act_on_people(wanted, window, cx);
         if let Some(question) = self.acting.question.as_mut() {
             question.task = Some(task);
+            question.unshared = unshared;
         }
     }
 
@@ -744,13 +746,23 @@ impl Workspace {
             .collect();
         let reason = typed(&question.reason, cx);
         let (pattern, before) = (question.pattern, question.task);
+        let unshared = question.unshared;
+        // What an earlier run did not do and this one does not try stays on
+        // the list with it.
+        let others: Vec<(Target, Answer)> = question
+            .listed
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| !places.contains(at))
+            .filter_map(|(_, l)| Some((l.target.clone(), l.answer?)))
+            .collect();
         let batch = Batch {
             act: question.act,
             pairs,
             reason: reason.clone(),
             pattern: question.pattern,
             yes: question.yes,
-            unshared: question.unshared,
+            unshared,
         };
         let (mut stopper, stop) = stopper();
         let (answers, mut come) = tokio::sync::mpsc::unbounded_channel();
@@ -800,17 +812,31 @@ impl Workspace {
             }
             None
         } else {
-            // What is asked about again is this task's from here on.
-            if let Some(before) = before {
-                self.drop_task(before, cx);
-            }
             let what = What::People {
                 act,
                 reason,
                 pattern,
+                unshared,
             };
-            let steps = targets.iter().cloned().map(About::Person).collect();
+            // What is asked about again is this task's from here on.
+            let mut left = Vec::new();
+            if let Some(before) = before {
+                left = self.people_left(before);
+                self.drop_task(before, cx);
+            }
+            let others: Vec<_> = others
+                .into_iter()
+                .filter(|(target, _)| left.contains(&(target.room, target.user)))
+                .collect();
+            let steps = targets
+                .iter()
+                .chain(others.iter().map(|(target, _)| target));
+            let steps = steps.cloned().map(About::Person).collect();
             let task = self.begin_task(Some(account), what, steps, Some(stopper), cx);
+            for (at, (_, answer)) in others.into_iter().enumerate() {
+                let (item, why) = step_of(answer);
+                self.task_heard(task, targets.len() + at, item, why, cx);
+            }
             if let Some(question) = self.acting.question.as_mut() {
                 question.task = Some(task);
             }

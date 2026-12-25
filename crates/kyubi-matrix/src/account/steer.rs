@@ -11,12 +11,13 @@
 //! (BT-8). What is on its way is never taken back.
 //!
 //! An account's requests of this kind go one at a time, over all such work:
-//! each takes the account's lock for its own time and gives it back, and the
-//! lock is handed on in the order it was asked for, so two commands take
-//! turns and none that is paused keeps the other waiting. The pause a
-//! homeserver asks for holds for all of them ([`Turns::put_off`], BT-18).
+//! each step takes the account's lock for what it reads and what it then
+//! sends (`Stop::keep`) and gives it back, and the lock is handed on in the
+//! order it was asked for, so two commands take turns step by step and none
+//! that is paused keeps the other waiting. The pause a
+//! homeserver asks for holds for all of them (`Turns::put_off`, BT-18).
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex as StdMutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use kyubi_core::tasks::{Gate, Wish, gate, put_off};
@@ -100,6 +101,32 @@ pub struct Stop {
     /// The place of the work's first step in the list it is part of.
     first: usize,
     turns: Turns,
+    /// The turn a step keeps, which every clone at one account shares.
+    kept: Arc<StdMutex<Keeps>>,
+}
+
+/// Whether a step keeps the account's turn.
+#[derive(Debug, Default)]
+enum Keeps {
+    /// Each request takes a turn of its own.
+    #[default]
+    Not,
+    /// All of its requests go in this one.
+    Turn(#[expect(dead_code, reason = "held for its drop")] OwnedMutexGuard<()>),
+    /// It was handed on when the user paused: what the step has read may be
+    /// out of date.
+    Lost,
+}
+
+/// The account's turn, kept for all requests of one step ([`Stop::keep`]);
+/// dropping it hands the turn on.
+#[derive(Debug)]
+pub(super) struct Kept(Arc<StdMutex<Keeps>>);
+
+impl Drop for Kept {
+    fn drop(&mut self) {
+        *held(&self.0) = Keeps::Not;
+    }
 }
 
 /// The controls of a piece of work, and what the work asks them with.
@@ -120,6 +147,7 @@ pub fn stopper() -> (Stopper, Stop) {
             ways,
             first: 0,
             turns: Turns::default(),
+            kept: Arc::default(),
         },
     )
 }
@@ -143,6 +171,7 @@ impl Stop {
     /// The same controls at the account whose turns `turns` are.
     pub(super) fn at(mut self, turns: &Turns) -> Self {
         self.turns = turns.clone();
+        self.kept = Arc::default();
         self
     }
 
@@ -220,6 +249,7 @@ impl Stop {
                 Gate::Go => return Ok(waited),
                 Gate::End => return Err(Failure::Stopped),
                 Gate::Hold => {
+                    self.let_go();
                     if self.wish.changed().await.is_err() {
                         return Err(Failure::Stopped);
                     }
@@ -233,22 +263,72 @@ impl Stop {
         }
     }
 
-    /// Waits for the account's turn, for one request. The request goes while
-    /// the turn is held. Also whether the work was paused meanwhile, by the
-    /// user or for the homeserver: a room may have changed since.
+    /// Waits for the account's turn and keeps it for the requests of one
+    /// step: what the step reads and what it then sends. So nothing else of
+    /// this account's changes the room between the two, and a change is not
+    /// written over by one that was read before it. A pause of the user's
+    /// hands the turn on; one the homeserver wants holds for the whole
+    /// account anyway.
+    pub(super) async fn keep(&mut self) -> Result<Kept, Failure> {
+        let (turn, _) = self.in_line().await?;
+        *held(&self.kept) = Keeps::Turn(turn);
+        Ok(Kept(Arc::clone(&self.kept)))
+    }
+
+    /// Hands the turn on that the step keeps.
+    fn let_go(&self) {
+        let mut kept = held(&self.kept);
+        if matches!(*kept, Keeps::Turn(_)) {
+            *kept = Keeps::Lost;
+        }
+    }
+
+    /// Whether the step's turn was handed on since it was kept; once.
+    pub(super) fn lost(&self) -> bool {
+        let mut kept = held(&self.kept);
+        let lost = matches!(*kept, Keeps::Lost);
+        if lost {
+            *kept = Keeps::Not;
+        }
+        lost
+    }
+
+    /// Waits for the turn of one request, which goes while it is held: the
+    /// one the step keeps, or its own. Also whether the work was paused
+    /// meanwhile, by the user or for the homeserver, or the step's turn was
+    /// handed on: a room may have changed since.
     pub(super) async fn turn(&mut self) -> Result<(Turn, bool), Failure> {
+        let mut waited = self.ready().await?;
+        let mut turn = None;
+        if !matches!(*held(&self.kept), Keeps::Turn(_)) {
+            let (own, stood) = self.in_line().await?;
+            turn = Some(own);
+            waited |= stood;
+        }
+        Ok((Turn(turn), waited))
+    }
+
+    /// Stands in line for the account's turn, until a request may go. Also
+    /// whether there was a pause meanwhile.
+    async fn in_line(&mut self) -> Result<(OwnedMutexGuard<()>, bool), Failure> {
         let mut waited = false;
         loop {
+            let mut until = self.turns.0.until.subscribe();
             waited |= self.ready().await?;
             let lock = Arc::clone(&self.turns.0.lock);
             let turn = tokio::select! {
                 turn = lock.lock_owned() => turn,
                 () = self.ended() => return Err(Failure::Stopped),
+                // The homeserver wants a pause, which the view counts down.
+                Ok(()) = until.changed() => {
+                    waited = true;
+                    continue;
+                }
             };
             // Another request may have been put off, or the user have
             // paused, while this one stood in line.
             if self.gate() == Gate::Go {
-                return Ok((Turn(turn), waited));
+                return Ok((turn, waited));
             }
             waited = true;
         }
@@ -280,9 +360,16 @@ impl Stop {
     }
 }
 
-/// The right to send one request; dropping it hands the turn on.
+/// The right to send one request; dropping it hands the turn on, unless the
+/// step keeps it.
 #[derive(Debug)]
-pub(super) struct Turn(#[expect(dead_code, reason = "held for its drop")] OwnedMutexGuard<()>);
+pub(super) struct Turn(
+    #[expect(dead_code, reason = "held for its drop")] Option<OwnedMutexGuard<()>>,
+);
+
+fn held(kept: &StdMutex<Keeps>) -> MutexGuard<'_, Keeps> {
+    kept.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// The turns of one account's requests.
 #[derive(Clone, Debug)]
@@ -423,6 +510,41 @@ mod tests {
         held.go_on();
         paused.await.expect("no panic");
         assert_eq!(sent.lock().expect("no panic").len(), 9);
+    }
+
+    /// A step's reads and what it sends share one turn, a pause of the
+    /// user's hands it on, and the step is told to read again.
+    #[tokio::test]
+    async fn a_step_keeps_its_turn_until_it_is_paused() {
+        let turns = Turns::default();
+        let (a, first) = stopper();
+        let (_b, second) = stopper();
+        let (mut first, mut second) = (first.at(&turns), second.at(&turns));
+        let kept = first.keep().await.expect("it goes on");
+        for _ in 0..2 {
+            let (_turn, waited) = first.turn().await.expect("it goes on");
+            assert!(!waited);
+        }
+        let early = tokio::time::timeout(MOMENT, second.turn()).await;
+        assert!(early.is_err(), "the step is not over");
+
+        a.hold();
+        let (one, other) = tokio::join!(first.turn(), async {
+            let other = tokio::time::timeout(PAUSE, second.turn()).await;
+            a.go_on();
+            other.is_ok_and(|turn| turn.is_ok())
+        });
+        assert!(other, "a paused step holds nothing up");
+        let (turn, waited) = one.expect("it goes on");
+        assert!(waited);
+        assert!(first.lost());
+        assert!(!first.lost(), "it is told once");
+        drop((turn, kept));
+
+        let step = first.keep().await.expect("it goes on");
+        drop(step);
+        let _turn = second.turn().await.expect("it goes on");
+        assert!(!first.lost(), "a step that is over lost nothing");
     }
 
     /// The pause holds for all work of the account, and a sixth one gives

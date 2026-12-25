@@ -36781,12 +36781,13 @@ does what it says, and that what is asked again goes through the
 command's own question.
 
 That two commands of an account take turns is the shell's (D681, F2).
-Each request takes a lock of the account that is given out in the order
-it was asked for, holds it for its own time and gives it back. A task
-asks the gate before it queues for the lock and again when it has it, so
-a paused task never keeps it. The lock names the next one, so there is
-no choice left for the core to make. A test against a mock server is to
-check it.
+Each step takes a lock of the account that is given out in the order it
+was asked for, holds it for what it reads and what it then sends, and
+gives it back. A task asks the gate before it queues for the lock, again
+when it has it and before each request, and gives it up when the user
+has paused; what it read before is then read again. The lock names the
+next one, so there is no choice left for the core to make. A test
+against a mock server is to check it.
 
 That the list is drawn again when `turns_in` says so, and that a line's
 words fit its phase.

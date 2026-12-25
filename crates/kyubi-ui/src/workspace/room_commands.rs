@@ -26,6 +26,7 @@
 use std::cell::Cell;
 use std::fmt::Write as _;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, InteractiveElement, IntoElement as _,
@@ -37,7 +38,7 @@ use kyubi_core::ids::MatrixUri;
 use kyubi_core::moderation::EditRefusal;
 use kyubi_core::tasks::Item;
 use kyubi_feature_api::command_line::{Named, Parsed};
-use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::links::{LinkCommand, LinkOutcome, LinkTarget, link_reply};
 use kyubi_matrix::account::membership::{
     ChangeMembership, MembershipAsk, MembershipChange, MembershipError, MembershipOutcome,
@@ -444,6 +445,51 @@ fn changed(answer: &EditAnswer, agreed: bool) -> (Fate, Item) {
     (Fate::Failed(why), item)
 }
 
+/// Asks `account`'s actor to change `room` as `act` says, steered by
+/// `stop`, or without one what would become of that. `None` where it has
+/// stopped.
+fn ask_to_change(
+    handle: &dyn AccountHandle,
+    room: RoomKey,
+    act: &Act,
+    stop: Option<Stop>,
+) -> Option<tokio::sync::mpsc::UnboundedReceiver<(usize, EditAnswer)>> {
+    let edit = act.edit()?;
+    let (answers, come) = tokio::sync::mpsc::unbounded_channel();
+    let dry = stop.is_none();
+    let command = Command::Moderation(ModerationCommand::Edit {
+        changes: vec![RoomChange {
+            room,
+            edit,
+            agreed: None,
+        }],
+        dry,
+        stop: stop.unwrap_or_else(|| stopper().1),
+        answers,
+    });
+    handle.command(command).is_ok().then_some(come)
+}
+
+/// Asks `account`'s actor to leave `room`, once the user `agreed`, or
+/// what leaving it would lose.
+fn ask_to_leave(
+    handle: &dyn AccountHandle,
+    room: RoomKey,
+    agreed: Option<(Stop, Option<Reason>)>,
+) -> Option<tokio::sync::oneshot::Receiver<MembershipOutcome>> {
+    let (done, answer) = membership_reply();
+    let (stop, reason) = agreed.unzip();
+    let command = Command::ChangeMembership(ChangeMembership {
+        room,
+        ask: MembershipAsk::Leave,
+        confirmed: stop.is_some(),
+        reason: reason.flatten(),
+        stop,
+        done,
+    });
+    handle.command(command).is_ok().then_some(answer)
+}
+
 /// Said of a room whose account stopped before it was asked for.
 const STOPPED: &str = "the account has stopped";
 
@@ -565,7 +611,9 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let (_steers, stop) = stopper();
-        let Some(mut answers) = self.ask_to_change(account, room, &act, Some(stop)) else {
+        let model = self.accounts.get(account).filter(|m| !m.removed);
+        let asked = model.and_then(|m| ask_to_change(&*m.handle, room, &act, Some(stop)));
+        let Some(mut answers) = asked else {
             return self.refuse("Refused: the account has stopped", cx);
         };
         let panel = self.layout.focused_panel().raw();
@@ -599,33 +647,6 @@ impl Workspace {
             });
         })
         .detach();
-    }
-
-    /// Asks `account`'s actor to change `room` as `act` says, steered by
-    /// `stop`, or without one what would become of that. `None` where it has
-    /// stopped.
-    fn ask_to_change(
-        &self,
-        account: usize,
-        room: RoomKey,
-        act: &Act,
-        stop: Option<Stop>,
-    ) -> Option<tokio::sync::mpsc::UnboundedReceiver<(usize, EditAnswer)>> {
-        let edit = act.edit()?;
-        let (answers, come) = tokio::sync::mpsc::unbounded_channel();
-        let dry = stop.is_none();
-        let command = Command::Moderation(ModerationCommand::Edit {
-            changes: vec![RoomChange {
-                room,
-                edit,
-                agreed: None,
-            }],
-            dry,
-            stop: stop.unwrap_or_else(|| stopper().1),
-            answers,
-        });
-        let model = self.accounts.get(account).filter(|m| !m.removed)?;
-        model.handle.command(command).is_ok().then_some(come)
     }
 
     fn join_rooms(
@@ -986,6 +1007,15 @@ impl Workspace {
             .map(|(n, (which, _))| (n, which.clone()))
             .collect();
         let before = question.task.filter(|_| agreed);
+        // What an earlier run did not do, and now cannot be, stays listed.
+        let others: Vec<(Which, String)> = question
+            .rooms
+            .iter()
+            .filter_map(|(which, fate)| match fate {
+                Fate::Failed(why) if before.is_some() => Some((which.clone(), sentence(why))),
+                _ => None,
+            })
+            .collect();
         self.data_revision += 1;
         cx.notify();
         if !agreed {
@@ -998,17 +1028,25 @@ impl Workspace {
         }
         let (mut stopper, mut stop) = stopper();
         let mut ways = stopper.ways();
-        let steps = rooms.iter().map(|(_, which)| About::Room(which.clone()));
-        let steps = steps.collect();
+        let steps = rooms.iter().map(|(_, which)| which);
+        let steps = steps.chain(others.iter().map(|(which, _)| which));
+        let steps = steps.cloned().map(About::Room).collect();
         let what = What::Rooms {
             act: act.clone(),
             reason: reason.clone(),
         };
         let task = self.begin_task(Some(account), what, steps, Some(stopper), cx);
+        for (at, (_, why)) in others.into_iter().enumerate() {
+            self.task_heard(task, rooms.len() + at, Item::Failed, Some(why), cx);
+        }
         if let Some(question) = self.room_commands.question.as_mut() {
             question.task = Some(task);
         }
         self.room_commands.runs += 1;
+        // The actor that has the account now, and no later one: an account
+        // that stops ends the command (D682).
+        let model = self.accounts.get(account).filter(|m| !m.removed);
+        let handle = model.map(|model| Arc::clone(&model.handle));
         cx.spawn_in(window, async move |this, cx| {
             let (mut done, mut failed, mut skipped) = (0, 0, 0);
             let mut gone = false;
@@ -1016,9 +1054,9 @@ impl Workspace {
                 let outcome = if gone {
                     None
                 } else if stop.may_go().await {
-                    let asked = this.update(cx, |this, _| {
+                    let asked = this.update(cx, |_, _| {
                         let steers = Some((stop.step(step), reason.clone()));
-                        this.ask_about_room(account, &act, which, steers)
+                        Self::ask_about_room(handle.as_deref(), &act, which, steers)
                     });
                     let Ok(awaited) = asked else {
                         return;
@@ -1042,6 +1080,11 @@ impl Workspace {
                         }
                         None => work.await,
                     }
+                } else if this
+                    .update(cx, |this, _| this.was_cut_off(task))
+                    .unwrap_or(true)
+                {
+                    None
                 } else {
                     let text = Failure::Stopped.to_string();
                     Some((Fate::Failed(text), Item::NotSent))
@@ -1102,7 +1145,9 @@ impl Workspace {
                 }
                 let asked = this.update(cx, |this, cx| {
                     this.mark_room(id, n, Fate::Sent, cx);
-                    this.ask_about_room(account, &act, &which, None)
+                    let model = this.accounts.get(account).filter(|m| !m.removed);
+                    let handle = model.map(|model| &*model.handle);
+                    Self::ask_about_room(handle, &act, &which, None)
                 });
                 let Ok(awaited) = asked else {
                     return;
@@ -1124,23 +1169,25 @@ impl Workspace {
         .detach();
     }
 
-    /// Asks `account`'s actor to carry out `act` on one room, once the user
-    /// `agreed`: with what steers it and the reason they gave. Without, asks
-    /// what that would do.
+    /// Asks an account's actor, by its `handle`, to carry out `act` on one
+    /// room, once the user `agreed`: with what steers it and the reason they
+    /// gave. Without, asks what that would do.
     fn ask_about_room(
-        &self,
-        account: usize,
+        handle: Option<&dyn AccountHandle>,
         act: &Act,
         which: &Which,
         agreed: Option<(Stop, Option<Reason>)>,
     ) -> Awaited {
+        let Some(handle) = handle else {
+            return Awaited::Nobody;
+        };
         let awaited = match (act, which) {
-            (Act::Leave, Which::Room(room)) => self
-                .ask_to_leave(account, *room, agreed)
-                .map(Awaited::Leave),
-            (Act::Topic(_) | Act::Name(_), Which::Room(room)) => self
-                .ask_to_change(account, *room, act, agreed.map(|(stop, _)| stop))
-                .map(Awaited::Change),
+            (Act::Leave, Which::Room(room)) => {
+                ask_to_leave(handle, *room, agreed).map(Awaited::Leave)
+            }
+            (Act::Topic(_) | Act::Name(_), Which::Room(room)) => {
+                ask_to_change(handle, *room, act, agreed.map(|(stop, _)| stop)).map(Awaited::Change)
+            }
             // A room it has is joined already.
             (Act::Join, Which::Room(_)) => Some(Awaited::Joined),
             (_, Which::Link { href, .. }) => agreed.and_then(|(stop, reason)| {
@@ -1151,34 +1198,11 @@ impl Workspace {
                     stop,
                     done,
                 });
-                let model = self.accounts.get(account).filter(|m| !m.removed)?;
-                let sent = model.handle.command(command).is_ok();
+                let sent = handle.command(command).is_ok();
                 sent.then_some(Awaited::Join(answer))
             }),
         };
         awaited.unwrap_or(Awaited::Nobody)
-    }
-
-    /// Asks `account`'s actor to leave `room`, once the user `agreed`, or
-    /// what leaving it would lose.
-    fn ask_to_leave(
-        &self,
-        account: usize,
-        room: RoomKey,
-        agreed: Option<(Stop, Option<Reason>)>,
-    ) -> Option<tokio::sync::oneshot::Receiver<MembershipOutcome>> {
-        let (done, answer) = membership_reply();
-        let (stop, reason) = agreed.unzip();
-        let command = Command::ChangeMembership(ChangeMembership {
-            room,
-            ask: MembershipAsk::Leave,
-            confirmed: stop.is_some(),
-            reason: reason.flatten(),
-            stop,
-            done,
-        });
-        let model = self.accounts.get(account).filter(|m| !m.removed)?;
-        model.handle.command(command).is_ok().then_some(answer)
     }
 
     /// Notes how the room at place `n` of question `id` fares.

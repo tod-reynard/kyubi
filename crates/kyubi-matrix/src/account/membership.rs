@@ -508,6 +508,10 @@ async fn leave_in_turn(
 ) -> Result<(), MembershipError> {
     let mut tries = Tries::new(stop, vec![0]);
     loop {
+        let _kept = match tries.stop.keep().await {
+            Ok(kept) => kept,
+            Err(_stopped) => return Err(MembershipError::Stopped),
+        };
         let sdk_room = room_of(client, keys, key);
         let permit = match answer(sdk_room.as_ref(), key, MembershipAsk::Leave, true) {
             Step::Leave(permit) => permit,

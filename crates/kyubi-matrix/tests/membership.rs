@@ -865,3 +865,28 @@ async fn a_room_of_a_list_is_joined_in_turn() {
     assert_eq!(again, Ok(()));
     assert_eq!(ways.try_recv().ok(), None);
 }
+
+/// An address nobody answers for is no join that may have been made, and an
+/// invitation whose join got no answer is one.
+#[tokio::test]
+async fn a_join_is_unclear_only_once_it_was_sent() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let keys = Keys::default();
+    let gate = ReadOnly::new(client.clone(), keys.clone(), AcctId::new_random(), None);
+    server
+        .sync_room(&client, InvitedRoomBuilder::new(id(ROOM)))
+        .await;
+    Mock::given(matchers::path_regex("/directory/room/|/join"))
+        .respond_with(ResponseTemplate::new(502))
+        .mount(server.server())
+        .await;
+    for (href, failure) in [
+        ("https://matrix.to/#/%23nowhere:a.example", Failure::Refused),
+        ("https://matrix.to/#/!room:a.example", Failure::Unclear),
+    ] {
+        let (_steers, stop) = stopper();
+        let joined = join_listed(&client, &keys, &gate, href, None, &stop).await;
+        assert_eq!(joined, Err(failure), "{href}");
+    }
+}

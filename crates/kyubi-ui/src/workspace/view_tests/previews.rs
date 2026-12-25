@@ -256,6 +256,21 @@ fn a_slow_image_is_listed(cx: &mut TestAppContext) {
     assert_eq!(tasks(cx), [], "it is there now");
 }
 
+/// What an account that stops was loading is not under way any more.
+#[gpui::test]
+fn an_image_does_not_load_at_a_stopped_account(cx: &mut TestAppContext) {
+    let (workspace, cx, _heard) = shown(cx);
+    let tasks =
+        |cx: &mut VisualTestContext| workspace.read_with(cx, |ws, _| ws.tasks_snap().tasks.len());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(6));
+    cx.run_until_parked();
+    assert_eq!(tasks(cx), 1);
+    workspace.update(cx, |ws, cx| ws.actor_gone(0, cx));
+    cx.run_until_parked();
+    assert_eq!(tasks(cx), 0);
+}
+
 /// An answer for the same image in another room says nothing of this one.
 #[gpui::test]
 fn an_answer_counts_in_its_own_room(cx: &mut TestAppContext) {

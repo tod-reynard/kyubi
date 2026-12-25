@@ -402,6 +402,7 @@ impl Workspace {
         *self.reroutes.runs.entry(index).or_default() += 1;
         self.reroutes.old_rooms.insert(index);
         self.reroutes.old_tab_rooms.insert(index);
+        self.actor_gone(index, cx);
         let Some(model) = self.accounts.get_mut(index) else {
             return;
         };

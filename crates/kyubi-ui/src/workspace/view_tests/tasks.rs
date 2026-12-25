@@ -11,15 +11,20 @@ use std::time::Duration;
 
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::layout::OpenKind;
-use kyubi_core::moderation::Act;
+use kyubi_core::membership::{JoinRule, leave_notice};
+use kyubi_core::moderation::{Act, ActQuestion};
+use kyubi_core::tasks::Item;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
+use kyubi_matrix::account::membership::{ChangeMembership, MembershipChange};
 use kyubi_matrix::account::moderation::{Answer, Batch, Failure, ModerationCommand, Stop, Way};
+use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 use kyubi_matrix::storage::AcctId;
 use tokio::sync::mpsc::UnboundedSender;
 
-use super::super::acting::{Target, Wanted};
-use super::super::tasks::{TasksSnap, actions};
+use super::super::acting::{Target, Wanted, actions as moderate};
+use super::super::room_commands::{self, Which};
+use super::super::tasks::{TasksSnap, actions, failed_item};
 use super::super::{ActingSnap, PanelKind, Workspace};
 use super::{click, workspace};
 use crate::snapshot::ModelSnap;
@@ -37,6 +42,8 @@ struct Run {
 struct Steered {
     acct: AcctId,
     runs: Arc<Mutex<Vec<Run>>>,
+    /// The leaves that were agreed to, unanswered.
+    leaves: Arc<Mutex<Vec<ChangeMembership>>>,
 }
 
 impl AccountHandle for Steered {
@@ -61,6 +68,16 @@ impl AccountHandle for Steered {
                 stop,
                 answers,
             }),
+            Command::ChangeMembership(command) if command.confirmed => {
+                lock(&self.leaves).push(command);
+            }
+            Command::ChangeMembership(command) => {
+                let notice = leave_notice(JoinRule::Invite, None);
+                let _sent = command.done.send(Ok(MembershipChange::Asks {
+                    notice,
+                    members_known: false,
+                }));
+            }
             _ => {}
         }
         Ok(())
@@ -71,23 +88,26 @@ impl AccountHandle for Steered {
     }
 }
 
-fn lock(runs: &Mutex<Vec<Run>>) -> MutexGuard<'_, Vec<Run>> {
-    runs.lock().expect("nobody panicked")
+fn lock<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
+    held.lock().expect("nobody panicked")
 }
 
 struct Shown<'a> {
     workspace: Entity<Workspace>,
     cx: &'a mut VisualTestContext,
     runs: Arc<Mutex<Vec<Run>>>,
+    leaves: Arc<Mutex<Vec<ChangeMembership>>>,
 }
 
 impl<'a> Shown<'a> {
     /// Room 1 of the account, open.
     fn new(cx: &'a mut TestAppContext) -> Self {
         let runs = Arc::<Mutex<Vec<Run>>>::default();
+        let leaves = Arc::<Mutex<Vec<ChangeMembership>>>::default();
         let handle = Steered {
             acct: AcctId::new_random(),
             runs: Arc::clone(&runs),
+            leaves: Arc::clone(&leaves),
         };
         let (workspace, cx) = workspace(cx, Arc::new(handle));
         workspace.update_in(cx, |ws, window, cx| {
@@ -98,12 +118,17 @@ impl<'a> Shown<'a> {
             workspace,
             cx,
             runs,
+            leaves,
         }
     }
 
     /// Lifts the bans of the `people` of room 1, as a command with `--yes`
     /// does.
     fn unban(&mut self, people: std::ops::Range<u64>) {
+        self.act(Act::Unban, people);
+    }
+
+    fn act(&mut self, act: Act, people: std::ops::Range<u64>) {
         let targets = people.map(|user| Target {
             room: RoomKey(1),
             user: UserKey(user),
@@ -112,7 +137,7 @@ impl<'a> Shown<'a> {
         });
         let wanted = Wanted {
             account: 0,
-            act: Act::Unban,
+            act,
             targets: targets.collect(),
             reason: String::new(),
             pattern: false,
@@ -432,4 +457,95 @@ fn an_invitation_without_its_reason_is_done(cx: &mut TestAppContext) {
     assert_eq!(task.offers, [""; 0]);
     let said = w.status().expect("a failure stays");
     assert!(said.ends_with("the reason was not sent to 1"), "{said}");
+}
+
+/// A command on rooms that is paused when its account's actor ends is cut
+/// off there and then, and the next actor is asked for nothing (D682).
+#[gpui::test]
+fn a_paused_command_on_rooms_ends_with_its_actor(cx: &mut TestAppContext) {
+    let mut w = Shown::new(cx);
+    let rooms = (1..4).map(|room| Which::Room(RoomKey(room))).collect();
+    w.workspace.update_in(w.cx, |ws, window, cx| {
+        let act = (room_commands::Act::Leave, None);
+        ws.ask_about_the_rest(0, 0, act, rooms, window, cx);
+    });
+    w.cx.run_until_parked();
+    w.keys("y");
+    let first = lock(&w.leaves).pop().expect("the first is asked for");
+    w.keys("p");
+    let left = Ok(MembershipChange::Left);
+    first.done.send(left).expect("somebody listens");
+    w.cx.run_until_parked();
+    assert_eq!(w.tasks(), ["paused: 1 of 3"]);
+
+    w.workspace.update(w.cx, |ws, cx| ws.actor_gone(0, cx));
+    w.cx.run_until_parked();
+    assert_eq!(w.tasks(), ["cut_off: 1 of 3"]);
+    assert_eq!(w.snap().tasks[0].not_sent, 2);
+    w.open_view();
+    w.keys("p");
+    assert!(lock(&w.leaves).is_empty(), "nothing more is asked for");
+}
+
+/// Whoever was to be invited without the room's history is asked about so
+/// again.
+#[gpui::test]
+fn trying_again_keeps_the_history_back(cx: &mut TestAppContext) {
+    let mut w = Shown::new(cx);
+    w.act(Act::Invite, 2..4);
+    for at in 0..2 {
+        w.answers(0, at, Answer::Failed(Failure::HistoryUnshared));
+    }
+    w.ends(0);
+    w.cx.dispatch_action(moderate::WithoutHistory);
+    w.cx.run_until_parked();
+    w.keys("y");
+    assert!(lock(&w.runs)[0].batch.unshared);
+    for at in 0..2 {
+        w.answers(0, at, Answer::Failed(Failure::TooManyTries));
+    }
+    w.ends(0);
+    w.open_view();
+    w.keys("r");
+    let asked = w.question().map(|question| question.stage);
+    assert_eq!(asked, Some("asked"));
+    w.keys("y");
+    assert!(lock(&w.runs)[0].batch.unshared, "the choice stays");
+}
+
+/// Agreeing to the question one person raised leaves the others that were
+/// not done on the list, to be tried again.
+#[gpui::test]
+fn a_question_of_one_keeps_what_failed_beside_it(cx: &mut TestAppContext) {
+    let mut w = Shown::new(cx);
+    w.act(Act::Ban, 2..5);
+    w.answers(0, 0, Answer::Done);
+    w.answers(0, 1, Answer::Failed(Failure::TooManyTries));
+    let question = ActQuestion {
+        room: 1,
+        user: 4,
+        act: Act::Ban,
+        membership: None,
+        lasting: None,
+    };
+    w.answers(0, 2, Answer::Asks(question));
+    w.ends(0);
+    w.keys("y");
+    assert_eq!(lock(&w.runs)[0].batch.pairs.len(), 1);
+    w.answers(0, 0, Answer::Done);
+    w.ends(0);
+    assert_eq!(w.tasks(), ["missed: 1 of 2"]);
+    w.open_view();
+    w.keys("r");
+    let again = w.question().expect("it is asked again");
+    let listed: Vec<u64> = again.listed.iter().map(|(_, user, _)| *user).collect();
+    assert_eq!(listed, [3]);
+}
+
+/// What the user's own rule held back was refused, not failed: it is not
+/// offered again.
+#[test]
+fn a_room_kept_read_only_is_no_failure() {
+    let held = Failure::HeldBack(HeldBack::ReadOnly);
+    assert_eq!(failed_item(held), Item::Refused);
 }
