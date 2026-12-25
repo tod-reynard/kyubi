@@ -76,6 +76,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["navigator::NextTab", "navigator::PrevTab"],
     ),
     (
+        "privacy::Select",
+        "absolute select",
+        &["privacy::SelectNext", "privacy::SelectPrev"],
+    ),
+    (
         "settings_editor::Select",
         "absolute select",
         &["settings_editor::SelectNext", "settings_editor::SelectPrev"],

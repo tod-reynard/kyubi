@@ -240,7 +240,7 @@ fn a_command_is_steered_by_key(cx: &mut TestAppContext) {
     w.ends(0);
     assert_eq!(w.tasks(), ["cancelled: 3 of 4"]);
     assert_eq!(w.snap().tasks[0].not_sent, 1);
-    let says = |ws: &Workspace| ws.status.as_ref().map(|status| status.to_string());
+    let says = |ws: &Workspace| ws.status.as_ref().map(ToString::to_string);
     let says = w.workspace.read_with(w.cx, |ws, _| says(ws));
     let says = says.expect("the status bar says how it ended");
     assert!(says.ends_with("; 1 not sent"), "not a failure: {says}");

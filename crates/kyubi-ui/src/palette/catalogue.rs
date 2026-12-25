@@ -70,6 +70,7 @@ const SETTINGS: &str = "Settings";
 const LOG: &str = "Log";
 const INBOX: &str = "Inbox";
 const TASKS: &str = "Background tasks";
+const PRIVACY: &str = "Privacy";
 const SEARCH: &str = "Search";
 /// The group whose first row the modules' entries stand before.
 pub(super) const LAYOUT: &str = "Layout";
@@ -92,6 +93,7 @@ const IN_INBOX: &str = "Notifications";
 const IN_TASKS: &str = "BackgroundTasks";
 /// Where a command that goes on has its question or its row.
 const AT_TASK: &str = "BackgroundTasks || Acting || RoomsQuestion || manage_saving";
+const IN_PRIVACY: &str = "PrivacyDashboard";
 const IN_SEARCH: &str = "MessageSearch";
 const IN_ROOM_INFO: &str = "RoomInfo";
 const IN_PERSON: &str = "Person";
@@ -438,6 +440,51 @@ pub(crate) const ROWS: &[Row] = &[
         "tasks::ToBackground",
         "Continue this command in the background",
         "hide close question",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "privacy::OpenDashboard",
+        "Open the privacy dashboard",
+        "security audit exposure findings sessions address",
+    ),
+    each(PRIVACY, IN_PRIVACY, "privacy::Fix", fix_findings),
+    one(
+        PRIVACY,
+        IN_PRIVACY,
+        "privacy::Dismiss",
+        "Dismiss the selected finding, or bring it back",
+    ),
+    one(
+        PRIVACY,
+        IN_PRIVACY,
+        "privacy::Check",
+        "Ask the selected account's homeserver what it has",
+    ),
+    one(
+        PRIVACY,
+        IN_PRIVACY,
+        "privacy::CheckAll",
+        "Ask the homeserver of every account, one after another",
+    ),
+    one(
+        PRIVACY,
+        IN_PRIVACY,
+        "privacy::ToggleAddresses",
+        "Show or hide the addresses",
+    ),
+    one(
+        PRIVACY,
+        IN_PRIVACY,
+        "privacy::ToggleDismissed",
+        "Show or hide the dismissed findings",
+    ),
+    each(PRIVACY, IN_PRIVACY, "privacy::SetFilter", finding_filters),
+    each(
+        PRIVACY,
+        IN_PRIVACY,
+        "privacy::ShowAccount",
+        finding_accounts,
     ),
     each(GO, ANYWHERE, "navigator::BrowseAccount", browse_accounts),
     each(GO, ANYWHERE, "navigator::ShowNthSpace", show_spaces),
@@ -1618,6 +1665,7 @@ const BY_KEYS: &[(&str, &str)] = &[
     ("notifications::SelectFirst", "Go to the first notification"),
     ("tasks::SelectFirst", "Go to the first task"),
     ("navigator::ToggleRows", "Show or hide the latest messages"),
+    ("privacy::SelectFirst", "Go to the first finding"),
     ("settings_editor::SelectFirst", "Go to the first setting"),
     ("source::ScrollToTop", "Go to the top"),
     ("media_viewer::Top", "Go to the top"),
@@ -1857,6 +1905,50 @@ fn inbox_filters(_: &Offer) -> Vec<Filled> {
     .into_iter()
     .map(|(filter, title)| filled(SetFilter { filter }, title))
     .collect()
+}
+
+fn fix_findings(_: &Offer) -> Vec<Filled> {
+    use crate::workspace::privacy_actions::{Fix, WayArg};
+    [
+        (None, "Fix the selected finding"),
+        (Some(WayArg::Rooms), "Reset the selected finding's rooms"),
+        (
+            Some(WayArg::Setting),
+            "Open the setting of the selected finding",
+        ),
+    ]
+    .into_iter()
+    .map(|(way, title)| filled(Fix { finding: None, way }, title))
+    .collect()
+}
+
+fn finding_filters(_: &Offer) -> Vec<Filled> {
+    use crate::workspace::privacy_actions::{SetFilter, SeverityArg};
+    [
+        (SeverityArg::All, "List findings of every severity"),
+        (SeverityArg::High, "List only findings of high severity"),
+        (SeverityArg::Medium, "List only findings of medium severity"),
+        (SeverityArg::Info, "List only findings worth knowing"),
+    ]
+    .into_iter()
+    .map(|(severity, title)| filled(SetFilter { severity }, title))
+    .collect()
+}
+
+fn finding_accounts(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::privacy_actions::ShowAccount;
+    if offer.accounts.len() < 2 {
+        return Vec::new();
+    }
+    let all = filled(
+        ShowAccount { account: None },
+        "List the findings of every account",
+    );
+    let each = offer.accounts.iter().map(|(account, name)| {
+        let account = Some(*account);
+        naming(ShowAccount { account }, "List only the findings of", name)
+    });
+    std::iter::once(all).chain(each).collect()
 }
 
 fn switch_profiles(offer: &Offer) -> Vec<Filled> {

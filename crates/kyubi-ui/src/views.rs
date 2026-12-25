@@ -34,13 +34,16 @@ pub enum ViewKind {
     /// The inbox (D430): the unread rooms of every account of the window,
     /// each with the messages that notified, and the invitations.
     Notifications,
+    /// The privacy dashboard (D590): what the accounts of the window's
+    /// profile give away, and the way to each remedy.
+    PrivacyDashboard,
     /// The background tasks of the window's profile (D680).
     Tasks,
 }
 
 impl ViewKind {
     /// Every kind, in key order.
-    pub const ALL: [ViewKind; 9] = [
+    pub const ALL: [ViewKind; 10] = [
         ViewKind::Start,
         ViewKind::Navigator,
         ViewKind::AccountManager,
@@ -49,16 +52,18 @@ impl ViewKind {
         ViewKind::Features,
         ViewKind::NewTab,
         ViewKind::Notifications,
+        ViewKind::PrivacyDashboard,
         ViewKind::Tasks,
     ];
 
     /// The views a new-tab panel offers after the rooms, in the order it
     /// lists them (D112).
-    pub const OFFERED: [ViewKind; 7] = [
+    pub const OFFERED: [ViewKind; 8] = [
         ViewKind::Navigator,
         ViewKind::Notifications,
         ViewKind::Settings,
         ViewKind::AccountManager,
+        ViewKind::PrivacyDashboard,
         ViewKind::Tasks,
         ViewKind::Log,
         ViewKind::Features,
@@ -75,7 +80,8 @@ impl ViewKind {
             ViewKind::Features => 6,
             ViewKind::NewTab => 7,
             ViewKind::Notifications => 8,
-            ViewKind::Tasks => 9,
+            ViewKind::PrivacyDashboard => 9,
+            ViewKind::Tasks => 10,
         };
         ContextKey::new(raw)
     }
@@ -100,9 +106,10 @@ impl ViewKind {
             ViewKind::Navigator | ViewKind::Notifications => {
                 (PanelRole::Navigation, PanelAccounts::All)
             }
-            ViewKind::AccountManager | ViewKind::Features | ViewKind::Tasks => {
-                (PanelRole::Other, PanelAccounts::All)
-            }
+            ViewKind::AccountManager
+            | ViewKind::Features
+            | ViewKind::PrivacyDashboard
+            | ViewKind::Tasks => (PanelRole::Other, PanelAccounts::All),
             ViewKind::Settings | ViewKind::Log | ViewKind::NewTab => {
                 (PanelRole::Other, PanelAccounts::NoAccount)
             }
@@ -150,6 +157,7 @@ impl ViewKind {
             ViewKind::Features => "features",
             ViewKind::NewTab => "new_tab",
             ViewKind::Notifications => "notifications",
+            ViewKind::PrivacyDashboard => "privacy_dashboard",
             ViewKind::Tasks => "tasks",
         }
     }
@@ -165,6 +173,7 @@ impl ViewKind {
             ViewKind::Features => "Features",
             ViewKind::NewTab => "New tab",
             ViewKind::Notifications => "Inbox",
+            ViewKind::PrivacyDashboard => "Privacy",
             ViewKind::Tasks => "Background tasks",
         }
     }
@@ -180,6 +189,7 @@ impl ViewKind {
             ViewKind::Features => "Features",
             ViewKind::NewTab => "NewTab",
             ViewKind::Notifications => "Navigation Notifications",
+            ViewKind::PrivacyDashboard => "PrivacyDashboard",
             ViewKind::Tasks => "BackgroundTasks",
         }
     }
@@ -194,11 +204,12 @@ impl ViewKind {
             // The navigator and the account manager draw themselves with no
             // account too, each with its way to add one; a new-tab panel
             // draws its list, which says when nothing matches, and so do the
-            // inbox and the background tasks.
+            // inbox, the privacy dashboard and the background tasks.
             ViewKind::Navigator
             | ViewKind::AccountManager
             | ViewKind::NewTab
             | ViewKind::Notifications
+            | ViewKind::PrivacyDashboard
             | ViewKind::Tasks => &[],
             ViewKind::Features => &["No accounts"],
             ViewKind::Settings => &["No settings store in this window"],

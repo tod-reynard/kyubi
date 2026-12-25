@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 71;
+pub const PROTOCOL_VERSION: u32 = 72;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1292,6 +1292,28 @@ pub enum PanelModel {
         /// How many ended with a part not done and were not looked at since.
         missed: usize,
     },
+    /// The privacy dashboard (D590): what it counts and offers. No name,
+    /// address or identifier is in it.
+    Privacy {
+        /// `all`, `high`, `medium` or `info`.
+        severity: String,
+        /// The only account listed, `acct:<n>`.
+        account: Option<String>,
+        /// Whether addresses are drawn.
+        shows_addresses: bool,
+        /// Whether the dismissed findings are listed.
+        shows_dismissed: bool,
+        /// How many findings are dismissed.
+        dismissed: usize,
+        /// How many High findings are open.
+        high: usize,
+        /// The accounts of the table, in order.
+        accounts: Vec<PrivacyAccountSnapshot>,
+        /// The findings listed, in order.
+        findings: Vec<PrivacyFindingSnapshot>,
+        /// The selected finding's number.
+        selected: Option<u64>,
+    },
     /// A source panel (`timeline::ViewSource`): which row of which room
     /// it shows and how the row was encrypted, never the row's JSON
     /// (protocol 22).
@@ -1448,6 +1470,38 @@ pub struct TaskSnapshot {
     pub open: bool,
     /// What it offers now: `pause`, `go_on`, `cancel` and `try_again`.
     pub offers: Vec<String>,
+}
+
+/// One account of the privacy dashboard's table.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PrivacyAccountSnapshot {
+    /// `acct:<n>`.
+    pub account: String,
+    /// How it reaches its homeserver.
+    pub route: String,
+    /// `never`, `waiting`, `asking`, `part` or `done`.
+    pub checked: String,
+    /// Whether its line is selected.
+    pub selected: bool,
+}
+
+/// One finding of the privacy dashboard.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PrivacyFindingSnapshot {
+    /// Its number: what `privacy::Select` takes.
+    pub number: u64,
+    /// What it is, such as `address` or `device`.
+    pub kind: String,
+    /// `high`, `medium` or `info`.
+    pub severity: String,
+    /// The accounts it concerns, each `acct:<n>`.
+    pub accounts: Vec<String>,
+    /// Its title, or a length marker.
+    pub title: String,
+    /// Whether it is dismissed.
+    pub dismissed: bool,
+    /// What its buttons say, in order.
+    pub ways: Vec<String>,
 }
 
 /// One row of the inbox.

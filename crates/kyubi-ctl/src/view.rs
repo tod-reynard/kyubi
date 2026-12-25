@@ -1261,6 +1261,47 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr_opt("selected", selected.map(|row| row.to_string()))
                 .child(list)
         }
+        PanelModel::Privacy {
+            severity,
+            account,
+            shows_addresses,
+            shows_dismissed,
+            dismissed,
+            high,
+            accounts,
+            findings,
+            selected,
+        } => {
+            let mut list = Node::new("listbox", "what the accounts give away");
+            for account in accounts {
+                list = list.child(
+                    Node::new("option", account.route.clone())
+                        .flag("selected", account.selected)
+                        .attr("account", account.account.clone())
+                        .attr("checked", account.checked.clone()),
+                );
+            }
+            for finding in findings {
+                list = list.child(
+                    Node::new("option", finding.title.clone())
+                        .flag("selected", *selected == Some(finding.number))
+                        .attr("finding", finding.number.to_string())
+                        .attr("kind", finding.kind.clone())
+                        .attr("severity", finding.severity.clone())
+                        .attr("accounts", finding.accounts.join(" "))
+                        .flag("dismissed", finding.dismissed)
+                        .attr("ways", finding.ways.join(" | ")),
+                );
+            }
+            panel
+                .attr("severity", severity.clone())
+                .attr_opt("account", account.clone())
+                .flag("shows_addresses", *shows_addresses)
+                .flag("shows_dismissed", *shows_dismissed)
+                .attr("dismissed", dismissed.to_string())
+                .attr("high", high.to_string())
+                .child(list)
+        }
         PanelModel::Log {
             query,
             malformed,

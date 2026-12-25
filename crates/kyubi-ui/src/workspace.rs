@@ -199,7 +199,13 @@ mod poll_dialog;
 #[cfg(test)]
 mod preset_tests;
 mod previews;
+mod privacy;
+mod privacy_settings;
+mod privacy_view;
+mod privacy_words;
 pub use broadcast::{BroadcastFlowSnap, BroadcastRowSnap, BroadcastRunSnap, BroadcastSnap};
+pub use privacy::actions as privacy_actions;
+pub use privacy::{PrivacyAccountSnap, PrivacyFindingSnap, PrivacySnap};
 mod questions;
 mod quotes;
 pub use poll_dialog::PollDraftSnap;
@@ -699,6 +705,9 @@ pub struct Workspace {
     /// The account manager panels' forms for a new account
     /// (`add_account.rs`).
     adding: add_account::AddForms,
+    /// How kyubi's own Tor is said to do, for a view test.
+    #[cfg(test)]
+    tor_for_tests: Option<kyubi_matrix::account::tor_service::TorStatus>,
     /// The account manager panels' removal dialogs and the removal run
     /// (`removal.rs`).
     removal: removal::RemovalUi,
@@ -717,6 +726,8 @@ pub struct Workspace {
     notifier: notifier::Notifier,
     /// The inbox (`inbox.rs`, D430).
     inbox: inbox::InboxUi,
+    /// The privacy dashboard (`privacy.rs`, D590).
+    privacy: privacy::PrivacyUi,
     /// The background tasks of the window's profile (`tasks.rs`).
     tasks: tasks::TasksUi,
     /// The window title last set, from the badge total (`notifier.rs`).
@@ -798,7 +809,12 @@ impl Workspace {
             os_contrast::refresh(cx);
             this.apply_appearance(window, cx);
         });
-        let activation = cx.observe_window_activation(window, |_, _, cx| os_contrast::refresh(cx));
+        let activation = cx.observe_window_activation(window, |this: &mut Self, window, cx| {
+            os_contrast::refresh(cx);
+            if !window.is_window_active() {
+                this.hide_addresses(cx);
+            }
+        });
         let contrast = cx.observe_global_in::<SystemContrast>(window, Self::apply_appearance);
         let dnd_end = notifier::observe_dnd_end(cx);
         let tor = require_tor::observe(cx);
@@ -821,6 +837,7 @@ impl Workspace {
         let settings = cx.observe_global::<SettingsGlobal>(|this: &mut Self, cx| {
             this.say_lost(cx);
             this.report_rooms(cx);
+            this.privacy_changed(cx);
         });
         let mut this = Self {
             layout,
@@ -923,6 +940,8 @@ impl Workspace {
             review_dialogs: attachment_review::ReviewDialogs::default(),
             manager: account_manager::ManagerUi::default(),
             adding: add_account::AddForms::default(),
+            #[cfg(test)]
+            tor_for_tests: None,
             removal: removal::RemovalUi::default(),
             reroutes: reroute::Reroutes::default(),
             account_page: account_page::PageUi::default(),
@@ -931,6 +950,7 @@ impl Workspace {
             unread: unread::UnreadUi::default(),
             notifier: notifier::Notifier::default(),
             inbox: inbox::InboxUi::default(),
+            privacy: privacy::PrivacyUi::new(cx),
             tasks: tasks::TasksUi::new(cx.background_executor().now()),
             title: None,
             window: window.window_handle().window_id(),
@@ -2935,6 +2955,9 @@ impl Workspace {
             }),
             PanelKind::View(ViewKind::Log) => self.log_model(panel.raw(), cx),
             PanelKind::View(ViewKind::Notifications) => Some(ModelSnap::Inbox(self.inbox_snap())),
+            PanelKind::View(ViewKind::PrivacyDashboard) => {
+                Some(ModelSnap::Privacy(self.privacy_snap()))
+            }
             PanelKind::View(ViewKind::Tasks) => Some(ModelSnap::Tasks(self.tasks_snap())),
             PanelKind::View(_) | PanelKind::Kept(_) => None,
         }
@@ -3259,7 +3282,10 @@ impl Workspace {
                     !matches!(
                         kind,
                         PanelKind::View(
-                            ViewKind::Navigator | ViewKind::Notifications | ViewKind::Tasks
+                            ViewKind::Navigator
+                                | ViewKind::Notifications
+                                | ViewKind::PrivacyDashboard
+                                | ViewKind::Tasks
                         ) | PanelKind::Timeline(..)
                             | PanelKind::Thread(..)
                             | PanelKind::ThreadList(..)
@@ -3379,6 +3405,9 @@ impl Workspace {
                 PanelKind::View(ViewKind::NewTab) => body.child(self.render_new_tab(panel, cx)),
                 PanelKind::View(ViewKind::Notifications) => {
                     body.child(self.render_inbox(panel, cx))
+                }
+                PanelKind::View(ViewKind::PrivacyDashboard) => {
+                    body.child(self.render_privacy(panel))
                 }
                 PanelKind::View(ViewKind::Tasks) => body
                     .child(self.render_tasks(panel, cx))
@@ -3658,7 +3687,7 @@ impl Workspace {
             .when(!asks, |d| d.child(add))
             .children(
                 (!asks && !devices)
-                    .then(|| self.render_account_page(p))
+                    .then(|| self.render_account_page(p, cx))
                     .flatten(),
             )
             .children(devices.then(|| self.render_devices(p, cx)).flatten())
@@ -4779,6 +4808,7 @@ impl Render for Workspace {
                 }),
             )
             .map(|root| inbox::on_actions(root, cx))
+            .map(|root| privacy::on_actions(root, cx))
             .map(|root| tasks::on_actions(root, cx))
             .on_action(cx.listener(|this, a: &quiet::actions::Mute, w, cx| {
                 this.mute(a, w, cx);
@@ -5887,6 +5917,8 @@ impl Workspace {
             | kyubi_matrix::account::actor::AccountEvent::IdentityReset(_)
             | kyubi_matrix::account::actor::AccountEvent::NewRecoveryKey(_)) => {
                 this.verification_event(index, event, cx);
+                // Another device may have been verified.
+                this.privacy_account_changed(index, cx);
                 None
             }
             event => Some(event),
@@ -5924,6 +5956,10 @@ impl Workspace {
             );
             let heard = announcer::added_rows(&event, &account.timelines);
             let rooms = matches!(event, kyubi_matrix::account::actor::AccountEvent::Rooms(_));
+            let named = matches!(
+                event,
+                kyubi_matrix::account::actor::AccountEvent::Profile(_)
+            );
             let levels = matches!(event, kyubi_matrix::account::actor::AccountEvent::Levels(_));
             // What a gate reads changed, so what the rows show
             // may have too.
@@ -5972,6 +6008,13 @@ impl Workspace {
             }
             if rooms {
                 this.inbox.rooms_changed();
+                this.privacy_rooms_changed(index, cx);
+            }
+            // Two accounts may have one name now.
+            if named {
+                this.privacy_changed(cx);
+            }
+            if rooms {
                 this.read_invitations_again(index, cx);
             }
             // What failed while the account was away may load now.
@@ -5985,6 +6028,7 @@ impl Workspace {
                 // A restored panel that waits for this account is
                 // asked about again (D110).
                 this.account_synced(index, cx);
+                this.privacy_account_changed(index, cx);
             }
             if let Some(batch) = spaces_batch {
                 this.spaces_changed(index, &batch);
