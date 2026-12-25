@@ -6502,3 +6502,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test expects the new sentence, in this entry's
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, the format check of whom a message notifies, slip
+
+- **Check**: `just lint` (`verusfmt --check`), lint, in `check.yml` run
+  51842043626, job 160274824240, and the same check in `on-ci.yml` run
+  51842041168.
+- **Change under test**: the body of `calls_unseen` and the lemma beside
+  it (component 49, BR-15), on its working branch.
+- **What failed**: the layout of three clauses of
+  `lemma_br15_whom_a_message_notifies_in_values`, each the last before a
+  comment, which verusfmt 0.7.4 breaks over four lines.
+- **Cause**: verusfmt is not installed in the cloud container, so the
+  layout was written by hand with the frozen spec.
+- **Bug**: none.
+- **Follow-up**: laid out as the check prints it, in this entry's
+  commit. No clause changes.
+- **Model**: `claude-opus-5-6`, in Claude Code.

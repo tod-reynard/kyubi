@@ -5752,17 +5752,26 @@ pub proof fn lemma_br15_whom_a_message_notifies_in_values()
             &&& !spec_calls_unseen(nobody, None)
             &&& spec_calls_unseen(person, None)
             &&& spec_calls_unseen(room, None)
-            &&& spec_calls_unseen(both, None)
+            &&& spec_calls_unseen(
+                both,
+                None,
+            )
             // It was said to stay quiet.
             &&& !spec_calls_unseen(nobody, Some(nobody))
             &&& spec_calls_unseen(person, Some(nobody))
             &&& spec_calls_unseen(room, Some(nobody))
-            &&& spec_calls_unseen(both, Some(nobody))
+            &&& spec_calls_unseen(
+                both,
+                Some(nobody),
+            )
             // A person was shown.
             &&& !spec_calls_unseen(nobody, Some(person))
             &&& !spec_calls_unseen(person, Some(person))
             &&& spec_calls_unseen(room, Some(person))
-            &&& spec_calls_unseen(both, Some(person))
+            &&& spec_calls_unseen(
+                both,
+                Some(person),
+            )
             // Everyone was shown.
             &&& !spec_calls_unseen(nobody, Some(room))
             &&& spec_calls_unseen(person, Some(room))
