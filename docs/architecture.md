@@ -12859,9 +12859,11 @@ composer (D860) always go to the most recent message.
   scrolled up it is one the user is looking at.
 - **Proposed: `g b` goes back** to the message that was selected before
   (`timeline::ReturnToRow`), and pressed again to where it came from.
-  `g g` and `shift-g` remember the message they leave too. `ctrl-o` goes
-  back through panels (D494), not through one panel's messages, so it is
-  not the key.
+  `g g` and `shift-g` remember the message they leave too. It leads up
+  again to a place that was left for the end. The Back of
+  [D521](#decision-records) (`alt-left`) leads the other way, down from
+  a message that was jumped up to, and forgets its places at the end, so
+  the two stay apart.
 - **The selection stays where it is** when another panel or tab takes
   the keys and gives them back to the messages.
 - A quote, a reply and an edit hold their message themselves and do not
