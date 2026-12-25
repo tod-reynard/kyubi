@@ -12066,6 +12066,29 @@ unseen. Making it an ordinary tab from the start would put a tab bar
 before everybody who only looked. The shell has no rule of its own about
 what still runs: the core says it (KV-1, IR-10).
 
+### D812. What stands at the window's edge takes its last pixel (accepted)
+
+A pointer thrown at the edge of a maximized window stops there, which
+makes a target at the edge the easiest one to hit. Kyubi wasted it: a
+tab group's one-pixel frame, a scroll bar's inset and the space round
+the window bar's buttons owned the outermost pixels. The owner asked for
+these targets on 2026-12-25.
+
+- **The window bar's controls are as high as the bar**, with the same
+  drawing inside.
+- **Along the other sides the pointer is moved inwards**: a listener
+  before all others stops an event in a narrow band and sends it again
+  from just inside. The media viewer has a band at the top as well. A
+  side the app itself resizes the window by has none.
+- **A selection of text is not moved** once it began elsewhere.
+
+Reason: one rule for the window covers every panel, those not yet
+written too, and changes no drawing. Extending each control by itself
+would have to be remembered for each new one, and cannot reach through a
+frame. The window bar is not done the same way because Windows asks what
+is under the pointer there before it sends a press, to move, snap and
+close the window.
+
 ### D820. M6 ends with a usable, installable release, and the rest is M7 (accepted)
 
 M6 asked for every *Verified core* item to be closed. Each new feature

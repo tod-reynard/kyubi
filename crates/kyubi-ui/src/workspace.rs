@@ -109,6 +109,9 @@ mod drag;
 mod drag_tests;
 #[cfg(test)]
 mod drift_tests;
+#[cfg(test)]
+mod edge_tests;
+mod edges;
 mod emoji_large;
 mod emoji_picker;
 #[cfg(test)]
@@ -502,6 +505,9 @@ pub struct Workspace {
     zoom: kyubi_settings::groups::Zoom,
     /// What the last action said, refused or not, shown in the status line.
     status: Option<StatusLine>,
+    /// Whether the mouse button that is down was pressed at the window's edge
+    /// ([`edges`]).
+    edge_press: std::rc::Rc<std::cell::Cell<bool>>,
     /// A notice that is not a refusal (the screen-capture notice, D42),
     /// shown in the status line while no refusal is, until its time is over
     /// or the next successful edit. The automation endpoint never reports it
@@ -830,6 +836,7 @@ impl Workspace {
             status,
             notice: None,
             capture_said: None,
+            edge_press: std::rc::Rc::default(),
             message_clock: status_bar::MessageClock::default(),
             status_bar: kyubi_settings::groups::StatusBar::default(),
             revision: 0,
@@ -3658,6 +3665,7 @@ impl Workspace {
             div().size_full().min_h_0(),
             body,
         )
+        .past_inset()
         .into_any_element()
     }
 
@@ -5623,6 +5631,11 @@ impl Render for Workspace {
                     this.dismiss_unsent(cx);
                 }),
             )
+            // Before all that hears the pointer.
+            .child(edges::edges(
+                self.viewer.is_some(),
+                std::rc::Rc::clone(&self.edge_press),
+            ))
             .child(Self::side_buttons(cx))
             .child(self.render_window_bar(window, cx))
             .child(

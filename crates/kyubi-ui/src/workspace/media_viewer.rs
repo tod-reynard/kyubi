@@ -1251,6 +1251,11 @@ impl MediaViewer {
         ws: &Workspace,
         t: &Tokens,
     ) -> AnyElement {
+        // Beside a text there is nothing to keep in the middle, and its
+        // scroll bar stands at the window's edge where nothing else does.
+        if !there && id == "next" && self.at.is_text() {
+            return div().into_any_element();
+        }
         let side = |d: Div| d.flex_none().w(scaled(SIDE)).h_full();
         if !there {
             return side(div()).into_any_element();
@@ -1490,7 +1495,7 @@ impl MediaViewer {
             .flex_row()
             .items_center()
             .gap(scaled(6.))
-            .px(scaled(12.))
+            .pl(scaled(12.))
             .py(scaled(5.))
             .border_b_1()
             .border_color(t.divider)
@@ -1508,12 +1513,23 @@ impl MediaViewer {
                     Box::new(actions::ShowDetails),
                 )
             }))
-            .child(small(
-                Icon::Close,
-                "close",
-                "Close",
-                Box::new(actions::Close),
-            ))
+            .child(
+                // The space round it, up to the window's corner, is part of
+                // it (D812).
+                Self::button("close", "Close", Box::new(actions::Close), ws, &self.focus)
+                    .group("media-viewer-close")
+                    .flex_none()
+                    .my(scaled(-5.))
+                    .py(scaled(5.))
+                    .pr(scaled(12.))
+                    .child(
+                        div()
+                            .p(scaled(6.))
+                            .rounded(scaled(3.))
+                            .group_hover("media-viewer-close", |d| d.bg(t.hover))
+                            .child(icon(Icon::Close, 16.).text_color(t.text_muted)),
+                    ),
+            )
             .into_any_element()
     }
 }
