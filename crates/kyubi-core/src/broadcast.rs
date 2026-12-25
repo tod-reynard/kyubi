@@ -754,7 +754,8 @@ pub enum ConfirmAccounts {
 pub struct Calls {
     /// It mentions a person.
     pub people: bool,
-    /// It holds `@room`, and the account may notify the room.
+    /// It holds `@room`, and the account may notify the room. Where it is not
+    /// known whether the account may, this is true, so that a doubt asks.
     pub everyone: bool,
 }
 
@@ -2493,8 +2494,10 @@ pub fn calls_unseen(now: Calls, shown: Option<Calls>) -> (unseen: bool)
             &&& now.everyone ==> (shown matches Some(seen) && seen.everyone)
         },
 {
-    let _ = (now, shown);
-    true
+    match shown {
+        Some(seen) => (now.people && !seen.people) || (now.everyone && !seen.everyone),
+        None => now.people || now.everyone,
+    }
 }
 
 /// Decides whether a selection may be sent, and how.
