@@ -12351,3 +12351,48 @@ link in one browser only, so for a choice Kyubi has to know the others.
   link and says so.
 
 A browser started by Kyubi outlives it and is no helper of Kyubi's.
+
+### D902. Leaving Tor or a proxy unasked takes a consent of its own (proposed)
+
+The audit of the first specification of
+[component 158](verification.md#158-which-browser-a-link-opens-in)
+(2026-12-25) found that D900 and D901 left open what follows, and that a
+browser chosen for an account while it connected directly would go on to
+open links outside Tor after the account moved there, without the user
+ever having seen a warning (Q1190). The owner's rule is consent with
+knowledge, so the consent is stored and not guessed.
+
+- **`links.leave_unasked`** says what a link may leave behind without a
+  question: `never` (the default), `proxy`, or `tor`, which covers the
+  proxy as well. It can be set wherever `links.open_with` can. "Don't
+  ask again" in a panel that warned sets it for the same room or
+  account, to what the panel warned of; in a panel that did not warn it
+  leaves it alone. "Ask again" takes back both.
+- **A click opens a link at once** in what `links.open_with` names, "the
+  last one used" included, only if that is Tor Browser or if this
+  consent covers what the link leaves behind. This takes the place of
+  D900's rule about where a choice of browser was made: only the consent
+  counts, wherever it was given.
+- **A connection that is not known** counts as Tor, so consent for Tor
+  covers it and no other does (Q1191). Consent that cannot be read
+  counts as `never`.
+- **The panel offers "this profile"** only where it does not warn. In
+  the settings the consent can be given for a profile.
+- **While an account changes its connection** a click on a link asks,
+  with the warning, and opens what the user presses. This replaces, for
+  links in messages, the bullet of D541 by which the browser is not
+  opened then. The page of a browser login keeps D541's rule.
+- **A pooled message's links open nowhere** (D46), and the core is told
+  of it and decides so, with every other rule about a click.
+- **A Tor Browser that already runs** is given a link only if it was
+  started to take links (`--allow-remote`). If it was not, the link is
+  copied and Kyubi says so. Where Kyubi cannot tell, it starts Tor
+  Browser with the link, as the user asked for, and Tor Browser says
+  itself if it cannot take it. The core decides this too.
+- **The address given to a browser** is the one the URL library wrote
+  after parsing, so a link with the scheme `http` or `https` begins with
+  `http://` or `https://`.
+
+Reason: a second setting is one more thing to explain, but it is the
+only place that can say what the user was told. Without it Kyubi would
+ask too often, or open too much.

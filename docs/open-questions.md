@@ -5753,7 +5753,10 @@ document in brackets at the end of an entry is the one that raised it.
   offers to ask again. Recommended: (b), since it is the informed
   consent the owner asked for, at the price of one more question. The
   core needs no change for it: the shell says `own` only while it holds.
-  [verification.md, Which browser a link opens in]
+  [verification.md, Which browser a link opens in] *Settled as proposed,
+  2026-12-25, by [D902](architecture.md#decision-records):* (b), with
+  the consent as a setting of its own, `links.leave_unasked`, which the
+  core is given in place of `own`.
 
 - **Q1191. Does a browser chosen for an account count while its
   connection is not known?** (Raised 2026-12-25 by the same work.) The
@@ -5764,7 +5767,10 @@ document in brackets at the end of an entry is the one that raised it.
   (b) the choice counts there too, as D900 says. Recommended: (a), since
   D541 opens no browser then, it lasts a moment, and the panel still
   opens the link in any browser. [verification.md, Which browser a link
-  opens in]
+  opens in] *Settled as proposed, 2026-12-25, by
+  [D902](architecture.md#decision-records):* a connection that is not
+  known counts as Tor, so a click asks unless the user consented to
+  leaving Tor.
 
 ## Settled by a test or prototype
 
