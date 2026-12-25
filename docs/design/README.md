@@ -266,11 +266,11 @@ Key query parameters on `mockups/workspace.html`:
 - `?theme=dark|light|hc-dark|hc-light` selects a built-in colour mode.
 - `?style=flush|cards|iron98|irc` applies a declarative style recipe.
 - `?menu=create-join` opens the space-rail `+` Create / Join popover.
-- `?scene=single|split|threads|redact|tasks|privacy|vpn|theming|i18n|plugins|ai|translate`
+- `?scene=single|split|threads|redact|tasks|privacy|vpn|theming|i18n|plugins|ai|translate|bots`
   selects a scene (`&layout=nested`, `&rail=wide&multi=1`, `&locale=pl`,
   `&ai=spam|script|injection|setup`, `&place=dock|split|tab`,
-  `&tr=timeline|setup`, `&slash=1`, `&display=below`, `&trpop=1` for
-  variants).
+  `&bots=menu|buttons|form`, `&tr=timeline|setup`, `&slash=1`,
+  `&display=below`, `&trpop=1` for variants).
 
 ### Rendered frameless PNGs (`1440 × 900`)
 
@@ -299,6 +299,9 @@ Key query parameters on `mockups/workspace.html`:
 | Translation — Timeline & composer | [mockups/workspace-translate-dark.png](mockups/workspace-translate-dark.png) | Silent local language detection, quiet clickable translate icon beside the timestamp (`g o` to toggle original), right-click menu, and slim outgoing composer preview |
 | Translation — Bilingual & `/translate` | [mockups/workspace-translate-slash-dark.png](mockups/workspace-translate-slash-dark.png) | Optional bilingual stacked view, per-room translation popover, and `/translate` composer slash command draft preview |
 | Translation — Engines & LLM privacy | [mockups/workspace-translate-setup-dark.png](mockups/workspace-translate-setup-dark.png) | Pure-Rust GlotLID, Bergamot (`fxtranslate`) vs `Hy-MT3-1.8B` vs opt-in AI Agent LLMs, privacy packs, fail-closed remote/auto gates (D16 item 9), and sealed per-space/per-room overrides |
+| Bots — Commands | [mockups/workspace-bots-menu-dark.png](mockups/workspace-bots-menu-dark.png) | Bots' commands in the `/` menu, grouped by bot; Kyubi's own `/ban` keeps the bare name |
+| Bots — Buttons & marks | [mockups/workspace-bots-buttons-dark.png](mockups/workspace-bots-buttons-dark.png) | Buttons under a bot's message, the "Bot" tag, "AI-generated" behind the text, the command that a press sent, and the typing line of a known bot |
+| Bots — Values of a command | [mockups/workspace-bots-form-dark.png](mockups/workspace-bots-form-dark.png) | The form a button opens when its command needs values |
 
 Note that several scenes above illustrate post-M6 designs recorded under
 [../plans/](../plans/README.md) rather than behaviour already shipped in
