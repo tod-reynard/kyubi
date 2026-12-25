@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Temporary, for this branch only: the video prototype on Windows.
+name: tmp-video
+on:
+  push:
+    branches: [claude/project-thread-txn33k]
+    paths: [tmp-video/**]
+permissions:
+  contents: read
+concurrency:
+  group: tmp-video
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: cp -r tmp-video/vidw vidw && bash tmp-video/win.sh
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}

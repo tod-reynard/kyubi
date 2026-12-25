@@ -1,0 +1,17 @@
+[package]
+name = "vproto"
+version = "0.0.0"
+edition = "2024"
+[workspace]
+[features]
+mpv = []
+[dependencies]
+kyubi-platform = { path = "../platform" }
+aes = "0.9.4"
+ctr = "0.10.1"
+[build-dependencies]
+cc = "1.2.60"
+[profile.release]
+debug = 1
+[profile.dev]
+opt-level = 1

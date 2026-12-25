@@ -5,6 +5,7 @@ name: tmp-confined
 on:
   push:
     branches: [claude/project-thread-txn33k]
+    paths: [tmp-confined-again]
 permissions:
   contents: read
 concurrency:
