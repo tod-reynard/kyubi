@@ -787,6 +787,7 @@ impl Adding {
             ipv4_only: settings.ipv4_only,
             require_tor: settings.require_tor,
             detect_environment: shared.detect_environment,
+            key_exchange: settings.key_exchange,
             backup_download: settings.backup_download,
             receive_from: settings.receive_from,
             send_to: settings.send_to,

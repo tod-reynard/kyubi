@@ -830,6 +830,57 @@ impl fmt::Debug for crate::keys::Chord {
             .finish()
     }
 }
+
+// Key badges (KB-1 to KB-9): modifiers and digits, which are the keyboard's
+// own and name nothing of an account.
+impl fmt::Debug for crate::keys::HeldModifiers {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HeldModifiers")
+            .field("control", &self.control)
+            .field("alt", &self.alt)
+            .field("shift", &self.shift)
+            .field("platform", &self.platform)
+            .field("function", &self.function)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::keys::KeyBadge {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("KeyBadge")
+            .field("binding", &self.binding)
+            .field("bright", &self.bright)
+            .field("digit", &self.digit)
+            .finish()
+    }
+}
+debug_variants!(crate::keys::BadgeState {
+    Idle,
+    Waiting,
+    Shown,
+    Spent,
+});
+
+impl fmt::Debug for crate::keys::BadgeEvent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Modifiers(held) => f.debug_tuple("Modifiers").field(held).finish(),
+            Self::KeyPressed => f.write_str("KeyPressed"),
+            Self::MousePressed => f.write_str("MousePressed"),
+            Self::DelayOver => f.write_str("DelayOver"),
+            Self::WindowInactive => f.write_str("WindowInactive"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::keys::BadgeStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BadgeStep")
+            .field("state", &self.state)
+            .field("start_delay", &self.start_delay)
+            .finish()
+    }
+}
 debug_variants!(crate::keys::Severity {
     Info,
     Warning,

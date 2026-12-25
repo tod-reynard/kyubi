@@ -26,6 +26,7 @@ use super::add_account::{
     AddForm, CONNECTIONS, LoginPage, Problem, Sending, actions, connection_arg, connection_name,
     left_text,
 };
+use super::badges::Badged as _;
 use super::key_tip::Words;
 use super::timeline_view::click_all;
 use crate::a11y::Pressable as _;
@@ -209,7 +210,7 @@ impl Workspace {
     ) -> AnyElement {
         let t = &self.tokens;
         let label = label.into();
-        let tip = self.key_tip_in(Words::OnButton(label.clone()), places, move |_| {
+        let tip = self.badge_tip_in(Words::OnButton(label.clone()), places, move |_| {
             named.iter().map(|action| action.boxed_clone()).collect()
         });
         div()
@@ -217,7 +218,7 @@ impl Workspace {
             .role(Role::Button)
             .aria_label(label.clone())
             .pressable(accessibility_id, press)
-            .tooltip(tip)
+            .key_tipped(tip)
             .cursor_pointer()
             .flex_none()
             .px(scaled(12.))
@@ -424,7 +425,7 @@ impl Workspace {
         } else {
             "The server has another address"
         };
-        let tip = self.key_tip_for(Words::OnButton(label.into()), Some(p), |_| {
+        let tip = self.badge_tip_for(Words::OnButton(label.into()), Some(p), |_| {
             vec![Box::new(actions::ToggleHomeserver) as Box<dyn Action>]
         });
         div().flex().flex_row().child(
@@ -436,7 +437,7 @@ impl Workspace {
                     format!("{base}.toggle_homeserver"),
                     click_all(p, vec![Box::new(actions::ToggleHomeserver)]),
                 )
-                .tooltip(tip)
+                .key_tipped(tip)
                 .cursor_pointer()
                 .text_size(scaled(12.))
                 .text_color(t.text_muted)
@@ -464,7 +465,7 @@ impl Workspace {
             .map(|policy| {
                 let name = connection_name(policy);
                 let text = connection_label(policy);
-                let tip = self.key_tip_for(
+                let tip = self.badge_tip_for(
                     Words::OnButton("Next connection".into()),
                     Some(p),
                     move |_| vec![next()],
@@ -478,7 +479,7 @@ impl Workspace {
                         format!("{base}.connection.{name}"),
                         click_all(p, vec![pick(policy)]),
                     )
-                    .tooltip(tip)
+                    .key_tipped(tip)
                     .cursor_pointer()
                     .px(scaled(10.))
                     .py(scaled(4.))

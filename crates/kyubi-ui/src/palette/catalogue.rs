@@ -703,6 +703,12 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         ROOM,
+        "Timeline || ThreadPanel",
+        "timeline::ReturnToRow",
+        "Go back to the message selected before",
+    ),
+    one(
+        ROOM,
         "Timeline || MembersSidebar",
         "timeline::ToggleMembers",
         "Show or hide the member list",

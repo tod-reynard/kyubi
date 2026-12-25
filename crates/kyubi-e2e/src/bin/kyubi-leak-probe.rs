@@ -41,7 +41,7 @@ use kyubi_matrix::account::{AccountDirs, ClientSpec, login_password, url_parts};
 use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, StoreKey};
 use kyubi_net::tor::{HelperCommand, Supervisor, TorConfig, TorDirs, TorLease};
 use kyubi_net::{
-    ClientInputs, ConnectGate, SocksEndpoint, SocksSlots, TorAccess, make_http_client,
+    ClientInputs, ConnectGate, KeyExchange, SocksEndpoint, SocksSlots, TorAccess, make_http_client,
 };
 use secrecy::ExposeSecret;
 
@@ -340,6 +340,7 @@ async fn account(
         ipv4_only: false,
         require_tor: false,
         detect_environment: true,
+        key_exchange: KeyExchange::default(),
         backup_download: kyubi_matrix::account::BackupDownload::Once,
         receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
         send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,
@@ -423,6 +424,7 @@ async fn shapes(
             os_revocation: None,
             gate,
             proxy: None,
+            key_exchange: KeyExchange::default(),
         },
     ) {
         Ok(client) => client.into_reqwest(),
