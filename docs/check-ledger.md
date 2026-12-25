@@ -6193,6 +6193,57 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: listed with its reason.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, `kyubi-ui`'s tests of actions and views, slip
+
+- **Check**: `every_sequence_has_words`,
+  `every_kyubi_action_is_documented_buildable_and_reachable`,
+  `an_action_not_offered_is_reached_otherwise` and
+  `a_new_tab_lists_what_opens_and_opens_a_room_in_its_place`, in a cloud
+  container.
+- **Change under test**: the privacy dashboard (D590).
+- **What failed**: `g g` had no words in the overlay of keys, selecting
+  a finding by itself had no reason why no key does it, and the list of
+  a new tab lacked the view.
+- **Cause**: the view's own tests were run and these were not, before
+  the whole run.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: each place names the view.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `an_account_that_is_away_does_not_ask`, unknown
+
+- **Check**: `kyubi-matrix`'s test of the picture packs, in a run of
+  2,656 tests on a container with four cores that built the app at the
+  same time.
+- **Change under test**: the privacy dashboard, which does not touch the
+  packs.
+- **What failed**: "the events come", after 60 s, while the test's
+  account started, before it asked for any pack.
+- **Cause**: not found. It passed ten times in a row by itself with
+  nothing changed. In the next whole run
+  `a_sticker_goes_out_with_what_it_needs_alone` did the same, and with
+  six copies of these tests at once 7 of 35 runs did not end within 20
+  s, each waiting for an event that never came.
+- **Bug**: none known.
+- **Follow-up**: reported, with the way to repeat it, to the work on
+  stickers.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the fuzz build of `session_file`, slip
+
+- **Check**: `cargo check` of the fuzz targets with warnings denied, in
+  a cloud container.
+- **Change under test**: the privacy dashboard (D593), which keeps its
+  dismissals in the saved window's file.
+- **What failed**: the target builds that file's form by hand and had no
+  value for the new field.
+- **Cause**: `fuzz/` is a workspace of its own, which no build of the
+  root workspace reaches. The third time for this target.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: the field is there; the check that a written file reads
+  back as it was covers it.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, the view test of declining with a reason, caught a mistake before landing
 
 - **Check**: `an_invitation_is_declined_with_a_reason`, a new view test
@@ -6402,6 +6453,21 @@ Backfilled on 2026-12-19 (issue 2).
   row's place, with `LiveRegion::stating`.
 - **Bug**: none, nothing had landed.
 - **Follow-up**: the list uses `stating` too.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the workspace walk in the merge of the privacy dashboard, bug
+
+- **Check**: `the_workspace_holds_under_a_random_walk`, before a
+  landing, in the merge with the features checked ahead of it.
+- **Change under test**: the merge; neither side's change alone fails
+  it.
+- **What failed**: "focus rests on panel 1's own handle, and the panel's
+  rule gives its keys to another element".
+- **Cause**: an older bug. The walk picks its steps from the list of all
+  actions, so new actions give the same seed other steps, and these were
+  the first to open a dialog under hint mode.
+- **Bug**: B599.
+- **Follow-up**: fixed, with a test of the four steps.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-23, the `image_packs` tests wait for a space for ever, flake

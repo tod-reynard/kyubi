@@ -2306,6 +2306,7 @@ proof fn lemma_added(
 
 /// PX-2 to PX-7: what a palette grown as `spec_expansion` says is, clause
 /// by clause, as `expand_palette` states it.
+#[verifier::spinoff_prover]
 proof fn lemma_expansion_says(
     anchors: Seq<Rgb>,
     theme: ThemeColours,

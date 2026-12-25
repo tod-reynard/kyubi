@@ -2014,6 +2014,9 @@ mod switches;
 /// The inbox (`view_tests/inbox.rs`, D430).
 mod inbox;
 
+/// The privacy dashboard (`view_tests/privacy.rs`, D590 to D593).
+mod privacy;
+
 /// The log viewer: its filter, copies, revealed values and session filter
 /// (`view_tests/log_view.rs`, D108).
 mod log_view;

@@ -61,10 +61,12 @@ use kyubi_matrix::storage::DEFAULT_PROFILE;
 use tokio::sync::oneshot;
 
 use super::layouts::{Preset, TimelineState};
+use super::privacy::account_number;
 use super::saved_layouts::{Load, Previous};
 use super::session_file::{
-    self, Contexts, Extra, GeometryFile, Id, Loaded, NavFile, NodeFile, PanelFile, PanelPath,
-    RegionName, RoleFile, SavedLayouts, WindowFile, Windows, WindowsFile, unavailable_facts,
+    self, Contexts, Dismissals, Extra, GeometryFile, Id, Loaded, NavFile, NodeFile, PanelFile,
+    PanelPath, RegionName, RoleFile, SavedLayouts, WindowFile, Windows, WindowsFile,
+    unavailable_facts,
 };
 use super::session_plan::{
     self, AccountIs, Held, PanelIn, Plan, ROOM_SETTINGS_VIEW, Revive, RoomView, SPACE_BROWSER_VIEW,
@@ -1054,6 +1056,7 @@ impl Workspace {
         window.navigator = self.nav_files();
         window.window.clone_from(&self.session.geometry);
         window.layouts.clone_from(&self.session.layouts);
+        window.dismissed = Dismissals::of(&self.privacy.dismissed);
         let file = WindowsFile {
             version: session_file::VERSION,
             windows: vec![window],
@@ -1225,12 +1228,16 @@ impl Workspace {
                 let own = self.session.profile.as_deref();
                 let layouts = self.session.windows.borrow().layouts(own);
                 self.session.layouts = layouts;
+                self.privacy.dismissed = self.session.windows.borrow().dismissed(own);
                 // An account can have left while no window of the profile was
                 // open (D480).
                 let here = self.nav_accounts().into_iter();
                 let here: HashSet<String> = here.filter_map(|a| self.acct_name(a)).collect();
                 let gone = |text: &str| AcctId::parse(text).is_ok() && !here.contains(text);
                 self.drop_from_layouts(&gone);
+                let here: HashSet<u64> = here.iter().map(|acct| account_number(acct)).collect();
+                self.privacy.drop_dismissals(&|id| !here.contains(&id));
+                self.privacy_changed(cx);
                 match session_file::parse_profile(&bytes, self.session.profile.as_deref()) {
                     // The other profiles' entries are written back around
                     // the entry the save makes (D118).
@@ -1416,7 +1423,7 @@ impl Workspace {
     }
 
     /// The `acct-id` of the account at `a`.
-    fn acct_name(&self, a: usize) -> Option<String> {
+    pub(super) fn acct_name(&self, a: usize) -> Option<String> {
         self.accounts.get(a).map(|m| m.acct.to_string())
     }
 

@@ -258,6 +258,24 @@ impl std::fmt::Debug for RoomChange {
     }
 }
 
+/// A room or a space that has settings of its own, as the settings store
+/// names it. It carries a room ID, as [`RoomLookup`] does.
+#[derive(Clone, PartialEq, Eq)]
+pub struct OwnPlace {
+    /// The room ID.
+    pub id: String,
+    /// Whether it is a space.
+    pub space: bool,
+}
+
+impl std::fmt::Debug for OwnPlace {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OwnPlace")
+            .field("space", &self.space)
+            .finish_non_exhaustive()
+    }
+}
+
 /// What becomes of a room's or a space's own settings.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RoomEditKind {

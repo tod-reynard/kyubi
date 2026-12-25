@@ -1732,3 +1732,22 @@ fn leaving_a_reason_that_is_not_there_moves_no_keys() {
     act(&mut running, Box::new(super::reason_field::actions::Leave));
     end(running);
 }
+
+/// B599, as the walk found it: hint mode ran while a dialog opened in the
+/// panel it began in, and gave the keys back to the panel instead of the
+/// dialog's field.
+#[test]
+fn hint_mode_gives_the_keys_to_a_dialog_that_opened_meanwhile() {
+    let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    act(
+        &mut running,
+        Box::new(crate::workspace::hints::actions::SetTarget),
+    );
+    act(
+        &mut running,
+        Box::new(crate::workspace::create_join::actions::OpenCreateJoin),
+    );
+    take(&mut running, &Step::Race(Event::Reorder(0), 0, 0));
+    take(&mut running, &Step::Key("enter"));
+    end(running);
+}
