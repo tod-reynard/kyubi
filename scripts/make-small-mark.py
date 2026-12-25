@@ -19,7 +19,7 @@ Run it again when the parameters change:
     python3 scripts/make-small-mark.py
 
 then render kyubi-icon-small.svg to a 1024 px PNG beside it and run
-scripts/make-windows-icon.py.
+scripts/make-icons.py.
 """
 
 import math

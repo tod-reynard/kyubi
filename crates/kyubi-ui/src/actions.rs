@@ -93,6 +93,8 @@ actions!(
         OpenSettings,
         /// Open the log viewer, or focus it if it is open.
         OpenLog,
+        /// Show the log viewer, or hide its dock while it is on screen there.
+        ToggleLog,
         /// Open a new tab: a list of the rooms and views, filtered as typed, whose choice opens in its place.
         NewTab,
         /// Replace the workspace with the `classic` layout, keeping the room being read.
@@ -101,6 +103,8 @@ actions!(
         ReopenClosed,
         /// Discard unread room settings: an account whose own room settings cannot be read starts again without them.
         DiscardUnreadRoomSettings,
+        /// Discard unread account settings: an account whose own settings cannot be read starts again without them.
+        DiscardUnreadAccountSettings,
         /// Go back to the panel that had focus before this one.
         JumpBack,
         /// Go forward again after going back.

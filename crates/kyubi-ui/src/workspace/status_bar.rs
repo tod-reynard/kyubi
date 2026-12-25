@@ -8,12 +8,13 @@
 //! At its left stands what belongs to the focused panel: the view, the room
 //! and the account that acts there, and the keys that lead on, or in their
 //! stead what the last action said. At its right stands what belongs to the
-//! window: "Do not disturb", the inbox and the accounts. Every part is a
+//! window: "Do not disturb", the log, the inbox and the accounts. Every part is a
 //! button that dispatches a named action (D25).
 //!
 //! How long a message stays, whether the bar is drawn, how an account's
-//! state counts, whether routes are said and which accounts are drawn are
-//! the core's (`kyubi_core::status_bar`, BA-1 to BA-8). The shell waits for
+//! state counts, whether routes are said, which accounts are drawn and what
+//! a press on a view's button does are
+//! the core's (`kyubi_core::status_bar`, BA-1 to BA-11). The shell waits for
 //! the time the core gives (EX-4), and only while the window is active.
 
 use std::time::Duration;
@@ -27,10 +28,11 @@ use gpui::{
 use kyubi_core::account_state::AccountState;
 use kyubi_core::action_answer::TextKind;
 use kyubi_core::egress::NetworkPolicy;
-use kyubi_core::layout::PanelId;
+use kyubi_core::layout::{PanelId, Region, Visibility};
 use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::status_bar::{
-    Tone, bar_drawn, drawn_accounts, message_time, routes_said, state_tone,
+    Tone, ViewPlace, ViewPress, bar_drawn, drawn_accounts, message_time, routes_said, state_tone,
+    view_press,
 };
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::write::{Edit, Target};
@@ -77,6 +79,8 @@ pub(crate) mod actions {
         Keys,
         /// The accounts: `appearance.status_bar.accounts`.
         Accounts,
+        /// The button that shows the log: `appearance.status_bar.log`.
+        Log,
         /// Whether a message stays until it is dismissed:
         /// `appearance.status_bar.keep_messages`.
         KeepMessages,
@@ -106,13 +110,20 @@ pub(crate) mod actions {
 
 impl Part {
     /// Every part, in the order the menu and the palette list them.
-    pub(crate) const ALL: [Self; 4] = [Self::Keys, Self::Accounts, Self::KeepMessages, Self::Shown];
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Keys,
+        Self::Log,
+        Self::Accounts,
+        Self::KeepMessages,
+        Self::Shown,
+    ];
 
     /// The part's setting.
     const fn key(self) -> &'static str {
         match self {
             Self::Shown => "appearance.status_bar.shown",
             Self::Keys => "appearance.status_bar.keys",
+            Self::Log => "appearance.status_bar.log",
             Self::Accounts => "appearance.status_bar.accounts",
             Self::KeepMessages => "appearance.status_bar.keep_messages",
         }
@@ -123,6 +134,7 @@ impl Part {
         match self {
             Self::Shown => bar.shown,
             Self::Keys => bar.keys,
+            Self::Log => bar.log,
             Self::Accounts => bar.accounts,
             Self::KeepMessages => bar.keep_messages,
         }
@@ -136,6 +148,16 @@ impl Part {
             (Self::Shown, false) => ("shown", "Show the status bar", "Show the status bar"),
             (Self::Keys, true) => ("keys", "Hide the keys", "Hide the keys in the status bar"),
             (Self::Keys, false) => ("keys", "Show the keys", "Show keys in the status bar"),
+            (Self::Log, true) => (
+                "log",
+                "Hide the log button",
+                "Hide the log button in the status bar",
+            ),
+            (Self::Log, false) => (
+                "log",
+                "Show the log button",
+                "Show the log button in the status bar",
+            ),
             (Self::Accounts, true) => (
                 "accounts",
                 "Hide the accounts",
@@ -173,6 +195,8 @@ pub(super) enum Lead {
     Send,
     /// Back to the messages.
     Messages,
+    /// To Vim's Normal mode.
+    Normal,
     /// Opens the selected room.
     Open,
     /// Opens the selected thread.
@@ -185,12 +209,13 @@ pub(super) enum Lead {
 
 impl Lead {
     /// In the order they are named.
-    pub(super) const ALL: [Self; 9] = [
+    pub(super) const ALL: [Self; 10] = [
         Self::Write,
         Self::WriteInThread,
         Self::Reply,
         Self::Send,
         Self::Messages,
+        Self::Normal,
         Self::Open,
         Self::OpenThread,
         Self::Filter,
@@ -205,6 +230,9 @@ impl Lead {
             Self::Reply => Box::new(accounts::Reply),
             Self::Send => Box::new(accounts::composer::Send::default()),
             Self::Messages => Box::new(accounts::composer::Leave),
+            Self::Normal => Box::new(super::vim_actions::Press {
+                keys: "escape".to_owned(),
+            }),
             Self::Open => Box::new(nav_actions::Open),
             Self::Filter => Box::new(nav_actions::FocusFilter),
             Self::Hints => Box::new(super::hints::actions::Start),
@@ -220,6 +248,7 @@ impl Lead {
             Self::Reply => "reply",
             Self::Send => "send",
             Self::Messages => "messages",
+            Self::Normal => "normal",
             Self::Open | Self::OpenThread => "open",
             Self::Filter => "filter",
             Self::Hints => "hints",
@@ -234,6 +263,7 @@ impl Lead {
             Self::Reply => "Reply to the selected message",
             Self::Send => "Send the message",
             Self::Messages => "Go to the messages",
+            Self::Normal => "Go to Vim's Normal mode",
             Self::Open => "Open the selected room",
             Self::OpenThread => "Open the selected thread",
             Self::Filter => "Filter the rooms",
@@ -260,8 +290,8 @@ fn route_words(policy: NetworkPolicy) -> (&'static str, &'static str) {
     }
 }
 
-/// What the bar says of an account that does not sync.
-fn state_words(state: AccountState) -> &'static str {
+/// What the window says of an account that does not sync.
+pub(super) fn state_words(state: AccountState) -> &'static str {
     match state {
         AccountState::Syncing => "connected",
         AccountState::Starting => "connecting",
@@ -395,6 +425,8 @@ impl Workspace {
         let Some(handle) = handle else {
             return Vec::new();
         };
+        // `enter` and `escape` are the modes' own keys in a composer.
+        let shown = self.vim_shown(window, cx);
         Lead::ALL
             .into_iter()
             .filter(|lead| match lead {
@@ -408,7 +440,7 @@ impl Workspace {
                 _ => true,
             })
             .filter_map(|lead| {
-                let action = lead.action(cx)?;
+                let action = shown.action_of(lead, cx)?;
                 Some((a11y::shortcut(&*action, &handle, window, cx)?, lead))
             })
             .collect()
@@ -438,6 +470,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(6.))
             .child(self.status_view(focused))
+            .children(self.status_mode())
             .map(|d| match message {
                 Some(message) => d.child(self.status_message(message)),
                 // The keys have what the place leaves.
@@ -462,6 +495,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(2.))
             .children(notifier::do_not_disturb(cx).then(|| self.status_quiet()))
+            .children(self.status_bar.log.then(|| self.status_log()))
             .child(self.render_inbox_button())
             .children(self.status_bar.accounts.then(|| self.status_accounts()));
         let bar = div()
@@ -557,6 +591,30 @@ impl Workspace {
             ))
             .cursor_pointer();
         chip(button).into_any_element()
+    }
+
+    /// The mode of the field that has the keyboard, with Vim's keys, and the
+    /// keys of a command that is not complete, or a count.
+    fn status_mode(&self) -> Option<AnyElement> {
+        let shown = self.frame_keys.vim();
+        let mode = shown.mode_words();
+        if mode.is_none() && shown.keys.is_empty() {
+            return None;
+        }
+        let keys = (!shown.keys.is_empty()).then(|| self.key_cap(&shown.keys));
+        Some(
+            div()
+                .debug_selector(|| "kyubi.status.mode".to_owned())
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(scaled(5.))
+                .text_color(self.tokens.text)
+                .children(mode)
+                .children(keys)
+                .into_any_element(),
+        )
     }
 
     /// The room of the focused panel and the account that acts there, or
@@ -707,6 +765,73 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// The log's button. A click shows the log, or puts it away.
+    fn status_log(&self) -> AnyElement {
+        let action = Box::new(workspace_actions::ToggleLog);
+        self.status_view_button("log", "Log", "Log", ViewKind::Log, action)
+            .child(icon(Icon::Log, 13.))
+            .into_any_element()
+    }
+
+    /// A button that shows `view` and puts it away again (D436), on a
+    /// ground of its own while a press would put it away.
+    pub(super) fn status_view_button(
+        &self,
+        id: &str,
+        label: impl Into<SharedString>,
+        tip: &'static str,
+        view: ViewKind,
+        toggle: Box<dyn Action>,
+    ) -> Stateful<gpui::Div> {
+        let shown = self.press_on(view) != ViewPress::Open;
+        let tip = self.key_tip(Words::say(tip), None, toggle.boxed_clone());
+        self.status_button(id, label, a11y::click_handler(None, toggle))
+            .aria_toggled(shown.into())
+            .when(shown, |d| d.bg(self.tokens.selection))
+            .tooltip(tip)
+    }
+
+    /// What a press on `view`'s button does now: the core's answer (BA-10,
+    /// BA-11) for where the layout has the panel that "open" would focus, at
+    /// the window's size in the last frame.
+    fn press_on(&self, view: ViewKind) -> ViewPress {
+        view_press(self.layout.find(view.key()).and_then(|panel| {
+            let region = self.layout.region_of(self.layout.group_of(panel)?)?;
+            let (em, lines) = self.window_units;
+            let docks = self.layout.dock_extents(em, lines);
+            Some(ViewPlace {
+                region,
+                visibility: self.layout.dock_visibility(region),
+                on_screen: self.on_screen(panel),
+                overlay: match region {
+                    Region::Centre => false,
+                    Region::Left => docks.left.overlay,
+                    Region::Right => docks.right.overlay,
+                    Region::Bottom => docks.bottom.overlay,
+                },
+            })
+        }))
+    }
+
+    /// `notifications::ToggleInbox` and `workspace::ToggleLog`: shows
+    /// `view`, or puts its dock away while it is on screen there.
+    pub(super) fn toggle_view(
+        &mut self,
+        view: ViewKind,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match self.press_on(view) {
+            ViewPress::Open => self.open_in_bottom_dock(view, window, cx),
+            ViewPress::Hide(dock) => self.edit(window, cx, |l| {
+                l.set_dock_visibility(dock, Visibility::Hidden)
+            }),
+            // Goes to the centre from wherever the focus is, where a toggle
+            // could enter a dock.
+            ViewPress::Leave => self.edit(window, cx, |l| l.focus_dock(Region::Centre)),
+        }
+    }
+
     /// The accounts the core draws (BA-6 to BA-8), and a count of the rest.
     fn status_accounts(&self) -> AnyElement {
         let live = self.live_accounts();
@@ -816,7 +941,7 @@ impl Workspace {
 }
 
 /// Where a click was, for the menu it opens; a hint's is its button.
-fn at_click(event: &gpui::ClickEvent) -> At {
+pub(super) fn at_click(event: &gpui::ClickEvent) -> At {
     let at = event.position();
     At {
         x: at.x.into(),

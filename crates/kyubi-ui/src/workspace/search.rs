@@ -480,6 +480,27 @@ impl Workspace {
         self.search.panels.retain(|_, s| s.account != index);
     }
 
+    /// Starts account `index`'s searches over with its actor, which is
+    /// another than before. What was found stays until it answers.
+    pub(super) fn searches_again(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+        for panel in self.layout.panels() {
+            let p = panel.raw();
+            let Some(state) = self.search.panels.get_mut(&p) else {
+                continue;
+            };
+            if state.account != index {
+                continue;
+            }
+            // The new actor knows nothing of the search before.
+            state.search = 0;
+            let typed = !state.input.read(cx).value().is_empty();
+            self.start_search(panel, cx);
+            if typed {
+                self.send_query(p, cx);
+            }
+        }
+    }
+
     /// Forgets the state of every search panel `keep` does not hold, and
     /// ends its search.
     pub(super) fn end_searches(&mut self, keep: impl Fn(u64) -> bool) {
@@ -1046,7 +1067,15 @@ impl Workspace {
             .bg(t.background)
             .text_size(scaled(12.5))
             .child(icon(Icon::Search, 14.).text_color(t.text_muted))
-            .child(div().flex_1().min_w_0().child(Input::new(&state.input)));
+            .child(div().flex_1().min_w_0().child(Input::new(&state.input)))
+            .children(self.clear_button(
+                p,
+                format!("{id}.field.clear"),
+                "Clear the search",
+                &state.input,
+                Box::new(actions::ClearField),
+                cx,
+            ));
         let scope = room.is_some().then(|| {
             div()
                 .id(SharedString::from(format!("search-{p}-scope")))

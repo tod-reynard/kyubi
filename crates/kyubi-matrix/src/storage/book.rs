@@ -20,8 +20,10 @@ use std::sync::Mutex;
 use kyubi_core::storage::StateKeyAction;
 use zeroize::Zeroizing;
 
+use super::account_settings::{self, Locked};
 use super::keys::StateKey;
 use super::registry::{NetworkPolicy, REGISTRY_FILE, Registry, RegistryEntry, RegistryError};
+use super::rooms::RoomsRead;
 use super::sealed::SealError;
 use super::secrets::{AcctId, SecretStore, StoreError};
 
@@ -243,6 +245,27 @@ impl AccountBook {
     /// When the registry cannot be written, in which case the entry keeps
     /// its profile in memory too.
     pub fn set_profile(&self, acct: AcctId, profile: &str) -> Result<bool, BookError> {
+        self.set(acct, |entry| profile.clone_into(&mut entry.profile))
+    }
+
+    /// Gives the account's entry the connection `network` and writes the
+    /// registry (D541). Answers whether it is there. Blocking: call it from
+    /// `spawn_blocking`.
+    ///
+    /// # Errors
+    ///
+    /// When the registry cannot be written, in which case the entry keeps
+    /// its connection in memory too.
+    pub fn set_network(&self, acct: AcctId, network: &NetworkPolicy) -> Result<bool, BookError> {
+        self.set(acct, |entry| entry.network = network.clone())
+    }
+
+    /// Changes the account's entry and writes the registry.
+    fn set(
+        &self,
+        acct: AcctId,
+        change: impl FnOnce(&mut RegistryEntry),
+    ) -> Result<bool, BookError> {
         let mut registry = self
             .registry
             .lock()
@@ -251,7 +274,7 @@ impl AccountBook {
         let Some(entry) = next.accounts.iter_mut().find(|e| e.acct == acct) else {
             return Ok(false);
         };
-        profile.clone_into(&mut entry.profile);
+        change(entry);
         next.save(&self.data, &self.key)
             .map_err(BookError::Registry)?;
         *registry = next;
@@ -300,6 +323,50 @@ impl AccountBook {
     /// When the directory cannot be listed or a copy cannot be deleted.
     pub fn clear_windows_rejected(&self) -> std::io::Result<usize> {
         super::windows::clear_rejected(&self.data)
+    }
+}
+
+impl AccountBook {
+    /// Reads `acct`'s own settings (`super::account_settings`). Blocking.
+    #[must_use]
+    pub fn read_settings(&self, acct: AcctId) -> RoomsRead {
+        account_settings::read(&self.data, acct, &self.key)
+    }
+
+    /// Seals and writes `acct`'s own settings. Blocking.
+    ///
+    /// # Errors
+    ///
+    /// When they cannot be sealed or written; the file there stays.
+    pub fn write_settings(
+        &self,
+        acct: AcctId,
+        document: &Zeroizing<String>,
+    ) -> Result<(), SealError> {
+        account_settings::write(&self.data, acct, &self.key, document)
+    }
+
+    /// Sets `acct`'s own settings aside, still sealed. Blocking.
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be renamed.
+    pub fn discard_settings(&self, acct: AcctId) -> std::io::Result<()> {
+        account_settings::discard(&self.data, acct)
+    }
+
+    /// Keeps other programs from changing settings of `acct`
+    /// (`super::account_settings::lock`). Blocking.
+    ///
+    /// # Errors
+    ///
+    /// When the lock file cannot be made or locked.
+    pub fn lock_settings(
+        &self,
+        acct: AcctId,
+        what: Locked,
+    ) -> std::io::Result<Option<std::fs::File>> {
+        account_settings::lock(&self.data, acct, what)
     }
 }
 

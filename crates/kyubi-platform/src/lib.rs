@@ -22,6 +22,7 @@ use std::io;
 use std::path::Path;
 
 mod confined;
+mod instance;
 mod received;
 #[cfg(unix)]
 mod unix;
@@ -30,6 +31,7 @@ mod wake;
 mod windows;
 
 pub use confined::{Attempts, Confined, Pipes, Reach, confine_self, reach, spawn_confined};
+pub use instance::{INSTANCE_LOCK, InstanceError, SoleInstance, hold_instance, runs_on};
 pub use received::{InternetMark, Writes, write_received};
 pub use wake::{WakeCause, WakeSink, WakeWatch, watch_wakes};
 

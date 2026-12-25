@@ -25,12 +25,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::EnvFindings;
 use kyubi_core::settings as core;
 use serde_json::Value;
 
+use crate::accounts::{AccountVault, LeftPlain, Lost};
 use crate::convert::{self, ConvertError};
 use crate::read::{
     Diagnostic, FileKind, ReadContext, ReadFile, Section, Severity, Table, Unread, read,
@@ -46,7 +48,9 @@ pub enum FileId {
     Application,
     /// `<config>/profiles/<name>/settings.*`.
     Profile(String),
-    /// `<config>/accounts/<acct-id>/settings.*`.
+    /// An account's own settings, which an
+    /// [`AccountVault`] keeps sealed (D620).
+    /// Before that they were `<config>/accounts/<acct-id>/settings.*`.
     Account(String),
     /// An account's own room and space settings, which its actor keeps in a
     /// sealed file under `<data>` (D146). The store holds what the actor
@@ -120,6 +124,21 @@ pub struct ScopeFile {
     /// Whether this is a profile's file at which some profile's chain lost a
     /// base (SR-24).
     pub base_lost: bool,
+}
+
+impl ScopeFile {
+    /// A scope without a file.
+    pub(crate) fn empty(id: FileId) -> Self {
+        Self {
+            id,
+            path: None,
+            format: None,
+            text: String::new(),
+            read: ReadFile::default(),
+            diagnostics: Vec::new(),
+            base_lost: false,
+        }
+    }
 }
 
 /// What stands where a scope's file may be.
@@ -430,6 +449,43 @@ pub struct LayerReport {
     pub unread: bool,
 }
 
+/// All that a value which a room does not set itself can depend on: rooms
+/// alike in it have the same one.
+struct Kin<'a> {
+    facts: core::Facts,
+    /// The room, for what it says of the spaces above it.
+    own: &'a core::RoomFacts,
+    /// The account's spaces that hold it, by their place in the graph.
+    above: Vec<usize>,
+}
+
+impl Kin<'_> {
+    fn is(&self, other: &Self) -> bool {
+        let said = |of: &Self| {
+            let parents = of.own.parents.iter();
+            parents
+                .map(|p| (p.parent.clone(), p.canonical, p.sender_level))
+                .collect::<Vec<_>>()
+        };
+        self.facts == other.facts
+            && self.above == other.above
+            && self.own.child_level == other.own.child_level
+            && self.own.parents.len() == other.own.parents.len()
+            && said(self) == said(other)
+    }
+}
+
+/// What a setting is in a room ([`Settings::in_rooms`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct InRoom {
+    /// The effective value.
+    pub value: Value,
+    /// The room itself sets it.
+    pub own: bool,
+    /// A policy layer set it.
+    pub locked: bool,
+}
+
 /// Where a value came from: `inspect`'s answer (configuration.md,
 /// *Inspecting a setting*).
 #[derive(Debug, Clone, PartialEq)]
@@ -458,8 +514,14 @@ impl Inspection {
 pub struct Settings {
     registry: Registry,
     options: Options,
-    files: BTreeMap<FileId, ScopeFile>,
-    accounts: BTreeMap<String, AccountInfo>,
+    pub(crate) files: BTreeMap<FileId, ScopeFile>,
+    pub(crate) accounts: BTreeMap<String, AccountInfo>,
+    /// Where the accounts' own settings are, once it is open.
+    pub(crate) vault: Option<Arc<dyn AccountVault>>,
+    /// The accounts nothing certain is known of, and why.
+    pub(crate) lost: BTreeMap<String, Lost>,
+    /// What was found in plain text and left there.
+    pub(crate) left_plain: LeftPlain,
     /// Each account's sealed room settings, as its actor last gave them. No
     /// entry: they were not given yet.
     pub(crate) rooms: BTreeMap<String, ScopeFile>,
@@ -526,7 +588,7 @@ fn schema_key(file: SchemaFile) -> SchemaKey {
 }
 
 /// A file-level diagnostic at `range`.
-fn file_diagnostic(
+pub(crate) fn file_diagnostic(
     text: &str,
     range: std::ops::Range<usize>,
     code: &'static str,
@@ -574,23 +636,6 @@ fn pinned<'a>(files: &[&'a ScopeFile], table: &Table) -> Option<&'a String> {
         .iter()
         .rev()
         .find_map(|file| file.read.settings_parents.get(table))
-}
-
-/// The warning on an account's settings file that names rooms or spaces: it
-/// still applies, but it keeps their IDs in plain text (D146).
-fn plain_rooms(file: &ScopeFile) -> Option<Diagnostic> {
-    let named = |table: &Table| *table != Table::Top;
-    let held = file.read.sections.keys().any(|s| named(&s.table))
-        || file.read.settings_parents.keys().any(named);
-    held.then(|| Diagnostic {
-        severity: Severity::Warning,
-        ..file_diagnostic(
-            "",
-            0..0,
-            "unsealed-rooms",
-            "this file names rooms or spaces in plain text; Kyubi keeps their settings sealed",
-        )
-    })
 }
 
 fn io(step: &'static str) -> impl FnOnce(std::io::Error) -> SettingsError {
@@ -670,6 +715,9 @@ impl Settings {
             options,
             files: BTreeMap::new(),
             accounts: BTreeMap::new(),
+            vault: None,
+            lost: BTreeMap::new(),
+            left_plain: LeftPlain::default(),
             rooms: BTreeMap::new(),
             session: BTreeMap::new(),
             command_line: BTreeMap::new(),
@@ -698,11 +746,6 @@ impl Settings {
                 .filter(|n| valid_profile_name(n))
                 .map(FileId::Profile),
         );
-        ids.extend(
-            subdirectories(&config.join("accounts"))?
-                .into_iter()
-                .map(FileId::Account),
-        );
         let mut files = BTreeMap::new();
         for id in ids {
             let file = self.read_file(&id)?;
@@ -710,7 +753,12 @@ impl Settings {
         }
         self.files = files;
         self.check_chains();
-        Ok(())
+        self.read_accounts()
+    }
+
+    /// The accounts whose old plain settings folder is still there.
+    pub(crate) fn plain_accounts(&self) -> Result<Vec<String>, SettingsError> {
+        subdirectories(&self.options.config.join("accounts"))
     }
 
     /// Puts an `extends-chain` diagnostic on each profile's `extends` at
@@ -751,7 +799,8 @@ impl Settings {
         }
     }
 
-    /// The directory a file of `id` lives in.
+    /// The directory a file of `id` lives in; for an account, the one its old
+    /// plain file was in.
     pub fn directory(&self, id: &FileId) -> Option<PathBuf> {
         let config = &self.options.config;
         match id {
@@ -801,15 +850,7 @@ impl Settings {
                 ..ReadFile::default()
             })
         };
-        let mut file = ScopeFile {
-            id: id.clone(),
-            path: None,
-            format: None,
-            text: String::new(),
-            read: ReadFile::default(),
-            diagnostics: Vec::new(),
-            base_lost: false,
-        };
+        let mut file = ScopeFile::empty(id.clone());
         let found = self.located(id)?;
         if found.blocked {
             file.diagnostics.push(file_diagnostic(
@@ -849,11 +890,6 @@ impl Settings {
             return Ok(file);
         };
         self.read_into(&mut file, text, format, not_parsed)?;
-        if matches!(id, FileId::Account(_)) {
-            file.diagnostics.extend(plain_rooms(&file));
-            file.diagnostics
-                .sort_by_key(|d| (d.range.start, d.range.end));
-        }
         Ok(file)
     }
 
@@ -959,24 +995,26 @@ impl Settings {
     }
 
     /// Records an account from the account registry: the profile it belongs
-    /// to and its network policy.
+    /// to and its network policy; and reads its own settings, which count as
+    /// unread until [`Settings::open_accounts`].
     pub fn set_account(&mut self, account: &str, info: AccountInfo) {
         self.accounts.insert(account.to_owned(), info);
+        if self.read_account(account).is_err() {
+            let mut file = ScopeFile::empty(FileId::Account(account.to_owned()));
+            file.read.unread.file = true;
+            self.files.insert(file.id.clone(), file);
+        }
     }
 
     /// Forgets an account the registry no longer holds, the inverse of
-    /// [`Settings::set_account`]: its profile and network policy, the file
-    /// read from its settings directory and the record of the store's own
-    /// last write there. Its context then resolves nothing
-    /// ([`SettingsError::UnknownAccount`]). A directory the removal kept on
-    /// disk is read again by the next [`Settings::reload`], as a file no
-    /// account context reaches until an account is recorded under its name.
+    /// [`Settings::set_account`]: its profile and network policy and what was
+    /// read of its settings. Its context then resolves nothing
+    /// ([`SettingsError::UnknownAccount`]).
     pub fn forget_account(&mut self, account: &str) {
         self.accounts.remove(account);
         self.rooms.remove(account);
-        let id = FileId::Account(account.to_owned());
-        self.files.remove(&id);
-        self.own_writes.remove(&id);
+        self.lost.remove(account);
+        self.files.remove(&FileId::Account(account.to_owned()));
     }
 
     /// The accounts recorded from the account registry, by their `acct-id`,
@@ -1319,22 +1357,7 @@ impl Settings {
             rooms: graph
                 .rooms
                 .iter()
-                .map(|r| core::RoomFacts {
-                    id: r.id.clone(),
-                    joined_space: r.joined_space,
-                    children: r.children.clone(),
-                    child_level: r.child_level,
-                    parents: r
-                        .parents
-                        .iter()
-                        .map(|p| core::ParentEvent {
-                            parent: p.parent.clone(),
-                            canonical: p.canonical,
-                            sender_level: p.sender_level,
-                        })
-                        .collect(),
-                    settings_parent: pin(&r.id),
-                })
+                .map(|r| pinned_facts(r, pin(&r.id)))
                 .collect(),
         }
     }
@@ -1674,6 +1697,26 @@ fn layer_at(scope: core::Scope, depth: u8, source: core::Source) -> core::LayerK
     }
 }
 
+/// A room's facts with the space its table pins.
+fn pinned_facts(room: &core::RoomFacts, pin: Option<Vec<u8>>) -> core::RoomFacts {
+    core::RoomFacts {
+        id: room.id.clone(),
+        joined_space: room.joined_space,
+        children: room.children.clone(),
+        child_level: room.child_level,
+        parents: room
+            .parents
+            .iter()
+            .map(|p| core::ParentEvent {
+                parent: p.parent.clone(),
+                canonical: p.canonical,
+                sender_level: p.sender_level,
+            })
+            .collect(),
+        settings_parent: pin,
+    }
+}
+
 /// The key of a session-scope layer from `source`.
 fn session_key(source: core::Source) -> core::LayerKey {
     core::LayerKey {
@@ -1787,6 +1830,127 @@ impl Settings {
             .find(|l| matches!(&l.origin, Origin::Space(id) if id == space))
             .and_then(|l| l.value);
         (own, Some(found.value))
+    }
+
+    /// What `key` is in each of `rooms`, rooms of `account` with their facts,
+    /// in their order, and whether the room sets it itself. `graph` holds
+    /// the rooms and the account's spaces. `None` for a room where
+    /// [`Settings::room_values`] resolves nothing.
+    ///
+    /// Most rooms set nothing. Where no space and no condition sets anything
+    /// either they all have the account's value, and else those of the same
+    /// spaces and facts have one value (`Kin`), so each is resolved once.
+    #[must_use]
+    pub fn in_rooms(
+        &self,
+        account: &str,
+        rooms: &[(&str, core::Facts)],
+        graph: &core::SpaceGraph,
+        key: &str,
+    ) -> Vec<Option<InRoom>> {
+        let Some(sealed) = self.rooms.get(account) else {
+            return vec![None; rooms.len()];
+        };
+        let whole = |file: Option<&ScopeFile>| file.is_none_or(|f| f.read.unread.is_empty());
+        let plain = self.files.get(&FileId::Account(account.to_owned()));
+        let of_account = |file: &FileId| match file {
+            FileId::Account(a) | FileId::Rooms(a) => a == account,
+            _ => true,
+        };
+        let set: Vec<Section> = self
+            .occurrences(key)
+            .into_iter()
+            .filter(|(file, _)| of_account(file))
+            .map(|(_, section)| section)
+            .collect();
+        // A condition may hold in one room and not in the next, a space's
+        // value reaches the rooms in it, and what was lost may be either.
+        let alike = whole(Some(sealed))
+            && whole(plain)
+            && set
+                .iter()
+                .all(|s| s.condition.is_none() && !matches!(s.table, Table::Space(_)));
+        let shared = alike
+            .then(|| self.resolved_in(account, Place::Account, key))
+            .flatten();
+        let spaces: Vec<&core::RoomFacts> = graph
+            .rooms
+            .iter()
+            .filter(|room| room.joined_space)
+            .collect();
+        let mut of_kin: Vec<(Kin<'_>, Option<InRoom>)> = Vec::new();
+        let named = |id: &str| {
+            let sets = |s: &Section| matches!(&s.table, Table::Room(room) if room == id);
+            // One whose place among the spaces, or whose value, may be its own.
+            let table = Table::Room(id.to_owned());
+            let pinned = [Some(sealed), plain]
+                .into_iter()
+                .flatten()
+                .any(|file| file.read.settings_parents.contains_key(&table));
+            pinned || !whole(Some(sealed)) || !whole(plain) || set.iter().any(sets)
+        };
+        rooms
+            .iter()
+            .map(|(id, facts)| {
+                let own_name = named(id);
+                if let Some(shared) = &shared
+                    && !own_name
+                {
+                    return Some(shared.clone());
+                }
+                let own = graph
+                    .rooms
+                    .iter()
+                    .find(|room| !room.joined_space && room.id == id.as_bytes());
+                let kin = own.filter(|_| !own_name).map(|own| Kin {
+                    facts: *facts,
+                    own,
+                    above: spaces
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, space)| space.children.contains(&own.id))
+                        .map(|(at, _)| at)
+                        .collect(),
+                });
+                let known = kin
+                    .as_ref()
+                    .and_then(|kin| of_kin.iter().find(|(other, _)| other.is(kin)));
+                if let Some((_, value)) = known {
+                    return value.clone();
+                }
+                // The chain is found among the room and the spaces.
+                let graph = core::SpaceGraph {
+                    rooms: own
+                        .into_iter()
+                        .chain(spaces.iter().copied())
+                        .map(|r| pinned_facts(r, None))
+                        .collect(),
+                };
+                let place = Place::Room {
+                    id,
+                    facts: *facts,
+                    graph: &graph,
+                };
+                let value = self.resolved_in(account, place, key);
+                of_kin.extend(kin.map(|kin| (kin, value.clone())));
+                value
+            })
+            .collect()
+    }
+
+    /// What `key` is at one place, and whether the room there sets it.
+    fn resolved_in(&self, account: &str, place: Place<'_>, key: &str) -> Option<InRoom> {
+        let stack = self.stack(&Context::Account { account, place }).ok()?;
+        let found = stack.inspect(key).ok()?;
+        let own = found
+            .layers
+            .iter()
+            .any(|layer| layer.role == Role::Winner && matches!(layer.origin, Origin::Room(_)));
+        Some(InRoom {
+            value: found.value,
+            own,
+            locked: found.locked,
+        })
     }
 
     /// The effective values of `keys` for one space of `account`, in `keys`

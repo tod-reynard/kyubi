@@ -59,14 +59,15 @@ fmt:
 # Committing); this runs CI's clippy, test and verify jobs here, to reproduce a
 # CI failure locally.
 [doc("Run CI's clippy, test and verify jobs here, to reproduce a failure (slow)")]
-ci: sweep md-check skills-check reuse fmt-check clippy deny test verify erasure
+ci: sweep md-check skills-check reuse upstream-lint fmt-check clippy deny test verify erasure
 
 # The checks that build nothing, for while you iterate (D83): Markdown, the
-# skill mirror, REUSE, the Rust format check of what changed
-# (`fmt-check-changed`) and the scan of what shells can reach in verified code.
-# `just check` runs them first; `just lint all` checks the format of every file.
+# skill mirror, REUSE, the list of what waits on other projects, the Rust
+# format check of what changed (`fmt-check-changed`) and the scan of what shells
+# can reach in verified code. `just check` runs them first; `just lint all`
+# checks the format of every file.
 [doc("Check formatting, Markdown, licences and the Verus API; builds nothing")]
-lint scope="changed": md-check skills-check reuse (fmt-check-changed scope) api-check
+lint scope="changed": md-check skills-check reuse upstream-lint (fmt-check-changed scope) api-check
 
 # `just lint`, then the cargo stages the branch's changes can affect, and only
 # those (every stage with the scope `all`): clippy on the root workspace and
@@ -470,6 +471,24 @@ merge-records:
 [doc("List failed nightly runs, workflow issues and security alerts on master")]
 attention:
     uv run --no-project python scripts/attention.py
+
+# What kyubi waits for in other projects, from docs/upstream.toml: what has
+# come, and what to do then (scripts/upstream.py, D760). upstream.yml runs it
+# each week. It only reads. With names, those entries alone.
+[doc("Check what kyubi waits for in other projects")]
+upstream *names:
+    uv run --no-project python scripts/upstream.py {{ names }}
+
+# Offline: the form of the list, that each entry is named where the work waits,
+# and that whatever says it waits on another project names an entry.
+[doc("Check the list of what kyubi waits for in other projects")]
+upstream-lint:
+    uv run --no-project python scripts/upstream.py --lint
+
+# scripts/upstream.py with the answers of the sites made up. CI's fmt job runs it.
+[doc("Test the check of what kyubi waits for in other projects")]
+upstream-test:
+    uv run --no-project python scripts/upstream-test.py
 
 # gh on this clone's own repository, origin's. In a fork's clone plain `gh`
 # may read and start the runs of the repository it was forked from. Python runs

@@ -214,17 +214,14 @@ Versions as read on 2026-11-28 for
 
 The root workspace holds `crates/`; `tor/` holds `kyubi-tor` and
 `kyubi-socks` (**decided**, [D5](../architecture.md#decision-records)),
-because arti-client 0.48 and matrix-sdk 0.20 link incompatible
-`libsqlite3-sys` versions
+because arti-client and matrix-sdk each bring a SQLite of their own
 ([dependencies.md](../dependencies.md#two-workspaces-and-the-libsqlite3-sys-conflict)).
 So, while D5 stands:
 
-- Never add matrix-sdk, matrix-sdk-sqlite or anything else that pulls
-  rusqlite 0.41 to `tor/`, and never add arti-client or a `tor-*` crate
-  to the root workspace. Either one puts two `libsqlite3-sys` versions
-  that both declare `links = "sqlite3"` in one graph, which Cargo
-  refuses to resolve. D5 says when to revisit this: once arti releases
-  its widened rusqlite range (the helper process stays either way).
+- Never add matrix-sdk or matrix-sdk-sqlite to `tor/`, and never add
+  arti-client or a `tor-*` crate to the root workspace. Both link
+  `sqlite3`, of which a graph can hold one alone, and the root's is
+  patched to encrypt ([D761](../architecture.md#decision-records)).
 - Each workspace has its own `Cargo.lock` (both committed), its own
   `[workspace.lints]` block (`tor/Cargo.toml` repeats the root's) and
   its own complete `clippy.toml`. Workspace lints do not cross
@@ -622,7 +619,7 @@ disallowed-methods = [
   # Room keys never move between accounts (D46); export and import are the user's own, one account at a time.
   { path = "matrix_sdk::encryption::Encryption::export_room_keys", reason = "only kyubi-matrix's key_export module, for the user's own export of one account" },
   { path = "matrix_sdk::encryption::Encryption::import_room_keys", reason = "only kyubi-matrix's key_export module, for the user's own import into one account" },
-  { path = "matrix_sdk::Room::decrypt_event", reason = "only kyubi-matrix's key_pool module: a candidate under a KeyPoolPermit (D46), or the requester in its own client under an OwnReadPermit (D114)" },
+  { path = "matrix_sdk::Room::decrypt_event", reason = "only kyubi-matrix's key_pool module: a candidate under a KeyPoolPermit (D46), or the requester in its own client under an OwnReadPermit (D114), or an account's own fetched message (D690)" },
   { path = "matrix_sdk::Room::leave", reason = "also leaves every predecessor the room's creator named; only kyubi_matrix::account::membership, under a LeavePermit (D281)" },
   # Socket and DNS entries: reasons cite D6. GPUI's open_url and open_with_system:
   { path = "gpui::App::open_url", reason = "the browser hop leaves Tor; only the link opener, which asks the core for the account's network policy" },
@@ -666,9 +663,11 @@ Each sanctioned function carries
   `KeyPoolPermit`
   ([accounts-and-crypto.md](../accounts-and-crypto.md#which-accounts-are-asked)),
   and by the requesting account in its own client under an
-  `OwnReadPermit` (KS-45, D114). `clippy.toml` holds the entry since
-  2026-12-02 (path `matrix_sdk::Room::decrypt_event`), with the second
-  use in its reason since D114.
+  `OwnReadPermit` (KS-45, D114), and by an account in its own client for
+  a replied-to message it fetched, once a key of its own came
+  (`read_quoted`, D690). `clippy.toml` holds the entry since 2026-12-02
+  (path `matrix_sdk::Room::decrypt_event`), with the second use in its
+  reason since D114 and the third since D690.
 - **Attachment uploads** (since 2026-12-07): every SDK upload and
   attachment method (`Timeline::send_attachment`,
   `Timeline::edit_with_attachment`, `Room::send_attachment`,
@@ -720,8 +719,10 @@ Each sanctioned function carries
   `kyubi-ctl` and in the T1b test's `pause`, and (2026-12-07) between
   two tries of a removal's directory deletion in
   `kyubi_matrix::account::removal`, which runs on a blocking thread of
-  the runtime while the stopped account's SQLite connections close. Not
-  network sites.
+  the runtime while the stopped account's SQLite connections close, and
+  (2026-12-23) between two tries of the lock of sealed settings in
+  `kyubi_matrix::storage::account_settings`, for two seconds at most.
+  Not network sites.
 - **The Tor helper** (M4, 2026-12-01; D5): no lint exception, because
   neither call is on the list, but two designed sites. `kyubi-net`'s
   supervisor (`kyubi_net::tor`) starts the helper process, only the
@@ -780,7 +781,7 @@ commit with its reason:
 
 | Crate | Unsafe allowed for | Design |
 |---|---|---|
-| `kyubi-platform` | `WerAddExcludedApplication` on Windows; `prctl(PR_SET_DUMPABLE, 0)` on Linux; setting and checking the owner-only ACL on kyubi's directories on Windows, including, in development builds, the isolated root's `automation` directory, whose ACL the discovery file inherits; starting a child process with an explicit inherited-handle list (`kyubi-ctl launch`); the parent's console and the dialog for a refused start, for the windowed release build (`AttachConsole`, `MessageBoxW`; 2026-12-17); reading the host name and the OS user name for the device rename's check (`GetComputerNameExW` and `GetUserNameW` on Windows, `gethostname` and `getpwuid_r` on Unix; M6, 2026-12-12) | [crash dumps](../privacy-and-security.md#crash-dumps), [file permissions](../privacy-and-security.md#file-permissions) |
+| `kyubi-platform` | `WerAddExcludedApplication` on Windows; `prctl(PR_SET_DUMPABLE, 0)` on Linux; setting and checking the owner-only ACL on kyubi's directories on Windows, including, in development builds, the isolated root's `automation` directory, whose ACL the discovery file inherits; starting a child process with an explicit inherited-handle list (`kyubi-ctl launch`); the parent's console and the dialog for a refused start, for the windowed release build (`AttachConsole`, `MessageBoxW`; 2026-12-17); the lock that keeps a second kyubi off a data directory (D790, `std`'s safe `File::try_lock`, here because `kyubi-ctl` asks it too); reading the host name and the OS user name for the device rename's check (`GetComputerNameExW` and `GetUserNameW` on Windows, `gethostname` and `getpwuid_r` on Unix; M6, 2026-12-12) | [crash dumps](../privacy-and-security.md#crash-dumps), [file permissions](../privacy-and-security.md#file-permissions) |
 | `kyubi-sqlite` | `sqlite3_auto_extension`, `sqlite3_db_filename` and `sqlite3_key_v2`, which `rusqlite` has no safe form of, and the function SQLite calls for each new connection (2026-12-23) | [the SDK's databases](../privacy-and-security.md#the-sdks-databases), [D631](../architecture.md#decision-records) |
 | `kyubi-tor` | `prctl(PR_SET_DUMPABLE, 0)` on Linux | [crash dumps](../privacy-and-security.md#crash-dumps) |
 | `kyubi-ui` | `SetWindowDisplayAffinity` on Windows, in the `cfg(windows)` module `kyubi_ui::capture::platform` (built, M4, 2026-12-01; D42); platform clipboard calls that mark secret copies, and that make a plain copy whose outcome is known (`kyubi_ui::clipboard`, 2026-12-15), in the `cfg(windows)` module `kyubi_ui::secret_clipboard::platform` (built, M6, 2026-12-07; Q40) | [screen capture](../privacy-and-security.md#screen-capture), [clipboard](../privacy-and-security.md#clipboard) |

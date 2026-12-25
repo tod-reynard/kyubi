@@ -74,6 +74,15 @@ pub(super) struct PanelAt {
     pub(super) panel: PanelId,
 }
 
+/// Where the user was when an account was asked what to open.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct AskedAt {
+    /// The panel, in the layout that was shown then.
+    pub(super) at: PanelAt,
+    /// What it showed.
+    shown: PanelKind,
+}
+
 /// What the status line says of an answer that came for a panel of a workspace
 /// that is not shown any more.
 pub(super) const LAYOUT_CHANGED: &str = "Not done: another layout was opened meanwhile";
@@ -462,6 +471,26 @@ impl Workspace {
             cx.notify();
         }
         still
+    }
+
+    /// Where an account is asked something whose answer opens a room or a
+    /// message: panel `panel`, with what it shows.
+    pub(super) fn asked_at(&self, panel: PanelId) -> AskedAt {
+        AskedAt {
+            at: self.panel_at(panel),
+            shown: self.panel_kind(panel),
+        }
+    }
+
+    /// Whether the user is still where they asked: the panel shows the same
+    /// and has the focus, and nothing over it has the keys. Focus moves only
+    /// on what the user does (D11), so an answer that comes later than that
+    /// opens nothing.
+    pub(super) fn still_asking(&self, asked: AskedAt) -> bool {
+        self.shows(asked.at)
+            && self.layout.focused_panel() == asked.at.panel
+            && self.panel_kind(asked.at.panel) == asked.shown
+            && !self.holds_the_keys()
     }
 
     /// Opens the workspace the last layout opened replaced.

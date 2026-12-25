@@ -38,6 +38,7 @@ use std::time::Duration;
 use gpui::{Context, InteractiveElement, ScrollStrategy, Task, UniformListScrollHandle, Window};
 use kyubi_core::inbox::{self, Filter, Group, InboxRoom, MAX_NOTES, Note, Receipt, Row};
 use kyubi_core::layout::{AcctRef, Axis, OpenKind, Side};
+use kyubi_core::levels::{Level, notifying};
 use kyubi_core::navigator::Step;
 use kyubi_core::notify::{EventFacts, SharedEvent};
 use kyubi_core::timing::{Draw, GapBounds, fan_out_schedule};
@@ -51,6 +52,7 @@ use kyubi_matrix::account::threads::ThreadCommand;
 use kyubi_matrix::key_pool::{FAN_OUT_MAX_GAP_MS, FAN_OUT_MIN_GAP_MS};
 use tokio::sync::{mpsc, oneshot};
 
+use super::nav_style::LatestLine;
 use super::navigator::OpenRoom;
 use super::page_turns::AskedBy;
 use super::people::{UNNAMED_PERSON, plain_name};
@@ -210,9 +212,8 @@ impl Line {
 }
 
 /// What the list was made from beside what marks it out of date: for each
-/// account whether it is removed, whether it is muted, and how many rooms
-/// it lists.
-type Seen = Vec<(bool, bool, usize)>;
+/// account whether it is removed and how many rooms it lists.
+type Seen = Vec<(bool, usize)>;
 
 /// What the window keeps of the inbox.
 pub(super) struct InboxUi {
@@ -284,6 +285,9 @@ impl Default for InboxUi {
 /// The handlers of the inbox's actions.
 pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Workspace>) -> E {
     root.on_action(cx.listener(|this, _: &actions::OpenInbox, w, cx| this.open_inbox(w, cx)))
+        .on_action(cx.listener(|this, _: &actions::ToggleInbox, w, cx| {
+            this.toggle_view(ViewKind::Notifications, w, cx);
+        }))
         .on_action(cx.listener(|this, _: &actions::OpenNextUnread, w, cx| {
             this.open_next_unread(w, cx);
         }))
@@ -635,7 +639,7 @@ impl Workspace {
             let Some(account) = acct_ref(index).filter(|_| !model.removed) else {
                 continue;
             };
-            let muted = self.account_muted(index);
+            let muted = self.account_mute_holds(index);
             rooms.extend(model.rooms.iter().filter_map(|entry| {
                 let invited = match entry.membership {
                     Membership::Invited => true,
@@ -643,6 +647,9 @@ impl Workspace {
                     Membership::Joined if !entry.space => false,
                     _ => return None,
                 };
+                // Before the account has told a room's level, what its push
+                // rules say stands in for it (D500).
+                let level = model.levels.get(&entry.room).map(|known| known.level);
                 let activity = self
                     .inbox
                     .activity
@@ -655,9 +662,12 @@ impl Workspace {
                     direct: entry.direct,
                     invited,
                     muted,
-                    silenced: activity.silenced || self.room_is_muted(index, entry.room),
+                    silenced: level.map_or(activity.silenced, |level| level == Level::Mute)
+                        || self.room_is_muted(index, entry.room),
                     unread: entry.messages,
-                    notifying: entry.notifications,
+                    notifying: level.map_or(entry.notifications, |level| {
+                        notifying(level, entry.messages, entry.highlights)
+                    }),
                     mentions: entry.highlights,
                     at: activity.at,
                 })
@@ -672,7 +682,7 @@ impl Workspace {
         let seen: Seen = self
             .accounts
             .iter()
-            .map(|model| (model.removed, model.muted, model.rooms.len()))
+            .map(|model| (model.removed, model.rooms.len()))
             .collect();
         if !self.inbox.stale && self.inbox.seen == seen {
             return;
@@ -1286,7 +1296,7 @@ impl Workspace {
 
     /// What a room's line shows of its latest message: only where none of
     /// its messages is listed.
-    pub(super) fn inbox_latest(&self, line: Line) -> Option<String> {
+    pub(super) fn inbox_latest(&self, line: Line) -> Option<LatestLine> {
         let Line::Room {
             at,
             invited: false,
@@ -1297,7 +1307,7 @@ impl Workspace {
             return None;
         };
         let latest = self.inbox_entry(at)?.latest.as_ref()?;
-        Some(super::nav_style::latest_line(latest)).filter(|text| !text.is_empty())
+        Some(LatestLine::of(latest))
     }
 
     /// The inbox's view model.
@@ -1311,7 +1321,7 @@ impl Workspace {
                 room: room.0,
                 message: None,
                 name: entry.map_or_else(String::new, |entry| entry.name.clone()),
-                text: self.inbox_latest(*line),
+                text: self.inbox_latest(*line).map(|line| line.said()),
                 unread: entry.map_or(0, |entry| entry.messages),
                 mention: false,
                 thread: false,

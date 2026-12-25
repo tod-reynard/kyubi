@@ -8,7 +8,7 @@
 //! tests send the actor the UI's commands and read what reaches the
 //! homeserver. Every identifier is synthetic.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -23,28 +23,34 @@ use kyubi_matrix::account::actor::{
 };
 use kyubi_matrix::account::attachments::{self, NotSent, Reviewed, ReviewedFile, RoomAttachments};
 use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastError, BroadcastSend};
+use kyubi_matrix::account::crypto::{CryptoError, InviteKey, Invitee};
 use kyubi_matrix::account::edits::RedactRights;
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::held::Held;
 use kyubi_matrix::account::image_packs::ImagePack;
+use kyubi_matrix::account::levels::Levels;
 use kyubi_matrix::account::links::{LinkCommand, LinkError};
+use kyubi_matrix::account::mentions::{DraftText, ReadAs};
+use kyubi_matrix::account::notify::ThreadsActive;
 use kyubi_matrix::account::quiet::{Parts, Quiet};
 use kyubi_matrix::account::read_only::{HeldBack, READ_ONLY};
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
-use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, RowContent, TimelineRow};
+use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, RowContent, SpaceTab, TimelineRow};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadEvent};
 use kyubi_matrix::account::{
     AccountDirs, BackupDownload, ClientSpec, ReceiveFrom, Threading, Versions, build_client,
     url_parts,
 };
+use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, SecretStore, StoreKey};
 use kyubi_media::Prepared;
 use matrix_sdk::authentication::matrix::MatrixSession;
 use matrix_sdk::ruma::{event_id, mxc_uri, owned_device_id, user_id};
 use matrix_sdk::test_utils::mocks::{MatrixMockServer, RoomRelationsResponseTemplate};
-use matrix_sdk::test_utils::wiremock::{Request, Respond, ResponseTemplate};
+use matrix_sdk::test_utils::wiremock::matchers::path_regex;
+use matrix_sdk::test_utils::wiremock::{Mock, Request, Respond, ResponseTemplate};
 use matrix_sdk::{Client, SessionMeta, SessionTokens};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
@@ -264,8 +270,8 @@ pub(crate) struct Account {
     pub(crate) packs: Vec<Vec<ImagePack>>,
     /// The same of other rooms.
     pub(crate) other_packs: Vec<(RoomKey, Vec<ImagePack>)>,
-    /// Whether the actor listed a space.
-    pub(crate) spaces: bool,
+    /// The spaces the actor lists.
+    pub(crate) spaces: Vector<SpaceTab>,
     /// For each batch that replaced the list, the messages it held.
     resets: Vec<BTreeSet<u64>>,
 }
@@ -347,7 +353,7 @@ impl Account {
             listed,
             packs: Vec::new(),
             other_packs: Vec::new(),
-            spaces: false,
+            spaces: Vector::new(),
             resets: Vec::new(),
         }
     }
@@ -364,7 +370,6 @@ impl Account {
         {
             self.held = *held;
         }
-        self.spaces |= matches!(event, AccountEvent::Spaces(_));
         let (room, diffs) = match event {
             AccountEvent::Timeline { room, diffs, .. } => (room, diffs),
             AccountEvent::Threads(ThreadEvent::Timeline { diffs, .. }) => {
@@ -376,6 +381,12 @@ impl Account {
             AccountEvent::Rooms(diffs) => {
                 for diff in diffs {
                     diff.apply(&mut self.listed);
+                }
+                return;
+            }
+            AccountEvent::Spaces(diffs) => {
+                for diff in diffs {
+                    diff.apply(&mut self.spaces);
                 }
                 return;
             }
@@ -1000,17 +1011,18 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
     let (done, resolved) = oneshot::channel();
     account.command(Command::Threads(ThreadCommand::Resolve { room, row, done }));
     let root = account.answer(resolved).await.expect("a thread's root");
-    let send = |thread, done| {
+    let send_text = |thread, body, done| {
         Command::Broadcast(BroadcastCommand::Send(BroadcastSend {
             send_as,
             room,
             thread,
-            body: "**hello**".to_owned(),
+            body,
             file: None,
             again: false,
             done,
         }))
     };
+    let send = |thread, done| send_text(thread, "**hello**".into(), done);
 
     // Neither the room nor its threads ask before a send here.
     let places = vec![(room, LookupFor::Room), (room, LookupFor::Thread)];
@@ -1035,6 +1047,14 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
         account.command(send(thread, done));
         account.answer(sent).await.expect("the server has it");
     }
+    // A forwarded text says itself how it is read (D235).
+    let typed = DraftText {
+        read_as: ReadAs::Typed,
+        ..DraftText::from("**hello**")
+    };
+    let (done, sent) = oneshot::channel();
+    account.command(send_text(None, typed, done));
+    account.answer(sent).await.expect("the server has it");
     let sent: Vec<Value> = account
         .server
         .server()
@@ -1045,11 +1065,94 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
         .filter(|r| r.url.path().contains("/send/m.room.message/"))
         .filter_map(|r| serde_json::from_slice(&r.body).ok())
         .collect();
-    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert_eq!(sent.len(), 3, "{sent:?}");
     assert!(sent.iter().all(|c| c["body"] == "**hello**"), "{sent:?}");
+    let formatted = |at: usize| sent[at].get("formatted_body").is_some();
+    assert_eq!([0, 1, 2].map(formatted), [true, true, false]);
     assert_eq!(sent[0]["m.relates_to"]["rel_type"], "m.thread");
     assert_eq!(sent[0]["m.relates_to"]["event_id"], "$m2:hs.test");
     assert_eq!(sent[1].get("m.relates_to"), None);
+    account.stop().await;
+}
+
+/// An invitation's reason is kept while the invitation waits for the user's
+/// choice, and goes out with either choice (D463, Q70). Where the history
+/// is shared it follows the SDK's own request, and is tried once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_invitation_keeps_its_reason() {
+    let mut account = Account::start("invite-why", 1, 1).await;
+    account
+        .server
+        .mock_room_state_encryption()
+        .ignore_access_token()
+        .encrypted()
+        .mount()
+        .await;
+    // Which of the requests the homeserver refuses, first to last.
+    let refused = Mutex::new(VecDeque::from([
+        true, false, false, true, false, false, true,
+    ]));
+    let answers = move |_: &Request| {
+        if refused.lock().expect("lock").pop_front() == Some(true) {
+            ResponseTemplate::new(403)
+                .set_body_json(json!({ "errcode": "M_FORBIDDEN", "error": "no" }))
+        } else {
+            ResponseTemplate::new(200).set_body_json(json!({}))
+        }
+    };
+    Mock::given(path_regex(r"^/_matrix/client/v3/rooms/.*/invite$"))
+        .respond_with(answers)
+        .mount(account.server.server())
+        .await;
+    let room = account.room;
+    let invite = |done| Command::Invite {
+        room,
+        user: Invitee(user_id!("@bob:hs.test").to_owned()),
+        reason: Reason::given("for the plans"),
+        done,
+    };
+    let failed = |outcome: Result<(), CryptoError>| -> InviteKey {
+        match outcome {
+            Err(CryptoError::InviteFailed(key)) => key,
+            other => unreachable!("the invitation fails: {other:?}"),
+        }
+    };
+
+    let (done, answer) = oneshot::channel();
+    account.command(invite(done));
+    let key = failed(account.answer(answer).await);
+    let (done, answer) = oneshot::channel();
+    account.command(Command::RetryInvite { invite: key, done });
+    account.answer(answer).await.expect("it goes out");
+
+    let (done, answer) = oneshot::channel();
+    account.command(invite(done));
+    let key = failed(account.answer(answer).await);
+    let (done, answer) = oneshot::channel();
+    account.command(Command::InviteWithoutHistory { invite: key, done });
+    account.answer(answer).await.expect("it goes out");
+
+    // Invited, but the reason is refused: nothing waits for a choice.
+    let (done, answer) = oneshot::channel();
+    account.command(invite(done));
+    let outcome = account.answer(answer).await;
+    assert!(
+        matches!(outcome, Err(CryptoError::ReasonNotSent)),
+        "{outcome:?}"
+    );
+
+    let sent: Vec<bool> = account
+        .server
+        .server()
+        .received_requests()
+        .await
+        .expect("recorded")
+        .iter()
+        .filter(|r| r.url.path().ends_with("/invite"))
+        .filter_map(|r| serde_json::from_slice::<Value>(&r.body).ok())
+        .map(|body| body["reason"] == "for the plans")
+        .collect();
+    assert_eq!(sent, [false, false, true, false, true, false, true]);
     account.stop().await;
 }
 
@@ -1079,7 +1182,7 @@ async fn a_stopped_account_keeps_a_broadcasts_message() {
         send_as: SendAs::new(account.handle.acct()),
         room: account.room,
         thread: None,
-        body: "hello".to_owned(),
+        body: "hello".into(),
         file: None,
         again: false,
         done,
@@ -1230,7 +1333,7 @@ async fn a_reviewed_file_goes_to_a_room_and_a_thread_as_their_settings_allow() {
             send_as,
             room,
             thread,
-            body: "as **agreed**".to_owned(),
+            body: "as **agreed**".into(),
             file: Some(ReviewedFile {
                 item: item.clone(),
                 keep_name: false,
@@ -1342,6 +1445,7 @@ async fn a_read_only_account_s_actor_sends_nothing() {
         account.command(Command::React {
             send_as,
             room,
+            thread: None,
             row,
             target: Target { acct, room },
             key: "+".to_owned(),
@@ -1362,6 +1466,7 @@ async fn a_read_only_account_s_actor_sends_nothing() {
         account.command(Command::Links(LinkCommand::Open {
             href: "https://matrix.to/#/@stranger:hs.test".into(),
             confirmed: true,
+            reason: None,
             done,
         }));
         let link = account.answer(link).await;
@@ -1374,7 +1479,7 @@ async fn a_read_only_account_s_actor_sends_nothing() {
                 send_as,
                 room,
                 thread: None,
-                body: "hello".to_owned(),
+                body: "hello".into(),
                 file: None,
                 again: false,
                 done,
@@ -1439,6 +1544,8 @@ async fn the_mutes_come_before_what_a_sync_brings() {
         keys: Keys::default(),
         ids: None,
         lookups: None,
+        levels: Levels::new(client.clone(), writer.acct, None),
+        threads: ThreadsActive::default(),
         events: kept,
         key: Arc::clone(&writer.key),
     })

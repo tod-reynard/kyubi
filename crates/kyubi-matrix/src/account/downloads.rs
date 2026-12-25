@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The files of messages, fetched whole because the user asked: to save one
-//! to their disk (D300), or to look at an image in the media viewer (D301;
+//! to their disk (D300), or to look at an image in the media viewer (D301; a
+//! text comes from [`super::texts`];
 //! [privacy-and-security.md, Saved files](../../../../docs/privacy-and-security.md#saved-files);
 //! egress inventory row 3).
 //!
@@ -39,12 +40,13 @@ use tracing::Instrument as _;
 
 pub use kyubi_platform::{InternetMark, Writes};
 
-use super::actor::Busy;
+use super::actor::{Busy, BusyGuard};
 use super::avatars::AuthenticatedMedia;
+use super::file_facts::Known;
 use super::media_rules::MediaGate;
 use super::previews::{PreviewAnswer, cached, decoded, keep, kept_as, len, locked, uri};
 use super::room_settings::RoomSettingsLookups;
-use super::rows::{Keys, RoomKey};
+use super::rows::{FileKind, Keys, RoomKey};
 use crate::log_events;
 use crate::storage::AcctId;
 
@@ -54,7 +56,7 @@ const AT_A_TIME: usize = 4;
 /// How long one file may take, the SDK's retries included. The user waits
 /// for it and can give it up at any time, so this only ends a fetch that is
 /// going nowhere.
-const TIMEOUT: Duration = Duration::from_mins(30);
+pub(super) const TIMEOUT: Duration = Duration::from_mins(30);
 /// The longer side of the pixels the viewer gets, at most: a texture this
 /// large is drawn by every GPU GPUI runs on.
 const VIEW_SIDE: u32 = 4096;
@@ -78,6 +80,34 @@ pub struct SentFile {
     /// a local echo that names the SDK's copy of it. What another user's
     /// event says never makes it so.
     pub pending: bool,
+    /// Whether the account itself sent the message, by the event's sender.
+    pub own: bool,
+    /// Whether the event declares a picture of a type kyubi reads metadata
+    /// from, or an image message that declares no type (`declares_picture`).
+    pub picture: bool,
+}
+
+/// Whether a message of `kind` that declares the type `mime` declares a
+/// picture whose metadata kyubi reads (D580, D581). An original is often sent
+/// as a file.
+pub(crate) fn declares_picture(kind: FileKind, mime: Option<&str>) -> bool {
+    match (kind, mime) {
+        (FileKind::Image, None) => true,
+        (FileKind::Image | FileKind::File, Some(mime)) => {
+            let mime = mime.split(';').next().unwrap_or_default().trim();
+            [
+                "image/jpeg",
+                "image/png",
+                "image/webp",
+                "image/heic",
+                "image/heif",
+                "image/avif",
+            ]
+            .iter()
+            .any(|read| mime.eq_ignore_ascii_case(read))
+        }
+        _ => false,
+    }
 }
 
 impl std::fmt::Debug for SentFile {
@@ -91,7 +121,15 @@ impl SentFile {
     /// Everything the event says of the file, as one string: what the
     /// interner tells two files apart by.
     pub(crate) fn named(&self) -> String {
-        serde_json::json!([self.source, self.name, self.bytes, self.pending]).to_string()
+        serde_json::json!([
+            self.source,
+            self.name,
+            self.bytes,
+            self.pending,
+            self.own,
+            self.picture
+        ])
+        .to_string()
     }
 }
 
@@ -240,9 +278,15 @@ impl Downloads {
                 busy,
                 slots: Arc::new(Semaphore::new(AT_A_TIME)),
                 measured: Arc::default(),
+                known: Known::default(),
             },
             tasks: JoinSet::new(),
         }
+    }
+
+    /// What the account's files were found to say, for its looks at them.
+    pub(super) fn known(&self) -> Known {
+        self.loader.known.clone()
     }
 
     /// Fetches `file`, shown in `room`, to be saved, and answers `done`.
@@ -279,22 +323,11 @@ impl Downloads {
     /// Runs `work` until it answers or `done` has nobody waiting.
     fn run<T: Send + 'static>(
         &mut self,
-        mut done: oneshot::Sender<T>,
+        done: oneshot::Sender<T>,
         work: impl Future<Output = T> + Send + 'static,
     ) {
-        while self.tasks.try_join_next().is_some() {}
         let busy = self.loader.busy.raise();
-        self.tasks.spawn(
-            async move {
-                let _busy = busy;
-                let answer = tokio::select! {
-                    answer = work => answer,
-                    () = done.closed() => return,
-                };
-                let _given_up = done.send(answer);
-            }
-            .instrument(tracing::Span::current()),
-        );
+        run_until_unheard(&mut self.tasks, busy, done, work);
     }
 
     /// Ends every fetch, and returns once none holds the client any more.
@@ -314,6 +347,9 @@ struct Loader {
     /// The true sizes of the images refused for them, so that none is
     /// fetched again only to be refused again.
     measured: Arc<Mutex<HashMap<FileKey, u64>>>,
+    /// What files were found to say: one saved while its details are open is
+    /// read here, since the account does not keep it (D580).
+    known: Known,
 }
 
 impl Loader {
@@ -339,9 +375,12 @@ impl Loader {
         // Reading what the bytes are and hashing nothing: quick for any
         // size, since the sniffer looks at the start, except for a text,
         // which it reads whole.
-        tokio::task::spawn_blocking(move || ReceivedFile::new(bytes, &file.name))
+        let received = tokio::task::spawn_blocking(move || ReceivedFile::new(bytes, &file.name))
             .await
-            .map_err(|_ended| NotFetched::Failed)
+            .map_err(|_ended| NotFetched::Failed)?;
+        // Whatever comes of that, the file is there to be saved.
+        self.known.passing_by(key, &received.bytes).await;
+        Ok(received)
     }
 
     /// The image's pixels, or why there are none.
@@ -388,30 +427,71 @@ impl Loader {
         request: &MediaRequestParameters,
         room: RoomKey,
     ) -> Result<Vec<u8>, NotFetched> {
-        let rules = self
-            .gate
-            .rules(Some(room))
-            .await
-            .ok_or(NotFetched::Failed)?;
-        if !self
-            .gate
-            .allows(MediaKind::Media, uri(&request.source), &rules, true)
-        {
-            return Err(NotFetched::Held);
+        fetched(&self.client, &self.gate, request, room, true, TIMEOUT).await
+    }
+}
+
+/// Runs `work` among `tasks` until it answers or `done` has nobody waiting,
+/// as `busy` all the while.
+pub(super) fn run_until_unheard<T: Send + 'static>(
+    tasks: &mut JoinSet<()>,
+    busy: BusyGuard,
+    mut done: oneshot::Sender<T>,
+    work: impl Future<Output = T> + Send + 'static,
+) {
+    while tasks.try_join_next().is_some() {}
+    tasks.spawn(
+        async move {
+            let _busy = busy;
+            let answer = tokio::select! {
+                answer = work => answer,
+                () = done.closed() => return,
+            };
+            let _given_up = done.send(answer);
         }
-        // Not through `Client::media`, whose fetcher gives an encrypted file
-        // the time a preview gets.
-        let fetcher = AuthenticatedMedia::with_file_timeout(TIMEOUT);
-        let fetched = fetcher.fetch_media_content(&self.client, request);
-        match tokio::time::timeout(TIMEOUT, fetched).await {
-            Ok(Ok(bytes)) => Ok(bytes),
-            Ok(Err(_)) | Err(_) => Err(NotFetched::Failed),
-        }
+        .instrument(tracing::Span::current()),
+    );
+}
+
+/// Whether the media settings of `room`, read now, let the file of `source`
+/// load, which the user `clicked` or not.
+pub(super) async fn allowed(
+    gate: &MediaGate,
+    source: &MediaSource,
+    room: RoomKey,
+    clicked: bool,
+) -> Result<(), NotFetched> {
+    let rules = gate.rules(Some(room)).await.ok_or(NotFetched::Failed)?;
+    if gate.allows(MediaKind::Media, uri(source), &rules, clicked) {
+        Ok(())
+    } else {
+        Err(NotFetched::Held)
+    }
+}
+
+/// The file `request` names, from the homeserver, within `timeout`, if the
+/// settings of `room` let it load, which the user `clicked` or not.
+pub(super) async fn fetched(
+    client: &Client,
+    gate: &MediaGate,
+    request: &MediaRequestParameters,
+    room: RoomKey,
+    clicked: bool,
+    timeout: Duration,
+) -> Result<Vec<u8>, NotFetched> {
+    allowed(gate, &request.source, room, clicked).await?;
+    // Not through `Client::media`, whose fetcher gives an encrypted file the
+    // time a preview gets.
+    let fetcher = AuthenticatedMedia::with_file_timeout(timeout);
+    let fetched = fetcher.fetch_media_content(client, request);
+    match tokio::time::timeout(timeout, fetched).await {
+        Ok(Ok(bytes)) => Ok(bytes),
+        Ok(Err(_)) | Err(_) => Err(NotFetched::Failed),
     }
 }
 
 /// The request for the whole of `file`.
-fn whole(file: &SentFile) -> MediaRequestParameters {
+pub(super) fn whole(file: &SentFile) -> MediaRequestParameters {
     MediaRequestParameters {
         source: file.source.clone(),
         format: MediaFormat::File,

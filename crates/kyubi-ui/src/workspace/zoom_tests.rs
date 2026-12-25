@@ -15,7 +15,7 @@ use gpui::{Bounds, Entity, Modifiers, MouseButton, Pixels, TestAppContext, Visua
 use gpui_component::Root;
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::rows::RoomKey;
-use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::groups::{Keymap, KeymapPreset};
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{Options, Settings};
 
@@ -26,10 +26,11 @@ use crate::accounts::navigator;
 use crate::actions;
 use crate::settings::SettingsGlobal;
 
-const PRESETS: [KeymapPreset; 3] = [
-    KeymapPreset::Kyubi,
-    KeymapPreset::VimLike,
-    KeymapPreset::Standard,
+const PRESETS: [Keymap; 4] = [
+    Keymap::plain(KeymapPreset::Kyubi),
+    Keymap::vim(KeymapPreset::Kyubi),
+    Keymap::plain(KeymapPreset::Standard),
+    Keymap::vim(KeymapPreset::Standard),
 ];
 
 /// An empty configuration directory of this test's own, with `user` as the
@@ -55,13 +56,14 @@ fn load(dir: &Path) -> Settings {
         new_file_format: FileFormat::Jsonc,
     })
     .expect("the settings load")
+    .with_memory_accounts()
 }
 
 /// A workspace under gpui-component's `Root`, which sets the text size each
 /// frame as in the app, with `settings`, `preset`'s keys and one account.
 fn workspace(
     cx: &mut TestAppContext,
-    preset: KeymapPreset,
+    preset: impl Into<Keymap>,
     settings: Settings,
 ) -> (Entity<Workspace>, &mut VisualTestContext) {
     cx.update(|cx| {

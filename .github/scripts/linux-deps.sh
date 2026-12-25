@@ -12,10 +12,12 @@
 # compilers and Vulkan's validation layers, which the build does not need
 # here. Every kyubi CI job on ubuntu-26.04 builds with this list.
 set -euo pipefail
+# The container app.yml builds in runs as root and has no sudo.
+command -v sudo >/dev/null || sudo() { "$@"; }
 # The runner image lists Microsoft's package server too, which nothing here
 # uses, and one refusal from it (403, run 50005186422, 2026-12-17) fails the
 # whole update.
-{ grep -rlZ packages.microsoft.com /etc/apt/sources.list.d || true; } | xargs -0r sudo rm -f
+{ grep -rlZ packages.microsoft.com /etc/apt/sources.list.d || true; } | xargs -0r $(command -v sudo || true) rm -f
 sudo apt-get -o Acquire::Retries=3 update
 sudo apt-get install -y --no-install-recommends \
   pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \

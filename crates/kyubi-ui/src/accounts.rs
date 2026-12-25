@@ -22,6 +22,7 @@ use std::sync::Arc;
 
 use eyeball_im::{Vector, VectorDiff};
 use gpui::{Action, actions};
+use kyubi_core::levels::RoomLevel;
 use kyubi_core::room_tree::SpaceChildren;
 use kyubi_core::timeline_list::{ListCall, ListDiff, list_call};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, Tab, diff_kind};
@@ -138,6 +139,9 @@ actions!(
         /// Show who reacted to the selected row, and each reaction large,
         /// or close that again.
         ShowReactions,
+        /// Show the emoji of the selected message large, each with its name
+        /// and its short codes, or close that again.
+        ShowEmoji,
         /// Pick a reaction to the selected row in the emoji picker.
         PickReaction,
     ]
@@ -595,9 +599,6 @@ pub struct AccountModel {
     pub profile: String,
     /// Its marker's tag, from its settings.
     pub marker: Marker,
-    /// Whether `notifications.muted` resolves `true` for it (D66), read
-    /// with its marker: a muted account adds nothing to the badge total.
-    pub muted: bool,
     /// The order and the rows its navigator lists its rooms in, as the
     /// settings gave them last (D175).
     pub navigator: kyubi_settings::groups::Navigator,
@@ -605,6 +606,9 @@ pub struct AccountModel {
     /// reports it and as it is being changed (D450). One is kept for a space
     /// that is gone, since a change to it may still be answered.
     pub space_orders: HashMap<RoomKey, kyubi_core::space_order::SpaceOrder>,
+    /// How much each joined room notifies (D500), as the account reported it
+    /// last.
+    pub levels: HashMap<RoomKey, RoomLevel>,
     /// The homeserver it was added on, for the automation endpoint's
     /// fixture-session check.
     pub homeserver: String,
@@ -713,6 +717,7 @@ impl AccountModel {
                     })
                     .collect();
             }
+            AccountEvent::Levels(levels) => self.levels = levels.into_iter().collect(),
             AccountEvent::Profile(profile) => self.own_profile = Some(profile),
             AccountEvent::TabRooms { tab, diffs } => {
                 // Every batch applies, so the mirror stays in step with the
@@ -753,6 +758,8 @@ impl AccountModel {
             | AccountEvent::Recovery(_)
             | AccountEvent::Backup(_)
             | AccountEvent::Device(_)
+            // And reads the invitations it shows again (`membership.rs`).
+            | AccountEvent::Identities
             | AccountEvent::IdentityReset(_)
             | AccountEvent::NewRecoveryKey(_)
             | AccountEvent::InviteFailed { .. }
@@ -772,6 +779,8 @@ impl AccountModel {
             | AccountEvent::Threads(_)
             // And a pinned-events list to the panels that show it.
             | AccountEvent::Pins(_)
+            // And what became of a message a draft answers to the drafts.
+            | AccountEvent::Quotes { .. }
             // And a member list to the members views that show it.
             | AccountEvent::Members(_)
             // And what a room is set to to the Manage views that show it.
@@ -786,6 +795,10 @@ impl AccountModel {
             // And an avatar to the window's images (`workspace/avatars.rs`).
             | AccountEvent::Avatar { .. }
             | AccountEvent::Preview { .. }
+            // And a text file's first lines to its card (`workspace/texts.rs`).
+            | AccountEvent::TextPreview { .. }
+            // What a file holds too (`workspace/file_facts.rs`).
+            | AccountEvent::FileFacts { .. }
             // And a room's image packs too (`workspace/custom_emoji.rs`).
             | AccountEvent::ImagePacks { .. }
             // And why an account was not started to the status line.

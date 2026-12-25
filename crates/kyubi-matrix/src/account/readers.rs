@@ -27,6 +27,7 @@ use matrix_sdk_ui::timeline::{EventTimelineItem, TimelineItem};
 use tokio::sync::{broadcast, mpsc};
 use tracing::Instrument as _;
 
+use super::reactions::Reacted;
 use super::rows::{Keys, Person, RowReader, RowThread, TimelineRow};
 use super::threads::Roots;
 
@@ -69,7 +70,7 @@ impl ReadBy {
             .flat_map(|item| {
                 receipts(item)
                     .map(|(user, _)| user)
-                    .chain(reacted(item).flatten())
+                    .chain(reacted(item))
                     .cloned()
                     .chain(self.replier(item))
             })
@@ -90,11 +91,16 @@ impl ReadBy {
                 })
             })
             .collect();
-        for (reaction, senders) in row.reactions.iter_mut().zip(reacted(item)) {
-            reaction.others = senders
-                .filter(|user| !self.keys.is_own(user))
-                .filter_map(|user| people.get(user).cloned())
-                .collect();
+        if let Some(event) = item.as_event() {
+            // The row's reactions were made from the same event.
+            let reacted = Reacted::to(event, None);
+            for (reaction, (_, one)) in row.reactions.iter_mut().zip(reacted.shown()) {
+                reaction.others = reacted
+                    .people(&one)
+                    .filter(|user| !self.keys.is_own(user))
+                    .filter_map(|user| people.get(user).cloned())
+                    .collect();
+            }
         }
         if let Some(RowThread::Root(summary)) = &mut row.thread
             && let Some(person) = self.replier(item).and_then(|user| people.get(&user))
@@ -165,12 +171,14 @@ fn receipts(item: &TimelineItem) -> impl Iterator<Item = (&OwnedUserId, &Receipt
         .flat_map(EventTimelineItem::read_receipts)
 }
 
-/// Who sent each reaction to `item`, in the SDK's order, which is that of a
-/// converted row's reactions.
-fn reacted(item: &TimelineItem) -> impl Iterator<Item = impl Iterator<Item = &OwnedUserId>> {
-    item.as_event()
-        .into_iter()
-        .flat_map(|event| event.reactions().values().map(|senders| senders.keys()))
+/// Who sent a reaction to `item`, once for each.
+fn reacted(item: &TimelineItem) -> impl Iterator<Item = &OwnedUserId> {
+    item.as_event().into_iter().flat_map(|event| {
+        event
+            .reactions()
+            .values()
+            .flat_map(|senders| senders.keys())
+    })
 }
 
 /// `user` as `room`'s member list in the account's store has them: by their

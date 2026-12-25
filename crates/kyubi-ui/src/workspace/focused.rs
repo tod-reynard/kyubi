@@ -527,6 +527,21 @@ impl Workspace {
             .retain(|_, (account, ..)| *account != index);
     }
 
+    /// Asks account `index`'s actor, which is another than before, for every
+    /// event panel of it. The rows shown stay until the new ones come.
+    pub(super) fn focused_again(&mut self, index: usize) {
+        let of_it: Vec<(u64, RoomKey, FocusTarget)> = self
+            .focused
+            .contexts
+            .iter()
+            .filter(|(_, f)| f.account == index)
+            .map(|(key, f)| (*key, f.room, f.target))
+            .collect();
+        for (key, room, target) in of_it {
+            self.ask_focused(key, index, room, target);
+        }
+    }
+
     /// Makes the state of event panel `key`, which has no rows yet.
     /// A scroll needs no handler: the layout that follows it steps the
     /// watch (`laid_out`).
@@ -795,7 +810,7 @@ impl Workspace {
                     // A selection stays in its list (D207).
                     .contain_text_selection("text"),
             )
-            .children(self.render_link_ask(p))
+            .children(self.render_link_ask(p, false))
             .into_any_element()
     }
 
@@ -874,6 +889,7 @@ impl Workspace {
     pub(super) fn focused_model(&self, panel: u64, focus: u64, cx: &App) -> Option<ModelSnap> {
         let focused = self.focused.contexts.get(&focus)?;
         let model = self.accounts.get(focused.account)?;
+        let pins = self.pins_shown(focused.account, focused.room);
         let rows = focused
             .rows
             .iter()
@@ -899,7 +915,7 @@ impl Workspace {
                     _ => None,
                 },
                 undecryptable: r.content == RowContent::Undecryptable,
-                pinned: r.pinned,
+                pinned: r.pinned && pins,
                 pool: r.pool.map(|pool| self.pool_snap(pool)),
                 thread: None,
                 rich: Some(self.rich_snap(panel, (focused.account, focused.room), r, cx)),

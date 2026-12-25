@@ -301,6 +301,10 @@ pub struct StatusBar {
     /// A few keys that lead on from where the keyboard is.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "keys", "shortcuts", "hints"])]
     pub keys: bool,
+    /// # Show the log button
+    /// A button that shows the log and hides it again.
+    #[setting(max_scope = "profile", keywords = ["status", "bar", "log", "viewer", "button"])]
+    pub log: bool,
     /// # Show accounts
     /// Each account, with its state when it is not connected.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "accounts", "connection"])]
@@ -318,6 +322,7 @@ impl Default for StatusBar {
         Self {
             shown: true,
             keys: true,
+            log: true,
             accounts: true,
             keep_messages: false,
         }
@@ -373,8 +378,8 @@ pub struct IdentityColours {
     /// The mark beside the open room in the room list.
     #[setting(max_scope = "profile", keywords = ["room", "indicator", "colour"])]
     pub room_list_indicator: bool,
-    /// The dot on an unread room, and on a folded subspace with one, in the
-    /// room list. A mention's dot keeps the highlight colour.
+    /// The dot on an unread room, in the room list and on its tab, and on a
+    /// folded subspace with one. A mention's dot keeps the highlight colour.
     #[setting(max_scope = "profile", keywords = ["room", "unread", "activity", "dot", "colour"])]
     pub room_list_unread: bool,
     /// A room's name on its tab.
@@ -496,20 +501,100 @@ pub enum KeymapPreset {
     Kyubi,
     /// Arrow keys and the usual shortcuts of desktop applications.
     Standard,
-    /// Modal keys in the style of vim: `j` and `k` move, `i` writes, and
-    /// `ctrl-w` leads the panel keys.
-    VimLike,
+}
+
+/// The modal keys laid over the preset (D560).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ModalKeys {
+    /// The preset's keys alone.
+    #[default]
+    None,
+    /// Vim's: the composer has Insert, Normal and Visual modes.
+    Vim,
+}
+
+/// How far the modal keys reach (D561).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ModalScope {
+    /// The composer, lists, messages and windows.
+    #[default]
+    Everywhere,
+    /// The composer's modes alone.
+    ComposerOnly,
 }
 
 /// # Keymap
-#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Setting, Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[setting(group = "keymap", order = 110)]
 pub struct Keymap {
     /// # Keymap preset
     /// The preset the default keymap starts from. Your own keymap file is
     /// applied over it either way.
-    #[setting(max_scope = "application", keywords = ["vim", "keys", "bindings"])]
+    #[setting(max_scope = "application", keywords = ["keys", "bindings"])]
     pub preset: KeymapPreset,
+    /// # Modal keys
+    /// Vim's modes and keys, added to the preset. The message field then
+    /// starts in Insert, and `escape` leads to Normal. It takes effect when
+    /// Kyubi starts.
+    #[setting(max_scope = "application", keywords = ["vim", "vi", "modal", "normal", "insert"])]
+    pub modal: ModalKeys,
+    /// # Where the modal keys work
+    /// Everywhere: in the message field, and in lists, messages and for
+    /// windows too, where a key of the preset that is in Vim's way gives
+    /// way. Or in the message field only. It takes effect when Kyubi
+    /// starts.
+    #[setting(max_scope = "application", keywords = ["vim", "modal", "composer"])]
+    pub modal_scope: ModalScope,
+}
+
+impl Keymap {
+    /// `preset` without modal keys.
+    pub const fn plain(preset: KeymapPreset) -> Self {
+        Self {
+            preset,
+            modal: ModalKeys::None,
+            modal_scope: ModalScope::Everywhere,
+        }
+    }
+
+    /// `preset` with Vim's keys everywhere.
+    pub const fn vim(preset: KeymapPreset) -> Self {
+        Self {
+            preset,
+            modal: ModalKeys::Vim,
+            modal_scope: ModalScope::Everywhere,
+        }
+    }
+
+    /// Whether the composer has Vim's modes.
+    pub fn modes(self) -> bool {
+        self.modal == ModalKeys::Vim
+    }
+
+    /// Whether Vim's keys reach lists, messages and windows.
+    pub fn vim_everywhere(self) -> bool {
+        self.modes() && self.modal_scope == ModalScope::Everywhere
+    }
+}
+
+impl KeymapPreset {
+    /// Not a preset: what tests that were written before D560 call Vim's
+    /// keys, until none of them does (TODO.md, "The last tests that name
+    /// the `vim-like` preset").
+    #[doc(hidden)]
+    #[expect(
+        non_upper_case_globals,
+        reason = "the tests name it as the variant it was"
+    )]
+    pub const VimLike: Keymap = Keymap::vim(Self::Standard);
+}
+
+impl From<KeymapPreset> for Keymap {
+    fn from(preset: KeymapPreset) -> Self {
+        Self::plain(preset)
+    }
 }
 
 /// # Keyboard
@@ -563,7 +648,7 @@ pub struct AccountMarkers {
     /// # Account tag
     /// A short tag of up to three characters shown beside the marker's
     /// colour. Empty shows the account's label instead.
-    #[setting(max_scope = "account")]
+    #[setting(max_scope = "account", identifies = true)]
     pub marker_tag: MarkerTag,
 }
 
@@ -658,8 +743,8 @@ pub enum RoomRows {
     /// The room's picture and name, on one line.
     #[default]
     Compact,
-    /// A larger picture, the name, and under it the room's latest message,
-    /// cut to fit.
+    /// A larger picture, the name, and under it the room's latest message
+    /// and who sent it, cut to fit.
     Preview,
 }
 
@@ -675,8 +760,9 @@ pub struct Navigator {
     #[setting(max_scope = "space", keywords = ["sort", "order", "alphabetic", "recent", "rooms"])]
     pub sort: RoomSort,
     /// # Room rows
-    /// What each row of the list shows. The latest message is read from
-    /// this computer; showing it asks no server for anything.
+    /// What each row of the list shows. The latest message and its
+    /// sender's name are read from this computer; showing them asks no
+    /// server for anything.
     #[setting(max_scope = "account", keywords = ["list", "preview", "message", "compact", "rooms"])]
     pub rows: RoomRows,
 }
@@ -772,7 +858,7 @@ pub struct Spellcheck {
     /// # Spelling languages
     /// Languages the composer checks spelling in, as language tags such as
     /// `en-GB`. Languages set at every scope are combined.
-    #[setting(merge = "union", keywords = ["spelling", "dictionary"])]
+    #[setting(identifies = false, merge = "union", keywords = ["spelling", "dictionary"])]
     pub languages: BTreeSet<String>,
 }
 
@@ -896,7 +982,7 @@ pub struct Privacy {
     /// homeserver. Empty, the default, is no name: Kyubi sends none of its
     /// own. Not applied yet: Kyubi does not send this value, and a name
     /// set in the account manager's rename dialog is not kept here.
-    #[setting(max_scope = "account", tags = ["privacy"], keywords = ["device", "session", "display name"])]
+    #[setting(max_scope = "account", identifies = true, tags = ["privacy"], keywords = ["device", "session", "display name"])]
     pub device_name: String,
 }
 
@@ -917,6 +1003,22 @@ pub enum MediaAutoload {
     All,
 }
 
+/// Whether kyubi looks for metadata in the files you sent. Variants are
+/// listed from the safest, the one that asks the homeserver for nothing.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum CheckOwnMedia {
+    /// Never look.
+    Never,
+    /// Look at files that are on this computer anyway.
+    #[default]
+    Downloaded,
+    /// Also download pictures you sent to look at them.
+    Fetch,
+}
+
 /// # Media and avatars
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "privacy.media", order = 605)]
@@ -933,6 +1035,28 @@ pub struct Media {
     /// homeserver and never this computer.
     #[setting(safe = false, sync = "default", tags = ["privacy", "network"], keywords = ["images", "avatars", "remote"])]
     pub autoload_other_servers: bool,
+
+    /// # Check your own media for metadata
+    /// Look for a location, a serial number, the camera and the like in the
+    /// files you sent, from other apps too, and warn you under the message.
+    /// `downloaded` looks at what is on this computer anyway, such as what
+    /// you sent from here, and asks your homeserver for nothing. The timeline
+    /// mostly has a small copy of the others, which holds none of this.
+    /// `fetch` downloads each of those of up to 8 MiB once, after a random
+    /// wait of up to five minutes. Your homeserver then sees a whole file
+    /// fetched that was drawn as a small copy, a pattern that can help it
+    /// recognise kyubi.
+    #[setting(safe = "variants", sync = "default", tags = ["privacy", "network"], keywords = ["exif", "metadata", "location", "gps", "photos"])]
+    pub check_own: CheckOwnMedia,
+
+    /// # Mark messages whose media gives something away
+    /// In rooms where you may delete other people's messages, note which
+    /// messages hold a file with a location, a time, a name, a serial number
+    /// or other hidden data. The note says what kind of thing it is and
+    /// never what it says, and only you see it. It covers only files that
+    /// are on this computer whole.
+    #[setting(safe = false, sync = "default", tags = ["privacy"], keywords = ["exif", "metadata", "moderator", "location"])]
+    pub mark_exposed: bool,
 }
 
 impl Default for Media {
@@ -940,6 +1064,8 @@ impl Default for Media {
         Self {
             autoload: MediaAutoload::default(),
             autoload_other_servers: true,
+            check_own: CheckOwnMedia::default(),
+            mark_exposed: false,
         }
     }
 }
@@ -1508,7 +1634,8 @@ pub enum NotifyContent {
     Generic,
     /// The sender's name as well.
     Sender,
-    /// The message text as well, outside encrypted rooms.
+    /// The message text as well. For an encrypted room,
+    /// `notifications.show_encrypted_text` decides.
     Full,
 }
 
@@ -1566,6 +1693,38 @@ impl JsonSchema for QuietTime {
     }
 }
 
+/// Which messages notify, from the most to the least (D500).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum NotifyLevel {
+    /// Every message.
+    All,
+    /// Messages that mention you or hold one of your keywords.
+    #[default]
+    Mentions,
+    /// The same, and a room with other unread messages shows no dot.
+    Quiet,
+    /// Nothing, and the room shows no mark.
+    Mute,
+}
+
+/// [`NotifyLevel`] for direct messages.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DirectLevel {
+    /// Every message.
+    #[default]
+    All,
+    /// Messages that mention you or hold one of your keywords.
+    Mentions,
+    /// The same, and a chat with other unread messages shows no dot.
+    Quiet,
+    /// Nothing, and the chat shows no mark.
+    Mute,
+    /// As in other rooms.
+    Same,
+}
+
 /// # Notifications
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "notifications", order = 450)]
@@ -1575,13 +1734,42 @@ pub struct Notifications {
     /// Kyubi exits or the time you chose.
     #[setting(session, effect = "account", keywords = ["do not disturb", "dnd"])]
     pub enabled: bool,
+    /// # Which messages notify
+    /// Which messages notify, and what marks a room shows. A room without a
+    /// level of its own takes that of its space, then the account's, the
+    /// profile's and the one for all profiles. A number on a room always
+    /// counts mentions and keywords; `quiet` is `mentions` without the dot
+    /// for other unread messages. `mute` for an account silences its direct
+    /// messages too.
+    #[setting(max_scope = "room", keywords = ["level", "mentions", "keywords", "all messages", "mute", "dot", "badge", "unread"])]
+    pub level: NotifyLevel,
+    /// # Which direct messages notify
+    /// The same for direct messages, where the chat has no level of its
+    /// own. With `same` they follow the level of other rooms. In an account
+    /// whose level is `mute` they are silent.
+    #[setting(max_scope = "account", keywords = ["level", "direct", "dm", "mentions", "all messages", "mute"])]
+    pub direct_level: DirectLevel,
     /// # Notification content
-    /// What a notification shows: `generic` ("New message" and the account's
-    /// label), `sender` (the sender's name as well) or `full` (the message
-    /// text as well, never for an encrypted room). The operating system
-    /// keeps what a notification shows.
+    /// What a notification shows: `generic` ("New message" and the
+    /// account), `sender` (the sender's name as well) or `full` (the message
+    /// text as well, of encrypted messages too unless you turn that off
+    /// below). Your operating system can read and keep what a notification
+    /// shows, and may pass it on, for example to a linked phone.
     #[setting(effect = "account", safe = "variants", tags = ["privacy"], keywords = ["preview", "sender", "message", "text"])]
     pub content: NotifyContent,
+    /// # Show the text of encrypted messages
+    /// With the notification content `full`, show the text of messages from
+    /// encrypted rooms as well. Your operating system then gets that text
+    /// decrypted and can keep it. When this is off, such a notification
+    /// shows the sender and "New message".
+    #[setting(safe = false, tags = ["privacy"], keywords = ["encrypted", "encryption", "content", "preview", "message", "text"])]
+    pub show_encrypted_text: bool,
+    /// # Name the room
+    /// Name the room a message is in, whatever else the notification shows.
+    /// Your operating system can read and keep the name. A room without a
+    /// name of its own, as most direct chats are, is not named.
+    #[setting(safe = false, tags = ["privacy"], keywords = ["room", "name", "title", "content"])]
+    pub show_room: bool,
     /// # Show the sender's picture
     /// Show the sender's picture in a notification. It would mean writing a
     /// decrypted image file for the operating system to read.
@@ -1595,12 +1783,6 @@ pub struct Notifications {
     /// Notify for messages that another of your accounts here sent.
     #[setting(keywords = ["own", "accounts", "self"])]
     pub from_own_accounts: bool,
-    /// # Mute this account
-    /// Mute this account: it shows no desktop notification and adds nothing
-    /// to the unread total in the window title. Its push rules on the
-    /// homeserver stay as they are.
-    #[setting(max_scope = "account", keywords = ["mute", "silence", "quiet", "account"])]
-    pub muted: bool,
     /// # Quiet hours
     /// Show no desktop notification during the hours and days set below, by
     /// this computer's clock. Unread marks stay as they are.
@@ -1608,13 +1790,13 @@ pub struct Notifications {
     pub quiet_hours: bool,
     /// # Quiet from
     /// When the quiet hours begin, as a time of day such as `22:00`.
-    #[setting(keywords = ["quiet", "hours", "begin", "start", "night"])]
+    #[setting(identifies = false, keywords = ["quiet", "hours", "begin", "start", "night"])]
     pub quiet_from: QuietTime,
     /// # Quiet until
     /// When the quiet hours end, as a time of day such as `08:00`. A time
     /// before the start is on the next day. The same time as the start means
     /// that there are none.
-    #[setting(keywords = ["quiet", "hours", "end", "morning"])]
+    #[setting(identifies = false, keywords = ["quiet", "hours", "end", "morning"])]
     pub quiet_to: QuietTime,
     /// # Days quiet hours begin on
     /// The days on which the quiet hours begin. The night before Monday
@@ -1631,11 +1813,14 @@ impl Default for Notifications {
     fn default() -> Self {
         Self {
             enabled: true,
+            level: NotifyLevel::Mentions,
+            direct_level: DirectLevel::All,
             content: NotifyContent::Generic,
+            show_encrypted_text: true,
+            show_room: false,
             images: false,
             show_account: true,
             from_own_accounts: false,
-            muted: false,
             quiet_hours: false,
             quiet_from: QuietTime("22:00".to_owned()),
             quiet_to: QuietTime("08:00".to_owned()),

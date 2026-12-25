@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Kyubi, a keyboard-driven Matrix client: startup, wiring, the tokio runtime
-//! and the window ([crate map](../../docs/architecture.md#crate-map)).
+//! Kyubi, a Matrix client for mouse and keyboard alike: startup, wiring, the
+//! tokio runtime and the window
+//! ([crate map](../../docs/architecture.md#crate-map)).
 //!
 //! Startup converts its inputs and asks the core: which directories to use
 //! (`kyubi_core::dirs::choose_root`, DR-1 to DR-4) and, in a development
@@ -31,6 +32,7 @@ mod logs;
 mod room_settings;
 #[cfg(all(test, feature = "automation"))]
 mod start_rules_tests;
+mod vault;
 mod wakes;
 
 use std::collections::BTreeMap;
@@ -39,6 +41,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::str::FromStr as _;
 use std::sync::Arc;
+use std::time::Duration;
 
 use kyubi_core::dirs::{BuildKind, RootChoice, RootSource};
 use kyubi_core::network::UrlParts;
@@ -48,7 +51,8 @@ use kyubi_matrix::account::tor_service::{LINGER, TorService, TorSetup};
 use kyubi_matrix::account::{BackupDownload, ReceiveFrom, SendTo, Threading};
 use kyubi_matrix::storage::{AccountBook, SecretStore};
 use kyubi_net::tor::{HelperCommand, TorConfig, TorDirs};
-use kyubi_settings::groups::KeymapPreset;
+use kyubi_platform::{InstanceError, SoleInstance, hold_instance};
+use kyubi_settings::groups::{Keymap, KeymapPreset, ModalKeys, ModalScope};
 use kyubi_settings::store::{AccountInfo, Context, Place, Settings};
 use kyubi_ui::stage::{ProfileSettings, ProfileSettingsGlobal};
 use tracing_subscriber::layer::SubscriberExt as _;
@@ -58,6 +62,10 @@ use tracing_subscriber::util::SubscriberInitExt as _;
 use kyubi_media as _;
 use miette as _;
 use tracing as _;
+
+/// How long a start waits for a kyubi that is quitting, whose accounts may
+/// take five seconds to end.
+const QUITTING: Duration = Duration::from_secs(8);
 
 /// The setting `--log-filter` is the shorthand for (D34).
 const LOG_FILTER: &str = "log.filter";
@@ -86,6 +94,8 @@ const THREADS_SUBSCRIPTIONS: &str = "threads.subscriptions";
 
 /// The default keymap's preset (D101), read once at startup.
 const KEYMAP_PRESET: &str = "keymap.preset";
+const KEYMAP_MODAL: &str = "keymap.modal";
+const KEYMAP_MODAL_SCOPE: &str = "keymap.modal_scope";
 
 /// The longest start delay of an account (D11).
 const STARTUP_DELAY_MAX: &str = "privacy.timing.startup_delay_max_secs";
@@ -584,23 +594,38 @@ fn resolved_threading(settings: &Settings, context: &Context<'_>) -> Threading {
     }
 }
 
-/// `keymap.preset` as the store resolves it, an application-scope setting
-/// (D101) read once: the default keymap of a session is bound at its start.
-/// The `kyubi` preset, the default, when the value does not resolve or names
-/// no other: a keymap decides nothing the user's privacy rests on.
-fn resolved_keymap_preset(settings: &Settings) -> KeymapPreset {
-    let resolved = settings
-        .stack(&Context::Window {
-            profile: kyubi_core::settings::DEFAULT_PROFILE,
-        })
-        .and_then(|stack| stack.get(KEYMAP_PRESET));
-    let Ok(resolved) = resolved else {
-        return KeymapPreset::default();
+/// The `keymap` settings as the store resolves them, application-scope
+/// settings (D101, D560) read once: the default keymap of a session is bound
+/// at its start. A default, the `kyubi` preset without modal keys, for each
+/// value that does not resolve or names no other: a keymap decides nothing
+/// the user's privacy rests on.
+fn resolved_keymap(settings: &Settings) -> Keymap {
+    let Ok(stack) = settings.stack(&Context::Window {
+        profile: kyubi_core::settings::DEFAULT_PROFILE,
+    }) else {
+        return Keymap::default();
     };
-    match resolved.value.as_str() {
-        Some("standard") => KeymapPreset::Standard,
-        Some("vim-like") => KeymapPreset::VimLike,
-        _ => KeymapPreset::Kyubi,
+    let is = |key: &str, name: &str| {
+        stack
+            .get(key)
+            .is_ok_and(|resolved| resolved.value.as_str() == Some(name))
+    };
+    Keymap {
+        preset: if is(KEYMAP_PRESET, "standard") {
+            KeymapPreset::Standard
+        } else {
+            KeymapPreset::Kyubi
+        },
+        modal: if is(KEYMAP_MODAL, "vim") {
+            ModalKeys::Vim
+        } else {
+            ModalKeys::None
+        },
+        modal_scope: if is(KEYMAP_MODAL_SCOPE, "composer_only") {
+            ModalScope::ComposerOnly
+        } else {
+            ModalScope::Everywhere
+        },
     }
 }
 
@@ -823,6 +848,18 @@ fn print_outline(file: &Path, show: &[String]) -> ExitCode {
     }
 }
 
+/// Makes this process the one kyubi of `data` (D790).
+fn hold(data: &Path) -> Result<SoleInstance, String> {
+    hold_instance(data, QUITTING).map_err(|e| match e {
+        InstanceError::Held => "Kyubi is already running. Use the window that is open, or quit \
+             it first."
+            .to_owned(),
+        InstanceError::Io(e) => {
+            format!("could not tell whether another Kyubi uses the data directory: {e}")
+        }
+    })
+}
+
 fn main() -> ExitCode {
     connect_console();
     let args = match parse_args(std::env::args_os().skip(1)) {
@@ -836,16 +873,6 @@ fn main() -> ExitCode {
         Ok(dirs) => dirs,
         Err(reason) => return refuse(&reason),
     };
-    // The settings, with the command line's values, before anything else:
-    // a bad `--set` refuses the start, and the log filter reads them.
-    let mut settings = match load_settings(&dirs.config) {
-        Ok(settings) => settings,
-        Err(reason) => return refuse(&reason),
-    };
-    if let Err(reason) = apply_sets(&mut settings, &args.sets) {
-        return refuse(&reason);
-    }
-
     // Read once: the store's choice, the network policy and the automation
     // gate go by one list.
     let harness = match dirs.root.as_deref().map(read_harness).transpose() {
@@ -865,6 +892,22 @@ fn main() -> ExitCode {
     ) {
         return refuse(&reason);
     }
+    // From here on this is the one kyubi of the data directory, until it
+    // ends: nothing below may read or write there beside another (D790).
+    let instance = match hold(&dirs.data) {
+        Ok(instance) => instance,
+        Err(reason) => return refuse(&reason),
+    };
+    // The settings, with the command line's values, before any account: a
+    // bad `--set` refuses the start, and the log filter reads them.
+    let mut settings = match load_settings(&dirs.config) {
+        Ok(settings) => settings,
+        Err(reason) => return refuse(&reason),
+    };
+    if let Err(reason) = apply_sets(&mut settings, &args.sets) {
+        return refuse(&reason);
+    }
+
     let secrets = match choose_secrets(build, source, &dirs, harness.as_deref()) {
         Ok(secrets) => secrets,
         Err(reason) => return refuse(&reason),
@@ -936,10 +979,10 @@ fn main() -> ExitCode {
     let handle = runtime.handle().clone();
     // The linked feature modules, frozen and checked for duplicates
     // before the window opens: a refusal names every clash.
-    // The default keymap's preset, which takes effect at startup; the
+    // The default keymap's settings, which take effect at startup; the
     // check below compares the modules' bindings with its own.
-    let preset = resolved_keymap_preset(&settings);
-    let modules = match features::modules(cfg!(debug_assertions), preset) {
+    let keys = resolved_keymap(&settings);
+    let modules = match features::modules(cfg!(debug_assertions), keys) {
         Ok(modules) => modules,
         Err(reason) => return refuse(&reason),
     };
@@ -979,7 +1022,7 @@ fn main() -> ExitCode {
     ))
     .with_assets(kyubi_ui::assets::Assets);
     app.run(move |cx: &mut gpui::App| {
-        kyubi_ui::init(cx, delivery, preset);
+        kyubi_ui::init(cx, delivery, keys);
         gpui_tokio::init_from_handle(cx, handle.clone());
         contrast::watch(cx);
         cx.set_global(kyubi_ui::logs::LogRingGlobal(ring.clone()));
@@ -1002,6 +1045,8 @@ fn main() -> ExitCode {
         manager.end();
     }
     drop(runtime);
+    // The accounts have ended, so the next kyubi may have the data.
+    drop(instance);
     if left.failed.get() {
         ExitCode::FAILURE
     } else {
@@ -1110,6 +1155,12 @@ impl Start {
             harness.as_deref(),
             &stored,
         )?;
+        // After the gate, since this moves the accounts' old plain settings
+        // files into their sealed place (D620). Until now each account had
+        // its safest settings, which nothing above reads.
+        settings
+            .open_accounts(Arc::new(vault::BookVault(Arc::clone(&accounts.book))))
+            .map_err(|e| format!("the accounts' settings could not be read: {e}"))?;
         let detect_environment = resolved_detect_environment(&settings)?;
         let by_profile = profile_settings(&settings)?;
         let tor = tor_service(&settings, &dirs, runtime.clone())?;
@@ -1650,7 +1701,9 @@ mod tests {
 
         let dir = std::env::temp_dir().join(format!("kyubi-own-network-{}", std::process::id()));
         let _clean = std::fs::remove_dir_all(&dir);
-        let mut settings = load_settings(&dir).expect("an empty config loads");
+        let mut settings = load_settings(&dir)
+            .expect("an empty config loads")
+            .with_memory_accounts();
         let strict = kyubi_matrix::storage::AcctId::new_random().to_string();
         let plain = kyubi_matrix::storage::AcctId::new_random().to_string();
         let default = kyubi_core::settings::DEFAULT_PROFILE;
@@ -1795,7 +1848,8 @@ mod tests {
             },
             new_file_format: kyubi_settings::schema::FileFormat::Jsonc,
         })
-        .expect("the config loads");
+        .expect("the config loads")
+        .with_memory_accounts();
         assert_eq!(resolved_require_tor(&settings, &window_context()), Ok(true));
         let _removed = std::fs::remove_dir_all(&dir);
     }
@@ -1851,7 +1905,9 @@ mod tests {
         use kyubi_settings::write::{Edit, Target};
 
         let dir = std::env::temp_dir().join(format!("kyubi-receive-from-{}", std::process::id()));
-        let mut settings = load_settings(&dir).expect("an empty config loads");
+        let mut settings = load_settings(&dir)
+            .expect("an empty config loads")
+            .with_memory_accounts();
         let strict = kyubi_matrix::storage::AcctId::new_random().to_string();
         let other = kyubi_matrix::storage::AcctId::new_random().to_string();
         for acct in [&strict, &other] {
@@ -1953,7 +2009,9 @@ mod tests {
             op: EditOp::Set(serde_json::Value::Bool(value)),
         };
         let dir = std::env::temp_dir().join(format!("kyubi-threading-{}", std::process::id()));
-        let mut settings = load_settings(&dir).expect("an empty config loads");
+        let mut settings = load_settings(&dir)
+            .expect("an empty config loads")
+            .with_memory_accounts();
         let subscribed = kyubi_matrix::storage::AcctId::new_random().to_string();
         let unthreaded = kyubi_matrix::storage::AcctId::new_random().to_string();
         for acct in [&subscribed, &unthreaded] {

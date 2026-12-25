@@ -145,7 +145,7 @@ fn the_module_is_registered() {
     let modules = Modules::collect();
     let found: Vec<_> = modules.modules().iter().filter(|m| m.id == ID).collect();
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].flag_key, "features.pins");
+    assert_eq!(found[0].flag_key.as_deref(), Some("features.pins"));
 }
 
 /// Its claims: the two actions and their bindings, and one hidden state

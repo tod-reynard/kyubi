@@ -1,16 +1,22 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The `features.<id>` flag every module declares
+//! The `features.<id>` flag a module declares when Kyubi is whole without it
 //! ([features-and-mscs.md, Flag tier](../../../docs/features-and-mscs.md#flag-tier)).
 //!
 //! [`feature_flag!`](crate::feature_flag) registers a one-setting group,
 //! prefix `features`, with the metadata `#[derive(Setting)]` would give a
-//! `bool` field: max scope `room`, the merge kind given, a safety order
-//! with `false` as the safe end when the merge is `tighten-only`. It builds
+//! `bool` field: max scope `room` unless a wider one is given, the merge
+//! kind given, a safety order with `false` as the safe end when the merge
+//! is `tighten-only`. It builds
 //! the group through this crate, so a module crate whose only setting is
 //! its flag needs no `kyubi-settings` dependency, which the derive's
 //! `::kyubi_settings` paths would require.
+//!
+//! A module without a flag has no switch and runs wherever its gate lets it
+//! (D650). A flag goes no narrower than its *off* is kept: one that governs
+//! anything account-wide gives `max_scope: Account`. Its description says
+//! what off means, in a sentence that starts with "When off".
 //!
 //! The macro takes the default and the merge kind as written. Whether they
 //! agree with the module's gate (maturity, transport, third-party egress:
@@ -71,6 +77,10 @@ fn check(value: Value) -> Result<(), ValueError> {
 /// The flag's metadata. What [`feature_flag!`](crate::feature_flag)
 /// expands to; call the macro instead.
 #[doc(hidden)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one for each field of the macro, its only caller"
+)]
 pub const fn flag_meta(
     key: &'static str,
     title: &'static str,
@@ -79,6 +89,7 @@ pub const fn flag_meta(
     merge: FlagMerge,
     restricted: bool,
     tags: &'static [Tag],
+    max_scope: Scope,
 ) -> SettingMeta {
     let (merge, safe_order) = match merge {
         FlagMerge::Replace => (MergeKind::Replace, None),
@@ -91,12 +102,13 @@ pub const fn flag_meta(
         key,
         title,
         description,
-        max_scope: Scope::Room,
+        max_scope,
         merge,
         safe_order,
         effect: Effect::Account,
         session: false,
         restricted,
+        identifies: None,
         nonempty_scopes: None,
         sync: SyncMode::Never,
         storage: Storage::Files,
@@ -120,7 +132,7 @@ pub const FLAG_GROUP_ORDER: u32 = 2000;
 /// kyubi_feature_api::feature_flag! {
 ///     pub static POLLS_FLAG: polls {
 ///         title: "Polls",
-///         description: "Create, answer and end polls (MSC3381).",
+///         description: "Create, answer and end polls. When off, a poll shows as text.",
 ///         default: true,
 ///         merge: Replace,
 ///         restricted: false,
@@ -131,6 +143,9 @@ pub const FLAG_GROUP_ORDER: u32 = 2000;
 ///
 /// `merge` is `Replace` or `TightenOnly`; `tags` are
 /// `kyubi_settings::Tag` variants, such as `Experimental` or `ThirdParty`.
+/// After `tags`, `max_scope` may name a `kyubi_settings::Scope` wider than
+/// `Room`, such as `Account`, for a flag whose *off* cannot be kept in one
+/// room alone (D650).
 #[macro_export]
 macro_rules! feature_flag {
     (
@@ -141,6 +156,29 @@ macro_rules! feature_flag {
             merge: $merge:ident,
             restricted: $restricted:expr,
             tags: [$($tag:ident),* $(,)?] $(,)?
+        }
+    ) => {
+        $crate::feature_flag! {
+            $vis static $name: $id {
+                title: $title,
+                description: $description,
+                default: $default,
+                merge: $merge,
+                restricted: $restricted,
+                tags: [$($tag),*],
+                max_scope: Room,
+            }
+        }
+    };
+    (
+        $vis:vis static $name:ident : $id:ident {
+            title: $title:expr,
+            description: $description:expr,
+            default: $default:expr,
+            merge: $merge:ident,
+            restricted: $restricted:expr,
+            tags: [$($tag:ident),* $(,)?],
+            max_scope: $max_scope:ident $(,)?
         }
     ) => {
         $vis static $name: $crate::__private::SettingGroup = $crate::__private::SettingGroup {
@@ -157,6 +195,7 @@ macro_rules! feature_flag {
                 $crate::flag::FlagMerge::$merge,
                 $restricted,
                 &[$($crate::__private::Tag::$tag),*],
+                $crate::__private::Scope::$max_scope,
             )],
         };
         $crate::__private::inventory::submit! { $crate::__private::GroupRef(&$name) }
