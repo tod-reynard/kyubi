@@ -20,6 +20,12 @@
 //!
 //! Spaces and accounts are the shell's own numbers, never IDs. A *place* is
 //! an index into a rail as it is shown, from 0.
+mod listing;
+mod moving;
+mod orders;
+mod writing;
+
+use crate::settings::bytes_eq;
 use vstd::prelude::*;
 
 verus! {
@@ -924,9 +930,33 @@ pub fn rail(spaces: &[RailSpace]) -> (tabs: Vec<u64>)
                 tabs@[b],
             ) ==> spec_stands_before(spaces@, i, j),
 {
-    // Stub of the frozen spec: an empty rail. The prover writes the body.
-    let _ = spaces;
-    Vec::new()
+    let places = listing::entries(spaces);
+    let ghost all = spec_spaces(spaces@);
+    let ghost entries = spec_rail_entries(all);
+    let mut tabs: Vec<u64> = Vec::new();
+    let mut p: usize = 0;
+    proof {
+        listing::lemma_rail_once(all);
+        listing::lemma_rail_written_out(spaces@);
+    }
+    while p < places.len()
+        invariant
+            all == spec_spaces(spaces@),
+            entries == listing::spec_places(places@),
+            forall|a: int|
+                0 <= a < entries.len() ==> listing::spec_on_rail(all, #[trigger] entries[a]),
+            p <= places@.len(),
+            tabs@ == entries.take(p as int).map_values(|i: int| all[i].space),
+        decreases places@.len() - p,
+    {
+        assert(entries[p as int] == places@[p as int]);
+        assert(listing::spec_on_rail(all, entries[p as int]));
+        tabs.push(spaces[places[p]].space);
+        assert(tabs@ =~= entries.take(p + 1).map_values(|i: int| all[i].space));
+        p += 1;
+    }
+    assert(entries.take(p as int) =~= entries);
+    tabs
 }
 
 /// Lists the spaces that the Rooms tab shows as rows, with their rooms under
@@ -953,9 +983,7 @@ pub fn outside(spaces: &[RailSpace]) -> (rows: Vec<u64>)
                 rows@[b],
             ) ==> i < j,
 {
-    // Stub of the frozen spec: no row. The prover writes the body.
-    let _ = spaces;
-    Vec::new()
+    listing::listed(spaces)
 }
 
 /// The order a space has, from the one kept here and the one in the account
@@ -982,9 +1010,7 @@ pub fn effective_order(kept: Option<&[u8]>, shared: Option<&[u8]>) -> (order: Op
             0 <= x < it@.len() ==> 32 <= #[trigger] it@[x] <= 126) && (spec_given(kept) == Some(it@)
             || spec_given(shared) == Some(it@)),
 {
-    // Stub of the frozen spec: no order. The prover writes the body.
-    let _ = (kept, shared);
-    None
+    orders::held(orders::effective(kept, shared))
 }
 
 /// Decides a move on the space rail: `space` goes to the place `to`, which it
@@ -1072,9 +1098,84 @@ pub fn arrange(spaces: &[ArrangedSpace], space: u64, to: usize, sharing: bool) -
                 &&& spaces@[i]@.sent is None ==> spaces@[i]@.shared != Some(permit@.order)
             }),
 {
-    // Stub of the frozen spec: refuses. The prover writes the body.
-    let _ = (spaces, space, to, sharing);
-    None
+    let ghost model = spec_arranged(spaces@);
+    let ghost all = spec_tabs(model);
+    let ghost rail = spec_rail_entries(all);
+    let tabs = writing::tabs(spaces);
+    let places = listing::entries(&tabs);
+    proof {
+        listing::lemma_rail_once(all);
+        assert(spec_shown(model) == spec_rail(all));
+        assert forall|p: int| 0 <= p < rail.len() implies (#[trigger] rail[p]) == places@[p]
+            && listing::spec_on_rail(all, rail[p]) && spec_shown(model)[p]
+            == spaces@[rail[p]].space by {
+            assert(listing::spec_on_rail(all, rail[p]));
+        }
+    }
+    let mut from: usize = 0;
+    while from < places.len() && spaces[places[from]].space != space
+        invariant
+            model == spec_arranged(spaces@),
+            all == spec_tabs(model),
+            rail == spec_rail_entries(all),
+            rail.len() == places@.len(),
+            spec_shown(model).len() == rail.len(),
+            forall|p: int|
+                0 <= p < rail.len() ==> (#[trigger] rail[p]) == places@[p] && listing::spec_on_rail(
+                    all,
+                    rail[p],
+                ) && spec_shown(model)[p] == spaces@[rail[p]].space,
+            from <= places@.len(),
+            forall|p: int| 0 <= p < from ==> #[trigger] spec_shown(model)[p] != space,
+        ensures
+            from < places@.len() ==> spec_shown(model)[from as int] == space,
+        decreases places@.len() - from,
+    {
+        assert(spec_shown(model)[from as int] == spaces@[rail[from as int]].space);
+        from += 1;
+    }
+    if from >= places.len() || to >= places.len() {
+        assert(from < places@.len() ==> spec_shown(model).contains(space));
+        return None;
+    }
+    assert(spec_shown(model).index_of(space) == from);
+    if from == to {
+        let writes: Vec<(u64, OrderWrite)> = Vec::new();
+        proof {
+            assert(spec_noted(model, writes@) =~= model);
+            let shown = spec_shown(model);
+            assert(shown.remove(from as int).insert(to as int, space) =~= shown);
+        }
+        return Some(writes);
+    }
+    let before = writing::orders_at(&tabs, &places);
+    let ghost old = spec_orders_at(all, rail);
+    proof {
+        writing::lemma_in_line(model);
+        assert(moving::spec_lent(before@) == old);
+        assert(old.len() == rail.len() && before@.len() == old.len());
+    }
+    let fresh = moving::deal(&before, from, to);
+    proof {
+        let new = moving::spec_dealt(old, fresh@);
+        assert forall|p: int| 0 <= p < places@.len() implies #[trigger] places@[p]
+            < spaces@.len() by {
+            assert(listing::spec_on_rail(all, rail[p]));
+        }
+        assert forall|p: int| 0 <= p < places@.len() implies writing::spec_may_have(
+            model[#[trigger] rail[p]],
+            new[p],
+        ) by {
+            writing::lemma_may_have(model, new, from as int, to as int, p);
+        }
+    }
+    let (writes, Ghost(at)) = writing::writes(spaces, &places, &before, &fresh, sharing);
+    proof {
+        let new = moving::spec_dealt(old, fresh@);
+        writing::lemma_noted(model, writes@, at, new, from as int, to as int, sharing);
+        writing::lemma_sent_written_out(spaces@, writes@, sharing);
+    }
+    Some(writes)
 }
 
 /// Decides the place an item dragged from `from` has after it is dropped into
@@ -1101,9 +1202,13 @@ pub fn drop_to(from: usize, gap: usize, len: usize) -> (to: Option<usize>)
         )[place + 1] == gap),
         to matches Some(place) ==> (gap == len ==> place + 1 == len),
 {
-    // Stub of the frozen spec: nowhere. The prover writes the body.
-    let _ = (from, gap, len);
-    None
+    if from >= len || gap > len || gap == from || gap == from + 1 {
+        None
+    } else if gap > from {
+        Some(gap - 1)
+    } else {
+        Some(gap)
+    }
 }
 
 /// Decides the place an item at `from` has after one step, on or back, on a
@@ -1122,9 +1227,19 @@ pub fn step_to(from: usize, len: usize, forward: bool) -> (to: Option<usize>)
         to matches Some(place) ==> (forward ==> place == from + 1),
         to matches Some(place) ==> (!forward ==> place + 1 == from),
 {
-    // Stub of the frozen spec: nowhere. The prover writes the body.
-    let _ = (from, len, forward);
-    None
+    if from >= len {
+        None
+    } else if forward {
+        if from + 1 < len {
+            Some(from + 1)
+        } else {
+            None
+        }
+    } else if from > 0 {
+        Some(from - 1)
+    } else {
+        None
+    }
 }
 
 /// Moves the account at `from` to `to` on the account rail, and gives the
@@ -1171,9 +1286,100 @@ pub fn arrange_accounts(accounts: &[(u64, u32)], from: usize, to: usize) -> (rai
         rail matches Some(new) ==> (spec_all_rising(accounts@) ==> forall|p: int|
             0 <= p < accounts@.len() ==> (#[trigger] new@[p]).1 == accounts@[p].1),
 {
-    // Stub of the frozen spec: refuses. The prover writes the body.
-    let _ = (accounts, from, to);
-    None
+    if from >= accounts.len() || to >= accounts.len() {
+        return None;
+    }
+    let mut rail: Vec<(u64, u32)> = Vec::new();
+    let mut p: usize = 0;
+    while p < accounts.len()
+        invariant
+            from < accounts@.len(),
+            to < accounts@.len(),
+            p <= accounts@.len(),
+            rail@.len() == p,
+            forall|q: int|
+                0 <= q < p ==> (#[trigger] rail@[q]).0 == accounts@[if q == to {
+                    from as int
+                } else if from <= q < to {
+                    q + 1
+                } else if to < q <= from {
+                    q - 1
+                } else {
+                    q
+                }].0,
+            forall|q: int| 0 <= q < p ==> (#[trigger] rail@[q]).1 == spec_number_at(accounts@, q),
+        decreases accounts@.len() - p,
+    {
+        let was = if p == to {
+            from
+        } else if from <= p && p < to {
+            p + 1
+        } else if to < p && p <= from {
+            p - 1
+        } else {
+            p
+        };
+        let number = if p == 0 || accounts[p].1 > rail[p - 1].1 {
+            accounts[p].1
+        } else if rail[p - 1].1 < u32::MAX {
+            rail[p - 1].1 + 1
+        } else {
+            proof {
+                lemma_numbers_grow(accounts@, p as int, accounts@.len() - 1);
+                if spec_all_rising(accounts@) {
+                    lemma_numbers_stay(accounts@, p as int);
+                }
+            }
+            return None;
+        };
+        rail.push((accounts[was].0, number));
+        p += 1;
+    }
+    proof {
+        assert(rail@[p - 1].1 == spec_number_at(accounts@, p - 1));
+        assert(spec_all_rising(rail@)) by {
+            assert forall|a: int, b: int|
+                #![trigger rail@[a], rail@[b]]
+                0 <= a < b < rail@.len() implies rail@[a].1 < rail@[b].1 by {
+                lemma_numbers_grow(accounts@, a, b);
+            }
+        }
+        if spec_all_rising(accounts@) {
+            assert forall|p: int| 0 <= p < accounts@.len() implies (#[trigger] rail@[p]).1
+                == accounts@[p].1 by {
+                lemma_numbers_stay(accounts@, p);
+            }
+        }
+    }
+    Some(rail)
+}
+
+/// A later place has a greater number.
+proof fn lemma_numbers_grow(accounts: Seq<(u64, u32)>, p: int, q: int)
+    requires
+        0 <= p <= q,
+    ensures
+        spec_number_at(accounts, q) >= spec_number_at(accounts, p) + (q - p),
+    decreases q - p,
+{
+    if p < q {
+        lemma_numbers_grow(accounts, p, q - 1);
+    }
+}
+
+/// Where the numbers rise by themselves, each place keeps its own.
+proof fn lemma_numbers_stay(accounts: Seq<(u64, u32)>, p: int)
+    requires
+        spec_all_rising(accounts),
+        0 <= p < accounts.len(),
+    ensures
+        spec_number_at(accounts, p) == accounts[p].1,
+    decreases p,
+{
+    if p > 0 {
+        lemma_numbers_stay(accounts, p - 1);
+        assert(accounts[p - 1].1 < accounts[p].1);
+    }
 }
 
 /// Decides whether the homeserver's answer to an order that was sent takes
@@ -1198,9 +1404,18 @@ pub fn drops_kept(kept: Option<&[u8]>, answered: &[u8], accepted: bool, more: bo
         drops && spec_writable(answered@) ==> forall|before: Option<Seq<u8>>| #[trigger]
             spec_effective(spec_given(kept), before) == spec_effective(None, Some(answered@)),
 {
-    // Stub of the frozen spec: keeps it. The prover writes the body.
-    let _ = (kept, answered, accepted, more);
-    false
+    proof {
+        if let Some(now) = kept {
+            if now@.len() == answered@.len() && forall|x: int|
+                0 <= x < now@.len() ==> #[trigger] now@[x] == answered@[x] {
+                assert(now@ =~= answered@);
+            }
+        }
+    }
+    match kept {
+        Some(now) => accepted && !more && bytes_eq(now, answered),
+        None => false,
+    }
 }
 
 /// RA-2. The order byte by byte from the front is the one by the first
@@ -1211,6 +1426,13 @@ pub proof fn lemma_ra2_by_the_first_difference(a: Seq<u8>, b: Seq<u8>)
         !(spec_less(a, b) && spec_less(b, a)),
         !spec_less(a, b) && !spec_less(b, a) <==> a == b,
 {
+    orders::lemma_less_total(a, b);
+    if spec_less(a, b) {
+        let k = orders::lemma_less_parts(a, b);
+    }
+    if spec_sorts_before(a, b) {
+        orders::lemma_less_at(a, b, choose|k: int| spec_parts_at(a, b, k));
+    }
 }
 
 /// RA-2 and RA-4, in values: a space sorts before a letter, a capital before a
@@ -1239,6 +1461,13 @@ pub proof fn lemma_ra4_orders_in_values()
         spec_effective(None, Some(Seq::empty())) == Some(Seq::<u8>::empty()),
         spec_effective(None, Some(seq![0x7Fu8])) is None,
 {
+    reveal_with_fuel(spec_less, 3);
+    assert(!spec_readable(seq![0x7Fu8])) by {
+        assert(seq![0x7Fu8][0] == 0x7F);
+    }
+    assert(!spec_readable(seq![0x61u8, 0x1Fu8])) by {
+        assert(seq![0x61u8, 0x1Fu8][1] == 0x1F);
+    }
 }
 
 /// An entry for the example.
@@ -1278,6 +1507,41 @@ pub proof fn lemma_ra1_to_ra3_by_example()
         spec_rail(spec_example_spaces()) == seq![4u64, 2, 6, 1, 5, 8],
         spec_outside(spec_example_spaces()) == seq![3u64],
 {
+    let spaces = spec_example_spaces();
+    let (a, b) = (seq![0x61u8], seq![0x62u8]);
+    assert(a[0] == 0x61 && b[0] == 0x62);
+    assert(!spec_readable(seq![0x7Fu8])) by {
+        assert(seq![0x7Fu8][0] == 0x7F);
+    }
+    // The entries that name their space first and have a tab.
+    assert(spaces[3].space == 4 && spaces[9].space == 4);
+    let places = seq![3int, 1, 5, 0, 4, 7];
+    listing::lemma_rail_entries(spaces);
+    listing::lemma_rail_once(spaces);
+    let entries = spec_rail_entries(spaces);
+    assert forall|i: int|
+        #![trigger places.contains(i)]
+        #![trigger entries.contains(i)]
+        places.contains(i) <==> entries.contains(i) by {
+        assert(entries.contains(i) <==> listing::spec_on_rail(spaces, i));
+        assert(places[0] == 3 && places[1] == 1 && places[2] == 5 && places[3] == 0 && places[4]
+            == 4 && places[5] == 7);
+    }
+    listing::lemma_one_sequence(spaces, places, entries);
+    assert(spec_rail(spaces) =~= seq![4u64, 2, 6, 1, 5, 8]);
+    // The one that is listed among the rooms.
+    assert(spaces.take(10) =~= spaces);
+    let rows = listing::lemma_outside_entries(spaces, 10);
+    assert forall|i: int| #[trigger] listing::spec_listed(spaces, i) <==> i == 2 by {}
+    assert(listing::spec_listed(spaces, 2));
+    assert(rows.contains(2));
+    assert(rows.len() == 1) by {
+        if rows.len() > 1 {
+            assert(rows[0] < rows[1]);
+        }
+    }
+    assert(rows =~= seq![2int]);
+    assert(spec_outside(spaces) =~= seq![3u64]);
 }
 
 /// RA-3. Every top-level space is in one of the two lists and not in both,
@@ -1292,6 +1556,21 @@ pub proof fn lemma_ra3_on_the_rail_or_among_the_rooms(spaces: Seq<RailSpaceModel
         ).contains(spaces[i].space)),
         !spaces[i].top_level ==> !spec_outside(spaces).contains(spaces[i].space),
 {
+    let entries = spec_rail_entries(spaces);
+    let space = spaces[i].space;
+    listing::lemma_outside_names(spaces, i);
+    listing::lemma_rail_entries(spaces);
+    listing::lemma_rail_once(spaces);
+    if spec_rail(spaces).contains(space) {
+        let j = entries[spec_rail(spaces).index_of(space)];
+        assert(listing::spec_on_rail(spaces, j));
+        assert(i == j);
+    }
+    if listing::spec_on_rail(spaces, i) {
+        assert(entries.contains(i));
+        let a = entries.index_of(i);
+        assert(spec_rail(spaces)[a] == space);
+    }
 }
 
 /// RA-5, over the rail itself: the spaces later have other orders, which land
@@ -1325,6 +1604,85 @@ pub proof fn lemma_ra5_the_rail_after_a_move(
     ensures
         spec_rail(later) == spec_rail(spaces).remove(from).insert(to, spec_rail(spaces)[from]),
 {
+    let places = spec_rail_entries(spaces);
+    let (old, new) = (spec_orders_at(spaces, places), spec_orders_at(later, places));
+    assert(old.len() == places.len());
+    let after = spec_after(old.len(), from, to);
+    let moved = after.map_values(|p: int| places[p]);
+    listing::lemma_rail_entries(spaces);
+    listing::lemma_rail_once(spaces);
+    listing::lemma_rail_entries(later);
+    listing::lemma_rail_once(later);
+    moving::lemma_after(places.len(), from, to);
+    // Each place of the rail keeps its space, and its order or another.
+    assert forall|p: int| 0 <= p < places.len() implies {
+        &&& listing::spec_on_rail(spaces, #[trigger] places[p])
+        &&& later[places[p]].order != spaces[places[p]].order ==> spec_read(new[p]) is Some
+    } by {
+        assert(places.contains(places[p]));
+    }
+    assert(listing::spec_ranked(later, moved)) by {
+        assert forall|a: int, b: int|
+            #![trigger moved[a], moved[b]]
+            0 <= a < b < moved.len() implies listing::spec_before(later, moved[a], moved[b]) by {
+            let (p, q) = (after[a], after[b]);
+            assert(spec_settled(old, new, p, q));
+            assert(listing::spec_on_rail(spaces, places[p]));
+            assert(listing::spec_on_rail(spaces, places[q]));
+            if p < q {
+                assert(listing::spec_before(spaces, places[p], places[q]));
+                if let Some(it) = spec_read(new[p]) {
+                    orders::lemma_less_total(it, it);
+                }
+            }
+        }
+    }
+    let entries = spec_rail_entries(later);
+    assert forall|i: int|
+        #![trigger moved.contains(i)]
+        #![trigger entries.contains(i)]
+        moved.contains(i) <==> entries.contains(i) by {
+        assert(entries.contains(i) <==> listing::spec_on_rail(later, i));
+        if 0 <= i < spaces.len() {
+            assert(later[i].space == spaces[i].space);
+            assert(spec_has_tab(later[i]) == spec_has_tab(spaces[i]));
+            assert forall|j: int| 0 <= j < i implies (#[trigger] later[j]).space
+                == spaces[j].space by {}
+            assert(spec_is_first(later, i) <==> spec_is_first(spaces, i)) by {
+                if spec_is_first(later, i) {
+                    assert forall|j: int| 0 <= j < i implies (#[trigger] spaces[j]).space
+                        != spaces[i].space by {
+                        assert(later[j].space != later[i].space);
+                    }
+                }
+            }
+        }
+        if moved.contains(i) {
+            let a = moved.index_of(i);
+            assert(places[after[a]] == i);
+            assert(places.contains(i));
+        }
+        if places.contains(i) {
+            let a = moving::spec_now(from, to, places.index_of(i));
+            assert(moved[a] == i);
+        }
+    }
+    assert(moved.no_duplicates()) by {
+        assert forall|a: int, b: int| 0 <= a < b < moved.len() implies moved[a] != moved[b] by {
+            assert(moving::spec_now(from, to, after[a]) != moving::spec_now(from, to, after[b]));
+        }
+    }
+    listing::lemma_one_sequence(later, moved, entries);
+    let rail = spec_rail(spaces);
+    let then = spec_rail(later);
+    assert forall|a: int| 0 <= a < then.len() implies #[trigger] then[a] == rail.remove(
+        from,
+    ).insert(to, rail[from])[a] by {
+        assert(listing::spec_on_rail(spaces, places[after[a]]));
+        assert(then[a] == later[moved[a]].space);
+        assert(rail[after[a]] == then[a]);
+    }
+    assert(then =~= rail.remove(from).insert(to, rail[from]));
 }
 
 /// The orders of the example of RA-5 and RA-7: `a`, `c`, `c` and two spaces
@@ -1365,6 +1723,75 @@ pub proof fn lemma_ra5_landing_in_values()
             &&& !spec_lands(old, old, 1, 2)
         }),
 {
+    reveal_with_fuel(spec_less, 3);
+    let old = spec_example_orders();
+    let none = None::<Seq<u8>>;
+    let (a, b, c, d, e) = (
+        Some(seq![0x61u8]),
+        Some(seq![0x62u8]),
+        Some(seq![0x63u8]),
+        Some(seq![0x64u8]),
+        Some(seq![0x65u8]),
+    );
+    assert(a->0[0] == 0x61 && b->0[0] == 0x62 && c->0[0] == 0x63 && d->0[0] == 0x64 && e->0[0]
+        == 0x65);
+    // The places, as they stand after each move.
+    let (one, two, three) = (
+        seq![0int, 4, 1, 2, 3],
+        seq![1int, 2, 3, 0, 4],
+        seq![0int, 2, 1, 3, 4],
+    );
+    assert(spec_after(5, 4, 1) =~= one);
+    assert(spec_after(5, 0, 3) =~= two);
+    assert(spec_after(5, 2, 1) =~= three);
+    assert(spec_after(5, 1, 2) =~= three);
+    // For each that does not land, two places that stand wrong.
+    assert(!spec_settled(old, seq![a, c, c, none, a], one[0], one[1]));
+    assert(!spec_settled(old, seq![a, c, c, none, c], one[1], one[2]));
+    assert(!spec_settled(old, seq![a, c, c, none, d], one[1], one[2]));
+    assert(!spec_settled(old, old, one[1], one[2]));
+    assert(!spec_settled(old, seq![d, c, c, e, none], two[2], two[3]));
+    assert(!spec_settled(old, seq![e, c, c, none, none], two[2], two[3]));
+    assert(!spec_settled(old, old, three[1], three[2]));
+}
+
+/// In the example, the first one behind a space without an order.
+proof fn lemma_example_behind()
+    ensures
+        spec_after(5, 0, 3) == seq![1int, 2, 3, 0, 4],
+        !spec_all_ordered(spec_example_orders(), 0, 3),
+        spec_last_len(spec_example_orders(), 0) == 1,
+{
+    let orders = spec_example_orders();
+    assert(seq![0x63u8][0] == 0x63);
+    assert(spec_after(5, 0, 3) =~= seq![1int, 2, 3, 0, 4]);
+    assert(spec_ahead(0, 3, 3) && spec_read(orders[3]) is None);
+    assert(spec_is_last_ordered(orders, 0, 2));
+    assert forall|q: int| spec_is_last_ordered(orders, 0, q) implies q == 2 by {
+        if q < 2 {
+            assert(spec_read(orders[2]) is Some);
+        }
+    }
+}
+
+/// In the example, nothing goes between the two with the same order.
+proof fn lemma_example_no_room()
+    ensures
+        !spec_has_room(spec_example_orders(), 0, 1),
+{
+    let orders = spec_example_orders();
+    let c = seq![0x63u8];
+    assert(c[0] == 0x63);
+    assert(spec_after(5, 0, 1) =~= seq![1int, 0, 2, 3, 4]);
+    assert(spec_all_ordered(orders, 0, 1));
+    assert(spec_lower(orders, 0, 1) == Some(c) && spec_upper(orders, 0, 1) == Some(c));
+    assert forall|order: Seq<u8>| #[trigger] spec_writable(order) implies !spec_between(
+        Some(c),
+        order,
+        Some(c),
+    ) by {
+        orders::lemma_less_total(c, order);
+    }
 }
 
 /// RA-7, in values, on the rail `a`, `c`, `c`, none, none.
@@ -1391,6 +1818,49 @@ pub proof fn lemma_ra7_who_changes_in_values()
             &&& spec_has_room(tight, 2, 0)
         }),
 {
+    reveal_with_fuel(spec_less, 3);
+    let orders = spec_example_orders();
+    let tight = seq![Some(seq![0x61u8]), Some(seq![0x61u8, 0x20u8]), None];
+    let (front, a, b, c) = (seq![0x41u8], seq![0x61u8], seq![0x62u8], seq![0x63u8]);
+    assert(front[0] == 0x41 && a[0] == 0x61 && b[0] == 0x62 && c[0] == 0x63);
+    // To place 1, and to the front.
+    assert(spec_after(5, 4, 1) =~= seq![0int, 4, 1, 2, 3]);
+    assert(spec_after(5, 4, 0) =~= seq![4int, 0, 1, 2, 3]);
+    assert(spec_writable(b) && spec_between(spec_lower(orders, 4, 1), b, spec_upper(orders, 4, 1)));
+    assert(spec_writable(front) && spec_between(
+        spec_lower(orders, 4, 0),
+        front,
+        spec_upper(orders, 4, 0),
+    ));
+    // Behind a space without an order.
+    lemma_example_behind();
+    lemma_example_no_room();
+    // Before and behind an `a`.
+    assert(spec_after(3, 2, 1) =~= seq![0int, 2, 1]);
+    assert(spec_after(3, 2, 0) =~= seq![2int, 0, 1]);
+    assert(spec_writable(front) && spec_between(
+        spec_lower(tight, 2, 0),
+        front,
+        spec_upper(tight, 2, 0),
+    ));
+    assert(!spec_has_room(tight, 2, 1)) by {
+        let (l, u) = (a, seq![0x61u8, 0x20u8]);
+        assert(u[0] == 0x61 && u[1] == 0x20);
+        assert(spec_readable(u));
+        assert(spec_lower(tight, 2, 1) == Some(l) && spec_upper(tight, 2, 1) == Some(u));
+        assert(spec_all_ordered(tight, 2, 1));
+        assert forall|order: Seq<u8>| #[trigger] spec_writable(order) implies !spec_between(
+            Some(l),
+            order,
+            Some(u),
+        ) by {
+            if spec_less(l, order) && spec_less(order, u) {
+                let j = orders::lemma_less_parts(l, order);
+                let k = orders::lemma_less_parts(order, u);
+                assert(order[j] >= 0x20);
+            }
+        }
+    }
 }
 
 /// RA-8, in values: the most characters of a new order. Between `a` and `c`,
@@ -1409,6 +1879,22 @@ pub proof fn lemma_ra8_lengths_in_values()
         spec_longest(spec_example_orders(), 0, 3) == 2,
         spec_longest(spec_example_orders(), 0, 1) == 1,
 {
+    reveal_with_fuel(spec_less, 3);
+    let (a, b, c, o, tilde, bang) = (
+        seq![0x61u8],
+        seq![0x62u8],
+        seq![0x63u8],
+        seq![0x4Fu8],
+        seq![0x7Eu8],
+        seq![0x21u8],
+    );
+    assert(spec_nudged(a, 1) =~= b);
+    assert(spec_nudged(b, -1) =~= a);
+    assert(spec_less(a, b) && spec_less(b, c) && !spec_less(b, b) && !spec_less(a, a));
+    assert(spec_less(o, spec_nudged(o, 1)));
+    assert(spec_less(spec_nudged(o, -1), o));
+    lemma_example_behind();
+    lemma_example_no_room();
 }
 
 /// RA-8. Between two different orders there is room, where the lower one has
@@ -1425,6 +1911,16 @@ pub proof fn lemma_ra8_room_beside_an_order(lower: Seq<u8>, upper: Seq<u8>)
         exists|order: Seq<u8>| #[trigger]
             spec_writable(order) && spec_less(lower, order) && spec_less(order, upper),
 {
+    let order = lower.push(0x20);
+    let k = orders::lemma_less_parts(lower, upper);
+    orders::lemma_less_at(lower, order, lower.len() as int);
+    assert(upper[k] >= 0x20);
+    if k < lower.len() || upper[k] > 0x20 {
+        orders::lemma_less_at(order, upper, k);
+    } else {
+        orders::lemma_less_at(order, upper, k + 1);
+    }
+    assert(spec_writable(order));
 }
 
 /// RA-9. A step is the drop into the gap behind the next item, or before the
@@ -1460,6 +1956,7 @@ pub proof fn lemma_ra10_numbers_in_values()
             &&& spec_number_at(last, 1) > u32::MAX
         }),
 {
+    reveal_with_fuel(spec_number_at, 5);
 }
 
 /// RA-11 and RA-12. No move is lost: the space has the order the move gave
@@ -1537,6 +2034,9 @@ pub proof fn lemma_ra12_one_move_in_values(space: u64)
             &&& spec_kept_after(there, b, false) is Unchanged
         }),
 {
+    let (a, b) = (seq![0x61u8], seq![0x62u8]);
+    assert(a[0] == 0x61 && b[0] == 0x62);
+    assert(spec_writable(a) && spec_writable(b));
 }
 
 /// RA-11 to RA-13, in values, two moves before an answer: a top-level space
@@ -1586,6 +2086,9 @@ pub proof fn lemma_ra13_two_moves_in_values(space: u64)
             &&& !spec_drops_kept(d, d->0, true, true)
         }),
 {
+    let (b, d) = (seq![0x62u8], seq![0x64u8]);
+    assert(b[0] == 0x62 && d[0] == 0x64);
+    assert(spec_writable(b) && spec_writable(d));
 }
 
 } // verus!

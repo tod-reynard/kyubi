@@ -88,7 +88,7 @@ pub use profile::{
 pub use resolve::{Inspection, Resolved, inspect, resolve};
 // Byte-string equality, shared with the modules that compare text as its
 // UTF-8 bytes (`ctl`).
-pub(crate) use seqs::bytes_eq;
+pub(crate) use seqs::{bytes_copy, bytes_eq};
 pub use stack::{LayerStack, StackError};
 pub use sync::{PAD_BLOCK, SyncMerge, SyncMode, may_upload, padded_size, sync_merge};
 pub use unread::unread_value;
