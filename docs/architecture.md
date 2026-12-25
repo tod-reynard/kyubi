@@ -6549,7 +6549,7 @@ Reason: isolation by construction. A view cannot act through an account
 its workspace does not hold (D37), so nothing has to be filtered, and a
 switch cannot lose a draft.
 
-### D241. How a profile is named, listed and chosen at launch (proposed)
+### D241. How a profile is named, listed and chosen at launch (proposed; what renaming changes superseded by D243 on 2026-12-25)
 
 Chosen on 2026-12-22, answering
 [Q356, Q412 and Q416](open-questions.md#for-the-user) as proposals the
@@ -6610,6 +6610,91 @@ the old one's keys.
 
 Reason: at no moment do two profiles hold the account, so neither
 profile's isolation (D37, D46) has a gap during the move.
+
+### D243. Renaming a profile renames its folder too, by a copy that is only then switched to (proposed)
+
+The owner asked on 2026-12-25 to rename a profile itself and not just
+its label. Until then a profile called "Work" and renamed to "Clients"
+kept `work` as its folder, its name in `application.start_profile` and
+what `kyubi --profile` takes (D241).
+
+- **One name to type.** The user types what the profile is called, as
+  for a new one. The core derives the name from it by D241's rule, where
+  the name the profile has now counts as free, so that a change of
+  capitals or of a character the name does not hold moves nothing.
+  `profile.label` is written only where the name alone does not say what
+  was typed.
+- **`default` keeps its name**, which every kyubi has and first starts
+  rely on. Renaming it changes its label.
+- **What refers to the name follows it**: the settings folder with
+  everything in it, the accounts' entries in the registry, the profile's
+  entry and the record of the profile shown last in
+  `session/windows.enc`, `application.start_profile` in the user's own
+  files, and `extends` in the files of other profiles. A machine policy
+  is not kyubi's to change.
+- **No account ever belongs to a profile without its settings.** The new
+  folder is a whole copy before the registry names it, in one write for
+  all the accounts, and the old one is deleted only after that. A crash
+  in between leaves two folders and never an account whose settings,
+  "require Tor" among them, are gone. A folder that is a link, as
+  dotfile managers make them, becomes a link to the same place under the
+  new name.
+- **A connected profile disconnects for it and connects again.** What
+  runs knows its profile by name, the rule that it must use Tor among
+  it, so no name changes under a running account. A change of the label
+  alone disconnects nothing. It is refused, or asked for twice, as
+  disconnecting is (D240), and while it runs no profile starts or stops
+  (D242).
+- **A failure before the registry is written** takes the copy away and
+  leaves the profile as it was. A later one leaves the profile renamed
+  and says what was left behind.
+- **The colour follows the name**, which it is drawn from (D494), so a
+  renamed profile can change its colour.
+
+Reason: a name on disk that no longer says what the profile is called is
+of no use to whoever edits the files or starts kyubi from a shell, and
+says what it was called before. The short disconnection is the price of
+having one moment at which nothing uses the old name.
+
+### D244. A profile is deleted with a choice for each of its accounts (proposed)
+
+The owner asked on 2026-12-25 for a way to delete a profile. D240 to
+D242 only allowed one without accounts to be deleted.
+
+- **Each account's fate is the user's to choose**: it moves to another
+  profile (D242), or it is signed out and removed from this computer
+  ([Removing an account](accounts-and-crypto.md#removing-an-account)).
+  Nothing is chosen beforehand, because a move can link the account to
+  those already there and a removal deletes its keys. The profile is
+  deleted only once every account has a fate.
+- **Signing out takes a connection.** So an account can be removed this
+  way only while its profile is connected; the dialog says so and offers
+  to connect it. A move needs none.
+- **The keys at stake are named first.** An account that is on its last
+  device without recovery, or where that could not be checked, is marked
+  in the dialog, and the removal goes on only after a second
+  confirmation that says what is lost (ST-16).
+- **The order.** The removals, one at a time; then the profile is
+  disconnected; then the accounts that move are written to the registry
+  together; and only when no account belongs to the profile any more are
+  its saved layout and its settings folder deleted, and
+  `application.start_profile` reset where it named the profile. Moved
+  accounts then start where their new profile is connected.
+- **A step that fails ends it there.** What was removed or moved stays
+  so, the profile stays with its settings and the accounts it still has,
+  and the dialog can be opened again.
+- **Refused**: for `default`; for a profile that another's `extends`
+  names, whose settings, "require Tor" among them, would go with it; and
+  as disconnecting is, while an account is being added, read, removed or
+  moved.
+- **Nothing is left to come back.** A new profile of the same name
+  starts empty. A folder that is a link loses the link and not what it
+  leads to.
+
+Reason: the one thing that cannot be undone here is the loss of an
+account's keys and settings, so it is asked for account by account, and
+everything that could still be refused is refused before the first
+account is touched.
 
 ### D250. A message is edited in the composer and deleted after a question (accepted; the choices listed as proposed are proposed; that an edit keeps its message's mentions superseded by D410 on 2026-12-22)
 

@@ -1586,7 +1586,8 @@ when the choice would show one address to the servers of two profiles
 | `profile::Next` / `profile::Previous` | `secondary-shift-pagedown` / `secondary-shift-pageup`, `space w ]` / `space w [` | shows the next or previous active profile; never activates one |
 | `profile::Unload {name}` | `ctrl-d` in the switcher; the cross on the row, and "Disconnect" in the chip's right-click menu | disconnects the profile and closes its stores; asks first while something is still being sent |
 | `profile::Create` | the switcher's last row, "New profile" | asks for a name, then shows the new profile, empty |
-| `profile::Rename {name, label}` | `f2` in the switcher; the pencil on the row, and the chip's right-click menu | changes the label; nothing on disk moves |
+| `profile::Rename {name, label}` | `f2` in the switcher; the pencil on the row, and the chip's right-click menu | asks for a name and renames the profile, its folder included; one that is connected disconnects for it and connects again |
+| `profile::Delete {name}` | `ctrl-shift-d` in the switcher; the bin on the row, and "Delete" in the chip's right-click menu | asks what becomes of each account, then deletes the profile |
 | `profile::MoveAccount {account, to, new}` | `m` in the account manager; "Move to another profile" in the right-click menu of an account on the rail | asks for the profile, or makes a new one, and moves the account there |
 
 All of them are in the palette, which also offers each profile by what
@@ -1605,6 +1606,26 @@ profile it left. When the other profile is connected the account
 connects there at once, and otherwise when that profile does, which the
 status line says.
 
+**Renaming a profile** ([D243](architecture.md#decision-records)). The
+form holds the present name and says, for a connected profile, that its
+accounts disconnect and connect again if its folder's name changes. A
+profile that was shown is shown again, and one in the background goes
+back there.
+
+**Deleting a profile** ([D244](architecture.md#decision-records)). The
+switcher opens as "Delete Work", with a row for each of its accounts and
+"Delete profile" after them. A row says what becomes of the account:
+"Choose what happens to it", "Moves to Home" or "Signed out and removed
+from this computer". `enter` or a click on it lists the other profiles,
+and "Sign out and remove" after them, which a profile that is not
+connected offers as "Connect Work to sign it out". An account whose keys
+would be lost says so on its row. "Delete profile" does nothing until
+every account has its row settled, and says how many are left; where
+keys would be lost it asks once more. A profile without accounts has the
+last row alone. `escape` goes back to the list, and nothing has
+happened. While it runs the rows say what is being done, and the list
+returns when the profile is gone.
+
 A notification from a profile in the background names no profile, and
 choosing it switches to that profile first. The log viewer shows the
 whole process's log in every profile, with each record's account by the
@@ -1614,10 +1635,13 @@ is found.
 **For assistive tools and automation.** The switcher is a `Dialog`,
 `kyubi.switcher`, with the field `kyubi.switcher.query` and a `ListBox`
 whose options are `kyubi.switcher.profile.<n>` and `kyubi.switcher.new`;
-a row's buttons are `kyubi.switcher.rename.<n>` and
-`kyubi.switcher.unload.<n>`, and the chip is `kyubi.bar.profile`. `<n>`
-is the profile's number in this process: no ID and no snapshot has its
-name in it
+a row's buttons are `kyubi.switcher.rename.<n>`,
+`kyubi.switcher.delete.<n>` and `kyubi.switcher.unload.<n>`, an account
+of a profile being deleted is `kyubi.switcher.account.<k>` by its place
+from 1, the last rows are `kyubi.switcher.remove` and
+`kyubi.switcher.delete`, and the chip is `kyubi.bar.profile`. `<n>` is
+the profile's number in this process: no ID and no snapshot has its name
+in it
 ([The semantic snapshot](testing-and-automation.md#the-semantic-snapshot)).
 
 ## Views
