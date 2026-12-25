@@ -3536,6 +3536,9 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
 /// How long a stopping actor lets the waits of broadcasts finish.
 const STOP_WAITS: Duration = Duration::from_millis(250);
 
+/// How long a stopping actor waits for its databases to close.
+const STOP_STORES: Duration = Duration::from_secs(5);
+
 /// Runs the command loop until it ends or the actor is told to end at once
 /// ([`Halts`]), which drops the command being carried out and those that
 /// wait, but for the drafts given before the stop; then ends everything the
@@ -3614,11 +3617,16 @@ async fn serve(mut actor: Actor) {
     // What a stopped actor's state is called is the core's (AS-6): a
     // signed-out account stays signed out.
     let _stepped = actor.state.stopped();
+    // Every connection of the databases closes here, in order, so that
+    // SQLite writes its log back and removes it, and the keys and pages it
+    // held go with them. One that does not close in time closes with the
+    // runtime.
+    let _closed = tokio::time::timeout(STOP_STORES, actor.client.pause()).await;
     // The client and everything else the actor holds go before a `Stop`
-    // is answered, so a removal's deletions come after them. The SQLite
-    // connections themselves close on a background thread
-    // (deadpool-sync 0.2.0's `SyncWrapper::drop`), which the deletions
-    // wait out (`super::removal`).
+    // is answered, so a removal's deletions come after them. A connection
+    // still open closes on a background thread (deadpool-sync 0.2.0's
+    // `SyncWrapper::drop`), which the deletions wait out
+    // (`super::removal`).
     let commands = std::mem::replace(&mut actor.commands, Commands::none());
     drop(actor);
     // Answers them, those that came while the actor was ending too, or

@@ -999,22 +999,34 @@ impl FilePermit {
     #[must_use]
     pub fn allows(self, acct: AcctId, file: u64, purpose: FilePurpose) -> (allowed: bool)
         ensures
-            allowed <==> self.facts().acct == acct && self.facts().file == file && spec_file_purpose(self.asked()) == purpose,
+            allowed <==> self.facts().acct == acct && self.facts().file == file
+                && spec_file_purpose(self.asked()) == purpose,
             // RF-16. Each purpose, by the use it was asked for with its fact.
-            purpose is Keep ==> (allowed <==> self.facts().acct == acct && self.facts().file == file && self.asked() == (
-            FileUse::Keep { encrypted: true })),
-            purpose is Save ==> (allowed <==> self.facts().acct == acct && self.facts().file == file && self.asked() == (
-            FileUse::Save { chosen: true })),
-            purpose is Open ==> (allowed <==> self.facts().acct == acct && self.facts().file == file && self.asked() == (
-            FileUse::Open { asked: true })),
-            purpose is SendOn ==> (allowed <==> self.facts().acct == acct && self.facts().file == file && self.asked() == (
-            FileUse::SendOn { asked: true })),
+            purpose is Keep ==> (allowed <==> self.facts().acct == acct && self.facts().file == file
+                && self.asked() == (FileUse::Keep { encrypted: true })),
+            purpose is Save ==> (allowed <==> self.facts().acct == acct && self.facts().file == file
+                && self.asked() == (FileUse::Save { chosen: true })),
+            purpose is Open ==> (allowed <==> self.facts().acct == acct && self.facts().file == file
+                && self.asked() == (FileUse::Open { asked: true })),
+            purpose is SendOn ==> (allowed <==> self.facts().acct == acct && self.facts().file
+                == file && self.asked() == (FileUse::SendOn { asked: true })),
             // RF-16. What held of the file, in every permit.
             self.facts().whole,
             !(self.facts().hash is Mismatched),
             self.facts().encrypted && !self.facts().pending ==> self.facts().hash is Matched,
     {
-        false
+        proof {
+            use_type_invariant(&self);
+        }
+        let same_purpose =
+            matches!(
+            (self.purpose, purpose),
+            (FilePurpose::Keep, FilePurpose::Keep)
+                | (FilePurpose::Save, FilePurpose::Save)
+                | (FilePurpose::Open, FilePurpose::Open)
+                | (FilePurpose::SendOn, FilePurpose::SendOn)
+        );
+        self.acct.same(acct) && self.file == file && same_purpose
     }
 }
 
@@ -1094,7 +1106,26 @@ pub fn file_permit(facts: ReceivedFacts, asked: FileUse) -> (answer: Result<
         // RF-16. The permit is for this file, as it was known, and this use.
         answer matches Ok(permit) ==> permit.facts() == facts && permit.asked() == asked,
 {
-    Err(FileRefusal::NotAsked)
+    if matches!(facts.hash, HashCheck::Mismatched) {
+        return Err(FileRefusal::Altered);
+    }
+    let purpose = match asked {
+        FileUse::Keep { encrypted: false } => return Err(FileRefusal::StoreNotEncrypted),
+        FileUse::Save { chosen: false }
+        | FileUse::Open { asked: false }
+        | FileUse::SendOn { asked: false } => return Err(FileRefusal::NotAsked),
+        FileUse::Keep { encrypted: true } => FilePurpose::Keep,
+        FileUse::Save { chosen: true } => FilePurpose::Save,
+        FileUse::Open { asked: true } => FilePurpose::Open,
+        FileUse::SendOn { asked: true } => FilePurpose::SendOn,
+    };
+    if !facts.whole {
+        return Err(FileRefusal::Incomplete);
+    }
+    if facts.encrypted && !facts.pending && matches!(facts.hash, HashCheck::NotChecked) {
+        return Err(FileRefusal::NotChecked);
+    }
+    Ok(FilePermit { acct: facts.acct, file: facts.file, purpose, _issued: Ghost((facts, asked)) })
 }
 
 /// RF-12. An altered file is refused alike whatever else is known of it and

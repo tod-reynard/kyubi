@@ -272,6 +272,12 @@ impl Workspace {
             &["workspace::DiscardUnreadAccountSettings"],
         );
         let zooms = |step| zoom_after(self.zoom.get(), step) != self.zoom.get();
+        let passphrase = crate::at_rest::has_passphrase(cx);
+        needs(passphrase == Some(false), &["passphrase::Set"]);
+        needs(
+            passphrase == Some(true),
+            &["app::Lock", "passphrase::Change", "passphrase::UseKeyring"],
+        );
         needs(zooms(ZoomStep::In), &["app::ZoomIn"]);
         needs(zooms(ZoomStep::Out), &["app::ZoomOut"]);
         needs(zooms(ZoomStep::Reset), &["app::ResetZoom"]);

@@ -713,7 +713,10 @@ impl Workspace {
             Placed::Review => {}
             refused => return self.say_not_placed(refused, cx),
         }
-        let (bytes, name) = file.into_parts();
+        let (bytes, name) = match file.into_parts() {
+            Ok(parts) => parts,
+            Err(why) => return self.say(failed(&why), cx),
+        };
         self.open_review(to.panel, bytes, name, window, cx);
         let review = self.review_dialogs.dialogs.get_mut(&to.panel);
         if let Some(review) = review {

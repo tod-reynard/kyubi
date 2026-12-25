@@ -107,6 +107,15 @@ pub enum LockAnswer {
     Stay,
 }
 
+/// The milliseconds without input after which kyubi locks. The greatest number
+/// of minutes there is gives fewer than 2^48.
+fn idle_limit_ms(settings: LockSettings) -> (r: u64)
+    ensures
+        r == spec_idle_limit_ms(settings),
+{
+    u64::from(settings.idle_minutes) * 60_000
+}
+
 /// Decides whether kyubi locks. `store` is the store
 /// [`crate::storage::choose_secret_store`] chose for this run, `settings` the
 /// settings in force and `cause` what happened.
@@ -136,8 +145,27 @@ pub fn lock_answer(store: SecretStore, settings: LockSettings, cause: LockCause)
             LockCause::Sleeping => r == LockAnswer::Lock <==> settings.on_sleep,
         },
 {
-    let _ = (store, settings, cause);
-    LockAnswer::NoPassphrase
+    let asked = matches!(cause, LockCause::Asked);
+    if !matches!(store, SecretStore::Passphrase) {
+        return if asked {
+            LockAnswer::NoPassphrase
+        } else {
+            LockAnswer::Stay
+        };
+    }
+    let locks = match cause {
+        LockCause::Asked => true,
+        LockCause::Idle { for_ms } => settings.idle_minutes != 0 && for_ms >= idle_limit_ms(
+            settings,
+        ),
+        LockCause::ScreenLocked => settings.on_screen_lock,
+        LockCause::Sleeping => settings.on_sleep,
+    };
+    if locks {
+        LockAnswer::Lock
+    } else {
+        LockAnswer::Stay
+    }
 }
 
 /// How many milliseconds the shell waits before it asks [`lock_answer`] about a
@@ -157,8 +185,11 @@ pub fn idle_wait_ms(store: SecretStore, settings: LockSettings, for_ms: u64) -> 
         r == Some(0u64) <==> spec_lock_answer(store, settings, LockCause::Idle { for_ms })
             == LockAnswer::Lock,
 {
-    let _ = (store, settings, for_ms);
-    None
+    if !matches!(store, SecretStore::Passphrase) || settings.idle_minutes == 0 {
+        None
+    } else {
+        Some(idle_limit_ms(settings).saturating_sub(for_ms))
+    }
 }
 
 /// LK-1 to LK-4. Answers in values: under the settings D636 has kyubi begin

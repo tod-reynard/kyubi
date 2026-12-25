@@ -132,8 +132,8 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-media` | lib, Verus `verify = true` for a verified island | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `image`, `blurhash` and the format crates in [dependencies.md](dependencies.md) |
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
 | `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-pool policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
-| `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, `prctl(PR_SET_DUMPABLE, 0)` on Linux, starting a child process with an explicit inherited-handle list, reading the host name and the OS user name, and the resume and network-change notifications that wake the accounts (D111) | `windows` (Windows), `libc` (Unix) |
-| `kyubi-sqlite` | lib | Page encryption of matrix-sdk's databases (D630, D631): the key of every connection SQLite opens in the process, the refusal of one that has none, and the move of a database that is not encrypted into one that is, each decided by `kyubi_core::database`; the only crate beside `kyubi-platform` and `kyubi-ui`'s calls with `unsafe` | `kyubi-core`, `rusqlite`, `libsqlite3-sys` (the vendored copy in `crates/`), `blake3` |
+| `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, `prctl(PR_SET_DUMPABLE, 0)` for `kyubi-tor` on Linux, starting a child process with an explicit inherited-handle list, reading the host name and the OS user name, the resume and network-change notifications that wake the accounts (D111), the hardening of a process (D632), the folders' owners and rights (D633), the locked memory of keys (D639), and the system's notices of a locked screen and of sleep (D636). `kyubi-tor` uses it too, by path | `windows` (Windows), `libc` (Unix), `objc2-*` (macOS), `zeroize` |
+| `kyubi-sqlite` | lib | Page encryption of matrix-sdk's databases (D630, D631): the key of every connection SQLite opens in the process, the refusal of one that has none, and the move of a database that is not encrypted into one that is, each decided by `kyubi_core::database`; the only crate beside `kyubi-platform` and `kyubi-ui`'s calls with `unsafe` | `kyubi-core`, `kyubi-platform` (D639), `rusqlite`, `libsqlite3-sys` (the vendored copy in `crates/`), `blake3` |
 | `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice from the Zed commit that published the pinned `gpui` (D137) | `gpui`, `gpui_util`, tokio, `anyhow` |
 | `kyubi-tor` | bin, separate workspace `tor/`, Verus `verify = true` for a verified island | arti `TorClient`, the SOCKS5 bridge, the bootstrap reporter on stdout | `arti-client`, tokio |
 | `kyubi-socks` | lib, Verus, in `tor/` | The SOCKS5 subset parser and the credential-to-slot map (a slot is an account's isolated client, or a throwaway or per-destination one) | `vstd` only |
@@ -248,7 +248,10 @@ MXID, a room ID or a homeserver name.
   accounts/<acct-id>/settings.enc the account's own settings; sealed (D620)
   accounts/<acct-id>/{rooms,settings}.enc.rejected-N ones that failed to load and the user discarded
   accounts/<acct-id>/settings.lock held while settings.enc is changed; empty
-  keys.enc                       passphrase-wrapped keys, where no keyring exists
+  keys.enc                       passphrase-wrapped keys, where the user chose one or no keyring exists
+  keys.enc.old                   the same after a move to the keyring, for a week (D634)
+  keys.enc.old.rejected-N        an earlier one that may have the only copy of a key (D634)
+  keyring-id                     random id of this installation's keyring entry (D634)
   session/windows.enc            per profile, the layout restored at start and the
                                  layouts saved under a name (D480); sealed (D32)
   session/windows.enc.rejected-N a layout file that failed to load, kept for inspection
@@ -1668,7 +1671,7 @@ process in the attachment path. A second parser, independent of the one
 that reads video, keeps one parser's blind spot from hiding a leak in
 both.
 
-### D52. ffmpeg reads HEIC and AVIF from a private temporary file (accepted)
+### D52. ffmpeg reads HEIC and AVIF from a private temporary file (superseded by D637)
 
 Decided on 2026-12-03 from Q126's test, superseding D51's stdin clause;
 the rest of D51 stands. ffmpeg cannot decode a tiled HEIF image from a
@@ -12095,6 +12098,95 @@ decides (`folder_step`, ST-23).
 - **The window can be gone for some seconds.** With several profiles the
   accounts take their ordinary time to end (D134), up to ten seconds,
   before the passphrase window comes.
+
+### D637. No picture is written to a file on its way through kyubi (accepted; supersedes D52)
+
+The owner asked on 2026-12-23 that nothing of a picture or a preview be
+on disk unencrypted
+([kyubi's own caches](privacy-and-security.md#kyubis-own-caches)).
+
+- **ffmpeg reads a HEIC or AVIF picture from its standard input**, as
+  D51 had it, with `-protocol_whitelist pipe`. It cannot read a tiled
+  HEIC that way
+  ([Q126](open-questions.md#settled-by-a-test-or-prototype)), so the
+  pictures of an iPhone fail there and are offered as plain files, as
+  they are without ffmpeg. No build gave the step an ffmpeg so far, so
+  nobody loses anything. A decoder kyubi brings itself can take them
+  from memory; it comes with playing videos.
+- **What arrives is kept in one place**, matrix-sdk's media store, whose
+  values and pages are both encrypted (D630). Kyubi keeps no other cache
+  of pictures, gives none to the system, and does not call matrix-sdk's
+  `get_media_file`, which writes the decrypted file to a temporary
+  directory: `clippy.toml` refuses it.
+- **Every place that writes a file is known by name.** `kyubi-e2e`'s
+  `inventory` lists the source files that write files, with what each
+  writes, and fails on one that is not listed. `kyubi-matrix`'s
+  `media_on_disk` has an account receive a picture in every format kyubi
+  shows, in a row, in the viewer, as an avatar and to be saved, and then
+  searches its folders and the temporary directory for the file and its
+  pixels.
+- **What the user saves is in the clear**, where they chose (D300).
+
+Reason: a temporary file is only deleted, not wiped, and is found again
+on a disk that is taken out.
+
+### D638. What may be done with a received file needs a permit of the core (accepted)
+
+The disk half of [D841](#decision-records)'s rules is held by the core,
+as that record asks.
+
+- **Four uses exist**: keeping a file in the account's encrypted store,
+  saving it where the user chose, opening it in another program, and
+  sending it on. `kyubi_core::received::file_permit` gives a
+  `FilePermit` for one use of one file of one account, or the reason
+  against it ([component 97](verification.md#97-received-files), RF-12
+  to RF-17). A file must be whole, and an encrypted one must have the
+  hash its event gives. There is no use for a temporary file, another
+  cache, the clipboard or a notification.
+- **`kyubi-matrix`'s `account/received.rs` is where received bytes come
+  in**, as a `Body` that says what is known of them, and the one place
+  that reads and writes the media store. `ReceivedFile::save` is the one
+  place that writes them in the clear. `kyubi-e2e`'s `inventory` finds
+  another caller of either.
+- **matrix-sdk keeps nothing kyubi fetches.** It did so for avatars.
+- **The store proves nothing.** An encrypted file read from it is
+  compared with its hash each time, also to be shown, and is taken out
+  if it does not have it.
+- **No event may name the place of another file.** Kyubi keeps an
+  encrypted file under an address of its own making, at a server that
+  cannot exist. An event that gives such an address gets nothing, from
+  the store or from the fetcher ([B889](bug-ledger.md)).
+- **A file that was changed on its way is said to be that**, where the
+  user saves or forwards it, and no longer "could not be fetched".
+
+Reason: that every fetch checks the hash and every store is encrypted
+was true of the code as it stood, and nothing kept the next change from
+undoing it.
+
+### D639. Kyubi's own keys lie in locked memory, and it runs without where the system refuses (accepted)
+
+- **What.** The keys kyubi keeps while it runs are
+  `kyubi_platform::secret_mem::SecretKey`s: 32 bytes in a page that is
+  locked in memory, left out of dumps and wiped in a child process, as
+  far as each system has that
+  ([Keys in memory](privacy-and-security.md#keys-in-memory)).
+- **Keys share pages**, 16 KiB of them at first, enough for some eighty
+  accounts, and none is given back. A process may lock little memory: 64
+  KiB on Linux before 5.16, and part of the working set on Windows. One
+  page for each key would use that up with a few accounts.
+- **No guard pages** around them, and no page that is made readable only
+  while a key is used, which the plan had. They guard against a stray
+  read or write in the same process, which safe Rust doesn't make, and
+  each would cost two more pages or two system calls for each use.
+- **A refusal stops nothing.** The key is kept in ordinary memory and
+  the log says so once (`keys.not_locked`). To refuse the start would
+  keep the user from their messages for a small risk.
+- **Not built:** `memfd_secret`, which would keep the computer from
+  hibernating while kyubi runs.
+
+Reason: a page file can keep a key for months after kyubi has ended, and
+a store key opens everything an account has on the disk. The gain is
+small where the disk or the page file is encrypted.
 
 ### D640. The emoji setting is applied where GPUI lays out text, so it holds in input fields too (accepted)
 
