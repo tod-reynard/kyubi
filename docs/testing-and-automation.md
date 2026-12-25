@@ -1344,20 +1344,21 @@ behaviour, where D23 lets kyubi's privacy defaults stand out.
   with an insta snapshot. JA4 is used rather than JA3, because rustls
   randomizes extension order; the extension list is compared as a set,
   and the client random, session ID and key-share bytes are left out.
-  The research's value for rustls 0.23.46 with aws-lc-rs and without
-  `prefer-post-quantum`, which is what matrix-sdk's default feature set
-  produces, is JA4 `t13d1011h2_61a7ad8aa9b6_0d308c48d2a3` with groups
+  The research's value for rustls 0.23.46 in matrix-sdk's default
+  feature set is JA4 `t13d1011h2_61a7ad8aa9b6_0d308c48d2a3` with groups
   `X25519, secp256r1, secp384r1, X25519MLKEM768`; it was computed from
-  source and matches a public capture of plain reqwest, and has not been
-  captured from kyubi. [Q105](open-questions.md#for-the-user) settled
-  that kyubi makes no post-quantum or cipher change of its own, so a
-  diff here is a bug or an upstream change to review, never a choice.
-  The test runs for the `direct` client and, through the fake SOCKS
-  recorder forwarding to this listener, for `tor-external`. A
-  `cargo tree -e features -i rustls` check in the
-  [feature-unification audits](dependencies.md#feature-unification-audits)
-  catches a crate that would turn `prefer-post-quantum` on in the root
-  graph through feature unification.
+  source and matches a public capture of plain reqwest. Since 2026-12-23
+  ([D720](architecture.md#decision-records)) the golden has the same
+  JA4, the groups `X25519MLKEM768, secp384r1, X25519, secp256r1` and key
+  shares for the first two; with `network.key_exchange` at `classical`,
+  the hybrid and its share are missing. A diff here is a bug or an
+  upstream change to review, never a choice. The test runs for the
+  `direct` client and, through the fake SOCKS recorder forwarding to
+  this listener, for `proxy` and `tor-external`. What a server then ends
+  up with is tested in memory in `kyubi-net` (`src/tls.rs`): servers
+  with the hybrid, without it, with X25519 or P-256 alone and with TLS
+  1.2 alone, and that `classical` never sends a long message to any of
+  them.
 - **No device display name at login.** Against `MatrixMockServer`, the
   password and SSO login requests are captured, and the test asserts
   that the body has no `initial_device_display_name` key: absent, not
@@ -1424,9 +1425,11 @@ wire has them the other way round. `crates/kyubi-e2e/tests/tls.rs` holds
 `tests/golden/client-hello.txt`, JA4
 `t13d1011h2_61a7ad8aa9b6_0d308c48d2a3`, and the first also asserts that
 the extension order changes between connections
-([Q79](open-questions.md#settled-by-a-test-or-prototype)). JA4 is
-computed in the test with `sha2`; insta is still not installed, so the
-goldens are plain files.
+([Q79](open-questions.md#settled-by-a-test-or-prototype)).
+`proxy_client_hello_matches_the_golden_fingerprint` and
+`classical_client_hello_matches_the_golden_fingerprint` joined them on
+2026-12-23 (D720). JA4 is computed in the test with `sha2`; insta is
+still not installed, so the goldens are plain files.
 
 **Command:** `just test` runs the in-process cases on every platform;
 the identifier scan runs in `just e2e`.
@@ -4415,9 +4418,9 @@ raised here.
   [Q83](open-questions.md#for-the-user) (`--data-root` in every build,
   `KYUBI_DATA_ROOT` in development builds only, a visible indicator in
   release builds; D26) and [Q105](open-questions.md#for-the-user) (no
-  post-quantum or cipher changes; D23). Changing the audit policy on a
-  development machine for the OS-level leak tier still needs the user's
-  go-ahead, and no question records it.
+  post-quantum or cipher changes; D23, answered anew in D720). Changing
+  the audit policy on a development machine for the OS-level leak tier
+  still needs the user's go-ahead, and no question records it.
 - Answered by the user on 2026-12-07:
   [Q156](open-questions.md#for-the-user) (each worktree's `just check`
   builds in a `target/check` of its own, seeded from the main

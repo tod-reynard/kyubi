@@ -84,7 +84,8 @@ completion (component 108) is `completion`'s, and a broadcast's message
 in its room's send queue (component 91) is `broadcast_queue`'s. What a
 file gives away (component 125) is `exposure`'s. Sealed settings
 (component 129) are `sealed_settings`'s. The decoding process (component
-153) is `decoding`'s.
+153) is `decoding`'s. Key badges (component 154) are in `keys`, in its
+`badges` module.
 
 The message a reply answers (component 139) is `replied`'s. Vim keys
 (component 123) are `vim`'s. Beyond the two crates,
@@ -263,6 +264,7 @@ From
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
 - **`SD-`** is the prefix of sealed settings (component 129).
+- **`KB-`** is the prefix of key badges (component 154).
 - **`VI-`** is the prefix of Vim keys (component 123).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
