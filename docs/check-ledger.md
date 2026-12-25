@@ -6668,3 +6668,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: none; run these tests one to a process.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, the plain build of `kyubi-core`, slip
+
+- **Check**: `cargo build`, Clippy and `cargo doc` of `kyubi-core`, in a
+  cloud container.
+- **Change under test**: the amended spec of when an account is
+  connected (component 146), before its commit.
+- **What failed**: `EdgeModel` was not found in `connect_when`.
+- **Cause**: an event's variant holds the type, and the `use` stood
+  under `cfg(verus_only)` with the specification functions, so that
+  Verus alone saw it. The whole crate's proofs ran first and said
+  nothing.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: the type is imported for both, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.

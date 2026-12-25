@@ -5745,6 +5745,25 @@ document in brackets at the end of an entry is the one that raised it.
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): neither, for now.
 
+- **Q880. When has an `on-demand` account been left?** (Raised
+  2026-12-23 with component 146.) D595 pauses it so many minutes after
+  the user last turned to it, and not while one of its panels has the
+  focus. The specification counts from the last moment one of its panels
+  had the focus. Does a panel still have it while another application is
+  in front, or the screen is locked? If so, an account whose panel was
+  in front when the user walked away never pauses, which is the case the
+  setting is for. Recommended: a panel counts as focused only while
+  kyubi's window has the system's focus. The core takes either answer.
+  [verification.md, 146]
+
+- **Q881. Does the random wait also follow a disconnect by hand?**
+  (Raised 2026-12-23 with component 146.) D596 begins the wait after the
+  user's yes to the question. A user who first disconnects one profile
+  of a group and then picks the other is asked nothing, and the two
+  could follow each other within a second. The specification lets the
+  wait follow every ending, however it came, and *Connect now* leaves it
+  out as always. Recommended: as specified. [verification.md, 146]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

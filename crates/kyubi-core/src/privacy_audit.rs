@@ -7,7 +7,7 @@
 //! covers.
 //!
 //! Component 126 of [verification.md](../../../docs/verification.md),
-//! properties PD-1 to PD-14.
+//! properties PD-1 to PD-16.
 //!
 //! No text and no identifier enters [`audit`]. An account, a device and a
 //! setting are their places in the shell's lists, and an address, a display
@@ -22,7 +22,11 @@
 //!
 //! The types, the specification and the smaller decisions are here; `walk`
 //! goes through the lists for [`audit`], `names` holds the words for apps and
-//! systems, and `found`, `order` and `places` hold lemmas alone.
+//! systems, and `found`, `order` and `places` hold lemmas alone. How the
+//! homeserver's list of devices follows the account's own store is
+//! [`devices`]' (PD-15, PD-16).
+pub mod devices;
+
 mod found;
 mod names;
 mod order;

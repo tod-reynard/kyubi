@@ -42,6 +42,14 @@ pub use edges::{
     BridgeReport, EdgeModel, SignInAgain, after_bridge, after_pause, after_resume,
     after_server_check, after_sign_in, after_unlock, at_restore, sign_in_again,
 };
+// What `connect_when` states its own properties with.
+#[cfg(verus_only)]
+pub use edges::{
+    lemma_as9_where_an_account_starts, lemma_as12_pause_and_resume,
+    lemma_as14_the_store_is_kept_only_after_a_soft_sign_out,
+    lemma_as15_only_the_user_starts_an_account, spec_after_pause, spec_after_resume,
+    spec_after_sign_in, spec_at_restore, spec_edge,
+};
 
 verus! {
 

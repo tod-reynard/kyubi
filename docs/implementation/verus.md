@@ -260,6 +260,11 @@ From
 - **The privacy audit** (component 126) is the module `privacy_audit`,
   its properties are `PD-`, and what restoring a default changes (PD-10)
   is among those that need two statements each.
+- **When an account is connected** (component 146) is the module
+  `connect_when` with `connect_when::apart`, and its properties are
+  `CW-`. It decides what connects, so it is on the list of
+  [high-stakes components](#specifications-that-catch-a-wrong-rule):
+  CW-1, CW-3 to CW-5, CW-9 to CW-15, CW-17 and CW-18.
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
 - **`SD-`** is the prefix of sealed settings (component 129).

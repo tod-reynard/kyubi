@@ -62153,3 +62153,234 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `membership` tests.
 
 - **Notes**: none.
+
+### 2026-12-23, When an account is connected, not verified
+
+- **Component and properties**:
+  [146. When an account is connected](verification.md#146-when-an-account-is-connected),
+  a new component, CW-1 to CW-18, in a new module,
+  `kyubi-core::connect_when` (`begin`, `Begin::state`, `connects`,
+  `after_act`, `after_restart`, `idle`) with its submodule `apart`
+  (`apart`, `wait_ms` and `Connections` with ten steps and reads), for
+  [D594 to D596](architecture.md#decision-records); and
+  [126. The privacy audit](verification.md#126-the-privacy-audit), the
+  new properties PD-15 and PD-16, in `privacy_audit::devices`
+  (`renewed`). Specified and frozen with stub bodies in the commit
+  "Freeze the spec of when an account is connected (component 146)",
+  audited, and frozen again in "Re-freeze the spec of when an account is
+  connected after its audit (component 146)", the same day; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and its amendment,
+  `claude-opus-5-6`, as the verus-specifier, two subagents of the
+  session that builds the dashboard (Claude Code harness, cloud
+  container), at a reasoning-effort setting of 8. The audit between the
+  two, `claude-fable-5-2`, as the verus-auditor, another subagent of
+  that session. No switch of model within one of them.
+
+- **Size**: `connect_when.rs` 679 lines without blank and comment lines,
+  `apart.rs` 930 and `devices.rs` 227: 59 specification functions, 31
+  lemmas with empty bodies and nineteen exec functions, of which
+  seventeen are stubs; `Connections::new` and `table` have their bodies.
+  In `fmt.rs` about 170 lines of `Debug`. `account_state` exports four
+  lemmas and five specification functions of its edges to
+  specifications; none of their text changed.
+
+- **Effort**: one session for each freeze, with Verus in the session's
+  own container and not on CI. The gate on the whole crate with
+  `--no-cheating` at the second freeze: 8,277 verified and 46 errors.
+  All errors are postconditions of this component's own stubs and empty
+  lemmas, one for each of the 17 stubs, 28 of the 31 lemmas and
+  `Connections::new`; `table` and the lemmas
+  `lemma_cw6_the_next_look_is_on_time`,
+  `lemma_cw6_never_early_never_late` and `lemma_cw7_groups_in_values`
+  verify as they stand. Clippy on all targets with warnings denied,
+  `cargo doc`, a plain build and `scripts/verus-api-check.py` pass. The
+  first gate of the first freeze had one error more, in a component that
+  no change here touched: `Profiles::active` of component 92 (PF-7). Its
+  proof had left out that the list it built is the reverse of the active
+  ones, which the solver had found by itself and, with this change in
+  the crate, did not. It verifies at the commit before with the same
+  tools, and with one `assert` added it does here. No clause of
+  component 92 changed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: CW-1: the clauses of `begin`,
+  `lemma_cw1_auto_starts_as_an_entry_does`. CW-2: the clauses of
+  `Begin::state`. CW-3: the clauses of `connects`,
+  `lemma_cw3_connecting_is_a_resume`. CW-4: the clauses of `after_act`,
+  `lemma_cw4_signed_out_in_values`. CW-5: its six lemmas over events and
+  runs of them. CW-6: the clauses of `idle`, `lemma_cw6_idle_in_values`,
+  `lemma_cw6_never_early_never_late`,
+  `lemma_cw6_the_next_look_is_on_time`. CW-7: the clauses of `apart` by
+  places, `lemma_cw7_groups_in_values`. CW-8: the clauses of `wait_ms`,
+  `lemma_cw8_waits_in_values`. CW-9: the clauses of `ask` below the
+  first, `lemma_cw9_a_change_of_profile_in_values`,
+  `lemma_cw9_seeds_in_values`. CW-10: the clauses of `connect_now`, the
+  lemma of CW-9. CW-11: the clauses on who waits and which endings there
+  are, `lemma_cw11_every_step_keeps_it_sound`. CW-12: the clauses of
+  `held` and `connect_due`, `lemma_cw12_time_left_in_values`. CW-13,
+  CW-14 and CW-15: six lemmas over steps and runs of steps, and the
+  clauses that no profile apart from the connected one runs. CW-16: the
+  signatures. CW-17: its three lemmas, the clauses of `ask` on `ends`,
+  and that of `connect_due` that none waits after it. CW-18: the clauses
+  of `after_restart`, `lemma_cw18_a_restart_is_no_connect`. PD-15: the
+  clause of `renewed` on which devices there are, and three lemmas.
+  PD-16: the clauses on each line, `lemma_pd16_devices_in_values`.
+
+- **Mutants**: planned for the independent mutation pass (D84); the
+  specifier ran every one of them in a scratch copy that holds bodies
+  and proofs, those of the properties the audit changed again after the
+  amendment, and Verus rejected each. The misreadings were made in the
+  body and the specification function together, but for the second of
+  CW-7 and those of CW-14 and CW-15, made in the specification functions
+  alone. Where the first thing to fail was a helper lemma of the scratch
+  proof, the statement named here is the frozen one that rests on it.
+  *Misreadings*: CW-1, the mode is asked before the user's own pause,
+  and a mode that cannot be read counts as `auto`: the clauses of
+  `begin`; CW-2, a mode that cannot be read locks: the clauses of
+  `state`; CW-3, turning to an account connects it under `paused`, or
+  after a pause by hand, a notification counts as turning to it, and the
+  profile's phase is not asked: the clauses of `connects`; CW-4, a pause
+  by hand leaves `enabled` where the account is signed out, or had
+  paused by itself, one by itself clears it, and a login leaves it: the
+  clauses of `after_act`, `lemma_cw4_signed_out_in_values` and
+  `lemma_cw5_a_day_in_values`; CW-5, a look leaves a locked account as
+  it is: `lemma_cw5_a_day_in_values` and the clauses of `idle`; a look
+  pauses an account of any mode, or one that rests: the clauses of
+  `idle`; CW-6, a limit of 0 pauses at once, a clock put back counts as
+  time, the focus or what is under way is not asked: the same; no random
+  time, one in whole minutes, one that may be as long as the limit, one
+  that comes off the limit too, and one drawn again at each look:
+  `lemma_cw6_idle_in_values` and `lemma_cw6_never_early_never_late`;
+  CW-7, a profile is apart from itself, and any two that stand in groups
+  are apart: `lemma_cw7_groups_in_values`; CW-8, bounds the wrong way
+  round give the first, and the wait is drawn in whole minutes:
+  `lemma_cw8_waits_in_values`; CW-9, a profile that stops runs no more:
+  the clauses of `ask`; one that stops is not asked about, any yes will
+  do, every ending counts, and asking again draws again:
+  `lemma_cw9_a_change_of_profile_in_values`; only one of those in the
+  way is named: the clause on `Ask`; of two seeds the last counts:
+  `lemma_cw9_seeds_in_values`; CW-10, *Connect now* connects beside a
+  profile that runs: the clauses of `connect_now`; CW-11, an ending is
+  kept only for a profile in a group: the clauses of `stopped`; a
+  disconnect ends the wait: the clauses of `unload`; every start ends
+  the wish of the one that waits, or not even that of one apart: the
+  clauses of `ask`, `lemma_cw17_one_waits_in_values` and
+  `lemma_cw9_a_change_of_profile_in_values`; to take back one wish ends
+  another's: the clauses of `leave`; CW-12, the one that waited comes to
+  the front, and another than the one that waits is connected: the
+  clauses of `connect_due`; the first ending counts alone:
+  `lemma_cw12_time_left_in_values`; CW-13, only an active profile is in
+  the way, and a yes connects at once:
+  `lemma_cw13_no_step_brings_two_together` and the clauses of `ask`;
+  CW-14, the yes or a change of the groups disconnects by itself:
+  `lemma_cw14_only_unload_disconnects`; CW-15, a clock put back counts
+  as time, and the rest is over after the first ending:
+  `lemma_cw15_a_gap_between_two`; CW-17, the first wish counts and not
+  the later, and the end of one wait begins another's:
+  `lemma_cw17_one_waits_in_values`, the clauses of `ask` and
+  `connect_due`; CW-18, a restart connects what rests, unlocks what is
+  locked, leaves what had stopped, and does not ask whether the profile
+  runs: the clauses of `after_restart` and
+  `lemma_cw18_a_restart_is_no_connect`; PD-15, every new entry of the
+  store is listed, a device without keys is gone, and one the store lost
+  stays: the clause on which devices there are; PD-16, the name is
+  always the store's, or is where it differs from the homeserver's: the
+  clauses on each line. *Slips* in the body: CW-1, the keys forgotten;
+  CW-2, `Locked` starts; CW-3, an opened panel forgotten; CW-4, a
+  connect leaves `enabled`; CW-6, `<=` for `<`, and the whole quarter
+  never drawn; CW-7, the first group alone; CW-8, the greatest wait
+  never drawn; CW-9, the profiles to disconnect all at one instant, all
+  with one seed, or with one that only stops among them; CW-10,
+  `Started` without connecting; CW-11, an ending not kept, new groups
+  that end the wait, and the first groups dropped; CW-12, `For(p, 0)`
+  for one that is held, and a time that is one longer; CW-14, a wait
+  taken back that goes on; CW-17, the wish that ended not named, at a
+  wait or at a start, or the profile asked for named as ended; CW-18,
+  the keys forgotten; PD-15, a new device twice; PD-16, the signature
+  only with the name. One survived at first, before the first freeze:
+  that the wait of a profile apart from the later wish goes on. `ask`
+  said of the waits only what its specification function says, and got
+  the clause.
+
+- **Second check**: none yet. The two rows in
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  name the `TODO.md` item "The tests of when an account is connected".
+
+- **Human help**: none.
+
+- **Unsupported features met**: a `&mut` to a field of a type with an
+  invariant is refused, so `Connections` cannot step its table in place;
+  see *Notes*.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D594 to D596, D134,
+  D233, D240 to D242 and D541, the edges AS-9 to AS-15 of component 18,
+  component 92 and the two shell files that will call it. In scratch
+  copies outside the tree every contract and lemma of the amended spec
+  verified with plain bodies, so the spec can be met: the account's half
+  33 verified, 0 errors; `apart` 77 and 0, helper lemmas counted;
+  `devices`, whose clauses the amendment left, 21 and 0 at the first
+  freeze. Each stub fails its contract.
+
+  *Audited* on 2026-12-23 before its proof (D89), by the verus-auditor.
+  Its findings, and the answers, which the launching session decided and
+  D594 to D596 hold: (1) several profiles that wait could be connected
+  at one moment, after a sleep through both waits, with equal bounds or
+  a late timer: *changed*, one waits at a time (CW-17), `due` and `held`
+  are one read, and two starts take two acts of the user over any run.
+  (2) One yes disconnected several profiles at one instant: *changed*,
+  each has its time by PF-10's rule (CW-9). (3) An account that rests
+  was started by a restart in its place: *changed*, `after_restart`
+  (CW-18). (4) `enabled_after` knew no state, and the prose had an
+  account that is signed out not paused at all: *changed*, `after_act`
+  answers for both (CW-4). (5) A locked `on-demand` account that the
+  user had left was started by a later unlock: *changed*, the look
+  pauses it (CW-6), and the runs of CW-5 hold every edge that component
+  18 has. (6) Accounts looked at in one moment after a sleep: left out
+  of the core, which sees one account; the rule is in the section, and
+  under *Not proved*. (7) The pause fell a whole number of minutes after
+  the user left: *changed*, a random time comes on top (CW-6). (8)
+  `held` is exact where D596 said "at most": the record *changed*. (9)
+  PD-16 leaves a name that the store learned after the list: *kept*, and
+  a chosen reading now. Also adopted: the groups are an argument of
+  `Connections::new`; and the section says what the shell does with a
+  profile that waits and is removed or renamed, one that falls due
+  during a move, and a failed write. The amended text was not audited
+  again.
+
+  The component is on the high-stakes list, for CW-1, CW-3 to CW-5, CW-9
+  to CW-15, CW-17 and CW-18; the owner has not read the clauses. Two
+  questions for the owner:
+  [Q880 and Q881](open-questions.md#for-the-user).
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: every body and lemma, the verus-prover's; what
+  the sections list under *Not proved*. `exposure::renewed` stays in the
+  shell until the proof, since a stub in its place would empty the
+  dashboard's list of devices.
+
+- **Notes**: for the prover, from the scratch proofs, which are thrown
+  away. A step takes the value apart: swap `*self` with a new one, take
+  the four fields, step the table, and assign the whole at the end. The
+  specification functions of `profiles` are closed, so `apart` needs a
+  few public lemmas there, on the sets `spec_show`, `spec_unload` and
+  `spec_stopped` give and on `spec_phase`. The account's half needs one
+  in `account_state` that says which states sync or send, which are
+  signed out and what a stop gives, and one in its `edges` that no edge
+  but a pause, a resume and a login leads from a state that rests to one
+  that runs, an unlock of a locked one apart, nor from one that runs to
+  `Paused` or `Locked`; CW-5 is then one lemma on what any event does.
+  The runs of CW-13 to CW-15 and CW-17 are inductions on the last step
+  over one lemma that says what any step does to who runs, who waits and
+  which endings there are. Until the proof lands every account rests, no
+  two profiles are apart and every wish to see one is refused: the shell
+  must not call the module before.

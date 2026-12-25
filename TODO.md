@@ -996,6 +996,18 @@ What M6 built is under Done. What is left of the rules in
   - Component 128, "The room's sidebar, verified" and "The width of a
     thread's split, verified".
 
+- [ ] The tests of when an account is connected (CW-1 to CW-18,
+      component 146, and PD-15 and PD-16, component 126;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read the
+      specification functions of `kyubi-core::connect_when` and
+      `kyubi-core::privacy_audit::devices` (D77), written from
+      [D590, D591 and D594 to D596](docs/architecture.md#decision-records)
+      and the prose of the properties, in `kyubi-matrix` for the
+      accounts and the devices and in `kyubi-ui` for the profiles. What
+      they cover is in the two rows. Done when they fail on the frozen
+      spec's stub bodies and pass on the proved ones.
+
 - [ ] The test of what a cut sync left out (NT-27 to NT-29, component
       10;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),

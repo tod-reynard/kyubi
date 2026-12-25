@@ -11205,6 +11205,105 @@ D92).
   common. An account that is removed or moved to another profile takes
   its dismissals with it.
 
+### D594. The user can pause an account, and it stays paused until the user connects it (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for the privacy dashboard's plan to be
+built. This is its second phase, with D595 and D596. The plan is of
+2026-12-09, before [D134](#decision-records) made the profile the unit
+that connects and the boundary between accounts that must not be linked;
+where the two differ, these records follow D134.
+
+- **Pausing ends the account's actor** and with it its runtime and every
+  connection ([D233](#decision-records)). Nothing of a paused account is
+  left that could ask or send. Pausing one that is signed out or locked
+  keeps it from starting too. No switch in a running account stands for
+  a pause, since every new feature would have to obey it.
+- **The registry keeps it.** A pause clears the entry's `enabled`, so
+  the account starts paused after a restart and when its profile is
+  connected again (AS-9, AS-12). Only the user connects it.
+- **In place**, as a change of the connection is
+  ([D541](#decision-records)): the account keeps its slot, its tabs, its
+  drafts and what its panels show. A paused account whose connection is
+  changed (D541, D542) stays paused. A panel opened while it is paused
+  says so and offers to connect. Reading a paused account's stored
+  history is left for later (**proposed**), since the store is opened by
+  the client that also connects.
+- **At once, one account at a time.** The user asked for it, so nothing
+  is delayed (D134), and no command pauses several (D11).
+- **What waits to be sent waits on.** Where something does, the question
+  before the pause says how much. Without it there is no question, since
+  connecting undoes a pause.
+- **Where**: `account::Pause` and `account::Resume`, with a key, in the
+  palette, the account's menu and its page; and in the dashboard, on
+  what accounts of two profiles have in common.
+
+Reason: two accounts that are connected at the same time can be compared
+for as long as both are, which no delay at the start changes. Until now
+the only way to take one of them off was to disconnect its whole
+profile, or to remove it.
+
+### D595. An account has a start mode (accepted as a feature; the choices listed as proposed are proposed)
+
+- **`accounts.start_mode`**, for an account: `auto`, the default,
+  connects with its profile; `paused` starts paused each time;
+  `on-demand` starts paused and connects when the user turns to it.
+- **What turning to an account is**: the user moves the focus into one
+  of its panels, opens one, or chooses the account in the navigator or a
+  switcher. A window that comes back with its panels, a window that gets
+  the focus from the system, a notification and a pointer that passes
+  over are not. A doubtful case connects nothing.
+- **`accounts.idle_pause_minutes`**, for an `on-demand` account, off by
+  default (**proposed**): it pauses that long, and a random time of up
+  to a quarter as much again, after one of its panels last had the
+  focus. Without the random part the account would leave at a
+  recognisable distance from the moment the user turned to another. Not
+  while it sends, uploads, verifies or recovers something, and not while
+  one of its panels has the focus. With this on, what arrives meanwhile
+  is neither fetched nor notified, which the setting says.
+- **The user's own word goes first.** An account paused by hand (D594)
+  is not connected by turning to it: it shows its button. One connected
+  by hand under `paused` stays connected until its profile is
+  disconnected.
+- **Not known is paused.** An account whose start mode cannot be read
+  starts paused and says why.
+
+### D596. Profiles can be kept from running at the same time (accepted as a feature; the choices listed as proposed are proposed)
+
+- **Profiles, not accounts.** The plan had groups of accounts. Within a
+  profile kyubi promises nothing about timing (D134), and accounts that
+  must not be linked are in different profiles, so the group is one of
+  profiles.
+- **`privacy.timing.apart`**, for the application: a list of groups of
+  profiles, empty by default. It stands in a file as plain text, as the
+  profiles' names do (D241).
+- **At no time do two of a group run.** Connecting one while another
+  runs or is still stopping asks first: disconnect the other, or leave
+  it. Where several are in the way, one yes disconnects all it names,
+  one after another with random gaps, as a quit does (D134). After a
+  yes, and once the other's last account has stopped, a random wait
+  begins, by default between 5 and 30 minutes (**proposed**). The list
+  of profiles shows that it waits and how long it still takes. A wait
+  follows every end of the other, one by hand too.
+- **"Connect now"** ends the wait, and says what it gives away. It never
+  makes two run at the same time.
+- **One profile waits at a time** (**proposed**). Asking for another one
+  that has to wait ends the first wish, and the answer says so. Two
+  waits that end together, as after the computer slept, would connect
+  two profiles in one moment (D134).
+- **A change of the setting disconnects nothing.** Two profiles that it
+  puts in one group while both run go on until the user disconnects one,
+  and then never run together again.
+- **Launch** connects one profile (D241) and so meets no other. That
+  another ran a minute before kyubi was closed is not known: kyubi keeps
+  no record of when a profile ran, which would be a trace of its own
+  (**proposed**). The setting says so.
+- **It acts on nothing by itself.** The other profile is disconnected by
+  the user's answer alone, and a wait that ends connects only what the
+  user asked for, in this run.
+- **What it does not hide** is said beside the setting: whoever sees
+  both still sees that one goes when the other comes, and what both do
+  over weeks.
+
 ### D600. How thick the icons' lines are is a setting (accepted)
 
 The owner asked on 2026-12-23 whether the thickness that
