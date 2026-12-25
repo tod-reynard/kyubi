@@ -99,6 +99,7 @@ inference or a search snippet say so.
   - [CI as the gate](#ci-as-the-gate)
   - [CI-built binaries for live sessions](#ci-built-binaries-for-live-sessions)
   - [The installed app](#the-installed-app)
+  - [The packages](#the-packages)
   - [What an agent runs before committing](#what-an-agent-runs-before-committing)
   - [One target directory per worktree](#one-target-directory-per-worktree)
 - [Open items](#open-items)
@@ -763,14 +764,13 @@ directory that is a third Cargo workspace on a pinned, dated nightly.
 The SOCKS bridge glue around `feed` in `kyubi-tor` is not a `fuzz/`
 target. `kyubi-tor` is a binary that depends on arti, and a fuzz
 workspace that held it beside the `kyubi-ui` and `kyubi-settings`
-targets would also pull in matrix-sdk: the two `libsqlite3-sys` versions
-that [D5](architecture.md#decision-records) keeps in separate workspaces
-both declare `links = "sqlite3"`. Fuzzing the bridge needs a library
-target in `kyubi-tor` and a separate `tor/fuzz/` workspace; until then
-the bridge is covered by its recorded-handshake tests. The step between
-`kyubi-socks` and arti is D18's SOCKS-handshake island candidate
-([verification.md](verification.md#verified-islands)); those tests cover
-what its ledger entry leaves unverified.
+targets would also pull in matrix-sdk, whose patched SQLite cannot serve
+arti too ([D761](architecture.md#decision-records)). Fuzzing the bridge
+needs a library target in `kyubi-tor` and a separate `tor/fuzz/`
+workspace; until then the bridge is covered by its recorded-handshake
+tests. The step between `kyubi-socks` and arti is D18's SOCKS-handshake
+island candidate ([verification.md](verification.md#verified-islands));
+those tests cover what its ledger entry leaves unverified.
 
 Corpora are seeded from recorded fixtures (handshakes from reqwest's
 SOCKS5 client, real-shaped settings files, Matrix spec examples) with
@@ -945,6 +945,7 @@ the crates that hold harnesses.
 | `kyubi-media` | the JPEG part walk (EX-5) | `a_jpeg_of_{4,8}_bytes_lists_every_byte_but_fill`: the head first, then parts in order, not empty, in bounds, only fill bytes between, the last ending the file | files of 4 and 8 bytes |
 | `kyubi-media` | the GIF block walk (EX-5) | `a_gif_of_{14,17}_bytes_lists_every_byte`: as for JPEG, with no gap at all; no more images than parts | files of 14 and 17 bytes |
 | `kyubi-media` | the chunks of a WebP animation frame (EX-5), `frame_chunk_spans` | `a_frame_of_{12,24,40}_bytes_reads_as_whole_chunks`: chunks follow the 16-byte header without a gap, each at least 8 bytes and of even length, the last ending the data | frames of 12, 24 and 40 bytes |
+| `kyubi-media` | `exif_block`: the search for a picture's EXIF block and the walk that bounds it (EX-5, B580) | `a_box_of_20_bytes_is_cut_whole`: no panic; a box's header, of 8 or 16 bytes, its body and what follows it are all the bytes there are; `an_entry_points_without_a_panic`: no panic for any type, count and offset | 20 bytes; an entry in a block of 16 bytes |
 | `kyubi-media` | the avatar's `fit` (pixel sizes) | `fitting_never_panics`; `fitting_shrinks_up_to_{64,255}`: never enlarges a side or leaves one at zero, the shorter side at most `side`, the longer at most eight times that | every `u32` for the first; sides and sizes up to 64 and 255 for the others |
 | `kyubi-net` | the helper's bootstrap `percent` (EX-5) | `every_fraction_is_a_percentage`: at most 100; 0 for NaN and nothing done, 100 for done | every `f32` |
 | `kyubi-settings` | number conversion to and from the core's `Value` | `every_i64_converts_and_back` (each direction alone), `a_larger_integer_is_refused`, `a_fraction_is_refused` | every `i64`, `u64` and finite `f64` |
@@ -2462,15 +2463,15 @@ between calls:
   subcommands while one instance is up.
 - **Liveness.** `kyubi-ctl` reads `<data root>/automation/<pid>.json`
   and judges whether its instance is alive from kyubi's single-instance
-  lock on `<data>`
-  ([accounts-and-crypto.md](accounts-and-crypto.md#store-configuration-with-many-accounts)),
-  not from the process ID, which Windows reuses quickly. If a
-  non-blocking attempt to take the lock succeeds, no kyubi holds it:
-  `kyubi-ctl` releases it at once and removes the file as stale,
-  tolerating another `kyubi-ctl` having removed it first. A kyubi
-  starting at that moment retries its own lock for a short time, so a
-  probe cannot make it fail. The lock's mechanism is not designed yet,
-  so this is proposed and untested.
+  lock on `<data>` ([D790](architecture.md#decision-records)), not from
+  the process ID, which Windows reuses quickly. If a non-blocking
+  attempt to take the lock succeeds, no kyubi holds it: `kyubi-ctl`
+  releases it at once and removes the file as stale, tolerating another
+  `kyubi-ctl` having removed it first. A kyubi starting at that moment
+  retries its own lock for a short time, so a probe cannot make it fail.
+  Built 2026-12-23. `launch` and `fixture reset` wait for the lock as
+  well before they replace an instance that was asked to quit, since it
+  holds it until its accounts have ended.
 - **`launch`** starts the app detached
   ([How `launch` detaches](#subcommands)), polls for its discovery file
   and a successful `hello`, prints its JSON and exits, leaving the app
@@ -2954,8 +2955,8 @@ dispatches through the panel's `FocusHandle`. `snapshot --root`,
 `kyubi-ctl`; `focus` lists the dialogs the panels hold open, and
 `blocking` while one waits. `wait` takes every condition of the table.
 `--pid`, `KYUBI_DATA_ROOT` and the bare scan choose the instance in the
-order above; the scan judges an instance live when its endpoint answers
-`hello`, because the single-instance lock is not designed yet.
+order above; the scan judges an instance live when it holds its data
+directory's lock (D790) and its endpoint answers `hello`.
 *Specified, 2026-12-07:* where a call's root comes from, which discovery
 file of a root it uses, what the scan chooses, the `wait` conditions and
 `blocking` are decisions over plain data and so `kyubi-core`'s
@@ -3644,13 +3645,14 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | `just snapshots` | `cargo insta pending-snapshots` | cargo-insta |
 | `just verify` | `cargo verus verify` with `--no-cheating` on `kyubi-core`, `kyubi-socks` and, since 2026-12-07, the island crates `kyubi-settings` and `kyubi-media` ([verification.md](verification.md#ci)) | Verus release |
 | `just verify-heavy` | the same gate on the island crates `kyubi-matrix` and `kyubi-tor`, whose graphs hold matrix-sdk and arti; CI's `verify` job runs it on Linux (passing on master, run 49137744976, 2026-12-13) and on Windows, where it sets cargo's layout opt-out because the Verus driver misreads the argument file cargo passes for a long command line, passing there since CI run 49147685512 (2026-12-13) ([verus.md](implementation/verus.md#the-rustc-argument-file-on-windows-2026-12-13)); `just check` and `just ci` do not run it ([verification.md](verification.md#verified-islands)) | Verus release |
-| `just ci` | `sweep`, `md-check`, `skills-check`, `reuse`, format check, `clippy`, `deny`, `test`, `verify`, `erasure`: every job of `ci.yml` but `e2e`, here; since 2026-12-06 for reproducing a CI failure, not before each commit | all of the above |
-| `just lint` | the checks that build nothing, while iterating (D83): `md-check`, `skills-check`, `reuse`, the format check of the Rust files changed since the merge base with `origin/master` (`fmt-check-changed`), `api-check`; exists since 2026-12-12 | toolchain, verusfmt |
+| `just ci` | `sweep`, `md-check`, `skills-check`, `reuse`, `upstream-lint`, format check, `clippy`, `deny`, `test`, `verify`, `erasure`: every job of `ci.yml` but `e2e`, here; since 2026-12-06 for reproducing a CI failure, not before each commit | all of the above |
+| `just lint` | the checks that build nothing, while iterating (D83): `md-check`, `skills-check`, `reuse`, `upstream-lint` (D760), the format check of the Rust files changed since the merge base with `origin/master` (`fmt-check-changed`), `api-check`; exists since 2026-12-12 | toolchain, verusfmt |
 | `just check` | the checks `check.yml` and `check-verus.yml` make of a branch, here ([CI while you work](#ci-while-you-work)): `just lint`, then of clippy on both workspaces with warnings denied, `verify` and `erasure` only the stages the changes since the merge base with `origin/master` can affect (`scripts/check-plan.py`, D83, since 2026-12-12; `just check all` runs every stage), all built into the worktree's own `<worktree>/target/check` (`scripts/check-target.sh`; `KYUBI_CHECK_TARGET` names another; one directory per worktree since 2026-12-07), which a new worktree's first run seeds with the main checkout's units of the registry crates (`scripts/check-seed.py`, [Q156](open-questions.md#for-the-user)), swept first once a day; exists since 2026-12-06 | toolchain, Verus |
 | `just check-plan-test` | checks which cargo stages and which files' format check `just check` and `just lint` choose for fixed lists of changed paths, and which paths count as changed in a throwaway git repository (`scripts/check-plan-test.py`, D83); CI's verify jobs run it; exists since 2026-12-12 | toolchain, git |
 | `just check-target-test` | shows in a throwaway repository with two worktrees that one shared target directory gives a worktree the other's clippy result, and that `just check`'s directory per worktree gives each its own ([One target directory per worktree](#one-target-directory-per-worktree)); CI's verify jobs run it; exists since 2026-12-07 | toolchain, git |
 | `just land -F <file>` | checks HEAD on CI as one commit on the latest master, updates local master, then pushes it ([CI as the gate](#ci-as-the-gate)); exists since 2026-12-17, amended 2026-12-18 (D103) | `gh`, logged in, with the right to push |
 | `just land-test` | tests landing and installing in throwaway directories; CI's verify jobs run it; exists since 2026-12-17 | git |
+| `just upstream [<name>..]`, `just upstream-lint`, `just upstream-test` | [what kyubi waits for in other projects](#what-kyubi-waits-for-in-other-projects): check it, check the list offline, test the check; exist since 2026-12-23 | network for the first |
 | `just gh <args>` | `gh` on this clone's `origin` (`scripts/origin_repo.py`); exists since 2026-12-17 | `gh`, logged in |
 | `just app-install [--wait, --rollback]` | installs the app CI built from master for this user ([The installed app](#the-installed-app)); exists since 2026-12-17 | `gh`, logged in; Windows or Linux |
 | `just ctl-fetch [<commit>]` | downloads CI's automation build of a pushed commit for this system and installs it in `target/kyubi-ctl/bin/dev/` ([CI-built binaries for live sessions](#ci-built-binaries-for-live-sessions)); exists since 2026-12-06 | `gh`, logged in; Windows or Linux |
@@ -3661,7 +3663,7 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | `just kani [<crate>] [<harness>]` | the Kani harnesses ([layer 9](#9-bounded-model-checking-with-kani)); prints `SKIPPED` without Kani; exists since 2026-12-18 | Kani 0.68.0, installed on Linux CI only (D105) |
 | `just automation-build [profile]` | `kyubi --features automation` and `kyubi-ctl` under the given profile, `dev` by default or `automation-opt`, with the `kyubi` binary copied to `<target>/kyubi-ctl/bin/<profile>/`, then the build-ID sidecar beside each copy | toolchain |
 | `just ctl <args>` | runs the already built `kyubi-ctl` with the arguments given, without building, and fails with "run `just automation-build`" if it is absent; a convenience for people, since the skill and the other recipes run the binary directly; exists since 2026-12-06 | `just automation-build` |
-| `just release-check [--no-build]` | the [release-artifact check](#gating-dev-builds-only): `cargo build --release -p kyubi`, its dependency graph and binary, and the automation build as the positive control; exists since 2026-12-03 | toolchain, uv; the automation build, which it makes when missing |
+| `just release-check [--no-build]` | the [release-artifact check](#gating-dev-builds-only): the release build (`scripts/release_build.py`), its dependency graph, its binary and the build paths in it (D801), and the automation build as the positive control; exists since 2026-12-03 | toolchain, uv; the automation build, which it makes when missing |
 | `just dev-run [scenario]` | `just automation-build`, `just e2e-up --scenario <scenario>`, then `kyubi-ctl launch --fixture <scenario>` and `kyubi-ctl fixture login` for each fixture user; prints `launch`'s JSON. Exists since 2026-12-06, with the instance `dev`; it skips `e2e-up` while a fixture file names the scenario, logs in the `kyubi-*` roles only, and with `empty` only launches | the above, and the harness runtime |
 
 ### CI matrix
@@ -3691,7 +3693,8 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | a11y smoke over AT-SPI | | NixOS VM; built as the GitHub Actions variant in `a11y-linux.yml` (2026-12-03) | | nightly |
 | a11y smoke over UIA (the `a11y` tier) | trial, every push: a step of `gui-windows` since 2026-12-14, expecting UIA's refusal at the divider move until [Q314](open-questions.md#waiting-on-upstream); by hand before (2026-12-03) | | | every push |
 | automation smoke, a shell script over `kyubi-ctl`: `launch`, `snapshot`, one `do`, `wait idle`, `screenshot`, `shutdown`, then `replay` of the recording | Windows desktop runner (unconfirmed) | Xvfb (possible: [Q100](open-questions.md#settled-by-a-test-or-prototype), answered 2026-12-07) | | nightly |
-| the installed app (`app.yml`) | yes | yes | | every push to master but documentation |
+| the installed app (`app.yml`) | yes | yes | | every push to master but documentation; a version tag |
+| the packages (`packages.yml`, built 2026-12-23): installed, started, updated and removed | yes | yes, in containers of seven distributions | | after each build of the installed app |
 | release artifact (`-p kyubi`) lacks `kyubi-automation`, `kyubi-automation-proto`, `kyubi-ctl`, the dev features and the sentinel | yes | yes | yes | every release build |
 
 *Built, 2026-12-02:* `.github/workflows/ci.yml` runs on every push to
@@ -3883,11 +3886,12 @@ checked together with those above it: another feature of the batch
 (D220), or a Verus feature's frozen spec, which lands right under its
 proof (D71). Local `master` is updated before `origin/master` is pushed.
 
-Until 2026-12-25, 00:00 UTC, features that wait share a run, as the
-owner allowed for those days (D220). From then on `just land` gives each
-feature a run of its own again, by itself: what the steps below say of
-requests, of other features and of halving a run no longer applies, and
-every commit on master has passed `gate` as itself, a frozen spec aside.
+Until 2027-01-04, 00:00 UTC, features that wait share a run, as the
+owner allowed for those days (D220, D229). From then on `just land`
+gives each feature a run of its own again, by itself: what the steps
+below say of requests, of other features and of halving a run no longer
+applies, and every commit on master has passed `gate` as itself, a
+frozen spec aside.
 
 `just land -F <message file>` (`scripts/land.py`, and
 `scripts/land_together.py` while features share a run) lands HEAD:
@@ -4165,6 +4169,50 @@ Asked to clear the list, take each entry in turn:
   comment. The repository is public: describe an unfixed vulnerability
   in no issue, commit message or file.
 
+### What kyubi waits for in other projects
+
+*Built, 2026-12-23* ([D760](architecture.md#decision-records)).
+[docs/upstream.toml](upstream.toml) lists every release, fix or decision
+of another project that kyubi waits for: what has to happen there, what
+is held up here, what to do then, and a check that a script can run. The
+file's head explains the fields.
+
+`just upstream` runs the checks. `upstream.yml` does so each Monday, and
+when the list changes on master. What has come, or will not come in the
+way expected, stands in one issue of this repository, which
+`just attention` lists too. The issue gets a comment only when something
+is new, and closes itself when nothing on the list needs a look. The
+check reads and never writes elsewhere, and changes no dependency.
+
+For a crate, only a release counts, once it is as old as
+`.cargo/config.toml` asks. A fix that is merged but not released is no
+reason to look.
+
+**When a wait is over**, take the entry's `then`:
+
+1. Read the change itself first. A check sees that a line of source or a
+   version has changed, not that the change does what kyubi needs.
+2. If it does, do the work, take the entry out of the list, and take its
+   name out of the item, question or comment that waited.
+3. If it does not, or only a first step has come, change the check to
+   what is awaited now, for example the next release.
+
+**To add a wait**, write an entry, and write "upstream wait" with its
+name in backquotes where the work waits: an open item of
+[TODO.md](../TODO.md), a question, or a comment in the code.
+`just upstream-lint`, part of `just lint`, fails when the two do not
+match. It also fails for an open item, a question under "Waiting on
+upstream" or an exception in `deny.toml` that waits on another project
+without naming an entry or linking to an issue that an entry checks. It
+knows the usual phrases and links only, so a wait in other words can
+still slip past.
+
+An entry with `report = "not sent"` waits for something that nobody has
+told the project. Look for a report there before writing that. The owner
+sends reports. What the owner arranges, such as a domain
+([Q18](open-questions.md#for-the-user)) or a Mac to test on, is not on
+the list.
+
 ### The installed app
 
 *Built, 2026-12-17* ([D93](architecture.md#decision-records)). `app.yml`
@@ -4177,14 +4225,39 @@ kept 30 days.
 `just app-install` (`scripts/app-install.py`) installs the newest such
 build for the current user, with no administrator: on Windows in
 `%LOCALAPPDATA%\Programs\Kyubi` with a Start menu entry, on Linux in
-`$XDG_DATA_HOME/kyubi-app` with a link in `~/.local/bin` and a menu
-entry. `--wait` waits for the build of `origin/master` as it stands. An
-older build never replaces a newer one. The version replaced is kept,
-and `--rollback` returns to it. A running kyubi keeps running the old
-version until it is started again. The installed app uses the platform's
-ordinary data directories, never a harness's
+`$XDG_DATA_HOME/kyubi-app` with a link in `~/.local/bin`, a menu entry
+and its icon. `--wait` waits for the build of `origin/master` as it
+stands. An older build never replaces a newer one. The version replaced
+is kept, and `--rollback` returns to it. A running kyubi keeps running
+the old version until it is started again. The installed app uses the
+platform's ordinary data directories, never a harness's
 ([D26](architecture.md#decision-records)), so it holds the user's real
 accounts: an agent installs it and does not start, drive or stop it.
+
+### The packages
+
+*Built, 2026-12-23* ([D800](architecture.md#decision-records)).
+`packages.yml` takes the programs of the finished `app.yml` run, makes
+`Kyubi-<version>-x86_64-setup.exe` and
+`Kyubi-<version>-x86_64.AppImage`, and keeps them with their SHA-256
+sums as `packages-<commit>` for 30 days. It publishes nothing. Then it
+tries both, each as an update of a package made the same way under the
+version before:
+
+- `packaging/windows/try.ps1` on a Windows runner: a silent install, the
+  Start menu entry and its identity, a notification under kyubi's name,
+  the Tor helper's answer, a start with a window, an update refused
+  while kyubi runs and made once it is closed, the user's files
+  unchanged, and a removal that leaves only them.
+- `packaging/linux/try.sh` as a new user in a new container of each
+  distribution that `packaging/linux/try.py` is given: the same over
+  Xvfb, a session bus and a keyring, with the menu entry and icon
+  checked, an update while kyubi runs, and a start without installing.
+
+What they cannot show: how Windows warns about an unsigned installer (a
+runner's download carries no mark of the web), a Wayland session, a real
+graphics driver, and a kyubi that runs from a mounted AppImage: a
+container unpacks it instead, and the mount is tried by itself.
 
 ### What an agent runs before committing
 

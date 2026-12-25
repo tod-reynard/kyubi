@@ -5076,7 +5076,6 @@ dependencies = [
  "kyubi-core",
  "kyubi-feature-api",
  "kyubi-matrix",
- "kyubi-settings",
  "serde_json",
 ]
 
@@ -5103,6 +5102,7 @@ dependencies = [
  "blake3",
  "chacha20poly1305",
  "comrak",
+ "emojis",
  "eyeball",
  "eyeball-im",
  "futures-util",
@@ -5147,6 +5147,7 @@ dependencies = [
  "lopdf",
  "moxcms",
  "nom-exif",
+ "proptest",
  "thiserror 2.0.21",
  "tracing",
  "vstd",

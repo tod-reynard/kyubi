@@ -414,7 +414,7 @@ fn plain(c: char) -> (piece: Piece)
 }
 
 /// The escape of a character (IE-6).
-fn escape(c: char) -> (drawn: String)
+pub(crate) fn escape(c: char) -> (drawn: String)
     ensures
         drawn@ == spec_escape(c),
 {
@@ -687,7 +687,7 @@ proof fn lemma_leading_zero(s: Seq<char>)
 }
 
 /// IE-1, IE-3, IE-6: what an escape is made of, for any character.
-proof fn lemma_escape(c: char)
+pub(crate) proof fn lemma_escape(c: char)
     ensures
         spec_escape(c).len() == 2 + spec_width(c as u32 as nat),
         6 <= spec_escape(c).len() <= 8,
@@ -1119,6 +1119,35 @@ pub proof fn lemma_ie6_escapes_in_values()
         spec_escape('\u{FFFFF}') == seq!['U', '+', 'F', 'F', 'F', 'F', 'F'],
         spec_escape('\u{100000}') == seq!['U', '+', '1', '0', '0', '0', '0', '0'],
         spec_escape('\u{10FFFF}') == seq!['U', '+', '1', '0', 'F', 'F', 'F', 'F'],
+{
+    reveal_with_fuel(spec_hex_digits, 7);
+    lemma_digits();
+}
+
+/// IE-6. How long an escape is, by its code point: what
+/// [`crate::text_file`] counts a name by (TF-14, TF-19).
+pub(crate) proof fn lemma_escape_length(c: char)
+    ensures
+        spec_escape(c).len() == if (c as u32) < 0x1_0000 {
+            6int
+        } else if (c as u32) < 0x10_0000 {
+            7int
+        } else {
+            8int
+        },
+{
+    lemma_escape(c);
+}
+
+/// IE-6, in values: further escapes, of the names of [`crate::text_file`]
+/// (TF-19).
+pub(crate) proof fn lemma_escapes_of_names_in_values()
+    ensures
+        spec_escape('\u{7}') == seq!['U', '+', '0', '0', '0', '7'],
+        spec_escape('\u{ad}') == seq!['U', '+', '0', '0', 'A', 'D'],
+        spec_escape('\u{202e}') == seq!['U', '+', '2', '0', '2', 'E'],
+        spec_escape('\u{1d173}') == seq!['U', '+', '1', 'D', '1', '7', '3'],
+        spec_escape('\u{e0100}') == seq!['U', '+', 'E', '0', '1', '0', '0'],
 {
     reveal_with_fuel(spec_hex_digits, 7);
     lemma_digits();

@@ -25,7 +25,7 @@ use crate::accounts::{self, Text, navigator};
 use crate::actions::{self, RegionArg, Side, Towards, appearance};
 use crate::notify::actions::DoNotDisturb;
 use crate::workspace::layouts::Preset;
-use crate::workspace::quiet_actions::{Mute, Unmute, Why};
+use crate::workspace::quiet_actions::{LevelArg, Levels, Mute, SetLevel, Unmute, Why};
 use crate::workspace::status_bar::actions as status_bar;
 
 /// An entry made from what the workspace offers: the action with its
@@ -75,6 +75,8 @@ pub(super) const LAYOUT: &str = "Layout";
 
 const ANYWHERE: &str = "";
 const IN_TIMELINE: &str = "Timeline";
+/// The panels whose messages take a reaction (D614).
+const REACTABLE: &str = "Timeline || ThreadPanel";
 /// Every panel that shows messages.
 const IN_MESSAGES: &str = "Timeline || ThreadPanel || EventPanel";
 const IN_MEMBERS: &str = "Members";
@@ -127,6 +129,16 @@ const fn on_message(name: &'static str, title: &'static str) -> Row {
     }
 }
 
+/// An action on the selected message of a timeline or a thread panel.
+const fn on_reactable(name: &'static str, title: &'static str) -> Row {
+    Row {
+        name,
+        group: MESSAGE,
+        when: REACTABLE,
+        entry: Entry::OnMessage((title, "")),
+    }
+}
+
 const fn each(
     group: &'static str,
     when: &'static str,
@@ -140,6 +152,26 @@ const fn each(
         entry: Entry::Each(fill),
     }
 }
+
+/// What Vim's command line calls some of the actions (D563), for those who
+/// type it after `:`.
+pub(crate) const VIM_NAMES: &[(&str, &[&str])] = &[
+    (
+        "tab_group::Close",
+        &["q", "quit", "clo", "close", "tabc", "tabclose"],
+    ),
+    ("app::Quit", &["qa", "qall", "quita", "quitall"]),
+    ("tab_group::SplitRight", &["vs", "vsp", "vsplit", "vnew"]),
+    ("tab_group::SplitDown", &["sp", "split", "new"]),
+    ("tab_group::CloseOthers", &["on", "only"]),
+    ("tab_group::CloseOtherTabs", &["tabo", "tabonly"]),
+    ("workspace::NewTab", &["tabnew", "tabe", "tabedit"]),
+    (
+        "switcher::Open",
+        &["e", "edit", "b", "buffer", "ls", "buffers"],
+    ),
+    ("workspace::OpenSettings", &["se", "set"]),
+];
 
 /// The actions the palette offers, once each.
 pub(crate) const ROWS: &[Row] = &[
@@ -234,6 +266,8 @@ pub(crate) const ROWS: &[Row] = &[
     each(ROOM, ANYWHERE, "notifications::Mute", mute),
     each(ROOM, ANYWHERE, "notifications::Unmute", unmute),
     each(ROOM, ANYWHERE, "notifications::Why", why),
+    each(ROOM, ANYWHERE, "notifications::Levels", levels),
+    each(ROOM, ANYWHERE, "notifications::SetLevel", set_level),
     each(APP, ANYWHERE, "appearance::SetMode", theme_modes),
     each(APP, ANYWHERE, "appearance::SetContrast", contrasts),
     found_by(
@@ -339,6 +373,7 @@ pub(crate) const ROWS: &[Row] = &[
         "Go to the navigator",
     ),
     each(APP, ANYWHERE, "verification::Open", verify),
+    each(APP, ANYWHERE, "account::OpenSettings", account_settings),
     one(APP, ANYWHERE, "workspace::OpenLog", "Open the log"),
     one(
         APP,
@@ -383,6 +418,16 @@ pub(crate) const ROWS: &[Row] = &[
         "Insert an emoji",
         "smiley symbol",
     ),
+    // The contexts its keys are bound in, one after the other.
+    each(
+        ROOM,
+        "(((Composer || MessageText) && modal == vim) > Input) \
+         || (((Composer || MessageText) && vim_mode == normal) > Input) \
+         || (((Composer || MessageText) && modal == vim && vim_mode != insert) > Input) \
+         || ((Composer && modal == vim && vim_mode != insert) > Input)",
+        "vim::Press",
+        leave_mode,
+    ),
     found_by(
         ROOM,
         "Composer",
@@ -419,7 +464,7 @@ pub(crate) const ROWS: &[Row] = &[
         "broadcast dismiss failed",
     ),
     on_message("timeline::Reply", "Reply to the selected message"),
-    on_message("timeline::PickReaction", "React to the selected message"),
+    on_reactable("timeline::PickReaction", "React to the selected message"),
     found_by(
         MESSAGE,
         "Timeline || ThreadPanel",
@@ -429,7 +474,7 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     each(
         MESSAGE,
-        IN_TIMELINE,
+        REACTABLE,
         "timeline::ToggleNthReaction",
         toggle_reactions,
     ),
@@ -497,6 +542,34 @@ pub(crate) const ROWS: &[Row] = &[
         "Save the selected message's file",
         "download",
     ),
+    found_by(
+        MESSAGE,
+        IN_MESSAGES,
+        "media::ShowDetails",
+        "Show or hide the metadata of the selected message's file",
+        "exif location gps camera details privacy",
+    ),
+    found_by(
+        MESSAGE,
+        IN_MESSAGES,
+        "media::HideWarning",
+        "Hide the warning about the selected message's file",
+        "metadata exif",
+    ),
+    found_by(
+        MESSAGE,
+        IN_MESSAGES,
+        "media::TellSender",
+        "Tell the sender what the selected message's file gives away",
+        "metadata exif location warn",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "media::ShowExposed",
+        "Go to your newest file that gives something away",
+        "metadata exif location own privacy",
+    ),
     one(
         MESSAGE,
         IN_MESSAGES,
@@ -504,6 +577,13 @@ pub(crate) const ROWS: &[Row] = &[
         "Open the selected message's link",
     ),
     on_message("timeline::ShowImage", "Load the selected message's image"),
+    found_by(
+        MESSAGE,
+        IN_MESSAGES,
+        "timeline::LoadReplied",
+        "Load the message a reply answers",
+        "try again quote",
+    ),
     one(
         MESSAGE,
         IN_MESSAGES,
@@ -524,9 +604,13 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::ShowRowNotes",
         "Say what the selected message's icons mean",
     ),
-    on_message(
+    on_reactable(
         "timeline::ShowReactions",
         "Show who reacted to the selected message",
+    ),
+    on_reactable(
+        "timeline::ShowEmoji",
+        "Show the selected message's emoji large, with their names",
     ),
     on_message(
         "timeline::ViewSource",
@@ -593,6 +677,13 @@ pub(crate) const ROWS: &[Row] = &[
         "room::DeclineInvitation",
         "Decline the invitation",
         "reject refuse room",
+    ),
+    found_by(
+        ROOM,
+        NOT_JOINED,
+        "room::DeclineWithReason",
+        "Decline the invitation with a reason",
+        "reject refuse why room",
     ),
     one(
         ROOM,
@@ -1445,6 +1536,7 @@ const BY_KEYS: &[(&str, &str)] = &[
     ("navigator::ToggleRows", "Show or hide the latest messages"),
     ("settings_editor::SelectFirst", "Go to the first setting"),
     ("source::ScrollToTop", "Go to the top"),
+    ("media_viewer::Top", "Go to the top"),
     ("tab_group::FocusDown", "Go to the group below"),
     ("tab_group::FocusLeft", "Go to the group on the left"),
     ("tab_group::FocusNext", "Go to the next group"),
@@ -1503,6 +1595,16 @@ fn dock_words(side: Side) -> &'static str {
         Side::Right => "the right dock",
         Side::Bottom => "the bottom dock",
     }
+}
+
+/// Of all the keys that `vim::Press` can press, the one that is of use by
+/// itself: the others are quicker pressed than searched for.
+fn leave_mode(_: &Offer) -> Vec<Filled> {
+    let keys = "escape".to_owned();
+    vec![filled(
+        crate::workspace::vim_actions::Press { keys },
+        "Leave Vim's Insert mode, or the message field",
+    )]
 }
 
 fn toggle_docks(offer: &Offer) -> Vec<Filled> {
@@ -1596,6 +1698,44 @@ fn why(offer: &Offer) -> Vec<Filled> {
         .mutable
         .then(|| filled(Why { room: true }, "Does this room notify, and why?"));
     message.into_iter().chain(room).collect()
+}
+
+fn levels(offer: &Offer) -> Vec<Filled> {
+    let room = offer
+        .mutable
+        .then(|| filled(Levels::default(), "Notifications in this room"));
+    let space = offer
+        .on_space
+        .then(|| filled(Levels { space: true }, "Notifications in this space"));
+    room.into_iter().chain(space).collect()
+}
+
+fn set_level(offer: &Offer) -> Vec<Filled> {
+    if !offer.mutable {
+        return Vec::new();
+    }
+    [
+        (LevelArg::Default, "Notify in this room: the default"),
+        (LevelArg::All, "Notify in this room: all messages"),
+        (
+            LevelArg::Mentions,
+            "Notify in this room: mentions and keywords",
+        ),
+        (
+            LevelArg::Quiet,
+            "Notify in this room: mentions and keywords, no unread dot",
+        ),
+        (LevelArg::Mute, "Notify in this room: nothing"),
+    ]
+    .into_iter()
+    .map(|(level, title)| {
+        let set = SetLevel {
+            level,
+            space: false,
+        };
+        filled(set, title)
+    })
+    .collect()
 }
 
 fn theme_modes(_: &Offer) -> Vec<Filled> {
@@ -1749,6 +1889,24 @@ fn removals(offer: &Offer) -> Vec<Filled> {
         "Remove from Kyubi and sign out",
         |account| Remove { account },
     )
+}
+
+/// One entry where the account is plain, else one for each account.
+fn account_settings(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::account_settings_actions::OpenSettings;
+    if offer.account_known || offer.accounts.len() == 1 {
+        return vec![filled(
+            OpenSettings::default(),
+            "Open this account's settings",
+        )];
+    }
+    let accounts = offer.accounts.iter();
+    accounts
+        .map(|(account, name)| {
+            let account = Some(*account);
+            naming(OpenSettings { account }, "Open the settings of", name)
+        })
+        .collect()
 }
 
 fn show_spaces(offer: &Offer) -> Vec<Filled> {

@@ -142,7 +142,9 @@ fn asks(command: &Command) -> Asks<'_> {
             // What was never sent is dropped here, and nobody is told.
             Change::Delete { unsent: true, .. } | Change::GiveUp { .. } => Asks::Nothing,
         },
-        Command::React { room, .. } => Asks::Room(Act::Reaction, *room, LookupFor::Room),
+        Command::React { room, thread, .. } => {
+            Asks::Room(Act::Reaction, *room, LookupFor::of(thread.as_ref()))
+        }
         Command::Polls(
             poll @ (
             PollCommand::Create { room, .. }
@@ -203,6 +205,10 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::DiscardAttachment { .. }
         | Command::LoadAvatars { .. }
         | Command::LoadPreviews { .. }
+        | Command::PreviewTexts { .. }
+        | Command::ViewText { .. }
+        | Command::LookAtFiles { .. }
+        | Command::Quotes(_)
         | Command::LoadImagePacks { .. }
         | Command::FetchFile { .. }
         | Command::ViewImage { .. }

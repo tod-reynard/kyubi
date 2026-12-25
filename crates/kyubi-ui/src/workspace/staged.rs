@@ -152,6 +152,7 @@ impl Workspace {
         self.layout_list = None;
         self.layout_list_back = None;
         drop(self.save_now(cx));
+        self.quotes.step_back();
         self.shown = false;
         self.covered = false;
         cx.notify();

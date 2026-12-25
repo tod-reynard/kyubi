@@ -73,23 +73,25 @@ and time is never read.
 `copied`, `identity_reset`, `status_bar`, `message_search`, `person`,
 `quiet`, `membership`, `switcher`, `space_order`, `moderation`,
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
-`message_text`, `command`, `database`, `room_sidebar`, `image_packs`,
-`command_search`, `account_edit`, plus `trusted`. The names for
-components 8 to 18 are **proposed**. A new decision gets its own module,
-or a fold into an existing one as verification.md proposes, never a
-helper in the shell crate that needed it. Kept sends (component 99) are
-`send_queue`'s. Message edits and forwarding (component 93) are
-`message_edit`'s, completion (component 108) is `completion`'s, and a
-broadcast's message in its room's send queue (component 91) is
-`broadcast_queue`'s.
+`message_text`, `command`, `switch`, `levels`, `database`,
+`room_sidebar`, `image_packs`, `command_search`, `account_edit`,
+`reactions`, plus `trusted`. The names for components 8 to 18 are
+**proposed**. A new decision gets its own module, or a fold into an
+existing one as verification.md proposes, never a helper in the shell
+crate that needed it. Kept sends (component 99) are `send_queue`'s.
+Message edits and forwarding (component 93) are `message_edit`'s,
+completion (component 108) is `completion`'s, and a broadcast's message
+in its room's send queue (component 91) is `broadcast_queue`'s. What a
+file gives away (component 125) is `exposure`'s. Sealed settings
+(component 129) are `sealed_settings`'s.
 
-Sealed settings (component 129) are `sealed_settings`'s.
-
-Beyond the two crates, [D18](../architecture.md#decision-records) has
-agents also try *verified islands*: synchronous kernels inside shell
-crates that touch library types. The principle is **decided**; the
-mechanics and the four candidates (in `kyubi-matrix`, `kyubi-tor`,
-`kyubi-settings` and `kyubi-media`) are **proposed** in
+The message a reply answers (component 139) is `replied`'s. Vim keys
+(component 123) are `vim`'s. Beyond the two crates,
+[D18](../architecture.md#decision-records) has agents also try
+*verified islands*: synchronous kernels inside shell crates that touch
+library types. The principle is **decided**; the mechanics and the four
+candidates (in `kyubi-matrix`, `kyubi-tor`, `kyubi-settings` and
+`kyubi-media`) are **proposed** in
 [verification.md, Verified islands](../verification.md#verified-islands).
 A crate that gains an island sets `verify = true`, pins `vstd` exactly
 as `kyubi-core` does, keeps everything but the island outside
@@ -104,6 +106,8 @@ depends on (`kyubi-core`, or `kyubi-socks` in `tor/`) under
 rustfmt like the shell crate it is; the island's own files are listed in
 the justfile's `islands` variable, and `just fmt` gives those to
 `verusfmt --verus-only`.
+
+Text files (component 124) are `text_file`'s.
 
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
@@ -236,9 +240,11 @@ From
   picture is written with, in `attachment`), `CM-` (completion, the
   emoji grid and stored drafts), `SV-` (names of saved layouts), `WA-`
   (wrong-account guards), `MH-` (message heads), `MT-` (message text),
-  `CL-` (the command language), `DB-` (encrypted databases), `RB-` (the
-  room's sidebar), `IP-` (image packs), `PA-` (the palette's order),
-  `AE-` (editing an account). The ranges are in the
+  `CL-` (the command language), `SW-` (feature switches), `NL-`
+  (notification levels), `DB-` (encrypted databases), `RB-` (the room's
+  sidebar), `IP-` (image packs), `PA-` (the palette's order), `AE-`
+  (editing an account), `RX-` (reactions of one meaning; `RG-` is the
+  registry's). The ranges are in the
   [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
@@ -246,12 +252,17 @@ From
   helper lemma is private and named for what it states. Property tests
   cite the same IDs
   ([Verified components](../verification.md#verified-components)).
+- **`RP-`** is the prefix of the message a reply answers (component
+  139).
 - **`SQ-`** is the prefix of kept sends (component 99).
+- **`MX-`** is the prefix of what a file gives away (component 125).
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
 - **`SD-`** is the prefix of sealed settings (component 129).
+- **`VI-`** is the prefix of Vim keys (component 123).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
+- **`TF-`** is the prefix of text files (component 124).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
@@ -1364,6 +1375,32 @@ ledger entry is "Message text, all but one clause proved".
   `char` into its code, so the text is written out as `u32` literals,
   and `reveal_strlit` with `=~=` says that the string has those codes.
 
+### Findings of 2026-12-23, what a file gives away
+
+Found by the verus-prover's run on MX-1 to MX-11, at the pinned release;
+the ledger entry is "What a file gives away, verified".
+
+- **A field of a type with an invariant takes no `push` in place.**
+  Verus refuses `self.queued.push(id)` ("this function should be marked
+  `no_unwind`"), and with it every method of the field that takes
+  `&mut self` and may unwind, also where the invariant would hold after
+  it. Swap the list out with `core::mem::swap` against an empty one,
+  change the local and assign it back. The invariant is checked at the
+  swap and at each assignment, so clear or set the other fields in an
+  order that keeps it (`exposure::Checks`).
+- **verusfmt 0.7.4 cannot parse a range beside another pattern.** A
+  match arm `0x9003 | 0x9010..=0x9012` stops it ("Expected one of:
+  COMMENT, pipe_str, if_str"); the numbers written out, a range alone in
+  its arm, and ranges inside `matches!` pass. Clippy's
+  `manual_range_patterns` does not ask for the range where the numbers
+  of an arm have gaps.
+- **A run of many calls needs one lemma about `take`.** For a state
+  machine folded over a `Seq` of calls, a lemma that relates
+  `calls.take(n + 1)` to `calls.take(n)` and `calls[n]`, called once for
+  each place, proves the values after sixteen calls with no state
+  written out between them (`exposure::lemma_mx10_a_queue_in_values`,
+  3.7 million rlimit units).
+
 ### Findings of 2026-12-23
 
 Found by the verus-prover's run on MT-9 to MT-16, at the pinned release;
@@ -1458,6 +1495,49 @@ release.
   `reveal_with_fuel` of two such specification functions met the limit.
   The lemma that says what the walk finds, called for each entry, gives
   the values (`image_packs::lemma_ip1_to_ip3_by_example`).
+
+### Findings of 2026-12-23, text files
+
+Found by the verus-prover's run on TF-1 to TF-21, at the pinned release;
+the ledger entry is "Text files, and opening one, verified".
+
+- **State what holds of neighbours over two places.**
+  `forall|k| 0 < k < rows.len() ==> .. rows[k - 1] .. #[trigger] rows[k]`
+  names `rows[k - 1]`, which triggers it again, and so on: five lemmas
+  over `lemma_rows` ran out of their rlimit. With
+  `forall|j, k| #![trigger rows[j], rows[k]] k == j + 1 && .. ==> ..` no
+  new term is made, and all five passed with 0.3 to 1.3 million units.
+- **Two string literals differ unaided; a `seq!` and a literal do not.**
+  `"pdf"@ != "txt"@` needs no hint, so `!spec_text_extension(seq![..])`
+  over 78 words follows from one `assert(seq![..] =~= "pdf"@)` after
+  `reveal_strlit("pdf")`. That a word does not begin with `"text/"` does
+  need its first differing character named.
+- **`by (compute)` over a recursive function on a list of characters did
+  not end** (`spec_text_rows`, stopped after 200 s). Fuel does:
+  `reveal_with_fuel` of the inner functions in the `by` block of one
+  assertion a row, with no more fuel than that row needs. Fuel for the
+  whole text at once took 19 million units for eight characters.
+
+### Findings of 2026-12-23, merged reactions
+
+Found while reactions of one meaning (component 132) were proved, at the
+pinned release.
+
+- **A field of a list's item is borrowed mutably as it stands.**
+  `merged[at].keys.push(i)`, `merged[at].own = ..` and a call with
+  `&mut merged[at].people, &mut known[at]`, over a `Vec` of structs and
+  a `Vec` of `BTreeSet`s, verify without taking the item out, and the
+  other items are known to be unchanged (`reactions::merge_reactions`).
+- **A clause of a two-variable `forall` that names one variable gets a
+  `forall` of its own.** With the triggers `joined[a], joined[b]`,
+  `!list.contains(joined[b])` was proved in an `assert forall` and not
+  found by the same clause of the `ensures`: `--expand-errors` showed
+  the goal split into its parts, and that part has no `joined[a]`, so
+  most likely nothing matched the trigger (`reactions::lemma_joined`).
+- **A specification that recurs from the end is carried over
+  `take(i)`.** Each step needs one hint,
+  `s.take(i + 1).drop_last() =~= s.take(i)`, and the end one,
+  `s.take(s.len()) =~= s`.
 
 ### The rustc argument file on Windows (2026-12-13)
 
@@ -1689,8 +1769,18 @@ that every other statement named. What that means in kyubi:
   decides what leaves the machine, what is shown in clear, or what is
   kept secret joins the list.
 
+Component 125 (what a file gives away) is on it too: MX-1, which values
+are shown, MX-2 and MX-3, which files are looked at and downloaded for
+it, and MX-9, which kind a tag is.
+
 Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
 account's settings count as unread.
+
+Component 139 (the message a reply answers) is on it too: RP-1 to RP-4,
+when the homeserver is asked for it, and RP-9, what a quote may show.
+Component 124 (text files) is on it too: TF-5 to TF-9, what is fetched
+without a click, and TF-12, which characters cannot hide. So is
+component 123 (Vim keys): VI-17, what reaches the clipboard.
 
 ### Checking a spec by mutating it
 

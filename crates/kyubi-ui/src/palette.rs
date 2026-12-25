@@ -266,6 +266,8 @@ pub struct Offer {
     /// Whether the focused panel or the navigator's selection is of a room,
     /// which can be muted (D340).
     pub mutable: bool,
+    /// Whether the navigator shows a space's tab.
+    pub on_space: bool,
     /// Whether that room is muted for a while.
     pub muted: bool,
     /// The accounts that are muted for a while, by their position from 1.
@@ -314,6 +316,7 @@ impl Offer {
             room: true,
             message: true,
             mutable: true,
+            on_space: true,
             muted: true,
             muted_accounts: Vec::new(),
             reactions: Vec::new(),
@@ -631,9 +634,43 @@ impl Palette {
             } else {
                 words_of(typed)
             };
-            command_order(&terms, &fold(typed), &self.searched)
+            let folded = fold(typed);
+            match self.vim_named(typed, cx) {
+                // Vim's name for an entry is as good as its title, and an
+                // equal title stands behind it: the core orders the entry as
+                // the first, with the name before its own words.
+                Some(entry) => {
+                    let mut searched: Vec<Command> =
+                        self.entries.iter().map(Entry::searched).collect();
+                    let mut first = searched.remove(entry);
+                    first.title.splice(0..0, words_of(typed));
+                    searched.insert(0, first);
+                    let order = command_order(&terms, &folded, &searched);
+                    let place = |at: usize| match at {
+                        0 => entry,
+                        _ if at <= entry => at - 1,
+                        _ => at,
+                    };
+                    order.into_iter().map(place).collect()
+                }
+                None => command_order(&terms, &folded, &self.searched),
+            }
         };
         self.select(0, cx);
+    }
+
+    /// With Vim's keys everywhere, the listed entry that Vim calls `typed`.
+    fn vim_named(&self, typed: &str, cx: &App) -> Option<usize> {
+        if !cx
+            .try_global::<crate::workspace::VimEverywhere>()
+            .is_some_and(|e| e.0)
+        {
+            return None;
+        }
+        let (action, _) = catalogue::VIM_NAMES
+            .iter()
+            .find(|(_, names)| names.contains(&typed))?;
+        self.entries.iter().position(|e| e.action.name() == *action)
     }
 
     /// Selects the entry at place `at` of the listed ones and brings it into

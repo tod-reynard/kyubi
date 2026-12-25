@@ -30,7 +30,7 @@ Key entry points:
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Requirements, crate map, glossary, decision records (`D1`…) |
 | [docs/open-questions.md](docs/open-questions.md) | Open questions (`Q1`…), grouped by who can answer them |
-| [docs/milestones.md](docs/milestones.md), [TODO.md](TODO.md) | Milestones M0–M6 and planned work |
+| [docs/milestones.md](docs/milestones.md), [TODO.md](TODO.md) | Milestones M0–M7 and planned work |
 | [docs/development.md](docs/development.md) | Repository map, `just` recipes, local checks, skills table, toolchain |
 | [.claude/agents/](.claude/agents/) | `verus-specifier.md` and `verus-prover.md` (Opus 5.5 `high`), `verus-auditor.md` (Fable 5.2 `high`), which audits each frozen spec before its proof (D89); `shell-reviewer.md` (Opus 5.6 `high`), which reviews risky unverified changes before they land (D90, D195) |
 | `Cargo.toml`, [crates/](crates/), [tor/](tor/) | Root workspace and separate `tor/` workspace (`kyubi-tor`, `kyubi-socks`, D5) |
@@ -152,9 +152,9 @@ weekly, arti monthly). Treat recall as stale:
   For `tor` or `tor-external` accounts, an unreachable bridge surfaces
   an error; never retry over another route or build a fallback client.
 - **Two workspaces stay apart**
-  ([D5](docs/architecture.md#decision-records)). Never add `matrix-sdk`
-  or `rusqlite` 0.41 dependents to `tor/`, and never add `arti-client`
-  or `tor-*` crates to the root workspace.
+  ([D5, D761](docs/architecture.md#decision-records)). Never add
+  `matrix-sdk` to `tor/`, and never add `arti-client` or `tor-*` crates
+  to the root workspace.
 - **Logic goes in the verified core**
   ([D15](docs/architecture.md#decision-records)). If a shell function
   could decide over plain data after input conversion, put it in
@@ -248,7 +248,8 @@ intended outcome and done condition, linking design docs/Q-numbers.
 Distinguish proposals, implemented behaviour, tests and live checks, and
 date measurements. When done and verified against code and checks, move
 the whole item to `## Done` marked `- [x]` with evidence. Partial work
-stays open stating what remains.
+stays open stating what remains. Waits on other projects go in
+`docs/upstream.toml` (D760).
 
 Never leave `todo!()`, `unimplemented!()` or placeholder `panic!`:
 unfinished code is an open `TODO.md` item and returns a real error. Any
@@ -308,8 +309,8 @@ its work upstream by pull request.
    feature and keeps every `Co-Authored-By` trailer. Run
    `just land -F <file>` in the background. It asks for a landing
    (`land/<branch>`), makes one commit of your branch on the latest
-   `origin/master`, has CI check it on `ci/landing` (until 25 December
-   2026 in one run with the other features that wait), updates local
+   `origin/master`, has CI check it on `ci/landing` (until 4 January
+   2027 in one run with the other features that wait), updates local
    `master` first, and then pushes it to `origin/master`
    ([D93, D103, D220](docs/architecture.md#decision-records)). A Verus
    feature lands its frozen spec first (D71): add

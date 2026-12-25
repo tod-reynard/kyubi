@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 63;
+pub const PROTOCOL_VERSION: u32 = 70;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -480,20 +480,31 @@ pub struct SwitcherSnapshot {
 /// The open media viewer (D301).
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ViewerSnapshot {
-    /// The panel whose image it shows.
+    /// The panel whose image or text file it shows.
     pub panel: u64,
-    /// The row the image is in, as `msg:<k>`; none for the picture of a
+    /// The row the file is in, as `msg:<k>`; none for the picture of a
     /// person view (protocol 51).
     pub row: Option<String>,
-    /// `loading`, `shown`, `too_large`, `held` or `failed`.
+    /// `loading`, `shown`, `too_large`, `held`, `not_text` (protocol 61) or
+    /// `failed`.
     pub image: String,
+    /// What a text file is shown as (D570, protocol 61): `text`, or for a
+    /// Markdown file `document` or `source`
+    /// (`media_viewer::ToggleSource`); none for an image, and until it is
+    /// there.
+    #[serde(default)]
+    pub text: Option<String>,
+    /// The number of the line at the top of a text file (protocol 61); none
+    /// while a document is shown.
+    #[serde(default)]
+    pub line: Option<u32>,
     /// The scale in thousandths of a device pixel for each image pixel; none
     /// while the image is fitted to the window.
     pub scale: Option<u32>,
-    /// The image's place among the panel's, from 1; none once its row has
+    /// Its place among the panel's images and text files, from 1; none once its row has
     /// left the loaded ones.
     pub nth: Option<usize>,
-    /// How many images the panel has loaded.
+    /// How many images and text files the panel has loaded.
     pub count: usize,
 }
 
@@ -542,6 +553,10 @@ pub struct QuietDialogSnapshot {
     pub text: String,
     /// Its buttons, by the last part of their IDs, `kyubi.quiet.choice.<id>`.
     pub choices: Vec<String>,
+    /// The button of the level that is set, in the dialog of the levels
+    /// (protocol 63, D500).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<String>,
     /// Which button is selected, from 0.
     pub selected: usize,
 }
@@ -706,6 +721,9 @@ pub enum PanelModel {
         /// The composer's completion menu, while it is open (protocol 51).
         #[serde(default)]
         completion: Option<Box<CompletionSnapshot>>,
+        /// The mode of the composer, with Vim's keys (protocol 64).
+        #[serde(default)]
+        vim: Option<VimSnapshot>,
         /// The slash command the composer holds, while it holds one
         /// (protocol 60).
         #[serde(default)]
@@ -772,9 +790,10 @@ pub enum PanelModel {
         #[serde(default)]
         threads: Option<Box<PanelModel>>,
     },
-    /// A settings editor, for one account or for the window.
+    /// A settings editor: the window's, or one of a room or a space.
     Settings {
-        /// `acct:<n>` for an account's editor; none for the window's.
+        /// `acct:<n>` for the account whose tab is shown (protocol 65), or
+        /// whose room or space it is; none for the other tabs.
         account: Option<String>,
         /// `room:<k>` for the editor of a room or a space, where a list or a
         /// panel names it too (protocol 44).
@@ -784,8 +803,9 @@ pub enum PanelModel {
         /// own (protocol 44).
         #[serde(default)]
         resetting: bool,
-        /// The scopes it can edit: `application`, `profile:<name>` and
-        /// `account`, or `room` or `space` alone (protocol 44).
+        /// Its scope tabs: `application`, `profile:<name>` and `acct:<n>`
+        /// for each account of the profile (protocol 65), or `room` or
+        /// `space` alone (protocol 44).
         targets: Vec<SettingsTargetSnapshot>,
         /// The edited file's format: `jsonc`, `toml` or `yaml`.
         format: String,
@@ -887,6 +907,9 @@ pub enum PanelModel {
         /// The composer's completion menu, while it is open (protocol 51).
         #[serde(default)]
         completion: Option<Box<CompletionSnapshot>>,
+        /// The mode of the composer, with Vim's keys (protocol 64).
+        #[serde(default)]
+        vim: Option<VimSnapshot>,
         /// The slash command the composer holds, while it holds one
         /// (protocol 60).
         #[serde(default)]
@@ -1538,6 +1561,16 @@ pub struct AddAccountSnapshot {
     pub left: Option<String>,
 }
 
+/// The rooms, or the spaces, the account shares with the sender of an
+/// invitation, as far as the device knows.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct InCommonSnapshot {
+    /// How many there are.
+    pub all: usize,
+    /// `room:<k>`: those the page lists, in its order.
+    pub listed: Vec<String>,
+}
+
 /// The page of a room the account is not in, without who invited it or
 /// what they wrote.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
@@ -1550,17 +1583,29 @@ pub struct InvitationSnapshot {
     pub space: bool,
     /// Whether the page names who sent it.
     pub inviter: bool,
-    /// How many characters their reason has.
+    /// How many characters of their reason are shown.
     pub reason_chars: usize,
+    /// Whether the account has verified them: `yes`, `no`, `changed` or
+    /// `unknown`; none until the invitation was read.
+    pub verified: Option<String>,
+    /// Whether the invitation says that the room is encrypted.
+    pub encrypted: bool,
+    /// The rooms the account shares with them.
+    pub rooms: InCommonSnapshot,
+    /// The spaces the account shares with them.
+    pub spaces: InCommonSnapshot,
     /// `accept`, `decline` or `withdraw` while that request is out.
     pub sending: Option<String>,
 }
 
-/// The question before a room is left.
+/// The question before a room is left or, since protocol 63, its invitation
+/// declined with a reason.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct LeavingSnapshot {
     /// `room:<k>`: the room.
     pub room: String,
+    /// `leave` or `decline` (protocol 63).
+    pub ask: String,
     /// `reading` while what it says is read, `asked`, or `leaving` once the
     /// request is out.
     pub state: String,
@@ -1568,6 +1613,8 @@ pub struct LeavingSnapshot {
     /// and one of `freely`, `from_another_room`, `by_asking` and
     /// `by_invitation` for how the account can come back.
     pub warnings: Vec<String>,
+    /// How many characters the reason has (protocol 63).
+    pub reason_chars: usize,
 }
 
 /// The navigator's dialog that creates or joins, without what was typed.
@@ -1806,6 +1853,8 @@ pub struct SpaceLeaveSnapshot {
     /// The space and the rooms under it the account has joined, deepest
     /// first, the space last.
     pub rooms: Vec<LeaveRoomSnapshot>,
+    /// How many characters the reason has (protocol 63).
+    pub reason_chars: usize,
 }
 
 /// One room of a leave question.
@@ -1871,13 +1920,17 @@ pub struct SettingRowSnapshot {
     pub set_in: Option<String>,
     /// Why no scope of the editor may hold it, as the core's reason code.
     pub refusal: Option<String>,
-    /// Later layers that win over the edited scope's value.
+    /// Later layers that win over the edited scope's value; on the tabs of
+    /// all profiles and of the profile, also `acct:<n>` for each account
+    /// of the profile whose own value does (protocol 65).
     pub overridden_by: Vec<String>,
     /// Layers that made the value safer or clamped it.
     pub limited_by: Vec<String>,
     /// The policy layer that pins the value, when one does.
     pub managed_by: Option<String>,
-    /// Other file sections that set it.
+    /// Other file sections that set it: `acct:<n>` for another account of
+    /// the profile, and `elsewhere`, once, for all accounts outside it
+    /// (protocol 65).
     pub also_set_in: Vec<String>,
     /// Whether it is selected.
     pub selected: bool,
@@ -1923,6 +1976,14 @@ pub struct TabSnapshot {
     pub name: String,
     /// Whether it is the chosen tab.
     pub selected: bool,
+    /// Whether anything unread in its rooms shows a mark (protocol 63,
+    /// D501).
+    #[serde(default)]
+    pub unread: bool,
+    /// The number it shows: the mentions and keywords in its rooms
+    /// (protocol 63, D501).
+    #[serde(default)]
+    pub mentions: u64,
 }
 
 /// One room entry of the navigator's tree.
@@ -1946,25 +2007,31 @@ pub struct EntrySnapshot {
     pub open: bool,
     /// Whether it is selected.
     pub selected: bool,
-    /// Whether the room shows as unread (the core's room badge, TH-7).
+    /// Whether it shows a mark: something unread that the room's level does
+    /// not hide, or that a folded subspace hides (D501).
     #[serde(default)]
     pub unread: bool,
-    /// The badge's count (TH-6).
+    /// The number it shows, which since protocol 63 is that of its
+    /// mentions (D501).
     #[serde(default)]
     pub count: u64,
-    /// The badge's unread mentions (TH-6).
+    /// The unread mentions and keywords.
     #[serde(default)]
     pub mentions: u64,
     /// Whether the room is muted for a while (protocol 42, D340).
     #[serde(default)]
     pub muted: bool,
+    /// How much the room notifies, as `notifications.level` names it; none
+    /// for a space, and before the account has said (protocol 63, D500).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<String>,
     /// The account's membership where it is not joined: `invited`, or
     /// `asked` for its request to join (protocol 39).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub membership: Option<String>,
     /// The line under the name while the rows are `preview`, or a length
-    /// marker: the room's latest message, and `You: ` before the account's
-    /// own (protocol 36).
+    /// marker: the room's latest message (protocol 36), and before it its
+    /// sender, where the line names them (D452).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latest: Option<String>,
 }
@@ -2033,6 +2100,12 @@ pub struct RichSnapshot {
     /// is `kyubi.panel.timeline.<p>.row.<k>.details.<n>`.
     #[serde(default)]
     pub details: Vec<String>,
+    /// What the quote over a reply shows of the message it answers (D691):
+    /// `loading`, `own`, `pooled`, `undecryptable`, `deleted`, `ignored`,
+    /// `refused`, or `failed` until `timeline::LoadReplied` asks again; none
+    /// for a row that is no reply.
+    #[serde(default)]
+    pub quote: Option<String>,
     /// What stands for an image message's image (D190): `loading`,
     /// `shown`, `held` until `timeline::ShowImage` asks for it, `too_large`
     /// or `failed`; none for any other row. It is
@@ -2044,6 +2117,37 @@ pub struct RichSnapshot {
     /// open, or `writing`; none for a row without a file.
     #[serde(default)]
     pub file: Option<String>,
+    /// What the card of a file that claims to be text shows of it (D570,
+    /// protocol 61): `loading`, `shown`, `not_loaded`, `held`, `too_large`,
+    /// `not_text` or `failed`; none for any other row.
+    #[serde(default)]
+    pub text: Option<String>,
+    /// What the message's file gives away (D580, protocol 64); none for a
+    /// row without a file that was sent.
+    #[serde(default)]
+    pub metadata: Option<MetadataSnapshot>,
+}
+
+/// What the window shows of what a message's file gives away, by kind and
+/// never by what it says (D580 to D582, protocol 64).
+#[derive(Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct MetadataSnapshot {
+    /// `closed` while nothing of it is shown; or else `looking`,
+    /// `not_looked`, `waits` for one of the account's own that is to be
+    /// downloaded, `not_here`, `not_read` for a type kyubi does not read,
+    /// `nothing` or `found`.
+    pub state: String,
+    /// Whether the details are open: `…row.<k>.metadata`.
+    pub open: bool,
+    /// Whether the account's own file is warned of: `…row.<k>.exposed`
+    /// while the details are closed.
+    pub warned: bool,
+    /// Whether the head has a moderator's note: `…row.<k>.exposes`.
+    pub marked: bool,
+    /// Whether the details ask to start a direct chat with the sender.
+    pub asks_chat: bool,
+    /// The kinds the window names, such as `place` or `camera`.
+    pub kinds: Vec<String>,
 }
 
 /// A main-timeline row's place in a thread (features-and-mscs.md, Threads).
@@ -2125,6 +2229,8 @@ pub struct InviteDialogSnapshot {
     pub user_chars: usize,
     /// Whether its invite is out, waiting for the account's answer.
     pub sending: bool,
+    /// How many characters the reason has (protocol 63).
+    pub reason_chars: usize,
 }
 
 /// An invite that failed and waits for the user's choice: retry with the
@@ -2268,6 +2374,15 @@ pub struct EmojiPickerSnapshot {
     pub selected: Option<String>,
 }
 
+/// The mode of a composer with Vim's keys (protocol 64).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct VimSnapshot {
+    /// `insert`, `normal`, `visual`, `visual_line` or `replace`.
+    pub mode: String,
+    /// The keys pressed of a command that is not complete.
+    pub pending: String,
+}
+
 /// The slash command a composer holds (protocol 60).
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CommandSnapshot {
@@ -2291,6 +2406,9 @@ pub struct RoomsSnapshot {
     pub dry_run: bool,
     /// How each room fares: `listed`, `warned`, `sent`, `done` or `failed`.
     pub rooms: Vec<String>,
+    /// How many characters the reason has; none where none can be given
+    /// (protocol 63).
+    pub reason_chars: Option<usize>,
 }
 
 /// The composer's open completion menu (protocol 51).
@@ -2445,6 +2563,14 @@ pub struct PanelSnapshot {
     /// unless it is kept.
     #[serde(default)]
     pub preview: bool,
+    /// Whether its tab says that something is unread there, by a dot or a
+    /// number (protocol 64).
+    #[serde(default)]
+    pub unread: bool,
+    /// The number on its tab: the unread messages that mention the user or
+    /// hold a keyword (protocol 64).
+    #[serde(default)]
+    pub mentions: u64,
     /// The panel's view model, for the views that have one.
     pub model: Option<PanelModel>,
 }

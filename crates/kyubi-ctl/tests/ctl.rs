@@ -54,6 +54,8 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
         view: "navigator".to_owned(),
         label: "Rooms".to_owned(),
         preview: false,
+        unread: false,
+        mentions: 0,
         model: Some(PanelModel::Navigator {
             leaving: None,
             account: Some("acct:1".to_owned()),
@@ -67,6 +69,8 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                 reference: "tab:outside".to_owned(),
                 name: "Rooms".to_owned(),
                 selected: true,
+                unread: true,
+                mentions: 1,
             }],
             filter: None,
             sort: Some("name".to_owned()),
@@ -90,11 +94,12 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     open: false,
                     selected: true,
                     unread: true,
-                    count: 3,
+                    count: 1,
                     mentions: 1,
                     muted: true,
+                    level: Some("quiet".to_owned()),
                     membership: None,
-                    latest: Some(text("You: hello")),
+                    latest: Some(text("Hana: hello")),
                 },
                 EntrySnapshot {
                     reference: "room:2".to_owned(),
@@ -108,6 +113,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     count: 0,
                     mentions: 0,
                     muted: false,
+                    level: None,
                     membership: None,
                     latest: None,
                 },
@@ -120,6 +126,8 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
         view: "timeline".to_owned(),
         label: text("general"),
         preview: false,
+        unread: false,
+        mentions: 0,
         model: Some(PanelModel::Timeline {
             account: "acct:1".to_owned(),
             account_label: text("Alice"),
@@ -141,10 +149,13 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     time: Some(1_797_152_730_250),
                     rich: Some(RichSnapshot {
                         file: None,
+                        text: None,
+                        metadata: None,
                         shortened: true,
                         spoilers: Some("masked".to_owned()),
                         details: vec!["closed".to_owned()],
                         image: Some("held".to_owned()),
+                        quote: Some("failed".to_owned()),
                     }),
                 },
                 RowSnapshot {
@@ -181,6 +192,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
             deletion: None,
             unsent: None,
             completion: None,
+            vim: None,
             command: None,
             rooms: None,
             emoji_picker: None,
@@ -375,7 +387,12 @@ fn fake_app_answering(root: &Path, respond: Respond) -> u64 {
         )
     };
     let listener = listener.expect("the fake endpoint should listen");
+    // As a running kyubi does (D790): without it the discovery file is one
+    // a crash left behind.
+    let held = kyubi_platform::hold_instance(&root.join("data"), std::time::Duration::ZERO)
+        .expect("the fake app holds its root");
     std::thread::spawn(move || {
+        let _held = held;
         for stream in listener.incoming().flatten() {
             serve(stream, &respond);
         }
@@ -456,6 +473,28 @@ fn data_root_and_fixture_together_are_a_usage_error() {
     let _gone = std::fs::remove_dir_all(&root);
 }
 
+/// A discovery file whose kyubi is gone names no instance, whatever else
+/// answers at its endpoint, and is removed (D790).
+#[test]
+fn a_file_a_crash_left_is_no_instance() {
+    let root = temp_root("crashed");
+    let file = root.join(DISCOVERY_DIR).join("4000000.json");
+    let discovery = Discovery {
+        pid: 4_000_000,
+        started_at: 1,
+        endpoint: "fs:/nowhere".to_owned(),
+        token: TOKEN.to_owned(),
+        protocol_version: PROTOCOL_VERSION,
+        build_id: "test".to_owned(),
+    };
+    let text = serde_json::to_string(&discovery).expect("the discovery file should encode");
+    std::fs::write(&file, text).expect("the discovery file should be writable");
+    let (code, value, _) = ctl(&["--data-root", &root_arg(&root), "snapshot"]);
+    assert_eq!(code, 3, "{value}");
+    assert_eq!(value["error"]["kind"], "NoInstance");
+    assert!(!file.exists(), "the stale file is removed");
+}
+
 #[test]
 fn a_root_without_an_instance_exits_3() {
     let root = temp_root("none");
@@ -516,13 +555,13 @@ fn snapshot_as_aria_text_is_ascii_and_names_refs() {
     assert!(aria.contains("[focused-panel=panel:timeline#3]"), "{aria}");
     assert!(
         aria.contains(
-            "- option \"general\" [ref=room:1] [selected] [account=acct:1] [unread=3] [mentions=1]"
+            "- option \"general\" [ref=room:1] [selected] [account=acct:1] [unread=1] [mentions=1]"
         ),
         "{aria}"
     );
     assert!(
         aria.contains(
-            "- article \"msg:1\" [ref=msg:1] [from=user:2] [state=remote] [pinned] [readers=1] [shortened] [spoilers=masked] [image=held] text=\"hello there\""
+            "- article \"msg:1\" [ref=msg:1] [from=user:2] [state=remote] [pinned] [readers=1] [shortened] [spoilers=masked] [image=held] [quote=failed] text=\"hello there\""
         ),
         "{aria}"
     );
@@ -924,6 +963,8 @@ fn removal_snapshot(fake: &RemovalFake) -> Snapshot {
         view: "account_manager".to_owned(),
         label: "Accounts".to_owned(),
         preview: false,
+        unread: false,
+        mentions: 0,
         model: Some(PanelModel::AccountManager {
             selected: Some("acct:1".to_owned()),
             rename: None,

@@ -46,6 +46,7 @@ source for this document. Claims marked *[inferred]* were not.
   - [What each account owns](#what-each-account-owns)
   - [Building an account's Client](#building-an-accounts-client)
   - [Store configuration with many accounts](#store-configuration-with-many-accounts)
+  - [One kyubi per data directory](#one-kyubi-per-data-directory)
 - [Account lifecycle](#account-lifecycle)
   - [States](#states)
   - [Adding an account](#adding-an-account)
@@ -270,9 +271,18 @@ answered).
 
 The SDK's default cross-process store lock
 (`CrossProcessLockConfig::MultiProcess`, holder `"main"`) stays as it
-is. kyubi runs one process per data directory and takes a
-single-instance lock on `<data>` at startup, so two kyubi processes
-never sync the same account.
+is.
+
+### One kyubi per data directory
+
+kyubi runs one process per data directory. At startup, before it reads
+the settings or asks for a key, it takes the operating system's lock on
+`<data>/kyubi.lock` and holds it until its accounts have ended, so two
+kyubi processes never sync the same account or write over each other's
+account list ([D790](architecture.md#decision-records), built
+2026-12-23: `kyubi_platform::hold_instance`). A start that finds the
+lock held waits eight seconds for a kyubi that may be quitting, then
+says that kyubi is already running and ends.
 
 ## Account lifecycle
 
@@ -988,7 +998,10 @@ sends from the wrong account.
    `never`) has a timeline or thread panel of another account ask before
    that text is pasted there ([D351](architecture.md#decision-records)).
    By default only accounts of different profiles ask. When to ask is
-   the core's `CopyNote`.
+   the core's `CopyNote`. Vim's registers belong to one account, so text
+   gets from one account to another through the clipboard alone, and a
+   put from it asks as a paste does
+   ([D562](architecture.md#decision-records)).
 
 *Built, 2026-12-22 (items 6 and 7, D350 and D351, both proposed).* The
 gate is `kyubi_matrix::account::read_only`, whose `match` names every
@@ -1012,17 +1025,23 @@ settings and plain event facts ([D15][dr]). The shell posts what the
 core returns.
 
 - **Per account.** Unread and highlight counts come from each account's
-  own room data. Each account has its own mute and do-not-disturb, set
-  at account scope.
+  own room data. Each account has its own mute, which is its
+  notification level ([D504](architecture.md#decision-records)), and its
+  own do-not-disturb, both set at account scope.
 - **Totals.** The window title and taskbar badge show the sum of
-  highlight counts over accounts that are not muted. Hovering the badge,
-  or opening the account manager, breaks the total down by account.
+  highlight counts, those of muted rooms and accounts left out. A room
+  with a louder level of its own counts in a muted account too (D504).
+  Hovering the badge, or opening the account manager, breaks the total
+  down by account.
 - **OS notifications** show the account's user ID by default
   (`notifications.show_account`; one that several accounts share names
   them by their labels, so that no single record ties their user IDs,
   [D96](architecture.md#decision-records)). The body follows the privacy
-  defaults: no content for encrypted rooms
-  ([privacy-and-security.md](privacy-and-security.md)). Activating a
+  defaults: "New message", without the sender or the text.
+  `notifications.content` at `full` shows the text, that of encrypted
+  messages included unless `notifications.show_encrypted_text` is off
+  ([D503](architecture.md#decision-records),
+  [privacy-and-security.md](privacy-and-security.md)). Activating a
   notification opens the panel in the notifying account's context.
 - **Deduplication.** When two local accounts receive the same event
   (same event ID in a shared room), kyubi shows one notification with
@@ -1049,8 +1068,9 @@ the core's `do_not_disturb`, and the loop that serves the actors'
 settings lookups ends a timed one whose minutes are over before it
 resolves anything, so an event that arrives after the end is not
 silenced while the timer waits for its next tick. Each window's status
-line says when a timed one has ended. GPUI has no taskbar badge, and
-mute has no setting yet ([Q148](open-questions.md#for-the-user)).
+line says when a timed one has ended. GPUI has no taskbar badge
+(upstream wait `gpui-taskbar-badge`), and mute has no setting yet
+([Q148](open-questions.md#for-the-user)).
 *Built (2026-12-23, [D432][dr]):* where several messages of a room
 arrive at once, the sync brings the newest alone and says that it was
 cut short. The account then asks for the others
@@ -1076,7 +1096,9 @@ that cannot be read reports nothing, as NT-12 does for the others. The
 window reads it with the account's marker, so the badge total leaves the
 account out (NT-5); there a value that cannot be read counts as not
 muted and the status line says so. Its push rules on the homeserver are
-not touched. *Built (2026-12-22, [D430, D431][dr]):* the inbox
+not touched. *Superseded 2026-12-23 ([D504][dr]):* `notifications.muted`
+is gone, and an account is muted by `notifications.level` at `mute`.
+*Built (2026-12-22, [D430, D431][dr]):* the inbox
 ([ui-and-keyboard.md](ui-and-keyboard.md#the-inbox)) keeps the same
 facts in the window, whether or not they notified. Each actor also
 reports, from its own sync and store and with no request, how far the
@@ -1087,6 +1109,34 @@ inbox sends: a receipt for each room named, and one for each of its
 threads with a message in the inbox or a reply newer than the rest of
 the room. A time ahead of this machine's clock counts as now, or one
 message dated years ahead would make all later ones count as read.
+
+#### Levels
+
+**Status: decided** ([D500, D501 and D502][dr]). How much a room
+notifies is `notifications.level`, resolved for the room as every
+setting is: its own value, its space's, the account's, the profile's,
+that of all profiles, then the default, "Mentions and keywords". A push
+rule that another client set for the room counts where the room has no
+value in kyubi, and a direct room without either has
+`notifications.direct_level`.
+
+- **What notifies.** For each message the actor asks the push rules as
+  they would stand without rules for that room and with the default ones
+  for ordinary messages on, and gives the core what they say. The core
+  says whether the level lets it through, before the notification
+  decision above. So the homeserver's own defaults hide nothing from a
+  room at "All messages", and a room at "Mentions and keywords" stays
+  quiet though the homeserver would notify.
+- **What came before its key.** A message that cannot be decrypted yet
+  waits (`account/late_keys.rs`) where the level would let it through
+  only if it mentions the user. matrix-sdk decrypts it when the key
+  arrives and says so, and the push rules are asked again.
+- **What is marked.** A number counts mentions and keywords, a dot says
+  that something else is unread; "no unread dot" leaves the dot out and
+  "Mute" both. A space sums up the rooms in it, each once.
+- **What is sent.** Nothing. The level is a setting of this computer,
+  sealed for a room or a space (D146), and the push rules are read from
+  the local store.
 
 #### Timed mutes, quiet hours and reasons
 
@@ -1108,8 +1158,9 @@ actions and keys are in
   badge total, and so are those of an account whose timed mute holds.
   Quiet hours take nothing out.
 - **"Does this notify?"** answers for a message with what was decided
-  when it came, and with the push rule that matches it where nothing was
-  decided; for a room, with what would happen to a new message now.
+  when it came, and with the room's level or the push rule that leaves
+  it out where nothing was decided; for a room, with what would happen
+  to a new message now.
 
 ### No side effects across accounts
 
@@ -1995,9 +2046,14 @@ the share is `invite_user_by_id`; one without it, which only
 under the invite's key, also when the room or the user is no longer
 known, so a failed send is always reported as
 `AccountEvent::InviteFailed` and kept. An invite gets its key when the
-user asks for it. A retry or an invite without history for a key that
-names no failed invite is answered with `CryptoError::UnknownInvite` and
-sends nothing.
+user asks for it. A reason ([D463][dr], since 2026-12-23) is kept with
+that key for the retries. `invite_user_by_id` takes none, so after a
+send with the share the actor sends `room::invite_without_history` with
+the reason, which replaces the invitation; where that fails, the person
+is invited and the answer is `CryptoError::ReasonNotSent`, which offers
+no retry. A retry or an invite without history for a key that names no
+failed invite is answered with `CryptoError::UnknownInvite` and sends
+nothing.
 
 *Built, 2026-12-13 (M6): the invite dialog and the failed-invite notice*
 (`kyubi_ui::workspace`'s `invites.rs`). `space i u` (`invite::Open`) in
@@ -2653,7 +2709,6 @@ in
 | `composer.paste_check` | room (safety order `other-account` ⊑ `other-profile` ⊑ `never`) | replace | `other-profile` |
 | `notifications.show_account` | account | replace | `true` |
 | `notifications.from_own_accounts` | room | replace | `false` |
-| `notifications.muted` | account | replace | `false` ([D66][dr]) |
 | `encryption.send_to` | account | tighten-only | `cross-signed-devices` |
 | `encryption.receive_from` | account | tighten-only | `cross-signed-or-legacy` |
 | `encryption.strict_shields` | account | tighten-only | `false` |

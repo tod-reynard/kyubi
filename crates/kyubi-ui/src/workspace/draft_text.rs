@@ -145,6 +145,7 @@ impl Workspace {
             state.set_value(content, window, cx);
             state.set_selected_range(end..end, cx);
         });
+        self.vim.refilled(composer.entity_id());
     }
 }
 

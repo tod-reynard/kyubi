@@ -64,7 +64,7 @@ fn window(
             }) as Arc<dyn AccountHandle>
         })
         .collect();
-    let (workspace, cx) = workspace_in(cx, handles, KeymapPreset::VimLike);
+    let (workspace, cx) = workspace_in(cx, handles, KeymapPreset::Kyubi);
     cx.simulate_resize(size(px(1200.), px(700.)));
     cx.update(|window, _| window.activate_window());
     cx.run_until_parked();

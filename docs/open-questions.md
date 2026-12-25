@@ -65,7 +65,9 @@ document in brackets at the end of an entry is the one that raised it.
   the default, or a chord-only "standard" preset, with the other opt-in?
   The design recommends the vim-like preset. [ui-and-keyboard.md]
   *Answered by the user, 2026-11-29:* the vim-like preset is the
-  default; `standard` is opt-in. Recorded as D28.
+  default; `standard` is opt-in. Recorded as D28. *Since then:* `kyubi`
+  is the default (D101, 2026-12-17), and Vim keys over a preset replace
+  `vim-like` (D560, 2026-12-23).
 
 - **Q18. Namespace for kyubi's own Matrix identifiers.** The
   settings-sync account-data type and its secret-storage name need a
@@ -301,6 +303,8 @@ document in brackets at the end of an entry is the one that raised it.
   `secondary-shift-<letter>` chord each, and leaves the rest to the
   palette. Recorded as D50; the chords are listed in
   [ui-and-keyboard.md](ui-and-keyboard.md#the-standard-preset).
+  *Since 2026-12-23* the `space` sequences belong to the Vim keys
+  (D560).
 
 - **Q103. Hiding from screen capture by default on Windows.** Windows
   Recall snapshots the screen. Should `privacy.screen_capture.exclude`
@@ -917,7 +921,9 @@ document in brackets at the end of an entry is the one that raised it.
   *Answered by the user, 2026-12-06:* a new account-scope setting,
   `notifications.muted` (default off): no notifications and no badge
   count for that account, push rules untouched. Recorded as
-  [D66](architecture.md#decision-records).
+  [D66](architecture.md#decision-records). Since 2026-12-23 an account
+  is muted by its level instead
+  ([D504](architecture.md#decision-records)).
 
 - **Q149. Are the readings of a poll toggle right?** Where MSC3381
   leaves the choice, `next_ballot` (PL-13 to PL-16, 2026-12-05) refuses
@@ -958,7 +964,8 @@ document in brackets at the end of an entry is the one that raised it.
   configuration.md]
 
   *Answered by the user, 2026-12-06:* the flag stays an ordinary module
-  flag, as built.
+  flag, as built. Since 2026-12-23 it goes no narrower than an account
+  ([D650](architecture.md#decision-records)).
 
 - **Q152. Where does an event that is not loaded open?** Jumping from a
   pinned-events list entry, or from an "in thread" link, to an event the
@@ -1173,6 +1180,11 @@ document in brackets at the end of an entry is the one that raised it.
   subdirectories it is about to open? Nothing calls ST-1 and ST-2 yet,
   and a root kyubi set up itself is sound, since `set_owner_only`
   applies inheritance to what is already there.
+
+  *Answered by the user, 2026-12-23*
+  ([D825](architecture.md#decision-records)): yes, the check refuses an
+  owner who is neither the user kyubi runs as nor root. What was added
+  to this question on 2026-12-19 stays open.
 
 - **Q160. Which media loads without a click outside a joined room, and
   from other servers?**
@@ -1825,6 +1837,10 @@ document in brackets at the end of an entry is the one that raised it.
   ([TODO.md](../TODO.md), Matrix links in the shell). [D11, D46,
   privacy-and-security.md]
 
+  *Answered by the user, 2026-12-23*
+  ([D821](architecture.md#decision-records)): asked about every time, by
+  a question that names both accounts.
+
 - **Q255. Should an MP3 stripped of its tags still sniff as MP3?** The
   `attachment` fuzz target found it on 2026-12-12 (in its first
   60-second run, on Windows): an MP3 whose ID3v2 tag is followed by two
@@ -1936,6 +1952,10 @@ document in brackets at the end of an entry is the one that raised it.
   be read. Confirm. (4) A user ID is compared byte for byte. Should an
   ID the user typed be brought to one spelling first, and which (the
   server name in lower case)? [verification.md, accounts-and-crypto.md]
+
+  *Part (1) answered by the user, 2026-12-23*
+  ([D821](architecture.md#decision-records)): every account kyubi holds,
+  not only the profile's. Parts (2) to (4) stay open.
 
 - **Q259. What does kyubi do with a verification request that comes from
   another of the user's own accounts?** The room that carries it exists
@@ -2183,6 +2203,11 @@ document in brackets at the end of an entry is the one that raised it.
   name the room list shows? The window passes `""` today, so nothing
   rests on either reading; NT-22 should settle it before the actor
   reports a name.
+
+  *Built 2026-12-23* ([D503](architecture.md#decision-records)): both
+  settings are read, and (7) is read as the `m.room.name` alone, so a
+  direct room without a name is not named. The seven readings are still
+  the owner's to confirm.
 
 - **Q266. Should a room ID with a domain end at a space in logs too?**
   The answer to Q114 ends the span of an opaque room or event ID at the
@@ -2673,6 +2698,10 @@ document in brackets at the end of an entry is the one that raised it.
   shell half changes component 13 and needs a D-record, a specification
   and a proof. [verification.md §13, TODO.md]
 
+  *Answered by the user, 2026-12-23*
+  ([D822](architecture.md#decision-records)): (a), refused, whichever
+  Tor the account uses.
+
 - **Q311. A harness file with an empty allowlist: close the gap in ST-3
   or in NP-1?** A development build under a data-root override whose
   `harness.json` lists no homeserver gets the fixture store (ST-3),
@@ -2706,6 +2735,10 @@ document in brackets at the end of an entry is the one that raised it.
   is [Q258](#for-the-user)'s question asked for verification. A line
   saying an invite is public, for every invitee, would need no decision.
   [TODO.md, "Encryption in the UI"; accounts-and-crypto.md]
+
+  *Answered by the user, 2026-12-23*
+  ([D821](architecture.md#decision-records)): (c), kyubi asks before
+  sending.
 
 - **Q313. The wait before a verification request in a new direct room:
   what ends it, and what a cancel does.** D47 has kyubi make the direct
@@ -2913,6 +2946,10 @@ document in brackets at the end of an entry is the one that raised it.
 
   [TODO.md, the navigator's selection when its list reorders]
 
+  *Answered by the user, 2026-12-23*
+  ([D824](architecture.md#decision-records)): yes, and it moves to the
+  nearest row when the room leaves the list.
+
 - **Q323. Which module actions a space browser installs.** Spec batch S3
   (plan task 21C, 2026-12-15) froze GT-16 (`gate::browser_installs`) as
   M6 task 12A built it, with two readings the owner has not confirmed:
@@ -3027,6 +3064,10 @@ document in brackets at the end of an entry is the one that raised it.
 
   [TODO.md, the name typed at login; privacy-and-security.md, Logs and
   the verified redactor]
+
+  *Answered by the user, 2026-12-23*
+  ([D823](architecture.md#decision-records)): the field is dropped. The
+  port was not asked about and stays.
 
 - **Q330. A refused copy tried again.** `kyubi_ui::clipboard` tries a
   plain copy once and then says "not copied". On Windows another program
@@ -4626,6 +4667,10 @@ document in brackets at the end of an entry is the one that raised it.
   The first needs one more fact in each decision's input.
   [verification.md, privacy-and-security.md]
 
+  *(a) built 2026-12-23* ([D503](architecture.md#decision-records),
+  proposed): the notification's rule holds back every event that came
+  encrypted, whatever the room's state (NT-11). (b) is open.
+
 - **Q386. Does `network.direct.ipv4_only` reach what the operating
   system and the browser fetch?** (Raised 2026-12-19 by Fable's second
   look, [HS-13](audits/2026-12-19-fable-second-look/HS-13.md), HS13-2;
@@ -5066,6 +5111,43 @@ document in brackets at the end of an entry is the one that raised it.
   outside ASCII and not followed by `U+FE0E` is drawn as emoji, decided
   in the verified core (EP-8).
 
+- **Q860. How large may a text file be to be shown?** (Raised 2026-12-23
+  with [D570](architecture.md#decision-records), as
+  [Q355](#for-the-user) asks it for images.) The card in the timeline
+  loads by itself a file whose event declares at most 256 KiB, and never
+  one whose event declares no size; the viewer fetches up to 4 MiB, and
+  a larger file is only saved. The sizes are the sender's statements,
+  and a download cannot be stopped at a limit yet, so a sender who
+  declares a small size can make kyubi download a large file without a
+  click, where `privacy.media.autoload` allows the preview; kyubi
+  refuses the body before it decodes it.
+  *Built so, and changed if answered otherwise:* another value changes
+  the two constants of `kyubi-core::text_file` and its lemma in values.
+  Are these the values? [verification.md, §124]
+
+- **Q861. Are the joiners and the variation selectors named in a text
+  file?** (Raised 2026-12-23 with the specification of
+  [D570](architecture.md#decision-records).) A text file names what
+  cannot be seen, `[U+202E]`, so that it cannot read otherwise than it
+  is. Left out are ZWNJ and ZWJ (U+200C, U+200D), which Persian and many
+  emoji are written with, and the variation selectors (U+180B to U+180D,
+  U+180F, U+FE00 to U+FE0F, U+E0100 to U+E01EF), which emoji and the
+  characters of some Japanese names are. The worm GlassWorm hid its code
+  in published VS Code extensions that way in October 2025, in runs of
+  U+E0100 to U+E01EF, which editors drew as nothing
+  ([Snyk](https://snyk.io/articles/defending-against-glassworm/), read
+  2026-12-23). *Built as (b), and changed if answered otherwise* (the
+  choice of the session that builds D570, after the audit of the
+  specification, 2026-12-23): (a) none of them is named. Or (b) each is
+  drawn only where writing uses it, and named elsewhere. A joiner is
+  drawn after a character from U+0600 on that is no joiner, so not
+  between Latin letters. A variation selector is drawn after a character
+  outside ASCII that is neither a selector nor a joiner, and U+FE0F in
+  the keycaps too (`1`, U+FE0F, U+20E3). A hidden run is seen, and
+  Persian, emoji and names stay as they are; a single selector after
+  each of many Chinese characters or emoji stays hidden. Or (c) all are
+  named. Recommended: (b). [verification.md, §124]
+
 - **Q420. How are one room's settings stored?** (Raised 2026-12-21,
   [plans/settings-scopes.md](plans/settings-scopes.md#options).) Sealed
   values with presets added later, sealed values only, presets only with
@@ -5213,6 +5295,9 @@ document in brackets at the end of an entry is the one that raised it.
   recommended, picked by an agent while both are being built. The user
   has not answered and may still take them out. [milestones.md]
 
+  *Answered by the user, 2026-12-23*
+  ([D820](architecture.md#decision-records)): yes.
+
 - **Q480. Does the account's own image stay shown once it is sent?**
   (Raised 2026-12-21 by the second audit of the image previews' spec,
   numbered past those in use on other branches.) An upload still being
@@ -5275,6 +5360,17 @@ document in brackets at the end of an entry is the one that raised it.
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): (a): the image is shown
   with a mark that says it is not encrypted.
+
+- **Q980. A setting not to ask for replied-to messages.** Since D690
+  Kyubi asks the account's own homeserver for the message that a reply
+  on screen answers, when this device does not have it. That tells the
+  homeserver, and nobody else, that the reply was on screen at about
+  that time. Loading a page of messages does not say which of them were
+  looked at; the read receipt says it for a room's newest message, also
+  when it is private. Should there be a setting that leaves such a quote
+  at "not loaded" until one presses a button? Recommended: no setting
+  until somebody asks for one, since the homeserver already learns which
+  rooms are open and what is read to the end. Built without it.
 
 - **Q470. A line above the unread messages.** matrix-sdk-ui can put a
   read marker among a timeline's rows, and since D185 it does, because
@@ -5420,6 +5516,30 @@ document in brackets at the end of an entry is the one that raised it.
   Other clients differ: a muted Discord channel still marks a mention.
   The other reading is a setting, `notifications.mentions_break_quiet`,
   off by default. Recommended: leave it as built until it is missed.
+  [accounts-and-crypto.md] *Answered by the owner, 2026-12-23:* no, and
+  no setting for it. The levels of
+  [D500](architecture.md#decision-records) cover the wish: a mute, timed
+  or not, is silent for mentions too, and who wants them chooses
+  "Mentions and keywords".
+
+- **Q790. Do direct messages notify of everything by default?** (Raised
+  2026-12-23 with [D500](architecture.md#decision-records).) The owner
+  asked for one level for every room, "Mentions and keywords" where
+  nothing is set. Taken word for word, a direct message would then not
+  notify unless it names the user. As built, direct rooms have a default
+  of their own, `notifications.direct_level`, set to "All messages"; set
+  to `same`, they follow the one level. The price: a space whose level
+  is "Mute" does not mute its direct messages. An account's does
+  ([D504](architecture.md#decision-records)). Recommended: keep it.
+  [configuration.md]
+
+- **Q791. Should a room's level reach the user's other clients?**
+  (Raised 2026-12-23 with [D500](architecture.md#decision-records).) As
+  built, a level holds in kyubi alone and the homeserver is told
+  nothing. Kyubi could also write a room's own level as a push rule, so
+  that a phone follows it. The homeserver then learns it, a space's or a
+  profile's level still would not reach the phone, and two places could
+  disagree. Recommended: leave it until it is missed.
   [accounts-and-crypto.md]
 
 - **Q580. Does an invitation raise a notification?** (Raised 2026-12-22
@@ -5467,6 +5587,19 @@ document in brackets at the end of an entry is the one that raised it.
   ([the plan](plans/on-device-data-security.md)), with a line in the
   documentation; a guess about the system would be wrong on the next
   one. Someone with Tails should first try what happens.
+
+- **Q870. Should kyubi download the account's own pictures to check them
+  for metadata?** (Raised 2026-12-23 with
+  [D581](architecture.md#decision-records).) The timeline mostly has a
+  thumbnail, which carries none. (a) Yes, once each, slowly and up to 8
+  MiB: the warning then reaches photos sent from other clients, and the
+  homeserver sees whole files fetched that were only drawn small, which
+  can help it to recognise kyubi. (b) No, look only at files that are
+  here anyway: nothing more is seen, and most such photos are never
+  checked. *Answered by the user, 2026-12-23:* (b), with the download as
+  a button in the privacy dashboard. `privacy.media.check_own` is
+  `downloaded` by default, and kyubi downloads nothing by itself only to
+  check it. The button is not built yet ([TODO.md](../TODO.md)).
 
 - **Q770. Which other moderation acts count as ones the account cannot
   take back?** (Raised 2026-12-22 with
@@ -5654,9 +5787,10 @@ document in brackets at the end of an entry is the one that raised it.
   property test on this in seven of eight runs of 256 cases. The pinned
   inputs and outputs, what the spike covered and what it did not are in
   [research/yaml-lossless-editing.md](research/yaml-lossless-editing.md).
-  The reader is serde-saphyr with YAML 1.2 Core booleans: bare `on`,
-  `off`, `yes` and `no` are strings. Reader and editor agreement no
-  longer matters and was not tested systematically. What follows for the
+  A later yaml-edit is the upstream wait `yaml-edit-indentation`. The
+  reader is serde-saphyr with YAML 1.2 Core booleans: bare `on`, `off`,
+  `yes` and `no` are strings. Reader and editor agreement no longer
+  matters and was not tested systematically. What follows for the
   manifest and for `settings.new_file_format` is Q118.
   *Revised by the owner, 2026-12-01 (D40):* the failures change
   formatting, not meaning, so YAML is editable after all, under a weaker
@@ -6642,7 +6776,9 @@ document in brackets at the end of an entry is the one that raised it.
   only: `set-value` cannot write text, because `accesskit_atspi_common`
   0.19.1 implements no AT-SPI `EditableText`, which xa11y-linux 0.16.2
   writes through (both read in the locked source, 2026-12-03); the Linux
-  tier types the value through the keymap instead.
+  tier types the value through the keymap instead. GPUI's main branch is
+  on accesskit_unix 0.24, whose `accesskit_atspi_common` has it (read
+  2026-12-23; upstream wait `accesskit-editable-text`).
 
 - **Q90.** Do GitHub's Windows runners allow `auditpol` and firewall
   changes, and do Filtering Platform events 5156 and 5157 record
@@ -6865,7 +7001,9 @@ document in brackets at the end of an entry is the one that raised it.
   L874–892). How long does it take, and does it complete, for a backup
   of realistic size against tuwunel; and how does kyubi notice a failed
   download through the public API, to retry it room by room with
-  `download_room_keys_for_room`? [accounts-and-crypto.md]
+  `download_room_keys_for_room`? 0.21.0 has the same comment (read
+  2026-12-23; upstream wait `sdk-backup-download`).
+  [accounts-and-crypto.md]
 
 - **Q125. Late in-room verification events.** In the T1a test
   `sas_verification_between_two_users_verifies_both_identities` (tuwunel
@@ -6996,9 +7134,9 @@ document in brackets at the end of an entry is the one that raised it.
     calling `a11y_update_window_bounds` (or bounding its root node), or
     an Orca that does not clip by an unhelpful rectangle. GPUI's main
     branch bounds its root node since (read 2026-12-22), and the pin,
-    0.3.0, does not, so this waits for the next release
-    ([TODO.md](../TODO.md#accessibility)). No code depends on this
-    answer, so it has no D-record.
+    0.3.0, does not, so this waits for the next release, upstream wait
+    `gpui-root-bounds` ([TODO.md](../TODO.md#accessibility)). No code
+    depends on this answer, so it has no D-record.
 
 - **Q371. Does matrix-sdk 0.20.0 keep a stale reason for an event the
   account's own client later refuses, and does `Room::decrypt_event`
@@ -7061,11 +7199,13 @@ document in brackets at the end of an entry is the one that raised it.
 
 ## Waiting on upstream
 
-- **Q6. arti in process.** arti main widened its `rusqlite` range on
-  2026-11-26. Once that is released, kyubi *could* embed arti in the GUI
-  process. D5 keeps the helper anyway, because of arti's `exit(1)` on an
-  obsolete consensus (arti issue #1932). Revisit when that issue is
-  closed.
+- **Q6. arti in process.** arti 0.49.0 of 2026-12-01 takes `rusqlite`
+  below 0.43, so kyubi *could* embed arti in the GUI process, also with
+  the rusqlite 0.43 of matrix-sdk 0.21 (both are on libsqlite3-sys
+  0.40). The helper stays, because of arti's `exit(1)` on an obsolete
+  consensus (arti issue #1932;
+  [D761](architecture.md#decision-records)). Revisit when that issue is
+  closed (upstream wait `arti-exit`).
 
 - **Q15. An in-memory room-key export and import API.** matrix-sdk
   exposes only file-based `export_room_keys` and `import_room_keys` on
@@ -7095,28 +7235,35 @@ document in brackets at the end of an entry is the one that raised it.
   `org.matrix.msc3381.poll.*`; stable `m.poll.start` becomes
   `MsgLikeKind::Other`. Until it aggregates stable polls, the polls
   module sends unstable identifiers and aggregates stable responses
-  itself. [features-and-mscs.md]
+  itself (upstream wait `sdk-stable-polls`). 0.21.0 is the same (read
+  2026-12-23). [features-and-mscs.md]
 
 - **Q64. Device authorization grant.** matrix-sdk 0.20 has no public API
   to log in with the OAuth device authorization grant (MSC4341, spec
   v1.18); `request_device_authorization` is private and used only by QR
-  login. [features-and-mscs.md]
+  login. matrix-sdk 0.21.0 of 2026-12-17 has one,
+  `OAuth::login_with_device_code` (read 2026-12-23), so this waits only
+  for the bump (upstream wait `sdk-device-code`). [features-and-mscs.md]
 
 - **Q65. MatrixRTC event types in ruma.** ruma-events 0.36 has only
   `m.rtc.notification` and `m.rtc.decline`, so a calls module defines
   its own `EventContent` types until ruma adds `m.rtc.member`,
-  `m.rtc.slot` and `m.rtc.encryption_key`. [features-and-mscs.md]
+  `m.rtc.slot` and `m.rtc.encryption_key` (upstream wait
+  `ruma-rtc-events`). [features-and-mscs.md]
 
 - **Q66. `LiveRegion` in a pinned gpui-component.** It exists on
   gpui-kit main but not in gpui-component 0.11.0 or gpui-base 0.11.0.
   Until a pinned release has it, kyubi carries its own announcer built
-  on `Element::a11y_role` and `write_a11y_info`. [ui-and-keyboard.md,
-  gpui skill]
+  on `Element::a11y_role` and `write_a11y_info`. The pinned
+  gpui-component 1.0.0 has it (`src/live_region.rs`, read 2026-12-23),
+  so what is left is to try it in place of the announcer (upstream wait
+  `gpui-component-live-region`). [ui-and-keyboard.md, gpui skill]
 
 - **Q80. LiveKit's client fields.** LiveKit's signalling sends the OS,
   OS version and device model. Will upstream accept a way to suppress
-  them, or must kyubi fork its signalling crate?
-  [research/privacy-third-party-egress.md]
+  them, or must kyubi fork its signalling crate? `livekit-signaling`
+  0.4.3 still sends them (read 2026-12-23; upstream wait
+  `livekit-client-fields`). [research/privacy-third-party-egress.md]
 
 - **Q123. MSC4268 bundles under exclude-insecure-devices.** With
   `encryption.receive_from` at its default `cross-signed-or-legacy`, an
@@ -7142,8 +7289,10 @@ document in brackets at the end of an entry is the one that raised it.
   promise history. *Since D135 (2026-12-21)* `encryption.receive_from`
   defaults to `any-device`, under which the check above lets the bundle
   in (read in `olm/account.rs`, not tested); the question stands for an
-  account set to `cross-signed-or-legacy` or `cross-signed`.
-  [accounts-and-crypto.md, Route 1]
+  account set to `cross-signed-or-legacy` or `cross-signed` (upstream
+  wait `sdk-history-bundle`; matrix-sdk-crypto 0.21.0 is the same, and
+  matrix-rust-sdk's issue 5770 describes it, open since 2025-10-10, read
+  2026-12-23). [accounts-and-crypto.md, Route 1]
 
 - **Q124. A verification request in a new DM room.**
   `UserIdentity::request_verification` sends its request into the DM
@@ -7266,7 +7415,8 @@ document in brackets at the end of an entry is the one that raised it.
   room without a subscription loses verification messages, and the
   member reload after a `limited` response rotates the key. Adding
   kyubi's trace to #7490 would be an outward post and waits for the
-  owner. [accounts-and-crypto.md, Verification]
+  owner. They are the upstream wait `sdk-late-verification`.
+  [accounts-and-crypto.md, Verification]
 
 - **Q314. Split dividers through UI Automation.** AccessKit reports a
   `Splitter`'s RangeValue as read-only, so on Windows no UIA client can
@@ -7288,12 +7438,13 @@ document in brackets at the end of an entry is the one that raised it.
   both ways. Upstream has it as
   [AccessKit #866](https://github.com/AccessKit/accesskit/issues/866)
   (open, filed 2026-11-18, a one-line fix proposed with tests, no pull
-  request as of 2026-12-14). Until it is fixed and reaches `gpui-pre`,
-  the keyboard (`ctrl-w <`, `>`, `-`, `+`) and AT-SPI move a divider,
-  and a UIA automation client cannot (Narrator, which goes through the
-  same pattern, presumably neither *[inferred, untested]*); the `a11y`
-  tier's contract test expects the refusal on Windows
-  (`UIA_E_INVALIDOPERATION`, weights unchanged) and fails once a step
-  goes through. Wait for the release, patch `accesskit_consumer`
-  meanwhile (a `[patch.crates-io]` entry, which needs a D-record), or
-  something else? [ui-and-keyboard.md, testing-and-automation.md]
+  request as of 2026-12-14; upstream wait `accesskit-splitter`). Until
+  it is fixed and reaches `gpui-pre`, the keyboard (`ctrl-w <`, `>`,
+  `-`, `+`) and AT-SPI move a divider, and a UIA automation client
+  cannot (Narrator, which goes through the same pattern, presumably
+  neither *[inferred, untested]*); the `a11y` tier's contract test
+  expects the refusal on Windows (`UIA_E_INVALIDOPERATION`, weights
+  unchanged) and fails once a step goes through. Wait for the release,
+  patch `accesskit_consumer` meanwhile (a `[patch.crates-io]` entry,
+  which needs a D-record), or something else? [ui-and-keyboard.md,
+  testing-and-automation.md]

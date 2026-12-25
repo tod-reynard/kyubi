@@ -173,6 +173,10 @@ and host with a URL library first. An account whose homeserver is a
   `libsqlite3-sys` with `links = "sqlite3"` at different versions
   (checked 2026-11-28 with `cargo generate-lockfile`). A Tor helper
   process avoids the conflict; re-check on each Arti release.
+  arti-client 0.49 (2026-12-01) takes rusqlite below 0.43, so it
+  resolves with matrix-sdk 0.20 (rusqlite 0.41). It does with 0.21
+  (rusqlite 0.43) too, as two rusqlites on one libsqlite3-sys 0.40
+  (checked 2026-12-23 with `cargo generate-lockfile`).
 
 ## Timeouts with a custom client
 

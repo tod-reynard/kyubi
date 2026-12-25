@@ -15,8 +15,9 @@
 //!   and [`next_end`] when the window has to look again;
 //! - [`quiet_hours_hold`] reads the quiet hours of an (account, room) at a
 //!   local day and minute;
-//! - [`counted_highlights`] and [`account_is_muted`] are what a mute does to
-//!   the total: they go into [`account_counts`];
+//! - [`counted_highlights`] is what a room's mute does to the total, and
+//!   [`mute_holds`] what an account's does: they go into
+//!   [`account_counts`];
 //! - [`why_message`] and [`room_outlook`] answer "Does this notify?", from
 //!   the outcome [`keep_outcome`] keeps of an event decided twice, and from
 //!   what [`classify_rule`] and [`classify_room`] say the push rules mean.
@@ -217,11 +218,6 @@ pub closed spec fn spec_counted(room: RoomCount, now: u64) -> u64 {
     }
 }
 
-/// QT-7. Whether an account is muted: by its setting or by its timed mute.
-pub closed spec fn spec_account_is_muted(setting: bool, mute: Option<Mute>, now: u64) -> bool {
-    setting || spec_mute_holds(mute, now)
-}
-
 /// QT-8. Why a message did or did not notify: what was decided, then that the
 /// account sent it, then the push rule that matches it now.
 pub closed spec fn spec_why_message(facts: MessageFacts) -> Why {
@@ -317,8 +313,6 @@ pub closed spec fn spec_mode_set_by(rule: RuleFacts) -> Option<RoomMode> {
 pub closed spec fn spec_silences_all(s: NotifySettings, quiet: QuietFacts) -> Option<Reason> {
     if !s.enabled {
         Some(Reason::Rule(spec_named_silence(Silence::Disabled, s)))
-    } else if s.muted {
-        Some(Reason::Rule(Silence::Muted))
     } else if s.do_not_disturb {
         Some(Reason::Rule(Silence::DoNotDisturb))
     } else {
@@ -936,8 +930,7 @@ fn named_silence(reason: Silence, s: NotifySettings) -> (named: Silence)
 /// which, with quiet. The first four arguments are
 /// [`decide_notification`](crate::notify::decide_notification)'s, and `quiet`
 /// holds the mutes and quiet hours of the event's (account, room) and the time
-/// now. `s.muted` is `notifications.muted` alone, never [`account_is_muted`]'s
-/// answer, which would name a timed mute as the lasting one.
+/// now.
 ///
 /// - QT-6: what the notification decision silences stays silent for its
 ///   reason, except that disabled notifications are named "do not disturb"
@@ -1045,25 +1038,6 @@ pub fn counted_highlights(rooms: &[RoomCount], now: u64) -> (counted: Vec<u64>)
         at += 1;
     }
     counted
-}
-
-/// Whether an account counts as muted for the total: `setting` is
-/// `notifications.muted`, and `mute` its timed mute.
-///
-/// QT-7: it is while either holds. The answer is for
-/// [`account_counts`](crate::notify::account_counts) alone, never for the
-/// `muted` of the settings a decision takes. The function has no precondition
-/// and never panics.
-pub fn account_is_muted(setting: bool, mute: Option<Mute>, now: u64) -> (muted: bool)
-    ensures
-        muted == spec_account_is_muted(setting, mute, now),
-        setting ==> muted,
-        mute is None ==> muted == setting,
-        mute == Some(Mute::Always) ==> muted,
-        mute matches Some(Mute::Until(end)) ==> (now < end ==> muted),
-        mute matches Some(Mute::Until(end)) ==> (now >= end ==> muted == setting),
-{
-    setting || mute_holds(mute, now)
 }
 
 /// The outcome to keep of an event for an account, from the one kept so far
@@ -1227,8 +1201,6 @@ pub fn why_message(facts: &MessageFacts) -> (why: Why)
 /// account's push rules let through of the room, by [`classify_room`], `s` the
 /// settings resolved for the (account, room), `None` where one of them or of
 /// quiet hours' could not be read, and `quiet` its mutes and quiet hours.
-/// `s.muted` is `notifications.muted` alone, never [`account_is_muted`]'s
-/// answer.
 ///
 /// QT-9: push rules that let nothing through come first. Then settings that
 /// could not be read leave the answer unknown. Then the first of the
@@ -1255,15 +1227,11 @@ pub fn room_outlook(push: RoomPush, s: Option<NotifySettings>, quiet: &QuietFact
             ==> outlook == Outlook::Silent(Reason::Rule(Silence::Disabled))),
         s matches Some(set) ==> (!(outlook is Off) && !set.enabled && set.do_not_disturb ==> outlook
             == Outlook::Silent(Reason::Rule(Silence::DoNotDisturb))),
-        s matches Some(set) ==> (!(outlook is Off) && set.enabled && set.muted ==> outlook
-            == Outlook::Silent(Reason::Rule(Silence::Muted))),
-        s matches Some(set) ==> (!(outlook is Off) && set.enabled && !set.muted
-            && set.do_not_disturb ==> outlook == Outlook::Silent(
-            Reason::Rule(Silence::DoNotDisturb),
-        )),
+        s matches Some(set) ==> (!(outlook is Off) && set.enabled && set.do_not_disturb ==> outlook
+            == Outlook::Silent(Reason::Rule(Silence::DoNotDisturb))),
         // Then quiet, for its own reason.
-        s matches Some(set) ==> (!(outlook is Off) && set.enabled && !set.muted
-            && !set.do_not_disturb ==> match spec_quiet_reason(*quiet) {
+        s matches Some(set) ==> (!(outlook is Off) && set.enabled && !set.do_not_disturb
+            ==> match spec_quiet_reason(*quiet) {
             Some(reason) => outlook == Outlook::Silent(Reason::Quiet(reason)),
             None => !(outlook is Silent),
         }),
@@ -1277,8 +1245,6 @@ pub fn room_outlook(push: RoomPush, s: Option<NotifySettings>, quiet: &QuietFact
         (_, None) => Outlook::Unknown,
         (_, Some(s)) => if !s.enabled {
             Outlook::Silent(Reason::Rule(named_silence(Silence::Disabled, s)))
-        } else if s.muted {
-            Outlook::Silent(Reason::Rule(Silence::Muted))
         } else if s.do_not_disturb {
             Outlook::Silent(Reason::Rule(Silence::DoNotDisturb))
         } else {
@@ -1663,7 +1629,7 @@ pub proof fn lemma_qt6_quiet_only_takes_away(
 /// QT-7. The total, composed with component 10's sums. Each room adds its own
 /// highlights to its account's sum, and nothing while its mute holds. Each
 /// account adds its sum, as the badge holds it, to the total, and nothing
-/// while its setting or its timed mute holds. `counted` is what
+/// while its timed mute holds. `counted` is what
 /// [`counted_highlights`] answers, and `accounts` holds what
 /// [`account_counts`](crate::notify::account_counts) does.
 pub proof fn lemma_qt7_the_total_leaves_out_what_is_muted(
@@ -1672,7 +1638,6 @@ pub proof fn lemma_qt7_the_total_leaves_out_what_is_muted(
     room: nat,
     accounts: Seq<AccountCounts>,
     account: nat,
-    setting: bool,
     mute: Option<Mute>,
     now: u64,
 )
@@ -1681,10 +1646,7 @@ pub proof fn lemma_qt7_the_total_leaves_out_what_is_muted(
         forall|i: int|
             0 <= i < rooms.len() ==> #[trigger] counted[i] == spec_counted(rooms[i], now),
         account < accounts.len(),
-        accounts[account as int] == spec_account_counts(
-            counted,
-            spec_account_is_muted(setting, mute, now),
-        ),
+        accounts[account as int] == spec_account_counts(counted, spec_mute_holds(mute, now)),
     ensures
         spec_sum(counted, 0) == 0,
         room < rooms.len() ==> spec_sum(counted, room + 1) == spec_sum(counted, room) + (
@@ -1694,7 +1656,7 @@ pub proof fn lemma_qt7_the_total_leaves_out_what_is_muted(
             rooms[room as int].highlights as int
         }),
         spec_unmuted_highlights(accounts, account + 1) == spec_unmuted_highlights(accounts, account)
-            + (if setting || spec_mute_holds(mute, now) {
+            + (if spec_mute_holds(mute, now) {
             0
         } else {
             spec_capped(spec_sum(counted, rooms.len())) as int

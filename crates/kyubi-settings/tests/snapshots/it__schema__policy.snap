@@ -318,8 +318,8 @@ expression: s
     "appearance.identity_colours.room_list_unread": {
       "type": "boolean",
       "title": "Room list unread",
-      "description": "The dot on an unread room, and on a folded subspace with one, in the\nroom list. A mention's dot keeps the highlight colour.",
-      "markdownDescription": "The dot on an unread room, and on a folded subspace with one, in the\nroom list. A mention's dot keeps the highlight colour.",
+      "description": "The dot on an unread room, in the room list and on its tab, and on a\nfolded subspace with one. A mention's dot keeps the highlight colour.",
+      "markdownDescription": "The dot on an unread room, in the room list and on its tab, and on a\nfolded subspace with one. A mention's dot keeps the highlight colour.",
       "default": true,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -961,23 +961,64 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "keymap.modal": {
+      "description": "Vim's modes and keys, added to the preset. The message field then\nstarts in Insert, and escape leads to Normal. It takes effect when\nKyubi starts.",
+      "type": "string",
+      "enum": [
+        "none",
+        "vim"
+      ],
+      "enumDescriptions": [
+        "The preset's keys alone.",
+        "Vim's: the composer has Insert, Normal and Visual modes."
+      ],
+      "markdownEnumDescriptions": [
+        "The preset's keys alone.",
+        "Vim's: the composer has Insert, Normal and Visual modes."
+      ],
+      "title": "Modal keys",
+      "markdownDescription": "Vim's modes and keys, added to the preset. The message field then\nstarts in Insert, and `escape` leads to Normal. It takes effect when\nKyubi starts.",
+      "default": "none",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "keymap.modal_scope": {
+      "description": "Everywhere: in the message field, and in lists, messages and for\nwindows too, where a key of the preset that is in Vim's way gives\nway. Or in the message field only. It takes effect when Kyubi\nstarts.",
+      "type": "string",
+      "enum": [
+        "everywhere",
+        "composer_only"
+      ],
+      "enumDescriptions": [
+        "The composer, lists, messages and windows.",
+        "The composer's modes alone."
+      ],
+      "markdownEnumDescriptions": [
+        "The composer, lists, messages and windows.",
+        "The composer's modes alone."
+      ],
+      "title": "Where the modal keys work",
+      "markdownDescription": "Everywhere: in the message field, and in lists, messages and for\nwindows too, where a key of the preset that is in Vim's way gives\nway. Or in the message field only. It takes effect when Kyubi\nstarts.",
+      "default": "everywhere",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "keymap.preset": {
       "description": "The preset the default keymap starts from. Your own keymap file is\napplied over it either way.",
       "type": "string",
       "enum": [
         "kyubi",
-        "standard",
-        "vim-like"
+        "standard"
       ],
       "enumDescriptions": [
         "Single chords for panels and tabs, and one-letter keys for rooms and\nmessages outside text.",
-        "Arrow keys and the usual shortcuts of desktop applications.",
-        "Modal keys in the style of vim: j and k move, i writes, and\nctrl-w leads the panel keys."
+        "Arrow keys and the usual shortcuts of desktop applications."
       ],
       "markdownEnumDescriptions": [
         "Single chords for panels and tabs, and one-letter keys for rooms and\nmessages outside text.",
-        "Arrow keys and the usual shortcuts of desktop applications.",
-        "Modal keys in the style of vim: `j` and `k` move, `i` writes, and\n`ctrl-w` leads the panel keys."
+        "Arrow keys and the usual shortcuts of desktop applications."
       ],
       "title": "Keymap preset",
       "markdownDescription": "The preset the default keymap starts from. Your own keymap file is\napplied over it either way.",
@@ -998,7 +1039,7 @@ expression: s
       "x-kyubi-session": true
     },
     "navigator.rows": {
-      "description": "What each row of the list shows. The latest message is read from\nthis computer; showing it asks no server for anything.",
+      "description": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
       "type": "string",
       "enum": [
         "compact",
@@ -1006,14 +1047,14 @@ expression: s
       ],
       "enumDescriptions": [
         "The room's picture and name, on one line.",
-        "A larger picture, the name, and under it the room's latest message,\ncut to fit."
+        "A larger picture, the name, and under it the room's latest message\nand who sent it, cut to fit."
       ],
       "markdownEnumDescriptions": [
         "The room's picture and name, on one line.",
-        "A larger picture, the name, and under it the room's latest message,\ncut to fit."
+        "A larger picture, the name, and under it the room's latest message\nand who sent it, cut to fit."
       ],
       "title": "Room rows",
-      "markdownDescription": "What each row of the list shows. The latest message is read from\nthis computer; showing it asks no server for anything.",
+      "markdownDescription": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
       "default": "compact",
       "x-kyubi-max-scope": "account",
       "x-kyubi-merge": "replace",
@@ -1142,7 +1183,7 @@ expression: s
       ]
     },
     "notifications.content": {
-      "description": "What a notification shows: generic (\"New message\" and the account's\nlabel), sender (the sender's name as well) or full (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
+      "description": "What a notification shows: generic (\"New message\" and the\naccount), sender (the sender's name as well) or full (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
       "type": "string",
       "enum": [
         "generic",
@@ -1152,15 +1193,15 @@ expression: s
       "enumDescriptions": [
         "\"New message\" and the account's label.",
         "The sender's name as well.",
-        "The message text as well, outside encrypted rooms."
+        "The message text as well. For an encrypted room,\nnotifications.show_encrypted_text decides."
       ],
       "markdownEnumDescriptions": [
         "\"New message\" and the account's label.",
         "The sender's name as well.",
-        "The message text as well, outside encrypted rooms."
+        "The message text as well. For an encrypted room,\n`notifications.show_encrypted_text` decides."
       ],
       "title": "Notification content",
-      "markdownDescription": "What a notification shows: `generic` (\"New message\" and the account's\nlabel), `sender` (the sender's name as well) or `full` (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
+      "markdownDescription": "What a notification shows: `generic` (\"New message\" and the\naccount), `sender` (the sender's name as well) or `full` (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
       "default": "generic",
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
@@ -1175,6 +1216,37 @@ expression: s
           "full"
         ]
       }
+    },
+    "notifications.direct_level": {
+      "description": "The same for direct messages, where the chat has no level of its\nown. With same they follow the level of other rooms. In an account\nwhose level is mute they are silent.",
+      "type": "string",
+      "enum": [
+        "all",
+        "mentions",
+        "quiet",
+        "mute",
+        "same"
+      ],
+      "enumDescriptions": [
+        "Every message.",
+        "Messages that mention you or hold one of your keywords.",
+        "The same, and a chat with other unread messages shows no dot.",
+        "Nothing, and the chat shows no mark.",
+        "As in other rooms."
+      ],
+      "markdownEnumDescriptions": [
+        "Every message.",
+        "Messages that mention you or hold one of your keywords.",
+        "The same, and a chat with other unread messages shows no dot.",
+        "Nothing, and the chat shows no mark.",
+        "As in other rooms."
+      ],
+      "title": "Which direct messages notify",
+      "markdownDescription": "The same for direct messages, where the chat has no level of its\nown. With `same` they follow the level of other rooms. In an account\nwhose level is `mute` they are silent.",
+      "default": "all",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
     },
     "notifications.enabled": {
       "type": "boolean",
@@ -1213,13 +1285,31 @@ expression: s
         "safe": false
       }
     },
-    "notifications.muted": {
-      "type": "boolean",
-      "title": "Mute this account",
-      "description": "Mute this account: it shows no desktop notification and adds nothing\nto the unread total in the window title. Its push rules on the\nhomeserver stay as they are.",
-      "markdownDescription": "Mute this account: it shows no desktop notification and adds nothing\nto the unread total in the window title. Its push rules on the\nhomeserver stay as they are.",
-      "default": false,
-      "x-kyubi-max-scope": "account",
+    "notifications.level": {
+      "description": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; quiet is mentions without the dot\nfor other unread messages. mute for an account silences its direct\nmessages too.",
+      "type": "string",
+      "enum": [
+        "all",
+        "mentions",
+        "quiet",
+        "mute"
+      ],
+      "enumDescriptions": [
+        "Every message.",
+        "Messages that mention you or hold one of your keywords.",
+        "The same, and a room with other unread messages shows no dot.",
+        "Nothing, and the room shows no mark."
+      ],
+      "markdownEnumDescriptions": [
+        "Every message.",
+        "Messages that mention you or hold one of your keywords.",
+        "The same, and a room with other unread messages shows no dot.",
+        "Nothing, and the room shows no mark."
+      ],
+      "title": "Which messages notify",
+      "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
+      "default": "mentions",
+      "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -1374,6 +1464,38 @@ expression: s
       "x-kyubi-max-scope": "account",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
+    },
+    "notifications.show_encrypted_text": {
+      "type": "boolean",
+      "title": "Show the text of encrypted messages",
+      "description": "With the notification content full, show the text of messages from\nencrypted rooms as well. Your operating system then gets that text\ndecrypted and can keep it. When this is off, such a notification\nshows the sender and \"New message\".",
+      "markdownDescription": "With the notification content `full`, show the text of messages from\nencrypted rooms as well. Your operating system then gets that text\ndecrypted and can keep it. When this is off, such a notification\nshows the sender and \"New message\".",
+      "default": true,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
+    "notifications.show_room": {
+      "type": "boolean",
+      "title": "Name the room",
+      "description": "Name the room a message is in, whatever else the notification shows.\nYour operating system can read and keep the name. A room without a\nname of its own, as most direct chats are, is not named.",
+      "markdownDescription": "Name the room a message is in, whatever else the notification shows.\nYour operating system can read and keep the name. A room without a\nname of its own, as most direct chats are, is not named.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
     },
     "privacy.attachments.ffmpeg_path": {
       "type": "string",
@@ -1621,6 +1743,58 @@ expression: s
       "x-kyubi-tags": [
         "privacy",
         "network"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
+    "privacy.media.check_own": {
+      "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
+      "type": "string",
+      "enum": [
+        "never",
+        "downloaded",
+        "fetch"
+      ],
+      "enumDescriptions": [
+        "Never look.",
+        "Look at files that are on this computer anyway.",
+        "Also download pictures you sent to look at them."
+      ],
+      "markdownEnumDescriptions": [
+        "Never look.",
+        "Look at files that are on this computer anyway.",
+        "Also download pictures you sent to look at them."
+      ],
+      "title": "Check your own media for metadata",
+      "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
+      "default": "downloaded",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "default",
+      "x-kyubi-tags": [
+        "privacy",
+        "network"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "never",
+          "downloaded",
+          "fetch"
+        ]
+      }
+    },
+    "privacy.media.mark_exposed": {
+      "type": "boolean",
+      "title": "Mark messages whose media gives something away",
+      "description": "In rooms where you may delete other people's messages, note which\nmessages hold a file with a location, a time, a name, a serial number\nor other hidden data. The note says what kind of thing it is and\nnever what it says, and only you see it. It covers only files that\nare on this computer whole.",
+      "markdownDescription": "In rooms where you may delete other people's messages, note which\nmessages hold a file with a location, a time, a name, a serial number\nor other hidden data. The note says what kind of thing it is and\nnever what it says, and only you see it. It covers only files that\nare on this computer whole.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "default",
+      "x-kyubi-tags": [
+        "privacy"
       ],
       "x-kyubi-safe-order": {
         "safe": false
@@ -2126,8 +2300,8 @@ expression: s
         "identity_colours.room_list_unread": {
           "type": "boolean",
           "title": "Room list unread",
-          "description": "The dot on an unread room, and on a folded subspace with one, in the\nroom list. A mention's dot keeps the highlight colour.",
-          "markdownDescription": "The dot on an unread room, and on a folded subspace with one, in the\nroom list. A mention's dot keeps the highlight colour.",
+          "description": "The dot on an unread room, in the room list and on its tab, and on a\nfolded subspace with one. A mention's dot keeps the highlight colour.",
+          "markdownDescription": "The dot on an unread room, in the room list and on its tab, and on a\nfolded subspace with one. A mention's dot keeps the highlight colour.",
           "default": true,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -2556,8 +2730,8 @@ expression: s
             "room_list_unread": {
               "type": "boolean",
               "title": "Room list unread",
-              "description": "The dot on an unread room, and on a folded subspace with one, in the\nroom list. A mention's dot keeps the highlight colour.",
-              "markdownDescription": "The dot on an unread room, and on a folded subspace with one, in the\nroom list. A mention's dot keeps the highlight colour.",
+              "description": "The dot on an unread room, in the room list and on its tab, and on a\nfolded subspace with one. A mention's dot keeps the highlight colour.",
+              "markdownDescription": "The dot on an unread room, in the room list and on its tab, and on a\nfolded subspace with one. A mention's dot keeps the highlight colour.",
               "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -3286,23 +3460,64 @@ expression: s
     "keymap": {
       "type": "object",
       "properties": {
+        "modal": {
+          "description": "Vim's modes and keys, added to the preset. The message field then\nstarts in Insert, and escape leads to Normal. It takes effect when\nKyubi starts.",
+          "type": "string",
+          "enum": [
+            "none",
+            "vim"
+          ],
+          "enumDescriptions": [
+            "The preset's keys alone.",
+            "Vim's: the composer has Insert, Normal and Visual modes."
+          ],
+          "markdownEnumDescriptions": [
+            "The preset's keys alone.",
+            "Vim's: the composer has Insert, Normal and Visual modes."
+          ],
+          "title": "Modal keys",
+          "markdownDescription": "Vim's modes and keys, added to the preset. The message field then\nstarts in Insert, and `escape` leads to Normal. It takes effect when\nKyubi starts.",
+          "default": "none",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "modal_scope": {
+          "description": "Everywhere: in the message field, and in lists, messages and for\nwindows too, where a key of the preset that is in Vim's way gives\nway. Or in the message field only. It takes effect when Kyubi\nstarts.",
+          "type": "string",
+          "enum": [
+            "everywhere",
+            "composer_only"
+          ],
+          "enumDescriptions": [
+            "The composer, lists, messages and windows.",
+            "The composer's modes alone."
+          ],
+          "markdownEnumDescriptions": [
+            "The composer, lists, messages and windows.",
+            "The composer's modes alone."
+          ],
+          "title": "Where the modal keys work",
+          "markdownDescription": "Everywhere: in the message field, and in lists, messages and for\nwindows too, where a key of the preset that is in Vim's way gives\nway. Or in the message field only. It takes effect when Kyubi\nstarts.",
+          "default": "everywhere",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "preset": {
           "description": "The preset the default keymap starts from. Your own keymap file is\napplied over it either way.",
           "type": "string",
           "enum": [
             "kyubi",
-            "standard",
-            "vim-like"
+            "standard"
           ],
           "enumDescriptions": [
             "Single chords for panels and tabs, and one-letter keys for rooms and\nmessages outside text.",
-            "Arrow keys and the usual shortcuts of desktop applications.",
-            "Modal keys in the style of vim: j and k move, i writes, and\nctrl-w leads the panel keys."
+            "Arrow keys and the usual shortcuts of desktop applications."
           ],
           "markdownEnumDescriptions": [
             "Single chords for panels and tabs, and one-letter keys for rooms and\nmessages outside text.",
-            "Arrow keys and the usual shortcuts of desktop applications.",
-            "Modal keys in the style of vim: `j` and `k` move, `i` writes, and\n`ctrl-w` leads the panel keys."
+            "Arrow keys and the usual shortcuts of desktop applications."
           ],
           "title": "Keymap preset",
           "markdownDescription": "The preset the default keymap starts from. Your own keymap file is\napplied over it either way.",
@@ -3335,7 +3550,7 @@ expression: s
       "type": "object",
       "properties": {
         "rows": {
-          "description": "What each row of the list shows. The latest message is read from\nthis computer; showing it asks no server for anything.",
+          "description": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
           "type": "string",
           "enum": [
             "compact",
@@ -3343,14 +3558,14 @@ expression: s
           ],
           "enumDescriptions": [
             "The room's picture and name, on one line.",
-            "A larger picture, the name, and under it the room's latest message,\ncut to fit."
+            "A larger picture, the name, and under it the room's latest message\nand who sent it, cut to fit."
           ],
           "markdownEnumDescriptions": [
             "The room's picture and name, on one line.",
-            "A larger picture, the name, and under it the room's latest message,\ncut to fit."
+            "A larger picture, the name, and under it the room's latest message\nand who sent it, cut to fit."
           ],
           "title": "Room rows",
-          "markdownDescription": "What each row of the list shows. The latest message is read from\nthis computer; showing it asks no server for anything.",
+          "markdownDescription": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
           "default": "compact",
           "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
@@ -3550,7 +3765,7 @@ expression: s
       "type": "object",
       "properties": {
         "content": {
-          "description": "What a notification shows: generic (\"New message\" and the account's\nlabel), sender (the sender's name as well) or full (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
+          "description": "What a notification shows: generic (\"New message\" and the\naccount), sender (the sender's name as well) or full (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
           "type": "string",
           "enum": [
             "generic",
@@ -3560,15 +3775,15 @@ expression: s
           "enumDescriptions": [
             "\"New message\" and the account's label.",
             "The sender's name as well.",
-            "The message text as well, outside encrypted rooms."
+            "The message text as well. For an encrypted room,\nnotifications.show_encrypted_text decides."
           ],
           "markdownEnumDescriptions": [
             "\"New message\" and the account's label.",
             "The sender's name as well.",
-            "The message text as well, outside encrypted rooms."
+            "The message text as well. For an encrypted room,\n`notifications.show_encrypted_text` decides."
           ],
           "title": "Notification content",
-          "markdownDescription": "What a notification shows: `generic` (\"New message\" and the account's\nlabel), `sender` (the sender's name as well) or `full` (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
+          "markdownDescription": "What a notification shows: `generic` (\"New message\" and the\naccount), `sender` (the sender's name as well) or `full` (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
           "default": "generic",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -3583,6 +3798,37 @@ expression: s
               "full"
             ]
           }
+        },
+        "direct_level": {
+          "description": "The same for direct messages, where the chat has no level of its\nown. With same they follow the level of other rooms. In an account\nwhose level is mute they are silent.",
+          "type": "string",
+          "enum": [
+            "all",
+            "mentions",
+            "quiet",
+            "mute",
+            "same"
+          ],
+          "enumDescriptions": [
+            "Every message.",
+            "Messages that mention you or hold one of your keywords.",
+            "The same, and a chat with other unread messages shows no dot.",
+            "Nothing, and the chat shows no mark.",
+            "As in other rooms."
+          ],
+          "markdownEnumDescriptions": [
+            "Every message.",
+            "Messages that mention you or hold one of your keywords.",
+            "The same, and a chat with other unread messages shows no dot.",
+            "Nothing, and the chat shows no mark.",
+            "As in other rooms."
+          ],
+          "title": "Which direct messages notify",
+          "markdownDescription": "The same for direct messages, where the chat has no level of its\nown. With `same` they follow the level of other rooms. In an account\nwhose level is `mute` they are silent.",
+          "default": "all",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
         },
         "enabled": {
           "type": "boolean",
@@ -3621,13 +3867,31 @@ expression: s
             "safe": false
           }
         },
-        "muted": {
-          "type": "boolean",
-          "title": "Mute this account",
-          "description": "Mute this account: it shows no desktop notification and adds nothing\nto the unread total in the window title. Its push rules on the\nhomeserver stay as they are.",
-          "markdownDescription": "Mute this account: it shows no desktop notification and adds nothing\nto the unread total in the window title. Its push rules on the\nhomeserver stay as they are.",
-          "default": false,
-          "x-kyubi-max-scope": "account",
+        "level": {
+          "description": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; quiet is mentions without the dot\nfor other unread messages. mute for an account silences its direct\nmessages too.",
+          "type": "string",
+          "enum": [
+            "all",
+            "mentions",
+            "quiet",
+            "mute"
+          ],
+          "enumDescriptions": [
+            "Every message.",
+            "Messages that mention you or hold one of your keywords.",
+            "The same, and a room with other unread messages shows no dot.",
+            "Nothing, and the room shows no mark."
+          ],
+          "markdownEnumDescriptions": [
+            "Every message.",
+            "Messages that mention you or hold one of your keywords.",
+            "The same, and a room with other unread messages shows no dot.",
+            "Nothing, and the room shows no mark."
+          ],
+          "title": "Which messages notify",
+          "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
+          "default": "mentions",
+          "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -3782,6 +4046,38 @@ expression: s
           "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
+        },
+        "show_encrypted_text": {
+          "type": "boolean",
+          "title": "Show the text of encrypted messages",
+          "description": "With the notification content full, show the text of messages from\nencrypted rooms as well. Your operating system then gets that text\ndecrypted and can keep it. When this is off, such a notification\nshows the sender and \"New message\".",
+          "markdownDescription": "With the notification content `full`, show the text of messages from\nencrypted rooms as well. Your operating system then gets that text\ndecrypted and can keep it. When this is off, such a notification\nshows the sender and \"New message\".",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
+        "show_room": {
+          "type": "boolean",
+          "title": "Name the room",
+          "description": "Name the room a message is in, whatever else the notification shows.\nYour operating system can read and keep the name. A room without a\nname of its own, as most direct chats are, is not named.",
+          "markdownDescription": "Name the room a message is in, whatever else the notification shows.\nYour operating system can read and keep the name. A room without a\nname of its own, as most direct chats are, is not named.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
         }
       },
       "additionalProperties": false
@@ -4035,6 +4331,58 @@ expression: s
           "x-kyubi-tags": [
             "privacy",
             "network"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
+        "media.check_own": {
+          "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
+          "type": "string",
+          "enum": [
+            "never",
+            "downloaded",
+            "fetch"
+          ],
+          "enumDescriptions": [
+            "Never look.",
+            "Look at files that are on this computer anyway.",
+            "Also download pictures you sent to look at them."
+          ],
+          "markdownEnumDescriptions": [
+            "Never look.",
+            "Look at files that are on this computer anyway.",
+            "Also download pictures you sent to look at them."
+          ],
+          "title": "Check your own media for metadata",
+          "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
+          "default": "downloaded",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "default",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "never",
+              "downloaded",
+              "fetch"
+            ]
+          }
+        },
+        "media.mark_exposed": {
+          "type": "boolean",
+          "title": "Mark messages whose media gives something away",
+          "description": "In rooms where you may delete other people's messages, note which\nmessages hold a file with a location, a time, a name, a serial number\nor other hidden data. The note says what kind of thing it is and\nnever what it says, and only you see it. It covers only files that\nare on this computer whole.",
+          "markdownDescription": "In rooms where you may delete other people's messages, note which\nmessages hold a file with a location, a time, a name, a serial number\nor other hidden data. The note says what kind of thing it is and\nnever what it says, and only you see it. It covers only files that\nare on this computer whole.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "default",
+          "x-kyubi-tags": [
+            "privacy"
           ],
           "x-kyubi-safe-order": {
             "safe": false
@@ -4386,6 +4734,58 @@ expression: s
               "x-kyubi-tags": [
                 "privacy",
                 "network"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
+            "check_own": {
+              "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
+              "type": "string",
+              "enum": [
+                "never",
+                "downloaded",
+                "fetch"
+              ],
+              "enumDescriptions": [
+                "Never look.",
+                "Look at files that are on this computer anyway.",
+                "Also download pictures you sent to look at them."
+              ],
+              "markdownEnumDescriptions": [
+                "Never look.",
+                "Look at files that are on this computer anyway.",
+                "Also download pictures you sent to look at them."
+              ],
+              "title": "Check your own media for metadata",
+              "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
+              "default": "downloaded",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy",
+                "network"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "never",
+                  "downloaded",
+                  "fetch"
+                ]
+              }
+            },
+            "mark_exposed": {
+              "type": "boolean",
+              "title": "Mark messages whose media gives something away",
+              "description": "In rooms where you may delete other people's messages, note which\nmessages hold a file with a location, a time, a name, a serial number\nor other hidden data. The note says what kind of thing it is and\nnever what it says, and only you see it. It covers only files that\nare on this computer whole.",
+              "markdownDescription": "In rooms where you may delete other people's messages, note which\nmessages hold a file with a location, a time, a name, a serial number\nor other hidden data. The note says what kind of thing it is and\nnever what it says, and only you see it. It covers only files that\nare on this computer whole.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy"
               ],
               "x-kyubi-safe-order": {
                 "safe": false

@@ -2261,6 +2261,7 @@ impl Workspace {
             .or_else(|| self.thread_composer(flow.panel));
         if let Some(composer) = composer {
             composer.update(cx, |state, cx| state.set_value("", window, cx));
+            self.vim.refilled(composer.entity_id());
         }
         if let Some(ui) = self.timeline_ui.get_mut(&raw) {
             ui.reply_to = None;

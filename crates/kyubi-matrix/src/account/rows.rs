@@ -19,13 +19,17 @@
 //! source shows it ([features-and-mscs.md, Renderer registry](../../../../docs/features-and-mscs.md#renderer-registry)).
 //! It is never in a row's `Debug` output, a label, a snapshot or a log.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 
+use eyeball_im::VectorDiff;
+use futures_util::{StreamExt as _, stream};
 use kyubi_core::key_pool::{OwnDecryption, PoolResult, RowStanding, row_standing};
+pub use kyubi_core::replied::{QuoteShown, Quoted};
 use kyubi_core::rich_text::HtmlToken;
 pub use kyubi_core::room_list::Membership;
 use kyubi_core::room_list::room_facts;
+use kyubi_core::text_file::{TextClaim, text_claim};
 use matrix_sdk::notification_settings::RoomNotificationMode;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType};
@@ -51,6 +55,9 @@ use super::latest::{Latest, latest};
 pub use super::mentions::SentAs;
 use super::polls::PollRelations;
 use super::previews::{PreviewFiles, PreviewKey, unsent};
+pub use super::quotes::QuoteText;
+use super::quotes::Quotes;
+use super::reactions::Reacted;
 use super::threads::{ThreadInfo, ThreadKey};
 use crate::key_pool::{PooledContent, item_own};
 use crate::markdown::EMOTICON;
@@ -278,36 +285,80 @@ pub enum Divider {
     Start,
 }
 
-/// The message a row replies to, as much of it as the timeline holds.
+/// The message a row replies to, as a quote over the row shows it (D691).
 #[derive(Clone, PartialEq, Eq)]
 pub struct ReplyPreview {
-    /// The sender, when the SDK has the event.
+    /// What the UI has the message looked for by, and where that stands
+    /// (`super::quotes`); `None` where the row's own timeline has loaded it.
+    pub quoted: Option<Quoted>,
+    /// What the quote shows: the core's answer (RP-9).
+    pub shown: QuoteShown,
+    /// The sender, where the message can be shown or cannot be decrypted.
     pub sender: Option<UserKey>,
     /// The sender's display name, or the user ID when there is none; empty
-    /// when the SDK does not have the event.
+    /// without a sender.
     pub sender_name: String,
+    /// Whether `sender_name` is the user ID, for want of a display name, and
+    /// so drawn as an identifier (D123) and in no label (D92).
+    pub named_by_id: bool,
     /// The sender's avatar and colour seed.
     pub face: Face,
-    /// The message's text, or [`SPOILER_TEXT`] for one that may hold a
-    /// spoiler; `None` when the SDK does not have the event or it has no
-    /// text.
-    pub body: Option<String>,
+    /// What the message says, where it can be shown.
+    pub text: Option<QuoteText>,
+    /// The account of the key pool that decrypted it, where that was not
+    /// this one (D46), and the room as that account's actor names it.
+    pub by: Option<(AcctId, RoomKey)>,
+}
+
+impl Default for ReplyPreview {
+    /// A message of which nothing is known yet.
+    fn default() -> Self {
+        Self {
+            quoted: None,
+            shown: QuoteShown::Loading,
+            sender: None,
+            sender_name: String::new(),
+            named_by_id: false,
+            face: Face::default(),
+            text: None,
+            by: None,
+        }
+    }
+}
+
+/// The name of what a quote shows, for a log or a snapshot.
+#[must_use]
+pub const fn quote_name(shown: QuoteShown) -> &'static str {
+    match shown {
+        QuoteShown::Loading => "loading",
+        QuoteShown::Own => "own",
+        QuoteShown::Pooled => "pooled",
+        QuoteShown::Undecryptable => "undecryptable",
+        QuoteShown::Deleted => "deleted",
+        QuoteShown::Ignored => "ignored",
+        QuoteShown::Refused => "refused",
+        QuoteShown::Failed => "failed",
+    }
 }
 
 impl std::fmt::Debug for ReplyPreview {
     /// Without the sender's name and the text.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ReplyPreview")
+            .field("quote", &self.quoted.map(|quoted| quoted.number))
+            .field("shown", &quote_name(self.shown))
             .field("sender", &self.sender)
-            .field("has_body", &self.body.is_some())
+            .field("text", &self.text)
+            .field("by", &self.by)
             .finish_non_exhaustive()
     }
 }
 
-/// One reaction key under a message, with who used it.
+/// One reaction under a message, with who sent it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Reaction {
-    /// The reaction key, such as an emoji.
+    /// What it is shown and sent as: the emoji where a key it was sent with
+    /// is one or names one (D513), and else that key.
     pub key: String,
     /// How many users sent it.
     pub count: usize,
@@ -601,6 +652,9 @@ pub struct RowFile {
     pub bytes: Option<u64>,
     /// Whether the message's body is a caption, and not the file's name.
     pub captioned: bool,
+    /// Whether it claims to be text, by the core's `text_claim`: nothing but
+    /// a file (`m.file`) does. Its bytes decide whether it is (D570).
+    pub text: TextClaim,
 }
 
 impl std::fmt::Debug for RowFile {
@@ -816,6 +870,11 @@ impl Person {
         }
     }
 
+    /// Their user ID: text to draw only (D92).
+    pub fn user_id(&self) -> &str {
+        self.id.as_deref().unwrap_or(&self.name)
+    }
+
     /// Their display name, for a label: `None` where `name` is their user
     /// ID, which no label carries (D92, D25).
     pub fn display_name(&self) -> Option<&str> {
@@ -1019,6 +1078,9 @@ impl std::fmt::Debug for TimelineRow {
 #[derive(Clone, Default)]
 pub struct Keys {
     inner: Arc<Mutex<KeysInner>>,
+    /// The messages that replies answer and their timelines have not
+    /// loaded.
+    quotes: Quotes,
 }
 
 #[derive(Default)]
@@ -1033,9 +1095,14 @@ struct KeysInner {
     /// name one file with other keys or sizes are two previews.
     previews: HashMap<String, PreviewKey>,
     preview_files: HashMap<PreviewKey, Arc<PreviewFiles>>,
+    /// The messages seen to hold each file.
+    file_events: HashMap<FileKey, HashSet<OwnedEventId>>,
     /// By everything the event says of the file, as `previews` is.
-    files: HashMap<String, FileKey>,
+    /// The mark says whether the file claims to be text (`Keys::text_file`).
+    files: HashMap<(String, bool), FileKey>,
     sent_files: HashMap<FileKey, Arc<SentFile>>,
+    /// The files that claim to be text.
+    text_files: HashSet<FileKey>,
     /// The events of list entries that were opened on their own.
     opened: HashMap<RowKey, OwnedEventId>,
     /// The account's own devices, as its homeserver lists them.
@@ -1049,6 +1116,9 @@ struct KeysInner {
     /// Per room: the key of the row that last stood for an event in the
     /// room's live timeline ([`Keys::carry`]).
     live: HashMap<(RoomKey, OwnedEventId), RowKey>,
+    /// Per room: the key of the row that stands for an event in its thread's
+    /// timeline, however often that is built ([`Keys::row`]).
+    threaded: HashMap<(RoomKey, OwnedEventId), RowKey>,
     next: u64,
 }
 
@@ -1060,13 +1130,34 @@ impl KeysInner {
 }
 
 impl Keys {
+    /// The account's replied-to messages that no timeline has loaded.
+    pub(super) fn quotes(&self) -> &Quotes {
+        &self.quotes
+    }
+
+    /// A key for a message that no timeline has loaded, which no row of one
+    /// ever gets.
+    pub(super) fn quote_row(&self) -> RowKey {
+        RowKey(self.inner.lock().unwrap().fresh())
+    }
+
     /// Forgets the rows, for the account's next actor: it numbers its
     /// timelines' items from 0 again, so a row of it would otherwise get the
     /// key of another event. The keys of rooms, people, files and devices
     /// stay, and so does which row last stood for an event, from which
     /// [`Self::carry`] tells the window what its rows have become.
-    pub(super) fn forget_rows(&self) {
+    fn forget_rows(&self) {
         self.inner.lock().unwrap().rows.clear();
+    }
+
+    /// The keys for the account's next actor, without the rows, and with
+    /// the replied-to messages for its runner to look for anew.
+    pub(super) fn next(self) -> Self {
+        self.forget_rows();
+        Self {
+            quotes: self.quotes.next(),
+            ..self
+        }
     }
 
     /// The event of list entry `entry`, which was looked up as `event` just
@@ -1176,7 +1267,18 @@ impl Keys {
 
     /// The key of a message's `file`, made on first sight.
     pub fn file(&self, file: SentFile) -> FileKey {
-        let named = file.named();
+        self.file_as(file, false)
+    }
+
+    /// [`Self::file`] for a file that claims to be text, by the core's
+    /// `text_claim` of the name and the type its sender gives it: only such
+    /// a file is read as text (D570).
+    pub fn text_file(&self, file: SentFile) -> FileKey {
+        self.file_as(file, true)
+    }
+
+    fn file_as(&self, file: SentFile, text: bool) -> FileKey {
+        let named = (file.named(), text);
         let mut inner = self.inner.lock().unwrap();
         if let Some(key) = inner.files.get(&named) {
             return *key;
@@ -1184,12 +1286,36 @@ impl Keys {
         let key = FileKey(inner.fresh());
         inner.files.insert(named, key);
         inner.sent_files.insert(key, Arc::new(file));
+        if text {
+            inner.text_files.insert(key);
+        }
         key
+    }
+
+    /// Whether `key` is that of a file that claims to be text.
+    pub(crate) fn claims_text(&self, key: FileKey) -> bool {
+        self.inner.lock().unwrap().text_files.contains(&key)
     }
 
     /// The file a key names, if it was made here.
     pub(crate) fn sent_file(&self, key: FileKey) -> Option<Arc<SentFile>> {
         self.inner.lock().unwrap().sent_files.get(&key).cloned()
+    }
+
+    /// Notes that the message `event` holds the file `key`.
+    pub fn holds(&self, event: &EventId, key: FileKey) {
+        let mut inner = self.inner.lock().unwrap();
+        let events = inner.file_events.entry(key).or_default();
+        if !events.contains(event) {
+            events.insert(event.to_owned());
+        }
+    }
+
+    /// The messages seen to hold the file `key`.
+    pub(crate) fn holders(&self, key: FileKey) -> Vec<OwnedEventId> {
+        let inner = self.inner.lock().unwrap();
+        let events = inner.file_events.get(&key);
+        events.into_iter().flatten().cloned().collect()
     }
 
     /// Names the account's own user.
@@ -1222,18 +1348,43 @@ impl Keys {
         }
     }
 
-    /// The key of a timeline item's unique ID in `room`'s timeline, made on
-    /// first sight. `generation` counts the times the room's timeline was
-    /// built: a rebuilt timeline numbers its items from 0 again, so its
-    /// rows get keys of their own rather than the keys of other events.
-    pub(crate) fn row(&self, room: RoomKey, generation: u64, unique: &str) -> RowKey {
+    /// The key of `item` in the timeline of `room` that `generation` names,
+    /// made on first sight. A timeline that is built again has another
+    /// generation, since it numbers its items from 0 again: a key of the
+    /// one before never names another event.
+    ///
+    /// In a thread's timeline an event keeps its key when the timeline is
+    /// built again, so that a row the UI holds is still the same message.
+    pub(crate) fn row(&self, room: RoomKey, generation: u64, item: &TimelineItem) -> RowKey {
+        let event = item.as_event().and_then(EventTimelineItem::event_id);
+        self.row_named(room, generation, &item.unique_id().0, event)
+    }
+
+    /// [`Self::row`] of the item with the unique ID `unique`, which shows
+    /// `event`, if the server knows it already.
+    fn row_named(
+        &self,
+        room: RoomKey,
+        generation: u64,
+        unique: &str,
+        event: Option<&EventId>,
+    ) -> RowKey {
         let mut inner = self.inner.lock().unwrap();
         let id = (room, generation, unique.to_owned());
-        if let Some(key) = inner.rows.get(&id) {
-            return *key;
+        let event = event
+            .filter(|_| super::threads::is_thread(generation))
+            .map(|event| (room, event.to_owned()));
+        let known = inner.rows.get(&id).copied();
+        let before = event.as_ref().and_then(|e| inner.threaded.get(e).copied());
+        let key = known.or(before).unwrap_or_else(|| RowKey(inner.fresh()));
+        if known.is_none() {
+            inner.rows.insert(id, key);
         }
-        let key = RowKey(inner.fresh());
-        inner.rows.insert(id, key);
+        // An event that was on its way when its row was first seen has a
+        // name only now.
+        if let Some(event) = event.filter(|_| before != Some(key)) {
+            inner.threaded.insert(event, key);
+        }
         key
     }
 
@@ -1273,9 +1424,40 @@ pub(super) fn others_avatar(direct_targets: usize, heroes: &[RoomHero]) -> Optio
     }
 }
 
-/// Converts a room-list item. A direct room with one other person and no
-/// avatar of its own has theirs, as its name is theirs.
-pub fn entry(keys: &Keys, item: &RoomListItem) -> RoomEntry {
+/// How many rooms' latest messages are named at once: each reads the store
+/// a few times.
+const NAMED_AT_ONCE: usize = 16;
+
+/// Converts changes of a room list, in order. The names of those who sent
+/// the rooms' latest messages are read from the account's store first
+/// (D452), and nothing is asked of the homeserver.
+pub(super) async fn entries(
+    keys: &Keys,
+    diffs: Vec<VectorDiff<RoomListItem>>,
+) -> Vec<VectorDiff<RoomEntry>> {
+    let mut items = Vec::new();
+    for diff in &diffs {
+        diff.clone().map(|item| items.push(item));
+    }
+    let mut named: VecDeque<Option<Latest>> = stream::iter(items)
+        .map(|item| {
+            let keys = keys.clone();
+            async move { latest(&keys, &item).await }
+        })
+        .buffered(NAMED_AT_ONCE)
+        .collect()
+        .await;
+    // The same changes are gone through in the same order as above.
+    diffs
+        .into_iter()
+        .map(|diff| diff.map(|item| entry(keys, &item, named.pop_front().flatten())))
+        .collect()
+}
+
+/// Converts a room-list item, with its `latest` message. A direct room with
+/// one other person and no avatar of its own has theirs, as its name is
+/// theirs.
+fn entry(keys: &Keys, item: &RoomListItem, latest: Option<Latest>) -> RoomEntry {
     let avatar = item
         .avatar_url()
         .or_else(|| others_avatar(item.direct_targets_length(), item.clone_info().heroes()));
@@ -1301,7 +1483,7 @@ pub fn entry(keys: &Keys, item: &RoomListItem) -> RoomEntry {
             .canonical_alias()
             .map_or_else(|| item.room_id().to_string(), |alias| alias.to_string()),
         direct_with: direct_with(item),
-        latest: latest(item),
+        latest,
     }
 }
 
@@ -1597,20 +1779,29 @@ fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
                 name: content.body.clone(),
                 bytes,
                 pending: false,
+                own: event.is_own(),
+                // Mostly a pack's and sent many times: looked at when it is
+                // asked for, and not fetched for it (D581).
+                picture: false,
             }),
             kind: FileKind::Image,
             name: Arc::from(content.body.as_str()),
             bytes,
             captioned: false,
+            text: TextClaim::Nothing,
         });
     }
     let message = event.content().as_message()?;
-    let (kind, source, name, bytes, captioned) = match message.msgtype() {
+    let (kind, source, name, bytes, mime, captioned) = match message.msgtype() {
         MessageType::Image(content) => (
             FileKind::Image,
             &content.source,
             content.filename(),
             content.info.as_deref().and_then(|info| info.size),
+            content
+                .info
+                .as_deref()
+                .and_then(|info| info.mimetype.as_deref()),
             content.caption().is_some(),
         ),
         MessageType::Video(content) => (
@@ -1618,6 +1809,10 @@ fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
             &content.source,
             content.filename(),
             content.info.as_deref().and_then(|info| info.size),
+            content
+                .info
+                .as_deref()
+                .and_then(|info| info.mimetype.as_deref()),
             content.caption().is_some(),
         ),
         MessageType::Audio(content) => (
@@ -1625,6 +1820,10 @@ fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
             &content.source,
             content.filename(),
             content.info.as_deref().and_then(|info| info.size),
+            content
+                .info
+                .as_deref()
+                .and_then(|info| info.mimetype.as_deref()),
             content.caption().is_some(),
         ),
         MessageType::File(content) => (
@@ -1632,22 +1831,46 @@ fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
             &content.source,
             content.filename(),
             content.info.as_deref().and_then(|info| info.size),
+            content
+                .info
+                .as_deref()
+                .and_then(|info| info.mimetype.as_deref()),
             content.caption().is_some(),
         ),
         _ => return None,
     };
     let bytes = bytes.map(u64::from);
+    let text = match message.msgtype() {
+        MessageType::File(content) => {
+            let declared = content.info.as_deref();
+            let declared = declared.and_then(|info| info.mimetype.as_deref());
+            text_claim(name, declared.unwrap_or_default())
+        }
+        _ => TextClaim::Nothing,
+    };
+    let sent = SentFile {
+        source: source.clone(),
+        name: name.to_owned(),
+        bytes,
+        pending: event.is_local_echo() && unsent(source),
+        own: event.is_own(),
+        picture: super::downloads::declares_picture(kind, mime),
+    };
+    let key = if text == TextClaim::Nothing {
+        keys.file(sent)
+    } else {
+        keys.text_file(sent)
+    };
+    if let Some(event) = event.event_id() {
+        keys.holds(event, key);
+    }
     Some(RowFile {
-        file: keys.file(SentFile {
-            source: source.clone(),
-            name: name.to_owned(),
-            bytes,
-            pending: event.is_local_echo() && unsent(source),
-        }),
+        file: key,
         kind,
         name: Arc::from(name),
         bytes,
         captioned,
+        text,
     })
 }
 
@@ -1680,7 +1903,7 @@ pub fn row(
     item: &Arc<TimelineItem>,
     pool: Option<PoolEntry>,
 ) -> TimelineRow {
-    let key = keys.row(room, generation, &item.unique_id().0);
+    let key = keys.row(room, generation, item);
     let Some(event) = item.as_event() else {
         return TimelineRow {
             key,
@@ -1798,7 +2021,7 @@ pub fn row(
         face,
         mention: event.is_highlighted(),
         edited: edited(event.content()),
-        reply: reply(keys, event.content()).map(Arc::new),
+        reply: reply(keys, room, event.content()).map(Arc::new),
         reactions: reactions(keys, event),
         readers: Vec::new(),
     }
@@ -1831,6 +2054,17 @@ fn person(
     }
 }
 
+/// [`person`], as a [`Person`].
+pub(super) fn person_of(keys: &Keys, user: &UserId, profile: &TimelineDetails<Profile>) -> Person {
+    let (name, id, face) = person(keys, user, profile);
+    Person {
+        user: keys.user(user),
+        name,
+        id,
+        face,
+    }
+}
+
 /// Whether a message was edited, as the SDK aggregated it.
 fn edited(content: &TimelineItemContent) -> bool {
     content
@@ -1839,39 +2073,26 @@ fn edited(content: &TimelineItemContent) -> bool {
 }
 
 /// The preview of the message an event replies to, if it is a reply. The
-/// SDK fills it from the timeline's own items; nothing is asked of the
-/// server for one that is not there.
-fn reply(keys: &Keys, content: &TimelineItemContent) -> Option<ReplyPreview> {
-    let InReplyToDetails { event, .. } = content.in_reply_to()?;
-    let TimelineDetails::Ready(event) = event else {
-        return Some(ReplyPreview {
-            sender: None,
-            sender_name: String::new(),
-            face: Face::default(),
-            body: None,
-        });
-    };
-    let (sender_name, _, face) = person(keys, &event.sender, &event.sender_profile);
-    let body = quoted(&event.content);
-    Some(ReplyPreview {
-        sender: Some(keys.user(&event.sender)),
-        sender_name,
-        face,
-        body,
+/// SDK fills it from the timeline's own items; for one that is not there it
+/// is what the account has found of it so far ([`Quotes::preview`]).
+fn reply(keys: &Keys, room: RoomKey, content: &TimelineItemContent) -> Option<ReplyPreview> {
+    let InReplyToDetails { event_id, event } = content.in_reply_to()?;
+    Some(match event {
+        TimelineDetails::Ready(event) => keys.quotes.loaded(keys, &event_id, &event),
+        _ => keys.quotes.preview(keys, room, &event_id),
     })
 }
 
-/// The reactions to an event, as the SDK aggregated them and in its order.
-/// Who sent each is filled in by `account::readers`.
+/// The reactions to an event, in the SDK's order, those that mean one emoji
+/// together (D513). Who sent each is filled in by `account::readers`.
 fn reactions(keys: &Keys, event: &EventTimelineItem) -> Vec<Reaction> {
     let own = keys.inner.lock().unwrap().own.clone();
-    event
-        .reactions()
-        .iter()
-        .map(|(key, senders)| Reaction {
-            key: key.clone(),
-            count: senders.len(),
-            own: own.as_ref().is_some_and(|own| senders.contains_key(own)),
+    Reacted::to(event, own.as_deref())
+        .shown()
+        .map(|(key, one)| Reaction {
+            key: key.to_owned(),
+            count: one.people.len(),
+            own: one.own,
             image: picture(keys, key),
             others: Vec::new(),
         })
@@ -1931,8 +2152,8 @@ mod tests {
         let event = owned_event_id!("$one:example.org");
         let other = owned_event_id!("$two:example.org");
         let (room, elsewhere) = (RoomKey(1), RoomKey(2));
-        let first = keys.row(room, 0, "item-0");
-        let rebuilt = keys.row(room, 1, "item-0");
+        let first = keys.row_named(room, 0, "item-0", Some(&event));
+        let rebuilt = keys.row_named(room, 1, "item-0", Some(&event));
         assert_ne!(
             first, rebuilt,
             "a new generation's item has a key of its own"
@@ -1943,5 +2164,34 @@ mod tests {
         assert_eq!(keys.carry(room, &event, rebuilt), None, "once");
         assert_eq!(keys.carry(elsewhere, &event, first), None, "another room");
         assert_eq!(keys.carry(room, &other, first), None, "another event");
+    }
+
+    /// B614: an event of a thread keeps its row's key when the thread's
+    /// timeline is built again and numbers its items anew, also one that was
+    /// on its way when its row was first seen. No other row has that key.
+    #[test]
+    fn a_thread_s_event_keeps_its_key() {
+        let keys = Keys::default();
+        let room = RoomKey(1);
+        let root = owned_event_id!("$root:example.org");
+        let one = owned_event_id!("$one:example.org");
+        let two = owned_event_id!("$two:example.org");
+        let build = |n| super::super::threads::generation(n);
+        let row = |n, unique, event: Option<&super::EventId>| {
+            keys.row_named(room, build(n), unique, event)
+        };
+        let first = row(1, "0", Some(&root));
+        let day = row(1, "1", None);
+        let earlier = row(1, "2", Some(&one));
+        let sending = row(1, "3", None);
+        assert_eq!(row(1, "3", Some(&two)), sending, "it has arrived");
+
+        assert_eq!(row(2, "0", Some(&root)), first);
+        assert_eq!(row(2, "1", Some(&one)), earlier);
+        assert_eq!(row(2, "2", Some(&two)), sending);
+        assert_eq!(row(2, "2", Some(&two)), sending, "asked again");
+        assert_ne!(row(2, "3", None), day);
+        let live = keys.row_named(room, 0, "0", Some(&root));
+        assert_ne!(live, first, "the room's own row is another");
     }
 }

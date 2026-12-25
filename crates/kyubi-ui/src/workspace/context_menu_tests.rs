@@ -34,7 +34,10 @@ fn menu(
 }
 
 /// The entries of the open menu.
-fn entries(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<&'static str> {
+pub(super) fn entries(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> Vec<&'static str> {
     menu(workspace, cx).map_or_default(|(entries, _)| entries)
 }
 
@@ -119,7 +122,10 @@ fn focused(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (u64, u
 }
 
 /// The centre's root split: its name and its weights.
-fn split(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (String, Vec<u32>) {
+pub(super) fn split(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> (String, Vec<u32>) {
     cx.update(|_, cx| {
         let layout = &workspace.read(cx).layout;
         let root = layout.root(Region::Centre).expect("the centre has a tree");
@@ -396,6 +402,7 @@ fn a_rooms_menu_opens_it(cx: &mut TestAppContext) {
                 "manage",
                 "search",
                 "info",
+                "levels",
                 "mute",
                 "why",
                 "settings",
@@ -451,7 +458,7 @@ fn a_menu_is_used_by_keys(cx: &mut TestAppContext) {
     // The navigator has the keys again.
     press(cx, "j .");
     press(cx, "up");
-    assert_eq!(menu(&workspace, cx).map(|m| m.1), Some(12), "wraps");
+    assert_eq!(menu(&workspace, cx).map(|m| m.1), Some(13), "wraps");
     press(cx, "down down enter");
     assert_eq!(menu(&workspace, cx), None);
     assert_eq!(open(&workspace, cx), [(2, false)], "in a new tab");
@@ -671,6 +678,7 @@ fn docks_and_accounts_have_menus(cx: &mut TestAppContext) {
         "connection",
         "devices",
         "verify",
+        "settings",
         "mute",
         "manage",
         "remove",
