@@ -17,7 +17,8 @@ fn main() {
         println!("cargo:rustc-link-lib={st}{l}");
     }
     if !st.is_empty() {
-        for l in ["dav1d", "z", "m"] { println!("cargo:rustc-link-lib={l}"); }
+        let more = std::env::var("FF_MORE").unwrap_or("dav1d z m".into());
+        for l in more.split_whitespace() { println!("cargo:rustc-link-lib={l}"); }
     }
     println!("cargo:rerun-if-changed=c");
 }

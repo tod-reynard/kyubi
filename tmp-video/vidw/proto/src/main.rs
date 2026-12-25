@@ -47,9 +47,8 @@ fn child(a: &[String]) {
       b'S' => INBOX.data.lock().unwrap().1 = Some(f64::from_bits(n)), _ => INBOX.data.lock().unwrap().2 = true } INBOX.came.notify_all(); } });
   on.recv().unwrap();
   #[cfg(feature = "mpv")] if which == "mpv" { let r = unsafe { mpv_prepare() }; if r != 0 { send(b'I', &[], format!("mpv_prepare {r}").as_bytes()); return } }
-  let at = kyubi_platform::Attempts::usual().unwrap();
   if !free { if let Err(e) = kyubi_platform::confine_self(4 << 30, Duration::from_secs(600)) { send(b'I', &[], format!("not confined {e}").as_bytes()); return }
-    let r = kyubi_platform::reach(&at); send(b'I', &[], format!("{r:?}").as_bytes()); }
+    let r = kyubi_platform::reach(&kyubi_platform::Attempts::usual().unwrap()); send(b'I', &[], format!("{r:?}").as_bytes()); }
   let mut host = Host { ctx: std::ptr::null_mut(), size, read, video, audio, seek, say };
   let rc = unsafe { match which.as_str() { "ff" => ff_play(&mut host, w, h, t), #[cfg(feature = "mpv")] "mpv" => mpv_play(&mut host, w, h, t), _ => 9 } };
   let (cpu, rss) = used(); let mut hd = cpu.to_le_bytes().to_vec(); hd.extend(rss.to_le_bytes()); hd.extend((rc as i32).to_le_bytes()); send(b'X', &hd, &[]);
