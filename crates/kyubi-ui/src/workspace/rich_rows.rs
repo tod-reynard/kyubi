@@ -2951,7 +2951,11 @@ impl Workspace {
         };
         let policy = self.panel_policy(account, cx);
         match link_action_for(&facts(&href), policy) {
-            LinkAction::OpenInApp => self.send_link(panel, account, href, false, window, cx),
+            LinkAction::OpenInApp => {
+                let row = self.message_row(action.panel, action.row).ok();
+                let from = (panel, row.map(|found| found.row));
+                self.send_link_from(from, account, href, false, window, cx);
+            }
             LinkAction::Confirm { bypasses_proxy } => self.ask_link(
                 panel,
                 LinkAsk::Open {
@@ -2997,14 +3001,28 @@ impl Workspace {
         Ok((found.at.panel, found.at.account, href.clone()))
     }
 
-    /// Asks `account`'s actor what the Matrix link `href` names, from
-    /// panel `panel`, and carries out the core's answer: opens the
-    /// room and goes to the event the link names, or asks the user before a
-    /// join or a chat. With `confirmed`, the user agreed to the join or the
-    /// chat this link asked about (LA-9).
+    /// [`Self::send_link_from`] for a link that is in no message of `panel`.
     pub(super) fn send_link(
         &mut self,
         panel: u64,
+        account: usize,
+        href: String,
+        confirmed: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.send_link_from((panel, None), account, href, confirmed, window, cx);
+    }
+
+    /// Asks `account`'s actor what the Matrix link `href` names, from
+    /// panel `panel` and the message `row` that holds it, if one does, and
+    /// carries out the core's answer: opens the room and goes to the event
+    /// the link names, or asks the user before a join or a chat. With
+    /// `confirmed`, the user agreed to the join or the chat this link asked
+    /// about (LA-9).
+    fn send_link_from(
+        &mut self,
+        (panel, row): (u64, Option<RowKey>),
         account: usize,
         href: String,
         confirmed: bool,
@@ -3045,7 +3063,19 @@ impl Workspace {
                         let message = chat.map(|chat| this.chat_opens(chat, window, cx));
                         this.status = None;
                         this.open_room(account, room, OpenKind::Target, window, cx);
-                        this.go_to_linked(account, room, event, window, cx);
+                        let here = this.layout.focused_panel();
+                        match event {
+                            // Within the room the link was in, there is a way
+                            // back to it (D521).
+                            Some(LinkedEvent::Row(to)) if here.raw() == panel => {
+                                if !this.jump_to_row(here, to, row.map(|r| r.0), AskedBy::Later, cx)
+                                {
+                                    this.status =
+                                        Some("Refused: that message is not here any more".into());
+                                }
+                            }
+                            event => this.go_to_linked(account, room, event, window, cx),
+                        }
                         if let Some(message) = message {
                             this.carry(account, room, message, cx);
                         }
@@ -3082,7 +3112,9 @@ impl Workspace {
         match event {
             None => {}
             Some(LinkedEvent::Row(row)) => {
-                if !self.select_key(at, row, AskedBy::Later, cx) {
+                if self.select_key(at, row, AskedBy::Later, cx) {
+                    self.readers.point_out(at.raw(), true);
+                } else {
                     self.status = Some("Refused: that message is not here any more".into());
                 }
             }

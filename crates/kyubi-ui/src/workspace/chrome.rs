@@ -127,12 +127,13 @@ impl Workspace {
         &self,
         accessibility_id: String,
         which: Icon,
-        label: &'static str,
+        label: impl Into<SharedString>,
         on: bool,
         panel: Option<u64>,
         action: Box<dyn Action>,
     ) -> Stateful<gpui::Div> {
-        let tip = self.key_tip(Words::say(label), panel, action.boxed_clone());
+        let label = label.into();
+        let tip = self.key_tip(Words::say(label.clone()), panel, action.boxed_clone());
         self.icon_button_with(accessibility_id, which, label, on, panel, action)
             .tooltip(tip)
     }
@@ -143,7 +144,7 @@ impl Workspace {
         &self,
         accessibility_id: String,
         which: Icon,
-        label: &'static str,
+        label: impl Into<SharedString>,
         on: bool,
         panel: Option<u64>,
         action: Box<dyn Action>,
@@ -152,7 +153,7 @@ impl Workspace {
         div()
             .id(SharedString::from(accessibility_id.clone()))
             .role(Role::Button)
-            .aria_label(label)
+            .aria_label(label.into())
             .debug_selector(|| accessibility_id.clone())
             .pressable(accessibility_id, a11y::click_handler(panel, action))
             .cursor_pointer()

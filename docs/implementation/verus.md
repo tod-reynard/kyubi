@@ -73,7 +73,7 @@ and time is never read.
 `copied`, `identity_reset`, `status_bar`, `message_search`, `person`,
 `quiet`, `membership`, `switcher`, `space_order`, `moderation`,
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
-`message_text`, `command`, `switch`, `levels`, `reading`, `database`,
+`message_text`, `command`, `reading`, `switch`, `levels`, `database`,
 `room_sidebar`, `image_packs`, `command_search`, `account_edit`,
 `reactions`, plus `trusted`. The names for components 8 to 18 are
 **proposed**. A new decision gets its own module, or a fold into an
@@ -238,11 +238,11 @@ From
   picture is written with, in `attachment`), `CM-` (completion, the
   emoji grid and stored drafts), `SV-` (names of saved layouts), `WA-`
   (wrong-account guards), `MH-` (message heads), `MT-` (message text),
-  `CL-` (the command language), `SW-` (feature switches), `NL-`
-  (notification levels), `RR-` (reading a room), `DB-` (encrypted
-  databases), `RB-` (the room's sidebar), `IP-` (image packs), `PA-`
-  (the palette's order), `AE-` (editing an account), `RX-` (reactions of
-  one meaning; `RG-` is the registry's). The ranges are in the
+  `CL-` (the command language), `RR-` (reading a room), `SW-` (feature
+  switches), `NL-` (notification levels), `DB-` (encrypted databases),
+  `RB-` (the room's sidebar), `IP-` (image packs), `PA-` (the palette's
+  order), `AE-` (editing an account), `RX-` (reactions of one meaning;
+  `RG-` is the registry's). The ranges are in the
   [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
