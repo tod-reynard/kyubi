@@ -70,7 +70,7 @@ verus! {
 
 /// CL-1. Whether a byte is white space: a space, a tab, a line feed or a
 /// carriage return, the four that end a command's name (SL-3).
-pub closed spec fn spec_space(byte: u8) -> bool {
+pub open(crate) spec fn spec_space(byte: u8) -> bool {
     byte == 0x20u8 || byte == 0x09u8 || byte == 0x0au8 || byte == 0x0du8
 }
 
@@ -127,7 +127,7 @@ pub closed spec fn spec_long_dash(text: Seq<u8>, at: int) -> bool {
 }
 
 /// CL-1. Whether a mention holds the byte at `at`.
-pub closed spec fn spec_covered(mentions: Seq<Mention>, at: int) -> bool
+pub open(crate) spec fn spec_covered(mentions: Seq<Mention>, at: int) -> bool
     decreases mentions.len(),
 {
     mentions.len() > 0 && (mentions.last().start <= at < mentions.last().end || spec_covered(
@@ -138,12 +138,12 @@ pub closed spec fn spec_covered(mentions: Seq<Mention>, at: int) -> bool
 
 /// CL-1. Whether the byte at `at` parts two words: it is white space, and no
 /// mention holds it.
-pub closed spec fn spec_break(text: Seq<u8>, mentions: Seq<Mention>, at: int) -> bool {
+pub open(crate) spec fn spec_break(text: Seq<u8>, mentions: Seq<Mention>, at: int) -> bool {
     0 <= at < text.len() && spec_space(text[at]) && !spec_covered(mentions, at)
 }
 
 /// CL-1. Where the next word from `at` on starts, or the text's end.
-pub closed spec fn spec_word_start(text: Seq<u8>, mentions: Seq<Mention>, at: int) -> int
+pub open(crate) spec fn spec_word_start(text: Seq<u8>, mentions: Seq<Mention>, at: int) -> int
     decreases text.len() - at,
 {
     if at < text.len() && spec_break(text, mentions, at) {
@@ -155,7 +155,7 @@ pub closed spec fn spec_word_start(text: Seq<u8>, mentions: Seq<Mention>, at: in
 
 /// CL-1. Where the word that holds `at` ends: at the first byte from `at` on
 /// that parts words, or at the text's end.
-pub closed spec fn spec_word_end(text: Seq<u8>, mentions: Seq<Mention>, at: int) -> int
+pub open(crate) spec fn spec_word_end(text: Seq<u8>, mentions: Seq<Mention>, at: int) -> int
     decreases text.len() - at,
 {
     if at < text.len() && !spec_break(text, mentions, at) {
@@ -194,7 +194,7 @@ pub closed spec fn spec_char_end(text: Seq<u8>, at: int) -> int
 
 /// CL-10. What the bytes from `start` up to `end` hold of the first `upto`
 /// mentions.
-pub closed spec fn spec_holds(mentions: Seq<Mention>, start: int, end: int, upto: int) -> Holds
+pub open(crate) spec fn spec_holds(mentions: Seq<Mention>, start: int, end: int, upto: int) -> Holds
     decreases upto,
 {
     if upto <= 0 || upto > mentions.len() {
@@ -209,7 +209,7 @@ pub closed spec fn spec_holds(mentions: Seq<Mention>, start: int, end: int, upto
 }
 
 /// CL-10. The span from `start` up to `end`.
-pub closed spec fn spec_span(mentions: Seq<Mention>, start: int, end: int) -> Span {
+pub open(crate) spec fn spec_span(mentions: Seq<Mention>, start: int, end: int) -> Span {
     Span {
         start: start as usize,
         end: end as usize,
@@ -357,13 +357,13 @@ pub closed spec fn spec_find_short(flags: Seq<FlagModel>, letter: u8, from: int)
 
 /// CL-5. Whether a quotation starts at `at`: a quotation mark stands there
 /// that no mention holds.
-pub closed spec fn spec_quoted(text: Seq<u8>, mentions: Seq<Mention>, at: int) -> bool {
+pub open(crate) spec fn spec_quoted(text: Seq<u8>, mentions: Seq<Mention>, at: int) -> bool {
     0 <= at < text.len() && (text[at] == b'"' || text[at] == b'\'') && !spec_covered(mentions, at)
 }
 
 /// CL-5. Whether the byte at `at` is a backslash that stands before `mark` or
 /// before another backslash, and so stands for that byte.
-pub closed spec fn spec_escapes(
+pub open(crate) spec fn spec_escapes(
     text: Seq<u8>,
     mentions: Seq<Mention>,
     mark: u8,
@@ -377,9 +377,12 @@ pub closed spec fn spec_escapes(
 
 /// CL-5. Where a quotation that `mark` began ends: at the first such mark
 /// from `at` on that is not escaped and that no mention holds.
-pub closed spec fn spec_close(text: Seq<u8>, mentions: Seq<Mention>, mark: u8, at: int) -> Option<
-    int,
->
+pub open(crate) spec fn spec_close(
+    text: Seq<u8>,
+    mentions: Seq<Mention>,
+    mark: u8,
+    at: int,
+) -> Option<int>
     decreases text.len() - at,
 {
     if at < 0 || at >= text.len() {
@@ -785,7 +788,7 @@ pub closed spec fn spec_read_on(
 /// CL-11. Whether the mentions are the mention list of a draft of `len` bytes
 /// (SL-6): none is empty or ends past the end, and each ends where the next
 /// one starts or before it.
-pub closed spec fn spec_fits(len: int, mentions: Seq<Mention>) -> bool {
+pub open(crate) spec fn spec_fits(len: int, mentions: Seq<Mention>) -> bool {
     &&& forall|i: int|
         0 <= i < mentions.len() ==> (#[trigger] mentions[i]).start < mentions[i].end
             && mentions[i].end <= len
@@ -879,7 +882,7 @@ pub closed spec fn spec_read(
 
 /// CL-12. The bytes from `at` up to `end` of a quotation by `mark`, with each
 /// escape resolved.
-pub closed spec fn spec_unescaped(
+pub open(crate) spec fn spec_unescaped(
     text: Seq<u8>,
     mentions: Seq<Mention>,
     mark: u8,
@@ -900,9 +903,12 @@ pub closed spec fn spec_unescaped(
 /// CL-12. The bytes a span stands for: what stands between the marks of a
 /// quotation, with its escapes resolved, and of anything else the bytes as
 /// they are.
-pub closed spec fn spec_unquote(text: Seq<u8>, mentions: Seq<Mention>, start: int, end: int) -> Seq<
-    u8,
-> {
+pub open(crate) spec fn spec_unquote(
+    text: Seq<u8>,
+    mentions: Seq<Mention>,
+    start: int,
+    end: int,
+) -> Seq<u8> {
     if !(0 <= start <= end <= text.len()) {
         Seq::empty()
     } else if spec_fits(text.len() as int, mentions) && spec_quoted(text, mentions, start)
