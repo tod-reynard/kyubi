@@ -12281,7 +12281,9 @@ in the account on the homeserver".
 - **The order.** Each space may have an order, a text of at most 50
   characters from U+0020 to U+007E, compared character by character.
   Spaces with one come first, by it; the others follow as the SDK gives
-  them. Moving one space gives as few spaces as possible a new order.
+  them. Moving a space gives a new order to it and to the spaces without
+  one that come to stand before it. Only where no order fits between its
+  new neighbours does every space on the rail get a new one.
 - **Where it is kept.** What is pinned, what is taken off and the order
   are sealed in the account's `rooms.enc` ([D146](#decision-records)),
   since each names a space.
@@ -12300,8 +12302,9 @@ in the account on the homeserver".
   says so.
 - **What it tells the homeserver**: the order of the account's spaces
   and when the user changed it. The server knows which spaces they are.
-  Account data is not encrypted. Pinned subspaces, and which spaces were
-  taken off, are never sent.
+  Account data is not encrypted. Pinned subspaces are never sent, nor is
+  which spaces were taken off. The server can guess the latter where
+  every other space of the account gets an order in the same moment.
 - **Not Cinny's list.** Cinny and Sable keep one list of spaces,
   subspaces and folders in the account data `in.cinny.spaces`
   ([Cinny's source](https://github.com/cinnyapp/cinny/blob/dev/src/app/hooks/useSidebarItems.ts)
@@ -12324,7 +12327,10 @@ saved in the profile, and for an option to move it to the bottom.
 - **The order** is that of the profile's accounts in the sealed account
   registry, whose entries had an `order` already. It is one order for
   everything that lists the profile's accounts. A new account comes
-  last. No server and no other profile learns of it.
+  last. Moving one deals the numbers the profile's accounts have out
+  among them again, so other profiles' entries stay as they are. No
+  server and no other profile learns of it. The key pool asks the
+  accounts in this order too (KS-19), so it follows the rail.
 - **An account's number** in an action (`acct:<n>`) does not change
   while Kyubi runs. The digit keys count what the rail shows, so they
   use `navigator::BrowseNthAccount`.
