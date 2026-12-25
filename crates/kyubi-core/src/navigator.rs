@@ -650,6 +650,109 @@ pub open spec fn spec_follow(
     }
 }
 
+/// Whether two entries are the same row of the tree.
+fn same_entry(a: Entry, b: Entry) -> (r: bool)
+    ensures
+        r == (a == b),
+{
+    a.room == b.room && match (a.under, b.under) {
+        (Some(x), Some(y)) => x == y,
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+/// Whether two views are on the same room, or both on none.
+fn same_room(a: Option<OpenRoom>, b: Option<OpenRoom>) -> (r: bool)
+    ensures
+        r == (a == b),
+{
+    match (a, b) {
+        (Some(x), Some(y)) => x.account == y.account && x.room == y.room,
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+/// How many rows apart two places are.
+fn apart(a: usize, b: usize) -> (r: usize)
+    ensures
+        r == spec_apart(a as int, b as int),
+{
+    if a < b {
+        b - a
+    } else {
+        a - b
+    }
+}
+
+/// Which rows [`nearest`] looks for: the entry `was` itself, or any row of
+/// its room.
+spec fn spec_hit(was: Entry, exact: bool) -> spec_fn(Entry) -> bool {
+    |e: Entry|
+        if exact {
+            e == was
+        } else {
+            e.room == was.room
+        }
+}
+
+/// The row nearest to `at` of those the entry `was` has, or its room has.
+fn nearest(rows: &[Entry], was: Entry, exact: bool, at: usize) -> (r: Option<usize>)
+    ensures
+        match r {
+            Some(i) => spec_nearest(rows@, spec_hit(was, exact), at as int, i as int),
+            None => forall|j: int|
+                0 <= j < rows@.len() ==> !spec_hit(was, exact)(#[trigger] rows@[j]),
+        },
+{
+    let mut best: Option<usize> = None;
+    let mut i: usize = 0;
+    while i < rows.len()
+        invariant
+            0 <= i <= rows@.len(),
+            match best {
+                Some(b) => spec_nearest(
+                    rows@.subrange(0, i as int),
+                    spec_hit(was, exact),
+                    at as int,
+                    b as int,
+                ),
+                None => forall|j: int| 0 <= j < i ==> !spec_hit(was, exact)(#[trigger] rows@[j]),
+            },
+        decreases rows.len() - i,
+    {
+        let row = rows[i];
+        let hit = if exact {
+            same_entry(row, was)
+        } else {
+            row.room == was.room
+        };
+        let ghost seen = rows@.subrange(0, i as int);
+        let ghost next = rows@.subrange(0, i + 1);
+        proof {
+            assert(hit == spec_hit(was, exact)(rows@[i as int]));
+            assert(forall|j: int| 0 <= j < i ==> #[trigger] next[j] == seen[j]);
+            assert(next[i as int] == rows@[i as int]);
+        }
+        let closer = match best {
+            Some(b) => apart(i, at) < apart(b, at),
+            None => true,
+        };
+        if hit && closer {
+            best = Some(i);
+        }
+        proof {
+            assert(forall|j: int| 0 <= j < i ==> #[trigger] next[j] == rows@[j]);
+        }
+        i += 1;
+    }
+    proof {
+        assert(rows@.subrange(0, rows@.len() as int) =~= rows@);
+    }
+    best
+}
+
 /// The row that shows `room` among the tree's `rows`, from the top: of
 /// several, the one nearest to the place `at`, and the upper of two as near.
 /// `None` when no row shows it.
@@ -672,7 +775,23 @@ pub fn row_of(rows: &[Entry], room: u64, at: usize) -> (r: Option<usize>)
         at >= rows@.len() ==> (r matches Some(i) ==> forall|j: int|
             i < j < rows@.len() ==> (#[trigger] rows@[j]).room != room),
 {
-    None
+    let r = nearest(rows, Entry { room, under: None }, false, at);
+    proof {
+        if let Some(i) = r {
+            assert(forall|j: int|
+                #![trigger rows@[j]]
+                0 <= j < rows@.len() && rows@[j].room == room ==> spec_hit(
+                    Entry { room, under: None },
+                    false,
+                )(rows@[j]));
+        } else {
+            assert forall|j: int| 0 <= j < rows@.len() implies (#[trigger] rows@[j]).room
+                != room by {
+                assert(!spec_hit(Entry { room, under: None }, false)(rows@[j]));
+            }
+        }
+    }
+    r
 }
 
 /// The row the selection goes to after the tree's rows changed: it was on
@@ -701,7 +820,50 @@ pub fn kept_row(rows: &[Entry], was: Entry, at: usize) -> (r: Option<usize>)
         // A list that did not change under the selection does not move it.
         at < rows@.len() && rows@[at as int] == was ==> r == Some(at),
 {
-    None
+    let same = nearest(rows, was, true, at);
+    if same.is_some() {
+        proof {
+            let i = same->0 as int;
+            assert(spec_hit(was, true)(rows@[i]));
+            assert(rows@[i] == was);
+            assert(forall|j: int|
+                #![trigger rows@[j]]
+                0 <= j < rows@.len() && rows@[j] == was ==> spec_hit(was, true)(rows@[j]));
+        }
+        return same;
+    }
+    proof {
+        assert forall|j: int| 0 <= j < rows@.len() implies #[trigger] rows@[j] != was by {
+            assert(!spec_hit(was, true)(rows@[j]));
+        }
+    }
+    let room = nearest(rows, was, false, at);
+    if room.is_some() {
+        proof {
+            let i = room->0 as int;
+            assert(spec_hit(was, false)(rows@[i]));
+            assert(rows@[i].room == was.room);
+            assert(forall|j: int|
+                #![trigger rows@[j]]
+                0 <= j < rows@.len() && rows@[j].room == was.room ==> spec_hit(was, false)(
+                    rows@[j],
+                ));
+        }
+        return room;
+    }
+    proof {
+        assert forall|j: int| 0 <= j < rows@.len() implies (#[trigger] rows@[j]).room
+            != was.room by {
+            assert(!spec_hit(was, false)(rows@[j]));
+        }
+    }
+    if rows.len() == 0 {
+        None
+    } else if at < rows.len() {
+        Some(at)
+    } else {
+        Some(rows.len() - 1)
+    }
 }
 
 /// What the navigator does to show the open room by itself (D453), and the
@@ -752,7 +914,44 @@ pub fn follow(
         // NV-13. A room opened while it is free is shown.
         on && free && open is Some && shown != open ==> !(r.0 is Stay) && r.1 == open,
 {
-    (Follow::Stay, None)
+    if !on {
+        return (Follow::Stay, None);
+    }
+    if open.is_none() {
+        return (
+            Follow::Stay,
+            if held {
+                shown
+            } else {
+                None
+            },
+        );
+    }
+    let there = same_room(shown, open);
+    if !free {
+        return (
+            Follow::Stay,
+            if there {
+                open
+            } else {
+                None
+            },
+        );
+    }
+    if there {
+        let along = match before {
+            Some(b) => b.selected && b.in_sight,
+            None => false,
+        };
+        return match row {
+            Some(i) if along => (Follow::Select(i), open),
+            _ => (Follow::Stay, open),
+        };
+    }
+    match row {
+        Some(i) => (Follow::Select(i), open),
+        None => (Follow::Browse, open),
+    }
 }
 
 /// NV-10 to NV-13 in values: what a run of calls does. With room 3 of account
@@ -832,6 +1031,17 @@ pub proof fn lemma_nv9_worked_examples()
             &&& spec_kept(Seq::empty(), e(2, None), 4, None)
         }),
 {
+    let e = |room: u64, under: Option<u64>| Entry { room, under };
+    let open = seq![e(10, None), e(1, Some(10)), e(20, None), e(1, Some(20)), e(2, Some(20))];
+    let folded = seq![e(10, None), e(1, Some(10)), e(20, None)];
+    assert(open[3] == e(1, Some(20)));
+    assert(open[0] == e(10, None));
+    assert(open[1] == e(1, Some(10)));
+    assert(open[2] == e(20, None));
+    assert(open[4] == e(2, Some(20)));
+    assert(folded[0] == e(10, None));
+    assert(folded[1] == e(1, Some(10)));
+    assert(folded[2] == e(20, None));
 }
 
 } // verus!
