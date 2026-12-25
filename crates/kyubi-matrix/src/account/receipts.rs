@@ -35,7 +35,6 @@
 //! notice, whatever the settings say (`super::read_only`, WA-2). This file
 //! decides nothing (D15).
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use kyubi_core::key_pool::AcctId as CoreAcct;
@@ -53,7 +52,7 @@ use super::read_only;
 use super::room_settings::{self, LookupFor, RoomSettingsLookups};
 use super::rows::RoomKey;
 use super::threads::ThreadKey;
-use super::unread::{SentReceipt, would_send};
+use super::unread::{SentReceipts, would_send};
 use crate::log_events;
 use crate::storage::AcctId;
 
@@ -167,7 +166,7 @@ pub struct Receipts {
     typing: Option<(RoomKey, Room)>,
     /// The receipt sent last for each room's main timeline, for where the
     /// account stopped reading (`super::unread`).
-    sent: HashMap<RoomKey, SentReceipt>,
+    sent: SentReceipts,
     /// Whether the client has threads apart from their rooms' timelines.
     threaded: bool,
     /// What a receipt that is kept here is told with.
@@ -184,7 +183,7 @@ impl Receipts {
             acct: CoreAcct::new(acct.as_u128()),
             settings: lookups.map(|l| (acct.to_string(), l)),
             typing: None,
-            sent: HashMap::new(),
+            sent: SentReceipts::default(),
             threaded: false,
             news: None,
             client,
@@ -200,9 +199,10 @@ impl Receipts {
         self
     }
 
-    /// The receipt sent last for `room`'s main timeline.
-    pub(super) fn sent(&self, room: RoomKey) -> Option<SentReceipt> {
-        self.sent.get(&room).cloned()
+    /// The receipts that are out, to share with what else sends some.
+    #[must_use]
+    pub fn sent(&self) -> SentReceipts {
+        self.sent.clone()
     }
 
     /// Carries out one command. `main` gives a room's open live timeline
@@ -290,7 +290,7 @@ impl Receipts {
             .await
             .map_err(|e| ReceiptError::Receipt(Box::new(e)))?;
         if sent && let Some(ahead) = ahead {
-            self.sent.insert(RoomKey(permit.room()), ahead);
+            self.sent.went_out(RoomKey(permit.room()), ahead);
         }
         let public = goes == ReceiptGoes::Public;
         Ok(Done::Read { sent, public })

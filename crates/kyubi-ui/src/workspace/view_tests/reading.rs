@@ -15,7 +15,7 @@ use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_core::layout::{Axis, OpenKind, PanelId, Side};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, PageAnswer};
 use kyubi_matrix::account::links::{LinkCommand, LinkedEvent};
-use kyubi_matrix::account::mark_read::Marked;
+use kyubi_matrix::account::mark_read::{MarkRead, Marked};
 use kyubi_matrix::account::receipts::ReceiptCommand;
 use kyubi_matrix::account::rows::{
     QuoteShown, QuoteText, ReplyPreview, RoomKey, RowContent, RowKey, TimelineRow,
@@ -49,8 +49,8 @@ struct Account {
     /// What every reply answers.
     replied: Option<u64>,
     heard: Vec<&'static str>,
-    /// Whether it fails to mark a room read.
-    fails_to_mark: bool,
+    /// What it was asked to mark read and has not answered.
+    marks: Vec<MarkRead>,
 }
 
 impl Account {
@@ -119,12 +119,7 @@ impl AccountHandle for Fake {
             Command::Paginate { done, .. } => now.pages.push(done),
             Command::MarkRead(mark) => {
                 now.heard.push("mark");
-                for room in mark.rooms {
-                    let _answered = mark.done.send(Marked {
-                        room: room.room,
-                        read: (!now.fails_to_mark).then(Vec::new),
-                    });
-                }
+                now.marks.push(mark);
             }
             Command::SendText { done, .. } => {
                 let _answered = done.send(Ok(()));
@@ -509,36 +504,112 @@ fn acting_ends_the_search(cx: &mut TestAppContext) {
     assert_eq!(buttons(&workspace, cx), ["go_back", "newest"]);
 }
 
+/// The button `name` over the messages of panel `p`, pressed there.
+fn press_in(cx: &mut VisualTestContext, p: PanelId, name: &str) {
+    let id = format!("kyubi.panel.timeline.{}.{name}", p.raw());
+    // The harness takes only literals that live as long as the program.
+    let at = cx.debug_bounds(Box::leak(id.into_boxed_str()));
+    let at = at.expect("the button is drawn");
+    cx.simulate_click(at.center(), Modifiers::default());
+    cx.run_until_parked();
+}
+
 /// A room read from further up can be marked read from the button beside the
-/// one to the first unread message, or by key. The view stays, nothing else
-/// is sent, and the two buttons go.
+/// one to the first unread message, or by key, in a panel without the focus
+/// too. The view stays, nothing else is sent, and the two buttons go once
+/// the receipts are out. Until then it is not asked for again.
 #[gpui::test]
 fn a_room_is_marked_read_from_its_messages(cx: &mut TestAppContext) {
-    for (by_key, fails) in [(false, false), (true, false), (false, true)] {
+    for (way, fails) in [
+        ("press", false),
+        ("beside", false),
+        ("key", false),
+        ("key", true),
+    ] {
         let mut app = cx.clone();
         let (workspace, cx, fake) = room(&mut app, 101..=180, Some(90));
         keys(cx, "escape g g");
         page(&workspace, cx, &fake, 81..=100, LOADED);
-        let before = look(&workspace, cx);
-        let shown = buttons(&workspace, cx);
-        assert_eq!(shown, ["first_unread", "mark_read", "newest"]);
+        let panel = focused(&workspace, cx);
+        let both = ["first_unread", "mark_read", "newest"];
+        assert_eq!(buttons(&workspace, cx), both);
+        if way == "beside" {
+            workspace.update_in(cx, |ws, window, cx| {
+                let beside = OpenKind::Beside(Axis::Horizontal, Side::After);
+                ws.open_room(0, RoomKey(2), beside, window, cx);
+            });
+            cx.run_until_parked();
+        }
+        let before = look_at(&workspace, cx, panel);
         fake.now().heard.clear();
-        fake.now().fails_to_mark = fails;
-        if by_key {
+        if way == "key" {
             keys(cx, "g shift-u");
         } else {
-            press(&workspace, cx, "mark_read");
+            press_in(cx, panel, "mark_read");
         }
-        assert_eq!(fake.now().heard, ["mark"]);
-        assert_eq!(look(&workspace, cx), before);
-        assert_eq!(buttons(&workspace, cx), ["newest"]);
-        let said = if fails {
-            "One room could not be marked read"
+        assert_eq!(focused(&workspace, cx), panel);
+        let marks = |fake: &Fake| fake.now().heard.iter().filter(|h| **h == "mark").count();
+        assert_eq!(marks(&fake), 1, "{way}");
+        keys(cx, "escape g shift-u");
+        assert_eq!(marks(&fake), 1, "{way}");
+        let said = status(&workspace, cx);
+        assert_eq!(
+            said.as_deref(),
+            Some("Refused: the room is being marked read")
+        );
+        assert_eq!(buttons(&workspace, cx), both);
+
+        let mark = fake.now().marks.pop().expect("a command");
+        let [asked] = mark.rooms.as_slice() else {
+            panic!("one room");
+        };
+        assert_eq!(asked.room, RoomKey(1));
+        let read = (!fails).then(Vec::new);
+        let _answered = mark.done.send(Marked {
+            room: asked.room,
+            read,
+        });
+        drop(mark);
+        cx.run_until_parked();
+        assert_eq!(look_at(&workspace, cx, panel).screen, before.screen);
+        let (said, left): (_, &[&str]) = if fails {
+            ("One room could not be marked read", &both)
         } else {
-            "The room is marked read"
+            ("The room is marked read", &["newest"])
         };
         assert_eq!(status(&workspace, cx).as_deref(), Some(said));
+        assert_eq!(buttons(&workspace, cx), left);
+        assert_eq!(fake.receipts(), 0);
     }
+}
+
+/// A room marked read before the account said where its receipt stands
+/// stays where it is when the answer is still the old one.
+#[gpui::test]
+fn a_room_marked_read_at_once_stays(cx: &mut TestAppContext) {
+    let account = Account {
+        at: Some(12),
+        oldest: 1,
+        slow: true,
+        ..Account::default()
+    };
+    let (workspace, cx, fake) = empty(cx, account);
+    open(&workspace, cx, 1);
+    let values = (1..=80).map(|k| message_row(k, false)).collect();
+    feed(&workspace, cx, vec![VectorDiff::Reset { values }]);
+    let before = look(&workspace, cx);
+    keys(cx, "escape g shift-u");
+    let (asked, answer) = {
+        let mut now = fake.now();
+        now.slow = false;
+        (std::mem::take(&mut now.waiting), now.receipt())
+    };
+    assert!(!asked.is_empty());
+    for done in asked {
+        let _answered = done.send(answer);
+    }
+    cx.run_until_parked();
+    assert_eq!(look(&workspace, cx).screen, before.screen);
 }
 
 /// The window loses the focus, `new` arrives, and the user comes back with

@@ -12,6 +12,7 @@ use kyubi_matrix::account::notify::{ProfileIds, ReadPart};
 use kyubi_matrix::account::read_only::READ_ONLY;
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::{Keys, RoomKey};
+use kyubi_matrix::account::unread::SentReceipts;
 use matrix_sdk::ThreadingSupport;
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
@@ -138,6 +139,7 @@ async fn world(settings: Option<(String, RoomSettingsLookups)>) -> World {
             settings,
             threaded: true,
             news: None,
+            sent: SentReceipts::default(),
         },
     }
 }
@@ -226,6 +228,10 @@ async fn a_room_and_its_threads_are_marked_read_room_after_room() {
         .mount()
         .await;
     let answers = world.mark_both().await;
+    // A room opened before the homeserver returns them goes by them (B1002).
+    for room in world.rooms {
+        assert!(world.reader.sent.of(room).is_some());
+    }
     let [first, second] = world.rooms;
     assert_eq!(
         answers,
@@ -476,6 +482,9 @@ async fn a_failure_ends_the_run() {
     // No receipt endpoint is mounted, so the server answers 404.
     let answers = world.mark_both().await;
     assert_eq!(answers, world.none_marked());
+    for room in world.rooms {
+        assert_eq!(world.reader.sent.of(room), None);
+    }
     let sent = world.receipts().await;
     assert!(sent.iter().all(|(what, _)| what.contains("$last")));
 }

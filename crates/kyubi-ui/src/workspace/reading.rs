@@ -865,12 +865,30 @@ impl Workspace {
         let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
             return;
         };
-        if let Some(reading) = self.reading(panel.raw()) {
-            reading.acted();
+        if self.inbox.is_marking((account, room)) {
+            self.status = Some("Refused: the room is being marked read".into());
+            cx.notify();
+            return;
         }
-        self.went_to_first(panel.raw(), cx);
+        // Also where its receipt has not been asked about yet, the view
+        // stays.
+        self.reader_acted(panel.raw(), cx);
         self.status = None;
-        self.mark_room_read(account, room, cx);
+        if let Some(marking) = self.mark_rooms(account, vec![room], None, cx) {
+            cx.spawn(async move |this, cx| {
+                if marking.await > 0 {
+                    return;
+                }
+                let _told = this.update(cx, |ws, cx| {
+                    ws.status = Some("The room is marked read".into());
+                    for panel in ws.panels_of(account, room) {
+                        ws.went_to_first(panel, cx);
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
         cx.notify();
     }
 
@@ -1040,8 +1058,9 @@ impl Workspace {
                 Icon::Unread
             };
             above.push(self.worded_button(p, "first_unread", towards, FIRST_UNREAD, first));
-            // Where the reader is at the newest message, the room is read.
-            if shown.newest || self.layout.focused_panel().raw() != p {
+            // At the newest message the room is read, or is as soon as its
+            // panel has the focus, which the press of a button gives it.
+            if shown.newest {
                 let read = accounts::MarkRead;
                 above.push(self.worded_button(p, "mark_read", Icon::Check, "Mark as read", read));
             }

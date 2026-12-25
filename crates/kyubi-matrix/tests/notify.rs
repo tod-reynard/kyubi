@@ -1150,6 +1150,7 @@ mod facts {
     use kyubi_matrix::account::own_users::{OwnUsers, ProfileUsers};
     use kyubi_matrix::account::room_settings::{RoomRequest, RoomSettingsLookups, RoomsOwn};
     use kyubi_matrix::account::rows::Keys;
+    use kyubi_matrix::account::unread::SentReceipts;
     use kyubi_matrix::storage::AcctId;
     use matrix_sdk::Client;
     use matrix_sdk::ruma::events::receipt::{ReceiptThread, ReceiptType};
@@ -1391,6 +1392,7 @@ mod facts {
                         settings: None,
                         threaded: true,
                         news: Some(news.clone()),
+                        sent: SentReceipts::default(),
                     };
                     reader
                         .run(MarkRead {

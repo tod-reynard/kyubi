@@ -44,6 +44,7 @@ use super::notify::{ProfileIds, ReadPart, event_time, not_after_now};
 use super::own_reads::{self, KeptNews};
 use super::room_settings::{LookupFor, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
+use super::unread::{SentReceipts, will_send};
 use crate::log_events;
 
 /// A room to mark read.
@@ -109,6 +110,8 @@ pub struct MarkReader {
     pub threaded: bool,
     /// Where receipts that are kept here are told of.
     pub news: Option<KeptNews>,
+    /// The account's receipts that are out, the automatic ones too.
+    pub sent: SentReceipts,
 }
 
 impl MarkReader {
@@ -125,7 +128,7 @@ impl MarkReader {
         };
         for (key, receipts) in chosen {
             let read = if going {
-                self.send(receipts).await
+                self.send(key, receipts).await
             } else {
                 None
             };
@@ -136,7 +139,11 @@ impl MarkReader {
 
     /// Sends one room's receipts, and says how far they read it, if all went
     /// out.
-    async fn send(&self, chosen: Option<(Room, Vec<Chosen>)>) -> Option<Vec<(ReadPart, u64)>> {
+    async fn send(
+        &self,
+        key: RoomKey,
+        chosen: Option<(Room, Vec<Chosen>)>,
+    ) -> Option<Vec<(ReadPart, u64)>> {
         let Some((room, receipts)) = chosen else {
             tracing::warn!(name: log_events::ACCOUNT_ROOM_MARK_FAILED, reason = "no_event");
             return None;
@@ -162,7 +169,17 @@ impl MarkReader {
                 }
             }
             let done = if let Some(kind) = kind {
-                send(&room, kind, thread, event).await
+                // Until the homeserver returns it, a room that is opened
+                // goes by it, as by an automatic one.
+                let ahead = match thread {
+                    ReceiptThread::Thread(_) => None,
+                    _ => will_send(&room, &event, self.sent.of(key)).await,
+                };
+                let done = send(&room, kind, thread, event).await;
+                if let (Ok(()), Some(ahead)) = (&done, ahead) {
+                    self.sent.went_out(key, ahead);
+                }
+                done
             } else {
                 own_reads::keep(&room, self.threaded, &thread, &event, self.news.as_ref())
                     .await

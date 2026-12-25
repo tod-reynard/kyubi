@@ -2245,6 +2245,7 @@ pub async fn start_prepared(
             .map(|lookups| (acct.to_string(), lookups)),
         threaded,
         news: Some(kept),
+        sent: receipts.sent(),
     };
     let send_checks = SendChecks::new(acct, options.room_settings.clone());
     let read_only = ReadOnly::new(
@@ -4652,7 +4653,7 @@ impl Actor {
                     .get(&room)
                     .map(|open| (Arc::clone(&open.timeline), open.generation))
             },
-            |room| receipts.sent(room),
+            |room| receipts.sent().of(room),
             command,
         )
         .await;

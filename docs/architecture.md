@@ -10686,12 +10686,13 @@ button then leads back to the reply.
   button at the top of the messages (D520) was an icon alone. "Mark as
   read" is `timeline::MarkRead` (`g shift-u`): it reads the room as
   [D431](#decision-records) does from the inbox, threads too, and leaves
-  the view where it is. It shows only where the end of the room is not
-  on screen in the focused panel, since the room is read there anyway.
-  Sable's bar comes back after the unread line has scrolled away, and
-  names a number. Kyubi's does neither (**proposed**): who was at the
-  line has seen where it is, `g u` still leads there, and Newest has the
-  number of what is left.
+  the view where it is. It shows only while the newest message is below
+  the view, since the room is read there anyway. Both buttons go once
+  the receipts are out, and stay where that failed. A second press
+  meanwhile is refused. Sable's bar comes back after the unread line has
+  scrolled away, and names a number. Kyubi's does neither
+  (**proposed**): who was at the line has seen where it is, `g u` still
+  leads there, and Newest has the number of what is left.
 - **Threads and event panels** have none of these yet (TODO.md).
 - **The core decides** which show, their numbers and where they lead
   (`kyubi_core::reading`,

@@ -1111,33 +1111,11 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Marks one room read through its own account, and says so once its
-    /// receipts are out.
-    pub(super) fn mark_room_read(
-        &mut self,
-        account: usize,
-        room: RoomKey,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let Some(marking) = self.mark_rooms(account, vec![room], None, cx) else {
-            return;
-        };
-        cx.spawn(async move |this, cx| {
-            if marking.await == 0 {
-                let _told = this.update(cx, |ws, cx| {
-                    ws.status = Some("The room is marked read".into());
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
-    }
-
     /// Asks one account for the receipts of rooms of its own, and takes what
     /// they cover out of the inbox once they are out. With `turn` the
     /// account sends nothing until it is told. The task ends when the
     /// account has done them all, with how many it could not do.
-    fn mark_rooms(
+    pub(super) fn mark_rooms(
         &mut self,
         account: usize,
         rooms: Vec<RoomKey>,

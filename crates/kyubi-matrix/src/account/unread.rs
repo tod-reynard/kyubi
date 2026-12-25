@@ -13,8 +13,8 @@
 //! (D15): whether anything new stands after the row, and where the view
 //! goes, is the core's (`kyubi_core::reading`).
 
-use std::collections::HashSet;
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use matrix_sdk::Room;
 use matrix_sdk::ruma::events::receipt::ReceiptThread;
@@ -77,6 +77,50 @@ impl SentReceipt {
     fn ahead_of(&self, known: Option<&EventId>) -> bool {
         self.before.as_deref() == known
     }
+}
+
+/// The receipts of one account that the homeserver has not returned yet, as
+/// everything that sends them knows them.
+#[derive(Clone, Default)]
+pub struct SentReceipts(Arc<Mutex<HashMap<RoomKey, SentReceipt>>>);
+
+impl SentReceipts {
+    fn held(&self) -> MutexGuard<'_, HashMap<RoomKey, SentReceipt>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The one sent last for `room`.
+    #[must_use]
+    pub fn of(&self, room: RoomKey) -> Option<SentReceipt> {
+        self.held().get(&room).cloned()
+    }
+
+    /// `sent` went out for `room`.
+    pub(super) fn went_out(&self, room: RoomKey, sent: SentReceipt) {
+        self.held().insert(room, sent);
+    }
+}
+
+/// What a receipt for `event`, about to be sent for the main timeline of
+/// `room`, is ahead of; `None` where one for a later event has gone out,
+/// which stays the one to go by.
+pub(super) async fn will_send(
+    room: &Room,
+    event: &EventId,
+    last: Option<SentReceipt>,
+) -> Option<SentReceipt> {
+    let loaded = loaded(room).await;
+    let before = held(room, &loaded).await;
+    let place = |event: &EventId| loaded.iter().rposition(|id| id == event);
+    if let Some(last) = last.filter(|last| last.ahead_of(before.as_deref()))
+        && place(&last.event) > place(event)
+    {
+        return None;
+    }
+    Some(SentReceipt {
+        before,
+        event: event.to_owned(),
+    })
 }
 
 /// What the UI asks about a room's unread messages.
