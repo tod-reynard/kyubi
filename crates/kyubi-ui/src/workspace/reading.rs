@@ -43,7 +43,6 @@ use kyubi_matrix::account::unread::{
 use tokio::sync::oneshot;
 
 use super::page_turns::AskedBy;
-use super::staged::InPlace as _;
 use super::timeline_list::{Ask, OnScreen, reveal_row, screen_of};
 use super::{PanelId, PanelKind, Workspace};
 use crate::accounts;
@@ -58,8 +57,7 @@ const LOOKING: &str = "Looking for where you stopped reading";
 
 const FIRST_UNREAD: &str = "First unread message";
 
-const GONE: &str = "Refused: that message is not here any more";
-const STOPPED: &str = "Refused: the account has stopped";
+pub(super) const GONE: &str = "Refused: that message is not here any more";
 
 /// The readers of the window's timeline panels.
 #[derive(Default)]
@@ -294,7 +292,7 @@ impl ReadersUi {
 
 impl Workspace {
     /// The rows of (`account`, `room`) as the core's reader takes them.
-    fn read_rows(&self, account: usize, room: RoomKey, cx: &gpui::App) -> Vec<ReadRow> {
+    pub(super) fn read_rows(&self, account: usize, room: RoomKey, cx: &gpui::App) -> Vec<ReadRow> {
         self.rows_as(account, room, cx, |row, kind| ReadRow {
             key: row.key.0,
             kind,
@@ -735,7 +733,7 @@ impl Workspace {
         true
     }
 
-    fn reading(&mut self, panel: u64) -> Option<&mut Reading> {
+    pub(super) fn reading(&mut self, panel: u64) -> Option<&mut Reading> {
         self.readers.panels.get_mut(&panel)?.reading.as_mut()
     }
 
@@ -815,50 +813,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `timeline::GoToUnread`: goes to the first message the account had not
-    /// read when the focused room opened, which the line stands over. Where
-    /// the timeline has not loaded the one before it, that opens in an event
-    /// panel (D68).
-    pub(super) fn go_to_unread(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let panel = self.layout.focused_panel();
-        let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
-            return;
-        };
-        let p = panel.raw();
-        let rows = self.read_rows(account, room, cx);
-        let (line, held) = self.reading(p).map_or((None, None), |reading| {
-            // A line whose row has gone leads to where the receipt stood.
-            let line = reading.line();
-            let held = (line.is_some() || reading.awaits_mark(&rows)).then(|| reading.held());
-            (line, held.flatten())
-        });
-        if let Some(at) = line.and_then(|key| rows.iter().position(|row| row.key == key))
-            && let Some(row) = rows.get(at)
-        {
-            if self.jump_to_row(panel, RowKey(row.key), None, AskedBy::Press, cx) {
-                self.status = None;
-                if let Some(list) = self.lists.list(p) {
-                    list.scroll_to(top_of(at));
-                }
-                self.went_to_first(p, cx);
-            } else {
-                self.status = Some(GONE.into());
-            }
-            cx.notify();
-            return;
-        }
-        let Some(event) = held else {
-            self.status = Some("No unread messages".into());
-            cx.notify();
-            return;
-        };
-        let (done, answer) = place_reply();
-        let asked = Command::Unread(UnreadCommand::Place { room, event, done });
-        self.go_where(panel, (account, room), None, (asked, answer), window, cx);
-    }
-
     /// The reader of `panel` went to the first new message.
-    fn went_to_first(&mut self, panel: u64, cx: &mut Context<'_, Self>) {
+    pub(super) fn went_to_first(&mut self, panel: u64, cx: &mut Context<'_, Self>) {
         if let Some(reading) = self.reading(panel) {
             reading.went_to_first();
             self.reader_changed(panel, cx);
@@ -923,61 +879,6 @@ impl Workspace {
         let asked = Command::Links(LinkCommand::Replied { room, row, done });
         let from = Some(row);
         self.go_where(panel, (account, room), from, (asked, answer), window, cx);
-    }
-
-    /// Asks the account of timeline `panel` where a message is, and goes
-    /// there: to what the reply `from` answers or, without one, to the last
-    /// message that was read.
-    fn go_where(
-        &mut self,
-        panel: PanelId,
-        (account, room): (usize, RoomKey),
-        from: Option<RowKey>,
-        (asked, answer): (Command, oneshot::Receiver<Option<LinkedEvent>>),
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let sent = self
-            .accounts
-            .get(account)
-            .is_some_and(|m| m.handle.command(asked).is_ok());
-        if !sent {
-            self.status = Some(STOPPED.into());
-            cx.notify();
-            return;
-        }
-        let at = self.panel_at(panel);
-        cx.spawn_in(window, async move |this, cx| {
-            let place = answer.await;
-            let _went = this.in_place(cx, |this, window, cx| {
-                // The user went elsewhere while the answer was under way.
-                if this.layout.focused_panel() != panel || !this.still_shows(at, cx) {
-                    return;
-                }
-                this.status = None;
-                match place {
-                    Ok(Some(LinkedEvent::Row(row))) => {
-                        if !this.jump_to_row(panel, row, from.map(|k| k.0), AskedBy::Later, cx) {
-                            this.status = Some(GONE.into());
-                        }
-                    }
-                    Ok(Some(event @ LinkedEvent::NotLoaded(_))) => {
-                        if from.is_none() {
-                            this.status = Some("The last message you read".into());
-                            this.went_to_first(panel.raw(), cx);
-                        }
-                        this.go_to_linked(account, room, Some(event), window, cx);
-                    }
-                    Ok(None) if from.is_some() => {
-                        this.status = Some("Refused: that message is no reply".into());
-                    }
-                    Ok(None) => this.status = Some("No unread messages".into()),
-                    Err(_gone) => this.status = Some(STOPPED.into()),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     /// The line over the first new message.
@@ -1195,7 +1096,7 @@ impl Workspace {
 }
 
 /// The view's place with row `at` at its top.
-fn top_of(at: usize) -> ListOffset {
+pub(super) fn top_of(at: usize) -> ListOffset {
     ListOffset {
         item_ix: at,
         offset_in_item: px(0.),

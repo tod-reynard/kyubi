@@ -61654,6 +61654,235 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: DB-6 is an induction over the run with its own `ensures` as
   the invariant, so the proof needed no helper.
 
+### 2026-12-23, Key badges, not verified
+
+- **Component and properties**:
+  [154. Key badges](verification.md#154-key-badges), a new component,
+  KB-1 to KB-9, in a new module, `kyubi-core::keys`'s `badges`
+  (`key_badge`, `badge_step`, `HeldModifiers`, `KeyBadge`, `BadgeState`,
+  `BadgeEvent`, `BadgeStep`), from
+  [D861](architecture.md#decision-records). Specified and frozen with
+  stub bodies, in the commit that adds this entry. Not audited, not
+  proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D861 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8;
+  the agent definition names Opus 5.5 at `high`. No switch of model; no
+  subagent was started. Prover: not yet.
+
+- **Size**: `keys/badges.rs`, 583 lines, 427 without blank and comment
+  lines (`grep`): two enums, three structs, 12 closed specification
+  functions, eight lemmas, two of them with a body, and two exec
+  functions, each a stub of one line. The types' `Debug` is in `fmt.rs`.
+
+- **Effort**: one session. Verus ran in the container, not on CI: the
+  standalone binary on a copy of the module while it was written, then
+  the gate on the frozen text (the whole crate, `--no-cheating`): 8,140
+  verified, 2 errors, the postconditions of the two stubs. One fault of
+  the first draft was found by a lemma written for that in the copy,
+  that the literal clauses of `key_badge` allow one answer: under a dim
+  badge they let a later binding without shift pass, which should have
+  been shown brightly instead. The last clause was written anew, and the
+  lemma then went through. The first run of the lemmas that are in the
+  module found nothing. The format check and the API scan are clean;
+  clippy warns only of the stubs' unused arguments and of an import that
+  the bodies will use.
+
+- **Exec bugs a failed proof exposed**: none. The bodies are not
+  written.
+
+- **Second statements**: KB-1: the clause of `key_badge` on `None`, and
+  `lemma_kb1_shift_brings_none`. KB-2: its clauses that compare what
+  shows with `held`, and `lemma_kb2_examples_in_values`. KB-3: its last
+  clause, and `lemma_kb3_shift_makes_it_bright`. KB-4: its last clause,
+  `lemma_kb4_one_badge`, and the examples. KB-5:
+  `lemma_kb5_digits_in_values`, and the examples. KB-6: the clauses of
+  `badge_step` on `start_delay`, `Shown` and `Waiting`, and
+  `lemma_kb6_a_start_in_values`. KB-7: its clause on `Spent`, and
+  `lemma_kb7_a_press_ends_them`. KB-8: its clauses by the state that is
+  left, and `lemma_kb8_where_they_end`. KB-9: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84). The
+  specifier ran each once, in a copy of the module outside the tree with
+  bodies written for that and not kept, which verified unchanged: Verus
+  refused all twenty. Misreadings, applied to the body and to the
+  specification function together, with a clause or lemma that failed:
+  - (1) KB-1, shift alone brings badges: the clause on `None`, and
+    `lemma_kb1_shift_brings_none`;
+  - (2) KB-1, an element shows its key also where the focus is not: the
+    clause on `None`, and the examples;
+  - (3) KB-3, with shift held a key without shift shows dimly: the
+    clause on `None`, and `lemma_kb3_shift_makes_it_bright`;
+  - (4) KB-2, the function key is not compared: the clause on what a
+    badge has in common with `held`;
+  - (5) KB-5, `alt-!` does not count as shift: the clauses on `Some`,
+    and the examples;
+  - (6) KB-5, the ninth character is `)`: `lemma_kb5_digits_in_values`
+    alone;
+  - (7) KB-4, the first of equals shows: the last clause, and the
+    examples;
+  - (8) KB-7, a further modifier after a press starts anew: the clauses
+    on `start_delay`, and `lemma_kb7_a_press_ends_them`;
+  - (9) KB-7, a press while badges are shown leaves them: the clause on
+    `Shown`, and the same lemma;
+  - (10) KB-7, a press ends in `Idle`: the clause on `Spent`, and the
+    same lemma;
+  - (11) KB-8, shift alone keeps badges that are shown: the clause on
+    `Shown`, and `lemma_kb6_a_start_in_values`;
+  - (12) KB-8, the setting only keeps new ones from coming: the clause
+    on `Shown`, and `lemma_kb8_where_they_end`;
+  - (13) KB-6, the end of the delay shows badges after a press too: the
+    clause on `Shown`, and `lemma_kb7_a_press_ends_them`;
+  - (14) KB-8, a window that goes inactive counts as a press: the clause
+    on `Spent`, and `lemma_kb8_where_they_end`;
+  - (15) KB-6, a delay of zero still waits: the clauses on `Shown` and
+    `Waiting`, and `lemma_kb6_a_start_in_values`.
+
+  Slips, the body alone, each refused in its function:
+  - (16) the first dim binding in place of the last;
+  - (17) a bright badge called dim;
+  - (18) a dim badge without its digit;
+  - (19) `start_delay` whenever the state left is `Waiting`;
+  - (20) a mouse button that changes nothing.
+
+  One more was no mutant: leaving out that shift is not held where
+  `spec_badge` speaks of a dim key changes no answer, since the held
+  modifiers with shift are then the held ones.
+
+- **Second check**: missing. The row "Key badges" of verification.md's
+  *Property tests in the shell* describes the test, and it is part of
+  the `TODO.md` item "Key badges, component 154", for neither Verus role
+  (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D861 and
+  ui-and-keyboard.md's *Key badges*, sentence by sentence; which two
+  functions there are and what they take is the session's that wrote
+  D861. The caller is not written yet. How GPUI 0.3.0 delivers what the
+  functions take was read in its source: the order of
+  `bindings_for_action`, `KeybindingKeystroke`'s modifiers on Windows,
+  `dispatch_key_event`, and where each platform but macOS sends a change
+  of modifiers. The readings are listed in section 154. Not yet audited
+  (D89). Not on the high-stakes list: nothing here leaves the machine,
+  is shown in clear or is kept secret. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies, the verus-prover's; what the shell
+  passes and draws (section 154, *Not proved*).
+
+- **Notes**: until the bodies are written no badge is shown and no timer
+  starts.
+
+### 2026-12-23, Key badges, verified
+
+- **Component and properties**:
+  [154. Key badges](verification.md#154-key-badges), KB-1 to KB-9, in
+  `kyubi-core::keys`'s `badges`, against the spec frozen in `19dab283`.
+  Proved: all nine, that is the whole contracts of `key_badge` and
+  `badge_step`, whose bodies were stubs. The eight lemmas verified
+  before and are unchanged. Not proved: none. The entry of the
+  specification is
+  ["Key badges, not verified"](#2026-12-23-key-badges-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8; the agent definition
+    names Opus 5.5 at `high`. No switch of model; no subagent was
+    started; no escalation to the specifier.
+
+- **Size**: `keys/badges.rs` has 514 lines without blank and comment
+  lines (`grep`), 87 more than the frozen spec: 89 lines in place of the
+  stubs' 2, of which 18 are the contracts of five private helpers and
+  the invariant of the one loop.
+
+- **Effort**: one session, all runs in the container, none on CI. The
+  proof went through at the first run, and no run of Verus failed.
+  - The standalone binary on a copy of `keys/chords.rs` and
+    `keys/badges.rs`: 22 verified, 0 errors, 2 s, of which 0.3 s in the
+    solver, with 0.7 million rlimit units.
+  - The module in the crate
+    (`cargo verus focus -p kyubi-core -- --verify-module keys::badges`):
+    22 verified, 0 errors.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    8,148 verified, 0 errors, twice, the second time in 8 min on the
+    text as committed. The tree held the shell session's uncommitted
+    work too, none of it in `kyubi-core`.
+  - `cargo clippy --locked -p kyubi-core --all-targets` with warnings
+    denied failed once, after the first gate: `if_not_else`, on
+    `if !on { .. } else { .. }` in `badge_step`. The branches were
+    swapped, it passed, and the gate ran again.
+  - `verusfmt` 0.7.4 on the module; `scripts/verus-api-check.py`: 0
+    findings in 733 files.
+
+  There was no hint to trim: beside the helpers' contracts there is only
+  the loop's invariant.
+
+- **Exec bugs a failed proof exposed**: none; no run of a body failed.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing, as in the entry above; the `TODO.md` item
+  "Key badges, component 154" stays open for it.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. `?` on an `Option` inside a match
+  arm, a guard after `None`, and `matches!` after `&&` as the whole body
+  of a function verify, and verusfmt leaves that `matches!` alone.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: an independent audit (D89) read the frozen text
+  before the proof and found nothing wrong in it; the prover had its
+  outcome from the session that started both, not the report. Its one
+  finding is about the caller: a modifier's release that the window
+  never hears. When a modifier pressed alone is let go GPUI makes up a
+  keystroke, and where a keymap binds that one the listeners do not hear
+  that the modifiers changed (confirmed by the prover in
+  `dispatch_key_event`, gpui 0.3.0). Passed as `KeyPressed`, it would
+  leave the state at `Spent` with nothing held. It is answered in
+  `kyubi-ui`: for this keystroke the shell passes the window's present
+  modifiers instead of `KeyPressed`. Section 154's bullets on the caller
+  now say so, and say what a turn of the wheel and a window that becomes
+  active pass. The prover changed no specification function, `requires`,
+  `ensures` or public signature, and found no statement false or
+  unprovable. Not on the high-stakes list. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell passes and draws (section 154,
+  *Not proved*). One case the prover read in GPUI's source and did not
+  try: on Wayland a window hears that it is active before it hears which
+  modifiers are held, so the `KeyPressed` the shell passes then finds
+  the state at `Idle`, and a modifier that is still held starts the
+  delay.
+
+- **Notes**: at this commit nothing calls the two functions yet; the
+  shell's change follows.
+
 ### 2026-12-23, Reading a room (the fourth freeze), verified
 
 - **Component and properties**:

@@ -6041,6 +6041,49 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test asks for the new rule, in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-23, `the_page_keys_step_through_spaces_rooms_and_tabs`, a new test, wrong test
+
+- **Check**: `kyubi-ui`'s unit tests, in a cloud container.
+- **Change under test**: page keys for tabs, spaces and rooms (D860).
+- **What failed**: the first press left the strip where it was, and
+  later a group had two tabs where the test expected four.
+- **Cause**: the test pressed before its account had any space, and
+  opened rooms from a timeline, whose opens land in the other group
+  (D17), as if they landed in its own.
+- **Bug**: none.
+- **Follow-up**: the test fills the navigator first, and opens one more
+  room.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, two branch checks of D720, merge and lint
+
+- **Check**: `check.yml` on the branch, twice.
+- **Change under test**: post-quantum key exchange first (D720).
+- **What failed**: first, a test of the encrypted databases and two of
+  the restore did not build: they came with a merge and lacked the new
+  field `key_exchange`. Then clippy's `unwrap_in_result`, on a test
+  helper that returned a `Result` and used `expect`.
+- **Cause**: pushed before the merged tree was built, and before clippy
+  had run on a rewritten test.
+- **Bug**: none.
+- **Follow-up**: the field added; the helper gives the refusal beside
+  what it saw.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `stickers_and_custom_emoji_reach_the_rows` times out, once
+
+- **Check**: `kyubi-matrix`'s tests, in a cloud container with four
+  cores, beside three other test programs.
+- **Change under test**: D720, which this test does not reach: its
+  server speaks plain HTTP.
+- **What failed**: "the events come: Elapsed(())". Alone it passed five
+  times of five, in 1.6 s to 4.6 s.
+- **Cause**: the test asks for packs before the account is connected, as
+  another thread found the same day.
+- **Bug**: none.
+- **Follow-up**: the fix lands with that thread's work.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-23, `reading_tests`, bug
 
 - **Check**: the independent property test of component 119 (D77), in
@@ -6427,6 +6470,46 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: none; whoever sees it again should look at its wait.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-23, clippy `if_not_else` in the proof of the key badges, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets`, in the cloud
+  container, after the proof was accepted.
+- **Change under test**: component 154, the key badges (D861).
+- **What failed**: an `if !..` with an `else` in `keys/badges.rs`.
+- **Cause**: Verus accepts what clippy does not.
+- **Bug**: none.
+- **Follow-up**: the branches were swapped and the module proved again.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, first run of the key badges' and the wheel's view tests, test wrong
+
+- **Check**: the new view tests in `badge_tests.rs`, `timeline_look.rs`
+  and `media.rs`, in the cloud container.
+- **Change under test**: key badges and scrolling with a modifier (D861,
+  D862).
+- **What failed**: five of twelve.
+- **Cause**: the tests alone. Two rooms opened one after the other land
+  in two groups, neither of which draws a tab (D17, D200); the test
+  window is not the active one until it is told to be; the bottom dock
+  has no button while it is empty; a list's offset counts rows it has
+  not measured yet, so the way scrolled is measured from its end; and
+  the zoom is refused without a settings file.
+- **Bug**: none.
+- **Follow-up**: none.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, the pinned schema of the automation protocol, slip
+
+- **Check**: `kyubi-automation-proto`'s schema test, after merging
+  master into the branch of the key badges.
+- **Change under test**: key badges (D861).
+- **What failed**: the description of the hint labels, which now covers
+  the badges too, was not in the snapshot.
+- **Cause**: the doc comment changed after the snapshots were made.
+- **Bug**: none; no field changed, so the protocol's number stays.
+- **Follow-up**: the snapshot was made again.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-23, the first trials of the Windows installer, slip
 
 - **Check**: `packaging/windows/try.ps1`, end-to-end, on a Windows
@@ -6644,6 +6727,23 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test expects the new sentence, in this entry's
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, a module's fallback row after merging master, flake
+
+- **Check**: all of `kyubi-ui`'s unit tests on the merged tree of the
+  number keys, 150 tests to a process, in the cloud container.
+- **Change under test**: the number keys and key badges (D860 to D863),
+  which the test does not touch.
+- **What failed**:
+  `a_custom_event_reaches_its_renderer_and_then_the_fallback`, "with the
+  flag off the fallback draws the note": 2 draws where 1 was expected.
+- **Cause**: two tests count the test module's draws in one static
+  counter, so they disturb each other as threads of one process. CI's
+  runner, nextest, gives each test a process of its own. Run alone it
+  passed three times of three.
+- **Bug**: none.
+- **Follow-up**: none; run these tests one to a process.
+- **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-25, clippy: a view calls a function only tests have, wrong code
 

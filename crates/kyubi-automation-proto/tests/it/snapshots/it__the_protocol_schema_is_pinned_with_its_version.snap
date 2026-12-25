@@ -6165,7 +6165,7 @@ expression: schema
             }
           },
           "hints": {
-            "description": "The labels hint mode shows, while it runs.",
+            "description": "The labels hint mode shows, while it runs, and the key badges on screen\nwhile a modifier is held (D861).",
             "type": "array",
             "items": {
               "$ref": "#/$defs/HintSnapshot"

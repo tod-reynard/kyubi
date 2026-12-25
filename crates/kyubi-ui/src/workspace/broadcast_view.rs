@@ -21,6 +21,7 @@ use kyubi_core::broadcast::Checks;
 use kyubi_core::navigator::Step;
 
 use super::Workspace;
+use super::badges::Badged as _;
 use super::broadcast::{BroadcastStep, Flow, ForwardRoom, SeveralFile, actions, rooms_text};
 use super::broadcast_tree::{Kind, Node, index};
 use super::forward::{Tick, actions as forward};
@@ -910,7 +911,7 @@ impl Workspace {
         let t = &self.tokens;
         let label = label.into();
         let named = action.boxed_clone();
-        let tip = self.key_tip_in(Words::OnButton(label.clone()), vec![keys], move |_| {
+        let tip = self.badge_tip_in(Words::OnButton(label.clone()), vec![keys], move |_| {
             vec![named.boxed_clone()]
         });
         div()
@@ -919,7 +920,7 @@ impl Workspace {
             .aria_label(label.clone())
             .debug_selector(|| format!("broadcast-{id}"))
             .pressable(format!("kyubi.broadcast.{id}"), click_handler(None, action))
-            .tooltip(tip)
+            .key_tipped(tip)
             .cursor_pointer()
             .flex_none()
             .px(scaled(12.))
@@ -960,7 +961,11 @@ impl Workspace {
                 .debug_selector(|| format!("broadcast-status-{id}"))
                 .role(Role::Button)
                 .aria_label(label)
-                .tooltip(self.key_tip(Words::OnButton(label.into()), None, action.boxed_clone()))
+                .key_tipped(self.badge_tip(
+                    Words::OnButton(label.into()),
+                    None,
+                    action.boxed_clone(),
+                ))
                 .pressable(
                     format!("kyubi.status.broadcast.{id}"),
                     click_handler(None, action),

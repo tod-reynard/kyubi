@@ -154,7 +154,6 @@ fn the_kyubi_preset_has_the_chords_of_d119() {
             ("r", "workspace::ToggleDock"),
             ("b", "workspace::ToggleDock"),
             ("m", "timeline::ToggleMembers"),
-            ("1", "navigator::OpenNthRoom"),
         ];
         for (key, action) in panel {
             let keys = format!("{p}{key}");
@@ -187,6 +186,8 @@ fn the_kyubi_preset_has_the_chords_of_d119() {
         for (keys, action) in [
             ("ctrl-tab", "tab_group::NextTab"),
             ("ctrl-shift-tab", "tab_group::PrevTab"),
+            ("secondary-pagedown", "tab_group::NextTab"),
+            ("secondary-pageup", "tab_group::PrevTab"),
             ("secondary-w", "tab_group::Close"),
         ] {
             assert!(
@@ -362,16 +363,15 @@ fn vims_keys_come_before_the_presets() {
     }
 }
 
-/// The `kyubi` preset's digit chords (D119) on each operating system, each
-/// with its argument and bound in the whole workspace, so in text too:
-/// `secondary` with `1` to `8` for that space and `9` for the last, the
-/// panel modifier for a room of the shown space, and `secondary-shift` for
-/// a tab of the focused group, also as a US layout types it except on
-/// Windows. `secondary-0` is no space's: it resets the interface zoom
-/// (D170). `standard` keeps `secondary` and a digit for the
-/// groups and has none of the others.
+/// The chords of each list (D119, D860) on each operating system, each with
+/// its argument and bound in the whole workspace, so in text too. In the
+/// `kyubi` preset: tabs by `alt` with a digit, on macOS by `cmd`; spaces by
+/// `ctrl`, `9` the last, on every system; rooms by `alt-shift`, on Linux
+/// also as a US layout types it, and on macOS by `ctrl-alt`; and the space
+/// or room beside by a page key. The `standard` preset has the tabs too,
+/// and keeps `secondary` and a digit for the groups.
 #[test]
-fn the_kyubi_preset_has_the_digit_chords_of_d119() {
+fn the_digit_and_page_chords_are_those_of_d119_and_d860() {
     use crate::accounts::navigator;
     use crate::actions;
     let typed = ["!", "@", "#", "$", "%", "^", "&", "*", "("];
@@ -381,45 +381,60 @@ fn the_kyubi_preset_has_the_digit_chords_of_d119() {
                 d.keystrokes == keys && d.context == "Workspace" && d.action.partial_eq(action)
             })
         };
-        let p = panel_modifier(os);
-        for (n, typed) in (1..=9).zip(typed) {
-            let space: Box<dyn gpui::Action> = if n == 9 {
-                Box::new(navigator::ShowLastSpace)
-            } else {
-                Box::new(navigator::ShowNthSpace { space: n })
-            };
-            let room = navigator::OpenNthRoom { room: n };
-            let tab = actions::ActivateTab { tab: n };
-            let group = actions::FocusGroup { group: n };
-            let kyubi: [(String, &dyn gpui::Action); 3] = [
-                (format!("secondary-{n}"), space.as_ref()),
-                (format!("{p}{n}"), &room),
-                (format!("secondary-shift-{n}"), &tab),
-            ];
-            for (keys, action) in &kyubi {
-                assert!(
-                    bound(KeymapPreset::Kyubi.into(), keys, *action),
-                    "{os:?}: {keys}"
-                );
-                for preset in STANDARD {
-                    assert!(!bound(preset, keys, *action), "{os:?} {preset:?}: {keys}");
-                }
-            }
-            let as_typed = format!("secondary-{typed}");
-            assert_eq!(
-                bound(KeymapPreset::Kyubi.into(), &as_typed, &tab),
-                os != OperatingSystem::Windows,
-                "{os:?}: {as_typed}"
-            );
-            let classic = format!("secondary-{n}");
+        let mac = os == OperatingSystem::Mac;
+        let kyubi = |keys: &str, action: &dyn gpui::Action| {
             assert!(
-                !bound(KeymapPreset::Kyubi.into(), &classic, &group),
+                bound(KeymapPreset::Kyubi.into(), keys, action),
+                "{os:?}: {keys}"
+            );
+            for preset in STANDARD {
+                assert!(!bound(preset, keys, action), "{os:?} {preset:?}: {keys}");
+            }
+        };
+        let (tabs, rooms) = if mac {
+            ("cmd-", "ctrl-alt-")
+        } else {
+            ("alt-", "alt-shift-")
+        };
+        for (n, typed) in (1..=9).zip(typed) {
+            if n == 9 {
+                kyubi("ctrl-9", &navigator::ShowLastSpace);
+            } else {
+                kyubi(&format!("ctrl-{n}"), &navigator::ShowNthSpace { space: n });
+            }
+            let room = navigator::OpenNthRoom { room: n };
+            kyubi(&format!("{rooms}{n}"), &room);
+            assert_eq!(
+                bound(KeymapPreset::Kyubi.into(), &format!("alt-{typed}"), &room),
+                os == OperatingSystem::Linux,
+                "{os:?}: alt-{typed}"
+            );
+            let tab = actions::ActivateTab { tab: n };
+            assert!(bound(
+                KeymapPreset::Kyubi.into(),
+                &format!("{tabs}{n}"),
+                &tab
+            ));
+            let standard = format!("{}{n}", panel_modifier(os));
+            assert!(
+                bound(KeymapPreset::Standard.into(), &standard, &tab),
+                "{os:?}"
+            );
+            let group = actions::FocusGroup { group: n };
+            let groups = format!("secondary-{n}");
+            assert!(
+                !bound(KeymapPreset::Kyubi.into(), &groups, &group),
                 "{os:?}"
             );
             for preset in STANDARD {
-                assert!(bound(preset, &classic, &group), "{os:?} {preset:?}");
+                assert!(bound(preset, &groups, &group), "{os:?} {preset:?}");
             }
         }
+        let page = if mac { "cmd-alt-" } else { "alt-" };
+        kyubi(&format!("{page}pagedown"), &navigator::NextTab);
+        kyubi(&format!("{page}pageup"), &navigator::PrevTab);
+        kyubi(&format!("{page}shift-pagedown"), &navigator::OpenNextRoom);
+        kyubi(&format!("{page}shift-pageup"), &navigator::OpenPrevRoom);
     }
     for preset in PRESETS {
         let palette = defaults(preset)
@@ -491,15 +506,15 @@ const ALTGR: [&str; 7] = ["\\", "|", "[", "]", "{", "}", "@"];
 /// composer on many layouts, and none holds punctuation that such layouts
 /// reach only through `AltGr`, as GPUI parses each keystroke of each
 /// binding. A bare key is no chord: the navigator's `]` and `[` stay.
-/// The one exception is Linux's `secondary-@`, the US layout's
-/// `secondary-shift-2` as GPUI reports it there; Linux does not report
-/// `AltGr` as `ctrl-alt`, so it takes no character.
+/// The one exception is Linux's `alt-@`, the US layout's `alt-shift-2` as
+/// GPUI reports it there; Linux does not report `AltGr` as `alt`, so it
+/// takes no character.
 #[test]
 fn no_kyubi_chord_needs_altgr_or_takes_its_characters() {
     for os in [OperatingSystem::Windows, OperatingSystem::Linux] {
         let mut found = Vec::new();
         for d in defaults_for(KeymapPreset::Kyubi, os) {
-            let excepted = os == OperatingSystem::Linux && d.keystrokes == "secondary-@";
+            let excepted = os == OperatingSystem::Linux && d.keystrokes == "alt-@";
             for keys in d.keystrokes.split_whitespace() {
                 let k = gpui::Keystroke::parse_with_os(keys, os).expect("a keystroke");
                 let m = &k.modifiers;
@@ -585,25 +600,75 @@ fn ctrl_p_in_the_palettes_input_is_the_previous_entry(cx: &mut TestAppContext) {
 }
 
 /// GPUI's test platform reads a binding's `shift` and digit as written,
-/// which is how Windows' layout mapping makes them match, while Linux and
-/// macOS report the shifted character in their place: the `kyubi` preset
-/// matches both for a tab of the focused group, in text too, and the typed
-/// form only where the platform reports it (D119).
+/// which is how Windows' layout mapping makes them match, while Linux
+/// reports the shifted character in their place: the `kyubi` preset matches
+/// both for a room of the navigator, in text too, and the typed form only
+/// there. On macOS that chord has no `shift` (D119, D860).
 #[gpui::test]
 fn a_shifted_digit_chord_matches_as_written_and_as_typed(cx: &mut TestAppContext) {
     cx.update(|cx| {
         cx.clear_key_bindings();
         bind_preset(cx, KeymapPreset::Kyubi);
-        let tab = crate::actions::ActivateTab { tab: 1 };
-        let typed = cx.platform_info().os != OperatingSystem::Windows;
+        let room = accounts::navigator::OpenNthRoom { room: 1 };
+        let os = cx.platform_info().os;
+        let written = if os == OperatingSystem::Mac {
+            "ctrl-alt-1"
+        } else {
+            "alt-shift-1"
+        };
         for stack in [
             &["Workspace"][..],
             &["Workspace", "TabGroup", "Timeline", "Composer", "Input"],
         ] {
-            assert!(runs(cx, stack, "secondary-shift-1", &tab), "{stack:?}");
-            assert_eq!(runs(cx, stack, "secondary-!", &tab), typed, "{stack:?}");
+            assert!(runs(cx, stack, written, &room), "{stack:?}");
+            let typed = runs(cx, stack, "alt-!", &room);
+            assert_eq!(typed, os == OperatingSystem::Linux, "{stack:?}");
         }
     });
+}
+
+/// In every preset, `ctrl` with an arrow, or the panel modifier on macOS,
+/// whose Mission Control has `ctrl-up`, moves among the messages of each
+/// kind of panel that lists them, from its composer too, and the tab chords
+/// hold in both, with the components' own bindings in place (D860).
+#[gpui::test]
+fn every_preset_moves_among_messages_and_tabs_by_chord(cx: &mut TestAppContext) {
+    use crate::accounts::composer;
+    use crate::workspace::event_panel_actions as event;
+    let timeline = ["Workspace", "TabGroup", "Timeline"];
+    let thread = ["Workspace", "TabGroup", "ThreadPanel"];
+    let panel = ["Workspace", "TabGroup", "EventPanel"];
+    let members = ["Workspace", "TabGroup", "Timeline", "MembersSidebar"];
+    let mut writing = Vec::new();
+    for at in ["Timeline", "ThreadPanel"] {
+        for composer in ["Composer", "Composer empty", "Composer completing"] {
+            writing.push(["Workspace", "TabGroup", at, composer, "Input"]);
+        }
+    }
+    for preset in PRESETS {
+        cx.update(|cx| {
+            cx.clear_key_bindings();
+            gpui_component::init(cx);
+            bind_preset(cx, preset);
+            let mac = cx.platform_info().os == OperatingSystem::Mac;
+            let arrow = if mac { "ctrl-alt-" } else { "ctrl-" };
+            let (up, down) = (format!("{arrow}up"), format!("{arrow}down"));
+            assert!(runs(cx, &timeline, &up, &accounts::SelectPrevRow));
+            assert!(runs(cx, &timeline, &down, &accounts::SelectNextRow));
+            assert!(runs(cx, &panel, &up, &event::SelectPrevRow));
+            assert!(runs(cx, &panel, &down, &event::SelectNextRow));
+            assert!(runs(cx, &thread, &up, &composer::LeaveUp));
+            assert!(runs(cx, &thread, &down, &composer::LeaveDown));
+            assert!(winner(cx, &members, &up).is_none(), "{preset:?}");
+            for stack in &writing {
+                assert!(runs(cx, stack, &up, &composer::LeaveUp), "{stack:?}");
+                assert!(runs(cx, stack, &down, &composer::LeaveDown), "{stack:?}");
+                let (next, prev) = (crate::actions::NextTab, crate::actions::PrevTab);
+                assert!(runs(cx, stack, "secondary-pagedown", &next), "{stack:?}");
+                assert!(runs(cx, stack, "secondary-pageup", &prev), "{stack:?}");
+            }
+        });
+    }
 }
 
 /// The keys that act on the selected message at once are bound in the

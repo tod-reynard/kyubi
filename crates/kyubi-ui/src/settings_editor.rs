@@ -1450,6 +1450,7 @@ pub const OFF_AT_NEXT_LAUNCH: &str = "Turning it off takes effect when Kyubi is 
 /// until then.
 const AT_LAUNCH: &[&str] = &[
     "network.direct.ipv4_only",
+    "network.key_exchange",
     "encryption.send_to",
     "encryption.receive_from",
     "encryption.backup_download",
@@ -2277,6 +2278,7 @@ mod tests {
                 "encryption.receive_from",
                 "encryption.send_to",
                 "network.direct.ipv4_only",
+                "network.key_exchange",
             ]
         );
         assert_eq!(keys(|r| r.off_at_launch), ["network.require_tor"]);

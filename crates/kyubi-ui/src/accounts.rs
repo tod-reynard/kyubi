@@ -112,6 +112,10 @@ actions!(
         /// opened. Where the timeline has not loaded it, open an event panel
         /// at the last message read.
         GoToUnread,
+        /// Go back to the message that was selected before `escape` or a
+        /// jump to an end of the messages chose another. Again, and the
+        /// two change places.
+        ReturnToRow,
         /// Mark the focused room read up to now, its threads too, without
         /// leaving the place it shows (D431, D521).
         MarkRead,
@@ -296,6 +300,13 @@ pub mod composer {
             /// completion menu, cancel the edit, clear the reply target,
             /// or else leave the composer and focus the timeline.
             Leave,
+            /// Leave the composer for the messages above it, and select the
+            /// next one, as `j` does there; from the messages it only
+            /// selects. The draft, the reply and the edit stay (D860).
+            LeaveDown,
+            /// Leave the composer for the messages above it, and select the
+            /// previous one, as `k` does there (D860).
+            LeaveUp,
             /// Select the next entry of the composer's completion menu.
             NextCompletion,
             /// Select the previous entry of the composer's completion menu.
@@ -451,6 +462,14 @@ pub mod navigator {
             ShowDirect,
             /// Show the last space tab of the strip (D119).
             ShowLastSpace,
+            /// Open the room below the one in view, among the rooms the
+            /// room tree draws, as the navigator's preview, and focus it:
+            /// the first where the tree does not list the one in view
+            /// (D860).
+            OpenNextRoom,
+            /// Open the room above the one in view, or the last where the
+            /// tree does not list it (D860).
+            OpenPrevRoom,
         ]
     );
 
