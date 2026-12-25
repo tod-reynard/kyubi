@@ -9,6 +9,8 @@
 
 #[path = "../acl.rs"]
 mod acl;
+#[path = "../browsers.rs"]
+mod browsers;
 #[path = "../contrast.rs"]
 mod contrast;
 #[path = "../instance.rs"]

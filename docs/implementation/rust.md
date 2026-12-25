@@ -623,6 +623,7 @@ disallowed-methods = [
   { path = "matrix_sdk::Room::leave", reason = "also leaves every predecessor the room's creator named; only kyubi_matrix::account::membership, under a LeavePermit (D281)" },
   # Socket and DNS entries: reasons cite D6. GPUI's open_url and open_with_system:
   { path = "gpui::App::open_url", reason = "the browser hop leaves Tor; only the link opener, which asks the core for the account's network policy" },
+  { path = "kyubi_platform::FoundBrowser::open", reason = "the browser hop leaves Tor; only the link opener, which asks the core for the account's network policy", allow-invalid = true },  # most crates do not depend on kyubi-platform
   { path = "tokio::runtime::Handle::block_on", reason = "panics inside a runtime and freezes the UI; use gpui_tokio" },
   { path = "jiff::tz::TimeZone::system", reason = "identifying; only kyubi-ui's display formatter" },
 ]
@@ -695,7 +696,11 @@ Each sanctioned function carries
   `kyubi_ui::workspace::link_opener::open_in_browser` calls `open_url`
   only on the core's `Confirm` (`link_action_for`), and nothing calls
   `open_with_system` ([D6](../architecture.md#decision-records),
-  [D16](../architecture.md#decision-records)).
+  [D16](../architecture.md#decision-records)). Since 2026-12-25 a link
+  in a message goes through `link_opener::hand_over` instead, which
+  calls `open_url` or `kyubi_platform::FoundBrowser::open` only when
+  `kyubi-core`'s `link_browser::may_open` says so
+  ([D900 to D902](../architecture.md#decision-records)).
 - **Leaving a room** (D281, 2026-12-22): `Room::leave`, which follows
   the `predecessor` a room's creator wrote and leaves those rooms too,
   only in `kyubi_matrix::account::membership::leave`, under the core's

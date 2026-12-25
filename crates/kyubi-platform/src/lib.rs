@@ -21,6 +21,7 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 
+mod browsers;
 mod instance;
 mod received;
 #[cfg(unix)]
@@ -29,6 +30,9 @@ mod wake;
 #[cfg(windows)]
 mod windows;
 
+pub use browsers::{
+    BrowserIcon, FoundBrowser, IconFormat, TOR_BROWSER, TorRunning, browser_at, find_browsers,
+};
 pub use instance::{INSTANCE_LOCK, InstanceError, SoleInstance, hold_instance, runs_on};
 pub use received::{InternetMark, Writes, write_received};
 pub use wake::{WakeCause, WakeSink, WakeWatch, watch_wakes};

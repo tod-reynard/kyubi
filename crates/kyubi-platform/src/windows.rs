@@ -15,6 +15,10 @@ use windows::Win32::Foundation::{
     CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, HLOCAL, LocalFree,
     SetHandleInformation, WAIT_OBJECT_0,
 };
+use windows::Win32::Graphics::Gdi::{
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits, HBITMAP,
+    HDC, ReleaseDC,
+};
 use windows::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
     GetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT, SetNamedSecurityInfoW,
@@ -43,12 +47,13 @@ use windows::Win32::System::Threading::{
 use windows::Win32::System::WindowsProgramming::GetUserNameW;
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::WindowsAndMessaging::{
-    MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MessageBoxW, SPI_GETHIGHCONTRAST,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    DestroyIcon, GetIconInfo, HICON, ICONINFO, MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MessageBoxW,
+    PrivateExtractIconsW, SPI_GETHIGHCONTRAST, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    SystemParametersInfoW,
 };
 use windows::core::{PCWSTR, PWSTR};
 
-use crate::{AceFact, AceKind, AclFacts, Trustee};
+use crate::{AceFact, AceKind, AclFacts, BrowserIcon, Trustee};
 
 /// `ACCESS_ALLOWED_ACE_TYPE` and `ACCESS_DENIED_ACE_TYPE` (winnt.h).
 const ACCESS_ALLOWED: u8 = 0;
@@ -766,6 +771,123 @@ pub(crate) fn command_line(program: &Path, args: &[&OsStr]) -> OsString {
         push_arg(&mut line, arg);
     }
     OsString::from_wide(&line)
+}
+
+// --- icons -------------------------------------------------------------------
+
+/// The size a program's icon is read in.
+const ICON_SIDE: i32 = 64;
+
+/// An icon to destroy.
+struct Icon(HICON);
+
+impl Drop for Icon {
+    #[expect(unsafe_code, reason = "Win32 icon handle (D35)")]
+    fn drop(&mut self) {
+        // SAFETY: the handle came from PrivateExtractIconsW, is owned by this
+        // value alone, and is not used afterwards.
+        let _destroyed = unsafe { DestroyIcon(self.0) };
+    }
+}
+
+/// A bitmap to delete.
+struct Bitmap(HBITMAP);
+
+impl Drop for Bitmap {
+    #[expect(unsafe_code, reason = "Win32 bitmap handle (D35)")]
+    fn drop(&mut self) {
+        if !self.0.is_invalid() {
+            // SAFETY: the handle came from GetIconInfo, whose caller owns it,
+            // and it is selected into no device context.
+            let _deleted = unsafe { DeleteObject(self.0.into()) };
+        }
+    }
+}
+
+/// A device context of the screen to release.
+struct ScreenDc(HDC);
+
+impl Drop for ScreenDc {
+    #[expect(unsafe_code, reason = "Win32 device context (D35)")]
+    fn drop(&mut self) {
+        // SAFETY: the context came from GetDC(None) and is released once.
+        let _released = unsafe { ReleaseDC(None, self.0) };
+    }
+}
+
+/// The icon numbered `number` in the resources of the program at `path`, as
+/// pixels with alpha. `None` where there is none, or one without alpha.
+#[expect(unsafe_code, reason = "Win32 icon extraction (D35, D901)")]
+pub(crate) fn icon_of(path: &Path, number: i32) -> Option<BrowserIcon> {
+    // The call takes a path of MAX_PATH characters, with the NUL.
+    let mut name = [0u16; 260];
+    for (i, unit) in wide(path.as_os_str()).into_iter().enumerate() {
+        *name.get_mut(i)? = unit;
+    }
+    let mut icons = [HICON::default()];
+    // SAFETY: `name` is NUL-terminated and of the size the call asks for,
+    // and `icons` has room for the one icon asked for.
+    let got = unsafe {
+        PrivateExtractIconsW(
+            &name,
+            number,
+            ICON_SIDE,
+            ICON_SIDE,
+            Some(&mut icons),
+            None,
+            0,
+        )
+    };
+    let [icon] = icons;
+    if got == 0 || got == u32::MAX || icon.is_invalid() {
+        return None;
+    }
+    let icon = Icon(icon);
+    let mut info = ICONINFO::default();
+    // SAFETY: the icon is valid, and `info` is a valid out-struct.
+    unsafe { GetIconInfo(icon.0, &raw mut info) }.ok()?;
+    let _mask = Bitmap(info.hbmMask);
+    let colour = Bitmap(info.hbmColor);
+    if colour.0.is_invalid() {
+        return None;
+    }
+    // SAFETY: no window means the screen.
+    let screen = ScreenDc(unsafe { GetDC(None) });
+    let side = usize::try_from(ICON_SIDE).ok()?;
+    let mut layout = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: u32::try_from(size_of::<BITMAPINFOHEADER>()).ok()?,
+            biWidth: ICON_SIDE,
+            // Negative: the top row first.
+            biHeight: -ICON_SIDE,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..BITMAPINFOHEADER::default()
+        },
+        ..BITMAPINFO::default()
+    };
+    let mut pixels = vec![0u8; side * side * 4];
+    // SAFETY: `layout` asks for ICON_SIDE rows of ICON_SIDE pixels of four
+    // bytes, which is what `pixels` holds, and has no colour table to fill
+    // for 32 bits; the bitmap is selected into no device context.
+    let rows = unsafe {
+        GetDIBits(
+            screen.0,
+            colour.0,
+            0,
+            ICON_SIDE.unsigned_abs(),
+            Some(pixels.as_mut_ptr().cast()),
+            &raw mut layout,
+            DIB_RGB_COLORS,
+        )
+    };
+    let has_alpha = pixels.iter().skip(3).step_by(4).any(|&alpha| alpha != 0);
+    (rows == ICON_SIDE && has_alpha).then_some(BrowserIcon::Bgra {
+        width: ICON_SIDE.unsigned_abs(),
+        height: ICON_SIDE.unsigned_abs(),
+        pixels,
+    })
 }
 
 #[cfg(test)]

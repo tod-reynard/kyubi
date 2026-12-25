@@ -85,6 +85,7 @@ disallowed-methods = [
   { path = "gpui::Application::with_http_client", reason = "GPUI's HTTP client stays NullHttpClient" },
   { path = "gpui::App::set_http_client", reason = "GPUI's HTTP client stays NullHttpClient" },
   { path = "gpui::App::open_url", reason = "the browser hop leaves Tor; only the link opener, which asks the core for the account's network policy" },
+  { path = "kyubi_platform::FoundBrowser::open", reason = "the browser hop leaves Tor; only the link opener, which asks the core for the account's network policy", allow-invalid = true },  # most crates do not depend on kyubi-platform
   { path = "gpui::App::open_with_system", reason = "the browser hop leaves Tor; only the link opener, which asks the core for the account's network policy" },
 
   # Privacy: the OS time zone identifies the user.
