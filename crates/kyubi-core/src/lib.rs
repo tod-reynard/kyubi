@@ -137,6 +137,9 @@
 //! For the quote over a reply: when the message it answers is asked of the
 //! homeserver, what came of it, and what is shown ([`replied`]).
 //!
+//! For `/calculate` and `/convert`: which commas a sum may hold, which `in` is
+//! the inch, and where the amount of a conversion ends ([`sums`]).
+//!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
 //! ([`account_state`]), device names ([`device_name`]) and the rich-text
@@ -318,6 +321,8 @@ pub mod space_order;
 pub mod status_bar;
 
 pub mod storage;
+
+pub mod sums;
 
 pub mod switch;
 
