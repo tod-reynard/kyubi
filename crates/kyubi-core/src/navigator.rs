@@ -880,7 +880,7 @@ pub fn kept_row(rows: &[Entry], was: Entry, at: usize) -> (r: Option<usize>)
 /// is another account's. `before` is how the open room stood before a change
 /// of the list, and `None` when the list did not change.
 ///
-/// NV-10 to NV-13, as [`spec_follow`] states them. No precondition, no panic.
+/// NV-10 to NV-13, as `spec_follow` states them. No precondition, no panic.
 pub fn follow(
     on: bool,
     free: bool,

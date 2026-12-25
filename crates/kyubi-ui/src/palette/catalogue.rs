@@ -1527,13 +1527,17 @@ pub(crate) const ROWS: &[Row] = &[
 ];
 
 /// Words for the actions that a sequence of keys runs and that no row
-/// above names with its arguments: the which-key overlay's. The palette
-/// offers none of them as they are.
+/// above names with its arguments, or only by what a setting says now: the
+/// which-key overlay's.
 const BY_KEYS: &[(&str, &str)] = &[
     ("event::SelectOldestRow", "Go to the oldest loaded message"),
     ("log::SelectFirst", "Go to the first entry"),
     ("navigator::NextSort", "Put the rooms in the next order"),
     ("notifications::SelectFirst", "Go to the first notification"),
+    (
+        "navigator::ToggleFollow",
+        "Always show the open room, or stop that",
+    ),
     ("navigator::ToggleRows", "Show or hide the latest messages"),
     ("settings_editor::SelectFirst", "Go to the first setting"),
     ("source::ScrollToTop", "Go to the top"),

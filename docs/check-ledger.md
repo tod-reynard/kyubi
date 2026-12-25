@@ -6530,3 +6530,28 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the shell passes the focused panel's room, and D453
   says so.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `every_sequence_has_words` on `space n a`, slip
+
+- **Check**: `kyubi-ui`'s unit tests in full, after those of the changed
+  modules had passed.
+- **Change under test**: the key of `navigator::ToggleFollow` (D453).
+- **What failed**: the hints of a started sequence had no plain words
+  for the key.
+- **Cause**: the palette's entry turns on the setting's value, which the
+  hints do not have, so such a key needs words of its own in `BY_KEYS`.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: the words, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, rustdoc on the doc comment of `follow`, slip
+
+- **Check**: `check.yml`'s documentation step, on the push of the
+  navigator's part of D453.
+- **Change under test**: `kyubi_core::navigator::follow`.
+- **What failed**: a link to `spec_follow`, which is no item outside
+  Verus.
+- **Cause**: a specification function was linked as an exec one is.
+- **Bug**: none.
+- **Follow-up**: its name in code font.
+- **Model**: `claude-opus-5-6`, in Claude Code.
