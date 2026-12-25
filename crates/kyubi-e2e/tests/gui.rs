@@ -1751,28 +1751,19 @@ fn a_picture_to_several_rooms(ctl: &Ctl, fixture: &Fixture) {
         assert_eq!(read["name"], "image.jpg", "in {room}");
         assert_eq!(read["bytes"], reviewed, "what was reviewed, in {room}");
     }
-    let since = seen.to_string();
-    let shown = |records: &Value| {
-        records["records"].as_array().is_some_and(|records| {
-            records
-                .iter()
-                .any(|r| r["name"] == "account.preview" && r.to_string().contains("\"loaded\""))
-        })
-    };
-    let mut logs = Value::Null;
-    for _ in 0..120 {
-        logs = ctl.run(&["logs", "--since", &since, "--show", "outcome"]);
-        if shown(&logs) {
-            break;
-        }
-        pause(Duration::from_millis(250));
-    }
-    assert!(shown(&logs), "the picture is shown in its room: {logs}");
-    assert!(
-        log_names_since(ctl, seen, &["decoder."])
+    // The row draws pixels only once a decoding process answered with them.
+    ctl.until("the picture shown in its room", within, |s| {
+        timeline_in(s, "acct:1", "general")?["rows"]
+            .as_array()?
             .iter()
-            .all(|name| name == "decoder.started"),
-        "each decoding process was confined and answered"
+            .any(|row| row["image"] == "shown")
+            .then_some(())
+    });
+    // Those that go well are logged at a level the session doesn't keep.
+    assert_eq!(
+        log_names_since(ctl, seen, &["decoder."]),
+        Vec::<String>::new(),
+        "every decoding process was confined and answered"
     );
 }
 

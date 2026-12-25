@@ -6699,3 +6699,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: none; run these tests one to a process.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-25, a sent picture's preview is not in the log, wrong check
+
+- **Check**: the gui tier's
+  `two_accounts_send_read_and_pool_keys_in_their_own_panels`, on the
+  first run of its new part, in CI on Linux.
+- **Change under test**: decoding received pictures in a process of
+  their own (D850).
+- **What failed**: "the picture is shown in its room": no
+  `account.preview` record within 30 seconds.
+- **Cause**: that event is logged as `debug`, which a session doesn't
+  keep unless its filter asks for it.
+- **Bug**: none.
+- **Follow-up**: the test reads what the message's row shows, from the
+  snapshot.
+- **Model**: Claude Opus 5.6 in Claude Code.
