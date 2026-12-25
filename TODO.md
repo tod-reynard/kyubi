@@ -5019,6 +5019,23 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       (`RowAction::Forward`, KS-24), and a test holds that a spoiler and
       a file name read through the pool are not sent in clear.
 
+- [ ] SVG avatars that take the theme's colours
+      ([plan](docs/plans/svg-avatars.md),
+      [mockup](docs/design/mockups/workspace-svg-avatars-dark.png),
+      [Q1200](docs/open-questions.md#for-the-user)). *Problem:* a room's
+      avatar has fixed colours and blurs when small. Sable draws SVG
+      avatars, but only from the normal avatar, which other clients then
+      cannot show. *Intended outcome:* `m.room.avatar` may name an SVG
+      beside the normal picture and say whether clients may recolour it.
+      Kyubi draws it in the confined picture process
+      ([D841](docs/architecture.md#decision-records)), fills it with the
+      room's identity colour, and falls back to the normal avatar.
+      *Done when:* Q1200 is answered with a record; the rule for which
+      picture is shown is verified; SVG avatars are drawn and filled,
+      with a test of hostile files on Linux and Windows; and a room's
+      SVG and PNG can be set together. Setting one waits until the
+      Matrix proposal has a number.
+
 - [ ] Pre-send image redaction and censoring editor
       ([plan](docs/plans/image-redaction-editor.md),
       [privacy-and-security.md](docs/privacy-and-security.md#images),

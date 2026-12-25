@@ -27,7 +27,8 @@ to several rooms was written on **2026-12-21** and accepted the same day
 as D132, with its questions Q402 to Q410 answered. The AI agent and
 local machine translation plans were written on **2026-12-25**, with
 external crate versions, provider documentation and benchmarks checked
-on that date.
+on that date. The plan for SVG avatars is of the same day; its question
+is Q1200.
 
 ## Index
 
@@ -55,6 +56,7 @@ on that date.
 | [Moving to matrix-sdk 0.21](matrix-sdk-0.21.md) | What the bump breaks, what a homeserver would see of it, and which workarounds can go; written 2026-12-23 from the sources, not compiled | None beyond how `Ok(false)` of an identity reset counts (IR-4) | Applies D23; moves the patched SQLite of D630 |
 | [AI agent](ai-agent.md) | Privacy-first in-app AI agent: local Qwen 4, attested TEE/Tinfoil, NanoGPT Private Mode and ZDR, ACP/CLI subscriptions, built-in Exa and stdio MCP, system prompt and skills, right-side dock/split/tab UI, `/ai`, data-minimised obfuscated tools, prompt-injection taint guards, inspectable sealed Monty scripts, fine-grained `Allow`/`Ask`/`Deny` and per-room controls | `kyubi-core::ai_policy`, `kyubi-core::ai_taint`, `kyubi-core::ai_handle`, `kyubi-core::ai_script` (`AI-1`..`AI-22`) | Separate `ai/` workspace (parallels D5); extends D16, D17, D20, D23, D25, D36, D46, D134, D146, D462 |
 | [Local machine translation](machine-translation.md) | Offline-first live language detection (pure-Rust `fasttext-pure-rs` + GlotLID v4-small, zero Java) and local translation (`fxtranslate` Bergamot CPU + optional `Hy-MT3-1.8B/7B`), auto timeline mode with `Show original`, outgoing composer auto-translate + back-check, manual action/menu/`/translate`, viewport-deferred encrypted caching, per-space/room overrides, and explicit opt-in AI Agent LLM backend | `kyubi-core::translate` (`TR-1`..`TR-16`): pre-clean, known-language skip, spoiler isolation, remote/auto opt-in gates, URL-injection guard | Shares `ai/` workspace (`kyubi-ai-host`); enforces D16 item 9 (no sender-triggered cloud egress), D23 clean wire, D146 `rooms.enc`, D462, D630 |
+| [SVG avatars](svg-avatars.md) | An optional second picture in `m.room.avatar`: an SVG that clients may fill with the theme's colours, for which a Matrix proposal is drafted; drawing the ones Sable's users have set; setting one with its PNG for all other clients | which picture is shown, and the limits of the SVG profile (component 159) | Depends on the confined picture process of D841; step 4 touches D16 and D23; Q1200 |
 
 ## Reading order and connections
 
@@ -97,5 +99,7 @@ on that date.
   (**Settings per profile, account and room**), tracks model pack
   downloads in the **Background tasks view**, and keeps on-disk caches
   inside the D630 encrypted SQLite store (**On-device data security**).
+- **SVG avatars** take their colours from the theme's `hashed_colors`
+  (**Runtime theming**) and wait for the confined picture process.
 - Every open tracking entry lives in
   [TODO.md](../../TODO.md#planned-features-and-exploratory-plans).

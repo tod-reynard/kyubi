@@ -266,11 +266,11 @@ Key query parameters on `mockups/workspace.html`:
 - `?theme=dark|light|hc-dark|hc-light` selects a built-in colour mode.
 - `?style=flush|cards|iron98|irc` applies a declarative style recipe.
 - `?menu=create-join` opens the space-rail `+` Create / Join popover.
-- `?scene=single|split|threads|redact|tasks|privacy|vpn|theming|i18n|plugins|ai|translate`
+- `?scene=single|split|threads|redact|tasks|privacy|vpn|theming|avatars|i18n|plugins|ai|translate`
   selects a scene (`&layout=nested`, `&rail=wide&multi=1`, `&locale=pl`,
   `&ai=spam|script|injection|setup`, `&place=dock|split|tab`,
-  `&tr=timeline|setup`, `&slash=1`, `&display=below`, `&trpop=1` for
-  variants).
+  `&square=1`, `&unsaid=1`, `&tr=timeline|setup`, `&slash=1`,
+  `&display=below`, `&trpop=1` for variants).
 
 ### Rendered frameless PNGs (`1440 × 900`)
 
@@ -291,6 +291,8 @@ Key query parameters on `mockups/workspace.html`:
 | VPN proxy pools | [mockups/workspace-vpn-dark.png](mockups/workspace-vpn-dark.png) | Per-account SOCKS5 relay assignments and reroll |
 | Runtime theming — Cards | [mockups/workspace-theming-cards.png](mockups/workspace-theming-cards.png) | `suzuri-floating-cards.toml` live recipe |
 | Runtime theming — Iron 98 | [mockups/workspace-theming-iron98.png](mockups/workspace-theming-iron98.png) | `iron-98.toml` inset bevels and gradient contrast warning |
+| SVG avatars — Dark | [mockups/workspace-svg-avatars-dark.png](mockups/workspace-svg-avatars-dark.png) | Setting a room's SVG avatar, its look in the four themes and as a PNG elsewhere, the three settings, and avatars filled with the room's colour in the room list |
+| SVG avatars — Light, filled square | [mockups/workspace-svg-avatars-light.png](mockups/workspace-svg-avatars-light.png) | The warning for a picture with a filled background, and an avatar set for Sable filled by the third setting |
 | Localisation (Polski) | [mockups/workspace-i18n-pl.png](mockups/workspace-i18n-pl.png) | Fluent plural forms, bidi isolation, and wire barrier |
 | Plugins (exploratory) | [mockups/workspace-plugins-dark.png](mockups/workspace-plugins-dark.png) | Capability-scoped WASM plugin permissions |
 | AI Agent — Right dock | [mockups/workspace-ai-dock-dark.png](mockups/workspace-ai-dock-dark.png) | VS Code-style right dock, `/ai` composer bar, NanoGPT Private Mode (EHBP), wire inspector and de-obfuscated approval card |

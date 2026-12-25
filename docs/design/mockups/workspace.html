@@ -3966,6 +3966,41 @@ const ROOM_AVATAR_SVGS = {
   'prv:family': `<svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="rm-hk" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#43284A"/><stop offset="1" stop-color="#221428"/></linearGradient></defs><rect width="32" height="32" fill="url(#rm-hk)"/><path d="M7.5 17.5h17a8.5 8.5 0 01-17 0z" fill="#EA742E"/><path d="M12.5 14c0-2 1.2-2.6 1.2-4.3M16.5 14c0-2 1.2-2.6 1.2-4.3M20.5 14c0-2 1.2-2.6 1.2-4.3" fill="none" stroke="#FDE6C4" stroke-width="1.5" stroke-linecap="round"/></svg>`,
 };
 
+/* SVG avatars of docs/plans/svg-avatars.md, shown in the `avatars` scene only.
+   `allow`: true = the event lets clients recolour it, null = it does not say
+   (a room set up for Sable). */
+const SVG_AVATARS = {
+  'wrk:gpui-dev': { allow: true, body: '<path fill="#4F9BE8" fill-opacity="0.5" d="M13 12.5h13a1.5 1.5 0 011.5 1.5v12a1.5 1.5 0 01-1.5 1.5H14a1.5 1.5 0 01-1.5-1.5V13z"/><path fill="#4F9BE8" fill-rule="evenodd" d="M6 4.5h12A1.5 1.5 0 0119.5 6v12a1.5 1.5 0 01-1.5 1.5H6A1.5 1.5 0 014.5 18V6A1.5 1.5 0 016 4.5zM8 8v8h8V8z"/>' },
+  'wrk:verus-proofs': { allow: true, body: '<path fill="#C78A2B" fill-rule="evenodd" d="M16 3l11 4.2v8.3c0 6.4-4.4 11.4-11 13.5C9.4 26.9 5 21.9 5 15.5V7.2zM14.6 21.4l8-8.6-2.3-2.1-5.8 6.2-2.7-2.6-2.2 2.3z"/>' },
+  'wrk:ci-gate': { allow: null, body: '<path fill="#7B5BD6" d="M4 7h4v20H4zM24 7h4v20h-4z"/><path fill="#E0533D" d="M8 10h16v4H8z"/><path fill="#2FA36B" d="M8 19h16v4H8z"/>' },
+};
+const AV_SQUARE = '<path fill="#4F9BE8" d="M0 0h32v32H0z"/>';
+
+/* Which picture a room shows. Null = its normal avatar. */
+function svgAvatarStyle(r, allow, theme = state.theme) {
+  if (!state.avDraw) return null;
+  const fill = state.avFill && (allow === true || (allow === null && state.avFillUnsaid));
+  if (!fill) return { ink: null, bg: AV_GROUND[theme][0] };
+  if (theme.startsWith('hc-')) return { ink: AV_GROUND[theme][1], bg: AV_GROUND[theme][2] };
+  const prev = state.theme;
+  state.theme = theme;
+  const ink = userColorFor(roomIdOf(r)).color;
+  state.theme = prev;
+  return { ink, bg: AV_GROUND[theme][0] };
+}
+/* Raised surface, text, background of each built-in theme. */
+const AV_GROUND = {
+  dark: ['#1F2427', '#EDF1F1', '#111415'],
+  light: ['#FFFFFF', '#151A1C', '#E7ECEC'],
+  'hc-dark': ['#151A1C', '#FFFFFF', '#07090A'],
+  'hc-light': ['#FFFFFF', '#080B0C', '#EBF0F0'],
+};
+function svgAvatarTile(body, st, size) {
+  const rad = size >= 40 ? 9 : (size >= 24 ? 6 : (size >= 18 ? 5 : 4));
+  const inner = st.ink ? body.replace(/fill="#[0-9A-F]{6}"/g, 'fill="currentColor"') : body;
+  return `<span class="room-av" style="width:${size}px;height:${size}px;border-radius:${rad}px;background:${st.bg};${st.ink ? `color:${st.ink};` : ''}" aria-hidden="true"><svg viewBox="0 0 32 32" aria-hidden="true">${inner}</svg></span>`;
+}
+
 const POL_LABEL = {
   Default: 'Default',
   FollowAll: 'All replies',
@@ -4035,6 +4070,12 @@ function roomAvatar(r, size = 20, hcKey = 'roomListAvatar') {
     }
     const uc = userColorFor(r.alias || r.key);
     return `<span class="room-av" style="width:${size}px;height:${size}px;border-radius:999px;background:${uc.color};color:${uc.ink};font-size:${fs}px;" aria-hidden="true">${esc(initialsFromName(r.name)[0])}</span>`;
+  }
+  if (state.scene === 'avatars' && SVG_AVATARS[r.key]) {
+    const av = SVG_AVATARS[r.key];
+    const mine = r.key === 'wrk:gpui-dev';
+    const st = svgAvatarStyle(r, mine ? state.avAllow : av.allow);
+    if (st) return svgAvatarTile(mine && state.avSquare ? AV_SQUARE : av.body, st, size);
   }
   const svg = ROOM_AVATAR_SVGS[r.key];
   if (svg) {
@@ -4612,6 +4653,7 @@ const SCENES = [
   { id: 'privacy', label: 'Privacy' },
   { id: 'vpn', label: 'VPN Pools' },
   { id: 'theming', label: 'Theming' },
+  { id: 'avatars', label: 'SVG Avatars' },
   { id: 'i18n', label: 'i18n / l10n' },
   { id: 'translate', label: 'Translate' },
   { id: 'ai', label: 'AI Agent' },
@@ -4654,6 +4696,13 @@ const state = {
   showBeacon: false,
   showDnd: false,
   tabsVisibility: 'auto',
+
+  // SVG avatars scene (docs/plans/svg-avatars.md)
+  avDraw: true,
+  avFill: true,
+  avFillUnsaid: false,
+  avAllow: true,
+  avSquare: false,
 
   // Threads scene
   inboxTab: 'following',
@@ -5097,6 +5146,8 @@ function hydrateFromQuery() {
   if (GAPS.includes(q.get('gap'))) state.hcGap = q.get('gap');
   if (['accent', 'neutral', 'room'].includes(q.get('focus'))) state.focusStyle = q.get('focus');
   if (q.get('nav') === '1') state.navEngaged = true;
+  if (q.get('square') === '1') state.avSquare = true;
+  if (q.get('unsaid') === '1') state.avFillUnsaid = true;
 }
 
 const acctById = (id) => ACCOUNTS.find(a => a.id === id) || ACCOUNTS[0];
@@ -6756,6 +6807,147 @@ function renderVpnScene() {
 /* ==========================================================================
    SCENE: RUNTIME DECLARATIVE THEMING STUDIO (runtime-theming.md)
    ========================================================================== */
+function renderAvatarsScene() {
+  const stage = document.getElementById('centre-stage');
+  stage.className = 'is-split';
+  const room = ROOMS['wrk:gpui-dev'];
+  const body = state.avSquare ? AV_SQUARE : SVG_AVATARS['wrk:gpui-dev'].body;
+  const own = { ink: null, bg: '#FFFFFF' };
+  const themes = [['dark', 'Dark'], ['light', 'Light'], ['hc-dark', 'High contrast, dark'], ['hc-light', 'High contrast, light']];
+  // The preview always draws the SVG, whatever this user's own settings say.
+  const preview = (th) => {
+    const keep = [state.avDraw, state.avFill];
+    state.avDraw = true; state.avFill = true;
+    const st = svgAvatarStyle(room, state.avAllow, th);
+    [state.avDraw, state.avFill] = keep;
+    return st;
+  };
+  const row = (title, desc, key, on) => `
+    <div class="audit-row">
+      <div class="audit-body">
+        <div class="audit-title">${title}</div>
+        <div class="audit-desc">${desc}</div>
+      </div>
+      <button class="toggle ${on ? 'on' : ''}" data-act="av:${key}" role="switch" aria-checked="${on}" aria-label="${title}"></button>
+    </div>`;
+  const roomRow = (key, says, shown) => `
+    <tr>
+      <td><span style="display:flex;align-items:center;gap:8px;">${roomAvatar(ROOMS[key], 24)}<span>${esc(ROOMS[key].name)}</span></span></td>
+      <td>${says}</td>
+      <td>${shown}</td>
+    </tr>`;
+  const how = (allow) => !state.avDraw ? 'Normal avatar'
+    : (svgAvatarStyle(room, allow).ink ? (state.theme.startsWith('hc-') ? 'Filled, text colour' : 'Filled, room colour') : 'Own colours');
+
+  stage.innerHTML = `
+    <section class="tab-group focused" style="--panel-c:var(--accent);flex:1.1;">
+      <div class="panel-header">
+        <div class="ph-title-wrap">
+          ${roomAvatar(room, 24, 'titleAvatar')}
+          <span class="ph-title">${esc(room.name)}</span>
+          <span class="ph-sub">Room settings · Avatar</span>
+        </div>
+      </div>
+      <div class="view-scroll">
+        <div class="sec-block">
+          <div class="sec-head"><h3>Picture</h3><span>SVG, PNG, JPEG or WebP</span></div>
+          <div style="display:flex;gap:14px;align-items:flex-start;margin-top:10px;">
+            ${svgAvatarTile(body, own, 72)}
+            <div style="flex:1;min-width:0;">
+              <div style="font-weight:600;font-size:12.8px;">${state.avSquare ? 'panels-filled.svg' : 'panels.svg'} <span class="mono" style="color:var(--text-muted);font-weight:400;">${state.avSquare ? '0.9 KiB' : '1.4 KiB'}</span></div>
+              <div style="font-size:11.7px;color:var(--text-muted);margin-top:3px;line-height:1.42;">Taken out before sending: the author's name, a folder path, notes of the drawing program.</div>
+              <div style="display:flex;gap:6px;margin-top:8px;">
+                <button class="btn btn-sm">Choose another…</button>
+                <button class="btn btn-sm" data-act="av:avSquare" title="Mockup only: show what happens with a filled background">Try one with ${state.avSquare ? 'no' : 'a filled'} background</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sec-block">
+          ${row('Let apps change its colours', 'Apps that can will fill the shape with one colour of their theme. Its own colours are then ignored there.', 'avAllow', state.avAllow)}
+        </div>
+        ${state.avSquare && state.avAllow ? `
+        <div class="notice-strip warn">
+          <span style="color:var(--warning);flex-shrink:0;">${IC.warn}</span>
+          <div><strong>This would become a plain square.</strong> The picture has a filled background, so there is no shape left to see. Remove the background, or turn the switch off.</div>
+        </div>` : ''}
+
+        <div class="sec-block">
+          <div class="sec-head"><h3>How it will look</h3><span>Header, room list and tab size</span></div>
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px;">
+            ${themes.map(([th, lbl]) => {
+              const g = AV_GROUND[th], st = preview(th);
+              return `<div style="background:${g[2]};color:${g[1]};border:1px solid var(--divider);border-radius:var(--r-control);padding:9px 11px;">
+                <div style="font-size:11.4px;font-weight:600;margin-bottom:8px;">${lbl}</div>
+                <div style="display:flex;align-items:center;gap:12px;">${[48, 24, 20, 16].map(z => svgAvatarTile(body, st, z)).join('')}</div>
+              </div>`;
+            }).join('')}
+          </div>
+          <div style="display:flex;align-items:center;gap:12px;margin-top:8px;padding:9px 11px;border:1px solid var(--divider);border-radius:var(--r-control);">
+            ${svgAvatarTile(body, own, 48)}
+            <div style="font-size:11.7px;line-height:1.42;color:var(--text-muted);"><strong style="color:var(--text);">All other apps</strong><br>See a normal PNG that Kyubi draws from the same file, in its own colours.</div>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span style="font-size:11.4px;color:var(--text-muted);flex:1;">Everyone in the room can see both files.</span>
+          <button class="btn btn-sm">Cancel</button>
+          <button class="btn btn-sm btn-primary">Set avatar</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="tab-group" style="--panel-c:var(--text-muted);flex:1;">
+      <div class="panel-header">
+        <div class="ph-title-wrap">
+          <span class="ph-title">Settings</span>
+          <span class="ph-sub">Appearance · Avatars</span>
+        </div>
+      </div>
+      <div class="view-scroll">
+        <div class="sec-block">
+          <div class="sec-head"><h3>SVG avatars</h3><span>Rooms and spaces</span></div>
+          ${row('Draw SVG avatars', 'Sharp at every size. Off shows the normal avatar.', 'avDraw', state.avDraw)}
+          ${row("Fill them with the room's colour", 'Only where the room allows it. In high contrast they take the text colour.', 'avFill', state.avFill)}
+          ${row("Also fill avatars that don't say whether they may be", 'For rooms set up for Sable. A picture with a filled background becomes a plain square.', 'avFillUnsaid', state.avFillUnsaid)}
+        </div>
+
+        <div class="sec-block">
+          <div class="sec-head"><h3>In this window</h3><span>The room list follows as you change these</span></div>
+          <table class="data-table" style="margin-top:4px;">
+            <thead><tr><th>Room</th><th>The room says</th><th>Shown now</th></tr></thead>
+            <tbody>
+              ${roomRow('wrk:gpui-dev', state.avAllow ? 'May be recoloured' : 'Keep its colours', how(state.avAllow))}
+              ${roomRow('wrk:verus-proofs', 'May be recoloured', how(true))}
+              ${roomRow('wrk:ci-gate', 'Nothing (set for Sable)', how(null))}
+              ${roomRow('wrk:mutants', 'May be recoloured', 'Normal avatar: the SVG links to another file')}
+              ${roomRow('wrk:rust-verus', 'No SVG', 'Normal avatar')}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="sec-block">
+          <div class="sec-head"><h3>Theme</h3><span>Pick one to see the avatars change</span></div>
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px;">
+            ${themes.map(([th, lbl]) => `
+              <button class="opt-tile ${state.theme === th ? 'active' : ''}" data-pick-theme="${th}">
+                <span style="display:flex;align-items:center;gap:7px;font-size:11.8px;font-weight:600;">
+                  ${['wrk:gpui-dev', 'wrk:verus-proofs'].map(k => svgAvatarTile(SVG_AVATARS[k].body, svgAvatarStyle(ROOMS[k], true, th) || own, 20)).join('')}
+                  <span>${lbl}</span>
+                </span>
+              </button>`).join('')}
+          </div>
+        </div>
+
+        <div class="notice-strip">
+          <span style="color:var(--link);flex-shrink:0;">${IC.lock}</span>
+          <div>Avatars from other people are read in a locked-down process. A file with scripts, links, text or too much detail is refused, and the normal avatar is shown.</div>
+        </div>
+      </div>
+    </section>
+  `;
+}
+
 function renderThemingScene() {
   const stage = document.getElementById('centre-stage');
   stage.className = 'is-split';
@@ -8429,6 +8621,7 @@ function renderOverlays() {
       ['Edit attachment redactions', 'attachment_review::EditRedactions', 'e', 'redact'],
       ['Re-roll VPN proxy pool exit', 'network::RerollProxyExit', '—', 'vpn'],
       ['Select runtime declarative theme', 'appearance::SelectTheme', '—', 'theming'],
+      ['Set a room avatar', 'room::SetAvatar', '—', 'avatars'],
       ['Switch UI language (Fluent)', 'appearance::SetLanguage', '—', 'i18n'],
       ['Reset theme to built-in (rescue)', 'theme::ResetToBuiltIn', '—', null],
     ];
@@ -8552,6 +8745,8 @@ function render() {
     renderVpnScene();
   } else if (state.scene === 'theming') {
     renderThemingScene();
+  } else if (state.scene === 'avatars') {
+    renderAvatarsScene();
   } else if (state.scene === 'i18n') {
     renderI18nScene();
   } else if (state.scene === 'translate' && state.trView === 'timeline') {
@@ -9123,6 +9318,7 @@ document.addEventListener('click', (e) => {
     render();
   }
   else if (act === 'reset-theme') { state.theme = 'dark'; state.style = 'flush'; render(); }
+  else if (act.startsWith('av:')) { const k = act.slice(3); state[k] = !state[k]; render(); }
   else if (act === 'toggle-bidi') { state.bidiIsolates = !state.bidiIsolates; render(); }
   else if (act === 'approve-plug-hash') { state.plugHashApproved = true; render(); }
   else if (act === 'toggle-ai-dock') {
