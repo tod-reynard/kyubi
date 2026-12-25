@@ -6502,3 +6502,15 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test expects the new sentence, in this entry's
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, clippy on the names of uploaded files, slip
+
+- **Check**: clippy over the workspace with warnings denied, in the
+  cloud container, before the landing.
+- **Change under test**: D583, moved onto the newest `master`.
+- **What failed**: five `assert!` on an equality and a string built with
+  `format!` from an iterator, all in tests.
+- **Cause**: clippy had not run over the tests of the change.
+- **Bug**: none.
+- **Follow-up**: written as clippy asks; it passes.
+- **Model**: Claude Opus 5.6 in Claude Code.

@@ -50,7 +50,7 @@ fn inventory_collects_every_first_setting() {
         "privacy.receipts.public",
         "privacy.attachments.strip",
         "privacy.attachments.original_quality",
-        "privacy.attachments.keep_filenames",
+        "privacy.attachments.filename_mode",
         "privacy.attachments.unstrippable",
         "privacy.attachments.review",
         "privacy.attachments.ffmpeg_path",
@@ -151,7 +151,7 @@ fn defaults_are_the_documented_ones() {
         ("privacy.receipts.public", json!(false)),
         ("privacy.attachments.strip", json!(true)),
         ("privacy.attachments.original_quality", json!(false)),
-        ("privacy.attachments.keep_filenames", json!(false)),
+        ("privacy.attachments.filename_mode", json!("neutral")),
         ("privacy.attachments.unstrippable", json!("ask")),
         ("privacy.attachments.review", json!("always")),
         ("privacy.attachments.max_dimension", json!(2048)),
@@ -400,7 +400,6 @@ fn attachment_settings_have_their_documented_scopes_and_orders() {
     for (key, safe) in [
         ("privacy.attachments.strip", true),
         ("privacy.attachments.original_quality", false),
-        ("privacy.attachments.keep_filenames", false),
     ] {
         assert_eq!(meta(key).max_scope, Scope::Room, "{key}");
         assert_eq!(meta(key).merge, MergeKind::Replace, "{key}");
@@ -419,6 +418,17 @@ fn attachment_settings_have_their_documented_scopes_and_orders() {
         assert_eq!(meta(key).merge, MergeKind::Replace, "{key}");
         assert!(meta(key).safe_order.is_none(), "{key}");
     }
+    // From the safest name to the least safe (D583).
+    let names = meta("privacy.attachments.filename_mode");
+    assert_eq!(names.max_scope, Scope::Room);
+    assert_eq!(names.merge, MergeKind::Replace);
+    let Some(SafeOrderDecl::Variants(order)) = names.safe_order else {
+        panic!("privacy.attachments.filename_mode is ordered by its variants");
+    };
+    assert_eq!(
+        order().expect("variants serialize"),
+        ["neutral", "random", "hash", "original"].map(|name| json!(name))
+    );
     let review = meta("privacy.attachments.review");
     assert_eq!(review.max_scope, Scope::Room);
     assert_eq!(review.merge, MergeKind::Replace);

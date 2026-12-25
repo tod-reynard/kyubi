@@ -1482,7 +1482,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("ctrl-enter", review::Send, CAPTION),
             all("secondary-shift-enter", review::SendToRooms, CAPTION),
             all("escape", review::Cancel, CAPTION),
-            all("alt-n", review::ToggleKeepName, CAPTION),
+            all("alt-1", review::NameByType, CAPTION),
+            all("alt-2", review::NameRandom, CAPTION),
+            all("alt-3", review::NameHash, CAPTION),
+            all("alt-4", review::NameOriginal, CAPTION),
+            all("alt-n", review::NextName, CAPTION),
             all("alt-q", review::ToggleOriginalQuality, CAPTION),
             all("alt-c", review::ConfirmFindings, CAPTION),
         ]);

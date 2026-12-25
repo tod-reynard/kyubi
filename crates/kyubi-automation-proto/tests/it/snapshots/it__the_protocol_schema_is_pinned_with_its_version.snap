@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 70,
+  "protocol_version": 71,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -3821,9 +3821,9 @@ expression: schema
             "description": "Whether the user confirmed every finding.",
             "type": "boolean"
           },
-          "keep_name": {
-            "description": "Whether the original name is kept.",
-            "type": "boolean"
+          "naming": {
+            "description": "How the file is named: `neutral`, `random`, `hash` or `original`\n(D583, protocol 65).",
+            "type": "string"
           },
           "original_quality": {
             "description": "Whether original quality is asked for.",
@@ -3894,7 +3894,7 @@ expression: schema
           "findings",
           "parse_ok",
           "confirmed",
-          "keep_name",
+          "naming",
           "original_quality",
           "sending",
           "animated",

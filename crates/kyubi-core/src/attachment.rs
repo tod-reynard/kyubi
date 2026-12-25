@@ -1039,8 +1039,89 @@ pub fn naming(mode: NameMode, sources: NameSources<'_>) -> (way: Option<Naming<'
         way is None <==> (mode is Random && sources.drawn is None) || (mode is Hash
             && sources.hash is None),
 {
-    let _ = (mode, sources);
-    None
+    match mode {
+        NameMode::Neutral => Some(Naming::Neutral),
+        NameMode::Random => {
+            let bytes = sources.drawn?;
+            Some(Naming::Random(bytes))
+        },
+        NameMode::Hash => {
+            let digest = sources.hash?;
+            let first = [
+                digest[0],
+                digest[1],
+                digest[2],
+                digest[3],
+                digest[4],
+                digest[5],
+                digest[6],
+                digest[7],
+            ];
+            proof {
+                assert(first@ =~= digest@.subrange(0, 8));
+            }
+            Some(Naming::Hash(first))
+        },
+        NameMode::Original => Some(Naming::Original(sources.original)),
+    }
+}
+
+/// The small hexadecimal digit of a value below 16.
+fn hex_digit(value: u8) -> (digit: char)
+    requires
+        value < 16,
+    ensures
+        digit == spec_hex_digit(value as int),
+{
+    match value {
+        0 => '0',
+        1 => '1',
+        2 => '2',
+        3 => '3',
+        4 => '4',
+        5 => '5',
+        6 => '6',
+        7 => '7',
+        8 => '8',
+        9 => '9',
+        10 => 'a',
+        11 => 'b',
+        12 => 'c',
+        13 => 'd',
+        14 => 'e',
+        _ => 'f',
+    }
+}
+
+/// The name that writes eight bytes in hexadecimal.
+fn hex_name(bytes: [u8; 8], mime: Option<MimeKey>) -> (name: String)
+    ensures
+        name@ == spec_hex_name(bytes@, mime),
+{
+    let mut name = String::new();
+    let mut at: usize = 0;
+    while at < 8
+        invariant
+            at <= 8,
+            name@ == spec_hex(bytes@.take(at as int)),
+        decreases 8 - at,
+    {
+        proof {
+            lemma_hex_one_more(bytes@, at as int);
+        }
+        let byte = bytes[at];
+        name.push(hex_digit(byte / 16));
+        name.push(hex_digit(byte % 16));
+        at += 1;
+    }
+    name.push('.');
+    name.push_str(
+        match mime {
+            Some(mime) => extension(mime),
+            None => "bin",
+        },
+    );
+    name
 }
 
 /// Gives the name a processed item is sent under, for the way it is to be
@@ -1069,7 +1150,13 @@ pub fn outbound_name(naming: Naming<'_>, sniffed: Sniffed) -> (name: String)
         },
 {
     match naming {
-        Naming::Neutral | Naming::Random(_) | Naming::Hash(_) => neutral_name(sniffed),
+        Naming::Neutral => neutral_name(sniffed),
+        Naming::Random(bytes) | Naming::Hash(bytes) => {
+            proof {
+                lemma_hex_name_reads_back(bytes@, sniffed.mime);
+            }
+            hex_name(bytes, sniffed.mime)
+        },
         Naming::Original(original) => {
             if original.is_empty() {
                 neutral_name(sniffed)
@@ -1507,6 +1594,85 @@ pub proof fn lemma_at2_original_name_never_leaks(
 {
 }
 
+/// The digits of one more byte: its high one, then its low one.
+proof fn lemma_hex_one_more(bytes: Seq<u8>, at: int)
+    requires
+        0 <= at < bytes.len(),
+    ensures
+        spec_hex(bytes.take(at + 1)) == spec_hex(bytes.take(at)).push(
+            spec_hex_digit(bytes[at] as int / 16),
+        ).push(spec_hex_digit(bytes[at] as int % 16)),
+{
+}
+
+/// A digit reads back as its value, and is in the neutral names' alphabet.
+proof fn lemma_hex_digit_reads_back(value: int)
+    requires
+        0 <= value < 16,
+    ensures
+        small_hex_value(spec_hex_digit(value)) == value,
+        spec_name_char(spec_hex_digit(value)),
+{
+}
+
+/// The name that writes eight bytes reads back as them, has 20 or 21
+/// characters, and is written in the alphabet of neutral names.
+proof fn lemma_hex_name_reads_back(bytes: Seq<u8>, mime: Option<MimeKey>)
+    requires
+        bytes.len() == 8,
+    ensures
+        reads_back(spec_hex_name(bytes, mime), bytes, mime),
+        20 <= spec_hex_name(bytes, mime).len() <= 21,
+        forall|k: int|
+            0 <= k < spec_hex_name(bytes, mime).len() ==> spec_name_char(
+                #[trigger] spec_hex_name(bytes, mime)[k],
+            ),
+{
+    let name = spec_hex_name(bytes, mime);
+    let ending = spec_ending(mime);
+    lemma_ending_is_plain(mime);
+    assert forall|i: int| 0 <= i < 8 implies {
+        &&& (#[trigger] bytes[i]) as int == 16 * small_hex_value(name[2 * i]) + small_hex_value(
+            name[2 * i + 1],
+        )
+        &&& small_hex_value(name[2 * i]) >= 0 && spec_name_char(name[2 * i])
+        &&& small_hex_value(name[2 * i + 1]) >= 0 && spec_name_char(name[2 * i + 1])
+    } by {
+        let byte = bytes[i] as int;
+        lemma_hex_digit_reads_back(byte / 16);
+        lemma_hex_digit_reads_back(byte % 16);
+    }
+    assert forall|k: int| 0 <= k < 16 implies small_hex_value(#[trigger] name[k]) >= 0
+        && spec_name_char(name[k]) by {
+        assert(k == 2 * (k / 2) || k == 2 * (k / 2) + 1);
+    }
+    assert(name.subrange(17, name.len() as int) =~= ending);
+}
+
+/// What stands after the full stop of a name of digits.
+spec fn spec_ending(mime: Option<MimeKey>) -> Seq<char> {
+    match mime {
+        Some(mime) => spec_extension(mime),
+        None => "bin"@,
+    }
+}
+
+/// The ending of a name of digits is 3 or 4 characters of the neutral
+/// names' alphabet, and the full stop before it is one too.
+proof fn lemma_ending_is_plain(mime: Option<MimeKey>)
+    ensures
+        3 <= spec_ending(mime).len() <= 4,
+        forall|k: int|
+            0 <= k < spec_ending(mime).len() ==> spec_name_char(#[trigger] spec_ending(mime)[k]),
+        "bin"@ == seq!['b', 'i', 'n'],
+        spec_name_char('.'),
+{
+    reveal_strlit("bin");
+    if let Some(mime) = mime {
+        lemma_extension_is_plain(mime);
+    }
+}
+
 /// AT-42. A name of hexadecimal digits reads back as the bytes it was made
 /// from and the item's type, has 20 or 21 characters, and is written in the
 /// alphabet of neutral names.
@@ -1520,6 +1686,134 @@ pub proof fn lemma_at42_a_name_of_digits(bytes: Seq<u8>, sniffed: Sniffed)
             &&& 20 <= name.len() <= 21
             &&& forall|k: int| 0 <= k < name.len() ==> spec_name_char(#[trigger] name[k])
         }),
+{
+    lemma_hex_name_reads_back(bytes, sniffed.mime);
+}
+
+/// The name whose digits are every digit once and in order.
+proof fn lemma_name_of_every_digit()
+    ensures
+        spec_hex_name(seq![0x01u8, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef], Some(MimeKey::Jpeg))
+            == "0123456789abcdef.jpg"@,
+{
+    hide(spec_hex);
+    assert(spec_hex(seq![0x01u8, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef]) == seq![
+        '0',
+        '1',
+        '2',
+        '3',
+        '4',
+        '5',
+        '6',
+        '7',
+        '8',
+        '9',
+        'a',
+        'b',
+        'c',
+        'd',
+        'e',
+        'f',
+    ]) by (compute_only);
+    reveal_strlit("jpg");
+    reveal_strlit("0123456789abcdef.jpg");
+}
+
+/// The name of the first eight bytes of the SHA-256 of no bytes.
+proof fn lemma_name_of_the_empty_digest()
+    ensures
+        spec_hex_name(seq![0xe3u8, 0xb0, 0xc4, 0x42, 0x98, 0xfc, 0x1c, 0x14], Some(MimeKey::Text))
+            == "e3b0c44298fc1c14.txt"@,
+{
+    hide(spec_hex);
+    assert(spec_hex(seq![0xe3u8, 0xb0, 0xc4, 0x42, 0x98, 0xfc, 0x1c, 0x14]) == seq![
+        'e',
+        '3',
+        'b',
+        '0',
+        'c',
+        '4',
+        '4',
+        '2',
+        '9',
+        '8',
+        'f',
+        'c',
+        '1',
+        'c',
+        '1',
+        '4',
+    ]) by (compute_only);
+    reveal_strlit("txt");
+    reveal_strlit("e3b0c44298fc1c14.txt");
+}
+
+/// The name of the first eight bytes of the SHA-256 of `abc`.
+proof fn lemma_name_of_the_digest_of_abc()
+    ensures
+        spec_hex_name(seq![0xbau8, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea], None)
+            == "ba7816bf8f01cfea.bin"@,
+{
+    hide(spec_hex);
+    assert(spec_hex(seq![0xbau8, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea]) == seq![
+        'b',
+        'a',
+        '7',
+        '8',
+        '1',
+        '6',
+        'b',
+        'f',
+        '8',
+        'f',
+        '0',
+        '1',
+        'c',
+        'f',
+        'e',
+        'a',
+    ]) by (compute_only);
+    reveal_strlit("bin");
+    reveal_strlit("ba7816bf8f01cfea.bin");
+}
+
+/// The name of bytes whose digits begin with zeros.
+proof fn lemma_name_that_begins_with_zeros()
+    ensures
+        spec_hex_name(seq![0x00u8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0a], Some(MimeKey::Ogg))
+            == "000000000000000a.ogg"@,
+{
+    hide(spec_hex);
+    assert(spec_hex(seq![0x00u8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0a]) == seq![
+        '0',
+        '0',
+        '0',
+        '0',
+        '0',
+        '0',
+        '0',
+        '0',
+        '0',
+        '0',
+        '0',
+        '0',
+        '0',
+        '0',
+        '0',
+        'a',
+    ]) by (compute_only);
+    reveal_strlit("ogg");
+    reveal_strlit("000000000000000a.ogg");
+}
+
+/// The first eight bytes of a sequence, from its bytes one by one.
+proof fn lemma_first_eight(first: Seq<u8>)
+    requires
+        first.len() == 8,
+    ensures
+        forall|digest: Seq<u8>|
+            digest.len() == 32 && (forall|i: int| 0 <= i < 8 ==> digest[i] == first[i])
+                ==> #[trigger] digest.subrange(0, 8) == first,
 {
 }
 
@@ -1623,6 +1917,31 @@ pub proof fn lemma_at42_names_in_values()
             Sniffed { stem: Stem::VoiceMessage, mime: Some(MimeKey::Ogg) },
         ) == "000000000000000a.ogg"@,
 {
+    hide(spec_hex_name);
+    lemma_name_of_every_digit();
+    lemma_name_of_the_empty_digest();
+    lemma_name_of_the_digest_of_abc();
+    lemma_name_that_begins_with_zeros();
+    lemma_first_eight(seq![0xe3u8, 0xb0, 0xc4, 0x42, 0x98, 0xfc, 0x1c, 0x14]);
+    lemma_first_eight(seq![0xbau8, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea]);
+}
+
+/// A name reads back as one sequence of eight bytes only.
+proof fn lemma_reads_back_one_way(
+    name: Seq<char>,
+    bytes: Seq<u8>,
+    mime: Option<MimeKey>,
+    others: Seq<u8>,
+    other: Option<MimeKey>,
+)
+    requires
+        bytes.len() == 8,
+        others.len() == 8,
+        reads_back(name, bytes, mime),
+        reads_back(name, others, other),
+    ensures
+        bytes == others,
+{
 }
 
 /// AT-43. Different bytes give different names, whatever the two items'
@@ -1647,6 +1966,12 @@ pub proof fn lemma_at43_different_bytes_different_names(
             other,
         ),
 {
+    lemma_hex_name_reads_back(bytes, sniffed.mime);
+    lemma_hex_name_reads_back(others, other.mime);
+    let name = spec_hex_name(bytes, sniffed.mime);
+    if name == spec_hex_name(others, other.mime) {
+        lemma_reads_back_one_way(name, bytes, sniffed.mime, others, other.mime);
+    }
 }
 
 /// AT-44. A name does not say which way was chosen: the same eight bytes
@@ -1699,6 +2024,21 @@ pub proof fn lemma_at45_each_way_reads_its_own(
                 <==> original == other_original)
         }),
 {
+    let first = hash.subrange(0, 8);
+    let other_first = other_hash.subrange(0, 8);
+    if drawn != other_drawn {
+        lemma_at43_different_bytes_different_names(drawn, other_drawn, sniffed, sniffed);
+    }
+    if first != other_first {
+        lemma_at43_different_bytes_different_names(first, other_first, sniffed, sniffed);
+    } else {
+        assert forall|i: int| 0 <= i < 8 implies #[trigger] hash[i] == other_hash[i] by {
+            assert(hash[i] == first[i]);
+        }
+    }
+    if forall|i: int| 0 <= i < 8 ==> #[trigger] hash[i] == other_hash[i] {
+        assert(first =~= other_first);
+    }
 }
 
 /// AT-46. No bytes, no name, and nothing made up. With nothing drawn there

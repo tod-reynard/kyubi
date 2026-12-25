@@ -33,6 +33,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{Context, Window};
+use kyubi_core::attachment::NameMode;
 use kyubi_core::layout::{PanelFacts, PanelId};
 use kyubi_core::send::hold_send;
 use kyubi_feature_api::host::{HeldSend, HostError};
@@ -81,8 +82,8 @@ pub(super) enum PendingSend {
         item: u64,
         /// The caption, if the user wrote one.
         caption: Option<String>,
-        /// Whether the original name is kept.
-        keep_name: bool,
+        /// How the file is named.
+        name: NameMode,
         /// The findings the user confirmed, by ID.
         confirmed: Vec<u64>,
     },
@@ -291,7 +292,7 @@ impl Workspace {
             PendingSend::Attachment {
                 item,
                 caption,
-                keep_name,
+                name,
                 confirmed,
             } => Command::SendAttachment {
                 send_as,
@@ -299,7 +300,7 @@ impl Workspace {
                 send: AttachmentSend {
                     item,
                     caption,
-                    keep_name,
+                    name,
                     confirmed,
                 },
                 done,
