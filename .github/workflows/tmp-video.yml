@@ -22,6 +22,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
   static:
+    if: false
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
