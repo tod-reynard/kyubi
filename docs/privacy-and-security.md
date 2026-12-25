@@ -3624,7 +3624,13 @@ is proposed:*
   either. The layout the last one opened replaced is kept in memory
   alone, with its unsent drafts, and an account that leaves closes its
   panels there too. For a profile view (D440) an entry holds the room ID
-  and the person's user ID.
+  and the person's user ID. Since 2026-12-25 (D682) an entry also holds
+  the commands on several people or rooms that had not ended: the
+  account's `acct-id`, what is done, the reason, and for each step the
+  room ID or the address that was typed, the user ID, the name on screen
+  and what came of it. A command goes from the file once it has ended,
+  is cleared or is asked about again, and with its account. Nothing of
+  it is in a log line.
 - **The room settings** (2026-12-22, D146, in
   `kyubi_matrix::storage::rooms`). `rooms.enc` holds the room and space
   IDs of the rooms the account has settings of its own for, and those

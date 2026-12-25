@@ -37597,13 +37597,17 @@ does not prove:
   entry as it stood right before the end was entered, and with the time
   that is entered.
 - What `kept` says is asked whenever a task's phase changed, with the
-  number of its steps. How often the shell writes is its own choice.
+  number of its steps. How often the shell writes is its own choice: it
+  writes whenever the state of a step changed, as soon as the write
+  before is done.
 - **What is read back is what was written last.** A step whose end was
   not written yet comes back by the state that was: one written as `Out`
   as `Unclear`, though its end may have been known, and one written as
   waiting as `NotSent`, though its request may have gone out since, and
   may have been carried out. Both are asked about again, in the
-  command's own question, which reads the rooms afresh.
+  command's own question, which reads the rooms afresh. A quit and a
+  disconnected profile end the task first and write it then, with every
+  request that went out, so only a crash can leave such a step.
 - **A cut-off task goes as a whole**, its entry in the list and what is
   kept of it in the session file: when the user agrees to its question
   again (opening the question is not enough), when they clear it, or

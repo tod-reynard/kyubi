@@ -10,6 +10,11 @@
 //! the pause the homeserver wants, once the user goes on, or not at all
 //! (BT-8). What is on its way is never taken back.
 //!
+//! A request that acts is noted as out in the same moment the work asks a
+//! last time whether it was cancelled (`Stop::send_out`). So whoever ends
+//! the work ([`Stopper::end`]) knows which steps may have been done, without
+//! waiting for the reports still on their way.
+//!
 //! An account's requests of this kind go one at a time, over all such work:
 //! each step takes the account's lock for what it reads and what it then
 //! sends (`Stop::keep`) and gives it back, and the lock is handed on in the
@@ -17,6 +22,7 @@
 //! that is paused keeps the other waiting. The pause a
 //! homeserver asks for holds for all of them (`Turns::put_off`, BT-18).
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex as StdMutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -49,13 +55,26 @@ pub struct Stopper {
     wish: watch::Sender<Wish>,
     waits: watch::Receiver<Option<Instant>>,
     ways: Option<Ways>,
+    out: Out,
 }
+
+/// The places of the steps whose request went out and that the homeserver
+/// did not put off.
+type Out = Arc<StdMutex<BTreeSet<usize>>>;
 
 impl Stopper {
     /// Nothing more is sent. The request already on its way is not taken
     /// back, and its answer still comes.
     pub fn stop(&self) {
         self.wish.send_replace(Wish::End);
+    }
+
+    /// Stops the work, and says which steps may have been done: their request
+    /// went out, whether or not its answer has come. No other step's will.
+    #[must_use]
+    pub fn end(&self) -> BTreeSet<usize> {
+        self.stop();
+        held(&self.out).clone()
     }
 
     /// Nothing more is sent until [`Self::go_on`].
@@ -98,6 +117,7 @@ pub struct Stop {
     wish: watch::Receiver<Wish>,
     waits: watch::Sender<Option<Instant>>,
     ways: mpsc::UnboundedSender<(usize, Way)>,
+    out: Out,
     /// The place of the work's first step in the list it is part of.
     first: usize,
     turns: Turns,
@@ -135,16 +155,19 @@ pub fn stopper() -> (Stopper, Stop) {
     let (wish, wished) = watch::channel(Wish::Go);
     let (waits, waited) = watch::channel(None);
     let (ways, reported) = mpsc::unbounded_channel();
+    let out = Out::default();
     (
         Stopper {
             wish,
             waits: waited,
             ways: Some(reported),
+            out: Arc::clone(&out),
         },
         Stop {
             wish: wished,
             waits,
             ways,
+            out,
             first: 0,
             turns: Turns::default(),
             kept: Arc::default(),
@@ -177,7 +200,31 @@ impl Stop {
 
     /// Reports on the step at `place`.
     pub fn tell(&self, place: usize, way: Way) {
-        let _gone = self.ways.send((self.first.saturating_add(place), way));
+        self.report(&mut held(&self.out), place, way);
+    }
+
+    fn report(&self, out: &mut BTreeSet<usize>, place: usize, way: Way) {
+        let place = self.first.saturating_add(place);
+        match way {
+            Way::Out => out.insert(place),
+            Way::PutOff => out.remove(&place),
+        };
+        let _gone = self.ways.send((place, way));
+    }
+
+    /// Reports that the request of the steps at `places` goes out, unless the
+    /// work was cancelled by now: then it must not.
+    pub(super) fn send_out(&self, places: &[usize]) -> Result<(), Failure> {
+        // `Stopper::end` cancels first and then reads what is out: it either
+        // finds these places there, or is seen here.
+        let mut out = held(&self.out);
+        if self.asked() {
+            return Err(Failure::Stopped);
+        }
+        for place in places {
+            self.report(&mut out, *place, Way::Out);
+        }
+        Ok(())
     }
 
     fn wish(&self) -> Wish {
@@ -367,7 +414,7 @@ pub(super) struct Turn(
     #[expect(dead_code, reason = "held for its drop")] Option<OwnedMutexGuard<()>>,
 );
 
-fn held(kept: &StdMutex<Keeps>) -> MutexGuard<'_, Keeps> {
+fn held<T>(kept: &StdMutex<T>) -> MutexGuard<'_, T> {
     kept.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -562,6 +609,20 @@ mod tests {
         let (_turn, waited) = second.turn().await.expect("it goes on");
         assert!(waited);
         assert!(began.elapsed() >= PAUSE);
+    }
+
+    /// Who ends the work is told each step that may have been done, also one
+    /// whose report nobody has read, and no request goes out after that.
+    #[test]
+    fn an_end_knows_what_went_out() {
+        let (stopper, stop) = stopper();
+        let later = stop.step(4);
+        stop.send_out(&[0, 1]).expect("it goes on");
+        later.send_out(&[0]).expect("it goes on");
+        stop.tell(1, Way::PutOff);
+        assert_eq!(stopper.end(), BTreeSet::from([0, 4]));
+        assert_eq!(later.send_out(&[1]), Err(Failure::Stopped));
+        assert_eq!(stopper.end(), BTreeSet::from([0, 4]));
     }
 
     #[test]

@@ -251,8 +251,9 @@ MXID, a room ID or a homeserver name.
   keys.enc.old                   the same after a move to the keyring, for a week (D634)
   keys.enc.old.rejected-N        an earlier one that may have the only copy of a key (D634)
   keyring-id                     random id of this installation's keyring entry (D634)
-  session/windows.enc            per profile, the layout restored at start and the
-                                 layouts saved under a name (D480); sealed (D32)
+  session/windows.enc            per profile, the layout restored at start, the
+                                 layouts saved under a name (D480) and the commands
+                                 that had not ended (D682); sealed (D32)
   session/windows.enc.rejected-N a layout file that failed to load, kept for inspection
   kyubi.lock                     empty; the running kyubi holds its lock (D790)
   tor/state/                     arti state (guard selection)

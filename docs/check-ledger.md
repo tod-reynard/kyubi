@@ -7023,3 +7023,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: B1021 for the bar. The key had not landed.
 - **Follow-up**: both are mended, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, rustdoc of kyubi-matrix on the end of a command, slip
+
+- **Check**: rustdoc with warnings denied, for `kyubi-matrix` and
+  `kyubi-ui`, in a cloud container before landing.
+- **Change under test**: a quit ends the commands on several people
+  first (B1072).
+- **What failed**: the module text of `account/steer.rs`, which is
+  public, linked `Stop::send_out`, which is not.
+- **Cause**: the link was written before the method was made private to
+  the crate's module.
+- **Bug**: none.
+- **Follow-up**: a name without a link, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.

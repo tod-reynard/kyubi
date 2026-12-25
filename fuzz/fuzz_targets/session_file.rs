@@ -36,7 +36,7 @@ mod session_file;
 mod window_place;
 
 use session_file::{
-    Contexts, Dismissals, LastShown, LinksFile, Loaded, NodeFile, NodePath, PanelFile, RegionFile,
+    Contexts, Dismissals, KeptTasks, LastShown, LinksFile, Loaded, NodeFile, NodePath, PanelFile, RegionFile,
     RegionName, RegionsFile, RoleFile, SavedLayouts, TabsFile, VisibilityFile, WindowFile, Windows,
     WindowsFile,
 };
@@ -134,6 +134,7 @@ fn fallback() -> kyubi_core::layout::LayoutDesc {
         window: None,
         layouts: SavedLayouts::default(),
         dismissed: Dismissals::default(),
+        tasks: KeptTasks::default(),
     };
     session_file::to_desc(&start, &mut Views).0
 }

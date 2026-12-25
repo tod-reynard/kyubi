@@ -5159,13 +5159,10 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       2026-12-23 on its branch: the list, its button in the status bar,
       and commands on people and rooms, a room's settings, broadcasts,
       saved files and slow images in it, with pause, go on, cancel and
-      try again. *Left:*
+      try again. Built 2026-12-25: a command that a quit cut off is
+      offered again at the next start and sends nothing before the
+      answer (`kept_tasks_tests.rs`). *Left:*
 
-      - unfinished commands kept in the sealed session file and offered
-        again after a restart (D682); `kyubi-core::tasks::kept` and
-        `Work::cut_off` are proved and have no caller yet. Written each
-        time a request goes out, or a step that was sent is called never
-        sent after a crash;
       - the fetching of old messages for the local search, when that is
         built: one task for each account that fetches, which goes on by
         itself after a restart and leaves the list with its account. It
@@ -5178,9 +5175,19 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
         upload can tell how far it is; matrix-sdk 0.20.1 gives a
         download only when all of it is there.
 
-      *Done when:* a command that a quit cut off is offered again at the
-      next start and sends nothing before the answer, with a test; and
-      each kind of work above is listed or has a reason not to be.
+      *Done when:* each kind of work above is listed or has a reason
+      not to be.
+
+- [ ] A save of the layout waits for every account
+      (`Workspace::save_layout`,
+      `crates/kyubi-ui/src/workspace/session.rs`). It asks each account
+      for the names of the rooms that the file lacks and writes once all
+      have answered. One that does not answer, such as one whose Tor
+      bridge is not up, holds the save up until the quit, which takes
+      the names at hand; after a crash the changes since are lost. The
+      background tasks had the same fault ([B1071](docs/bug-ledger.md)).
+      *Done when:* an account that leaves the question open holds up
+      nothing of the others, with a test.
 
 - [ ] The navigator's room tree: the owner's readings and one decision
       ([verification.md, 41](docs/verification.md#41-room-tree),

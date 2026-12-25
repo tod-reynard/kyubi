@@ -623,12 +623,6 @@ impl Tries {
         }
     }
 
-    fn tell(&self, way: Way) {
-        for place in &self.places {
-            self.stop.tell(*place, way);
-        }
-    }
-
     /// Sends a request that acts, once and in the account's turn. After a
     /// pause it is not sent: what it does is judged again first.
     pub(super) async fn act<T>(
@@ -639,7 +633,7 @@ impl Tries {
         if self.stop.lost() || waited {
             return Ok(Sent::Paused);
         }
-        self.tell(Way::Out);
+        self.stop.send_out(&self.places)?;
         self.send(request).await
     }
 
@@ -663,7 +657,7 @@ impl Tries {
         if self.stop.lost() || waited {
             return Ok(Sent::Paused);
         }
-        self.tell(Way::Out);
+        self.stop.send_out(&self.places)?;
         self.stop.within(longest, work).await.map(Sent::Got)
     }
 
@@ -682,7 +676,9 @@ impl Tries {
             let again = self.stop.put_off(limit.retry_after.as_ref(), self.put_off);
             self.put_off = self.put_off.saturating_add(1);
             if again {
-                self.tell(Way::PutOff);
+                for place in &self.places {
+                    self.stop.tell(*place, Way::PutOff);
+                }
                 return Ok(Sent::Paused);
             }
         }

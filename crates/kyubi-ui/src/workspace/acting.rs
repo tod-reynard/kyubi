@@ -1007,7 +1007,7 @@ impl Workspace {
         let task = question.task.and_then(|task| self.tasks.task(task));
         for (at, place) in went.iter().enumerate() {
             // The account stopped before it answered for this one.
-            let unsent = task.and_then(|t| t.step(at)).map(|(item, _)| item) == Some(Item::NotSent);
+            let unsent = task.and_then(|t| t.step(at)) == Some(Item::NotSent);
             if let Some(listed) = question.listed.get_mut(*place) {
                 listed.answer.get_or_insert(Answer::Failed(if dry {
                     Failure::Unreadable

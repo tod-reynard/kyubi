@@ -19,10 +19,14 @@
 //! said are the core's (`kyubi_core::tasks`, BT-1 to BT-18). The shell keeps
 //! the clock and the words.
 //!
+//! A command on several people or rooms that a quit cuts off is kept and
+//! listed again (`tasks/kept.rs`).
+//!
 //! A task names people and rooms on screen alone. A snapshot and a log line
 //! have its number, its kind and its counts (D22, D54).
 
 use std::cell::Cell;
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::future::poll_fn;
 use std::pin::pin;
@@ -51,6 +55,9 @@ use super::{PanelKind, Workspace, move_in};
 use crate::live_region::LiveRegion;
 use crate::views::ViewKind;
 use kyubi_core::moderation::Act;
+
+mod kept;
+use kept::{Keeping, KeptStep};
 
 /// The view's actions (D25).
 pub mod actions {
@@ -211,6 +218,15 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &mut Context<'_, Wo
     }))
 }
 
+/// Why a command that was cut off cannot be asked about yet.
+const NOT_FOUND_YET: &str = "Refused: the account has not listed its rooms yet";
+
+/// Why one of an account that is paused cannot.
+const RESTS: &str = "Refused: connect the account first, which is paused";
+
+/// Why one cannot be asked about at all.
+const NONE_LEFT: &str = "Refused: the account is in none of the rooms that are left";
+
 /// What a task does, with what asking about the rest of it takes.
 pub(super) enum What {
     /// It acts on people.
@@ -292,9 +308,49 @@ pub(super) enum About {
         room: RoomKey,
         name: String,
     },
+    /// Someone in a room, or a room, of a command that was read back (D682),
+    /// while the account has not said that it has the room.
+    Kept(KeptStep),
     /// What the task as a whole is about, or a room of an account that was
     /// removed.
     Unnamed,
+}
+
+/// Somebody or a room of a task, told from the others: by its key, or by its
+/// ID while the account has not said that it has it.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Named<'a> {
+    Key(u64),
+    Id(&'a str),
+}
+
+impl About {
+    /// The person of a step.
+    fn who(&self) -> Option<Named<'_>> {
+        match self {
+            Self::Person(target) => Some(Named::Key(target.user.0)),
+            Self::Kept(kept) => kept.user.as_ref().map(|user| Named::Id(user.as_str())),
+            _ => None,
+        }
+    }
+
+    /// The room of a step that acts on a person or a room.
+    fn place(&self) -> Option<Named<'_>> {
+        match self {
+            Self::Person(target) => Some(Named::Key(target.room.0)),
+            Self::Kept(kept) => Some(Named::Id(kept.room.as_str())),
+            _ => None,
+        }
+    }
+
+    /// The name of the person of a step.
+    fn person_name(&self) -> Option<&str> {
+        match self {
+            Self::Person(target) => target.name.as_deref(),
+            Self::Kept(kept) if kept.user.is_some() => kept.name.as_deref(),
+            _ => None,
+        }
+    }
 }
 
 /// One step of a task.
@@ -333,6 +389,8 @@ pub(super) struct Task {
     seen: bool,
     /// Whether its steps are listed.
     open: bool,
+    /// Whether it was cut off before Kyubi, or its profile, was started.
+    read_back: bool,
 }
 
 impl Task {
@@ -373,9 +431,22 @@ impl Task {
             .flatten()
     }
 
-    /// How a step stands, and why.
-    pub(super) fn step(&self, at: usize) -> Option<(Item, Option<&str>)> {
-        Some((self.work.item(at)?, self.steps.get(at)?.why.as_deref()))
+    /// How a step stands.
+    pub(super) fn step(&self, at: usize) -> Option<Item> {
+        self.work.item(at)
+    }
+
+    /// How a step stands, in words.
+    pub(super) fn step_words(&self, at: usize) -> Option<String> {
+        // Of one that was read back the task's own line says what cut it off.
+        let over = self.over.map(|(_, over)| over).filter(|_| !self.read_back);
+        let step = self.steps.get(at)?;
+        let item = self.work.item(at)?;
+        let gone = match &step.about {
+            About::Kept(kept) if item != Item::Done => kept.gone_words(),
+            _ => None,
+        };
+        Some(step_words(item, over, step.why.as_deref().or(gone)))
     }
 }
 
@@ -420,6 +491,7 @@ pub(super) struct TasksUi {
     /// What was said last of a task that ended.
     said: SharedString,
     again: bool,
+    keeping: Keeping,
 }
 
 /// A clock's time in milliseconds.
@@ -442,6 +514,7 @@ impl TasksUi {
             tick: None,
             said: SharedString::default(),
             again: false,
+            keeping: Keeping::default(),
         }
     }
 
@@ -520,7 +593,14 @@ impl TasksUi {
 
     /// Forgets the tasks of a removed account, and the names of its rooms.
     pub(super) fn forget_account(&mut self, account: usize) {
-        self.list.retain(|task| task.account != Some(account));
+        self.list.retain(|task| {
+            let stays = task.account != Some(account);
+            // Its actor may go on for a while: the account moves elsewhere.
+            if !stays && let Some(stopper) = &task.stopper {
+                stopper.stop();
+            }
+            stays
+        });
         for step in self.list.iter_mut().flat_map(|task| &mut task.steps) {
             if matches!(step.about, About::Sent { account: of, .. } if of == account) {
                 step.about = About::Unnamed;
@@ -687,7 +767,7 @@ fn counts_words(tally: Tally, over: bool) -> String {
 }
 
 /// What holds a task up, or how it ended before its time.
-fn hold_words(phase: Phase, waits: Option<Duration>) -> Option<String> {
+fn hold_words(phase: Phase, waits: Option<Duration>, read_back: bool) -> Option<String> {
     let state = match phase {
         Phase::Running => {
             let left = time_words(waits?);
@@ -697,6 +777,7 @@ fn hold_words(phase: Phase, waits: Option<Duration>) -> Option<String> {
         Phase::Held => "Paused",
         Phase::Ending => "Cancelling: the request under way may still be done",
         Phase::Over(Over::Stopped) => "Cancelled",
+        Phase::Over(Over::Cut) if read_back => "Cut off before Kyubi started",
         Phase::Over(Over::Cut) => "Cut off: the account stopped",
         Phase::Over(Over::Done | Over::Missed) => return None,
     };
@@ -709,10 +790,10 @@ fn state_words(
     phase: Phase,
     tally: Tally,
     steps: usize,
-    waits: Option<Duration>,
+    (waits, read_back): (Option<Duration>, bool),
     lasted: Duration,
 ) -> String {
-    let state = hold_words(phase, waits);
+    let state = hold_words(phase, waits, read_back);
     if steps <= 1 {
         return state.unwrap_or_else(|| match phase {
             Phase::Over(Over::Done) => "Done".to_owned(),
@@ -738,7 +819,7 @@ fn several(mut rooms: impl Iterator<Item = RoomKey>) -> bool {
 
 /// How a step stands, in words; with why where that is known, or what a step
 /// that was done left out.
-pub(super) fn step_words(item: Item, over: Option<Over>, why: Option<&str>) -> String {
+fn step_words(item: Item, over: Option<Over>, why: Option<&str>) -> String {
     let state = match item {
         Item::Waiting => "Waiting",
         Item::Out => "Under way",
@@ -831,6 +912,7 @@ impl Workspace {
             over: None,
             seen: false,
             open: false,
+            read_back: false,
         });
         self.tasks_moved(cx);
         id
@@ -879,6 +961,25 @@ impl Workspace {
         }
     }
 
+    /// Kyubi quits, or the profile is disconnected: nothing more of any task
+    /// is sent from here on, whenever the accounts stop. A step whose request
+    /// went out, reported or not, is one that may be done (D682).
+    pub(crate) fn cut_tasks(&mut self, cx: &mut Context<'_, Self>) {
+        let mut cut = Vec::new();
+        for task in &mut self.tasks.list {
+            let Some(stopper) = task.stopper.take() else {
+                continue;
+            };
+            for at in stopper.end() {
+                let _news = task.work.hear(at, Item::Out);
+            }
+            cut.push(task.id);
+        }
+        for task in cut {
+            self.task_gone(task, cx);
+        }
+    }
+
     /// The actor of account `account` has ended, or another takes its place.
     /// A command that has a request there hears of it by the answer that does
     /// not come. A paused one has none, and must not go on at the next actor
@@ -924,7 +1025,7 @@ impl Workspace {
         let steps = self.tasks.task(id).map_or(0, |task| task.steps.len());
         for at in 0..steps {
             let waits = self.tasks.task(id).and_then(|task| task.step(at));
-            if matches!(waits, Some((Item::Waiting, _))) {
+            if waits == Some(Item::Waiting) {
                 self.task_heard(id, at, Item::NotSent, None, cx);
             }
         }
@@ -981,6 +1082,7 @@ impl Workspace {
     /// Something about the tasks changed.
     fn tasks_moved(&mut self, cx: &mut Context<'_, Self>) {
         self.refresh_tasks(cx);
+        self.keep_tasks(cx);
         self.data_revision += 1;
         cx.notify();
     }
@@ -1207,8 +1309,19 @@ impl Workspace {
         let Some(task) = self.tasks.task(id) else {
             return;
         };
+        if task.waits_for_rooms() {
+            let rests = task.account.is_some_and(|account| self.rests(account));
+            let why = if rests { RESTS } else { NOT_FOUND_YET };
+            return self.refuse_task(why, cx);
+        }
         let left = task.work.left();
         let left = left.iter().filter_map(|at| task.steps.get(*at));
+        if left
+            .clone()
+            .all(|step| matches!(step.about, About::Kept(_)))
+        {
+            return self.refuse_task(NONE_LEFT, cx);
+        }
         match &task.what {
             What::People {
                 act,
@@ -1389,7 +1502,7 @@ impl Workspace {
             }
             (_, About::Person(target)) => (task.account?, target.room),
             (_, About::Sent { account, room, .. }) => (*account, *room),
-            (_, About::Room(Which::Link { .. }) | About::Unnamed) => return None,
+            (_, About::Room(Which::Link { .. }) | About::Kept(_) | About::Unnamed) => return None,
         };
         let model = self.accounts.get(account).filter(|m| !m.removed)?;
         Self::timeline_entry(model, room).map(|_| (account, room))
@@ -1406,22 +1519,18 @@ impl Workspace {
         let steps = task.steps.len();
         match &task.what {
             What::People { act, .. } => {
-                let targets = || {
-                    task.steps.iter().filter_map(|step| match &step.about {
-                        About::Person(target) => Some(target),
-                        _ => None,
-                    })
+                let abouts = || task.steps.iter().map(|step| &step.about);
+                let people: BTreeSet<_> = abouts().filter_map(About::who).collect();
+                let rooms: BTreeSet<_> = abouts().filter_map(About::place).collect();
+                let who = match abouts().next().and_then(About::person_name) {
+                    Some(name) if people.len() == 1 => name.to_owned(),
+                    _ => counted(people.len(), "person", "people"),
                 };
-                let (people, rooms) = super::acting::totals(targets());
-                let who = match targets().next() {
-                    Some(Target {
-                        name: Some(name), ..
-                    }) if people == 1 => name.clone(),
-                    _ => counted(people, "person", "people"),
-                };
-                let place = match targets().next() {
-                    Some(first) if rooms == 1 => self.task_room_name(task.account, first.room),
-                    _ => counted(rooms, "room", "rooms"),
+                let place = match abouts().next() {
+                    Some(About::Person(first)) if rooms.len() == 1 => {
+                        self.task_room_name(task.account, first.room)
+                    }
+                    _ => counted(rooms.len(), "room", "rooms"),
                 };
                 match act {
                     Act::Invite => format!("Invite {who} to {place}"),
@@ -1467,7 +1576,7 @@ impl Workspace {
             task.phase(),
             task.tally(),
             task.steps.len(),
-            task.waits(),
+            (task.waits(), task.read_back),
             Duration::from_millis(until.saturating_sub(task.began)),
         )
     }
@@ -1475,7 +1584,10 @@ impl Workspace {
     /// What the question a task came from says of it beside its counts.
     pub(super) fn task_note(&self, id: u64) -> Option<String> {
         let task = self.tasks.task(id)?;
-        Some(format!("{}.", hold_words(task.phase(), task.waits())?))
+        Some(format!(
+            "{}.",
+            hold_words(task.phase(), task.waits(), task.read_back)?
+        ))
     }
 
     /// What one step is about.
@@ -1503,6 +1615,18 @@ impl Workspace {
                     id: target.id.clone(),
                 }
             }
+            Some(About::Kept(kept)) => match (&kept.user, &kept.name) {
+                (Some(user), name) => StepName {
+                    label: name
+                        .as_deref()
+                        .unwrap_or("Someone without a name")
+                        .to_owned(),
+                    drawn: name.clone(),
+                    id: Some(user.as_str().to_owned()),
+                },
+                (None, Some(name)) => named(name.clone()),
+                (None, None) => named("A room without a name".to_owned()),
+            },
             Some(About::Room(Which::Room(room))) => named(self.task_room_name(task.account, *room)),
             Some(About::Room(Which::Link { address, .. })) => StepName {
                 label: format!("Room {}", at + 1),
@@ -1643,7 +1767,14 @@ mod tests {
 
     fn words(phase: Phase, tally: Tally, waits: Option<u64>) -> String {
         let waits = waits.map(Duration::from_millis);
-        state_words(Kind::People, phase, tally, 12, waits, Duration::ZERO)
+        state_words(
+            Kind::People,
+            phase,
+            tally,
+            12,
+            (waits, false),
+            Duration::ZERO,
+        )
     }
 
     /// A line says how far a task is, why it waits, and what a cancel left.

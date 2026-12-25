@@ -156,6 +156,8 @@ pub use membership::{InvitationSnap, LeavingSnap};
 mod invite_tests;
 pub(crate) mod key_tip;
 pub(crate) use key_tip::plain_tip;
+#[cfg(test)]
+mod kept_tasks_tests;
 mod keys_mark;
 pub(crate) mod labels;
 mod layout_list;

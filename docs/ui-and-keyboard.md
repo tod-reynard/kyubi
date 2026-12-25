@@ -1270,6 +1270,11 @@ nested, not an arena, so files are readable:
     one start panel, and a dock group left with none is removed.
   - An account that leaves the profile takes its panels out of all of
     them at once.
+- **Commands that had not ended** are in the `"tasks"` list of their
+  profile's entry (D682, [Background tasks](#background-tasks)): the
+  account, what is done with its reason, and each person or room with
+  how far it is. They are written at each request, not a second after
+  the last change as the layout is.
 - **Drafts and scroll positions** are not part of the layout. Drafts are
   stored with the account's encrypted data, one per context
   ([The composer](#the-composer);
@@ -2093,6 +2098,15 @@ there and puts it away again.
 - **What has ended stays** until it is cleared, fifty at most. One that
   was cut off, because its account stopped, stays until it is cleared or
   gone on with, and "Clear finished" leaves it.
+- **A quit, and a disconnected profile,** end every command before the
+  accounts stop: no request goes out after that, and one that had gone
+  out counts as not known.
+- **After a restart** a command on several people or rooms that had not
+  ended is listed as "Cut off before Kyubi started", and so is one of a
+  profile that was disconnected. Nothing of it is sent. "Go on with the
+  rest" opens its question once the account has listed its rooms. A room
+  the account is not in any more is left out of it, and its line says
+  so.
 - **The question of a command** says how it stands too, with "Pause",
   "Continue in background" and "Stop". Another command, or closing the
   panel, sends the one under way to the background.
@@ -2121,9 +2135,10 @@ and counts, and what is offered, never whom or what it is about
 
 *Built (2026-12-23)* in `workspace/tasks.rs` and
 `workspace/tasks_view.rs`, over `kyubi-core::tasks`
-([component 138](verification.md#138-background-tasks)). Unfinished
-tasks are not kept over a restart yet, and uploads, larger downloads and
-the key backup are not listed ([TODO.md](../TODO.md)).
+([component 138](verification.md#138-background-tasks)); what is kept
+over a restart since 2026-12-25 in `workspace/tasks/kept.rs`. Uploads,
+larger downloads and the key backup are not listed
+([TODO.md](../TODO.md)).
 
 ## The keyboard model
 

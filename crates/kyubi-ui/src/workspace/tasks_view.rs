@@ -28,7 +28,7 @@ use super::tasks::actions::{
     Cancel, Clear, ClearFinished, Fold, Select, ToBackground, Toggle, TogglePause, TogglePauseAll,
     TryAgain, Unfold,
 };
-use super::tasks::{Row, StepName, Task, step_words};
+use super::tasks::{Row, StepName, Task};
 use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
@@ -473,12 +473,8 @@ impl Workspace {
     /// What a step's row says to a screen reader, and what it draws.
     fn task_step_line(&self, task: &Task, at: usize) -> Option<(String, Vec<AnyElement>)> {
         let t = &self.tokens;
-        let (item, why) = task.step(at)?;
-        let over = match task.phase() {
-            Phase::Over(over) => Some(over),
-            _ => None,
-        };
-        let words = step_words(item, over, why);
+        let item = task.step(at)?;
+        let words = task.step_words(at)?;
         let StepName { label, drawn, id } = self.step_name(task, at);
         let label = format!("{label}, {words}");
         let name = drawn.map(|name| {
