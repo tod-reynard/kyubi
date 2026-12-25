@@ -82,6 +82,11 @@ pub(super) struct Process {
     _job: Handle,
 }
 
+#[expect(unsafe_code, reason = "Win32 handles move between threads (D850)")]
+// SAFETY: a handle of a process or a job belongs to the whole process, not to
+// the thread that got it, and this struct owns both of its own.
+unsafe impl Send for Process {}
+
 impl Process {
     #[expect(unsafe_code, reason = "Win32 process end (D850)")]
     pub(super) fn kill(&mut self) {
