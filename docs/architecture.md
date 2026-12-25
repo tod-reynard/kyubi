@@ -12549,16 +12549,18 @@ as before, threads by
 - **Beside a room and another panel that are both kept, the first view
   is a tab** (proposed), in front of the other panel as under D615,
   since a third column is what D615 did away with. The views after it
-  take its place, so there is one such tab and no more.
+  take its place, so a group holds one such tab and no more. Two rooms
+  alone side by side each have their view in front of the other, as with
+  threads.
 - **From the navigator, and where no room is on screen,** the view takes
   the navigator's preview place, as the settings and the members from
   the navigator do.
-- **A view whose room goes** (proposed) becomes the navigator's preview,
-  so that the next room takes its place, when the room was that preview
-  itself and closed. When something that is no timeline took the room's
-  place, such as the settings, the view closes with its room: left
-  there, it would be a tab nobody asked for. What was not saved in it
-  waits as D960 says.
+- **A view whose room goes** (proposed) becomes the navigator's preview
+  when the navigator has none then, so that the next room takes its
+  place: the usual case, as the room was the preview. When it has one,
+  such as the settings that took the room's place, the view closes with
+  its room: left there, it would be a tab nobody asked for. What was not
+  saved in it waits as D960 says.
 - **What asks for a split or a tab still makes one:** a person "to the
   right", a split, `threads.open_in = "tab"`, and the new-tab panel. The
   log opens in the bottom dock as before.
