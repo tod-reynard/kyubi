@@ -9022,7 +9022,7 @@ impl fmt::Debug for crate::room_sidebar::RoomSidebar {
     }
 }
 
-// Which browser a link opens in (LB-1 to LB-13): the shell's own numbers and
+// Which browser a link opens in (LB-1 to LB-14): the shell's own numbers and
 // flags, which name nothing.
 debug_variants!(crate::link_browser::Leaves {
     Nothing,

@@ -3,7 +3,7 @@
 //! Which browser a link in a message opens in (D900, D901, D902).
 //!
 //! Component 158 of [verification.md](../../../docs/verification.md), "Which
-//! browser a link opens in", properties LB-1 to LB-13. The user chooses the
+//! browser a link opens in", properties LB-1 to LB-14. The user chooses the
 //! browser under every connection. Kyubi says what a browser shows of them,
 //! and without a question it opens nothing outside Tor or beside the account's
 //! proxy, unless they agreed to that.
@@ -16,6 +16,7 @@
 //!   presses;
 //! - [`may_set_for_profile`]: whether "Don't ask again" offers the whole
 //!   profile;
+//! - [`consent_after`]: what "Don't ask again" makes of the consent;
 //! - [`names_another_site`]: whether a link's text passes one site off as
 //!   another;
 //! - [`start`]: whether the browser is started, or the link copied since a Tor
@@ -150,7 +151,8 @@ pub enum Running {
 /// How a link gets to the browser it may be opened with.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Start {
-    /// Start the browser with the link.
+    /// Start the browser with the link, Tor Browser always with
+    /// `--allow-remote`: one started without it takes no later link.
     Launch,
     /// Start nothing: copy the link and say so.
     CopyInstead,
@@ -341,6 +343,15 @@ pub closed spec fn spec_decide(link: LinkModel, browsers: Seq<Browser>, click: C
     }
 }
 
+/// LB-14. What the user agreed to once "Don't ask again" was pressed.
+pub closed spec fn spec_consent_after(agreed: Leaves, warned: Leaves, tor: bool) -> Leaves {
+    if tor || spec_covers(agreed, warned) {
+        agreed
+    } else {
+        warned
+    }
+}
+
 /// LB-8. Whether a link may be opened with a target.
 pub closed spec fn spec_may_open(
     link: LinkModel,
@@ -348,7 +359,9 @@ pub closed spec fn spec_may_open(
     browsers: Seq<Browser>,
     warned: Leaves,
     policy: PanelPolicy,
+    pooled: bool,
 ) -> bool {
+    &&& !pooled
     &&& match target {
         Target::System => spec_kind(link) is Web || spec_kind(link) is Program,
         Target::Browser(key) => spec_kind(link) is Web && spec_find(browsers, key) is Some,
@@ -404,6 +417,12 @@ pub open spec fn shown_bytes(shown: Option<&str>) -> Option<Seq<u8>> {
         Some(text) => Some(vstd::utf8::encode_utf8(text@)),
         None => None,
     }
+}
+
+/// Whether `key` is the key of a browser that is shown.
+pub open spec fn shows(browsers: Seq<Browser>, key: Option<u64>) -> bool {
+    exists|i: int| #[trigger]
+        counts(browsers, i) && browsers[i].shown && key == Some(browsers[i].key)
 }
 
 /// The policy under which a browser connects as the account does: `direct`,
@@ -576,7 +595,22 @@ pub fn decide(link: &LinkFacts, browsers: &[Browser], click: Click) -> (r: Decis
                 &&& !(leaves is Tor) && !click.doubtful ==> forall|i: int| #[trigger]
                     counts(browsers@, i) && browsers@[i].shown && click.last == Some(
                         browsers@[i].key,
-                    ) ==> marked == Some(Target::Browser(browsers@[i].key))
+                    ) ==> marked == Some(
+                        Target::Browser(browsers@[i].key),
+                    )
+                // LB-6. Where the last one used is not shown, the system's; and
+                // where that is not either, the first that is shown.
+                &&& !(leaves is Tor) && !click.doubtful && !shows(browsers@, click.last) && shows(
+                    browsers@,
+                    click.system,
+                ) ==> marked == Some(Target::Browser(click.system->0))
+                &&& !(leaves is Tor) && !click.doubtful && !shows(browsers@, click.last) && !shows(
+                    browsers@,
+                    click.system,
+                ) ==> forall|i: int| #[trigger]
+                    counts(browsers@, i) && browsers@[i].shown && (forall|j: int|
+                        0 <= j < i && #[trigger] counts(browsers@, j) ==> !browsers@[j].shown)
+                        ==> marked == Some(Target::Browser(browsers@[i].key))
                 &&& marked == Some(Target::System) <==> !(leaves is Tor) && !click.doubtful
                     && forall|i: int| #[trigger] counts(browsers@, i) ==> !browsers@[i].shown
             }
@@ -853,24 +887,28 @@ pub fn offered(browsers: &[Browser]) -> (r: Vec<Target>)
 /// presses in a panel that warned of `warned`, with the browsers and the
 /// policy as they are then. Before a link opens at once, `warned` is the
 /// consent [`decide`] was given, [`Click::agreed`], so that a connection that
-/// changed since is seen (D902).
+/// changed since is seen (D902). `pooled` is whether the message is one that
+/// only another account could read (D46), as in [`Click::pooled`].
 ///
-/// LB-8: the target must be there. A browser gets only `http` and `https`
-/// links, so an address is never read as an option (D901); the system's
-/// handler gets `mailto` and `ftp` links as well; and nothing else is opened.
-/// Where the browser would now leave more behind than the panel said, only
-/// Tor Browser opens, and the shell asks anew. The answer never depends on
-/// anything else, so what the user was told of, they may open. LB-12: no
-/// precondition and no panic.
+/// LB-8: no link of a pooled message is opened, and the target must be there.
+/// A browser gets only `http` and `https` links, so an address is never read as
+/// an option (D901); the system's handler gets `mailto` and `ftp` links as
+/// well; and nothing else is opened. Where the browser would now leave more
+/// behind than the panel said, only Tor Browser opens, and the shell asks anew.
+/// The answer never depends on anything else, so what the user was told of,
+/// they may open. LB-12: no precondition and no panic.
 pub fn may_open(
     link: &LinkFacts,
     target: Target,
     browsers: &[Browser],
     warned: Leaves,
     policy: PanelPolicy,
+    pooled: bool,
 ) -> (r: bool)
     ensures
-        r == spec_may_open(link@, target, browsers@, warned, policy),
+        r == spec_may_open(link@, target, browsers@, warned, policy, pooled),
+        // LB-8. Nothing of a pooled message.
+        pooled ==> !r,
         ({
             let scheme = link@.scheme;
             let local = link.unc_path || same_folded(scheme, file());
@@ -887,9 +925,10 @@ pub fn may_open(
             &&& target is Browser && r
                 ==> web
             // LB-8. Exactly when, for each kind of target.
-            &&& target matches Target::Browser(key) ==> (r <==> web && exists|i: int| #[trigger]
+            &&& target matches Target::Browser(key) ==> (r <==> !pooled && web && exists|i: int|
+             #[trigger]
                 counts(browsers@, i) && browsers@[i].key == key && (told || browsers@[i].tor))
-            &&& target is System ==> (r <==> (web || program) && told)
+            &&& target is System ==> (r <==> !pooled && (web || program) && told)
         }),
 {
     proof {
@@ -928,6 +967,32 @@ pub fn may_set_for_profile(policy: PanelPolicy) -> (r: bool)
         r <==> like_a_browser(policy),
 {
     matches!(leaves_behind(policy), Leaves::Nothing)
+}
+
+/// Decides what the user agreed to once they pressed "Don't ask again" in a
+/// panel that warned of `warned`: the `links.leave_unasked` to store. `agreed`
+/// is what it resolves to in the panel's room, and `tor` whether the browser
+/// they chose is Tor Browser.
+///
+/// LB-14: the consent is raised to what the panel warned of, and never
+/// lowered. It stays as it was where the panel warned of nothing, and where Tor
+/// Browser was chosen, which needs none (D902). LB-12: no precondition and no
+/// panic.
+pub fn consent_after(agreed: Leaves, warned: Leaves, tor: bool) -> (r: Leaves)
+    ensures
+        r == spec_consent_after(agreed, warned, tor),
+        // LB-14. Left alone.
+        warned is Nothing || tor ==> r == agreed,
+        // LB-14. Else the greater of the two: Tor where either is, and else
+        // the proxy, of which the panel then warned.
+        !(warned is Nothing) && !tor ==> (r is Tor <==> agreed is Tor || warned is Tor),
+        !(warned is Nothing) && !tor ==> (r is Proxy <==> !(agreed is Tor) && warned is Proxy),
+        // LB-14. Never less than before.
+        agreed is Tor ==> r is Tor,
+        agreed is Proxy ==> !(r is Nothing),
+{
+    // The stub of the frozen specification: it raises nothing.
+    agreed
 }
 
 /// Decides whether a link may pass one site off as another. `shown` is the
@@ -1621,11 +1686,12 @@ pub proof fn lemma_lb5_nothing_is_left_without_consent(
     lemma_what_is_found(browsers);
 }
 
-/// LB-5. "Don't ask again", as D902 has it: after a panel that raised no
-/// doubt, the choice of a browser it offered, with consent to what it warned
-/// of, opens the same link at once. Where it warned of nothing, the consent
-/// stays as it was; so without one, a choice made under a plain `direct`
-/// connection opens nothing but Tor Browser under any other.
+/// LB-5 and LB-14. "Don't ask again", as D902 has it: after a panel that
+/// raised no doubt, the choice of a browser it offered, with the consent that
+/// [`consent_after`] answers, opens the same link at once. What opened at once
+/// by the consent there was still does. Where the panel warned of nothing, any
+/// other browser than Tor Browser opens later only by the consent there was
+/// before; and where Tor Browser was chosen, no other click changes.
 pub proof fn lemma_lb5_dont_ask_again(
     link: LinkModel,
     browsers: Seq<Browser>,
@@ -1640,11 +1706,9 @@ pub proof fn lemma_lb5_dont_ask_again(
     ensures
         ({
             let warned = spec_decide(link, browsers, click)->Ask_leaves;
-            let agreed = if warned is Nothing {
-                click.agreed
-            } else {
-                warned
-            };
+            let tor = exists|i: int| #[trigger]
+                counts(browsers, i) && browsers[i].key == key && browsers[i].tor;
+            let agreed = spec_consent_after(click.agreed, warned, tor);
             let chosen = Click { rule: Rule::Browser(key), agreed, ask: false, ..click };
             let then = spec_decide(link, browsers, Click { policy: later, ..chosen });
             let opens = then == (Decision::Open { with: Target::Browser(key) });
@@ -1652,13 +1716,108 @@ pub proof fn lemma_lb5_dont_ask_again(
                 with: Target::Browser(key),
             })
             &&& opens || then is Ask
-            &&& agreed is Nothing && !like_a_browser(later) && !(exists|i: int| #[trigger]
-                counts(browsers, i) && browsers[i].key == key && browsers[i].tor) ==> !opens
-            &&& warned is Tor ==> opens
+            &&& tor || warned is Tor || says_enough(click.agreed, later) ==> opens
+            &&& warned is Nothing && !tor && !says_enough(click.agreed, later)
+                ==> !opens
+            // The choice of Tor Browser agrees to nothing: whatever the rule
+            // names in another room, a click there does what it did.
+            &&& tor ==> forall|other: Click| #[trigger]
+                spec_decide(link, browsers, Click { agreed, ..other }) == spec_decide(
+                    link,
+                    browsers,
+                    Click { agreed: click.agreed, ..other },
+                )
         }),
 {
     lemma_what_is_found(browsers);
     lemma_what_is_offered(browsers, Target::Browser(key));
+}
+
+/// LB-14, over every connection: what the consent covered it still covers, and
+/// it covers nothing more than that and, unless Tor Browser was chosen, what
+/// the panel said.
+pub proof fn lemma_lb14_raised_to_what_was_said(
+    agreed: Leaves,
+    warned: Leaves,
+    tor: bool,
+    policy: PanelPolicy,
+)
+    ensures
+        says_enough(spec_consent_after(agreed, warned, tor), policy) <==> says_enough(
+            agreed,
+            policy,
+        ) || (!tor && says_enough(warned, policy)),
+{
+}
+
+/// LB-14, on cases of D902, for a web link and the browsers of [`example`].
+/// `there` is a room whose rule names browser 1 from the time the account
+/// connected directly; the account is over Tor by now, without a consent, or
+/// has a proxy.
+pub proof fn lemma_lb14_by_example(link: LinkModel)
+    requires
+        spec_kind(link) is Web,
+    ensures
+        ({
+            let known = |policy: NetworkPolicy|
+                plain_click(PanelPolicy::Known { policy, require_tor: false });
+            let tor = known(NetworkPolicy::Tor);
+            let proxy = known(NetworkPolicy::Proxy);
+            let there = Rule::Browser(1);
+            let warns = |click: Click, leaves: Leaves|
+                spec_decide(link, example(), click) matches Decision::Ask { marked: _, leaves: w }
+                    && w == leaves;
+            let opens = |click: Click|
+                spec_decide(link, example(), click) == Decision::Open { with: Target::Browser(1) };
+            let asks = |click: Click| spec_decide(link, example(), click) is Ask;
+            // In another room the panel warns of Tor. Tor Browser, chosen for
+            // the account, leaves the click there asking;
+            &&& warns(tor, Leaves::Tor)
+            &&& spec_consent_after(Leaves::Nothing, Leaves::Tor, true) is Nothing
+            &&& asks(
+                Click {
+                    rule: there,
+                    agreed: spec_consent_after(Leaves::Nothing, Leaves::Tor, true),
+                    ..tor
+                },
+            )
+            // any other browser is agreed to with the warning.
+            &&& opens(
+                Click {
+                    rule: there,
+                    agreed: spec_consent_after(Leaves::Nothing, Leaves::Tor, false),
+                    ..tor
+                },
+            )
+            // A panel the user asked for, which warns of the proxy, does not
+            // take back a consent for Tor;
+            &&& warns(Click { rule: there, agreed: Leaves::Tor, ask: true, ..proxy }, Leaves::Proxy)
+            &&& opens(
+                Click {
+                    rule: there,
+                    agreed: spec_consent_after(Leaves::Tor, Leaves::Proxy, false),
+                    ..tor
+                },
+            )
+            // nor does one that warns of nothing.
+            &&& spec_consent_after(Leaves::Tor, Leaves::Nothing, false) is Tor
+            &&& spec_consent_after(
+                Leaves::Proxy,
+                Leaves::Nothing,
+                false,
+            ) is Proxy
+            // Consent for the proxy is raised to Tor by a warning of Tor.
+            &&& spec_consent_after(Leaves::Proxy, Leaves::Tor, false) is Tor
+            &&& spec_consent_after(Leaves::Nothing, Leaves::Proxy, false) is Proxy
+            &&& asks(
+                Click {
+                    rule: there,
+                    agreed: spec_consent_after(Leaves::Nothing, Leaves::Proxy, false),
+                    ..tor
+                },
+            )
+        }),
+{
 }
 
 /// LB-6, on D900's own cases, for the browsers of [`example`].
@@ -1808,8 +1967,8 @@ pub proof fn lemma_lb7_by_example()
 /// panel was drawn, every browser it offers opens the link, under every
 /// connection, and so does the target of a link that opens at once, asked with
 /// the consent it opens by. The system's program for `mailto` and `ftp` does
-/// too. Any other link opens in nothing. That a message is pooled,
-/// [`may_open`] is not told: no panel is drawn for its links.
+/// too. Any other link opens in nothing, and so does every link of a pooled
+/// message.
 pub proof fn lemma_lb8_what_was_offered_opens(
     link: LinkModel,
     browsers: Seq<Browser>,
@@ -1821,13 +1980,14 @@ pub proof fn lemma_lb8_what_was_offered_opens(
             let now = spec_leaves(click.policy);
             match spec_decide(link, browsers, click) {
                 Decision::Ask { marked: _, leaves } => spec_offered(browsers).contains(target)
-                    ==> spec_may_open(link, target, browsers, leaves, click.policy),
+                    ==> spec_may_open(link, target, browsers, leaves, click.policy, click.pooled),
                 Decision::Open { with } => spec_may_open(
                     link,
                     with,
                     browsers,
                     click.agreed,
                     click.policy,
+                    click.pooled,
                 ),
                 Decision::AskSystem { leaves } => spec_may_open(
                     link,
@@ -1835,8 +1995,9 @@ pub proof fn lemma_lb8_what_was_offered_opens(
                     browsers,
                     leaves,
                     click.policy,
+                    click.pooled,
                 ),
-                _ => click.pooled || !spec_may_open(link, target, browsers, now, click.policy),
+                _ => !spec_may_open(link, target, browsers, now, click.policy, click.pooled),
             }
         }),
 {
@@ -1859,7 +2020,7 @@ pub proof fn lemma_lb8_at_once_only_by_consent(
     ensures
         ({
             let with = spec_decide(link, browsers, click)->with;
-            spec_may_open(link, with, browsers, click.agreed, later) <==> spec_decide(
+            spec_may_open(link, with, browsers, click.agreed, later, click.pooled) <==> spec_decide(
                 link,
                 browsers,
                 Click { policy: later, ..click },
@@ -1879,7 +2040,7 @@ pub proof fn lemma_lb8_a_change_of_connection_by_example(link: LinkModel)
             let proxy = PanelPolicy::Known { policy: NetworkPolicy::Proxy, require_tor: false };
             let tor = PanelPolicy::Known { policy: NetworkPolicy::TorExternal, require_tor: false };
             let opens = |target: Target, warned: Leaves, policy: PanelPolicy|
-                spec_may_open(link, target, example(), warned, policy);
+                spec_may_open(link, target, example(), warned, policy, false);
             // The panel said too little: only Tor Browser.
             &&& !opens(Target::Browser(1), Leaves::Nothing, tor)
             &&& !opens(Target::Browser(1), Leaves::Proxy, tor)
@@ -1903,7 +2064,14 @@ pub proof fn lemma_lb8_a_change_of_connection_by_example(link: LinkModel)
                 direct,
             )
             // A browser that is gone.
-            &&& !opens(Target::Browser(9), Leaves::Tor, direct)
+            &&& !opens(
+                Target::Browser(9),
+                Leaves::Tor,
+                direct,
+            )
+            // A pooled message, whatever else would open it.
+            &&& !spec_may_open(link, Target::Browser(2), example(), Leaves::Tor, direct, true)
+            &&& !spec_may_open(link, Target::System, example(), Leaves::Tor, direct, true)
         }),
 {
     lemma_example();

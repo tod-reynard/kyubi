@@ -1766,9 +1766,10 @@ that every other statement named. What that means in kyubi:
   again, AE-4 to AE-6, which devices are signed out, and AE-8 to AE-12,
   when a request that cannot be undone is sent and what is said of its
   end), 158 (which browser a link opens in: LB-4, LB-5 and LB-8, what
-  opens outside Tor) and 130 (encrypted databases: DB-1 to DB-6). A new
-  component that decides what leaves the machine, what is shown in
-  clear, or what is kept secret joins the list.
+  opens outside Tor, and LB-14, what is agreed to) and 130 (encrypted
+  databases: DB-1 to DB-6). A new component that decides what leaves the
+  machine, what is shown in clear, or what is kept secret joins the
+  list.
 
 Component 125 (what a file gives away) is on it too: MX-1, which values
 are shown, MX-2 and MX-3, which files are looked at and downloaded for

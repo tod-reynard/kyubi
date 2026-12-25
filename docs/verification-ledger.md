@@ -61836,3 +61836,117 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   decide. What the panel lists is proved through `shown_places`, the
   places its browsers come from: strictly rising places give the order
   and that each is there once.
+
+### 2026-12-25, Which browser a link opens in, additions of the second audit, not verified
+
+- **Component and properties**:
+  [158. Which browser a link opens in](verification.md#158-which-browser-a-link-opens-in),
+  in `kyubi-core::link_browser`, on top of the proof of the entry above.
+  Attempted: LB-14, new (what "Don't ask again" makes of the consent,
+  `consent_after`); LB-8, `may_open` is told that a message is pooled;
+  LB-6, a general clause for the marked browser outside Tor. Specified
+  and frozen, not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier (Claude Code harness, a subagent in a cloud
+  container), at a reasoning-effort setting of 8.
+
+- **Size**: `link_browser.rs` went from 2,074 to 2,242 lines by `wc -l`:
+  one public function with a stub body, one argument of `may_open`,
+  which its proved body does not read yet, two specification functions
+  (`spec_consent_after`, `shows`) and two lemmas; the statements of
+  `decide`, `lemma_lb5_dont_ask_again` and the three lemmas of LB-8
+  changed.
+
+- **Effort**: one session. The frozen file: 62 verified and 4 errors:
+  `decide`, `may_open`, `consent_after`, and
+  `lemma_lb10_one_site_in_every_form` (see *Notes*). On a copy outside
+  the repository, with bodies for the first three and one hint in
+  `decide`, all verified at the first run but that lemma of LB-10 (65
+  verified, 1 error, about 90 s a run). The copy is not in the
+  repository, and the prover writes its own.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: LB-14 the clauses of `consent_after`,
+  `lemma_lb14_raised_to_what_was_said`, `lemma_lb14_by_example` and
+  `lemma_lb5_dont_ask_again`; LB-8 the clause `pooled ==> !r`,
+  `lemma_lb8_what_was_offered_opens` without its escape for pooled
+  messages, and two cases of
+  `lemma_lb8_a_change_of_connection_by_example`; LB-6 two clauses of
+  `decide`, for the system's browser and for the first shown.
+
+- **Mutants**: planned for the independent mutation pass (D84), numbered
+  on from the specification's entry. Misreadings, each applied to the
+  specification function and the body together: (40) LB-14, the consent
+  is set to what the panel warned of, so a warning of the proxy lowers
+  one for Tor; (41) LB-14, the choice of Tor Browser raises it too; (42)
+  LB-14, a consent for the proxy is not raised to Tor; (43) LB-14, a
+  panel that warned of nothing takes the consent back; (44) LB-14, any
+  warning raises it to Tor; (45) LB-8, `may_open` opens links of a
+  pooled message; (46) LB-6, the system's browser is passed over; (47)
+  LB-6, outside Tor the last browser shown is marked, not the first.
+  Slips: (48) LB-14, the consent and the warning change places in the
+  comparison; (49) LB-8, the body of `may_open` does not read `pooled`;
+  (50) LB-14, the consent is returned as it was. The specifier tried 40
+  to 49 on the copy, and 50 is the frozen stub. Verus rejected them all,
+  each misreading in a clause or lemma that is not the specification
+  function's own.
+
+- **Second check**: none yet; the open item of [TODO.md](../TODO.md)
+  ("The property test of which browser a link opens in") now covers
+  LB-14, `consent_after` over all 18 cases among it.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor (D89; Claude Fable 5.2, 2026-12-25)
+  read what `9910e21` changed. Three findings:
+  1. WRONG: step 7 of the caller and `lemma_lb5_dont_ask_again` set the
+     consent to what the panel warned of. D902, as reworded in
+     `838b7cf`, raises it, never lowers it, and leaves it alone where
+     the panel did not warn or Tor Browser was chosen. The auditor's
+     case: a room names another browser, the account is over Tor by now
+     without consent, and in a second room Tor Browser is chosen for the
+     account; the consent set by that would open the first room's links
+     outside Tor unasked. Answer: the core decides it, `consent_after`
+     (LB-14); the lemma is stated through it, and the case is the first
+     of `lemma_lb14_by_example`.
+  2. WEAK: `may_open` was not told that a message is pooled, and the
+     lemma that ties it to `decide` had an escape for that. Answer: the
+     argument `pooled`, the clause `pooled ==> !r`, and no escape.
+  3. WEAK: nothing said that every start of Tor Browser carries
+     `--allow-remote`, without which no later link can be handed over.
+     Answer: step 6 of the caller says it, and "Not proved" lists it as
+     a duty of the shell.
+
+  The prover noted that outside Tor the steps of LB-6 after the last one
+  used had only examples as a second statement. Answer: the two clauses
+  named above.
+
+  Reading 14 of section 158 is new and wants the owner: `agreed` is
+  resolved in the panel's room, so a choice for the account made in a
+  room with a lower consent of its own can lower the account's, against
+  the words of D902. These additions have not been audited, and the
+  owner has not read the component's top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies of `consent_after` and `may_open`, and
+  the proof of `decide`'s new clauses, the prover's; and what section
+  158 lists under "Not proved".
+
+- **Notes**: `lemma_lb10_one_site_in_every_form`, whose text and proof
+  did not change, went over the resource limit in the frozen file and on
+  the copy, there with `--rlimit 60` too, and passed in the runs of the
+  mutants. So its proof is unstable, and wants its cases proved apart.
+  No caller exists yet: `workspace/link_opener.rs` is to call these
+  functions in the same feature.
