@@ -10558,6 +10558,7 @@ they use most, or both.
   the account has sent marked, since a press takes those back (D513).
   The menu opens on its first entry as before, so that `enter` never
   sends a reaction nobody pointed at; `up` from there goes to the emoji.
+  They stand in one line, and the menu is as wide as that line needs.
   The buttons over a message stay as they are: *React* opens the picker
   there.
 - **In the picker** the account's most used emoji stand behind what was
@@ -10588,7 +10589,8 @@ would need a reason. Offering the most used ones is that reason.
   no room, message, person or time. It goes with the account's data.
 - **Off means gone.** Where `timeline.most_used_reactions` is 0 for a
   room, what is sent there is not counted. Where it is 0 for the account
-  as a whole, the stored counts are deleted.
+  as a whole, the stored counts are deleted and nothing is counted in
+  any of its rooms, also in one with a value of its own.
 - **Nothing is sent.** Neither the settings nor the counts leave the
   computer.
 
