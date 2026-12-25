@@ -148,14 +148,14 @@ fn core_answers() -> Vec<Box<dyn Action>> {
 
 /// A press on a button beside a field leaves the keys in the field, so the
 /// user goes on typing after it.
-fn keep_focus(_: &MouseDownEvent, window: &mut Window, _: &mut App) {
+pub(super) fn keep_focus(_: &MouseDownEvent, window: &mut Window, _: &mut App) {
     window.prevent_default();
 }
 
 /// What a press of panel `p`'s button does: `action`, on that panel. A
 /// panel that has the focus is not activated, which would take the keys
 /// from its field.
-fn press(
+pub(super) fn press(
     p: u64,
     keyed: bool,
     action: Box<dyn Action>,

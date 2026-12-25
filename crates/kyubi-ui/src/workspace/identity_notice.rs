@@ -12,8 +12,9 @@
 //! that was shown, so that it settles no other.
 
 use gpui::{
-    AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    Action, AnyElement, Context, InteractiveElement as _, IntoElement as _, MouseButton,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div,
 };
 use kyubi_core::identity_change::Answer;
 use kyubi_core::layout::PanelId;
@@ -26,7 +27,7 @@ use tokio::sync::oneshot;
 use super::messages_at::MessagesAt;
 use super::people::{Naming, joint, label_of};
 use super::status::StatusLine;
-use super::{Workspace, id_draw};
+use super::{Workspace, id_draw, questions};
 use crate::assets::{Icon, icon};
 use crate::snapshot::IdentitySnap;
 use crate::theme::{RADIUS_CONTROL, scaled};
@@ -281,13 +282,18 @@ impl Workspace {
                 Box::new(actions::VerifyIdentity),
             )
         });
-        let accept = self.text_button(
-            p,
-            format!("{base}.accept"),
-            accept_label(notice.change),
-            notice.change == IdentityChange::Reset,
-            Box::new(actions::AcceptIdentity),
-        );
+        let accept = {
+            let keyed = self.layout.focused_panel().raw() == p;
+            let action: Box<dyn Action> = Box::new(actions::AcceptIdentity);
+            self.text_button_pressed(
+                self.focus_handles.get(&p).cloned().into_iter().collect(),
+                format!("{base}.accept"),
+                accept_label(notice.change),
+                notice.change == IdentityChange::Reset,
+                Some(action.boxed_clone()),
+                questions::press(p, keyed, action),
+            )
+        };
         Some(
             div()
                 .my(scaled(5.))
@@ -322,7 +328,13 @@ impl Workspace {
                         )),
                 )
                 .children(verify)
-                .child(accept)
+                .child(
+                    // Whoever is writing goes on writing.
+                    div()
+                        .flex_none()
+                        .on_mouse_down(MouseButton::Left, questions::keep_focus)
+                        .child(accept),
+                )
                 .into_any_element(),
         )
     }

@@ -11,8 +11,9 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, App, Entity, FocusHandle, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, div,
+    Action, AnyElement, App, ClickEvent, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div,
 };
 use gpui_base::input::{Input, InputState};
 use kyubi_core::add_account::{HeldAs, HopWarnings, PageStep};
@@ -192,9 +193,23 @@ impl Workspace {
         strong: bool,
         actions: Vec<Box<dyn Action>>,
     ) -> AnyElement {
+        let named = actions.last().map(|action| action.boxed_clone());
+        let press = click_all(panel, actions);
+        self.text_button_pressed(places, accessibility_id, label, strong, named, press)
+    }
+
+    /// [`Self::text_button_in`] with a press of its own, which runs `named`.
+    pub(super) fn text_button_pressed(
+        &self,
+        places: Vec<FocusHandle>,
+        accessibility_id: String,
+        label: impl Into<SharedString>,
+        strong: bool,
+        named: Option<Box<dyn Action>>,
+        press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> AnyElement {
         let t = &self.tokens;
         let label = label.into();
-        let named = actions.last().map(|action| action.boxed_clone());
         let tip = self.key_tip_in(Words::OnButton(label.clone()), places, move |_| {
             named.iter().map(|action| action.boxed_clone()).collect()
         });
@@ -202,7 +217,7 @@ impl Workspace {
             .id(SharedString::from(accessibility_id.clone()))
             .role(Role::Button)
             .aria_label(label.clone())
-            .pressable(accessibility_id, click_all(panel, actions))
+            .pressable(accessibility_id, press)
             .tooltip(tip)
             .cursor_pointer()
             .flex_none()

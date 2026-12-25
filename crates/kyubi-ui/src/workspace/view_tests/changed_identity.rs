@@ -24,6 +24,7 @@ use super::super::Workspace;
 use super::super::context_menu_tests::{click, drawn};
 use super::super::identity_notice::said;
 use super::super::people::tests::person;
+use super::composer::composer_focused;
 use super::workspace;
 use crate::a11y::Pressables;
 use crate::snapshot::{IdentitySnap, ModelSnap};
@@ -223,6 +224,27 @@ fn a_changed_identity_is_verified_or_taken_note_of(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("g v");
     cx.run_until_parked();
     assert_eq!(log(&asked), []);
+}
+
+/// Whoever answers the notice while they write goes on writing: a press on
+/// its button leaves the message field the keys.
+#[gpui::test]
+fn taking_note_leaves_the_message_field_the_keys(cx: &mut TestAppContext) {
+    let (handle, asked) = Fake::start(false);
+    let (workspace, cx) = workspace(cx, handle);
+    open(&workspace, cx);
+    say(
+        &workspace,
+        cx,
+        Some(notice(IdentityChange::Broken, &[4], true)),
+    );
+    cx.simulate_keystrokes("a");
+    cx.run_until_parked();
+    assert!(composer_focused(&workspace, cx));
+    let at = drawn(cx, "kyubi.panel.timeline.", ".identity.accept");
+    click(cx, at);
+    assert_eq!(log(&asked).len(), 1);
+    assert!(composer_focused(&workspace, cx));
 }
 
 /// Several people are settled at once and verified one by one, from their

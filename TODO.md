@@ -1227,6 +1227,10 @@ What M6 built is under Done. What is left of the rules in
   - inviting a person whose verified identity changed shares the room's
     history with them and is not held back;
 
+  - "Verify" on the notice asks in a direct chat, and with somebody who
+    shares none it only says that one is needed; it could offer to start
+    it, as the profile does;
+
   - under `encryption.send_to = verified-devices` nobody can be verified
     in an encrypted room, since the SDK encrypts the request for
     verified people alone. The way is to have matrix-sdk let the events

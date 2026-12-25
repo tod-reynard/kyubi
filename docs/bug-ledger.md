@@ -9664,3 +9664,20 @@ found is answered under I or V, which would have come before it.
 - **Regression test**:
   `identities::tests::slow_members_are_waited_for_once`.
 - **Fixed by**: this entry's commit.
+
+### B896. 2026-12-25, answering the identity notice takes the keys from the message field
+
+- **Found by**: looking at the notice in the running app before it
+  landed.
+- **Where**: `kyubi-ui::workspace::identity_notice`, unverified shell.
+- **What goes wrong**: the button brings its panel forward, which takes
+  the focus from the message field. Whoever wrote a message, was held
+  back and went on then pressed Enter for nothing.
+- **Since**: the first version of the code, on the same day; never on
+  master.
+- **Would have caught it first**: a view test over every button beside a
+  composer, judged by "a press that opens nothing leaves the field its
+  focus". There is none.
+- **Regression test**:
+  `view_tests::changed_identity::taking_note_leaves_the_message_field_the_keys`.
+- **Fixed by**: this entry's commit.

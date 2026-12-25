@@ -512,7 +512,7 @@ fn composer_text(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> S
 }
 
 /// Whether the focused panel's composer has focus.
-fn composer_focused(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> bool {
+pub(super) fn composer_focused(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> bool {
     let composer = composer(workspace, cx);
     cx.update(|window, cx| composer.read(cx).focus_handle(cx).is_focused(window))
 }
