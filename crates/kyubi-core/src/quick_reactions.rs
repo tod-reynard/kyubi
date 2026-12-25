@@ -608,8 +608,6 @@ proof fn lemma_from_list_in_order(part: Seq<Option<u64>>, a: int, b: int)
     lemma_from_list_places(rest);
     if b < before.len() {
         lemma_from_list_in_order(rest, a, b);
-    } else {
-        assert(rest[before[a].nth->0 - 1] == Some(before[a].key));
     }
 }
 
@@ -631,7 +629,6 @@ proof fn lemma_from_list_has(part: Seq<Option<u64>>, i: int) -> (a: int)
         lemma_from_list_has(rest, i)
     } else if rest.contains(part[i]) {
         let j = choose|j: int| 0 <= j < rest.len() && rest[j] == part[i];
-        lemma_from_list_places(rest);
         lemma_from_list_has(rest, j)
     } else {
         spec_from_list(rest).len() as int
@@ -651,7 +648,6 @@ proof fn lemma_used_before_grows(used: Seq<u64>, p: u64, q: u64)
     let x = choose|x: int|
         0 <= x < rest.len() && #[trigger] rest[x] == p && forall|y: int|
             0 <= y < rest.len() && #[trigger] rest[y] == q ==> x < y;
-    assert(used[x] == p);
     assert forall|y: int| 0 <= y < used.len() && #[trigger] used[y] == q implies x < y by {
         if y < rest.len() {
             assert(rest[y] == q);
@@ -699,30 +695,15 @@ proof fn lemma_from_used(part: Seq<Option<u64>>, used: Seq<u64>, room: int)
                 one,
             ) implies spec_used_before(used, (#[trigger] before[a]).key, last) by {
             if rest.contains(last) {
-                let x = choose|x: int| 0 <= x < rest.len() && rest[x] == last;
-                assert(!part.contains(Some(rest[x])));
-                assert(spec_used_before(rest, before[a].key, last));
                 lemma_used_before_grows(used, before[a].key, last);
             } else {
-                assert(rest.contains(before[a].key));
                 let x = choose|x: int| 0 <= x < rest.len() && rest[x] == before[a].key;
-                assert(used[x] == before[a].key);
                 assert forall|y: int| 0 <= y < used.len() && #[trigger] used[y] == last implies x
                     < y by {
                     if y < rest.len() {
                         assert(rest[y] == last);
                     }
                 }
-            }
-        }
-        assert forall|a: int| 0 <= a < all.len() implies (#[trigger] all[a]).nth is None
-            && used.contains(all[a].key) && !part.contains(Some(all[a].key)) by {
-            if a < before.len() {
-                assert(all[a] == before[a]);
-                let x = choose|x: int| 0 <= x < rest.len() && rest[x] == before[a].key;
-                assert(used[x] == before[a].key);
-            } else {
-                assert(used[used.len() - 1] == last);
             }
         }
         assert forall|a: int, b: int|
@@ -732,12 +713,8 @@ proof fn lemma_from_used(part: Seq<Option<u64>>, used: Seq<u64>, room: int)
             all[a].key,
             all[b].key,
         ) by {
-            assert(all[a] == before[a]);
             if b < before.len() {
-                assert(all[b] == before[b]);
                 lemma_used_before_grows(used, all[a].key, all[b].key);
-            } else {
-                assert(before[a].nth is None);
             }
         }
         assert forall|x: int|
@@ -758,7 +735,6 @@ proof fn lemma_from_used(part: Seq<Option<u64>>, used: Seq<u64>, room: int)
                     (#[trigger] all[a]).key,
                     used[x],
                 ) by {
-                    assert(all[a] == before[a]);
                     lemma_used_before_grows(used, all[a].key, used[x]);
                 }
             }
@@ -808,17 +784,9 @@ proof fn lemma_one_chosen(list: Seq<Option<u64>>, used: Seq<u64>, most: usize, a
         }),
 {
     let part = spec_counting(list);
-    let first = spec_from_list(part);
-    let second = spec_from_used(part, used, spec_room(most));
-    let one = spec_all(list, used, most)[a];
     lemma_from_list_places(part);
     lemma_from_used(part, used, spec_room(most));
-    lemma_stands_in_part(list, one.key);
-    if a < first.len() {
-        assert(one == first[a]);
-    } else {
-        assert(one == second[a - first.len()]);
-    }
+    lemma_stands_in_part(list, spec_all(list, used, most)[a].key);
 }
 
 /// QR-1 and QR-2. What is offered at two places, seen together.
@@ -839,18 +807,11 @@ proof fn lemma_two_chosen(list: Seq<Option<u64>>, used: Seq<u64>, most: usize, a
         }),
 {
     let part = spec_counting(list);
-    let first = spec_from_list(part);
-    let second = spec_from_used(part, used, spec_room(most));
-    let all = spec_all(list, used, most);
     lemma_from_used(part, used, spec_room(most));
     lemma_one_chosen(list, used, most, a);
     lemma_one_chosen(list, used, most, b);
-    if b < first.len() {
-        lemma_from_list_places(part);
+    if b < spec_from_list(part).len() {
         lemma_from_list_in_order(part, a, b);
-        assert(all[a] == first[a] && all[b] == first[b]);
-    } else if a >= first.len() {
-        assert(all[a] == second[a - first.len()] && all[b] == second[b - first.len()]);
     }
 }
 
@@ -908,11 +869,6 @@ proof fn lemma_used_is_chosen(list: Seq<Option<u64>>, used: Seq<u64>, most: usiz
     if second.contains(one) {
         let a = choose|a: int| 0 <= a < second.len() && second[a] == one;
         assert(all[first.len() + a].key == used[x]);
-    } else {
-        assert forall|a: int| all.len() - spec_room(most) <= a < all.len() implies (
-        #[trigger] all[a]).nth is None && spec_used_before(used, all[a].key, used[x]) by {
-            assert(all[a] == second[a - first.len()]);
-        }
     }
 }
 
@@ -1046,17 +1002,6 @@ proof fn lemma_filter_is_left(all: Seq<Offered>, hidden: Seq<u64>, stays: spec_f
         < #[trigger] place(b) by {
         lemma_filter_order(all, stays, a, b);
     }
-    assert forall|one: Offered| #[trigger]
-        r.contains(one) <==> all.contains(one) && !hidden.contains(one.key) by {
-        if r.contains(one) {
-            let a = choose|a: int| 0 <= a < r.len() && r[a] == one;
-            assert(all[place(a)] == one);
-        }
-        if all.contains(one) && stays(one) {
-            let x = choose|x: int| 0 <= x < all.len() && all[x] == one;
-            all.lemma_filter_contains(stays, x);
-        }
-    }
     // The clause on the order names two of `r` only behind two of `all`, so the
     // solver needs two of those to begin with: the outermost.
     if r.len() > 1 {
@@ -1093,11 +1038,6 @@ pub fn offered(list: &[Option<u64>], used: &[u64], most: usize, hidden: &[u64]) 
     let ghost before = all@;
     proof {
         lemma_from_list_places(part);
-        assert forall|a: int| 0 <= a < before.len() implies part.contains(
-            Some((#[trigger] before[a]).key),
-        ) by {
-            assert(part[before[a].nth->0 - 1] == Some(before[a].key));
-        }
     }
     let mut i: usize = 0;
     while i < used.len()
@@ -1203,15 +1143,11 @@ pub fn well_kept(uses: &[Use]) -> (r: bool)
     {
         let one = uses[i];
         let ghost front = uses@.take(i as int);
-        proof {
-            assert(forall|j: int| 0 <= j < i ==> front[j] == #[trigger] uses@[j]);
-        }
         if one.count < 1 || one.count >= AGES_AT || (i > 0 && uses[i - 1].count < one.count)
             || counted_before(uses, i, one.key) {
             return false;
         }
         proof {
-            assert(uses@.take(i + 1) =~= front.push(one));
             assert(i > 0 ==> front[i - 1].count >= one.count);
         }
         i += 1;
@@ -1286,7 +1222,6 @@ fn halved(uses: &[Use]) -> (r: Vec<Use>)
         r.push(Use { key: one.key, count: one.count - one.count / 2 });
         i += 1;
     }
-    assert(spec_halved(uses@).take(i as int) =~= spec_halved(uses@));
     r
 }
 
@@ -1308,9 +1243,6 @@ proof fn lemma_put_is_insert(rest: Seq<Use>, one: Use, at: int)
 {
     if at < rest.len() {
         lemma_put_is_insert(rest.drop_last(), one, at);
-        assert(rest.drop_last().insert(at, one).push(rest.last()) =~= rest.insert(at, one));
-    } else {
-        assert(rest.push(one) =~= rest.insert(at, one));
     }
 }
 
@@ -1326,13 +1258,7 @@ proof fn lemma_others_of_a_new_one(uses: Seq<Use>, key: u64)
 {
     reveal(Seq::filter);
     if uses.len() > 0 {
-        let front = uses.drop_last();
-        assert(uses[uses.len() - 1].key != key);
-        assert forall|i: int| 0 <= i < front.len() implies (#[trigger] front[i]).key != key by {
-            assert(uses[i] == front[i]);
-        }
-        lemma_others_of_a_new_one(front, key);
-        assert(front.push(uses.last()) =~= uses);
+        lemma_others_of_a_new_one(uses.drop_last(), key);
     }
 }
 
@@ -1352,11 +1278,8 @@ proof fn lemma_others_of_a_known_one(uses: Seq<Use>, key: u64, k: int)
     let front = uses.drop_last();
     if k == uses.len() - 1 {
         lemma_others_of_a_new_one(front, key);
-        assert(front =~= uses.remove(k));
     } else {
-        assert(uses[uses.len() - 1].key != key);
         lemma_others_of_a_known_one(front, key, k);
-        assert(front.remove(k).push(uses.last()) =~= uses.remove(k));
     }
 }
 
@@ -1457,9 +1380,6 @@ proof fn lemma_next(uses: Seq<Use>, key: u64, k: int)
     ensures
         spec_is_next(uses, key, spec_next(uses, k) as int),
 {
-    if spec_is_counted(uses, key) {
-        assert(uses[k].count + 1 == spec_next(uses, k));
-    }
 }
 
 /// QR-6 and QR-7. What stands at each place after the count, and where it stood.
@@ -1486,17 +1406,11 @@ proof fn lemma_source(uses: Seq<Use>, key: u64, k: int, at: int, a: int)
         }),
 {
     let rest = spec_rest(uses, k);
-    if a != at {
-        let b = if a < at {
-            a
-        } else {
-            a - 1
-        };
-        assert(rest[b] == uses[spec_from(k, b)]);
-        if a < at {
-            assert(rest[at - 1] == uses[spec_from(k, at - 1)]);
-            assert(spec_from(k, b) <= spec_from(k, at - 1));
-        }
+    if a < at {
+        assert(rest[a] == uses[spec_from(k, a)]);
+        assert(rest[at - 1] == uses[spec_from(k, at - 1)]);
+    } else if a > at {
+        assert(rest[a - 1] == uses[spec_from(k, a - 1)]);
     }
 }
 
@@ -1553,7 +1467,6 @@ proof fn lemma_places_keep_the_others(uses: Seq<Use>, key: u64, k: int, at: int,
     } else if spec_is_counted(r, uses[i].key) {
         let a = choose|a: int| 0 <= a < r.len() && (#[trigger] r[a]).key == uses[i].key;
         lemma_source(uses, key, k, at, a);
-        assert(uses[spec_source(k, at, a)].key == uses[i].key);
     }
 }
 
@@ -1586,7 +1499,6 @@ proof fn lemma_places_are_counts(uses: Seq<Use>, key: u64, k: int, at: int)
             r[a].count as int,
         ) && (a > at <==> uses[i].count <= n) by {
         lemma_source(uses, key, k, at, a);
-        assert(uses[spec_source(k, at, a)].key == r[a].key);
     }
     assert forall|a: int| 0 <= a < r.len() && a != at implies 0 <= spec_source(k, at, a)
         < uses.len() && uses[spec_source(k, at, a)].key == (#[trigger] r[a]).key by {
@@ -1646,7 +1558,6 @@ pub fn counted(uses: &[Use], key: u64) -> (r: Vec<Use>)
     if all.len() >= KEPT {
         all.pop();
     }
-    assert(all@ =~= spec_rest(uses@, k));
     let count = before + 1;
     let at = place_for(&all, count);
     proof {
@@ -1840,13 +1751,7 @@ proof fn lemma_all_stay<T>(all: Seq<T>, stays: spec_fn(T) -> bool)
 {
     reveal(Seq::filter);
     if all.len() > 0 {
-        let front = all.drop_last();
-        assert forall|a: int| 0 <= a < front.len() implies stays(#[trigger] front[a]) by {
-            assert(front[a] == all[a]);
-        }
-        lemma_all_stay(front, stays);
-        assert(stays(all[all.len() - 1]));
-        assert(front.push(all.last()) =~= all);
+        lemma_all_stay(all.drop_last(), stays);
     }
 }
 
@@ -1888,32 +1793,34 @@ proof fn lemma_used_of_new_ones(part: Seq<Option<u64>>, used: Seq<u64>, room: in
     decreases used.len(),
 {
     if used.len() > 0 {
-        let front = used.drop_last();
-        assert forall|x: int| 0 <= x < front.len() implies !part.contains(
-            Some(#[trigger] front[x]),
-        ) by {
-            assert(front[x] == used[x]);
-        }
-        lemma_used_of_new_ones(part, front, room);
-        assert(!part.contains(Some(used[used.len() - 1])));
+        lemma_used_of_new_ones(part, used.drop_last(), room);
     }
 }
 
-/// QR-2, the examples without a list: no more than six, and none where the
-/// setting is 0.
-proof fn lemma_most_used_alone()
+/// QR-2, the second example: without a list, no more than six are offered.
+proof fn lemma_six_of_seven()
     ensures
         spec_offered(Seq::empty(), seq![1u64, 2, 3, 4, 5, 6, 7], 9, Seq::empty()) =~= Seq::new(
             6,
             |a: int| Offered { key: (a + 1) as u64, nth: None },
         ),
+{
+    let part = Seq::<Option<u64>>::empty();
+    let seven = seq![1u64, 2, 3, 4, 5, 6, 7];
+    lemma_used_of_new_ones(part, seven, 6);
+    lemma_nothing_hidden(part, seven, 9);
+    assert(spec_from_list(part) =~= Seq::empty());
+    assert forall|a: int| 0 <= a < 6 implies #[trigger] seven[a] == a + 1 by {}
+}
+
+/// QR-2, the third example: none is offered where the setting is 0.
+proof fn lemma_none_at_all()
+    ensures
         spec_offered(Seq::empty(), seq![1u64, 2], 0, Seq::empty()).len() == 0,
 {
-    let seven = seq![1u64, 2, 3, 4, 5, 6, 7];
-    lemma_used_of_new_ones(Seq::empty(), seven, 6);
-    lemma_nothing_hidden(Seq::empty(), seven, 9);
-    lemma_used_of_new_ones(Seq::empty(), seq![1u64, 2], 0);
-    lemma_nothing_hidden(Seq::empty(), seq![1u64, 2], 0);
+    let part = Seq::<Option<u64>>::empty();
+    lemma_from_used(part, seq![1u64, 2], 0);
+    lemma_nothing_hidden(part, seq![1u64, 2], 0);
 }
 
 /// QR-1 and QR-2, the last example: what stands in the list is passed over, and
@@ -1957,8 +1864,6 @@ proof fn lemma_places_and_repeats()
     lemma_list_step(l1, None);
     lemma_list_step(l2, Some(2u64));
     lemma_list_step(l3, Some(1u64));
-    assert(l3[0] == Some(1u64));
-    assert(l4[2] == Some(2u64));
     let u0 = Seq::<u64>::empty();
     let u1 = u0.push(3u64);
     let u2 = u1.push(2u64);
@@ -2004,7 +1909,8 @@ pub proof fn lemma_qr1_and_qr2_by_example()
 {
     lemma_places_and_repeats();
     lemma_nothing_hidden(seq![Some(1u64), None, Some(2), Some(1)], seq![3u64, 2, 3, 4, 5], 2);
-    lemma_most_used_alone();
+    lemma_six_of_seven();
+    lemma_none_at_all();
     lemma_ninth_can_be_used();
 }
 
@@ -2029,7 +1935,6 @@ proof fn lemma_two_and_the_most_used()
     lemma_list_step(none.push(Some(1u64)), Some(2u64));
     assert(part =~= seq![Some(1u64), Some(2)]);
     lemma_used_of_new_ones(part, seq![3u64, 4, 5], 2);
-    assert(part[0] == Some(1u64));
     let used = Seq::<u64>::empty().push(1).push(4);
     lemma_used_step(part, Seq::empty(), 1, 1);
     lemma_used_step(part, Seq::empty().push(1u64), 1, 4);
@@ -2059,7 +1964,6 @@ pub proof fn lemma_qr3_by_example()
     let none = Seq::<Offered>::empty();
     assert(seq![3u64][0] == 3 && seq![1u64][0] == 1);
     let not_three = |one: Offered| !seq![3u64].contains(one.key);
-    lemma_filter_step(none, one, not_three);
     lemma_filter_step(none.push(one), two, not_three);
     lemma_filter_step(none.push(one).push(two), three, not_three);
     lemma_filter_step(none.push(one).push(two).push(three), four, not_three);
@@ -2119,13 +2023,6 @@ pub proof fn lemma_qr4_keys_send_what_is_offered(
     let x = choose|x: int| 0 <= x < all.len() && all[x] == one;
     lemma_from_list_places(part);
     lemma_from_used(part, used, spec_room(most));
-    if x < spec_from_list(part).len() {
-        assert(all[x] == spec_from_list(part)[x]);
-    } else {
-        assert(all[x] == spec_from_used(part, used, spec_room(most))[x - spec_from_list(
-            part,
-        ).len()]);
-    }
 }
 
 /// QR-4, by example: places are counted from 1 and as the user wrote them, an
@@ -2167,10 +2064,6 @@ pub proof fn lemma_qr5_by_example()
     assert(high[0].count == 64);
     let none = seq![Use { key: 5, count: 0 }];
     assert(none[0].count == 0);
-    let rising = seq![Use { key: 5, count: 1 }, Use { key: 2, count: 2 }];
-    assert(rising[0].count < rising[1].count);
-    let twice = seq![Use { key: 5, count: 3 }, Use { key: 2, count: 2 }, Use { key: 5, count: 1 }];
-    assert(twice[0].key == twice[2].key);
 }
 
 /// QR-6, by example: the reaction sent last goes before its equals and not
@@ -2208,7 +2101,6 @@ pub proof fn lemma_qr6_by_example()
     ];
     lemma_counted_at(uses, 3, 2, 1);
     lemma_counted_at(uses, 5, -1, 3);
-    lemma_counted_at(Seq::empty(), 5, -1, 0);
 }
 
 /// QR-7, by example: the 64th time halves all counts, an odd one rounded up,
@@ -2251,7 +2143,6 @@ pub proof fn lemma_qr7_by_example()
     lemma_counted_at(seq![Use { key: 1, count: 62 }, Use { key: 2, count: 1 }], 1, 0, 0);
     let full = Seq::new(64, |i: int| Use { key: i as u64, count: 2 });
     lemma_counted_at(full, 100, -1, 63);
-    assert(full[63].key == 63);
     lemma_counted_at(full, 63, 63, 0);
 }
 
