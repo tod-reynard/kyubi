@@ -11,9 +11,8 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, App, ClickEvent, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div,
+    Action, AnyElement, App, Entity, FocusHandle, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, div,
 };
 use gpui_base::input::{Input, InputState};
 use kyubi_core::add_account::{HeldAs, HopWarnings, PageStep};
@@ -206,7 +205,7 @@ impl Workspace {
         label: impl Into<SharedString>,
         strong: bool,
         named: Option<Box<dyn Action>>,
-        press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+        press: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut App) + 'static,
     ) -> AnyElement {
         let t = &self.tokens;
         let label = label.into();
