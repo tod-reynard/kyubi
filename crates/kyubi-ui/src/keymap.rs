@@ -952,6 +952,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("[", pins::PrevPinned, TL),
             bare("g p", pins::GoToPinned, TL),
             bare("g u", accounts::GoToUnread, TL),
+            bare("g shift-u", accounts::MarkRead, TL),
             bare("g @", accounts::GoToNextMention, TL),
             bare("g o", accounts::GoToReplied::default(), TL),
             all("enter", report::Send, REPORT),

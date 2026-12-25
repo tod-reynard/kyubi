@@ -10679,6 +10679,19 @@ button then leads back to the reply.
   (**proposed**). Otherwise a message sent from further up goes to the
   newest one, where it appears. Going there past unread messages would
   mark them read, which cannot be taken back.
+- **"First unread message", in words, with "Mark as read" beside it.**
+  Added on 2026-12-25, when the owner asked for Sable's "jump to unread"
+  (read at `01df5ca` of Sable-next, `TimelineList.svelte`): a bar at the
+  top of a room whose unread line is not on screen, with both. Kyubi's
+  button at the top of the messages (D520) was an icon alone. "Mark as
+  read" is `timeline::MarkRead` (`g shift-u`): it reads the room as
+  [D431](#decision-records) does from the inbox, threads too, and leaves
+  the view where it is. It shows only where the end of the room is not
+  on screen in the focused panel, since the room is read there anyway.
+  Sable's bar comes back after the unread line has scrolled away, and
+  names a number. Kyubi's does neither (**proposed**): who was at the
+  line has seen where it is, `g u` still leads there, and Newest has the
+  number of what is left.
 - **Threads and event panels** have none of these yet (TODO.md).
 - **The core decides** which show, their numbers and where they lead
   (`kyubi_core::reading`,
@@ -12145,6 +12158,138 @@ a named mutex exists on Windows only, and a socket says who answers, not
 who may write. Zed and VS Code use such a socket besides, to hand a file
 to the window that is open; kyubi's own hand-over of links comes with
 their registration.
+
+### D800. Kyubi comes as an installer for Windows and an AppImage for Linux (accepted for the kinds, D826; the tools and details proposed)
+
+The owner chose on 2026-12-23 that a first release is usable and
+installable, with the kinds of package D826 names.
+
+- **Windows: `Kyubi-<version>-x86_64-setup.exe`**, made with NSIS from
+  `packaging/windows/kyubi.nsi`. It installs for one user in
+  `%LOCALAPPDATA%\Programs\Kyubi`, asks for no administrator, and makes
+  the Start menu entry, the line in Windows' list of apps and the name
+  and picture that notifications show. It never replaces a kyubi that is
+  running: it asks for it to be closed, and with `/S` it ends with exit
+  code 2.
+- **Linux: `Kyubi-<version>-x86_64.AppImage`**, made with `mksquashfs`
+  and the AppImage project's static runtime. It runs as it is, and
+  `--install` copies the program to `$XDG_DATA_HOME/kyubi-app` with a
+  link in `~/.local/bin`, a menu entry and icons. An installed kyubi
+  needs neither FUSE nor the file it came from. `--remove`, or the
+  installed `setup --remove`, takes all of it away again.
+- **The same places as `just app-install`** (D93), so that the two
+  replace each other.
+- **Accounts, messages and settings are never touched**, by an update or
+  a removal. The removal says where they are.
+- **`kyubi-tor` lies beside `kyubi`**, where kyubi looks for it
+  (`HelperCommand::beside_executable`).
+- **No link types.** A package registers nothing for `matrix:` or
+  `kyubi:` links. Kyubi writes and removes those entries itself, when
+  the user switches them on or off.
+- **The licences of others** come along in `THIRD-PARTY.txt`, collected
+  from the locked crates (`scripts/third_party.py`).
+- **Built and tried on CI.** `packages.yml` makes both after each build
+  of the app, and installs, starts, updates and removes them on new
+  machines: seven Linux distributions in containers and a Windows
+  runner. They stay CI artifacts until the owner publishes a release.
+- **The version** is the workspace's, and between releases the commit's
+  time and hash too, so a later build has a higher version.
+
+Not taken, each read on 2026-12-23:
+
+- *MSIX* cannot be installed unsigned by an ordinary user.
+- *WiX and MSI* bring a per-machine model and no gain for one user.
+- *Inno Setup* asks commercial users to buy a licence and compiles on
+  Windows only. NSIS is free for any use (zlib licence) and compiles on
+  Linux, so one CI job makes both packages.
+- *Flatpak* confines the Tor helper, the keyring and automation in ways
+  that need work of their own; *.deb* and *.rpm* need one build for each
+  family. Either can follow.
+
+Reason: the fewest files that cover the two systems without an
+administrator, a store or an account anywhere.
+
+### D801. Release binaries hold no build paths and run on older systems (accepted)
+
+Three faults of the binaries that `app.yml` built until 2026-12-23,
+found by reading them (B811, B812, and `TODO.md`'s "Build paths in a
+release binary"). `scripts/release_build.py` is the one way to make a
+release binary, for `app.yml` and for `just release-check`. It runs
+`cargo build --release` with these settings, which leave the crates and
+the profile as they are:
+
+- **Paths are renamed.** `--remap-path-prefix` for rustc and
+  `-ffile-prefix-map` for the C compilers name the home directory, the
+  cargo home, the toolchain and the checkout `/builder`, `/cargo`,
+  `/rust` and `/kyubi`. `scripts/build_paths.py` then reads the finished
+  file, as bytes and as UTF-16, and the build fails on a path of the
+  building machine. Reports of a panic keep their crate, file and line.
+  Microsoft's compiler has no switch that renames; `/d1trimfile:` in the
+  variable `CL` cuts the directory off instead. It is undocumented, so
+  the scan is what vouches for it (tried on CI on 2026-12-23, for a path
+  with a space too).
+- **Linux builds on Debian 12**, in Docker's official Rust image, pinned
+  by digest. A program asks for the C library of the system it was built
+  on: built there, kyubi runs on every distribution with glibc 2.36 or
+  newer. `scripts/package.py` refuses one that asks for more.
+- **Windows links the C runtime in** (`+crt-static`), because a clean
+  Windows has no `vcruntime140.dll`. `scripts/package.py` refuses a
+  program that needs a DLL outside its list.
+
+Kept out: `-Z trim-paths`, which is unstable, and shipping Microsoft's
+redistributable, which needs an administrator.
+
+Reason: a user who shares a binary they built would share their user
+name, and a package that starts only on the newest system is none.
+
+### D810. The mark in the window bar opens the menu of Kyubi as a whole (accepted)
+
+What acts on one message, room or panel has a button or a right-click
+menu ([D161](#decision-records), [D200](#decision-records)). What acts
+on the app as a whole did not: read in the code on 2026-12-23, a search
+through every room, the zoom, "do not disturb", a closed tab and the
+layouts were reached by a key or by a command's name typed into the
+palette.
+
+- **The way.** Kyubi's mark at the left end of the window bar is a
+  button. A click or a right click opens a menu of `context_menu` with
+  the subject `App`: search the rooms of the focused account; new tab,
+  reopen closed tab; do not disturb; zoom in, out and back; layouts,
+  reset the layout; inbox, accounts, settings, log, and the status bar
+  while it is hidden; quit. What `Workspace::idle` says would do nothing
+  is left out, as the palette leaves it out.
+- **At rest** the bar gains a small arrow beside the name, which goes
+  with the name in a narrow window. While no profile is connected the
+  mark stays a picture.
+- **No new action.** Each entry is an action that had a key or a palette
+  entry before.
+
+Reason: it holds what a menu bar would, in the corner where one starts,
+and one button for all of it keeps the bar as quiet as D200 asks. A row
+of icon buttons would crowd the bar with what is seldom used.
+
+### D811. A verification opens as a preview and is kept once used (accepted)
+
+Verification opened in a split beside the account manager that started
+it, where everything else a click opens takes the one place
+([D205](#decision-records)). As a plain preview it would lose something:
+closing the panel drops a recovery key that is shown once, an open
+recovery-key field and a question, and the next click closes a preview.
+
+- **It opens as a preview**, from every way in, as the settings and the
+  accounts do.
+- **It becomes an ordinary tab** (`panel::KeepOpen`'s edit,
+  `pin_preview`) at the first thing done in it that acts on the account,
+  when another person is asked to verify from outside it, when a request
+  from another device arrives while it is open, and when it draws a
+  recovery key, a verification that can still be cancelled or a reset
+  that runs, also one that began before it opened. Moving the selection
+  between verifications does not keep it.
+
+Reason: looking leaves nothing behind, and what goes on there cannot end
+unseen. Making it an ordinary tab from the start would put a tab bar
+before everybody who only looked. The shell has no rule of its own about
+what still runs: the core says it (KV-1, IR-10).
 
 ### D820. M6 ends with a usable, installable release, and the rest is M7 (accepted)
 

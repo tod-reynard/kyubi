@@ -68,7 +68,7 @@ type Place = (usize, RoomKey);
 /// One account's turn in "Mark all read": how long it waits once the one
 /// before is done, in milliseconds, what tells it to start where it waits
 /// at all, and the task that ends when it is done.
-type Turn = (u32, Option<oneshot::Sender<()>>, Task<()>);
+type Turn = (u32, Option<oneshot::Sender<()>>, Task<usize>);
 
 /// Said where the row to act on has left the list since it was drawn.
 const LEFT: &str = "Refused: the inbox no longer lists that";
@@ -1111,17 +1111,39 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Marks one room read through its own account, and says so once its
+    /// receipts are out.
+    pub(super) fn mark_room_read(
+        &mut self,
+        account: usize,
+        room: RoomKey,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(marking) = self.mark_rooms(account, vec![room], None, cx) else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            if marking.await == 0 {
+                let _told = this.update(cx, |ws, cx| {
+                    ws.status = Some("The room is marked read".into());
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
     /// Asks one account for the receipts of rooms of its own, and takes what
     /// they cover out of the inbox once they are out. With `turn` the
     /// account sends nothing until it is told. The task ends when the
-    /// account has done them all.
+    /// account has done them all, with how many it could not do.
     fn mark_rooms(
         &mut self,
         account: usize,
         rooms: Vec<RoomKey>,
         turn: Option<oneshot::Receiver<()>>,
         cx: &mut Context<'_, Self>,
-    ) -> Option<Task<()>> {
+    ) -> Option<Task<usize>> {
         let rooms: Vec<RoomKey> = rooms
             .into_iter()
             .filter(|room| !self.inbox.is_marking((account, *room)))
@@ -1156,7 +1178,7 @@ impl Workspace {
                 failed += usize::from(marked.read.is_none());
                 let told = this.update(cx, |ws, cx| ws.room_marked(account, &marked, cx));
                 if told.is_err() {
-                    return;
+                    return failed;
                 }
             }
             // An actor that stopped answers nothing more.
@@ -1174,6 +1196,7 @@ impl Workspace {
                     cx.notify();
                 }
             });
+            failed
         }))
     }
 
@@ -1301,7 +1324,7 @@ impl Workspace {
                     }
                     let _told = go.send(());
                 }
-                marking.await;
+                let _told_of = marking.await;
             }
             let _told = this.update(cx, |ws, cx| {
                 ws.inbox.taking_turns = false;

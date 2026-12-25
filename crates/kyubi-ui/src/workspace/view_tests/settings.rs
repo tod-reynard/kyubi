@@ -634,3 +634,27 @@ fn a_window_says_that_settings_could_not_be_read(cx: &mut TestAppContext) {
         assert_eq!(said.contains("kyubi config check"), lost, "{said}");
     }
 }
+
+/// The search is emptied by the button in its field, and by the one where no
+/// setting matches (D200).
+#[gpui::test]
+fn the_search_is_emptied_by_mouse(cx: &mut TestAppContext) {
+    let (workspace, _dir, cx) = editor(cx, KeymapPreset::Kyubi);
+    let all = shown(&workspace, cx).rows.len();
+    super::super::mouse_alone_tests::empties(cx, "settings", ".search", true);
+    assert_eq!(shown(&workspace, cx).rows.len(), all);
+}
+
+/// "Do not disturb" is turned on and off again from the menu of Kyubi as a
+/// whole (D810).
+#[gpui::test]
+fn do_not_disturb_is_switched_by_mouse(cx: &mut TestAppContext) {
+    use super::super::mouse_alone_tests::choose;
+    use super::super::notifier::do_not_disturb;
+
+    let (_workspace, _dir, cx) = editor(cx, KeymapPreset::Kyubi);
+    for on in [true, false] {
+        choose(cx, "quiet");
+        assert_eq!(cx.update(|_, cx| do_not_disturb(cx)), on);
+    }
+}

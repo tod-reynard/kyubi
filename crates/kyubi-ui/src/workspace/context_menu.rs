@@ -157,8 +157,18 @@ pub mod actions {
             #[serde(default)]
             name: Option<String>,
         },
+        /// The records of a log panel.
+        Log {
+            /// The panel's number.
+            panel: u64,
+            /// The record under the pointer, by its number.
+            #[serde(default)]
+            record: Option<u64>,
+        },
         /// The status bar.
         StatusBar,
+        /// Kyubi as a whole, by the mark in the window bar (D810).
+        App,
     }
 
     /// A place in the window, in pixels from its top left corner.
@@ -216,6 +226,15 @@ const REPORT_EVENT: &str = "reporting::ReportEvent";
 pub(super) const REPORT_USER: &str = "reporting::ReportUser";
 const BROWSE_SPACE: &str = "spaces::OpenBrowser";
 const BROADCAST: &str = "broadcast::Open";
+
+const REPORT_ROOM: &str = "reporting::ReportRoom";
+const POLL: &str = "polls::Create";
+/// The reporting module's ID.
+const REPORTING: &str = "reporting";
+
+/// The mark in the window bar, whose click opens the menu of Kyubi as a
+/// whole.
+pub(super) const APP_MENU: &str = "kyubi.bar.menu";
 
 /// The way back from a space's own order (D450).
 const USUAL_ORDER: &str = "Use the usual order";
@@ -563,12 +582,21 @@ impl Workspace {
                     self.focus_composer_of(*panel, window, cx);
                 }
             }
+            Subject::Log { panel, record } => {
+                self.activate_panel(*panel, window, cx);
+                if let Some(seq) = record
+                    && self.status.is_none()
+                {
+                    self.keep_or_select_log(*seq, cx);
+                }
+            }
             // Their actions name them.
             Subject::RoomOrder { .. }
             | Subject::Account { .. }
             | Subject::Dock { .. }
             | Subject::Profile { .. }
-            | Subject::StatusBar => {}
+            | Subject::StatusBar
+            | Subject::App => {}
         }
         cx.notify();
         self.status.is_none()
@@ -609,7 +637,7 @@ impl Workspace {
                 "Message"
             }
             Subject::Room { entry, under } => {
-                if self.room_items(&mut items, *entry, *under) {
+                if self.room_items(&mut items, *entry, *under, cx) {
                     "Space"
                 } else {
                     "Room"
@@ -696,6 +724,7 @@ impl Workspace {
                 if timeline {
                     let attach = accounts::composer::Attach::default();
                     items.on_chosen("attach", "Attach a file", attach);
+                    items.module("poll", "Create a poll", POLL, window, cx);
                 }
                 items.module(
                     "broadcast",
@@ -736,6 +765,14 @@ impl Workspace {
                     items.named(id, label, super::status_bar::actions::Toggle { part });
                 }
                 "Status bar"
+            }
+            Subject::Log { panel, record } => {
+                self.log_items(&mut items, *panel, record.is_some());
+                "Log"
+            }
+            Subject::App => {
+                self.app_items(&mut items, cx);
+                "Kyubi"
             }
         };
         (label, items.all)
@@ -929,7 +966,7 @@ impl Workspace {
 
     /// The entries of a room of the navigator, or of a subspace. Whether it
     /// is a subspace. An invitation has no settings of its own yet.
-    fn room_items(&self, items: &mut Items, entry: u64, under: Option<u64>) -> bool {
+    fn room_items(&self, items: &mut Items, entry: u64, under: Option<u64>, cx: &App) -> bool {
         let account = self.nav.account;
         let key = |room| self.interned_context(account, room);
         let rows = self.nav_rows();
@@ -970,6 +1007,7 @@ impl Workspace {
             Self::settings_items(items, false);
         }
         items.line();
+        self.report_room_item(items, account, cx);
         self.membership_items(items, account, row.room);
         false
     }
@@ -1231,6 +1269,7 @@ impl Workspace {
             if !self.not_joined_yet(account, room) {
                 let unread = accounts::GoToUnread;
                 items.on_chosen("unread", "Go to the first unread message", unread);
+                items.on_chosen("mark_read", "Mark the room read", accounts::MarkRead);
             }
             self.about_room(items, account, room);
             // What a narrow header leaves out is here (`header_fit`), the
@@ -1304,6 +1343,7 @@ impl Workspace {
                 items.on_chosen("members", "Members", super::members::actions::OpenMembers);
                 items.on_chosen("manage", "Manage room", super::manage::actions::Open);
             }
+            self.report_room_item(items, account, cx);
             self.membership_items(items, account, room);
         }
     }
@@ -1313,6 +1353,122 @@ impl Workspace {
         use workspace_actions as ws;
         items.named("save_layout", "Save this layout", ws::SaveLayout::default());
         items.named("layouts", "Layouts", ws::OpenLayout::default());
+    }
+
+    /// What acts on Kyubi as a whole and is of no one room, account or
+    /// panel (D810): what would otherwise take a key, or its name in the
+    /// palette. Left out is what the palette leaves out too.
+    fn app_items(&self, items: &mut Items, cx: &App) {
+        use workspace_actions as ws;
+        let idle = self.idle(cx);
+        let offer = |items: &mut Items, id, label, action: Box<dyn Action>| {
+            if !idle.contains(&action.name()) {
+                items.push(id, label, action, false);
+            }
+        };
+        let everywhere = super::search::actions::InAccount;
+        offer(items, "search", "Search your rooms", Box::new(everywhere));
+        offer(items, "new_tab", "New tab", Box::new(ws::NewTab));
+        offer(
+            items,
+            "reopen",
+            "Reopen closed tab",
+            Box::new(ws::ReopenClosed),
+        );
+        items.line();
+        let quiet = if super::notifier::do_not_disturb(cx) {
+            "Turn off do not disturb"
+        } else {
+            "Do not disturb"
+        };
+        let toggle = crate::notify::actions::DoNotDisturb::default();
+        offer(items, "quiet", quiet, Box::new(toggle));
+        items.line();
+        offer(items, "zoom_in", "Zoom in", Box::new(ws::ZoomIn));
+        offer(items, "zoom_out", "Zoom out", Box::new(ws::ZoomOut));
+        offer(
+            items,
+            "zoom_reset",
+            "Reset the zoom",
+            Box::new(ws::ResetZoom),
+        );
+        items.line();
+        items.named("layouts", "Layouts", ws::OpenLayout::default());
+        items.named("reset_layout", "Reset the layout", ws::ResetLayout);
+        items.line();
+        items.named("inbox", "Inbox", crate::notify::actions::OpenInbox);
+        items.named("accounts", "Accounts", ws::OpenAccountManager);
+        items.named("settings", "Settings", ws::OpenSettings);
+        items.named("log", "Log", ws::OpenLog);
+        // Shown, the bar has a menu of its own.
+        if !Part::Shown.is_on(&self.status_bar) {
+            let part = Part::Shown;
+            let show = super::status_bar::actions::Toggle { part };
+            items.named("status_bar", "Show the status bar", show);
+        }
+        items.line();
+        items.named("quit", "Quit Kyubi", ws::Quit);
+    }
+
+    /// What the log panel `panel` has no button for, and copying where the
+    /// pointer is `on_record`.
+    fn log_items(&self, items: &mut Items, panel: u64, on_record: bool) {
+        use super::log_view::actions::{self as log, LevelArg, SetLevel};
+
+        let Some(follows) = self.log_follows(panel) else {
+            return;
+        };
+        if on_record {
+            items.on_chosen("copy", "Copy", log::CopySelected);
+            items.on_chosen("copy_redacted", "Copy redacted", log::CopySelectedRedacted);
+            items.on_chosen("fields", "Show or hide its fields", log::ToggleDetail);
+            items.line();
+        } else {
+            // Not on a record: choosing one already stops following, or
+            // starts it on the newest, and the toggle would undo that.
+            let follow = if follows {
+                "Stop following the newest"
+            } else {
+                "Follow the newest"
+            };
+            items.on_chosen("follow", follow, log::ToggleFollow);
+        }
+        items.on_chosen("select_all", "Select all", log::SelectAll);
+        items.line();
+        for (id, label, level) in [
+            ("errors", "Show errors only", LevelArg::Error),
+            ("warnings", "Show warnings and errors", LevelArg::Warn),
+            ("info", "Show info and above", LevelArg::Info),
+            ("debug", "Show debug and above", LevelArg::Debug),
+            ("every_level", "Show every level", LevelArg::Trace),
+        ] {
+            items.on_chosen(id, label, SetLevel { level });
+        }
+        // Refused while no panel of an account had the focus.
+        if self.log_account().is_some() {
+            items.on_chosen(
+                "account",
+                "Only the account used last",
+                log::FilterFocusedAccount,
+            );
+        }
+        items.line();
+        items.on_chosen("logged", "Change what is logged", log::EditSessionFilter);
+        items.on_chosen(
+            "logged_reset",
+            "Log as this run started",
+            log::ResetSessionFilter,
+        );
+    }
+
+    /// The entry that reports a room to the account's homeserver, where the
+    /// module that does is active.
+    fn report_room_item(&self, items: &mut Items, account: usize, cx: &App) {
+        if self.features.account_active(account, REPORTING) == Some(true)
+            && let Ok(report) = cx.build_action(REPORT_ROOM, None)
+        {
+            items.push("report_room", "Report room", report, true);
+        }
     }
 
     /// The entries of the dock at `side`.
@@ -1386,7 +1542,13 @@ impl Workspace {
                 ("kyubi.bar.dock", format!(".{name}"))
             }
             Subject::Profile { .. } => ("kyubi.bar.profile", ".profile".to_owned()),
+            Subject::Log { panel, record } => {
+                of(*panel);
+                let end = record.map_or_else(|| "more".to_owned(), |r| format!("record.{r}"));
+                ("kyubi.panel.log.", format!(".{panel}.{end}"))
+            }
             Subject::StatusBar => ("kyubi.status", ".view".to_owned()),
+            Subject::App => (APP_MENU, ".menu".to_owned()),
         };
         let inside = |b: Bounds<Pixels>| {
             let inset = px(INSET);

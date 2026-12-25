@@ -648,6 +648,12 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         ROOM,
+        IN_TIMELINE,
+        "timeline::MarkRead",
+        "Mark the room read",
+    ),
+    one(
+        ROOM,
         IN_ROOM,
         "timeline::GoToNextMention",
         "Go to the next mention",

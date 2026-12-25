@@ -27,7 +27,7 @@ use kyubi_core::layout::{ContextKey, NodeView, OpenKind, PanelFacts, PanelId, Re
 use kyubi_matrix::account::rows::RoomKey;
 
 use super::switcher::{Destination, Places, room_title};
-use super::{PanelKind, Workspace};
+use super::{CLEAR_FILTER, PanelKind, Workspace};
 use crate::a11y::{self, Pressable as _};
 use crate::actions;
 use crate::assets::{Icon, icon};
@@ -475,6 +475,15 @@ impl Workspace {
                 .text_color(t.text_muted)
                 .child("Nothing matches")
         });
+        let show_all = empty.is_some().then(|| {
+            div().px(scaled(9.)).flex().child(self.text_button(
+                p,
+                format!("kyubi.panel.new_tab.{p}.show_all"),
+                CLEAR_FILTER,
+                false,
+                Box::new(actions::palette::Close),
+            ))
+        });
         let field = div()
             .relative()
             .child(a11y::field_border(&ui.input, t.divider))
@@ -487,7 +496,15 @@ impl Workspace {
             .gap(scaled(9.))
             .rounded(RADIUS_CONTROL)
             .child(icon(Icon::Search, 14.).text_color(t.text_muted))
-            .child(div().flex_1().min_w_0().child(Input::new(&ui.input)));
+            .child(div().flex_1().min_w_0().child(Input::new(&ui.input)))
+            .children(self.clear_button(
+                p,
+                format!("kyubi.panel.new_tab.{p}.filter.clear"),
+                CLEAR_FILTER,
+                &ui.input,
+                Box::new(actions::palette::Close),
+                cx,
+            ));
         let list = scrolled(
             format!("new-tab-{p}-scroll"),
             div().flex_1().min_h_0(),
@@ -540,6 +557,7 @@ impl Workspace {
                     .max_w(scaled(WIDTH))
                     .min_h_0()
                     .child(field)
+                    .children(show_all)
                     .child(list),
             )
             .children(chosen)

@@ -57,7 +57,7 @@ whose user ID its composer sends as.
 
 ![The same workspace in the light theme](docs/screenshots/workspace-light.png)
 
-### Keyboard-driven command palette
+### Command palette
 
 The command palette lists what you can do from where you are, in plain
 words with each command's keys. Every behaviour is also a named GPUI

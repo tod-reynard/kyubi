@@ -15,6 +15,7 @@ use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_core::layout::{Axis, OpenKind, PanelId, Side};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, PageAnswer};
 use kyubi_matrix::account::links::{LinkCommand, LinkedEvent};
+use kyubi_matrix::account::mark_read::Marked;
 use kyubi_matrix::account::receipts::ReceiptCommand;
 use kyubi_matrix::account::rows::{
     QuoteShown, QuoteText, ReplyPreview, RoomKey, RowContent, RowKey, TimelineRow,
@@ -48,6 +49,8 @@ struct Account {
     /// What every reply answers.
     replied: Option<u64>,
     heard: Vec<&'static str>,
+    /// Whether it fails to mark a room read.
+    fails_to_mark: bool,
 }
 
 impl Account {
@@ -114,6 +117,15 @@ impl AccountHandle for Fake {
                 let _answered = done.send(to);
             }
             Command::Paginate { done, .. } => now.pages.push(done),
+            Command::MarkRead(mark) => {
+                now.heard.push("mark");
+                for room in mark.rooms {
+                    let _answered = mark.done.send(Marked {
+                        room: room.room,
+                        read: (!now.fails_to_mark).then(Vec::new),
+                    });
+                }
+            }
             Command::SendText { done, .. } => {
                 let _answered = done.send(Ok(()));
             }
@@ -239,10 +251,16 @@ fn button(
 
 /// The buttons the focused panel draws over its messages.
 fn buttons(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<&'static str> {
-    ["first_unread", "go_back", "next_mention", "newest"]
-        .into_iter()
-        .filter(|name| button(workspace, cx, name).is_some())
-        .collect()
+    [
+        "first_unread",
+        "mark_read",
+        "go_back",
+        "next_mention",
+        "newest",
+    ]
+    .into_iter()
+    .filter(|name| button(workspace, cx, name).is_some())
+    .collect()
 }
 
 fn press(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, name: &str) {
@@ -491,6 +509,38 @@ fn acting_ends_the_search(cx: &mut TestAppContext) {
     assert_eq!(buttons(&workspace, cx), ["go_back", "newest"]);
 }
 
+/// A room read from further up can be marked read from the button beside the
+/// one to the first unread message, or by key. The view stays, nothing else
+/// is sent, and the two buttons go.
+#[gpui::test]
+fn a_room_is_marked_read_from_its_messages(cx: &mut TestAppContext) {
+    for (by_key, fails) in [(false, false), (true, false), (false, true)] {
+        let mut app = cx.clone();
+        let (workspace, cx, fake) = room(&mut app, 101..=180, Some(90));
+        keys(cx, "escape g g");
+        page(&workspace, cx, &fake, 81..=100, LOADED);
+        let before = look(&workspace, cx);
+        let shown = buttons(&workspace, cx);
+        assert_eq!(shown, ["first_unread", "mark_read", "newest"]);
+        fake.now().heard.clear();
+        fake.now().fails_to_mark = fails;
+        if by_key {
+            keys(cx, "g shift-u");
+        } else {
+            press(&workspace, cx, "mark_read");
+        }
+        assert_eq!(fake.now().heard, ["mark"]);
+        assert_eq!(look(&workspace, cx), before);
+        assert_eq!(buttons(&workspace, cx), ["newest"]);
+        let said = if fails {
+            "One room could not be marked read"
+        } else {
+            "The room is marked read"
+        };
+        assert_eq!(status(&workspace, cx).as_deref(), Some(said));
+    }
+}
+
 /// The window loses the focus, `new` arrives, and the user comes back with
 /// the receipt at `at`.
 fn away(
@@ -597,6 +647,34 @@ fn a_split_that_gets_the_focus_stays(cx: &mut TestAppContext) {
     let shown = look(&workspace, cx);
     assert_eq!((shown.line, shown.screen.1), (Some(81), 160));
     assert_eq!(buttons(&workspace, cx), ["first_unread"]);
+}
+
+/// The arrow beside "First unread message" points to where that is: down in
+/// a panel that was scrolled up when it came, and else up.
+#[gpui::test]
+fn the_first_unread_message_is_pointed_at(cx: &mut TestAppContext) {
+    for up in [false, true] {
+        let mut app = cx.clone();
+        let (workspace, cx, fake) = room(&mut app, 1..=80, Some(80));
+        keys(cx, if up { "escape g g" } else { "escape" });
+        let panel = focused(&workspace, cx);
+        workspace.update_in(cx, |ws, window, cx| {
+            let beside = OpenKind::Beside(Axis::Horizontal, Side::After);
+            ws.open_room(0, RoomKey(2), beside, window, cx);
+        });
+        cx.run_until_parked();
+        let new = (81..=160).map(|k| message_row(k, false)).collect();
+        arrive(&workspace, cx, new);
+        fake.receipts();
+        cx.dispatch_action(actions::ActivatePanel { panel: panel.raw() });
+        cx.run_until_parked();
+        assert_eq!(look(&workspace, cx).line, Some(81));
+        let shown = buttons(&workspace, cx);
+        assert_eq!(shown[0], "first_unread");
+        assert_eq!(shown.contains(&"mark_read"), up);
+        let below = cx.update(|_, cx| workspace.read(cx).line_below(panel.raw()));
+        assert_eq!(below, up);
+    }
 }
 
 /// The next mention is the first one below the view, and else the first of

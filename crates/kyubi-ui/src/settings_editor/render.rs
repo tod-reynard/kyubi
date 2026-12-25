@@ -9,6 +9,7 @@
 //! where the panel has room. Every control dispatches the named actions
 //! that the keyboard has (D25).
 
+use std::cell::Cell;
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::rc::Rc;
 
@@ -144,6 +145,11 @@ type Tip = Rc<dyn Fn(&mut Window, &mut App) -> AnyView>;
 /// What the window says of the search field and the keys, which the
 /// editor's drawing has no window to ask.
 pub struct Asked {
+    /// The button in the search field that empties it, while something is
+    /// typed there. The header takes it out to draw it.
+    pub clear: Cell<Option<AnyElement>>,
+    /// The button that does so where no setting matches, on the same terms.
+    pub show_all: Option<AnyElement>,
     /// The key that reaches the search field.
     pub search_key: Option<SharedString>,
     /// Whether the search field has the keyboard focus.
@@ -185,6 +191,10 @@ pub fn render(
             .aria_label(text)
             .accessibility_id(format!("kyubi.panel.settings.{p}.empty"))
             .p(scaled(16.))
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(scaled(10.))
             .text_color(t.text_muted)
             .child(text)
     });
@@ -233,7 +243,7 @@ pub fn render(
         .min_h_0()
         .text_size(scaled(13.5))
         .child(header)
-        .children(empty)
+        .children(empty.map(|d| d.children(asked.show_all)))
         .child(
             div()
                 .flex_1()
@@ -335,6 +345,7 @@ fn header(
                 .overflow_hidden()
                 .child(Input::new(&state.search)),
         )
+        .children(asked.clear.take())
         .children(asked.search_key.as_ref().map(|keys| {
             div()
                 .flex_none()

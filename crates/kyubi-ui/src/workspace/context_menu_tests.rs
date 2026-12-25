@@ -34,7 +34,10 @@ fn menu(
 }
 
 /// The entries of the open menu.
-fn entries(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<&'static str> {
+pub(super) fn entries(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> Vec<&'static str> {
     menu(workspace, cx).map_or_default(|(entries, _)| entries)
 }
 
@@ -119,7 +122,10 @@ fn focused(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (u64, u
 }
 
 /// The centre's root split: its name and its weights.
-fn split(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (String, Vec<u32>) {
+pub(super) fn split(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> (String, Vec<u32>) {
     cx.update(|_, cx| {
         let layout = &workspace.read(cx).layout;
         let root = layout.root(Region::Centre).expect("the centre has a tree");
@@ -536,6 +542,7 @@ fn a_tabs_menu_follows_where_it_is(cx: &mut TestAppContext) {
         entries(&workspace, cx),
         [
             "unread",
+            "mark_read",
             "search",
             "info",
             "close",
@@ -564,6 +571,7 @@ fn a_tabs_menu_follows_where_it_is(cx: &mut TestAppContext) {
         entries(&workspace, cx),
         [
             "unread",
+            "mark_read",
             "search",
             "info",
             "close",

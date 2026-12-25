@@ -99,6 +99,7 @@ inference or a search snippet say so.
   - [CI as the gate](#ci-as-the-gate)
   - [CI-built binaries for live sessions](#ci-built-binaries-for-live-sessions)
   - [The installed app](#the-installed-app)
+  - [The packages](#the-packages)
   - [What an agent runs before committing](#what-an-agent-runs-before-committing)
   - [One target directory per worktree](#one-target-directory-per-worktree)
 - [Open items](#open-items)
@@ -3662,7 +3663,7 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | `just kani [<crate>] [<harness>]` | the Kani harnesses ([layer 9](#9-bounded-model-checking-with-kani)); prints `SKIPPED` without Kani; exists since 2026-12-18 | Kani 0.68.0, installed on Linux CI only (D105) |
 | `just automation-build [profile]` | `kyubi --features automation` and `kyubi-ctl` under the given profile, `dev` by default or `automation-opt`, with the `kyubi` binary copied to `<target>/kyubi-ctl/bin/<profile>/`, then the build-ID sidecar beside each copy | toolchain |
 | `just ctl <args>` | runs the already built `kyubi-ctl` with the arguments given, without building, and fails with "run `just automation-build`" if it is absent; a convenience for people, since the skill and the other recipes run the binary directly; exists since 2026-12-06 | `just automation-build` |
-| `just release-check [--no-build]` | the [release-artifact check](#gating-dev-builds-only): `cargo build --release -p kyubi`, its dependency graph and binary, and the automation build as the positive control; exists since 2026-12-03 | toolchain, uv; the automation build, which it makes when missing |
+| `just release-check [--no-build]` | the [release-artifact check](#gating-dev-builds-only): the release build (`scripts/release_build.py`), its dependency graph, its binary and the build paths in it (D801), and the automation build as the positive control; exists since 2026-12-03 | toolchain, uv; the automation build, which it makes when missing |
 | `just dev-run [scenario]` | `just automation-build`, `just e2e-up --scenario <scenario>`, then `kyubi-ctl launch --fixture <scenario>` and `kyubi-ctl fixture login` for each fixture user; prints `launch`'s JSON. Exists since 2026-12-06, with the instance `dev`; it skips `e2e-up` while a fixture file names the scenario, logs in the `kyubi-*` roles only, and with `empty` only launches | the above, and the harness runtime |
 
 ### CI matrix
@@ -3692,7 +3693,8 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | a11y smoke over AT-SPI | | NixOS VM; built as the GitHub Actions variant in `a11y-linux.yml` (2026-12-03) | | nightly |
 | a11y smoke over UIA (the `a11y` tier) | trial, every push: a step of `gui-windows` since 2026-12-14, expecting UIA's refusal at the divider move until [Q314](open-questions.md#waiting-on-upstream); by hand before (2026-12-03) | | | every push |
 | automation smoke, a shell script over `kyubi-ctl`: `launch`, `snapshot`, one `do`, `wait idle`, `screenshot`, `shutdown`, then `replay` of the recording | Windows desktop runner (unconfirmed) | Xvfb (possible: [Q100](open-questions.md#settled-by-a-test-or-prototype), answered 2026-12-07) | | nightly |
-| the installed app (`app.yml`) | yes | yes | | every push to master but documentation |
+| the installed app (`app.yml`) | yes | yes | | every push to master but documentation; a version tag |
+| the packages (`packages.yml`, built 2026-12-23): installed, started, updated and removed | yes | yes, in containers of seven distributions | | after each build of the installed app |
 | release artifact (`-p kyubi`) lacks `kyubi-automation`, `kyubi-automation-proto`, `kyubi-ctl`, the dev features and the sentinel | yes | yes | yes | every release build |
 
 *Built, 2026-12-02:* `.github/workflows/ci.yml` runs on every push to
@@ -4223,14 +4225,39 @@ kept 30 days.
 `just app-install` (`scripts/app-install.py`) installs the newest such
 build for the current user, with no administrator: on Windows in
 `%LOCALAPPDATA%\Programs\Kyubi` with a Start menu entry, on Linux in
-`$XDG_DATA_HOME/kyubi-app` with a link in `~/.local/bin` and a menu
-entry. `--wait` waits for the build of `origin/master` as it stands. An
-older build never replaces a newer one. The version replaced is kept,
-and `--rollback` returns to it. A running kyubi keeps running the old
-version until it is started again. The installed app uses the platform's
-ordinary data directories, never a harness's
+`$XDG_DATA_HOME/kyubi-app` with a link in `~/.local/bin`, a menu entry
+and its icon. `--wait` waits for the build of `origin/master` as it
+stands. An older build never replaces a newer one. The version replaced
+is kept, and `--rollback` returns to it. A running kyubi keeps running
+the old version until it is started again. The installed app uses the
+platform's ordinary data directories, never a harness's
 ([D26](architecture.md#decision-records)), so it holds the user's real
 accounts: an agent installs it and does not start, drive or stop it.
+
+### The packages
+
+*Built, 2026-12-23* ([D800](architecture.md#decision-records)).
+`packages.yml` takes the programs of the finished `app.yml` run, makes
+`Kyubi-<version>-x86_64-setup.exe` and
+`Kyubi-<version>-x86_64.AppImage`, and keeps them with their SHA-256
+sums as `packages-<commit>` for 30 days. It publishes nothing. Then it
+tries both, each as an update of a package made the same way under the
+version before:
+
+- `packaging/windows/try.ps1` on a Windows runner: a silent install, the
+  Start menu entry and its identity, a notification under kyubi's name,
+  the Tor helper's answer, a start with a window, an update refused
+  while kyubi runs and made once it is closed, the user's files
+  unchanged, and a removal that leaves only them.
+- `packaging/linux/try.sh` as a new user in a new container of each
+  distribution that `packaging/linux/try.py` is given: the same over
+  Xvfb, a session bus and a keyring, with the menu entry and icon
+  checked, an update while kyubi runs, and a start without installing.
+
+What they cannot show: how Windows warns about an unsigned installer (a
+runner's download carries no mark of the web), a Wayland session, a real
+graphics driver, and a kyubi that runs from a mounted AppImage: a
+container unpacks it instead, and the mount is tried by itself.
 
 ### What an agent runs before committing
 

@@ -39,6 +39,8 @@ use kyubi_matrix::account::manager::PasswordLogin;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowPool, SendState};
 
+use self::context_menu::HasMenu as _;
+use self::context_menu::actions::Subject;
 use crate::a11y::Pressable as _;
 use crate::accounts::navigator as nav_actions;
 use crate::accounts::{self, AccountModel, AccountsGlobal, Marker, Reader, composer, pooled_row};
@@ -168,6 +170,8 @@ mod membership_tests;
 mod membership_view;
 mod message_edit;
 mod messages_at;
+#[cfg(test)]
+mod mouse_alone_tests;
 #[cfg(test)]
 mod mouse_tests;
 mod nav_keys;
@@ -354,6 +358,9 @@ pub(crate) use vim::{Everywhere as VimEverywhere, Modes as VimModes};
 pub use who_reacted::actions as reactions_actions;
 
 const RESIZE_STEP: u32 = 500;
+
+/// The button that empties a filter field.
+const CLEAR_FILTER: &str = "Clear the filter";
 
 /// The first context key interned for a timeline or an account's settings
 /// editor; keys below it are the single-context views' ([`ViewKind::key`]).
@@ -3019,7 +3026,8 @@ impl Workspace {
                         // A strip has no size of its own to drag.
                         if !strip && strips.get(before) == Some(&false) {
                             let shares = shares(&strips, &weights, c);
-                            handles.push(self.divider_handle(id, axis, before, shares, dividers));
+                            handles
+                                .push(self.divider_handle(id, axis, before, shares, dividers, cx));
                         }
                     }
                     // EX-1: the weight becomes a flex fraction; the integer
@@ -3588,6 +3596,7 @@ impl Workspace {
                             Some(p),
                             Box::new(account_manager::manager_actions::Select { account: i + 1 }),
                         )
+                        .menu_of(Subject::Account { account: i + 1 })
                         .child(
                             self.account_avatar(i, 28., identity::Element::AccountManagerAvatar)
                                 .debug_selector(|| format!("account-{p}-{i}-avatar")),
@@ -4885,6 +4894,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &accounts::GoToUnread, w, cx| {
                 this.go_to_unread(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::MarkRead, _, cx| {
+                this.mark_focused_read(cx);
             }))
             .on_action(cx.listener(|this, _: &accounts::GoToNextMention, _, cx| {
                 this.go_to_next_mention(cx);
