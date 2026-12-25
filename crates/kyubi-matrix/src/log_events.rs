@@ -485,6 +485,9 @@ pub const ACCOUNTS_WOKEN: &str = "accounts.woken";
 /// cannot read it, and that no library is loaded from another machine.
 /// `kyubi` emits it.
 pub const PROCESS_HARDENED: &str = "process.hardened";
+/// The system refused to keep kyubi's keys out of its page file (D639); they
+/// are kept in ordinary memory of the same kind. `kyubi` emits it, once.
+pub const KEYS_NOT_LOCKED: &str = "keys.not_locked";
 /// One of kyubi's folders was not the user's alone at the start (D633):
 /// `folder` is `config`, `data` or `cache`; `outcome` is `mended`, `exposed`
 /// where others can still read it, or `unprotected` where its drive keeps no
@@ -1284,6 +1287,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNTS_WOKEN,
         level: "info",
         fields: &[("cause", "string"), ("accounts", "number")],
+    },
+    EventDecl {
+        name: KEYS_NOT_LOCKED,
+        level: "warn",
+        fields: &[],
     },
     EventDecl {
         name: PROCESS_HARDENED,

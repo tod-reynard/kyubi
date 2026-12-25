@@ -24,7 +24,7 @@ impl Drop for TempFile {
 }
 
 fn key(byte: u8) -> LogKey {
-    LogKey(Zeroizing::new([byte; 32]))
+    LogKey(SecretKey::copied(&[byte; 32]))
 }
 
 fn lines(range: std::ops::Range<usize>) -> Vec<String> {

@@ -44,9 +44,10 @@ use argon2::{Algorithm, Argon2, Block, Params, Version};
 use chacha20poly1305::aead::{Aead as _, Generate as _, KeyInit as _, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use kyubi_core::storage::{PassphraseStart, passphrase_start};
+use kyubi_platform::secret_mem::SecretKey;
 use zeroize::Zeroizing;
 
-use super::keys::random_key;
+use super::keys::{from_stored, random_key};
 use super::secrets::{AcctId, SecretName, SecretStore, StoreError};
 
 /// The key file's name in the data directory.
@@ -67,7 +68,7 @@ const HEADER_LEN: usize = MAGIC.len() + 3 * 4 + SALT_LEN + NONCE_LEN;
 const FIXED_LEN: usize = HEADER_LEN - NONCE_LEN;
 
 /// A key, wiped when dropped.
-type KeyBytes = Zeroizing<[u8; 32]>;
+type KeyBytes = SecretKey;
 
 /// The numbers Argon2id is run with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,7 +137,8 @@ impl KeyFiles {
         for hash in &hashes {
             all.update(hash.as_slice());
         }
-        Ok(Self(Some(Zeroizing::new(*all.finalize().as_bytes()))))
+        let all = Zeroizing::new(*all.finalize().as_bytes());
+        Ok(Self(Some(SecretKey::copied(&all))))
     }
 }
 
@@ -235,15 +237,12 @@ impl Keys {
             .iter()
             .map(|entry| {
                 let (acct, key) = entry.split_first_chunk::<16>()?;
-                let key: [u8; 32] = key.try_into().ok()?;
-                Some((
-                    AcctId::from_u128(u128::from_be_bytes(*acct)),
-                    Zeroizing::new(key),
-                ))
+                let key = SecretKey::copied(key.try_into().ok()?);
+                Some((AcctId::from_u128(u128::from_be_bytes(*acct)), key))
             })
             .collect::<Option<_>>()?;
         Some(Self {
-            state: Zeroizing::new(*state),
+            state: SecretKey::copied(state),
             stores,
         })
     }
@@ -592,22 +591,23 @@ fn stretched(
         .try_reserve_exact(blocks)
         .map_err(|_oom| KeyFileError::Memory)?;
     memory.resize(blocks, Block::default());
-    let mut key = Zeroizing::new([0u8; 32]);
     let secret = with
         .key_files
         .0
         .as_ref()
         .map_or(&[][..], |hash| hash.as_slice());
-    Argon2::new_with_secret(secret, Algorithm::Argon2id, Version::V0x13, params)
-        .map_err(|_argon2| KeyFileError::Damaged)?
-        .hash_password_into_with_memory(
-            with.passphrase.as_bytes(),
-            salt,
-            key.as_mut_slice(),
-            memory.as_mut_slice(),
-        )
+    let argon2 = Argon2::new_with_secret(secret, Algorithm::Argon2id, Version::V0x13, params)
         .map_err(|_argon2| KeyFileError::Damaged)?;
-    Ok(key)
+    SecretKey::filled(|key| {
+        argon2
+            .hash_password_into_with_memory(
+                with.passphrase.as_bytes(),
+                salt,
+                key,
+                memory.as_mut_slice(),
+            )
+            .map_err(|_argon2| KeyFileError::Damaged)
+    })
 }
 
 impl SecretStore for PassphraseStore {
@@ -634,8 +634,7 @@ impl SecretStore for PassphraseStore {
             SecretName::StateKey => None,
             SecretName::StoreKey(acct) => Some(acct),
         };
-        let key: [u8; 32] = value.try_into().map_err(|_len| StoreError::BadName)?;
-        let key = Zeroizing::new(key);
+        let key = from_stored(value)?;
         self.change(|keys| match acct {
             None => keys.state = key,
             Some(acct) => {

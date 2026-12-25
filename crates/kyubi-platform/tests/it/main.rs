@@ -19,5 +19,7 @@ mod instance;
 mod names;
 #[path = "../received.rs"]
 mod received;
+#[path = "../secret_mem.rs"]
+mod secret_mem;
 #[path = "../spawn.rs"]
 mod spawn;

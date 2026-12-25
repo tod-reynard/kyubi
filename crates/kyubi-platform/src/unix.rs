@@ -7,6 +7,7 @@
 use std::ffi::CStr;
 use std::io;
 use std::path::Path;
+use std::ptr::NonNull;
 
 use crate::{FolderFacts, Owner, Rights};
 
@@ -124,6 +125,38 @@ pub(crate) fn set_attribute(file: &std::fs::File, name: &CStr, value: &[u8]) -> 
         return Err(io::Error::last_os_error());
     }
     Ok(())
+}
+
+/// New memory of `len` bytes, all zero, at a page boundary, which is never
+/// given back; and whether the system keeps it out of its page file. On Linux
+/// it is also left out of dumps, and a child process gets zeros for it.
+#[expect(unsafe_code, reason = "POSIX memory locking (D35, D639)")]
+pub(crate) fn locked_pages(len: usize) -> io::Result<(NonNull<u8>, bool)> {
+    // SAFETY: a new private mapping of no file, wherever the system has room,
+    // touches no memory that is in use.
+    let memory = unsafe {
+        libc::mmap(
+            std::ptr::null_mut(),
+            len,
+            libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_PRIVATE | libc::MAP_ANON,
+            -1,
+            0,
+        )
+    };
+    if memory == libc::MAP_FAILED {
+        return Err(io::Error::last_os_error());
+    }
+    let start = NonNull::new(memory.cast::<u8>()).ok_or(io::ErrorKind::OutOfMemory)?;
+    // SAFETY: the `len` bytes at `memory` were mapped above.
+    let locked = unsafe { libc::mlock(memory, len) } == 0;
+    #[cfg(target_os = "linux")]
+    for advice in [libc::MADV_DONTDUMP, libc::MADV_WIPEONFORK] {
+        // SAFETY: as above, and neither advice changes the bytes here. A
+        // kernel that knows one of them not refuses it, which changes nothing.
+        let _refused = unsafe { libc::madvise(memory, len, advice) };
+    }
+    Ok((start, locked))
 }
 
 /// Keeps this process from leaving a core dump. On Linux the limit is one

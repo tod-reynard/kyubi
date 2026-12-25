@@ -5186,6 +5186,7 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "windows 0.62.2",
+ "zeroize",
 ]
 
 [[package]]
@@ -5228,6 +5229,7 @@ version = "0.0.0"
 dependencies = [
  "blake3",
  "kyubi-core",
+ "kyubi-platform",
  "libsqlite3-sys",
  "rusqlite",
  "thiserror 2.0.21",

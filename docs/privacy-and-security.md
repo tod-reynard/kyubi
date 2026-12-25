@@ -3723,7 +3723,32 @@ credentials, recovery keys and passwords in kyubi's own code
   after use, but freed memory is not wiped;
 - memory can be written to swap or a hibernation file.
 
-kyubi does not lock memory pages in the first release.
+#### Keys in memory
+
+**Decided** ([D639](architecture.md#decision-records)),
+*built 2026-12-25* as `kyubi_platform::secret_mem::SecretKey`. The keys
+kyubi keeps for as long as it runs lie in pages the system is asked not
+to write to its page file:
+
+- each account's store key, and the page key of its databases;
+- the state key, and the key of the log files made from it;
+- what a passphrase was stretched to, and what its key files come to;
+- the key of the tags in the log.
+
+| System | Not paged out | Not in a dump | Not in a child process |
+|---|---|---|---|
+| Linux | `mlock` | `MADV_DONTDUMP` | `MADV_WIPEONFORK` |
+| macOS and other Unix | `mlock` | no core dump at all (D632) | gone when the child starts its program |
+| Windows | `VirtualLock` | [crash dumps](#crash-dumps) | a child gets no memory |
+
+Where the system refuses, which an old Linux or a container may, the key
+is kept all the same and the log says `keys.not_locked`. A key is wiped
+when it is dropped, and its place is used again.
+
+It holds kyubi's own copies and no others: matrix-sdk, SQLite and the
+ciphers at work have theirs in ordinary memory, a key passes through
+such memory on its way from the keyring, and hibernation writes
+everything down. Only full disk encryption helps against that.
 
 ### Crash dumps
 

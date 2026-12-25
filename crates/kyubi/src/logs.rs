@@ -25,6 +25,7 @@ use std::fmt::Write as _;
 use std::sync::{Arc, RwLock};
 
 use kyubi_core::redact::{KnownServers, MAX_VALUE_BYTES, Tag};
+use kyubi_platform::secret_mem::SecretKey;
 use kyubi_ui::logs::{FieldValue, LogRing, LogText, Record};
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record as SpanValues};
@@ -68,7 +69,7 @@ fn dropped(field: &Field) -> bool {
 pub(crate) struct Redactor {
     /// Wiped with the last clone. Who has it and a tag can try names until
     /// one gives the tag.
-    key: Arc<Zeroizing<[u8; 32]>>,
+    key: Arc<SecretKey>,
     known: Arc<RwLock<Vec<String>>>,
 }
 
@@ -76,8 +77,7 @@ impl Redactor {
     /// A redactor with a fresh random tag key, so tags correlate within one
     /// run and not across runs.
     pub(crate) fn new() -> anyhow::Result<Self> {
-        let mut key = Zeroizing::new([0u8; 32]);
-        getrandom::fill(key.as_mut_slice())
+        let key = SecretKey::filled(|key| getrandom::fill(key))
             .map_err(|e| anyhow::anyhow!("no randomness for the log key: {e}"))?;
         Ok(Self {
             key: Arc::new(key),

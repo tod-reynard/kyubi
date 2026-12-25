@@ -132,8 +132,8 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-media` | lib, Verus `verify = true` for a verified island | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `image`, `blurhash` and the format crates in [dependencies.md](dependencies.md) |
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
 | `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-pool policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
-| `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, `prctl(PR_SET_DUMPABLE, 0)` for `kyubi-tor` on Linux, starting a child process with an explicit inherited-handle list, reading the host name and the OS user name, the resume and network-change notifications that wake the accounts (D111), the hardening of a process (D632), the folders' owners and rights (D633), and the system's notices of a locked screen and of sleep (D636). `kyubi-tor` uses it too, by path | `windows` (Windows), `libc` (Unix), `objc2-*` (macOS) |
-| `kyubi-sqlite` | lib | Page encryption of matrix-sdk's databases (D630, D631): the key of every connection SQLite opens in the process, the refusal of one that has none, and the move of a database that is not encrypted into one that is, each decided by `kyubi_core::database`; the only crate beside `kyubi-platform` and `kyubi-ui`'s calls with `unsafe` | `kyubi-core`, `rusqlite`, `libsqlite3-sys` (the vendored copy in `crates/`), `blake3` |
+| `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, `prctl(PR_SET_DUMPABLE, 0)` for `kyubi-tor` on Linux, starting a child process with an explicit inherited-handle list, reading the host name and the OS user name, the resume and network-change notifications that wake the accounts (D111), the hardening of a process (D632), the folders' owners and rights (D633), the locked memory of keys (D639), and the system's notices of a locked screen and of sleep (D636). `kyubi-tor` uses it too, by path | `windows` (Windows), `libc` (Unix), `objc2-*` (macOS), `zeroize` |
+| `kyubi-sqlite` | lib | Page encryption of matrix-sdk's databases (D630, D631): the key of every connection SQLite opens in the process, the refusal of one that has none, and the move of a database that is not encrypted into one that is, each decided by `kyubi_core::database`; the only crate beside `kyubi-platform` and `kyubi-ui`'s calls with `unsafe` | `kyubi-core`, `kyubi-platform` (D639), `rusqlite`, `libsqlite3-sys` (the vendored copy in `crates/`), `blake3` |
 | `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice from the Zed commit that published the pinned `gpui` (D137) | `gpui`, `gpui_util`, tokio, `anyhow` |
 | `kyubi-tor` | bin, separate workspace `tor/`, Verus `verify = true` for a verified island | arti `TorClient`, the SOCKS5 bridge, the bootstrap reporter on stdout | `arti-client`, tokio |
 | `kyubi-socks` | lib, Verus, in `tor/` | The SOCKS5 subset parser and the credential-to-slot map (a slot is an account's isolated client, or a throwaway or per-destination one) | `vstd` only |
@@ -11751,6 +11751,31 @@ as that record asks.
 Reason: that every fetch checks the hash and every store is encrypted
 was true of the code as it stood, and nothing kept the next change from
 undoing it.
+
+### D639. Kyubi's own keys lie in locked memory, and it runs without where the system refuses (accepted)
+
+- **What.** The keys kyubi keeps while it runs are
+  `kyubi_platform::secret_mem::SecretKey`s: 32 bytes in a page that is
+  locked in memory, left out of dumps and wiped in a child process, as
+  far as each system has that
+  ([Keys in memory](privacy-and-security.md#keys-in-memory)).
+- **Keys share pages**, 128 to a page, and a page is never given back. A
+  process may lock little memory: 64 KiB on Linux before 5.16, and part
+  of the working set on Windows. One page for each key would use that up
+  with a few accounts.
+- **No guard pages** around them, and no page that is made readable only
+  while a key is used, which the plan had. They guard against a stray
+  read or write in the same process, which safe Rust doesn't make, and
+  each would cost two more pages or two system calls for each use.
+- **A refusal stops nothing.** The key is kept in ordinary memory and
+  the log says so once (`keys.not_locked`). To refuse the start would
+  keep the user from their messages for a small risk.
+- **Not built:** `memfd_secret`, which would keep the computer from
+  hibernating while kyubi runs.
+
+Reason: a page file can keep a key for months after kyubi has ended, and
+a store key opens everything an account has on the disk. The gain is
+small where the disk or the page file is encrypted.
 
 ### D640. The emoji setting is applied where GPUI lays out text, so it holds in input fields too (accepted)
 

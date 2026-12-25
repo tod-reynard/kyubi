@@ -16,6 +16,9 @@ workspace = true
 name = "it"
 path = "tests/it/main.rs"
 
+[dependencies]
+zeroize.workspace = true
+
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [
   "Win32_Foundation",
@@ -28,6 +31,7 @@ windows = { workspace = true, features = [
   "Win32_System_Console",
   "Win32_System_ErrorReporting",
   "Win32_System_LibraryLoader",
+  "Win32_System_Memory",
   "Win32_System_Power",
   "Win32_System_RemoteDesktop",
   "Win32_System_SystemInformation",

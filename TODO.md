@@ -5491,12 +5491,13 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 - [ ] On-device data security, what is left
       ([plan](docs/plans/on-device-data-security.md),
-      [D630 to D638](docs/architecture.md#decision-records)).
+      [D630 to D639](docs/architecture.md#decision-records)).
       *Built 2026-12-23:* encrypted databases, hardened processes, a
       passphrase that can be chosen, changed and given up, the lock,
       encrypted log files with `kyubi logs`, the check of the data
       folders, and received media kept off the disk. *Built 2026-12-25:*
-      a permit of the core for each use of a received file (D638). Left:
+      a permit of the core for each use of a received file (D638), and
+      keys in locked memory (D639). Left:
 
       - **Keyrings.** Windows Credential Manager and Secret Service
         outside a sandbox let every program of the user read the keys;
@@ -5504,8 +5505,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
         Protection Keychain, which needs a signed and provisioned
         `.app`; `oo7` for Flatpak and Snap, which kyubi is not packaged
         as; on Windows a key in the TPM with a question to the user.
-      - **Keys in locked memory** (`mlock`, `VirtualLock`,
-        `MADV_DONTDUMP`), so that they are not swapped out.
       - Less memory while matrix-sdk compacts a large media database,
         which SQLite now does in memory; and `on_connect` in
         matrix-sdk-sqlite and a SQLite3MultipleCiphers feature in

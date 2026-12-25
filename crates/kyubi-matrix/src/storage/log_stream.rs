@@ -32,6 +32,7 @@ use kyubi_core::log_file::{
     FRAME_DATA, FRAME_HEAD_BYTES, FRAME_LAST, FrameHead, FrameRefusal, FrameStep, LOG_HEADER_BYTES,
     LogEnd, LogFileKind, LogReader, log_file_kind,
 };
+use kyubi_platform::secret_mem::SecretKey;
 use zeroize::Zeroizing;
 
 use super::StateKey;
@@ -52,7 +53,7 @@ const TEXT_IN_A_FRAME: usize = 256 * 1024;
 /// The key of every log file of an installation, from which each file's own
 /// comes.
 #[derive(Clone)]
-pub struct LogKey(Zeroizing<[u8; 32]>);
+pub struct LogKey(SecretKey);
 
 impl fmt::Debug for LogKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -64,10 +65,8 @@ impl LogKey {
     /// The key that goes with an installation's state key.
     #[must_use]
     pub fn of(state: &StateKey) -> Self {
-        Self(Zeroizing::new(blake3::derive_key(
-            "kyubi log root v1",
-            state.as_bytes(),
-        )))
+        let key = Zeroizing::new(blake3::derive_key("kyubi log root v1", state.as_bytes()));
+        Self(SecretKey::copied(&key))
     }
 
     fn cipher(&self, header: &[u8; HEADER_LEN]) -> XChaCha20Poly1305 {

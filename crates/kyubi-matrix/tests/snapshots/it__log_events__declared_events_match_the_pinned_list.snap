@@ -144,6 +144,7 @@ layout.save_prepared info panels:number,unnamed:number
 layout.save_skipped info reason:string
 layout.window_placed info state:string,moved:boolean
 accounts.woken info cause:string,accounts:number
+keys.not_locked warn 
 process.hardened info no_dumps:boolean,closed_to_others:boolean,no_foreign_libraries:boolean
 folder.checked warn folder:string,outcome:string
 log_file.failed warn os_error:number

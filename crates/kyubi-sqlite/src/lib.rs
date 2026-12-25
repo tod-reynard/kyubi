@@ -22,6 +22,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+use kyubi_platform::secret_mem::SecretKey;
 use zeroize::Zeroizing;
 
 pub use sealing::{MoveError, Moved, Outcome, flush_directory};
@@ -32,13 +33,14 @@ const PAGE_KEY: &str = "kyubi sqlite page v1";
 
 /// The key that encrypts the pages of one account's databases.
 #[derive(Clone)]
-pub struct PageKey(Zeroizing<[u8; 32]>);
+pub struct PageKey(SecretKey);
 
 impl PageKey {
     /// The page key that belongs to an account's store key.
     #[must_use]
     pub fn derive(store_key: &[u8; 32]) -> Self {
-        Self(Zeroizing::new(blake3::derive_key(PAGE_KEY, store_key)))
+        let key = Zeroizing::new(blake3::derive_key(PAGE_KEY, store_key));
+        Self(SecretKey::copied(&key))
     }
 }
 

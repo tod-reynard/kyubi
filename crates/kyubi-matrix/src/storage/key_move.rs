@@ -22,13 +22,14 @@ use kyubi_core::storage::{
     Held, KeyMove, KeyMoveRefusal, OldFileStep, forget_in_keyring, key_move_admitted,
     old_keys_file_step,
 };
-use zeroize::Zeroizing;
+use kyubi_platform::secret_mem::SecretKey;
 
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::SystemTime;
 
 use super::key_file::{KEYS_FILE, Keys};
+use super::keys::from_stored;
 use super::registry::REGISTRY_FILE;
 use super::sealed::{
     Purpose, SealError, flush_name, read_sealed, set_aside, write_atomically, write_sealed,
@@ -82,21 +83,12 @@ fn refusal(why: KeyMoveRefusal) -> &'static str {
 
 /// A key of 32 bytes under `name`; one of another length is an error, since
 /// a move would drop it.
-fn key(store: &dyn SecretStore, name: SecretName) -> Result<Option<KeyBytes>, StoreError> {
+fn key(store: &dyn SecretStore, name: SecretName) -> Result<Option<SecretKey>, StoreError> {
     store
         .get(name)?
-        .map(|bytes| {
-            let bytes: [u8; 32] = bytes
-                .as_slice()
-                .try_into()
-                .map_err(|_len| StoreError::BadName)?;
-            Ok(Zeroizing::new(bytes))
-        })
+        .map(|bytes| from_stored(&bytes))
         .transpose()
 }
-
-/// A key, wiped when dropped.
-type KeyBytes = Zeroizing<[u8; 32]>;
 
 /// What `keyring` holds under `name`, against `ours`.
 ///
@@ -104,7 +96,7 @@ type KeyBytes = Zeroizing<[u8; 32]>;
 ///
 /// When the keyring does not say, which is no answer: taken for another's
 /// key, ours would be left there for good.
-fn held(keyring: &dyn SecretStore, name: SecretName, ours: &KeyBytes) -> Result<Held, StoreError> {
+fn held(keyring: &dyn SecretStore, name: SecretName, ours: &SecretKey) -> Result<Held, StoreError> {
     Ok(match keyring.get(name)? {
         None => Held::Absent,
         Some(theirs) if theirs.as_slice() == ours.as_slice() => Held::Same,

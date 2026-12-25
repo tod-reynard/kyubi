@@ -10,6 +10,7 @@ use std::io;
 use std::os::windows::ffi::OsStrExt as _;
 use std::os::windows::io::AsRawHandle as _;
 use std::path::Path;
+use std::ptr::NonNull;
 
 use windows::Win32::Foundation::{
     CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, HLOCAL, LocalFree, MAX_PATH,
@@ -35,6 +36,9 @@ use windows::Win32::System::Console::{
 };
 use windows::Win32::System::ErrorReporting::{
     WER_FAULT_REPORTING_FLAG_NOHEAP, WerAddExcludedApplication, WerSetFlags,
+};
+use windows::Win32::System::Memory::{
+    MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc, VirtualLock,
 };
 use windows::Win32::System::SystemInformation::{
     ComputerNamePhysicalDnsHostname, GetComputerNameExW,
@@ -427,6 +431,18 @@ fn facts_of(sd: &SecurityDescriptor) -> io::Result<AclFacts> {
         dacl_present: true,
         aces,
     })
+}
+
+/// New memory of `len` bytes, all zero, at a page boundary, which is never
+/// given back; and whether the system keeps it out of its page file.
+#[expect(unsafe_code, reason = "Win32 memory locking (D35, D639)")]
+pub(crate) fn locked_pages(len: usize) -> io::Result<(NonNull<u8>, bool)> {
+    // SAFETY: new memory wherever the system has room touches none in use.
+    let memory = unsafe { VirtualAlloc(None, len, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) };
+    let start = NonNull::new(memory.cast::<u8>()).ok_or_else(io::Error::last_os_error)?;
+    // SAFETY: the `len` bytes at `memory` were allocated above.
+    let locked = unsafe { VirtualLock(memory, len) }.is_ok();
+    Ok((start, locked))
 }
 
 // --- this process ------------------------------------------------------------

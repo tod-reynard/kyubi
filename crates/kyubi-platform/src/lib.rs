@@ -24,6 +24,7 @@ use std::path::Path;
 mod harden;
 mod instance;
 mod received;
+pub mod secret_mem;
 mod session;
 #[cfg(unix)]
 mod unix;

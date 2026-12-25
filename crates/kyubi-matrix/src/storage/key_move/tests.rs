@@ -14,6 +14,7 @@ use super::*;
 use crate::storage::key_file::key_file_exists;
 use crate::storage::sealed::read_sealed;
 use kyubi_core::storage::SecretStore as Kind;
+use zeroize::Zeroizing;
 
 const PASSPHRASE: &str = "seven paper cranes";
 const QUICK: Stretch = Stretch {
