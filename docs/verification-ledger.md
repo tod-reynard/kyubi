@@ -62120,3 +62120,101 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   takes a mark's colour from nowhere but the bundled theme.
 - **Notes**: Q1172 is new: a see-through surface has no one colour to
   give to `mark_colour`.
+
+### 2026-12-25, Theme lookup, verified
+
+- **Component and properties**:
+  [156. Theme lookup](verification.md#156-theme-lookup), in
+  `kyubi-core::theme_lookup`, against the specification frozen in
+  `36ed1b37`. Attempted and proved: TK-1 to TK-10. Not proved: none. No
+  public signature, specification function, `ensures` or lemma statement
+  of the frozen text changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification and audit: as in the two entries before.
+  - Bodies: a first text of the five functions and eight private
+    helpers, without contracts, by the session that builds the themes
+    (Claude Code harness, cloud container).
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of that
+    session, at a reasoning-effort setting of 8. No switch of model; no
+    subagent was started; no escalation to the specifier.
+
+- **Size**: `theme_lookup.rs` has 1,714 lines without blank and comment
+  lines, counted by a script: 176 of exec bodies, 112 of invariants and
+  proof steps in them, 153 of signatures and contracts of exec
+  functions, 313 of specification functions, 516 of the lemmas'
+  statements, 407 of their proofs, and 37 of types and attributes. New
+  are nine private exec functions, five private specification functions
+  and 26 private lemmas. `rich_text.rs` gained one lemma, five values of
+  HS-7's table, and none of its contracts changed.
+
+- **Effort**: one session, with Verus in the cloud container and not on
+  CI, as the task asked. Ten runs of the module until every obligation
+  had gone through, of one to six minutes each. By cause:
+  1. 56 verified, 9 errors. The loop of `theme_chain` and `part_order`
+     ran out of their rlimit, with the whole of `spec_is_chain` in every
+     query; six lemmas needed the products of the mix and of the
+     contrast said with literals; `lemma_tk4_the_last_theme_..` needed
+     its lists written out.
+  2. 66 verified, 6 errors: `themes.len() <= usize::MAX` was not known
+     from the slice, the lemma on where a chain stops ran out of its
+     rlimit, and the worked greys lacked a step.
+  3. Refused: a `hide` after a `reveal`.
+  4. 69 verified, 4 errors: the same lemma; the witness for "Kyubi's
+     theme is among them"; and in both lemmas of greys that the mix with
+     white of as many steps cannot be read.
+  5. 75 verified, 1 error, the lemma on where a chain stops, split by
+     then from the links of the chain.
+  6. The next four runs left the same lemma, 74 to 77 verified and 1 or
+     2 errors: what was missing is that `spec_extends(..)->Some_0` is
+     the id named next. In two of them another proof that had passed
+     failed, 3:1 from 4.5:1 and the lengthened chain, and both were
+     given their facts.
+  7. The lemma verified by itself. The whole module then ran in a crate
+     root of five modules, in 12 seconds: 77 verified, 1 error, 4.5:1
+     from 7:1 in `mark_colour`, which had passed before by luck.
+
+  A scripted trim pass over 339 assertions and lemma calls, each run
+  with two seeds, took 147 out in 41 rounds; a few on the contrasts went
+  back in, since their proofs had failed now and then. The final text
+  verified with six seeds, the largest proof at 6.3 of 30 million rlimit
+  units (`lemma_tk10_marks_in_values`). Clippy asked for five changes of
+  form in the bodies. The gate, `cargo verus verify -p kyubi-core` with
+  `--no-cheating`: 9063 verified, 0 errors, in 9 min 28 s on four cores.
+  Clippy with warnings denied, rustdoc, `verusfmt --check` and the API
+  scan passed.
+
+- **Exec bugs a failed proof exposed**: none. Every failed run lacked a
+  hint, and the first text of the bodies computed what the specification
+  says; only its form changed.
+
+- **Second statements**: as in the two entries before; all are proved.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: none yet; the open item of [TODO.md](../TODO.md)
+  ("The property test of the theme lookup"), for neither Verus role
+  (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry before. The proof found nothing to
+  change. The quantifier on the links of a chain in `spec_is_chain` has
+  the trigger `chain[k]` and names `chain[k - 1]`, which triggers it
+  again; the proofs keep it out of their way with an opaque copy
+  (`spec_links`). It says what it should.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 156 lists under "Not proved".
+
+- **Notes**: none.

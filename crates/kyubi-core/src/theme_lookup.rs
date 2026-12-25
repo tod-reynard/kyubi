@@ -15,11 +15,18 @@
 //!
 //! The luminance of a colour is the rich-text sanitizer's (HS-7), from its
 //! integer table, so nothing here is floating point.
-use crate::rich_text::Rgb;
+use crate::registry::same_text;
+use crate::rich_text::{Rgb, luminance};
 #[cfg(verus_only)]
-use crate::rich_text::spec_luminance;
+use crate::rich_text::{
+    lemma_hs7_linear_at_the_marks_greys, lemma_hs7_linear_at_wcags_greys,
+    lemma_hs7_linear_in_values, lemma_hs7_linear_rises,
+    lemma_hs7_luminance_lies_between_black_and_white, lemma_hs7_the_luminance_of_a_grey,
+};
 #[cfg(verus_only)]
-use crate::theme::{Need, spec_meets};
+use crate::rich_text::{spec_linear, spec_luminance};
+#[cfg(verus_only)]
+use crate::theme::{Need, lemma_bc1_what_a_contrast_is, spec_meets};
 use vstd::prelude::*;
 
 verus! {
@@ -439,6 +446,230 @@ pub closed spec fn spec_mark_need(back: Rgb, high_contrast: bool) -> Contrast {
     }
 }
 
+/// TK-2 and TK-3. What holds of a chain while it is walked: the clauses of
+/// `spec_is_chain` that say nothing of its end.
+#[verifier::opaque]
+spec fn spec_links(themes: Seq<ThemeEntry>, id: Seq<char>, chain: Seq<usize>) -> bool {
+    &&& chain.len() <= 8
+    &&& chain.no_duplicates()
+    &&& forall|k: int| 0 <= k < chain.len() ==> #[trigger] chain[k] < themes.len()
+    &&& chain.len() > 0 ==> spec_is_named(themes, None, id, chain[0])
+    &&& forall|k: int|
+        1 <= k < chain.len() ==> (spec_extends(themes[chain[k - 1] as int]) matches Some(named)
+            && spec_is_named(themes, Some(chain[k - 1]), named, #[trigger] chain[k]))
+}
+
+/// TK-2 and TK-3. The other clauses of `spec_is_chain`, on where the chain
+/// ends and why.
+spec fn spec_ends(
+    themes: Seq<ThemeEntry>,
+    id: Seq<char>,
+    chain: Seq<usize>,
+    fault: Option<ChainFault>,
+) -> bool {
+    &&& chain.len() == 0 <==> !spec_has(themes, id, true) && !spec_has(themes, id, false)
+    &&& fault is None <==> chain.len() > 0 && spec_extends(themes[chain.last() as int]) is None
+    &&& fault == Some(ChainFault::Missing) <==> (chain.len() == 0 || (spec_extends(
+        themes[chain.last() as int],
+    ) matches Some(named) && !exists|place: usize|
+        spec_is_named(themes, Some(chain.last()), named, place)))
+    &&& fault == Some(ChainFault::Circle) <==> (chain.len() > 0 && (spec_extends(
+        themes[chain.last() as int],
+    ) matches Some(named) && exists|k: int|
+        0 <= k < chain.len() && spec_is_named(
+            themes,
+            Some(chain.last()),
+            named,
+            #[trigger] chain[k],
+        )))
+    &&& fault == Some(ChainFault::TooLong) ==> chain.len() == 8
+}
+
+/// The theme that names the next one of a chain (TK-1): its last one, and
+/// none before the first.
+spec fn spec_by(chain: Seq<usize>) -> Option<usize> {
+    if chain.len() == 0 {
+        None
+    } else {
+        Some(chain.last())
+    }
+}
+
+/// The first theme of its kind with an id (TK-1).
+fn first_of(themes: &[ThemeEntry], id: &str, own: bool) -> (r: Option<usize>)
+    ensures
+        r == spec_first_of(themes@, id@, own, 0),
+{
+    let mut at = 0;
+    while at < themes.len()
+        invariant
+            at <= themes@.len(),
+            spec_first_of(themes@, id@, own, 0) == spec_first_of(themes@, id@, own, at as int),
+        decreases themes@.len() - at,
+    {
+        if themes[at].own == own && same_text(themes[at].id.as_str(), id) {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The theme an id names (TK-1).
+fn place_named(themes: &[ThemeEntry], by: Option<usize>, id: &str) -> (r: Option<usize>)
+    requires
+        by matches Some(place) ==> place < themes@.len(),
+    ensures
+        r == spec_named(themes@, by, id@),
+{
+    let itself = match by {
+        Some(place) => themes[place].own && same_text(themes[place].id.as_str(), id),
+        None => false,
+    };
+    if !itself {
+        let own = first_of(themes, id, true);
+        if own.is_some() {
+            return own;
+        }
+    }
+    first_of(themes, id, false)
+}
+
+/// Whether a place is one of `places`.
+fn holds(places: &[usize], place: usize) -> (r: bool)
+    ensures
+        r == places@.contains(place),
+{
+    let mut at = 0;
+    while at < places.len()
+        invariant
+            at <= places@.len(),
+            forall|i: int| 0 <= i < at ==> places@[i] != place,
+        decreases places@.len() - at,
+    {
+        if places[at] == place {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// Adds a place to `places` where it is new (TK-4).
+fn add_one(places: &mut Vec<usize>, place: usize)
+    ensures
+        final(places)@ == if old(places)@.contains(place) {
+            old(places)@
+        } else {
+            old(places)@.push(place)
+        },
+{
+    if !holds(places, place) {
+        places.push(place);
+    }
+}
+
+/// Adds what is new of `more` to `places` (TK-4). `before` is what
+/// `places` was made from.
+fn add_new(places: &mut Vec<usize>, more: &[usize], Ghost(before): Ghost<Seq<usize>>)
+    requires
+        old(places)@ == spec_first_times(before),
+    ensures
+        final(places)@ == spec_first_times(before + more@),
+{
+    let mut at = 0;
+    while at < more.len()
+        invariant
+            at <= more@.len(),
+            places@ == spec_first_times(before + more@.take(at as int)),
+        decreases more@.len() - at,
+    {
+        proof {
+            let so_far = before + more@.take(at as int);
+            lemma_first_times_push(so_far, more@[at as int]);
+            assert(before + more@.take(at + 1) =~= so_far.push(more@[at as int]));
+        }
+        add_one(places, more[at]);
+        at += 1;
+    }
+    assert(more@.take(at as int) =~= more@);
+}
+
+/// A channel mixed with a pole (TK-6).
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a mix of two values up to 255 is at most 255 (TK-6)"
+)]
+fn mix_channel(channel: u8, pole: Pole, steps: u32) -> (r: u8)
+    requires
+        steps <= 255,
+    ensures
+        r == spec_mix_channel(channel as int, pole, steps as int),
+{
+    let target: u32 = match pole {
+        Pole::White => 255,
+        Pole::Black => 0,
+    };
+    let channel = u32::from(channel);
+    proof {
+        lemma_tk6_a_mix_is_the_nearest(channel as int, steps as int);
+    }
+    (((255 - steps) * channel + steps * target + 127) / 255) as u8
+}
+
+/// A colour mixed with a pole (TK-6).
+fn mix(colour: Rgb, pole: Pole, steps: u32) -> (r: Rgb)
+    requires
+        steps <= 255,
+    ensures
+        r == spec_mix(colour, pole, steps as int),
+{
+    Rgb {
+        red: mix_channel(colour.red, pole, steps),
+        green: mix_channel(colour.green, pole, steps),
+        blue: mix_channel(colour.blue, pole, steps),
+    }
+}
+
+/// Whether two colours have the contrast asked for (TK-7).
+fn contrasts(fore: Rgb, back: Rgb, need: Contrast) -> (r: bool)
+    ensures
+        r == spec_contrasts(fore, back, need),
+{
+    let one = luminance(fore) + 5_000_000;
+    let other = luminance(back) + 5_000_000;
+    let tenfold: u64 = match need {
+        Contrast::Three => 30,
+        Contrast::FourAndAHalf => 45,
+        Contrast::Seven => 70,
+    };
+    if one >= other {
+        10 * one >= tenfold * other
+    } else {
+        10 * other >= tenfold * one
+    }
+}
+
+/// Whether a colour has the contrast on every background (TK-8).
+fn reads_on(fore: Rgb, backs: &[Rgb], need: Contrast) -> (r: bool)
+    ensures
+        r == spec_reads_on(fore, backs@, need),
+{
+    let mut at = 0;
+    while at < backs.len()
+        invariant
+            at <= backs@.len(),
+            forall|i: int| 0 <= i < at ==> spec_contrasts(fore, #[trigger] backs@[i], need),
+        decreases backs@.len() - at,
+    {
+        if !contrasts(fore, backs[at], need) {
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
 /// Finds the chain of a theme: the theme that `id` names, the one that it
 /// extends, and so on.
 ///
@@ -457,8 +688,51 @@ pub fn theme_chain(themes: &[ThemeEntry], id: &str) -> (r: ThemeChain)
         // TK-1 to TK-3, a second time, link by link.
         spec_is_chain(themes@, id@, r.places@, r.fault),
 {
-    let _ = (themes, id);
-    ThemeChain { places: Vec::new(), fault: Some(ChainFault::Missing) }
+    let mut places: Vec<usize> = Vec::new();
+    let mut named = place_named(themes, None, id);
+    let ghost mut next = id@;
+    proof {
+        reveal(spec_links);
+        assert(themes.len() == themes@.len());
+    }
+    loop
+        invariant
+            themes@.len() <= usize::MAX,
+            spec_links(themes@, id@, places@),
+            places@.len() == 0 ==> next == id@,
+            places@.len() > 0 ==> spec_extends(themes@[places@.last() as int]) == Some(next),
+            named == spec_named(themes@, spec_by(places@), next),
+            spec_chain(themes@, id@) == spec_chain_on(themes@, places@, Some(next)),
+        decreases MAX_CHAIN - places@.len(),
+    {
+        proof {
+            lemma_chain_stops(themes@, id@, places@, next);
+        }
+        let Some(place) = named else {
+            return ThemeChain { places, fault: Some(ChainFault::Missing) };
+        };
+        if holds(&places, place) {
+            return ThemeChain { places, fault: Some(ChainFault::Circle) };
+        }
+        if places.len() >= MAX_CHAIN {
+            return ThemeChain { places, fault: Some(ChainFault::TooLong) };
+        }
+        proof {
+            lemma_link_added(themes@, id@, places@, next, place);
+        }
+        places.push(place);
+        let Some(extended) = &themes[place].extends else {
+            assert(spec_chain_on(themes@, places@, None) == (places@, None::<ChainFault>));
+            proof {
+                lemma_chain_whole(themes@, id@, places@);
+            }
+            return ThemeChain { places, fault: None };
+        };
+        proof {
+            next = extended@;
+        }
+        named = place_named(themes, Some(place), extended.as_str());
+    }
 }
 
 /// Finds the themes that give one part of the interface its values, in the
@@ -522,12 +796,28 @@ pub fn part_order(themes: &[ThemeEntry], from: Option<&str>, chosen: &str, kyubi
                 ==> r.chosen.places@.contains(r.places@[k]) || (r.from matches Some(chain)
                 && chain.places@.contains(r.places@[k])),
 {
-    let _ = (themes, from, chosen, kyubi);
-    PartOrder {
-        places: Vec::new(),
-        from: None,
-        chosen: ThemeChain { places: Vec::new(), fault: Some(ChainFault::Missing) },
+    let mut places: Vec<usize> = Vec::new();
+    let mut taken: Option<ThemeChain> = None;
+    let ghost mut first = Seq::<usize>::empty();
+    if let Some(id) = from {
+        let chain = theme_chain(themes, id);
+        add_new(&mut places, chain.places.as_slice(), Ghost(first));
+        proof {
+            first = chain.places@;
+        }
+        taken = Some(chain);
     }
+    let chosen = theme_chain(themes, chosen);
+    add_new(&mut places, chosen.places.as_slice(), Ghost(first));
+    let last = first_of(themes, kyubi, false);
+    proof {
+        assert(themes.len() == themes@.len());
+        lemma_order(themes@, first, chosen.places@, kyubi@);
+    }
+    if let Some(place) = last {
+        add_one(&mut places, place);
+    }
+    PartOrder { places, from: taken, chosen }
 }
 
 /// Merges layers of values, the first layer that sets a key winning. Each
@@ -557,8 +847,47 @@ pub fn merge_layers<T: Copy>(layers: &[&[Option<T>]], keys: usize) -> (r: Vec<Op
             0 <= i < layers@.len() && spec_sets_every((#[trigger] layers@[i])@, keys as int)) ==> (
         forall|key: int| 0 <= key < keys ==> #[trigger] r@[key] is Some),
 {
-    let _ = (layers, keys);
-    Vec::new()
+    let mut out: Vec<Option<T>> = Vec::new();
+    let mut key = 0;
+    while key < keys
+        invariant
+            key <= keys,
+            out@.len() == key,
+            forall|k: int| 0 <= k < key ==> #[trigger] out@[k] == spec_first_set(layers@, k, 0),
+        decreases keys - key,
+    {
+        let mut found: Option<T> = None;
+        let mut at = 0;
+        while at < layers.len() && found.is_none()
+            invariant
+                at <= layers@.len(),
+                spec_first_set(layers@, key as int, 0) == if found is Some {
+                    found
+                } else {
+                    spec_first_set(layers@, key as int, at as int)
+                },
+            decreases layers@.len() - at,
+        {
+            let row = layers[at];
+            if key < row.len() {
+                found = row[key];
+            }
+            at += 1;
+        }
+        out.push(found);
+        key += 1;
+    }
+    proof {
+        assert forall|k: int| 0 <= k < keys implies spec_first_is(
+            layers@,
+            k,
+            0,
+            #[trigger] out@[k],
+        ) by {
+            lemma_first_set(layers@, k, 0);
+        }
+    }
+    out
 }
 
 /// Makes a colour readable: the colour itself where it has the contrast
@@ -606,7 +935,42 @@ pub fn readable(colour: Rgb, backs: &[Rgb], need: Contrast) -> (r: Option<Rgb>)
         // TK-8. One background can always be answered below 7:1.
         backs@.len() <= 1 && !(need is Seven) ==> r is Some,
 {
-    let _ = (colour, backs, need);
+    let mut steps: u32 = 0;
+    proof {
+        lemma_no_step_is_the_colour(colour);
+    }
+    while steps <= 255
+        invariant
+            steps <= 256,
+            spec_readable(colour, backs@, need) == spec_readable_from(
+                colour,
+                backs@,
+                need,
+                steps as int,
+            ),
+            forall|fewer: int, pole: Pole|
+                0 <= fewer < steps ==> !spec_reads_on(
+                    #[trigger] spec_mix(colour, pole, fewer),
+                    backs@,
+                    need,
+                ),
+        decreases 256 - steps,
+    {
+        let light = mix(colour, Pole::White, steps);
+        if reads_on(light, backs, need) {
+            return Some(light);
+        }
+        let dark = mix(colour, Pole::Black, steps);
+        if reads_on(dark, backs, need) {
+            return Some(dark);
+        }
+        steps += 1;
+    }
+    proof {
+        if backs@.len() <= 1 && !(need is Seven) {
+            lemma_the_last_step_reaches(colour, backs@, need);
+        }
+    }
     None
 }
 
@@ -663,8 +1027,662 @@ pub fn mark_colour(colour: Rgb, back: Rgb, high_contrast: bool) -> (r: Rgb)
                 }
         }),
 {
-    let _ = (back, high_contrast);
-    colour
+    let backs = [back];
+    proof {
+        assert(backs@ =~= seq![back]);
+        lemma_one_surface(colour, back, Contrast::Seven);
+    }
+    let strict = if high_contrast {
+        readable(colour, &backs, Contrast::Seven)
+    } else {
+        None
+    };
+    if let Some(strict) = strict {
+        proof {
+            lemma_tk7_as_the_theme_check_counts(strict, back);
+        }
+        return strict;
+    }
+    match readable(colour, &backs, Contrast::FourAndAHalf) {
+        Some(found) => found,
+        None => colour,
+    }
+}
+
+/// TK-1. What the search finds: the first theme of its kind with the id.
+proof fn lemma_first_of(themes: Seq<ThemeEntry>, id: Seq<char>, own: bool, at: int)
+    requires
+        0 <= at <= themes.len() <= usize::MAX,
+    ensures
+        match spec_first_of(themes, id, own, at) {
+            Some(place) => {
+                &&& at <= place < themes.len()
+                &&& themes[place as int].own == own
+                &&& themes[place as int].id@ == id
+                &&& forall|i: int|
+                    at <= i < place ==> (#[trigger] themes[i]).own != own || themes[i].id@ != id
+            },
+            None => forall|i: int|
+                at <= i < themes.len() ==> (#[trigger] themes[i]).own != own || themes[i].id@ != id,
+        },
+    decreases themes.len() - at,
+{
+    if at < themes.len() && !(themes[at].own == own && themes[at].id@ == id) {
+        lemma_first_of(themes, id, own, at + 1);
+    }
+}
+
+/// TK-1. The search and the statement of the theme itself agree, and only
+/// one theme is the one named.
+proof fn lemma_named(themes: Seq<ThemeEntry>, by: Option<usize>, id: Seq<char>)
+    requires
+        themes.len() <= usize::MAX,
+    ensures
+        forall|place: usize| #[trigger]
+            spec_is_named(themes, by, id, place) <==> spec_named(themes, by, id) == Some(place),
+        by is None && spec_named(themes, by, id) is None ==> !spec_has(themes, id, true)
+            && !spec_has(themes, id, false),
+        spec_named(themes, by, id) matches Some(place) ==> place < themes.len()
+            && themes[place as int].id@ == id,
+{
+    lemma_first_of(themes, id, true, 0);
+    lemma_first_of(themes, id, false, 0);
+}
+
+/// TK-2. A chain with the theme that is named next is still one.
+proof fn lemma_link_added(
+    themes: Seq<ThemeEntry>,
+    id: Seq<char>,
+    chain: Seq<usize>,
+    next: Seq<char>,
+    place: usize,
+)
+    requires
+        themes.len() <= usize::MAX,
+        spec_links(themes, id, chain),
+        chain.len() < 8,
+        chain.len() == 0 ==> next == id,
+        chain.len() > 0 ==> spec_extends(themes[chain.last() as int]) == Some(next),
+        spec_named(themes, spec_by(chain), next) == Some(place),
+        !chain.contains(place),
+    ensures
+        place < themes.len(),
+        spec_links(themes, id, chain.push(place)),
+{
+    reveal(spec_links);
+    lemma_named(themes, spec_by(chain), next);
+}
+
+/// TK-3. A chain is whole where its last theme extends nothing.
+proof fn lemma_chain_whole(themes: Seq<ThemeEntry>, id: Seq<char>, chain: Seq<usize>)
+    requires
+        spec_links(themes, id, chain),
+        chain.len() > 0,
+        spec_extends(themes[chain.last() as int]) is None,
+    ensures
+        spec_is_chain(themes, id, chain, None),
+{
+    lemma_first_link(themes, id, chain);
+    lemma_chain_is(themes, id, chain, None);
+}
+
+/// TK-2 and TK-3. The two halves of `spec_is_chain` make it whole.
+proof fn lemma_chain_is(
+    themes: Seq<ThemeEntry>,
+    id: Seq<char>,
+    chain: Seq<usize>,
+    fault: Option<ChainFault>,
+)
+    requires
+        spec_links(themes, id, chain),
+        spec_ends(themes, id, chain, fault),
+    ensures
+        spec_is_chain(themes, id, chain, fault),
+{
+    reveal(spec_links);
+}
+
+/// TK-2. The first theme of a chain has the id asked for.
+proof fn lemma_first_link(themes: Seq<ThemeEntry>, id: Seq<char>, chain: Seq<usize>)
+    requires
+        spec_links(themes, id, chain),
+    ensures
+        chain.len() <= 8,
+        chain.len() > 0 ==> spec_has(themes, id, true) || spec_has(themes, id, false),
+{
+    reveal(spec_links);
+}
+
+/// TK-3. Where the walk stops, and why, as `spec_is_chain` says it.
+proof fn lemma_chain_stops(
+    themes: Seq<ThemeEntry>,
+    id: Seq<char>,
+    chain: Seq<usize>,
+    next: Seq<char>,
+)
+    requires
+        themes.len() <= usize::MAX,
+        spec_links(themes, id, chain),
+        chain.len() == 0 ==> next == id,
+        chain.len() > 0 ==> spec_extends(themes[chain.last() as int]) == Some(next),
+    ensures
+        chain.len() <= 8,
+        match spec_named(themes, spec_by(chain), next) {
+            None => spec_is_chain(themes, id, chain, Some(ChainFault::Missing)),
+            Some(place) => {
+                &&& chain.contains(place) ==> spec_is_chain(
+                    themes,
+                    id,
+                    chain,
+                    Some(ChainFault::Circle),
+                )
+                &&& !chain.contains(place) && chain.len() == 8 ==> spec_is_chain(
+                    themes,
+                    id,
+                    chain,
+                    Some(ChainFault::TooLong),
+                )
+            },
+        },
+{
+    lemma_first_link(themes, id, chain);
+    let by = spec_by(chain);
+    lemma_named(themes, by, next);
+    match spec_named(themes, by, next) {
+        None => {
+            lemma_chain_is(themes, id, chain, Some(ChainFault::Missing));
+        },
+        Some(place) => {
+            if chain.len() > 0 {
+                assert(spec_is_named(themes, Some(chain.last()), next, place));
+                assert(spec_extends(themes[chain.last() as int])->Some_0 == next);
+            }
+            if chain.contains(place) {
+                lemma_chain_is(themes, id, chain, Some(ChainFault::Circle));
+            } else if chain.len() == 8 {
+                lemma_chain_is(themes, id, chain, Some(ChainFault::TooLong));
+            }
+        },
+    }
+}
+
+/// TK-4. One more place is added where it is new.
+proof fn lemma_first_times_push(places: Seq<usize>, place: usize)
+    ensures
+        spec_first_times(places.push(place)) == if spec_first_times(places).contains(place) {
+            spec_first_times(places)
+        } else {
+            spec_first_times(places).push(place)
+        },
+{
+    assert(places.push(place).drop_last() =~= places);
+}
+
+/// TK-4. The places kept are those of the list, and none twice.
+proof fn lemma_first_times_keep_all(places: Seq<usize>)
+    ensures
+        spec_first_times(places).no_duplicates(),
+        forall|place: usize| #[trigger]
+            spec_first_times(places).contains(place) <==> places.contains(place),
+    decreases places.len(),
+{
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    if places.len() > 0 {
+        lemma_first_times_keep_all(places.drop_last());
+        assert(places.drop_last().push(places.last()) =~= places);
+    }
+}
+
+/// TK-4. Of two lists that each hold no place twice, the first stays whole
+/// and what is new of the second follows.
+proof fn lemma_first_times_of_two(first: Seq<usize>, second: Seq<usize>)
+    requires
+        first.no_duplicates(),
+        second.no_duplicates(),
+    ensures
+        spec_first_times(first + second) == first + spec_without(second, first),
+    decreases first.len() + second.len(),
+{
+    reveal(Seq::filter);
+    if second.len() > 0 {
+        let less = second.drop_last();
+        lemma_first_times_of_two(first, less);
+        lemma_first_times_push(first + less, second.last());
+        assert((first + less).push(second.last()) =~= first + second);
+        lemma_first_times_keep_all(first + less);
+        assert((first + less).contains(second.last()) <==> first.contains(second.last())) by {
+            if first.contains(second.last()) {
+                let k = first.index_of(second.last());
+                assert((first + less)[k] == second.last());
+            }
+        }
+    } else if first.len() > 0 {
+        let less = first.drop_last();
+        lemma_first_times_of_two(less, second);
+    }
+}
+
+/// TK-4. What `part_order` answers over the two chains `first` and `chosen`.
+proof fn lemma_order(
+    themes: Seq<ThemeEntry>,
+    first: Seq<usize>,
+    chosen: Seq<usize>,
+    kyubi: Seq<char>,
+)
+    requires
+        themes.len() <= usize::MAX,
+        first.no_duplicates(),
+        chosen.no_duplicates(),
+        forall|k: int| 0 <= k < first.len() ==> #[trigger] first[k] < themes.len(),
+        forall|k: int| 0 <= k < chosen.len() ==> #[trigger] chosen[k] < themes.len(),
+    ensures
+        ({
+            let both = first + spec_without(chosen, first);
+            let whole = spec_first_times(first + chosen + spec_kyubi(themes, kyubi));
+            &&& spec_first_times(first + chosen) == both
+            &&& !spec_has(themes, kyubi, false) ==> whole == both && spec_first_of(
+                themes,
+                kyubi,
+                false,
+                0,
+            ) is None
+            &&& forall|place: usize| #[trigger]
+                spec_is_kyubis(themes, kyubi, place) ==> spec_first_of(themes, kyubi, false, 0)
+                    == Some(place) && whole == if both.contains(place) {
+                    both
+                } else {
+                    both.push(place)
+                }
+            &&& spec_first_of(themes, kyubi, false, 0) matches Some(place) ==> spec_is_kyubis(
+                themes,
+                kyubi,
+                place,
+            ) && whole.contains(place)
+            &&& spec_has(themes, kyubi, false) ==> exists|k: int|
+                0 <= k < whole.len() && spec_is_kyubis(themes, kyubi, #[trigger] whole[k])
+            &&& whole.no_duplicates()
+            &&& forall|k: int| 0 <= k < whole.len() ==> #[trigger] whole[k] < themes.len()
+            &&& forall|k: int|
+                0 <= k < whole.len() && themes[(#[trigger] whole[k]) as int].own ==> first.contains(
+                    whole[k],
+                ) || chosen.contains(whole[k])
+        }),
+{
+    let own = spec_kyubi(themes, kyubi);
+    let two = first + chosen;
+    let whole = spec_first_times(two + own);
+    lemma_first_of(themes, kyubi, false, 0);
+    lemma_first_times_of_two(first, chosen);
+    lemma_first_times_keep_all(two + own);
+    if own.len() > 0 {
+        lemma_first_times_push(two, own[0]);
+        assert(two + own =~= two.push(own[0]));
+        assert(whole.contains(own[0]));
+    }
+    assert forall|k: int| 0 <= k < whole.len() implies #[trigger] whole[k] < themes.len() && (
+    themes[whole[k] as int].own ==> first.contains(whole[k]) || chosen.contains(whole[k])) by {
+        assert(whole.contains(whole[k]));
+    }
+}
+
+/// TK-5. Whether `value` is what the first of the layers from `at` on that
+/// sets a key gives it, said of the layers and not of a search.
+spec fn spec_first_is<T>(layers: Seq<&[Option<T>]>, key: int, at: int, value: Option<T>) -> bool {
+    &&& value is Some ==> exists|i: int|
+        at <= i < layers.len() && spec_sets((#[trigger] layers[i])@, key) && value
+            == layers[i]@[key] && forall|j: int|
+            at <= j < i ==> !spec_sets((#[trigger] layers[j])@, key)
+    &&& value is None ==> forall|i: int|
+        at <= i < layers.len() ==> !spec_sets((#[trigger] layers[i])@, key)
+}
+
+/// TK-5. The search finds what the first layer that sets the key gives it.
+proof fn lemma_first_set<T>(layers: Seq<&[Option<T>]>, key: int, at: int)
+    requires
+        0 <= at <= layers.len(),
+    ensures
+        spec_first_is(layers, key, at, spec_first_set(layers, key, at)),
+    decreases layers.len() - at,
+{
+    if at < layers.len() && !spec_sets(layers[at]@, key) {
+        lemma_first_set(layers, key, at + 1);
+    }
+}
+
+/// TK-6. The mix with its products of two variables written as one.
+proof fn lemma_mixes(channel: int)
+    ensures
+        forall|pole: Pole, steps: int| #[trigger]
+            spec_mix_channel(channel, pole, steps) == (255 * channel - channel * steps + (
+            if pole is White {
+                255 * steps
+            } else {
+                0
+            }) + 127) / 255,
+{
+    assert forall|pole: Pole, steps: int| #[trigger]
+        spec_mix_channel(channel, pole, steps) == (255 * channel - channel * steps + (
+        if pole is White {
+            255 * steps
+        } else {
+            0
+        }) + 127) / 255 by {
+        assert((255 - steps) * channel == 255 * channel - channel * steps) by (nonlinear_arith);
+    }
+}
+
+/// TK-6. No step is the colour itself, and 255 steps are white or black.
+proof fn lemma_no_step_is_the_colour(colour: Rgb)
+    ensures
+        forall|pole: Pole| #[trigger] spec_mix(colour, pole, 0) == colour,
+        spec_mix(colour, Pole::White, 255) == (Rgb { red: 255, green: 255, blue: 255 }),
+        spec_mix(colour, Pole::Black, 255) == (Rgb { red: 0, green: 0, blue: 0 }),
+{
+    lemma_mixes(colour.red as int);
+    lemma_mixes(colour.green as int);
+    lemma_mixes(colour.blue as int);
+}
+
+/// TK-7. The three contrasts with their ratios written out.
+proof fn lemma_contrasts_are(fore: Rgb, back: Rgb, need: Contrast)
+    ensures
+        spec_contrasts(fore, back, need) <==> ({
+            let one = spec_luminance(fore) + 5_000_000;
+            let other = spec_luminance(back) + 5_000_000;
+            match need {
+                Contrast::Three => one >= 3 * other || other >= 3 * one,
+                Contrast::FourAndAHalf => 2 * one >= 9 * other || 2 * other >= 9 * one,
+                Contrast::Seven => one >= 7 * other || other >= 7 * one,
+            }
+        }),
+{
+    lemma_hs7_luminance_lies_between_black_and_white(fore);
+    lemma_hs7_luminance_lies_between_black_and_white(back);
+    let one = spec_luminance(fore) + 5_000_000;
+    let other = spec_luminance(back) + 5_000_000;
+    let tenfold = match need {
+        Contrast::Three => 30int,
+        Contrast::FourAndAHalf => 45,
+        Contrast::Seven => 70,
+    };
+    assert(tenfold == spec_tenfold(need));
+    match need {
+        Contrast::Three => {
+            assert(tenfold * one == 30 * one && tenfold * other == 30 * other);
+        },
+        Contrast::FourAndAHalf => {
+            assert(tenfold * one == 45 * one && tenfold * other == 45 * other);
+        },
+        Contrast::Seven => {
+            assert(tenfold * one == 70 * one && tenfold * other == 70 * other);
+        },
+    }
+}
+
+/// TK-7. What has 4.5:1 has 3:1.
+proof fn lemma_text_is_enough(fore: Rgb, back: Rgb)
+    ensures
+        spec_contrasts(fore, back, Contrast::FourAndAHalf) ==> spec_contrasts(
+            fore,
+            back,
+            Contrast::Three,
+        ),
+{
+    lemma_contrasts_are(fore, back, Contrast::Three);
+    lemma_contrasts_are(fore, back, Contrast::FourAndAHalf);
+    lemma_hs7_luminance_lies_between_black_and_white(fore);
+    lemma_hs7_luminance_lies_between_black_and_white(back);
+}
+
+/// TK-7. What has a contrast on a colour leaves white or black with it.
+proof fn lemma_white_or_black_has_the_most(fore: Rgb, back: Rgb, need: Contrast)
+    requires
+        spec_contrasts(fore, back, need),
+    ensures
+        spec_contrasts(Rgb { red: 255, green: 255, blue: 255 }, back, need) || spec_contrasts(
+            Rgb { red: 0, green: 0, blue: 0 },
+            back,
+            need,
+        ),
+{
+    let white = Rgb { red: 255, green: 255, blue: 255 };
+    let black = Rgb { red: 0, green: 0, blue: 0 };
+    lemma_hs7_luminance_lies_between_black_and_white(fore);
+    lemma_contrasts_are(fore, back, need);
+    lemma_contrasts_are(white, back, need);
+    lemma_contrasts_are(black, back, need);
+}
+
+/// TK-8. After 255 steps one background has 4.5:1 with white or with black.
+proof fn lemma_the_last_step_reaches(colour: Rgb, backs: Seq<Rgb>, need: Contrast)
+    requires
+        backs.len() <= 1,
+        !(need is Seven),
+    ensures
+        exists|pole: Pole| spec_reads_on(#[trigger] spec_mix(colour, pole, 255), backs, need),
+{
+    if backs.len() == 1 {
+        lemma_tk10_white_or_black_can_be_read(backs[0]);
+        lemma_text_is_enough(spec_mix(colour, Pole::White, 255), backs[0]);
+        lemma_text_is_enough(spec_mix(colour, Pole::Black, 255), backs[0]);
+    }
+    assert(spec_reads_on(spec_mix(colour, Pole::White, 255), backs, need) || spec_reads_on(
+        spec_mix(colour, Pole::Black, 255),
+        backs,
+        need,
+    ));
+}
+
+/// TK-10. On one surface, being readable is having the contrast with it, and
+/// some mix has 7:1 exactly where white or black has.
+proof fn lemma_one_surface(colour: Rgb, back: Rgb, need: Contrast)
+    ensures
+        forall|fore: Rgb| #[trigger]
+            spec_reads_on(fore, seq![back], need) <==> spec_contrasts(fore, back, need),
+        need is Seven ==> (spec_mark_need(back, true) is Seven <==> exists|steps: int, pole: Pole|
+            0 <= steps <= 255 && spec_contrasts(
+                #[trigger] spec_mix(colour, pole, steps),
+                back,
+                need,
+            )),
+{
+    assert forall|fore: Rgb| #[trigger]
+        spec_reads_on(fore, seq![back], need) <==> spec_contrasts(fore, back, need) by {
+        assert(seq![back][0] == back);
+    }
+    if need is Seven {
+        if spec_mark_need(back, true) is Seven {
+            assert(spec_contrasts(spec_mix(colour, Pole::White, 255), back, need) || spec_contrasts(
+                spec_mix(colour, Pole::Black, 255),
+                back,
+                need,
+            ));
+        }
+        assert forall|steps: int, pole: Pole|
+            0 <= steps <= 255 && spec_contrasts(
+                #[trigger] spec_mix(colour, pole, steps),
+                back,
+                need,
+            ) implies spec_mark_need(back, true) is Seven by {
+            lemma_white_or_black_has_the_most(spec_mix(colour, pole, steps), back, need);
+        }
+    }
+}
+
+/// TK-8. Steps at which neither mix can be read are passed over.
+proof fn lemma_steps_passed(colour: Rgb, backs: Seq<Rgb>, need: Contrast, from: int, to: int)
+    requires
+        0 <= from <= to <= 256,
+        forall|steps: int, pole: Pole|
+            from <= steps < to ==> !spec_reads_on(
+                #[trigger] spec_mix(colour, pole, steps),
+                backs,
+                need,
+            ),
+    ensures
+        spec_readable_from(colour, backs, need, from) == spec_readable_from(
+            colour,
+            backs,
+            need,
+            to,
+        ),
+    decreases to - from,
+{
+    if from < to {
+        lemma_steps_passed(colour, backs, need, from + 1, to);
+    }
+}
+
+/// The grey with one value in all three channels.
+spec fn spec_grey(value: int) -> Rgb {
+    Rgb { red: value as u8, green: value as u8, blue: value as u8 }
+}
+
+/// TK-7. What the contrast of two greys is, over HS-7's linear values.
+proof fn lemma_greys_contrast(fore: int, back: int, need: Contrast)
+    requires
+        0 <= fore <= 255,
+        0 <= back <= 255,
+    ensures
+        spec_contrasts(spec_grey(fore), spec_grey(back), need) <==> ({
+            let one = spec_linear(fore) + 500;
+            let other = spec_linear(back) + 500;
+            match need {
+                Contrast::Three => one >= 3 * other || other >= 3 * one,
+                Contrast::FourAndAHalf => 2 * one >= 9 * other || 2 * other >= 9 * one,
+                Contrast::Seven => one >= 7 * other || other >= 7 * one,
+            }
+        }),
+{
+    lemma_contrasts_are(spec_grey(fore), spec_grey(back), need);
+    lemma_hs7_the_luminance_of_a_grey(fore as u8);
+    lemma_hs7_the_luminance_of_a_grey(back as u8);
+}
+
+/// TK-7. A grey between two greys that lack a contrast on a third lacks it
+/// too.
+proof fn lemma_grey_between(darkest: int, grey: int, lightest: int, back: int, need: Contrast)
+    requires
+        0 <= darkest <= grey <= lightest <= 255,
+        0 <= back <= 255,
+        !spec_contrasts(spec_grey(darkest), spec_grey(back), need),
+        !spec_contrasts(spec_grey(lightest), spec_grey(back), need),
+    ensures
+        !spec_contrasts(spec_grey(grey), spec_grey(back), need),
+{
+    lemma_greys_contrast(darkest, back, need);
+    lemma_greys_contrast(grey, back, need);
+    lemma_greys_contrast(lightest, back, need);
+    lemma_hs7_linear_rises(darkest, grey);
+    lemma_hs7_linear_rises(grey, lightest);
+}
+
+/// TK-8. The steps up to `to` of a grey on one grey are passed over, when
+/// their mixes all lie between two greys that lack the contrast.
+proof fn lemma_greys_passed(
+    value: int,
+    back: int,
+    need: Contrast,
+    darkest: int,
+    lightest: int,
+    to: int,
+)
+    requires
+        0 <= value <= 255,
+        0 <= back <= 255,
+        0 <= darkest <= lightest <= 255,
+        0 <= to <= 256,
+        !spec_contrasts(spec_grey(darkest), spec_grey(back), need),
+        !spec_contrasts(spec_grey(lightest), spec_grey(back), need),
+        forall|steps: int, pole: Pole|
+            0 <= steps < to ==> darkest <= #[trigger] spec_mix_channel(value, pole, steps)
+                <= lightest,
+    ensures
+        spec_readable(spec_grey(value), seq![spec_grey(back)], need) == spec_readable_from(
+            spec_grey(value),
+            seq![spec_grey(back)],
+            need,
+            to,
+        ),
+{
+    let grey = spec_grey(value);
+    lemma_one_surface(grey, spec_grey(back), need);
+    assert forall|steps: int, pole: Pole| 0 <= steps < to implies !spec_reads_on(
+        #[trigger] spec_mix(grey, pole, steps),
+        seq![spec_grey(back)],
+        need,
+    ) by {
+        let mixed = spec_mix_channel(value, pole, steps);
+        lemma_grey_between(darkest, mixed, lightest, back, need);
+    }
+    lemma_steps_passed(grey, seq![spec_grey(back)], need, 0, to);
+}
+
+/// TK-1 to TK-3. Along themes that each extend the next, with no id twice,
+/// a chain goes on one place at a time.
+proof fn lemma_line(themes: Seq<ThemeEntry>, from: int, count: int)
+    requires
+        themes.len() <= usize::MAX,
+        0 <= from,
+        1 <= count <= 8,
+        from + count <= themes.len(),
+        forall|i: int, j: int|
+            0 <= i < j < themes.len() ==> (#[trigger] themes[i]).id@ != (#[trigger] themes[j]).id@,
+        forall|i: int|
+            from <= i < from + count - 1 ==> spec_extends(#[trigger] themes[i]) == Some(
+                themes[i + 1].id@,
+            ),
+    ensures
+        spec_chain(themes, themes[from].id@) == spec_chain_on(
+            themes,
+            Seq::new(count as nat, |i: int| (from + i) as usize),
+            spec_extends(themes[from + count - 1]),
+        ),
+    decreases count,
+{
+    let sofar = Seq::new((count - 1) as nat, |i: int| (from + i) as usize);
+    let at = from + count - 1;
+    let id = themes[at].id@;
+    if count > 1 {
+        lemma_line(themes, from, count - 1);
+    } else {
+        assert(sofar =~= Seq::empty());
+    }
+    lemma_unique(themes, spec_by(sofar), at);
+    assert(sofar.push(at as usize) =~= Seq::new(count as nat, |i: int| (from + i) as usize));
+}
+
+/// TK-1. An id that one theme has names that theme in every other one.
+proof fn lemma_unique(themes: Seq<ThemeEntry>, by: Option<usize>, at: int)
+    requires
+        0 <= at < themes.len() <= usize::MAX,
+        by matches Some(place) ==> place < themes.len() && place != at,
+        forall|i: int, j: int|
+            0 <= i < j < themes.len() ==> (#[trigger] themes[i]).id@ != (#[trigger] themes[j]).id@,
+    ensures
+        spec_named(themes, by, themes[at].id@) == Some(at as usize),
+{
+    lemma_named(themes, by, themes[at].id@);
+    assert(spec_is_named(themes, by, themes[at].id@, at as usize));
+}
+
+/// TK-4. One step along a list, in values: the places kept of its first
+/// `count` give those of one more.
+proof fn lemma_first_times_step(places: Seq<usize>, count: int, kept: Seq<usize>)
+    requires
+        0 <= count < places.len(),
+        spec_first_times(places.take(count)) =~= kept,
+    ensures
+        spec_first_times(places.take(count + 1)) == if kept.contains(places[count]) {
+            kept
+        } else {
+            kept.push(places[count])
+        },
+        count + 1 == places.len() ==> places.take(count + 1) == places,
+{
+    lemma_first_times_push(places.take(count), places[count]);
+    assert(places.take(count).push(places[count]) =~= places.take(count + 1));
 }
 
 /// TK-1 and TK-3, D881's rule in values: the user's own `x`, a changed copy
@@ -686,6 +1704,8 @@ pub proof fn lemma_tk1_a_changed_copy_extends_the_bundled_one(
         spec_chain(themes, x) == (seq![1usize, 0usize], None::<ChainFault>),
         spec_chain(themes, y) == (seq![2usize, 1usize, 0usize], None::<ChainFault>),
 {
+    reveal_with_fuel(spec_chain_on, 4);
+    reveal_with_fuel(spec_first_of, 4);
 }
 
 /// TK-3, in values: what makes a circle. Two themes that extend each other;
@@ -715,6 +1735,11 @@ pub proof fn lemma_tk3_circles(themes: Seq<ThemeEntry>, x: Seq<char>, y: Seq<cha
             Some(ChainFault::Missing),
         ),
 {
+    reveal_with_fuel(spec_chain_on, 4);
+    reveal_with_fuel(spec_first_of, 4);
+    let empty = Seq::<usize>::empty();
+    assert(empty.push(1).push(0) =~= seq![1usize, 0usize]);
+    assert(empty.push(0).push(1).push(2) =~= seq![0usize, 1usize, 2usize]);
 }
 
 /// TK-2 and TK-3, in values: of themes in a line, each extending the next,
@@ -754,6 +1779,19 @@ pub proof fn lemma_tk3_eight_and_no_more(themes: Seq<ThemeEntry>)
             false,
         ) ==> spec_chain(themes, themes[0].id@).1 == Some(ChainFault::Missing),
 {
+    let first = Seq::new(8, |i: int| (0 + i) as usize);
+    lemma_line(themes, 0, 8);
+    if let Some(named) = spec_extends(themes[7]) {
+        lemma_named(themes, Some(7usize), named);
+        if themes.len() == 9 && named == themes[8].id@ {
+            lemma_unique(themes, Some(7usize), 8);
+            lemma_line(themes, 1, 8);
+        }
+        if named == themes[3].id@ {
+            lemma_unique(themes, Some(7usize), 3);
+            assert(first[3] == 3usize);
+        }
+    }
 }
 
 /// TK-4, in values: with Kyubi's theme at 9, a part taken from the chain 4,
@@ -770,6 +1808,19 @@ pub proof fn lemma_tk4_in_values()
             3usize,
         ],
 {
+    let one = seq![4usize, 2usize, 3usize, 2usize, 5usize, 9usize];
+    let other = seq![4usize, 9usize, 3usize, 9usize, 9usize];
+    assert(seq![4usize, 2usize] + seq![3usize, 2usize, 5usize] + seq![9usize] =~= one);
+    assert(seq![4usize, 9usize] + seq![3usize, 9usize] + seq![9usize] =~= other);
+    lemma_first_times_step(one, 0, seq![]);
+    lemma_first_times_step(one, 1, seq![4]);
+    lemma_first_times_step(one, 2, seq![4, 2]);
+    lemma_first_times_step(one, 3, seq![4, 2, 3]);
+    lemma_first_times_step(one, 4, seq![4, 2, 3]);
+    lemma_first_times_step(other, 0, seq![]);
+    lemma_first_times_step(other, 1, seq![4]);
+    lemma_first_times_step(other, 2, seq![4, 9]);
+    lemma_first_times_step(other, 3, seq![4, 9, 3]);
 }
 
 /// TK-4, in values, D885's two rules. The user's own `kyubi`, which extends
@@ -818,6 +1869,45 @@ pub proof fn lemma_tk4_the_last_theme_is_the_bundled_one(
             spec_chain(themes, aizome).0 + spec_chain(themes, nord).0 + spec_kyubi(themes, kyubi),
         ) == seq![3usize, 0usize, 2usize, 1usize],
 {
+    reveal_with_fuel(spec_chain_on, 4);
+    reveal_with_fuel(spec_first_of, 5);
+    let empty = Seq::<usize>::empty();
+    if themes[2].own {
+        lemma_first_times_step(seq![1usize], 0, empty);
+    } else {
+        let last = seq![2usize];
+        let one = seq![1usize, 2usize];
+        assert(seq![1usize] + last =~= one);
+        lemma_first_times_step(one, 0, empty);
+        if spec_extends(themes[0]) is None {
+            let two = seq![0usize, 2usize];
+            assert(spec_chain(themes, kyubi).0 + last =~= two);
+            lemma_first_times_step(two, 0, empty);
+        }
+        if spec_extends(themes[0]) == Some(kyubi) {
+            let three = seq![0usize, 2usize, 2usize];
+            assert(seq![0usize, 2usize] + last =~= three);
+            lemma_first_times_step(three, 0, empty);
+            lemma_first_times_step(three, 1, seq![0usize]);
+            lemma_first_times_step(three, 2, seq![0usize, 2usize]);
+        }
+        if spec_extends(themes[3]) is None {
+            let four = seq![3usize, 1usize, 2usize];
+            assert(seq![3usize] + seq![1usize] + last =~= four);
+            lemma_first_times_step(four, 0, empty);
+            lemma_first_times_step(four, 1, seq![3usize]);
+        }
+        if spec_extends(themes[3]) == Some(kyubi) && spec_extends(themes[0]) == Some(kyubi) {
+            let five = seq![3usize, 0usize, 2usize, 1usize, 2usize];
+            assert(spec_chain(themes, aizome).0 =~= seq![3usize, 0usize, 2usize]);
+            assert(seq![3usize, 0usize, 2usize] + seq![1usize] + last =~= five);
+            lemma_first_times_step(five, 0, empty);
+            lemma_first_times_step(five, 1, seq![3usize]);
+            lemma_first_times_step(five, 2, seq![3usize, 0usize]);
+            lemma_first_times_step(five, 3, seq![3usize, 0usize, 2usize]);
+            lemma_first_times_step(five, 4, seq![3usize, 0usize, 2usize, 1usize]);
+        }
+    }
 }
 
 /// TK-6, in values: the ends, and the rounding of the first step, of one in
@@ -857,6 +1947,22 @@ pub proof fn lemma_tk6_a_mix_is_the_nearest(channel: int, steps: int)
         -127 <= 255 * spec_mix_channel(channel, Pole::Black, steps) - (255 * channel - channel
             * steps) <= 127,
 {
+    let part = channel * steps;
+    assert((255 - steps) * channel == 255 * channel - part) by (nonlinear_arith)
+        requires
+            part == channel * steps,
+    ;
+    assert((255 - channel) * steps == 255 * steps - part) by (nonlinear_arith)
+        requires
+            part == channel * steps,
+    ;
+    assert(0 <= part <= 255 * channel && part <= 255 * steps && 255 * channel + 255 * steps - part
+        <= 255 * 255) by (nonlinear_arith)
+        requires
+            part == channel * steps,
+            0 <= channel <= 255,
+            0 <= steps <= 255,
+    ;
 }
 
 /// TK-7, a second time: 3:1 and 4.5:1 are what the theme check counts as
@@ -874,6 +1980,10 @@ pub proof fn lemma_tk7_as_the_theme_check_counts(fore: Rgb, back: Rgb)
         forall|need: Contrast| #[trigger]
             spec_contrasts(fore, back, need) == spec_contrasts(back, fore, need),
 {
+    lemma_bc1_what_a_contrast_is(fore, back, Need::Text);
+    lemma_contrasts_are(fore, back, Contrast::Three);
+    lemma_contrasts_are(fore, back, Contrast::FourAndAHalf);
+    lemma_contrasts_are(fore, back, Contrast::Seven);
 }
 
 /// TK-7 and TK-8, in values, the greys known for WCAG's ratios: on white,
@@ -897,6 +2007,31 @@ pub proof fn lemma_tk8_greys_in_values()
             &&& spec_readable(grey(0), seq![grey(0)], Contrast::Three) == Some(grey(0x5a))
         }),
 {
+    lemma_hs7_linear_in_values(0x88);
+    lemma_hs7_linear_at_wcags_greys();
+    lemma_hs7_linear_at_the_marks_greys();
+    lemma_greys_contrast(0x94, 255, Contrast::Three);
+    lemma_greys_contrast(0x95, 255, Contrast::Three);
+    lemma_greys_contrast(0x76, 255, Contrast::FourAndAHalf);
+    lemma_greys_contrast(0x77, 255, Contrast::FourAndAHalf);
+    lemma_greys_contrast(0x59, 255, Contrast::Seven);
+    lemma_greys_contrast(0x5a, 255, Contrast::Seven);
+    lemma_greys_contrast(0x88, 255, Contrast::Three);
+    lemma_greys_contrast(0x59, 0, Contrast::Three);
+    lemma_greys_contrast(0x5a, 0, Contrast::Three);
+    // `#888888` on white is its own answer at 3:1, 33 steps give `#767676`
+    // and 88 steps `#595959`; 90 steps from black give `#5a5a5a`.
+    lemma_greys_passed(0x88, 255, Contrast::FourAndAHalf, 0x77, 255, 33);
+    lemma_grey_between(
+        0x77,
+        spec_mix_channel(0x88, Pole::White, 33),
+        255,
+        255,
+        Contrast::FourAndAHalf,
+    );
+    lemma_greys_passed(0x88, 255, Contrast::Seven, 0x5a, 255, 88);
+    lemma_grey_between(0x5a, spec_mix_channel(0x88, Pole::White, 88), 255, 255, Contrast::Seven);
+    lemma_greys_passed(0, 0, Contrast::Three, 0, 0x59, 90);
 }
 
 /// TK-8, in values: no colour has 7:1 on white and on black, so the answer
@@ -909,6 +2044,18 @@ pub proof fn lemma_tk8_black_and_white_at_seven(colour: Rgb)
             Contrast::Seven,
         ) is None,
 {
+    let black = Rgb { red: 0, green: 0, blue: 0 };
+    let white = Rgb { red: 255, green: 255, blue: 255 };
+    let backs = seq![black, white];
+    assert forall|steps: int, pole: Pole| 0 <= steps < 256 implies !spec_reads_on(
+        #[trigger] spec_mix(colour, pole, steps),
+        backs,
+        Contrast::Seven,
+    ) by {
+        let mixed = spec_mix(colour, pole, steps);
+        lemma_hs7_luminance_lies_between_black_and_white(mixed);
+    }
+    lemma_steps_passed(colour, backs, Contrast::Seven, 0, 256);
 }
 
 /// TK-10: white or black has 4.5:1 on every single colour, which is why a
@@ -918,6 +2065,9 @@ pub proof fn lemma_tk10_white_or_black_can_be_read(back: Rgb)
         spec_contrasts(Rgb { red: 255, green: 255, blue: 255 }, back, Contrast::FourAndAHalf)
             || spec_contrasts(Rgb { red: 0, green: 0, blue: 0 }, back, Contrast::FourAndAHalf),
 {
+    lemma_hs7_luminance_lies_between_black_and_white(back);
+    lemma_contrasts_are(Rgb { red: 255, green: 255, blue: 255 }, back, Contrast::FourAndAHalf);
+    lemma_contrasts_are(Rgb { red: 0, green: 0, blue: 0 }, back, Contrast::FourAndAHalf);
 }
 
 /// TK-10, in values, with the greys known for WCAG's ratios. `#888888` on
@@ -944,6 +2094,28 @@ pub proof fn lemma_tk10_marks_in_values()
             &&& spec_mark_colour(white, grey(0x5a), true) == white
         }),
 {
+    lemma_tk8_greys_in_values();
+    lemma_hs7_linear_in_values(0x88);
+    lemma_hs7_linear_at_wcags_greys();
+    lemma_hs7_linear_at_the_marks_greys();
+    lemma_greys_contrast(0, 0x5a, Contrast::FourAndAHalf);
+    lemma_greys_contrast(0xd0, 0x5a, Contrast::FourAndAHalf);
+    lemma_greys_contrast(0xd1, 0x5a, Contrast::FourAndAHalf);
+    lemma_greys_contrast(255, 0x5a, Contrast::FourAndAHalf);
+    lemma_greys_contrast(0, 0x59, Contrast::Seven);
+    lemma_greys_contrast(254, 0x59, Contrast::Seven);
+    lemma_greys_contrast(1, 0x95, Contrast::Seven);
+    lemma_greys_contrast(0, 0x95, Contrast::Seven);
+    // `#767676` on white: its own answer at 4.5:1, 62 steps at 7:1.
+    lemma_greys_passed(0x76, 255, Contrast::Seven, 0x5a, 255, 62);
+    lemma_grey_between(0x5a, spec_mix_channel(0x76, Pole::White, 62), 255, 255, Contrast::Seven);
+    // On `#5a5a5a` nothing has 7:1; 184 steps give `#d1d1d1`.
+    lemma_greys_passed(0x5a, 0x5a, Contrast::Seven, 0, 255, 256);
+    lemma_greys_passed(0x5a, 0x5a, Contrast::FourAndAHalf, 0, 0xd0, 184);
+    lemma_greys_passed(255, 0x5a, Contrast::Seven, 0, 255, 256);
+    // The ends, which only the last step reaches.
+    lemma_greys_passed(0x59, 0x59, Contrast::Seven, 0, 254, 255);
+    lemma_greys_passed(0x95, 0x95, Contrast::Seven, 1, 255, 255);
 }
 
 } // verus!

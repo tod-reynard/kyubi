@@ -3257,14 +3257,11 @@ What M6 built is under Done. What is left of the rules in
 - [ ] The property test of the theme lookup, component 156 (TK-1 to
       TK-10;
       [verification.md §156](docs/verification.md#156-theme-lookup),
-      [D881, D883, D885](docs/architecture.md#decision-records)), its
-      proof and its independent mutation pass
-      ([D84](docs/architecture.md#decision-records)). The specification
-      is frozen since 2026-12-25 with stubs for bodies, and was audited
-      (D89) and amended the same day: `part_order` finds Kyubi's own
-      theme by its id, and `mark_colour` gives a security mark's colour
-      (TK-10). The proof comes first. Left then: the test that the row
-      "Theme lookup" of
+      [D881, D883, D885](docs/architecture.md#decision-records)), and
+      its independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). The component is
+      verified since 2026-12-25 (ledger entry "Theme lookup, verified").
+      Left: the test that the row "Theme lookup" of
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       describes, in `kyubi-ui`, by neither Verus role and by somebody
       who has not read the specification functions (D77), and the
@@ -3274,9 +3271,9 @@ What M6 built is under Done. What is left of the rules in
       no theme of the user's own called `kyubi` changes the colour of a
       security mark (D885). A grey on one grey never takes as many steps
       towards white as towards black, so the test of a tie needs colours
-      that are not grey. Done when the test fails on the frozen stubs
-      and passes on the proved bodies, and each surviving mutant is
-      fixed or explained.
+      that are not grey. Done when the test fails on the stubs of
+      `36ed1b37` and passes on the proved bodies, and each surviving
+      mutant is fixed or explained.
 
 - [ ] One layout edit for a panel that goes back to its dock
       ([D780](docs/architecture.md#decision-records)). The shell moves

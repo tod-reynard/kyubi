@@ -3889,6 +3889,24 @@ pub(crate) proof fn lemma_hs7_linear_at_wcags_greys()
     reveal(spec_linear_9);
 }
 
+/// HS-7, in values: the linear values beside the greys that the security
+/// marks of `crate::theme_lookup` become in its worked examples (TK-10), and
+/// of `#888888`.
+pub(crate) proof fn lemma_hs7_linear_at_the_marks_greys()
+    ensures
+        spec_linear(1) == 3,
+        spec_linear(0x88) == 2462,
+        spec_linear(0xd0) == 6308,
+        spec_linear(0xd1) == 6376,
+        spec_linear(254) == 9911,
+{
+    reveal(spec_linear);
+    reveal(spec_linear_0);
+    reveal(spec_linear_8);
+    reveal(spec_linear_13);
+    reveal(spec_linear_15);
+}
+
 /// HS-7. The luminance of a grey is ten thousand times its linear value.
 pub(crate) proof fn lemma_hs7_the_luminance_of_a_grey(grey: u8)
     ensures
