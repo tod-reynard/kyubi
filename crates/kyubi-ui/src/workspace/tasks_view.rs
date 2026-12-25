@@ -28,7 +28,7 @@ use super::tasks::actions::{
     Cancel, Clear, ClearFinished, Fold, Select, ToBackground, Toggle, TogglePause, TogglePauseAll,
     TryAgain, Unfold,
 };
-use super::tasks::{Row, Task, step_words};
+use super::tasks::{Row, StepName, Task, step_words};
 use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
@@ -136,9 +136,12 @@ impl Workspace {
     fn render_tasks_head(&self, p: u64) -> Div {
         let t = &self.tokens;
         let active = self.tasks.summary().active;
-        let says = match active {
-            0 => "Nothing goes on".to_owned(),
-            n => going_on(n),
+        let says = match (active, self.tasks.paused()) {
+            (0, _) => "Nothing goes on".to_owned(),
+            (1, 1) => "1 task, paused".to_owned(),
+            (n, 0) => going_on(n),
+            (n, held) if n == held => format!("{n} tasks, all paused"),
+            (n, held) => format!("{n} tasks, {held} of them paused"),
         };
         let (pauses, goes_on, clears) = self.tasks.offered();
         let base = format!("kyubi.panel.tasks.{p}");
@@ -476,9 +479,9 @@ impl Workspace {
             _ => None,
         };
         let words = step_words(item, over, why);
-        let (name, id) = self.step_name(task, at);
-        let label = format!("{name}, {words}");
-        let mut body = vec![
+        let StepName { label, drawn, id } = self.step_name(task, at);
+        let label = format!("{label}, {words}");
+        let name = drawn.map(|name| {
             div()
                 .flex_none()
                 .max_w(relative(0.4))
@@ -486,8 +489,9 @@ impl Workspace {
                 .text_size(scaled(12.5))
                 .text_color(t.text)
                 .child(crate::emoji::text(name))
-                .into_any_element(),
-        ];
+                .into_any_element()
+        });
+        let mut body: Vec<AnyElement> = name.into_iter().collect();
         body.extend(id.map(|id| {
             div()
                 .flex_shrink(1.)
@@ -504,6 +508,7 @@ impl Workspace {
                 .flex_1()
                 .min_w_0()
                 .truncate()
+                .text_right()
                 .text_size(scaled(12.))
                 .text_color(match item {
                     Item::Refused | Item::Failed => t.danger,

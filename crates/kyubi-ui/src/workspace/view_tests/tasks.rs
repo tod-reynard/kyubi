@@ -240,6 +240,10 @@ fn a_command_is_steered_by_key(cx: &mut TestAppContext) {
     w.ends(0);
     assert_eq!(w.tasks(), ["cancelled: 3 of 4"]);
     assert_eq!(w.snap().tasks[0].not_sent, 1);
+    let says = |ws: &Workspace| ws.status.as_ref().map(|status| status.to_string());
+    let says = w.workspace.read_with(w.cx, |ws, _| says(ws));
+    let says = says.expect("the status bar says how it ended");
+    assert!(says.ends_with("; 1 not sent"), "not a failure: {says}");
 
     w.keys("r");
     let again = w.question().expect("it is asked again");
@@ -274,7 +278,10 @@ fn a_command_is_steered_by_mouse(cx: &mut TestAppContext) {
 
     w.click(&format!(".task.{id}.pause"));
     assert_eq!(w.tasks(), ["paused: 0 of 3"]);
+    let paused = |ws: &Workspace| ws.tasks.paused();
+    assert_eq!(w.workspace.read_with(w.cx, |ws, _| paused(ws)), 1);
     w.click(".pause_all");
+    assert_eq!(w.workspace.read_with(w.cx, |ws, _| paused(ws)), 0);
     assert_eq!(w.tasks(), ["running: 0 of 3"]);
     w.click(&format!(".task.{id}.cancel"));
     for at in 0..3 {

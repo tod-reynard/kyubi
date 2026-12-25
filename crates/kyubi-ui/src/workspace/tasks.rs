@@ -302,6 +302,16 @@ struct Step {
     why: Option<String>,
 }
 
+/// How a step is named.
+pub(super) struct StepName {
+    /// To a screen reader, which is told no ID.
+    pub(super) label: String,
+    /// The name that is drawn; none where the ID says it alone.
+    pub(super) drawn: Option<String>,
+    /// The user ID or the address beside it.
+    pub(super) id: Option<String>,
+}
+
 /// A task.
 pub(super) struct Task {
     id: u64,
@@ -483,6 +493,12 @@ impl TasksUi {
             offered.2 |= task.clears();
         }
         offered
+    }
+
+    /// How many tasks the user has paused, for the view's head.
+    pub(super) fn paused(&self) -> usize {
+        let paused = |task: &&Task| matches!(task.phase(), Phase::Holding | Phase::Held);
+        self.list.iter().filter(paused).count()
     }
 
     /// Forgets the tasks of a removed account, and the names of its rooms.
@@ -1398,45 +1414,51 @@ impl Workspace {
         Some(format!("{}.", hold_words(task.phase(), task.waits())?))
     }
 
-    /// What one step is about, and the user ID of someone whose name is not
-    /// enough.
-    pub(super) fn step_name(&self, task: &Task, at: usize) -> (String, Option<String>) {
+    /// What one step is about.
+    pub(super) fn step_name(&self, task: &Task, at: usize) -> StepName {
+        let named = |name: String| StepName {
+            label: name.clone(),
+            drawn: Some(name),
+            id: None,
+        };
         match task.steps.get(at).map(|step| &step.about) {
             Some(About::Person(target)) => {
-                let name = target.name.as_deref().unwrap_or("Someone without a name");
+                let name = target.name.as_deref();
                 let rooms = task.steps.iter().filter_map(|step| match &step.about {
                     About::Person(target) => Some(target.room),
                     _ => None,
                 });
-                let name = if several(rooms) {
-                    let room = self.task_room_name(task.account, target.room);
-                    format!("{name} in {room}")
-                } else {
-                    name.to_owned()
+                let room = several(rooms).then(|| self.task_room_name(task.account, target.room));
+                let with_room = |name: &str| match &room {
+                    Some(room) => format!("{name} in {room}"),
+                    None => name.to_owned(),
                 };
-                (name, target.id.clone())
+                StepName {
+                    label: with_room(name.unwrap_or("Someone without a name")),
+                    drawn: name.map(with_room).or_else(|| room.clone()),
+                    id: target.id.clone(),
+                }
             }
-            Some(About::Room(Which::Room(room))) => {
-                (self.task_room_name(task.account, *room), None)
-            }
-            Some(About::Room(Which::Link { address, .. })) => {
-                (format!("Room {}", at + 1), Some(address.clone()))
-            }
+            Some(About::Room(Which::Room(room))) => named(self.task_room_name(task.account, *room)),
+            Some(About::Room(Which::Link { address, .. })) => StepName {
+                label: format!("Room {}", at + 1),
+                drawn: None,
+                id: Some(address.clone()),
+            },
             Some(About::Setting(room, setting)) => {
                 let rooms = task.steps.iter().filter_map(|step| match &step.about {
                     About::Setting(room, _) => Some(*room),
                     _ => None,
                 });
-                let name = if several(rooms) {
+                named(if several(rooms) {
                     let room = self.task_room_name(task.account, *room);
                     format!("{setting} of {room}")
                 } else {
                     (*setting).to_owned()
-                };
-                (name, None)
+                })
             }
-            Some(About::Sent { name, .. }) => (name.clone(), None),
-            Some(About::Unnamed) | None => ("A room of a removed account".to_owned(), None),
+            Some(About::Sent { name, .. }) => named(name.clone()),
+            Some(About::Unnamed) | None => named("A room of a removed account".to_owned()),
         }
     }
 

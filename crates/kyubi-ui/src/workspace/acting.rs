@@ -998,7 +998,10 @@ impl Workspace {
             .filter(|(_, answer)| answer.is_some_and(was_done))
             .map(|(target, _)| target)
             .collect();
-        let missed = targets.len() - done.len();
+        // What a cancel left out is not a failure of its own.
+        let unsent = Some(Answer::Failed(Failure::Stopped));
+        let unsent = told.iter().filter(|answer| **answer == unsent).count();
+        let missed = targets.len() - done.len() - unsent;
         let unsaid = Some(Answer::Failed(Failure::ReasonNotSent));
         let unsaid = told.iter().filter(|answer| **answer == unsaid).count();
         let (people, rooms) = totals(done.into_iter());
@@ -1006,10 +1009,13 @@ impl Workspace {
         if missed > 0 {
             let _ok = write!(text, "; {missed} not done");
         }
+        if unsent > 0 {
+            let _ok = write!(text, "; {unsent} not sent");
+        }
         if unsaid > 0 {
             let _ok = write!(text, "; the reason was not sent to {unsaid}");
         }
-        if missed + unsaid == 0 {
+        if missed + unsent + unsaid == 0 {
             self.notice = Some(text.into());
         } else {
             self.status = Some(StatusLine::failed(text));
