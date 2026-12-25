@@ -61578,3 +61578,116 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `membership` tests.
 
 - **Notes**: none.
+
+### 2026-12-25, Changed identities, not verified
+
+- **Component and properties**:
+  [155. Changed identities](verification.md#155-changed-identities), a
+  new component, CK-1 to CK-9, in a new module,
+  `kyubi-core::identity_change` (`standing`, `notice`, `held`, `settle`,
+  `remembers` and `own_alert`), for D870, D871 and D872. Specified and
+  frozen; not proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, at a reasoning-effort setting of 8, a subagent of the
+  session that wrote D870 to D872 (Claude Code harness, in a cloud
+  container). The agent definition names Opus 5.5 at `high`. No switch
+  of model; no subagent was started.
+- **Size**: `identity_change.rs` 614 lines, 389 without blank and
+  comment lines: eleven specification functions, five lemmas with empty
+  bodies, six exec functions, all stubs. And `Debug` impls in `fmt.rs`.
+- **Effort**: one session, Verus in the container on the module alone,
+  about two minutes a run. The first draft was well formed at once. The
+  frozen file: 11 verified, 8 errors: the six stubs, and
+  `lemma_ck5_what_is_held_is_told` and `lemma_ck3_a_room_in_values`,
+  which need a proof about `spec_places`. The other three lemmas verify
+  with their empty bodies. On a copy that was thrown away, bodies and
+  proofs were written once to see that the contracts can be met: 23
+  verified, 0 errors at the first run. Clippy and rustdoc of
+  `kyubi-core` with warnings denied, `scripts/verus-api-check.py` and
+  verusfmt 0.7.4 found nothing; clippy refused an earlier stub of `held`
+  (`unnecessary_wraps`) and its successor (`len_zero`).
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: named under each property in verification.md.
+  CK-1: a literal clause of `standing` for each standing, and
+  `lemma_ck5_holds_where_the_sdk_refuses`. CK-2: the "exactly when"
+  clauses of `notice`, and `lemma_ck3_a_room_in_values`. CK-3: the
+  clauses on whom `Broken`, `Lapsed` and `Reset` name, and the same
+  lemma. CK-4: the clauses of `held` on the six kinds never held back
+  and on a room that is not encrypted, and the list of seven in the
+  others. CK-5: the two "exactly when" clauses of `held`, the values,
+  `lemma_ck5_holds_where_the_sdk_refuses` and
+  `lemma_ck5_what_is_held_is_told`. CK-6: the three literal clauses of
+  `settle`, and `lemma_ck6_an_answer_settles_it`. CK-7: the literal
+  clauses of `remembers`, and `lemma_ck7_a_reverified_person_in_values`.
+  CK-8: its three cases, which are the contract. CK-9: the signatures.
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs. Misreadings, applied to the specification function and
+  the body together: (1) CK-1, a lapsed person told on a device that
+  does not trust the account's own identity: the clauses on `Fine` and
+  `Lapsed`; (2) CK-1, a broken person only where this device trusts it:
+  the clause on `Broken`; (3) CK-1, somebody verified whose key is not
+  the one remembered told as broken: the clauses on `Fine` and `Broken`;
+  (4) CK-1, the remembered key with an old verification taken for
+  nothing to say: the clause on `Lapsed`, and
+  `lemma_ck5_holds_where_the_sdk_refuses`; (5) CK-2, a reset or a lapsed
+  one before a broken one: the clauses on `Broken` and `Lapsed`, and the
+  values; (6) CK-2, an unknown encryption taken for none: the clause on
+  `Nothing`, and the values; (7) CK-3, the last broken one named: its
+  clause, and the values; (8) CK-3, only the first of those that lapsed
+  or were reset named, which has to be applied to `spec_says`: the
+  clauses through `spec_names_all`, and the values; (9) CK-4, a vote, or
+  any other of the seven, let through: the two "exactly when" clauses of
+  `held`; (10) CK-4, a deletion, a pin or a verification held back: the
+  clause that names the six; (11) CK-5, a lapsed member holding back
+  under every value, or under `verified-devices` too: the clause on
+  `Lapsed`, and the values; (12) CK-5, a broken member holding back
+  under the default value alone: the clause on `Broken`, and the values
+  under `all-devices`; (13) CK-5, a reset holding back: the two clauses,
+  and the values; (14) CK-5, lapsed named before broken: the clause on
+  `Broken`, and `lemma_ck5_what_is_held_is_told`; (15) CK-6, only the
+  key compared, or only the standing: the clause on what was shown; (16)
+  CK-6, dismissing a lapsed or a broken one too: the clause on
+  `Remember`, and for the broken one `lemma_ck6_an_answer_settles_it`;
+  (17) CK-6, going on without a lapsed person taken for remembering the
+  key: the clause on `Withdraw`, and the same lemma; (18) CK-7, only
+  after a broken standing: the clause on a reset; (19) CK-7, every
+  verified person at each read: the clause on `Fine` with the same key,
+  and the values; (20) CK-7, a key that is not verified remembered: the
+  clause on that; (21) CK-8, no alert once a reset was started, or one
+  while it runs: a change to the body alone, since the contract is the
+  cases. Slips, the body alone: (22) `standing` with `Reset` and
+  `Broken` swapped; (23) `notice` skipping the last member; (24)
+  `notice` naming the places in falling order; (25) `held` looking at
+  the first member alone; (26) `settle` comparing the shown standing
+  with itself; (27) `remembers` true with nothing read before; (28)
+  `own_alert` with `resetting` inverted.
+- **Second check**: missing. The test that does not come from the
+  specification is described in the component's row in verification.md's
+  *Property tests in the shell*, for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: checked by the specifier against D870 to D872, the
+  design section, MSC4153's text and matrix-sdk 0.20.1's source
+  (`identities/user.rs`, `share_strategy.rs`, `room/futures.rs`), and
+  against trivial bodies: the stubs, a `held` that never holds back and
+  a `notice` that names nobody each fail a literal clause. The callers
+  are written in parallel against this API, in `kyubi-matrix`'s
+  `account/identities.rs` and the window; `account/read_only.rs` was
+  read for how a command is named. The reading found that matrix-sdk
+  refuses the way on that the notice offers, a new verification, in an
+  encrypted direct room (Q1160). On the high-stakes list from the start:
+  it decides what an account may send. The owner has not read the
+  top-level statements and has not chosen D870 to D872 yet. Not audited
+  yet (D89).
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the bodies, the verus-prover's; what section 155
+  lists under *What the shell supplies* and *Not proved*.
+- **Notes**: for the prover. One helper that builds the places of a
+  standing serves `notice` and `held`; the fact to prove first is that
+  `spec_places` rises, holds exactly the places of that standing, and is
+  empty exactly where nobody stands so. The trial compared two standings
+  with a `match`.

@@ -1839,7 +1839,8 @@ nothing is done and the notice says what is true now.
   standing is "nothing to say". The SDK leaves the old key remembered
   then, so kyubi has it remember the new one; else a later reset of the
   account's own identity would show the person as broken instead of
-  lapsed.
+  lapsed. *Open:* matrix-sdk may refuse to send the request in an
+  encrypted direct room ([Q1160](open-questions.md#for-the-user)).
 
 All three are local, for every room of the account, and are told to
 nobody. Another account of the user keeps its own view.

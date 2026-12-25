@@ -137,6 +137,10 @@
 //! For the quote over a reply: when the message it answers is asked of the
 //! homeserver, what came of it, and what is shown ([`replied`]).
 //!
+//! For somebody whose identity changed: what a room says about its members,
+//! whether what goes out into it is held back, and what the user's answer does
+//! ([`identity_change`]).
+//!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
 //! ([`account_state`]), device names ([`device_name`]) and the rich-text
@@ -216,6 +220,8 @@ pub mod gate;
 pub mod id_escape;
 
 pub mod identity;
+
+pub mod identity_change;
 
 pub mod identity_reset;
 

@@ -9021,3 +9021,66 @@ impl fmt::Debug for crate::room_sidebar::RoomSidebar {
             .finish()
     }
 }
+
+// Changed identities (CK-1 to CK-9): flags, places in a list and the shell's
+// own numbers, never a user ID or a key.
+debug_variants!(crate::identity_change::Standing {
+    Fine,
+    Reset,
+    Broken,
+    Lapsed
+});
+debug_variants!(crate::identity_change::Outgoing {
+    Message,
+    Edit,
+    File,
+    Sticker,
+    Poll,
+    Vote,
+    SendAgain,
+    Reaction,
+    Deletion,
+    Pin,
+    Invite,
+    Verification,
+    Other,
+});
+debug_variants!(crate::identity_change::Hold { Broken, Lapsed });
+debug_variants!(crate::identity_change::Answer { Dismiss, GoOn });
+debug_variants!(crate::identity_change::Settlement {
+    Nothing,
+    Remember,
+    Withdraw
+});
+
+impl fmt::Debug for crate::identity_change::IdentityFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("IdentityFacts")
+            .field("known", &self.known)
+            .field("verified", &self.verified)
+            .field("was_verified", &self.was_verified)
+            .field("new_key", &self.new_key)
+            .field("own_verified", &self.own_verified)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::identity_change::Seen {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Seen")
+            .field("key", &self.key)
+            .field("standing", &self.standing)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::identity_change::Notice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Broken(at) => f.debug_tuple("Broken").field(at).finish(),
+            Self::Lapsed(who) => f.debug_tuple("Lapsed").field(who).finish(),
+            Self::Reset(who) => f.debug_tuple("Reset").field(who).finish(),
+        }
+    }
+}

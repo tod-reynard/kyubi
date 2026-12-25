@@ -109,6 +109,8 @@ the justfile's `islands` variable, and `just fmt` gives those to
 
 Text files (component 124) are `text_file`'s.
 
+Changed identities (component 155) are `identity_change`'s.
+
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
 ([Reach of verification](../verification.md#reach-of-verification-d18)).
@@ -1781,6 +1783,10 @@ when the homeserver is asked for it, and RP-9, what a quote may show.
 Component 124 (text files) is on it too: TF-5 to TF-9, what is fetched
 without a click, and TF-12, which characters cannot hide. So is
 component 123 (Vim keys): VI-17, what reaches the clipboard.
+
+Component 155 (changed identities) is on it too: CK-4 and CK-5, when
+nothing encrypted goes out into a room, and CK-6, what takes a
+verification back.
 
 ### Checking a spec by mutating it
 
