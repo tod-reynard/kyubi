@@ -22,6 +22,7 @@ use kyubi_matrix::account::actor::{AccountEvent, Busy};
 use kyubi_matrix::account::avatars::{AvatarWant, Avatars};
 use kyubi_matrix::account::build_client;
 use kyubi_matrix::account::downloads::{Downloads, SentFile, Writes};
+use kyubi_matrix::account::pictures::Pictures;
 use kyubi_matrix::account::previews::{PreviewAnswer, PreviewFiles, PreviewWant, Previews};
 use kyubi_matrix::account::rows::Keys;
 use kyubi_matrix::storage::AcctId;
@@ -187,12 +188,14 @@ async fn show(client: &Client, source: &MediaSource) -> Vec<Vec<u8>> {
     let (events, mut sent) = mpsc::unbounded_channel();
 
     let rules = Some(settings("joined", "joined", true));
+    let pictures = Pictures::new(kyubi_decoder::Decoder::in_process());
     let mut previews = Previews::new(
         client.clone(),
         acct,
         keys.clone(),
         events.clone(),
         rules.clone(),
+        pictures.clone(),
     );
     let preview = keys.preview(PreviewFiles {
         image: source.clone(),
@@ -223,6 +226,7 @@ async fn show(client: &Client, source: &MediaSource) -> Vec<Vec<u8>> {
         keys.clone(),
         Busy::default(),
         rules.clone(),
+        pictures.clone(),
     );
     let file = keys.file(SentFile {
         source: source.clone(),
@@ -248,7 +252,7 @@ async fn show(client: &Client, source: &MediaSource) -> Vec<Vec<u8>> {
         .expect("it is fetched");
 
     if let MediaSource::Plain(uri) = source {
-        let mut avatars = Avatars::new(client.clone(), acct, keys.clone(), events, rules);
+        let mut avatars = Avatars::new(client.clone(), acct, keys.clone(), events, rules, pictures);
         avatars.load(vec![AvatarWant {
             avatar: keys.avatar(uri),
             room: Some(room),

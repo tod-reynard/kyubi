@@ -3276,12 +3276,10 @@ What M6 built is under Done. What is left of the rules in
       the first new kind, a received SVG or a video, in one new freeze.
 
 - [ ] No crash dump of the decoding process on Windows (D850, Q38).
-      `privacy-and-security.md` wants `WerAddExcludedApplication` for
-      kyubi's programs, and nothing calls it yet. A crashed
-      `kyubi-decoder` shows no dialog and is ended by its job, but where
-      `LocalDumps` is set, Windows may write its memory, the picture in
-      it, to the disk. Done when the call is made for every program that
-      ships, `kyubi-decoder` too, and a crash on a machine with
+      kyubi has Windows make no error report of a crashed
+      `kyubi-decoder` (D632), which shows no dialog and is ended by its
+      job. Where `LocalDumps` is set, Windows may still write its memory,
+      the picture in it, to the disk. Done when a crash on a machine with
       `LocalDumps` leaves no file, or Q38 says that it cannot be helped.
 
 - [ ] Read what a received file gives away in the decoding process

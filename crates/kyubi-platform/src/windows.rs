@@ -511,16 +511,22 @@ pub(crate) fn read_process_acl() -> io::Result<AclFacts> {
 }
 
 /// Keeps this process's memory out of Windows Error Reporting: no report is
-/// made for this program under this user, and one made all the same (an
+/// made for this program under this user, nor for `others`, which cannot ask
+/// for themselves, and one of this program's made all the same (an
 /// administrator's setting) leaves the heap out.
 #[expect(unsafe_code, reason = "Windows Error Reporting (D632)")]
-pub(crate) fn no_crash_reports() -> io::Result<()> {
+pub(crate) fn no_crash_reports(others: &[&str]) -> io::Result<()> {
     // SAFETY: the call takes no pointer.
     unsafe { WerSetFlags(WER_FAULT_REPORTING_FLAG_NOHEAP) }.map_err(|e| win_err(&e))?;
     let program = std::env::current_exe()?;
-    let name = wide(program.file_name().ok_or(io::ErrorKind::NotFound)?);
-    // SAFETY: `name` is NUL-terminated and outlives the call.
-    unsafe { WerAddExcludedApplication(PCWSTR(name.as_ptr()), false) }.map_err(|e| win_err(&e))
+    let own = program.file_name().ok_or(io::ErrorKind::NotFound)?;
+    for name in others.iter().map(OsStr::new).chain([own]) {
+        let name = wide(name);
+        // SAFETY: `name` is NUL-terminated and outlives the call.
+        unsafe { WerAddExcludedApplication(PCWSTR(name.as_ptr()), false) }
+            .map_err(|e| win_err(&e))?;
+    }
+    Ok(())
 }
 
 /// Has Windows refuse to load a library from another machine, or one that a
