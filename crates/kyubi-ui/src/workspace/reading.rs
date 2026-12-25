@@ -1034,7 +1034,12 @@ impl Workspace {
             );
         } else if shown.first {
             let first = accounts::GoToUnread;
-            above.push(self.worded_button(p, "first_unread", Icon::Unread, FIRST_UNREAD, first));
+            let towards = if self.line_below(p) {
+                Icon::Newest
+            } else {
+                Icon::Unread
+            };
+            above.push(self.worded_button(p, "first_unread", towards, FIRST_UNREAD, first));
             // Where the reader is at the newest message, the room is read.
             if shown.newest || self.layout.focused_panel().raw() != p {
                 let read = accounts::MarkRead;
@@ -1062,6 +1067,21 @@ impl Workspace {
             bars.push(bar(above).top(scaled(8.)).into_any_element());
         }
         bars
+    }
+
+    /// Whether the line stands below what panel `p` shows, for the arrow
+    /// that points to it. One that is not loaded is above.
+    pub(super) fn line_below(&self, p: u64) -> bool {
+        let Some(reader) = self.readers.panels.get(&p) else {
+            return false;
+        };
+        let rows = self
+            .accounts
+            .get(reader.account)
+            .and_then(|m| m.timelines.get(&reader.room));
+        let at = rows.and_then(|rows| rows.iter().position(|row| Some(row.key.0) == reader.line));
+        at.zip(self.lists.screen_of(p))
+            .is_some_and(|(at, (_, end))| at >= end)
     }
 
     /// The ground of what lies over the messages.
