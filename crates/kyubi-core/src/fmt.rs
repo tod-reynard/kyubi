@@ -5399,6 +5399,73 @@ impl fmt::Debug for crate::space_order::SpaceOrder {
 
 debug_model!(crate::space_order::SpaceOrderModel => "SpaceOrderModel");
 
+// The rails (RA-1 to RA-14): the shell's own numbers, never an ID. An order is
+// a text that another client may have written, so its length alone is.
+debug_variants!(crate::rail_order::SpaceTab {
+    Automatic,
+    Shown,
+    Hidden
+});
+
+impl fmt::Debug for crate::rail_order::RailSpace {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RailSpace")
+            .field("space", &self.space)
+            .field("top_level", &self.top_level)
+            .field("choice", &self.choice)
+            .field("order_len", &self.order.as_ref().map(Vec::len))
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::rail_order::MovedSpace<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MovedSpace")
+            .field("space", &self.space)
+            .field("top_level", &self.top_level)
+            .field("new_len", &self.new.map(<[u8]>::len))
+            .field("kept_len", &self.kept.map(<[u8]>::len))
+            .field("shared_len", &self.shared.map(<[u8]>::len))
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::rail_order::KeptOrder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unchanged => f.write_str("Unchanged"),
+            Self::Keep(order) => f.debug_struct("Keep").field("len", &order.len()).finish(),
+            Self::Drop => f.write_str("Drop"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::rail_order::ShareOrderPermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ShareOrderPermit")
+            .field("space", &self.space())
+            .field("order_len", &self.order().len())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::rail_order::OrderWrite {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OrderWrite")
+            .field("kept", &self.kept)
+            .field("share", &self.share)
+            .finish()
+    }
+}
+
+debug_model!(
+    crate::rail_order::RailSpaceModel => "RailSpaceModel",
+    crate::rail_order::MovedModel => "MovedModel",
+    crate::rail_order::KeptModel => "KeptModel",
+    crate::rail_order::ShareModel => "ShareModel",
+    crate::rail_order::ShareIssue => "ShareIssue",
+);
+
 impl fmt::Debug for crate::room_order::NamedRoom {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("NamedRoom")

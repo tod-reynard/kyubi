@@ -142,6 +142,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [133. What a feature switch turns off](#133-what-a-feature-switch-turns-off)
   - [139. The message a reply answers](#139-the-message-a-reply-answers)
   - [148. Where a closed panel goes](#148-where-a-closed-panel-goes)
+  - [162. How the rails are arranged](#162-how-the-rails-are-arranged)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -262,6 +263,7 @@ attempt, successful or not, is recorded in
 | 133 | What a feature switch turns off | `kyubi-core::switch` | SW-1 to SW-6 | A module without a switch is on, whatever a settings file holds, and one with a switch only when it was read as `true`; what a module shows in a room, beyond acting there, is offered exactly where every check of the gate but the room predicate passes, so never in a room known to have its switch off; and `timeline.unsupported_events = hide` leaves a stub of an event whose module is not active ([D650](architecture.md#decision-records)); verified 2026-12-23 |
 | 139 | The message a reply answers | `kyubi-core::replied` | RP-1 to RP-12 | Over any run of inputs the account's homeserver is asked for the message that a reply answers at most once, and once more for each press of *Try again* and each return of the account, never two at once if the shell says truly whether one is out, and only when the device does not hold it and it is on screen at its account's turn or the user pressed; a deleted message stays deleted, whatever answer was on its way, and what was found or refused is never asked for again; of a list's rows exactly the ones on screen are asked for, each message once; the quote says that the message was deleted before anything else and shows nothing of a person the account ignores, and another account's text only as the key pool's; and a stored draft goes out only as the reply it is, asking first for a pooled message ([D690, D691, D692](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); verified 2026-12-23 |
+| 162 | How the rails are arranged | `kyubi-core::rail_order` | RA-1 to RA-14 | The space rail shows a top-level space unless it was taken off, and a subspace that was pinned, each once, by their orders byte by byte and the rest as given; a top-level space taken off is a row of the Rooms tab; a move changes the place of one space and of nothing else, whatever order the spaces are given in, and where there is room gives a new order only to that space and to those without one that come to stand before it; an order is sent only with sharing on, only for a top-level space and only where the homeserver has another or none, and is kept here first; an order that a later move changed is not dropped by an earlier answer; and the account rail shows exactly the accounts there are, in the saved order ([D940, D941](architecture.md#decision-records)); specified 2026-12-25, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -598,6 +600,7 @@ existing one:
 | Which places the quick switcher and a new-tab panel list for a query, and in which order | [104. The quick switcher's order](#104-the-quick-switchers-order) | [D370](architecture.md#decision-records) |
 | Whom the line of a room's latest message names in the navigator, and whether the name stands before the message or begins it | [70. Room order](#70-room-order), RO-9 | [D452](architecture.md#decision-records) |
 | Where a change of the navigator's order goes, when `navigator::UseUsualOrder` is offered, and which order a space shows before and after the account's answers and reports | [113. A space's own room order](#113-a-spaces-own-room-order) | [D450](architecture.md#decision-records) |
+| Which spaces have a tab on the space rail and in which order, which orders a move changes, what is kept of them and what may be sent; and the order of the account rail | [162. How the rails are arranged](#162-how-the-rails-are-arranged) | [D940, D941](architecture.md#decision-records) |
 | What an account may do to a person in a room, why not, and whether it asks first | [115. Moderation](#115-moderation), MO-1 to MO-10 | [D470](architecture.md#decision-records), [D473](architecture.md#decision-records) |
 | Whether an edit of a room's settings or permissions may be sent, and what it asks first | [115. Moderation](#115-moderation), MO-11 to MO-15 and MO-22 | [D471](architecture.md#decision-records) |
 | Which servers an access list lets in, what an edit makes of it, and whether it may be sent | [115. Moderation](#115-moderation), MO-16 to MO-20 and MO-23 | [D472](architecture.md#decision-records) |
@@ -36456,6 +36459,192 @@ is to do:
 
 **Effort.** Small; the ledger entry gives what was measured.
 
+### 162. How the rails are arranged
+
+**Purpose.** The user arranges the space rail: pins subspaces, takes
+top-level spaces off and moves any of them; and the account rail
+([D940, D941](architecture.md#decision-records)). Which spaces have a
+tab and in which order, which spaces a move gives a new order, what of
+it is kept here and what may be sent to the homeserver are choices over
+plain data (D15): `kyubi-core::rail_order`.
+
+**Status.** Specified with stub bodies on 2026-12-25 (ledger entry "How
+the rails are arranged, not verified").
+
+*Sketch (as frozen):*
+
+```rust
+pub enum SpaceTab { Automatic, Shown, Hidden }
+pub struct RailSpace { pub space: u64, pub top_level: bool, pub choice: SpaceTab, pub order: Option<Vec<u8>> }
+pub struct MovedSpace<'a> { pub space: u64, pub top_level: bool, pub new: Option<&'a [u8]>, pub kept: Option<&'a [u8]>, pub shared: Option<&'a [u8]> }
+pub enum KeptOrder { Unchanged, Keep(Vec<u8>), Drop }
+pub struct OrderWrite { pub kept: KeptOrder, pub share: Option<ShareOrderPermit> }
+pub struct ShareOrderPermit { /* private: the space, the order */ }
+
+pub fn rail(spaces: &[RailSpace]) -> Vec<u64>;
+pub fn outside(spaces: &[RailSpace]) -> Vec<u64>;
+pub fn effective_order(kept: Option<&[u8]>, shared: Option<&[u8]>) -> Option<Vec<u8>>;
+pub fn moved(orders: &[Option<Vec<u8>>], from: usize, to: usize) -> Option<Vec<(usize, Vec<u8>)>>;
+pub fn drop_to(from: usize, gap: usize, len: usize) -> Option<usize>;
+pub fn step_to(from: usize, len: usize, forward: bool) -> Option<usize>;
+pub fn move_item(items: &[u64], from: usize, to: usize) -> Option<Vec<u64>>;
+pub fn account_order(saved: &[u64], live: &[u64]) -> Vec<u64>;
+pub fn order_write(moved: MovedSpace<'_>, sharing: bool) -> OrderWrite;
+pub fn drops_kept(kept: Option<&[u8]>, sent: &[u8], accepted: bool) -> bool;
+```
+
+**The callers**, planned for the same feature: `kyubi-matrix`'s account
+actor for the spaces, their orders and what is sent, and `kyubi-ui`'s
+navigator for the two rails, a drop and a step. What the contracts leave
+to them:
+
+- `rail` and `outside` are given every joined space, the top-level ones
+  first in the SDK's order, then the subspaces, each with the order
+  `effective_order` gives it.
+- `moved` is given the orders of the spaces on the rail as it is shown,
+  by their places, and `rail` the changes made, each at its place.
+- After a move that the user made, and at no other time, `order_write`
+  is asked once for each space on the rail, those that `moved` does not
+  name with `new` as `None`. So turning the setting on sends nothing,
+  and a space taken off the rail is never asked about.
+- What `kept` says is written before the permit is used. Where a write
+  fails, nothing is sent.
+- The answer goes to `drops_kept` with what is kept at that moment. An
+  accepted order is taken as the shared one in the same step; the SDK's
+  copy of the account data has it only after the next sync, and the
+  space would jump back until then.
+- An account sends the orders of one space one after another. While one
+  is on its way, only the newest of those that wait goes next. The keys
+  of spaces are one account's, so a permit is used by the account whose
+  spaces were given.
+
+**What the specification assumes of matrix-sdk-ui** (0.20.1, read
+2026-12-25): `top_level_joined_spaces` names each top-level space once,
+sorted by the account data's order and then by room ID, so spaces with
+no order, or the same one, keep one sequence from call to call. An event
+whose order is invalid does not deserialize and counts as none there
+too.
+
+**Properties.** An order *counts* when RA-4 says so. A *place* is an
+index into the rail as it is shown.
+
+- RA-1. What has a tab. Exactly a space with the choice `Shown`, and a
+  top-level one with `Automatic`; each once. Second statements: the
+  literal clause of `rail` on what it contains, and
+  `lemma_ra1_to_ra3_by_example`.
+- RA-2. The rail's order. Spaces with an order that counts first, by it,
+  byte by byte, a beginning before what goes on from it; equal ones and
+  those without one as they are given. Second statements: the literal
+  clause of `rail` on any two spaces, by the first byte that differs;
+  `lemma_ra2_by_the_first_difference`; the example.
+- RA-3. The Rooms tab. Exactly the top-level spaces with the choice
+  `Hidden`, as they are given. Second statements: the literal clauses of
+  `outside`; the example; and
+  `lemma_ra3_on_the_rail_or_among_the_rooms`, by which every top-level
+  space is in one list and not in both.
+- RA-4. Orders. One that is read counts with at most 50 characters from
+  U+0020 to U+007E. Kyubi writes no empty one. A space's order is the
+  one kept here, else the shared one. Second statements: the literal
+  clauses of `effective_order`, and `lemma_ra4_orders_in_values`.
+- RA-5. A move lands. With the changes made, any two spaces stand as in
+  the rail with the item at `from` taken out and put in at `to`: by
+  their new orders, or, where neither changed and their orders are equal
+  or both none, as they stood. Second statements:
+  `lemma_ra5_the_rail_after_a_move`, over `rail` itself and spaces given
+  in any order; and `lemma_ra5_landing_in_values`, changes that land and
+  changes that do not.
+- RA-6. The changes. None exactly for a place outside the rail, no
+  change where nothing moves, each place at most once and rising, every
+  order 1 to 50 characters that count. Stated in literal clauses only;
+  the clauses on length and on each character are what
+  `lemma_ra5_the_rail_after_a_move` needs to hold on the rail.
+- RA-7. Few changes. Where the rail is in its order and there is room,
+  exactly the moved space changes, and each space without an order that
+  comes to stand before it. There is *room* for the moved one alone when
+  some order that Kyubi writes sorts between its two neighbours; and,
+  where others need one too, when the last space with an order has one
+  of at most 40 characters. Otherwise every space gets a new order.
+  Second statements: `lemma_ra7_who_changes_in_values`, and
+  `lemma_ra7_a_rail_is_in_order`, by which a rail as it is shown always
+  passes the first condition.
+- RA-8. Room for the next move. No order that is written ends in a
+  space, unless the moved one goes alone between neighbours of which one
+  has 50 characters or the upper one ends in a space. Second statement:
+  `lemma_ra8_room_beside_an_order`, what this is for: below such an
+  order there is always room.
+- RA-9. A drop and a step. A drop into a gap puts the item before the
+  one that was behind the gap; into the two gaps beside it, nothing
+  moves. A step goes one place and not beyond an end. Second statements:
+  the literal clauses of `drop_to` and `step_to`, of which one reads the
+  place off the rail after the move, and `lemma_ra9_a_step_is_a_drop`.
+- RA-10. The accounts. Exactly those there are, each once: first those
+  the saved order names, in its order, then the others as given. A move
+  puts one at its new place and keeps the sequence of the others. Second
+  statements: the literal clauses of `account_order` and of `move_item`,
+  place by place, and `lemma_ra10_accounts_by_example`.
+- RA-11. What is kept here. The order the move gave, in the place of an
+  earlier one, and else nothing changes; only where sharing is on and
+  the homeserver has the top-level space's order already is none kept.
+  The space's order after the move is the same either way. Second
+  statements: the clauses of `order_write` on the order the space then
+  has, and `lemma_ra12_one_move_in_values`.
+- RA-12. What is sent. A permit exactly when sharing is on, the space is
+  a top-level one, it has an order after the move and the homeserver has
+  another or none. It names this space and that order, and the order is
+  kept here by then. So sharing off or a pinned subspace never gives
+  one. Second statements: the literal clauses of `order_write`, and the
+  same lemma.
+- RA-13. The answer. The kept order goes exactly when the homeserver
+  accepted the one sent and the kept one is still that one. Second
+  statements: the literal clauses of `drops_kept`, one of which says
+  that nothing changes on screen, and the same lemma.
+- RA-14. Totality. No function has a precondition or panics. The
+  signatures state it.
+
+**Readings chosen**, where D940 and D941 are silent:
+
+1. **The empty order counts when it is read**, and sorts first. Matrix
+   asks only for the characters and for at most 50 of them
+   ([`m.space.child`](https://spec.matrix.org/v1.19/client-server-api/#mspacechild),
+   read 2026-12-25), and Element and ruma accept it. Nothing sorts
+   before it, so a move to its front gives every space a new order.
+2. **An invalid order kept here counts as none, and so does an empty
+   one**, since Kyubi writes neither; the shared one then counts.
+3. **The moved space always gets an order.** One without an order that
+   moves on among others without one could do without: the spaces before
+   it would be enough. It would then stand where it was put only until
+   another space without an order comes in. So D940's "as few as
+   possible" has one order more there.
+4. **Without room every space gets a new order**, and not the fewest
+   that would do.
+5. **Two spaces with the same order are told apart only by a new one.**
+   Which of them comes first is the order they are given in, which
+   `moved` does not know. So a move across an equal neighbour never
+   relies on a tie.
+6. **A list that is not in the rail's order** gets new orders throughout
+   and shows as asked. That happens when the rail changed between the
+   press and the answer.
+7. **A space named twice** counts by its first entry, on the rail and
+   for the Rooms tab, and an account named twice by its first mention.
+8. **An order kept here that the homeserver has as well is dropped** at
+   the next move, with sharing on. It is what an answer lost at a quit
+   leaves behind, and it would hide what another client changes later.
+   With sharing off it stays.
+9. **An answer to an order that was changed and changed back** drops the
+   kept one: it is what the homeserver has.
+10. **A choice is remembered through a change of level.** `Hidden` on a
+    space that a joined one now holds shows it nowhere of its own, and
+    counts again once it is a top-level space.
+
+**Not proved.** What is left to the callers and assumed of the SDK,
+above. That the call which takes the permit sends this order for this
+space and nothing else, and that a refusal is said. How many moves in a
+row find room: RA-8 leaves some after each, and a model of the contract
+gave every space a new order in 6 of 2,000 moves to one place, and in
+none of 2,000 random ones.
+
+**Effort.** The ledger entry gives what was measured.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -36672,6 +36861,7 @@ island lands.
 | The room's sidebar | `kyubi-ui` | Not built ([TODO.md](../TODO.md)): owed by neither Verus role ([D77](architecture.md#decision-records)), written from D610 and D611 without reading `room_sidebar`'s specification functions, and exhaustive: the five functions over no sidebar and each list with and without the keys, each list asked for, and both widths, the lists built through a `match` with no wildcard, against D611 read sentence by sentence; and that the button drawn as on, a press on it and the place agree over every run of up to four presses, focus actions, changes of the keys and changes of width |
 | Message text | `kyubi-ui` | Not built: `kyubi-core::message_text` is specified and frozen, and its bodies are written and proved (2026-12-22). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("Message text, component 112"), for neither Verus role ([D77](architecture.md#decision-records)), written from D266 without reading the specification functions. Addresses: random texts put together from schemes in mixed case, letters, brackets, the characters D266 names, those beside each range's ends, brackets of both kinds, open and closed, quotation marks and Japanese text, against a reference written with the standard library (`char::is_whitespace`, `char::is_control`, `str::trim_end_matches`, `str::matches`), and D266's examples; the drawn text of a row is its source, character for character, and each link's target is the text it is drawn with. Bodies: random nested HTML through the real parser, against a reference that walks a tree with the names of a text's ancestors. Only emoji: random texts of emoji sequences, digits, letters and white space through `emoji::chars`, against a count of clusters made with `unicode-segmentation` |
 | A space's own room order | `kyubi-ui` | Built 2026-12-22 in `tests/core/space_order.rs`, by the shell's author and not by a Verus role ([D77](architecture.md#decision-records)), from D450's sentences, though the author had seen the contracts: the eight cases of `change_place`; D450's own runs, with the way back; and random runs of presses, answers and reports against a model of an account that carries changes out in order, whose answers arrive in any order and reports in theirs, after which the space shows what the account holds, and what decides over it was said at most once for each accepted change. Its three tests fail on the frozen spec's stubs and pass on the proved bodies |
+| How the rails are arranged | `kyubi-matrix` for the orders and what is sent, `kyubi-ui` for the rails | Not built: `kyubi-core::rail_order` is specified (2026-12-25) and not proved. The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The property test of the rails"), by neither Verus role and by somebody who has not read the module's specification functions ([D77](architecture.md#decision-records)), from D940, D941 and the prose of [section 162](#162-how-the-rails-are-arranged). Random lists of spaces, some named twice, with orders from a small set that holds the empty one, ones that end in spaces or in `~`, ones of 40, 41, 49, 50 and 51 characters and invalid ones: `rail` and `outside` against the standard library's stable sort; `effective_order` against ruma's `SpaceChildOrder`; every move of a rail, with its changes made and the rail asked again, against `Vec::remove` and `Vec::insert`, and which places changed; 2,000 moves one after another to the same place and to random ones, of which few give every space a new order; `drop_to` and `step_to` for every place, gap and length up to 6; and the account rail against a list written by hand. `order_write` for every combination of the two flags with none, two valid orders, an empty and an invalid one for each of the three orders (500 inputs). And through the actor, against the mock homeserver: what each move sends, that turning the setting on sends nothing, that a refusal leaves the order on screen, and a second move before the first is answered |
 | Moderation | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of moderation"), by neither Verus role ([D77](architecture.md#decision-records)), from D470 to D473 and the authorization rules of room version 12: every act by an account of each standing on a person of each membership, power and entry, against ruma-events' `RoomPowerLevels::user_can_do_to_user` and the memberships the rules name; the questions, and agreements given for another pair, act or membership; the settings and their warnings; the changed levels, `users_default` among them, against the rules, what everyone newly may do and the fall of the account's own level; agreements to these and to servers given for another room; `admits` against ruma's `RoomServerAclEventContent::is_allowed` over random lists and names, and in bounded time for entries of many `*`; `entry_fault` against the names `ServerName` accepts; and that no list that shuts the account's own server out is sent, against the mock homeserver |
 | Wrong-account guards | `kyubi-matrix` for the acts, `kyubi-ui` for the paste | Not built: `kyubi-core::wrong_account` is specified, audited and proved (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D350 and D351 without reading the module's specification functions, and exhaustive, with each list built through a `match` with no wildcard: `act_check` over every act and every read of the setting; `check` over two accounts of one profile and one of another as copier and paster, the text on the clipboard or not, every read of the setting, and each set of accounts allowed before; and a note made for the next copy asking again. And in the actor's tests, that each command of the window counts as the act D350 names, that a private answer reaches the SDK as a private receipt, and that a typing notice that is on is ended when the room becomes read-only |
 | Kept sends | `kyubi-matrix` | Built in part, 2026-12-22, in `tests/send_queue.rs`, by neither Verus role ([D77](architecture.md#decision-records)), written from D320 and not from the specification functions: counts 0 to 39, with and without a seed, against D107's windows written out in milliseconds; `switches_on` over every pair of states and `switch_due` over every state; and random runs of reports with a timer that ends or stays, for what arms it and how the count moves. In `kyubi-e2e`'s `outage` module: messages sent while the network is cut go out once after it is back (B39), one refused with a server error while sync runs goes out without a step of the state, and what an earlier run left goes out once the room list is complete. Not built: the simulated queue, which would ask at the end of a random run of failures, reports, steps, timers and late switches whether what is kept still goes out, and that nothing went out in a state other than `Syncing` and `Error` |

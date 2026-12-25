@@ -61578,3 +61578,131 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `membership` tests.
 
 - **Notes**: none.
+
+### 2026-12-25, How the rails are arranged, not verified
+
+- **Component and properties**:
+  [162. How the rails are arranged](verification.md#162-how-the-rails-are-arranged),
+  a new component, RA-1 to RA-14, in a new module,
+  `kyubi-core::rail_order`, for D940 and D941
+  ([decision records](architecture.md#decision-records)). Specified and
+  frozen with stub bodies in the commit "Freeze the spec of how the
+  rails are arranged"; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds D940 and D941
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: `rail_order.rs` 1,438 lines, 968 without blank and comment
+  lines: ten exec functions, all stubs, two accessors of the permit, and
+  12 lemmas with empty bodies, one of which verifies so. In `fmt.rs` 67
+  lines of `Debug`.
+
+- **Effort**: one session, with Verus in the session's own container, as
+  the launching session asked. The first run,
+  `cargo verus focus -p kyubi-core -- --verify-module rail_order`, took
+  the module as well formed: 13 verified and 21 errors, the ten stubs
+  and eleven lemmas without a proof. That is not the gate. Clippy of
+  `kyubi-core`, its rustdoc with warnings denied, verusfmt 0.7.4 and
+  `scripts/verus-api-check.py` passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: section 162 names the clause or the lemma for
+  each property. RA-6 is stated in literal clauses only.
+
+- **Mutants**: planned for the independent mutation pass (D84). Run by
+  the specifier: the stubs, and bodies that change nothing (`moved` with
+  an empty list, `move_item` with an empty list, `drops_kept` with the
+  answer); Verus refused each. Misreadings, applied to the specification
+  function and the body together: (1) RA-1, a pinned subspace shows only
+  while no choice was made, or `Shown` counts for top-level spaces
+  alone: the clause of `rail` on what it contains; (2) RA-2, spaces
+  without an order first (`spec_comes_first`): the clause on any two
+  spaces; (3) RA-2, a shorter order first whatever its bytes
+  (`spec_less`): `lemma_ra2_by_the_first_difference`; (4) RA-2, equal
+  orders by the space's number: the clause on any two; (5) RA-3, every
+  `Hidden` space is listed, a subspace too (`spec_outside`): its literal
+  clause; (6) RA-4, the empty shared order counts as none, or U+007F
+  counts (`spec_readable`): the literal clauses of `effective_order` and
+  `lemma_ra4_orders_in_values`; (7) RA-4, the shared order before the
+  kept one (`spec_effective`): the same; (8) RA-5, `to` is the gap and
+  not the place afterwards (`spec_after`):
+  `lemma_ra5_the_rail_after_a_move`; (9) RA-5, a tie is fine for the
+  moved space (`spec_settled`, without its two `spec_named`): the same
+  lemma, and `lemma_ra5_landing_in_values`; (10) RA-7, every space
+  without an order gets one (`spec_needs`):
+  `lemma_ra7_who_changes_in_values`; (11) RA-7, room wherever the two
+  neighbours differ (`spec_has_room`): the same, on the rail `a`, `a`
+  and a space; (12) RA-8, only that no order begins with a space:
+  `lemma_ra8_room_beside_an_order` states the need, the clause of
+  `moved` the rule; (13) RA-9, a drop behind the item's own gap moves it
+  one on (`spec_drop_to`): the clauses of `drop_to`; (14) RA-9, a step
+  goes round: `lemma_ra9_a_step_is_a_drop`; (15) RA-10, accounts the
+  order does not name come first (`spec_account_order`): the clauses on
+  two accounts, and the example; (16) RA-11, with sharing on nothing is
+  kept (`spec_kept_after`): the clause that what is sent is kept; (17)
+  RA-12, only the moved space is sent and not one refused before
+  (`spec_shares`): the clause on a move without a new order; (18) RA-12,
+  a pinned subspace is sent: the clause for sharing off or a subspace;
+  (19) RA-13, any accepted answer drops what is kept
+  (`spec_drops_kept`): the literal clause. Slips, the body alone: (20)
+  `rail`'s sort puts an equal one before; (21) `rail` looks at the last
+  entry of a space; (22) `moved` numbers the spaces by their old place;
+  (23) `moved` leaves out the space right before the moved one; (24) an
+  order of 51 characters between two long ones; (25) `drop_to` without
+  the step back for a gap behind the item; (26) `move_item` puts in
+  before it takes out; (27) `order_write` compares with the kept order
+  in place of the shared one.
+
+- **Second check**: missing. The test owed is described in the
+  component's row in verification.md's *Property tests in the shell*,
+  for neither Verus role (D77), and is an item of `TODO.md` ("The
+  property test of the rails").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D940, D941, D23 and
+  the brief of the session that wrote them; against the rule for `order`
+  in the client-server specification 1.19, ruma's `SpaceChildOrder`
+  (ruma-common 0.21.0) and Element's `validOrder`, which agree that an
+  empty order is valid; and against the sort of matrix-sdk-ui 0.20.1. A
+  script outside the tree, not committed, held a transcription of the
+  contract against an algorithm like the one the prover will need: on
+  47,592 random rails with the hard orders (empty, trailing spaces and
+  `~`, 40, 41, 49, 50 and 51 characters) every clause of `moved` could
+  be met at once, `lemma_ra5_the_rail_after_a_move` held on the rail,
+  and the examples of RA-1 to RA-3, RA-5 and RA-7 held. It is the
+  specifier's own and no second check. The caller does not exist yet;
+  what it owes is in section 162. The audit (D89) is to come. On the
+  high-stakes list for RA-12; the owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 162 lists under *Not proved*.
+
+- **Notes**: for the prover. The accessors of `ShareOrderPermit` have
+  their real bodies. An algorithm that met every clause: check the
+  orders pairwise from place to place; where all before the moved one
+  have an order, take one between the neighbours, and otherwise, or for
+  a rail without room, the last order (or nothing) followed by ten
+  digits of base 94, from U+0021, of the place after the move, which
+  hold any `usize`. Between two orders: the lower one followed by `O`,
+  where the upper does not begin with the lower; where it does, the
+  upper up to its first character that is no space behind the lower's
+  end, followed by one about halfway below that character, or by a space
+  and `O` where that character is `!`; and at last, so that RA-7's room
+  is found whenever it is there, the next order after the lower one: a
+  space behind it, or with 50 characters, without its trailing `~` and
+  its last character one up.
