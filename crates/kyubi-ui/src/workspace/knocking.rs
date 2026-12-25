@@ -35,14 +35,13 @@ use kyubi_matrix::account::knocking::{
     KnockCommand, KnockError, KnockOutcome, LookOutcome, Looked, Place, knock_reply, look_reply,
 };
 use kyubi_matrix::account::requests::{Answered, outcome_name};
-use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::account::rows::{Membership, RoomKey};
 
 use super::create_join::{Arriving, Problem};
 use super::link_opener::LINK_WAITS;
-use super::saved_layouts::PanelAt;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
-use super::typed_in::TypedIn;
+use super::typed_in::{Stand, TypedIn};
 use super::{PanelKind, Workspace};
 
 /// The actions about asking to join (D25).
@@ -97,8 +96,8 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &mut Context<'_, Wo
 
 /// Where a wish to ask comes from, which is told where nothing can be asked.
 pub(super) enum From {
-    /// A panel: the status line tells.
-    Panel,
+    /// Something pressed in a panel: the status line tells.
+    Panel(Box<Stand>),
     /// The navigator's dialog, by its number: it keeps what was typed, and
     /// tells.
     Dialog(u64),
@@ -134,6 +133,9 @@ pub(super) struct Knock {
     panel: u64,
     pub(super) account: usize,
     place: Place,
+    /// The room the question is about: an alias may lead to another one by
+    /// the time the user agrees.
+    room: Option<RoomKey>,
     /// The room's name, where its homeserver gave one. Text other people
     /// wrote.
     pub(super) name: Option<String>,
@@ -178,6 +180,14 @@ impl KnockUi {
         self.question.take_if(|q| !live.contains(&q.panel));
     }
 
+    /// Forgets what became of the requests of `account` to join the rooms it
+    /// is in by now, of which `joined` tells: an invitation that comes after
+    /// it left such a room again answers no request.
+    pub(super) fn over(&mut self, account: usize, joined: impl Fn(RoomKey) -> bool) {
+        self.answered
+            .retain(|(a, room), _| *a != account || !joined(*room));
+    }
+
     /// Forgets the removed account `account`.
     pub(super) fn forget_account(&mut self, account: usize) {
         self.question.take_if(|q| q.account == account);
@@ -206,6 +216,11 @@ pub struct KnockSnap {
     /// How many characters the reason has.
     pub reason_chars: usize,
 }
+
+/// What the status line says where the question would break into what the
+/// user does by now.
+const GONE_ON: &str = "Refused: you went on to something else before the homeserver answered; ask \
+                       to join again";
 
 /// What the status line says where there is nothing to ask; `None` where the
 /// room opens instead.
@@ -243,6 +258,13 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         cx.notify();
+        // The answer to a join may have come late already.
+        if let From::Panel(stand) = &wish.from
+            && !self.stands(stand, window, cx)
+        {
+            self.status = Some(StatusLine::refused(GONE_ON));
+            return;
+        }
         let (done, answer) = look_reply();
         let command = Command::Knock(KnockCommand::Look {
             place: wish.place.clone(),
@@ -253,7 +275,6 @@ impl Workspace {
             self.tell_no_knock(&wish.from, "the account has stopped");
             return;
         }
-        let at = self.panel_numbered(wish.panel).map(|p| self.panel_at(p));
         self.status = Some("Asking the homeserver about the room…".into());
         self.knocking.pending += 1;
         self.data_revision += 1;
@@ -264,7 +285,7 @@ impl Workspace {
                 this.status = None;
                 this.data_revision += 1;
                 cx.notify();
-                this.looked_at_room(wish, at, looked, window, cx);
+                this.looked_at_room(wish, looked, window, cx);
             });
         })
         .detach();
@@ -288,7 +309,7 @@ impl Workspace {
             From::Command { .. } => {
                 self.status = Some(StatusLine::failed(format!("/knock: {why}")));
             }
-            From::Panel => {
+            From::Panel(_) => {
                 self.status = Some(StatusLine::failed(super::create_join::sentence(why)));
             }
         }
@@ -299,7 +320,6 @@ impl Workspace {
     fn looked_at_room(
         &mut self,
         wish: Wish,
-        at: Option<PanelAt>,
         looked: Option<LookOutcome>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -321,17 +341,10 @@ impl Workspace {
                 .create
                 .as_ref()
                 .is_some_and(|dialog| dialog.id == *id),
-            From::Panel => {
-                at.is_some_and(|at| self.shows(at) && self.layout.focused_panel() == at.panel)
-                    && !self.holds_the_keys()
-                    && !self.question_waits(wish.panel)
-            }
+            From::Panel(stand) => self.stands(stand, window, cx),
         };
         if !stays {
-            self.status = Some(StatusLine::refused(
-                "Refused: you went on to something else before the homeserver answered; ask to \
-                 join again",
-            ));
+            self.status = Some(StatusLine::refused(GONE_ON));
             return;
         }
         if looked.way == WayIn::Ask {
@@ -353,7 +366,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) -> (bool, bool) {
         match from {
-            From::Panel => (false, false),
+            From::Panel(_) => (false, false),
             From::Dialog(_) => {
                 self.navigator.create = None;
                 (false, false)
@@ -393,6 +406,7 @@ impl Workspace {
             panel: wish.panel,
             account: wish.account,
             place: wish.place,
+            room: looked.room,
             name: looked.name,
             reason,
             sending: false,
@@ -427,7 +441,7 @@ impl Workspace {
             place: Place::Room(room),
             join_refused: true,
             reason: String::new(),
-            from: From::Panel,
+            from: From::Panel(Box::new(self.stand(panel, window, cx))),
         };
         self.ask_to_knock(wish, window, cx);
     }
@@ -515,6 +529,7 @@ impl Workspace {
         let (done, answer) = knock_reply();
         let command = Command::Knock(KnockCommand::Ask {
             place: question.place.clone(),
+            named: question.room,
             reason: question.reason.clone().read(cx).value().trim().to_owned(),
             confirmed: true,
             done,
@@ -602,6 +617,16 @@ impl Workspace {
             .insert((account, answered.room), answered);
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// After a change of `account`'s list of rooms.
+    pub(super) fn forget_answers_of_joined(&mut self, account: usize) {
+        let Some(model) = self.accounts.get(account) else {
+            return;
+        };
+        self.knocking.over(account, |room| {
+            Self::timeline_entry(model, room).is_some_and(|e| e.membership == Membership::Joined)
+        });
     }
 
     /// Whether `account` asked to join `room` and was let in, for the page

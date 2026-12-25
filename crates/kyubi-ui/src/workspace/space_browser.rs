@@ -78,6 +78,7 @@ use super::space_rows::{BrowserRow, dotted, members_text, standing};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::timeline_view::click_all;
+use super::typed_in::Stand;
 use super::{PanelKind, Workspace, move_in};
 use crate::a11y::Pressable as _;
 use crate::accounts::{Reader, Text};
@@ -1565,7 +1566,7 @@ impl Workspace {
         let (account, list) = (ui.account, ui.list_of(room));
         match way_of(child) {
             WayIn::Ask => {
-                return self.knock_child(context, account, (room, list), false, window, cx);
+                return self.knock_child(context, account, (room, list), None, window, cx);
             }
             WayIn::Waiting => {
                 return self.open_room(account, room, OpenKind::Target, window, cx);
@@ -1590,7 +1591,8 @@ impl Workspace {
         context: u64,
         account: usize,
         (room, list): (RoomKey, HeldBy),
-        join_refused: bool,
+        // Where the user was when they pressed Join, if a join was refused.
+        refused: Option<Stand>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
@@ -1608,9 +1610,11 @@ impl Workspace {
             panel: panel.raw(),
             account,
             place: Place::Child { browser, room },
-            join_refused,
+            join_refused: refused.is_some(),
             reason: String::new(),
-            from: From::Panel,
+            from: From::Panel(Box::new(
+                refused.unwrap_or_else(|| self.stand(panel, window, cx)),
+            )),
         };
         self.ask_to_knock(wish, window, cx);
     }
@@ -1667,6 +1671,9 @@ impl Workspace {
         }
         self.data_revision += 1;
         cx.notify();
+        let stand = self
+            .browser_panel(context)
+            .map(|p| self.stand(p, window, cx));
         cx.spawn_in(window, async move |this, cx| {
             let outcome = joined.await;
             let _updated = this.in_place(cx, |this, window, cx| {
@@ -1675,8 +1682,8 @@ impl Workspace {
                 match outcome {
                     Ok(Ok(())) => this.notice = Some("Joined".into()),
                     // It may be a room that takes requests to join.
-                    Ok(Err(HierarchyError::Forbidden)) => {
-                        this.knock_child(context, account, (room, list), true, window, cx);
+                    Ok(Err(HierarchyError::Forbidden)) if stand.is_some() => {
+                        this.knock_child(context, account, (room, list), stand, window, cx);
                     }
                     _ => this.status = Some(StatusLine::failed("Join failed")),
                 }

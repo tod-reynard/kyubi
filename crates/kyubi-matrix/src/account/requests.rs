@@ -55,7 +55,7 @@ use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, membership};
 use super::knocking;
-use super::membership::note_out;
+use super::membership::note_state;
 use super::moderation::{Rights, Standing};
 use super::notify::{ProfileIds, not_after_now, settings_of};
 use super::read_only::ReadOnly;
@@ -192,6 +192,8 @@ enum Heard {
     Asked(OwnedRoomId),
     /// This account withdrew its request.
     Withdrawn(OwnedRoomId),
+    /// A setting changed: a room may be read-only now, or no more.
+    Settings,
 }
 
 /// What the task needs.
@@ -251,6 +253,11 @@ impl Requests {
     /// The room list is complete for this run.
     pub(super) fn loaded(&self) {
         let _gone = self.heard.send(Heard::Loaded);
+    }
+
+    /// A setting of the account or of one of its rooms changed.
+    pub(super) fn settings_changed(&self) {
+        let _gone = self.heard.send(Heard::Settings);
     }
 
     /// The way to tell of the account's own requests.
@@ -359,7 +366,7 @@ const SOON_MS: u64 = 10_000;
 /// to runs out, 30 s (seen on 2026-12-23).
 const DOUBT_MS: u64 = if cfg!(test) { 300 } else { 45_000 };
 
-/// How long between two such looks while a request waits.
+/// How long between two looks at all requests that wait.
 const LATER_MS: u64 = 3_600_000;
 
 /// The account's own requests to join, and when the homeserver is next
@@ -372,22 +379,39 @@ struct Mine {
     doubted: HashMap<OwnedRoomId, u64>,
     /// Those asked for here, which no sync has told of yet.
     untold: HashSet<OwnedRoomId>,
-    /// When it is asked next.
+    /// Those to be asked about before the next look at all of them.
+    soon: HashSet<OwnedRoomId>,
+    /// When it is asked about those next.
     look: Option<u64>,
+    /// When it is asked about all of them next.
+    look_at_all: Option<u64>,
 }
 
 impl Mine {
-    /// Has the homeserver asked `after` that time, or sooner where that is
-    /// planned.
-    fn look_in(&mut self, now: u64, after: u64) {
+    /// Has the homeserver asked about `room` `after` that time, or sooner
+    /// where such a look is planned.
+    fn look_at(&mut self, room: OwnedRoomId, now: u64, after: u64) {
+        self.soon.insert(room);
         let then = now.saturating_add(after);
         self.look = Some(self.look.map_or(then, |look| look.min(then)));
+    }
+
+    /// The rooms to ask about now.
+    fn due(&mut self, now: u64) -> Vec<OwnedRoomId> {
+        self.look = None;
+        let soon = std::mem::take(&mut self.soon);
+        if self.look_at_all.is_some_and(|at| at <= now) {
+            self.look_at_all = Some(now.saturating_add(LATER_MS));
+            return self.rooms.iter().cloned().collect();
+        }
+        self.rooms.intersection(&soon).cloned().collect()
     }
 
     fn done(&mut self, room: &OwnedRoomId) {
         self.rooms.remove(room);
         self.doubted.remove(room);
         self.untold.remove(room);
+        self.soon.remove(room);
     }
 }
 
@@ -420,7 +444,9 @@ async fn follow(
             .collect(),
         doubted: HashMap::new(),
         untold: HashSet::new(),
+        soon: HashSet::new(),
         look: None,
+        look_at_all: None,
     };
     while !parts.events.is_closed() {
         let next = rooms
@@ -428,6 +454,7 @@ async fn follow(
             .filter_map(|(room, kept)| Some((kept.due?, room.clone())))
             .min();
         let due = until(clock, next.as_ref().map(|(at, _)| *at));
+        let look = mine.look.into_iter().chain(mine.look_at_all).min();
         tokio::select! {
             biased;
             update = updates.recv() => match update {
@@ -453,7 +480,7 @@ async fn follow(
                 None => return,
                 Some(Heard::Loaded) => {
                     loaded = true;
-                    mine.look = Some(now());
+                    mine.look_at_all = Some(now());
                     for room in parts.client.joined_rooms() {
                         let kept = rooms.entry(room.room_id().to_owned()).or_default();
                         kept.due = Some(now());
@@ -465,18 +492,20 @@ async fn follow(
                 }
                 Some(Heard::Asked(room)) => {
                     mine.doubted.remove(&room);
-                    mine.untold.insert(room.clone());
-                    mine.rooms.insert(room);
-                    mine.look_in(now(), SOON_MS);
+                    // The sync can be faster than the answer to the request.
+                    if mine.rooms.insert(room.clone()) {
+                        mine.untold.insert(room.clone());
+                    }
+                    mine.look_at(room, now(), SOON_MS);
                 }
                 Some(Heard::Withdrawn(room)) => mine.done(&room),
-            },
-            () = until(clock, mine.look) => {
-                mine.look = Some(now().saturating_add(LATER_MS));
-                look_after(&parts, &mut mine, &heard, &now).await;
-                if !mine.doubted.is_empty() {
-                    mine.look_in(now(), DOUBT_MS);
+                Some(Heard::Settings) if loaded => {
+                    settings_changed(&parts, &mut rooms, now()).await;
                 }
+                Some(Heard::Settings) => {}
+            },
+            () = until(clock, look) => {
+                look_after(&parts, &mut mine, &heard, &now).await;
             }
             () = due => {
                 if let Some((_, room)) = next {
@@ -510,6 +539,23 @@ fn change(
     let kept = rooms.entry(room.clone()).or_default();
     if kept.due.is_none() {
         kept.due = Some(now.saturating_add(read_wait(kept.read, now)));
+    }
+}
+
+/// Has those rooms read again that a changed setting made read-only, or no
+/// longer so. No other room's list depends on a setting. Whoever is found
+/// has asked before, so the user is not notified of them.
+async fn settings_changed(parts: &Parts, rooms: &mut HashMap<OwnedRoomId, Kept>, now: u64) {
+    for room in parts.client.joined_rooms() {
+        let id = room.room_id().to_owned();
+        let followed = rooms.get(&id).is_some_and(|kept| kept.followed);
+        if (followed || takes_requests(&parts.client, &id))
+            && parts.read_only.holds(&room).await == followed
+        {
+            let kept = rooms.entry(id).or_default();
+            kept.due = Some(now);
+            kept.start = true;
+        }
     }
 }
 
@@ -652,14 +698,19 @@ async fn read(parts: &Parts, id: &OwnedRoomId, start: bool, followed: bool) -> R
     }
     let mut asking: Vec<_> = asking.into_iter().map(Some).collect();
     let times: Vec<u64> = asking.iter().flatten().map(|(_, (at, ..))| *at).collect();
-    let mut told: Vec<(u64, u64)> = asking
+    let mut told: Vec<(u64, &OwnedUserId)> = asking
         .iter()
         .flatten()
         .filter(|(_, (_, _, listing, _))| matches!(listing, Listing::Told))
-        .map(|(user, (at, ..))| (*at, parts.shared_user(user)))
+        .map(|(user, (at, ..))| (*at, user))
         .collect();
     told.sort_unstable_by(|a, b| b.cmp(a));
     told.truncate(MOST_SEEN);
+    // Only those get a number, which the profile keeps while it runs.
+    let told: Vec<u64> = told
+        .into_iter()
+        .map(|(_, user)| parts.shared_user(user))
+        .collect();
     let people: Vec<Request> = newest(&times)
         .into_iter()
         .filter_map(|n| asking.get_mut(n)?.take())
@@ -695,7 +746,7 @@ async fn read(parts: &Parts, id: &OwnedRoomId, start: bool, followed: bool) -> R
         room: parts.keys.room(id),
         shared: parts.shared_room(id),
         people,
-        told: told.into_iter().map(|(_, user)| user).collect(),
+        told,
         total: times.len(),
         start,
         notices,
@@ -720,44 +771,64 @@ async fn settle(parts: &Parts, mine: &mut Mine, update: &RoomUpdates) {
     settle_these(parts, mine, changed).await;
 }
 
-/// Asks the homeserver about each request that waits, and settles those it
-/// says are over. Stops where the account asked or withdrew meanwhile, so
-/// that no answer to an earlier request is taken for one to the next.
+/// The client's word for a membership.
+const fn state_of(membership: Membership) -> RoomState {
+    match membership {
+        Membership::Joined => RoomState::Joined,
+        Membership::Invited => RoomState::Invited,
+        Membership::Knocked => RoomState::Knocked,
+        Membership::Left => RoomState::Left,
+        Membership::Banned => RoomState::Banned,
+    }
+}
+
+/// Asks the homeserver about the requests whose turn it is, and settles
+/// those that it says are over and no sync has told of. That can be a
+/// refusal of which it tells no connection, or an answer that a sync brought
+/// before the reply to the request itself, which then put the request in the
+/// answer's place in the store. Leaves a room alone where something came
+/// meanwhile, so that no answer to an earlier request is taken for one to
+/// the next.
 async fn look_after(
     parts: &Parts,
     mine: &mut Mine,
     heard: &mpsc::UnboundedReceiver<Heard>,
     now: &impl Fn() -> u64,
 ) {
-    for id in mine.rooms.iter().cloned().collect::<Vec<_>>() {
+    for id in mine.due(now()) {
         let Some(room) = parts.client.get_room(&id) else {
             continue;
         };
-        if room.state() != RoomState::Knocked {
+        let held = room.state();
+        // A sync brought what it is now, but for what it told of the time
+        // before the request.
+        if held != RoomState::Knocked && !mine.untold.contains(&id) {
+            mine.doubted.remove(&id);
             continue;
         }
-        let banned = match knocking::now_in(&parts.client, &room).await {
-            Some(Membership::Left) => false,
-            Some(Membership::Banned) => true,
-            // It waits, or the sync brings what it is now.
-            _ => {
+        let says = match knocking::now_in(&parts.client, &room).await {
+            Some(Membership::Knocked) | None => {
                 mine.doubted.remove(&id);
                 continue;
             }
+            Some(says) => says,
         };
-        if !heard.is_empty() || room.state() != RoomState::Knocked {
+        if !heard.is_empty() || room.state() != held {
+            mine.look_at(id, now(), DOUBT_MS);
             continue;
         }
         // At first the sync may only be late.
         let since = *mine.doubted.entry(id.clone()).or_insert_with(now);
         if now().saturating_sub(since) < DOUBT_MS {
+            mine.look_at(id, now(), DOUBT_MS);
             continue;
         }
-        if note_out(&room, banned).await.is_ok() {
+        let noted = note_state(&room, |state| state == held, state_of(says)).await;
+        if noted.is_ok() && room.state() == state_of(says) {
             // The event the client holds of the account is of an earlier
             // change: nothing says who ended this one.
             mine.done(&id);
-            tell(parts, &id, membership(room.state()), (None, None));
+            tell(parts, &id, says, (None, None));
         }
     }
 }

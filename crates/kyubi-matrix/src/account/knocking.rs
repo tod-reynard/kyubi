@@ -83,6 +83,9 @@ pub enum KnockCommand {
     Ask {
         /// The room.
         place: Place,
+        /// The room the user was asked about, as the look gave it. A
+        /// request goes to no other: an alias can change hands meanwhile.
+        named: Option<RoomKey>,
         /// The reason, as it was typed.
         reason: String,
         /// Whether the user agreed to ask in this room with this reason.
@@ -162,6 +165,9 @@ pub enum KnockError {
     /// The link names no room, or the account does not know the room.
     #[error("no such room was found")]
     UnknownRoom,
+    /// The address leads to another room than the one asked about.
+    #[error("the address leads to another room now; ask again")]
+    OtherRoom,
     /// The homeserver does not allow it: the room takes no requests.
     #[error("the room does not take requests to join from this account")]
     NotAllowed,
@@ -191,6 +197,7 @@ impl KnockError {
             Self::ReasonTooLong => "reason_too_long",
             Self::Unconfirmed => "unconfirmed",
             Self::UnknownRoom => "unknown_room",
+            Self::OtherRoom => "other_room",
             Self::NotAllowed => "not_allowed",
             Self::TooManyTries => "too_many_tries",
             Self::Refused => "refused",
@@ -401,7 +408,9 @@ async fn room_id(client: &Client, target: &mut Target) -> Result<OwnedRoomId, Kn
 const MOST_SERVERS: usize = 5;
 
 /// Sends the request `permit` stands for (inventory row 61): the one place
-/// that asks to join.
+/// that asks to join. After a 429 or a server error matrix-sdk 0.20.1 sends
+/// it again by itself, until [`ASK_WAITS`] is over; its `knock` takes no
+/// request configuration, and only that call notes the room in the store.
 #[expect(
     clippy::disallowed_methods,
     reason = "the sanctioned site: under the core's permit (D740)"
@@ -431,10 +440,14 @@ async fn ask(
     client: &Client,
     keys: &Keys,
     mut target: Target,
+    named: Option<RoomKey>,
     reason: &str,
     confirmed: bool,
 ) -> KnockOutcome {
     let id = room_id(client, &mut target).await?;
+    if named.is_some_and(|named| named != keys.room(&id)) {
+        return Err(KnockError::OtherRoom);
+    }
     let membership = held(client, &id);
     match knock_step(keys.room(&id).0, membership, reason, confirmed) {
         KnockStep::Refuse(refusal) => Err(KnockError::refused(refusal)),
@@ -470,13 +483,14 @@ pub(super) async fn run(
             let _gone = done.send(outcome);
         }
         KnockCommand::Ask {
+            named,
             reason,
             confirmed,
             done,
             ..
         } => {
             let outcome = match target {
-                Some(target) => ask(client, keys, target, &reason, confirmed).await,
+                Some(target) => ask(client, keys, target, named, &reason, confirmed).await,
                 None => Err(KnockError::UnknownRoom),
             };
             tracing::info!(

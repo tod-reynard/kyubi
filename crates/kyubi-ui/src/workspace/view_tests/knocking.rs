@@ -15,7 +15,7 @@ use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::knocking::{Outcome, WayIn};
 use kyubi_core::layout::OpenKind;
 use kyubi_core::levels::{Level, LevelFrom, RoomLevel};
-use kyubi_core::moderation::{Act, Needs, Own, Power};
+use kyubi_core::moderation::{Act, ActQuestion, Needs, Own, Power};
 use kyubi_core::notify::{ContentLevel, NotifySettings};
 use kyubi_core::quiet::QuietHours;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command, Tab};
@@ -26,11 +26,11 @@ use kyubi_matrix::account::knocking::{
 use kyubi_matrix::account::links::{LinkCommand, LinkError, LinkOutcome};
 use kyubi_matrix::account::members::{self, Member, MembersEvent};
 use kyubi_matrix::account::membership::{MembershipAsk, MembershipChange};
-use kyubi_matrix::account::moderation::{Batch, ModerationCommand, Rights};
+use kyubi_matrix::account::moderation::{Answer, Batch, ModerationCommand, Rights};
 use kyubi_matrix::account::requests::{Answered, Notices, Request, RoomRequests};
 use kyubi_matrix::account::rows::{Membership, Person, RoomEntry, RoomKey, UserKey};
 use kyubi_matrix::storage::AcctId;
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 
 use super::{click, workspace};
 use crate::accounts::composer;
@@ -47,6 +47,10 @@ struct Asked {
     links: Vec<(String, oneshot::Sender<LinkOutcome>)>,
     withdrawn: usize,
     batches: Vec<Batch>,
+    /// Who is told what came of the batches.
+    answers: Vec<mpsc::UnboundedSender<(usize, Answer)>>,
+    /// The room each request was agreed to for.
+    named: Vec<Option<RoomKey>>,
 }
 
 struct Keeping {
@@ -69,10 +73,14 @@ impl AccountHandle for Keeping {
             }) => asked.looks.push((place, join_refused, done)),
             Command::Knock(KnockCommand::Ask {
                 place,
+                named,
                 reason,
                 confirmed,
                 done,
-            }) => asked.knocks.push((place, reason, confirmed, done)),
+            }) => {
+                asked.named.push(named);
+                asked.knocks.push((place, reason, confirmed, done));
+            }
             Command::Links(LinkCommand::Open { href, done, .. }) => {
                 asked.links.push((href, done));
             }
@@ -81,8 +89,12 @@ impl AccountHandle for Keeping {
                 let _answered = change.done.send(Ok(MembershipChange::Left));
             }
             Command::Moderation(
-                ModerationCommand::Plan { batch, .. } | ModerationCommand::Act { batch, .. },
-            ) => asked.batches.push(batch),
+                ModerationCommand::Plan { batch, answers, .. }
+                | ModerationCommand::Act { batch, answers, .. },
+            ) => {
+                asked.batches.push(batch);
+                asked.answers.push(answers);
+            }
             _ => {}
         }
         Ok(())
@@ -193,7 +205,7 @@ impl<'a> Window<'a> {
         });
         done.send(Ok(Looked {
             room: Some(DOOR),
-            name: Some("Garden".to_owned()),
+            name: Some("Garden\u{202e}".to_owned()),
             way,
         }))
         .expect("the window waits");
@@ -281,6 +293,9 @@ fn a_command_asks_before_it_knocks(cx: &mut TestAppContext) {
     assert!(href.contains("far") && href.contains("one.example"));
     assert!(!refused);
     let question = w.question().expect("the question");
+    let said = tree(&mut w);
+    assert!(said.contains("Ask to join Garden"), "{said}");
+    assert!(!said.contains('\u{202e}'), "nothing turns the text around");
     assert!(question.named && !question.sending);
     assert_eq!(question.reason_chars, "We met at the fair".chars().count());
     w.keys("enter");
@@ -291,6 +306,8 @@ fn a_command_asks_before_it_knocks(cx: &mut TestAppContext) {
     w.keys("y");
     let (_, reason, confirmed) = w.knocked(Ok(DOOR));
     assert_eq!((reason.as_str(), confirmed), ("We met at the fair", true));
+    // The one looked at, which an address may not lead to any more.
+    assert_eq!(w.asked(|asked| asked.named.pop()), Some(Some(DOOR)));
     assert!(w.question().is_none());
     w.rooms(&[(HOME, Membership::Joined), (DOOR, Membership::Knocked)]);
     assert_eq!(w.page(), (Some(DOOR), Some(("asked", None))));
@@ -427,6 +444,80 @@ fn a_late_answer_takes_no_keys(cx: &mut TestAppContext) {
     w.looked(WayIn::Ask);
     assert!(w.question().is_none());
     assert!(w.said().contains("went on to something else"));
+}
+
+/// A link the user pressed leads to the question only where they stay: once
+/// they have begun to type, neither the refused join nor the homeserver's
+/// word about the room takes their keys, and a `y` stays text.
+#[gpui::test]
+fn a_link_asks_nobody_who_has_begun_to_type(cx: &mut TestAppContext) {
+    const LINK: &str = "https://matrix.to/#/#garden:example.org";
+    let mut w = Window::new(cx);
+    let press = |w: &mut Window<'_>| {
+        w.workspace.update_in(w.cx, |ws, window, cx| {
+            ws.sync_focus(window, cx);
+            let panel = ws.layout.focused_panel().raw();
+            ws.send_link(panel, 0, LINK.to_owned(), true, window, cx);
+        });
+        w.cx.run_until_parked();
+    };
+    let refuse = |w: &mut Window<'_>| {
+        let (_, done) = w.asked(|asked| asked.links.pop()).expect("a join");
+        done.send(Err(LinkError::JoinForbidden)).expect("it waits");
+        w.cx.run_until_parked();
+    };
+    let write = |w: &mut Window<'_>, text: &str| {
+        w.workspace.update_in(w.cx, |ws, window, cx| {
+            let at = ws.messages_at(ws.layout.focused_panel());
+            ws.focus_composer_at(at.expect("a composer"), window, cx);
+        });
+        w.cx.run_until_parked();
+        w.typed(text);
+    };
+    press(&mut w);
+    refuse(&mut w);
+    assert_eq!(w.looked(WayIn::Ask), (Place::Link(LINK.to_owned()), true));
+    assert!(w.question().is_some(), "who stayed is asked");
+    w.keys("n");
+
+    // While the join was under way.
+    press(&mut w);
+    write(&mut w, "oka");
+    refuse(&mut w);
+    assert!(w.asked(|asked| asked.looks.is_empty()));
+    assert!(w.said().contains("went on to something else"));
+
+    // While the homeserver was asked about the room.
+    press(&mut w);
+    refuse(&mut w);
+    write(&mut w, "y");
+    w.looked(WayIn::Ask);
+    assert!(w.question().is_none());
+    w.typed("y");
+    assert!(w.sent_nothing());
+    assert!(w.said().contains("went on to something else"));
+}
+
+/// What became of a request says nothing about an invitation that comes
+/// after the account was in the room.
+#[gpui::test]
+fn a_later_invitation_answers_no_request(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    let let_in = |w: &mut Window<'_>| w.workspace.update(w.cx, |ws, _| ws.was_let_in(0, DOOR));
+    w.rooms(&[(HOME, Membership::Joined), (DOOR, Membership::Knocked)]);
+    w.told(AccountEvent::Answered(Answered {
+        room: DOOR,
+        outcome: Outcome::LetIn,
+        reason: None,
+    }));
+    for (membership, answers) in [
+        (Membership::Invited, true),
+        (Membership::Joined, false),
+        (Membership::Invited, false),
+    ] {
+        w.rooms(&[(HOME, Membership::Joined), (DOOR, membership)]);
+        assert_eq!(let_in(&mut w), answers);
+    }
 }
 
 /// The page of a request that waits withdraws it; one that was turned down
@@ -580,6 +671,29 @@ fn a_notification_comes_once_until_the_user_looks(cx: &mut TestAppContext) {
     assert_eq!(w.requests().len(), 0);
 }
 
+/// Somebody new brings a notification again after the user has looked at a
+/// list that had nobody left on it.
+#[gpui::test]
+fn an_empty_list_can_be_looked_at(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    let count = |w: &mut Window<'_>| {
+        let (_, posted, withheld) = w.cx.update(|_, cx| crate::notify::counts(cx));
+        posted + withheld
+    };
+    let before = count(&mut w);
+    w.told(AccountEvent::Requests(asking(&[1], false)));
+    w.told(AccountEvent::Requests(asking(&[], false)));
+    assert_eq!(count(&mut w), before + 1);
+    w.workspace.update_in(w.cx, |ws, window, cx| {
+        window.activate_window();
+        ws.open_requests(0, HOME, window, cx);
+    });
+    w.cx.run_until_parked();
+    w.open(HOME);
+    w.told(AccountEvent::Requests(asking(&[2], false)));
+    assert_eq!(count(&mut w), before + 2);
+}
+
 /// An answer goes the one way acts on people go, in the request's room, to
 /// those alone who still ask.
 #[gpui::test]
@@ -604,7 +718,7 @@ fn requests_are_answered_as_people_are_acted_on(cx: &mut TestAppContext) {
 
 /// The members view on those who ask to join `HOME`, one of them with a
 /// reason, for an account whose power there is `power`.
-fn members_asking<'a>(cx: &'a mut TestAppContext, power: i64) -> Window<'a> {
+fn members_asking(cx: &mut TestAppContext, power: i64) -> Window<'_> {
     let mut w = Window::new(cx);
     w.told(AccountEvent::Requests(asking(&[1], true)));
     w.workspace.update_in(w.cx, |ws, window, cx| {
@@ -671,6 +785,38 @@ fn a_row_turns_down_who_asks(cx: &mut TestAppContext) {
     let batch = w.asked(|asked| asked.batches.pop()).expect("one batch");
     assert_eq!(batch.act, Act::Remove);
     assert_eq!(batch.pairs.len(), 1);
+}
+
+/// The question says what the act is for the person as they are now: who
+/// has joined since the list came is removed, not turned down.
+#[gpui::test]
+fn the_question_names_the_act_as_it_is_now(cx: &mut TestAppContext) {
+    use kyubi_core::room_list::Membership as Now;
+    for (now, title) in [
+        (Now::Knocked, "Turn down Guest"),
+        (Now::Joined, "Remove Guest"),
+    ] {
+        let mut w = members_asking(cx, 100);
+        click(w.cx, ".member.1.remove");
+        let answers = w.asked(|asked| asked.answers.pop()).expect("one batch");
+        let question = ActQuestion {
+            room: HOME.0,
+            user: 1,
+            act: Act::Remove,
+            membership: Some(now),
+            lasting: None,
+        };
+        answers.send((0, Answer::Asks(question))).expect("it waits");
+        drop(answers);
+        w.cx.run_until_parked();
+        let said = tree(&mut w);
+        assert!(said.contains(title), "{said}");
+        assert_eq!(
+            said.contains("They can ask again."),
+            now == Now::Knocked,
+            "{said}"
+        );
+    }
 }
 
 /// An account that may only invite has no button to turn people down.

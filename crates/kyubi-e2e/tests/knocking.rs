@@ -71,6 +71,7 @@ async fn knock(kyubi: &Kyubi, place: Place, reason: &str) -> KnockOutcome {
         .handle
         .command(Command::Knock(KnockCommand::Ask {
             place,
+            named: None,
             reason: reason.to_owned(),
             confirmed: true,
             done,

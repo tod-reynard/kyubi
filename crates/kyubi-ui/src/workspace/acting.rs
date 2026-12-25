@@ -859,6 +859,18 @@ impl Workspace {
             .listed
             .iter()
             .any(|l| matches!(l.answer, Some(Answer::Asks(_))));
+        // The question speaks of what each person is now, as the core judged
+        // it, and not of what the list said: somebody who has joined
+        // meanwhile would be removed, not turned down.
+        let knocks = |l: &Listed| match l.answer {
+            Some(Answer::Asks(q)) => Some(q.membership == Some(Membership::Knocked)),
+            _ => None,
+        };
+        if question.listed.iter().any(|l| knocks(l) == Some(false)) {
+            question.asking = false;
+        } else if question.listed.iter().all(|l| knocks(l) == Some(true)) {
+            question.asking = true;
+        }
         question.stage = if dry || asks {
             Stage::Asked
         } else {

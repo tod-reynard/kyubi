@@ -7,6 +7,8 @@
 //! its own request. Every identifier is synthetic.
 
 use std::future::Future;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use matrix_sdk::ruma::events::{AnyStrippedStateEvent, AnySyncStateEvent};
 use matrix_sdk::ruma::serde::Raw;
@@ -73,6 +75,10 @@ fn state(kind: &str, content: &Value) -> Value {
 
 impl Following {
     async fn new() -> Self {
+        Self::with(None).await
+    }
+
+    async fn with(lookups: Option<RoomSettingsLookups>) -> Self {
         let server = MatrixMockServer::new().await;
         let client = server.client_builder().build().await;
         server.mock_room_state_encryption().plain().mount().await;
@@ -85,7 +91,7 @@ impl Following {
             keys: keys.clone(),
             ids: None,
             lookups: None,
-            read_only: ReadOnly::new(client.clone(), keys.clone(), acct, None),
+            read_only: ReadOnly::new(client.clone(), keys.clone(), acct, lookups),
             events,
         });
         Self {
@@ -199,6 +205,26 @@ impl Following {
         let own: Raw<AnyStrippedStateEvent> = Raw::new(&own).expect("an event").cast_unchecked();
         let room = KnockedRoomBuilder::new(tea()).add_state_event(own);
         self.server.sync_room(&self.client, room).await;
+    }
+
+    /// The homeserver says that the account's membership is `membership`.
+    async fn summary(&self, membership: &str) {
+        Mock::given(method("GET"))
+            .and(path_regex("summary"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "room_id": tea(), "guest_can_join": false, "num_joined_members": 1,
+                "world_readable": false, "join_rule": "knock", "membership": membership,
+            })))
+            .mount(self.server.server())
+            .await;
+    }
+
+    /// How often the homeserver was asked for the account's membership.
+    async fn looks(&self) -> usize {
+        let all = self.server.server().received_requests().await;
+        let all = all.unwrap_or_default();
+        let looks = all.iter().filter(|r| r.url.path().contains("summary"));
+        looks.count()
     }
 
     /// The account is out of the room by a change `sender` made.
@@ -375,14 +401,7 @@ async fn a_request_that_ended_unseen_is_noticed() {
         f.out("leave", HOST, "Full").await;
         assert_eq!(f.answered().await.0, "turned_down");
         f.knocked().await;
-        Mock::given(method("GET"))
-            .and(path_regex("summary"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "room_id": tea(), "guest_can_join": false, "num_joined_members": 1,
-                "world_readable": false, "join_rule": "knock", "membership": says,
-            })))
-            .mount(f.server.server())
-            .await;
+        f.summary(says).await;
         f.requests.loaded();
         assert_eq!(f.answered().await, (told, None));
         let state = f.client.get_room(tea()).expect("known").state();
@@ -398,14 +417,7 @@ async fn a_request_that_waits_is_left_alone() {
         let mut f = Following::new().await;
         f.knocked().await;
         if let Some(says) = says {
-            Mock::given(method("GET"))
-                .and(path_regex("summary"))
-                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                    "room_id": tea(), "guest_can_join": false, "num_joined_members": 1,
-                    "world_readable": false, "join_rule": "knock", "membership": says,
-                })))
-                .mount(f.server.server())
-                .await;
+            f.summary(says).await;
         }
         f.requests.loaded();
         f.quiet().await;
@@ -419,8 +431,12 @@ async fn a_request_that_waits_is_left_alone() {
 #[tokio::test]
 async fn a_late_word_of_an_earlier_leave_is_no_answer() {
     let mut f = Following::new().await;
-    f.knocked().await;
     let me = f.me();
+    f.out("leave", &me, "").await;
+    // As the SDK does once its request to join is answered.
+    let room = f.client.get_room(tea()).expect("known");
+    let noted = note_state(&room, |_| true, RoomState::Knocked).await;
+    assert!(noted.expect("a store"));
     f.requests.own().asked(f.keys.room(tea()));
     tokio::task::yield_now().await;
     f.out("leave", &me, "").await;
@@ -447,4 +463,77 @@ async fn a_request_taken_back_is_no_refusal() {
     f.quiet().await;
     f.out("leave", &me, "").await;
     f.quiet().await;
+}
+
+/// An answer can come by the sync before the reply to the request itself,
+/// which then stands in the store in its place. The homeserver's word
+/// settles it, after the time in which the sync may only be late.
+#[tokio::test]
+async fn an_answer_faster_than_the_reply_is_noticed() {
+    for (says, told, state) in [
+        ("invite", "let_in", RoomState::Invited),
+        ("join", "joined", RoomState::Joined),
+    ] {
+        let mut f = Following::new().await;
+        f.knocked().await;
+        f.summary(says).await;
+        f.requests.loaded();
+        assert_eq!(f.answered().await, (told, None));
+        assert_eq!(f.client.get_room(tea()).expect("known").state(), state);
+        assert_eq!(f.looks().await, 2, "asked again before it is told");
+        f.quiet().await;
+        assert_eq!(f.looks().await, 2, "and not after");
+    }
+}
+
+/// The sync told of the request before the task heard that it went out: an
+/// end that the account made elsewhere is told, and not taken for the word
+/// of a sync that is behind.
+#[tokio::test]
+async fn a_request_the_sync_told_first_ends_as_any_other() {
+    let mut f = Following::new().await;
+    f.knocked().await;
+    f.quiet().await;
+    f.requests.own().asked(f.keys.room(tea()));
+    f.quiet().await;
+    let me = f.me();
+    f.out("leave", &me, "").await;
+    assert_eq!(f.answered().await.0, "withdrawn");
+}
+
+/// A room that a setting makes read-only has no list any more, and has one
+/// again, which is no news, when the setting goes. Nothing is asked of the
+/// homeserver for a setting that changes nothing here.
+#[tokio::test]
+async fn a_changed_setting_takes_the_list_away_and_back() {
+    let read_only = Arc::new(AtomicBool::new(false));
+    let now = Arc::clone(&read_only);
+    let (route, mut asked) = RoomSettingsLookups::channel();
+    tokio::spawn(async move {
+        while let Some(request) = asked.recv().await {
+            if let Some(lookup) = request.into_lookup() {
+                let value = json!(now.load(Ordering::Relaxed));
+                let answer = lookup.keys.iter().map(|_| Some(value.clone())).collect();
+                let _gone = lookup.reply.send(answer);
+            }
+        }
+    });
+    let mut f = Following::with(Some(route)).await;
+    f.joined("knock", 50).await;
+    f.asking(&[("@bo:hs.test", None, 1_000)]).await;
+    f.requests.loaded();
+    assert_eq!(f.list().await.total, 1);
+    f.requests.settings_changed();
+    f.quiet().await;
+    assert_eq!(f.reads().await, 1);
+
+    read_only.store(true, Ordering::Relaxed);
+    f.requests.settings_changed();
+    assert_eq!(f.list().await.total, 0);
+    assert_eq!(f.reads().await, 1, "it is not asked who asks");
+
+    read_only.store(false, Ordering::Relaxed);
+    f.requests.settings_changed();
+    let list = f.list().await;
+    assert_eq!((list.total, list.start), (1, true));
 }

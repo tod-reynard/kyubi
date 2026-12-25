@@ -28868,7 +28868,7 @@ matrix-sdk-base, read in their source at 0.20.1 on 2026-12-22:
   room either. A request the actor sends for `ThisRoomOnly`, or with a
   reason (D463), is no `/forget`, and the room stays in `m.direct`.
 - After a request of its own the actor sets the room's state to left in
-  the client's store, as the SDK does (`note_out`). Where that fails,
+  the client's store, as the SDK does (`note_state`). Where that fails,
   the room stays as it is until the next sync, and that the sync brings
   the new membership is an assumption: tuwunel does not do so on every
   connection (B752). `kyubi-e2e`'s `a_named_predecessor_is_never_left`

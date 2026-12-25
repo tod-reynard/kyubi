@@ -30,6 +30,8 @@ struct Asker {
     server: MatrixMockServer,
     client: Client,
     keys: Keys,
+    /// The room the user was asked about.
+    named: Cell<Option<RoomKey>>,
 }
 
 impl Asker {
@@ -40,6 +42,7 @@ impl Asker {
             server,
             client,
             keys: Keys::default(),
+            named: Cell::new(None),
         }
     }
 
@@ -87,6 +90,7 @@ impl Asker {
         let (done, answer) = knock_reply();
         let command = KnockCommand::Ask {
             place: place.clone(),
+            named: self.named.get(),
             reason: reason.to_owned(),
             confirmed,
             done,
@@ -263,6 +267,30 @@ async fn an_alias_is_looked_up_first() {
     let sent = asker.sent().await;
     assert_eq!(sent.len(), 1);
     assert!(sent[0].0.contains("s5.example") && !sent[0].0.contains("s6.example"));
+}
+
+/// An alias that leads to another room by the time the user agrees sends
+/// nothing: they were asked about the first.
+#[tokio::test]
+async fn a_moved_alias_asks_no_other_room() {
+    let asker = Asker::new().await;
+    asker
+        .server
+        .mock_room_directory_resolve_alias()
+        .ok(tea().as_str(), Vec::new())
+        .mount()
+        .await;
+    asker.server.mock_room_knock(tea()).ok(tea()).mount().await;
+    let other = asker.keys.room(room_id!("!other:hs.test"));
+    asker.named.set(Some(other));
+    assert_eq!(
+        asker.ask(link(ALIAS), "", true).await,
+        Err(KnockError::OtherRoom)
+    );
+    assert_eq!(asker.sent().await, []);
+    let same = asker.keys.room(tea());
+    asker.named.set(Some(same));
+    assert_eq!(asker.ask(link(ALIAS), "", true).await, Ok(same));
 }
 
 /// What the homeserver answers is told apart, and a request it refused is

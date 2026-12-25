@@ -3113,10 +3113,10 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::DiscardRoomSettings { done } => {
                 let _busy = actor.busy.raise();
                 let result = actor.rooms.discard().await;
-                actor.gate.refresh_room_settings();
+                actor.settings_changed();
                 let _answered = done.send(result);
             }
-            Command::RefreshRoomSettings => actor.gate.refresh_room_settings(),
+            Command::RefreshRoomSettings => actor.settings_changed(),
             Command::WatchSpaceSetting { key } => actor.watch_space_setting(key),
             Command::UnwatchRoomFacts { room } => actor.gate.unwatch(room),
             Command::StartServices { module, services } => {
@@ -3763,6 +3763,13 @@ impl Actor {
             .ok_or(RoomSettingsError::UnknownRoom)
     }
 
+    /// A setting of the account or of its rooms changed: what depends on one
+    /// is worked out again.
+    fn settings_changed(&self) {
+        self.gate.refresh_room_settings();
+        self.join_requests.settings_changed();
+    }
+
     /// [`Command::ChangeRoomSettings`] and [`Command::ResetRoomSettings`].
     async fn edit_room_settings(
         &self,
@@ -3773,7 +3780,7 @@ impl Actor {
         self.rooms
             .edit(room.room_id().to_owned(), room.is_space(), kind)
             .await?;
-        self.gate.refresh_room_settings();
+        self.settings_changed();
         self.gate.report_levels().await;
         if room.is_space() {
             self.gate.report_spaces().await;

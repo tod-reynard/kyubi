@@ -29,7 +29,8 @@ use matrix_sdk::ruma::room_version_rules::AuthorizationRules;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{RoomId, RoomVersionId, UserId, user_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
-use matrix_sdk::test_utils::wiremock::ResponseTemplate;
+use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
+use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
 use matrix_sdk::{Client, RoomState};
 use matrix_sdk_test::event_factory::EventFactory;
 use matrix_sdk_test::{InvitedRoomBuilder, JoinedRoomBuilder, KnockedRoomBuilder, LeftRoomBuilder};
@@ -423,6 +424,24 @@ async fn declining_follows_no_predecessor() {
         );
         assert_eq!(sent(&server).await, [request("leave", ROOM)]);
     }
+}
+
+/// Nothing depends on the homeserver forgetting a declined room: it is asked
+/// once, and the invitation is declined whatever it answers.
+#[tokio::test]
+async fn a_room_is_asked_to_be_forgotten_once() {
+    let (server, client) = account().await;
+    let forget = Mock::given(method("POST"))
+        .and(path_regex("/forget$"))
+        .respond_with(ResponseTemplate::new(500));
+    forget.expect(1).mount(server.server()).await;
+    let keys = Keys::default();
+    invited(&server, &client, ROOM, &[create_alone()]).await;
+    assert_eq!(
+        ask(&client, &keys, ROOM, MembershipAsk::Decline, false).await,
+        Ok(MembershipChange::Left)
+    );
+    server.server().verify().await;
 }
 
 /// A room that is declined, and whose inviter asks again, is heard of as any

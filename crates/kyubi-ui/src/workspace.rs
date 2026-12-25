@@ -6002,6 +6002,7 @@ impl Workspace {
             if rooms {
                 this.inbox.rooms_changed();
                 this.read_invitations_again(index, cx);
+                this.forget_answers_of_joined(index);
             }
             // What failed while the account was away may load now.
             if synced {

@@ -22,6 +22,7 @@ use kyubi_matrix::account::deed::{DeedAsk, DeedCommand, DeedMove, NoDeed};
 use kyubi_matrix::account::devices::{
     DeviceKey, DeviceList, DevicesCommand, ListedDevice, NoAnswer, PageFor,
 };
+use kyubi_matrix::account::requests::RoomRequests;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::storage::AcctId;
 
@@ -726,6 +727,35 @@ fn open_tabs_go_on_with_the_new_actor(cx: &mut TestAppContext) {
         let none = AccountEvent::Rooms(Vec::new());
         ws.account_event(0, none, cx);
         assert!(ws.accounts[0].rooms.is_empty());
+    });
+}
+
+/// Another actor reads who asks to join anew, and tells of nobody where
+/// nobody is left: what the old one told is not shown any more.
+#[gpui::test]
+fn another_actor_starts_with_no_requests(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = managing(cx, NetworkPolicy::Direct);
+    workspace.update(cx, |ws, cx| {
+        let list = RoomRequests {
+            room: RoomKey(1),
+            shared: 1,
+            people: Vec::new(),
+            told: Vec::new(),
+            total: 1,
+            start: true,
+            notices: None,
+        };
+        ws.account_event(0, AccountEvent::Requests(list), cx);
+        assert_eq!(ws.requests().len(), 1);
+        let (handle, _) = keeping(ws.accounts[0].acct);
+        let next = Next {
+            why: For::Change,
+            handle,
+            policy: NetworkPolicy::Direct,
+            state: AccountState::Starting,
+        };
+        ws.take_over(0, next, cx);
+        assert_eq!(ws.requests().len(), 0);
     });
 }
 

@@ -6548,3 +6548,25 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: `verusfmt`'s difference applied from the job's log; the
   link is plain code now.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `a_late_word_of_an_earlier_leave_is_no_answer` fails after a repair, wrong check
+
+- **Check**: `kyubi-matrix`'s unit tests of the changed modules.
+- **Change under test**: a request that a sync has told of counts as
+  told of, also where the task hears later that it went out (B759).
+- **What failed**: an earlier leave was told as the end of the request.
+- **Cause**: the test stood a sync that tells of the request in for the
+  SDK's own note of it, which is the case the repair tells apart.
+- **Bug**: none.
+- **Follow-up**: the test writes the note as the SDK does.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, clippy on the knocking branch, a named lifetime
+
+- **Check**: `cargo clippy` over the workspace with warnings denied.
+- **Change under test**: a test helper for the members who ask to join.
+- **What failed**: a lifetime that can be left out had a name.
+- **Cause**: written so, and clippy ran after the commit.
+- **Bug**: none.
+- **Follow-up**: left out.
+- **Model**: `claude-opus-5-6`, in Claude Code.

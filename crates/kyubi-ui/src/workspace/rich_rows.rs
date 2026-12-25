@@ -3028,7 +3028,10 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let asked = self.panel_numbered(panel).map(|p| self.asked_at(p));
+        let stand = self
+            .panel_numbered(panel)
+            .map(|p| self.stand(p, window, cx));
+        let asked = stand.as_ref().map(|stand| stand.asked);
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await;
             let _updated = this.in_place(cx, |this, window, cx| {
@@ -3060,13 +3063,16 @@ impl Workspace {
                     Ok(Ok(LinkTarget::AskChat)) => this.ask_link(panel, LinkAsk::Chat { href }, cx),
                     // It may be a room that takes requests to join.
                     Ok(Err(LinkError::JoinForbidden)) => {
+                        let Some(stand) = stand else {
+                            return;
+                        };
                         let wish = Wish {
                             panel,
                             account,
                             place: Place::Link(href),
                             join_refused: true,
                             reason: String::new(),
-                            from: From::Panel,
+                            from: From::Panel(Box::new(stand)),
                         };
                         this.ask_to_knock(wish, window, cx);
                     }

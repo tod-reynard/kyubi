@@ -11,8 +11,8 @@ use gpui::{
     AnyElement, FontWeight, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, div,
 };
-use kyubi_core::knocking::Outcome;
-use kyubi_matrix::account::membership::MembershipAsk;
+use kyubi_core::knocking::{Outcome, shown_reason};
+use kyubi_matrix::account::membership::{MembershipAsk, shown_name};
 use kyubi_matrix::account::rows::RoomKey;
 
 use super::identity::Element;
@@ -52,6 +52,12 @@ const fn ended_text(outcome: Outcome) -> Option<(&'static str, &'static str)> {
         )),
         Outcome::LetIn | Outcome::Joined => None,
     }
+}
+
+/// A room's name in a sentence of kyubi's own: without what reorders text,
+/// which would turn the rest of the sentence around, and cut as names are.
+fn plain_name(name: &str) -> Option<String> {
+    shown_reason(name).and_then(|name| shown_name(&name.text))
 }
 
 impl Workspace {
@@ -116,7 +122,8 @@ impl Workspace {
         let t = &self.tokens;
         let base = format!("kyubi.panel.timeline.{p}.request");
         let entry = Self::timeline_entry(model, room);
-        let name = model.room_name(room);
+        let name = plain_name(&model.room_name(room))
+            .unwrap_or_else(|| "A room without a name".to_owned());
         let muted = |text: SharedString| {
             div()
                 .max_w_full()
@@ -231,7 +238,7 @@ impl Workspace {
         let question = self.knocking.question(p)?;
         let model = self.accounts.get(question.account)?;
         let base = format!("kyubi.panel.{view}.{p}.knock");
-        let title = question.name.as_deref().map_or_else(
+        let title = question.name.as_deref().and_then(plain_name).map_or_else(
             || "Ask to join this room?".to_owned(),
             |name| format!("Ask to join {name}?"),
         );

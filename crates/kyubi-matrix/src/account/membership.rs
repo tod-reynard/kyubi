@@ -481,10 +481,16 @@ async fn leave(
     // The account is out of the room by now, whatever fails below. The next
     // sync takes the room off the list where the store did not, if the
     // homeserver tells of it (B752).
-    let _unsaved = note_out(&sdk_room, false).await;
+    let out = |state| matches!(state, RoomState::Left | RoomState::Banned);
+    let noted = note_state(&sdk_room, |now| !out(now), RoomState::Left).await;
     if as_the_sdk {
-        let request = forget_room::v3::Request::new(sdk_room.room_id().to_owned());
-        let _kept = client.send(request).await;
+        // Only a room the store has as left: B753 is what follows when the
+        // homeserver forgets one that it does not.
+        if noted.is_ok() && out(sdk_room.state()) {
+            let request = forget_room::v3::Request::new(sdk_room.room_id().to_owned());
+            let config = RequestConfig::new().disable_retry().timeout(FORGET_WAITS);
+            let _kept = client.send(request).with_request_config(config).await;
+        }
         if sdk_room.direct_targets_length() != 0 {
             let _marked = sdk_room.set_is_direct(false).await;
         }
@@ -492,27 +498,34 @@ async fn leave(
     Ok(())
 }
 
-/// Notes in the client's store that the account is no longer in `room`,
-/// `banned` or not, as the SDK does after a leave of its own. A sync does
-/// not always bring it: a homeserver tells a connection of the end of an
-/// invitation or a request only where it had told that connection of the
-/// room (B752).
-pub(super) async fn note_out(room: &Room, banned: bool) -> Result<(), StoreError> {
-    let out = if banned {
-        RoomState::Banned
-    } else {
-        RoomState::Left
-    };
-    if room.state() == out {
-        return Ok(());
-    }
+/// How long the homeserver has to forget a room. Nothing depends on it.
+const FORGET_WAITS: Duration = Duration::from_secs(10);
+
+/// Notes in the client's store that `state` is what the account is in
+/// `room`, as the SDK does after a leave of its own, unless the store has
+/// something by then that `from` does not hold for. Whether it noted it. A
+/// sync does not always bring it: a homeserver tells a connection of the end
+/// of an invitation or a request only where it had told that connection of
+/// the room (B752).
+pub(super) async fn note_state(
+    room: &Room,
+    from: impl Fn(RoomState) -> bool,
+    state: RoomState,
+) -> Result<bool, StoreError> {
+    let mut noted = false;
+    // The state is read under the store's lock, which a sync takes too.
     room.update_and_save_room_info(|mut info| {
-        info.set_state(out);
+        if !from(info.state()) || info.state() == state {
+            return (info, RoomInfoNotableUpdateReasons::empty());
+        }
+        noted = true;
+        info.set_state(state);
         info.mark_state_partially_synced();
         info.mark_members_missing();
         (info, RoomInfoNotableUpdateReasons::MEMBERSHIP)
     })
-    .await
+    .await?;
+    Ok(noted)
 }
 
 /// Sends the one request that leaves `room`.

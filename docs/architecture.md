@@ -11834,8 +11834,18 @@ Until this record a request could be withdrawn (D280) and answered
 - **`/knock`** takes one room, a reason and `--via`, and opens the same
   question with the reason filled in. `--yes` answers it beforehand
   (**proposed**).
-- **An ask ends** after two minutes and is not repeated by itself
-  (D280).
+- **An ask ends** after two minutes (D280). Within them matrix-sdk
+  0.20.1 sends it again after a 429 or a server error: its `knock` takes
+  no request configuration, and a request of kyubi's own could not note
+  a room that is new to the client's store.
+- **It goes to the room the question was about.** An alias is looked up
+  again when the user agrees. If it leads to another room by then,
+  nothing is sent.
+- **The question opens only where the user still is.** The homeserver
+  can take seconds to answer, first to a join and then about the room.
+  Who has begun to type or gone elsewhere since they pressed the button
+  is told so in the status line, since a `y` of their text would answer
+  the question.
 - **Nothing is joined by itself.** A request that is granted comes back
   as an invitation, which the user accepts like any other
   (**proposed**): it may come days later, when the user no longer waits
@@ -11863,7 +11873,9 @@ says so first, and goes nowhere by itself.
   and once an hour. Where it says twice, 45 s apart, that the request is
   over and no sync has said so, the panel says that it ended, or that
   the account is banned, without who or why, which only the sync tells
-  (**proposed**).
+  (**proposed**). An invitation or a join is noted in the same way: a
+  room that lets people in by itself can answer before the reply to the
+  request, which the SDK then writes over the answer.
 - A request that was turned down can be made again from that panel, by
   the same question (**proposed**).
 

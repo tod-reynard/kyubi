@@ -51,6 +51,9 @@ use crate::theme::{RADIUS_CONTROL, scaled};
 pub(super) struct RequestsUi {
     /// The lists that name somebody, by the account's index and the room.
     lists: HashMap<(usize, RoomKey), RoomRequests>,
+    /// The profile's number for each room an account told of, kept when its
+    /// list is empty: the user may look at a list with nobody left on it.
+    rooms: HashMap<(usize, RoomKey), u64>,
     /// What the user was told of in each room, by the profile's number for
     /// it.
     watches: HashMap<u64, Watch>,
@@ -60,6 +63,14 @@ impl RequestsUi {
     /// Forgets the removed account `account`. What the user was told of
     /// stays: another account of the profile may be in the room.
     pub(super) fn forget_account(&mut self, account: usize) {
+        self.forget_lists(account);
+        self.rooms.retain(|(a, _), _| *a != account);
+    }
+
+    /// Forgets the lists of `account`, whose new actor reads them again: it
+    /// tells of a list that has nobody on it only where it told of another
+    /// before.
+    pub(super) fn forget_lists(&mut self, account: usize) {
         self.lists.retain(|(a, _), _| *a != account);
     }
 }
@@ -138,6 +149,7 @@ impl Workspace {
             .entry(shared)
             .or_insert_with(Watch::new)
             .heard(&told.told, quiet, told.start);
+        self.requests.rooms.insert((account, room), shared);
         if told.total == 0 {
             self.requests.lists.remove(&(account, room));
         } else {
@@ -171,11 +183,11 @@ impl Workspace {
 
     /// The user has the list of `room` before them, in the members view.
     fn looked_at_room_requests(&mut self, account: usize, room: RoomKey) {
-        let Some(list) = self.requests.lists.get(&(account, room)) else {
-            return;
-        };
-        if let Some(watch) = self.requests.watches.get_mut(&list.shared) {
-            watch.looked(&list.told);
+        let at = (account, room);
+        let told = self.requests.lists.get(&at).map(|list| &*list.told);
+        let shared = self.requests.rooms.get(&at);
+        if let Some(watch) = shared.and_then(|room| self.requests.watches.get_mut(room)) {
+            watch.looked(told.unwrap_or_default());
         }
     }
 
@@ -183,7 +195,7 @@ impl Workspace {
     /// focused members view lists.
     pub(super) fn note_requests_seen(&mut self, window: &Window) {
         let panel = self.layout.focused_panel();
-        if self.requests.lists.is_empty() || !window.is_window_active() {
+        if self.requests.watches.is_empty() || !window.is_window_active() {
             return;
         }
         if self.shown_membership(panel) == Some(Membership::Asking)
