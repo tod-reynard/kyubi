@@ -318,13 +318,14 @@ connect gate), `EgressPermit` (a route off the machine),
 (leaving one room, one way), `ActPermit` (one act on one person in one
 room), `EditPermit` (one edit of a room's settings), `LevelsPermit` (one
 edit of its power levels), `AclPermit` (one server access list for one
-room), `RevealPermit` (something the automation endpoint shows in
-clear), `ReplacePermit` (the rename of an encrypted copy over its
-database) and `Authorized` (a SOCKS connection). Each has private
-fields, no public constructor other than its verified decision function
-and no `Clone`, and the shell's effect function takes it by value. The
-core cannot make the shell ask for a token, so a shell integration test
-checks each effect path
+room), `WorkTicket` (one step of the renaming or deletion of a profile,
+or the move of an account; `Work::done` takes it back), `RevealPermit`
+(something the automation endpoint shows in clear), `ReplacePermit` (the
+rename of an encrypted copy over its database) and `Authorized` (a SOCKS
+connection). Each has private fields, no public constructor other than
+its verified decision function and no `Clone`, and the shell's effect
+function takes it by value. The core cannot make the shell ask for a
+token, so a shell integration test checks each effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
 
@@ -1755,20 +1756,21 @@ that every other statement named. What that means in kyubi:
   111 (person panel: PV-1 to PV-4, what is asked of the homeserver about
   a person, and PV-8 to PV-12 and PV-16, which devices are said to
   read), 92 (profiles: PF-1, what launch connects, PF-15, capture during
-  a switch, and PF-19 to PF-21, when a profile may be deleted and when
-  its settings, "require Tor" among them, go), 106 (identity reset), 98
-  (adding an account: AA-1 to AA-3, what an add undoes and leaves on the
-  server, AA-7 to AA-9, the login page and a proxy's address, and AA-11,
-  when OAuth may be used), 95 (joining and leaving a room), 115
-  (moderation) and 96 (what a re-encoded picture is written with) and
-  102 (wrong-account guards) and 114 (the command language: CL-8, what
-  is refused before a command acts, CL-18, whom a pattern names, and
-  CL-22, whom a word names), 121 (editing an account: AE-1 to AE-3, with
-  which policy an account starts again, AE-4 to AE-6, which devices are
-  signed out, and AE-8 to AE-12, when a request that cannot be undone is
-  sent and what is said of its end) and 130 (encrypted databases: DB-1
-  to DB-6). A new component that decides what leaves the machine, what
-  is shown in clear, or what is kept secret joins the list.
+  a switch, PF-18 and PF-23, a rename's steps and end, and PF-19 to
+  PF-21, when a profile may be deleted and when its settings, "require
+  Tor" among them, go), 106 (identity reset), 98 (adding an account:
+  AA-1 to AA-3, what an add undoes and leaves on the server, AA-7 to
+  AA-9, the login page and a proxy's address, and AA-11, when OAuth may
+  be used), 95 (joining and leaving a room), 115 (moderation) and 96
+  (what a re-encoded picture is written with) and 102 (wrong-account
+  guards) and 114 (the command language: CL-8, what is refused before a
+  command acts, CL-18, whom a pattern names, and CL-22, whom a word
+  names), 121 (editing an account: AE-1 to AE-3, with which policy an
+  account starts again, AE-4 to AE-6, which devices are signed out, and
+  AE-8 to AE-12, when a request that cannot be undone is sent and what
+  is said of its end) and 130 (encrypted databases: DB-1 to DB-6). A new
+  component that decides what leaves the machine, what is shown in
+  clear, or what is kept secret joins the list.
 
 Component 125 (what a file gives away) is on it too: MX-1, which values
 are shown, MX-2 and MX-3, which files are looked at and downloaded for

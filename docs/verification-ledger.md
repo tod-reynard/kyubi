@@ -61691,4 +61691,156 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the shell's.
 
 - **Notes**: until the proof lands the stubs refuse every rename that
-  asks them and every deletion.
+  asks them and every deletion. This specification was replaced the same
+  day, before any proof, by the entry below.
+
+### 2026-12-25, Profiles (renaming and deleting, revised), not verified
+
+- **Component and properties**:
+  [92. Profiles](verification.md#92-profiles), PF-17 to PF-24, for
+  [D242, D243 and D244](architecture.md#decision-records), beside PF-1
+  to PF-16, which are proved and whose statements are unchanged. The
+  specification of the entry above, `59edfe772`, was audited before its
+  proof and is replaced by this one, frozen with stub bodies. Not
+  proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the rename and
+  the deletion (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. The audit, `claude-fable-5-2`, as the
+  verus-auditor. No switch of model; the specifier started no subagent.
+
+- **Size**: the new `profiles/work.rs` of 2,265 lines, blank and comment
+  lines included, in the place of `profiles/deletion.rs`; in
+  `profiles.rs` the rule of the renamed name is stated anew and
+  `Profiles::rename` is gone. New or changed: 8 public exec functions
+  that are stubs (`renamed_name`, and `running`, `may_start_or_stop`,
+  `begin_rename`, `begin_deletion`, `begin_move`, `done` and `give_up`
+  of `Work`), and 22 lemmas with empty bodies.
+
+- **Effort**: one session. Verus ran in the cloud container and not on
+  CI. The gate in the crate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  8,867 verified and 25 errors, 6 min 38 s. The 25 are the eight stubs
+  and 17 lemmas, each a postcondition not satisfied. Five lemmas verify
+  with the empty body already: PF-18's beginnings, PF-19's relation to
+  PF-12, PF-22's two and PF-23's profile that runs. One proof outside
+  the revision failed when the module around it changed: that of
+  `Profiles::active` (PF-7), whose list now has an `assert` that it is
+  the table's reversed; its contract is as it was. Clippy of
+  `kyubi-core` with all targets and rustdoc are clean with warnings
+  denied, the API scan has 0 findings, and verusfmt 0.7.4 formatted the
+  files.
+
+- **Exec bugs a failed proof exposed**: none in code. Bodies written for
+  the trial showed that the private parts of a rename were too loosely
+  tied by the type invariant for the literal clauses on its end, and the
+  invariant was tightened before the freeze.
+
+- **Second statements**: named in verification.md for each of PF-17 to
+  PF-24.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, applied to the specification function and the body
+  together: (1) a reserved present name is not kept, (2) only a name
+  without a number is kept, (3) `default` is renamed as any other:
+  `lemma_pf17_renames_in_values`; (4) a label is written while work
+  runs: the clauses of `begin_rename` and
+  `lemma_pf22_one_piece_of_work_at_a_time`; (5) a busy account does not
+  hinder a rename: the same clauses and
+  `lemma_pf18_beginnings_in_values`; (6) the registry before the copy:
+  the clause of `done` on what each step waits for, and PF-18's runs;
+  (7) the copy is taken away after the references failed: the same; (8)
+  a rename goes on with a profile that is not inactive:
+  `lemma_pf18_nothing_is_written_while_the_profile_runs`; (9) a failure
+  of the references ends the rename, (10) a copy that failed leaves
+  nothing behind, or (11) a rename that failed does not reconnect:
+  PF-23's lemmas and the clause of `done` on the ends; (12) a removal's
+  ticket carries the mark and not the user's word: the clause on the
+  first step and the plans in values; (13) the word on one account
+  counts for all: the clause on `Ok` and the refusals in values; (14)
+  `Unsettled` before `AccountsBusy`: the refusals in values; (15) the
+  settings before the start profile: the plans in values; (16) `left`
+  read before the first erasing step only: the clause of `done` and
+  PF-21's run; (17) accounts left at the last step not told, (18) a
+  failure forgets the moves: `lemma_pf21_a_run_in_values`; (19) moves to
+  a profile that is stopping by then:
+  `lemma_pf21_the_moves_are_allowed_when_they_are_made`; (20) a deletion
+  goes on with a profile that is not inactive: as (8); (21) a move
+  begins while work runs, (22) a ticket counts whatever was given up:
+  PF-22's and PF-24's lemmas; (23) the moves before the disconnect: the
+  plans in values; (24) a move while an account is busy:
+  `lemma_pf22_a_move_in_values`. Slips, the body alone: (25) `give_up`
+  leaves the count as it is; (26) an end that leaves the run in place;
+  (27) `moved` set by the last step alone; (28) `n < 999`; (29)
+  `may_start_or_stop` always true; (30) `left > 1`. All 30 were run once
+  by the specifier on the probe below, and Verus rejected each. In (6),
+  (7), (9), (11), (15) and (23) the error reported stood in a proof hint
+  or a helper lemma of the probe, before the frozen statement named here
+  was reached.
+
+- **Second check**: missing. The row "Profiles" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  says what it is to hold; the `TODO.md` item for it is still to be
+  opened by the session that launched the specifier, which keeps that
+  file to itself.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: the `verus-auditor` audited `59edfe772` on
+  2026-12-25. What it found, as the session that launched the specifier
+  passed it on, and what became of it: a rename was one answer and no
+  run, so nothing said that the registry is written after the copy or
+  what a failure leaves, and it is a run now (PF-18, PF-23); that only
+  one rename, deletion or move runs was left to the shell with a flag of
+  its own, and is one state of the core, which also answers whether the
+  user may start or stop a profile (PF-22); a report was believed
+  without a look at the table, and `done` takes it now (PF-18, PF-21); a
+  dropped ticket blocked every deletion until kyubi ended, and its run
+  can be given up, after which the ticket counts for nothing (PF-24); an
+  account being added, read, removed or moved hindered no deletion and
+  no rename, and does (PF-18, PF-19); one confirmation covered the keys
+  of every account, and is each account's own (PF-19, PF-20); a numbered
+  name could change under its own label, and stays (PF-17); the erasing
+  was one step, checked once, and is three in D244's order, each
+  checked, and accounts left at the end are told (PF-20, PF-21); and
+  that moved accounts start also when a later step failed was not said,
+  and the end says it (PF-21). Two findings were not followed, by
+  decision of that session: a profile in the background does not get
+  back its earlier place in the order, and a label another profile has
+  is the shell's to refuse, as when a profile is made. D243 and D244
+  were made precise first.
+
+  The revised specification was checked by the specifier against D242 to
+  D244, ui-and-keyboard.md's "Renaming a profile" and "Deleting a
+  profile" and the shell's `show`, `unload`, `move_account` and `rename`
+  in `stage.rs`; the readings are in the component's section. It was not
+  audited again. That the statements are true and agree with each other
+  was tried on a copy with bodies and proofs written for the purpose and
+  thrown away: the contracts of the eight stubs and all 22 lemmas
+  verified there. The one item that failed on it, PF-9's values, fails
+  for the copy's stand-in for `timing` and verifies in the crate. The
+  caller is written in the same milestone, in `kyubi-ui`'s `stage.rs`.
+  PF-18 to PF-21 and PF-23 are on the high-stakes list: the owner has
+  not read their top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the failing lemmas, the
+  verus-prover's; what the shell supplies and must do (verification.md),
+  the shell's.
+
+- **Notes**: until the proof lands the stubs refuse every rename,
+  deletion and move that asks them. For the prover: the lemmas over
+  whole runs took one induction over the events, on what the run's step
+  says was reported; split by the kind of work it stays within the
+  limit, and in one piece it does not.
