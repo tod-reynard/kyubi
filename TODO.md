@@ -3247,10 +3247,11 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] The property test of which browser a link opens in
       ([verification.md §158](docs/verification.md#158-which-browser-a-link-opens-in),
-      LB-1 to LB-12,
-      [D900, D901](docs/architecture.md#decision-records)), by neither
-      Verus role and by an agent that has not read `link_browser`'s
-      specification functions (D77), and its independent mutation pass
+      LB-1 to LB-13,
+      [D900, D901, D902](docs/architecture.md#decision-records)), by
+      neither Verus role and by an agent that has not read
+      `link_browser`'s specification functions (D77), and its
+      independent mutation pass
       ([D84](docs/architecture.md#decision-records)). What the test
       covers is in verification.md, *Property tests in the shell*,
       "Which browser a link opens in"; the plan of mutants is in the

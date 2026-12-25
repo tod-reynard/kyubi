@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Which browser a link in a message opens in (D900, D901).
+//! Which browser a link in a message opens in (D900, D901, D902).
 //!
 //! Component 158 of [verification.md](../../../docs/verification.md), "Which
-//! browser a link opens in", properties LB-1 to LB-12. The user chooses the
+//! browser a link opens in", properties LB-1 to LB-13. The user chooses the
 //! browser under every connection. Kyubi says what a browser shows of them,
-//! and opens nothing outside Tor or beside the account's proxy that they were
-//! not told of.
+//! and without a question it opens nothing outside Tor or beside the account's
+//! proxy, unless they agreed to that.
 //!
 //! - [`decide`]: what a click on a link does: open it at once, ask, or what
 //!   component 13 says of a link that no browser takes;
@@ -17,7 +17,9 @@
 //! - [`may_set_for_profile`]: whether "Don't ask again" offers the whole
 //!   profile;
 //! - [`names_another_site`]: whether a link's text passes one site off as
-//!   another.
+//!   another;
+//! - [`start`]: whether the browser is started, or the link copied since a Tor
+//!   Browser runs that takes none.
 //!
 //! The shell finds the browsers and starts them, and gives each a number of
 //! its own, its key. Where two entries have one key, the first counts and the
@@ -64,7 +66,9 @@ pub enum Rule {
     Browser(u64),
 }
 
-/// What a link leaves behind when a browser other than Tor Browser opens it.
+/// What a link leaves behind when a browser other than Tor Browser opens it;
+/// and what the user agreed that it may leave behind, the resolved
+/// `links.leave_unasked`: `never`, `proxy` or `tor` (D902).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Leaves {
     /// Nothing: the account connects directly, as the browser does.
@@ -85,9 +89,9 @@ pub struct Click {
     pub system: Option<u64>,
     /// The resolved `links.open_with` in the panel's room.
     pub rule: Rule,
-    /// Whether `rule` was set for the panel's account, or for one of its
-    /// rooms or spaces, and not for the profile or everywhere.
-    pub own: bool,
+    /// The resolved `links.leave_unasked` in the panel's room: what a link may
+    /// leave behind without a question. `Nothing` where it cannot be read.
+    pub agreed: Leaves,
     /// The browser last used in this profile.
     pub last: Option<u64>,
     /// Whether the address may pass one site off as another
@@ -95,6 +99,8 @@ pub struct Click {
     pub doubtful: bool,
     /// Whether the user asked for the panel.
     pub ask: bool,
+    /// Whether the message is one that only another account could read (D46).
+    pub pooled: bool,
 }
 
 /// What a click on a link does.
@@ -124,6 +130,28 @@ pub enum Decision {
         /// What the panel warns of.
         leaves: Leaves,
     },
+}
+
+/// What the shell knows of a browser's program that may run already.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Running {
+    /// It does not run.
+    No,
+    /// It runs, and was started to take links (`--allow-remote`).
+    TakesLinks,
+    /// It runs, and was not.
+    TakesNone,
+    /// Whether it runs, or how it was started, cannot be told.
+    Unknown,
+}
+
+/// How a link gets to the browser it may be opened with.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Start {
+    /// Start the browser with the link.
+    Launch,
+    /// Start nothing: copy the link and say so.
+    CopyInstead,
 }
 
 /// What a link's scheme and flags make of it.
@@ -276,37 +304,39 @@ pub closed spec fn spec_named(browsers: Seq<Browser>, click: Click) -> Option<Ta
     }
 }
 
+/// LB-5 and LB-8. Whether what a panel warned of, or what the user agreed to,
+/// covers what a browser leaves behind now.
+pub closed spec fn spec_covers(given: Leaves, now: Leaves) -> bool {
+    now is Nothing || given is Tor || given == now
+}
+
 /// LB-5. Whether a target may be opened without asking, as far as what it
 /// leaves behind goes.
 pub closed spec fn spec_unasked(browsers: Seq<Browser>, click: Click, target: Target) -> bool {
-    ||| spec_leaves(click.policy) is Nothing
-    ||| spec_is_tor(browsers, target)
-    ||| click.own && !(click.rule is Last) && click.policy is Known
+    spec_covers(click.agreed, spec_leaves(click.policy)) || spec_is_tor(browsers, target)
 }
 
 /// LB-1, LB-3 to LB-6. What a click on a link does.
 pub closed spec fn spec_decide(link: LinkModel, browsers: Seq<Browser>, click: Click) -> Decision {
     let leaves = spec_leaves(click.policy);
-    match spec_kind(link) {
-        LinkKind::Matrix => Decision::InApp,
-        LinkKind::Local | LinkKind::Other => Decision::Refuse,
-        LinkKind::Magnet => Decision::CopyOnly,
-        LinkKind::Program => Decision::AskSystem { leaves },
-        LinkKind::Web => match spec_named(browsers, click) {
-            Some(with) if !click.doubtful && !click.ask && spec_unasked(
-                browsers,
-                click,
-                with,
-            ) => Decision::Open { with },
-            _ => Decision::Ask { marked: spec_marked(browsers, click), leaves },
-        },
+    if click.pooled {
+        Decision::Refuse
+    } else {
+        match spec_kind(link) {
+            LinkKind::Matrix => Decision::InApp,
+            LinkKind::Local | LinkKind::Other => Decision::Refuse,
+            LinkKind::Magnet => Decision::CopyOnly,
+            LinkKind::Program => Decision::AskSystem { leaves },
+            LinkKind::Web => match spec_named(browsers, click) {
+                Some(with) if !click.doubtful && !click.ask && spec_unasked(
+                    browsers,
+                    click,
+                    with,
+                ) => Decision::Open { with },
+                _ => Decision::Ask { marked: spec_marked(browsers, click), leaves },
+            },
+        }
     }
-}
-
-/// LB-8. Whether a panel that warned of `warned` told the user what a browser
-/// leaves behind now.
-pub closed spec fn spec_told(warned: Leaves, now: Leaves) -> bool {
-    now is Nothing || warned is Tor || warned == now
 }
 
 /// LB-8. Whether a link may be opened with a target.
@@ -321,7 +351,15 @@ pub closed spec fn spec_may_open(
         Target::System => spec_kind(link) is Web || spec_kind(link) is Program,
         Target::Browser(key) => spec_kind(link) is Web && spec_find(browsers, key) is Some,
     }
-    &&& spec_told(warned, spec_leaves(policy)) || spec_is_tor(browsers, target)
+    &&& spec_covers(warned, spec_leaves(policy)) || spec_is_tor(browsers, target)
+}
+
+/// LB-13. How a link gets to a browser.
+pub closed spec fn spec_start(tor: bool, running: Running) -> Start {
+    match running {
+        Running::TakesNone if tor => Start::CopyInstead,
+        _ => Start::Launch,
+    }
 }
 
 /// The bytes of `www.`.
@@ -372,6 +410,19 @@ pub open spec fn like_a_browser(policy: PanelPolicy) -> bool {
     policy == (PanelPolicy::Known { policy: NetworkPolicy::Direct, require_tor: false })
 }
 
+/// Whether `given`, what a panel warned of or what the user agreed to, says
+/// all that a browser other than Tor Browser leaves behind under `policy`.
+pub open spec fn says_enough(given: Leaves, policy: PanelPolicy) -> bool {
+    match given {
+        Leaves::Tor => true,
+        Leaves::Proxy => like_a_browser(policy) || policy == (PanelPolicy::Known {
+            policy: NetworkPolicy::Proxy,
+            require_tor: false,
+        }),
+        Leaves::Nothing => like_a_browser(policy),
+    }
+}
+
 /// Says what a link opened in a browser other than Tor Browser leaves behind,
 /// for a panel whose network policy is `policy`.
 ///
@@ -398,16 +449,19 @@ pub fn leaves_behind(policy: PanelPolicy) -> (r: Leaves)
 /// Decides what a click on a link does, from what the shell read of the link,
 /// the browsers it found in the user's order, and `click`.
 ///
-/// - LB-1: a Matrix link opens in Kyubi, a local path and an unknown scheme
-///   are refused, and a `magnet` link is only copied, under every policy.
+/// - LB-1: every link of a pooled message is refused, a Matrix link too (D46,
+///   D902). Else a Matrix link opens in Kyubi, a local path and an unknown
+///   scheme are refused, and a `magnet` link is only copied, under every
+///   policy.
 /// - LB-3: for `mailto` and `ftp` it always asks.
 /// - LB-4: a web link opens at once exactly when `links.open_with` names a
 ///   browser that is there, the address raises no doubt, the user did not ask
 ///   for the panel, and LB-5 allows it. Else it asks.
 /// - LB-5: where a browser leaves Tor or the proxy behind, only Tor Browser
-///   opens unasked, or what the user set for this very account; and only Tor
-///   Browser where the policy is not known. "The browser last used" is never
-///   set for one account in this sense: another may have used it.
+///   opens unasked, unless `links.leave_unasked` covers what is left behind:
+///   `tor` covers everything, `proxy` the proxy (D902). A policy that is not
+///   known counts as Tor. What `links.open_with` names, and where it was set,
+///   changes nothing here.
 /// - LB-6: the browser marked in the panel.
 ///
 /// LB-12: no precondition and no panic.
@@ -421,28 +475,27 @@ pub fn decide(link: &LinkFacts, browsers: &[Browser], click: Click) -> (r: Decis
             let web = same_folded(scheme, http()) || same_folded(scheme, https());
             let program = same_folded(scheme, ftp()) || same_folded(scheme, mailto());
             // LB-1. What no browser takes, whatever else is given.
-            &&& r is InApp <==> link.matrix
-            &&& r is Refuse <==> !link.matrix && (local || !(magnet_link || web || program))
-            &&& r is CopyOnly <==> !link.matrix && !local
+            &&& r is InApp <==> !click.pooled && link.matrix
+            &&& r is Refuse <==> click.pooled || (!link.matrix && (local || !(magnet_link || web
+                || program)))
+            &&& r is CopyOnly <==> !click.pooled && !link.matrix && !local
                 && magnet_link
             // LB-3. The system's program is asked for, and warned of.
-            &&& r is AskSystem <==> !link.matrix && !local && program
+            &&& r is AskSystem <==> !click.pooled && !link.matrix && !local && program
             &&& r matches Decision::AskSystem { leaves } ==> leaves == spec_leaves(
                 click.policy,
             )
             // LB-4 and LB-5. A web link opens at once exactly when.
-            &&& r is Open <==> !link.matrix && !local && web && !click.doubtful && !click.ask
-                && match click.rule {
+            &&& r is Open <==> !click.pooled && !link.matrix && !local && web && !click.doubtful
+                && !click.ask && match click.rule {
                 Rule::Ask => false,
-                Rule::System => like_a_browser(click.policy) || (click.own
-                    && click.policy is Known),
+                Rule::System => says_enough(click.agreed, click.policy),
                 Rule::Browser(key) => exists|i: int| #[trigger]
-                    counts(browsers@, i) && browsers@[i].key == key && (like_a_browser(click.policy)
-                        || browsers@[i].tor || (click.own && click.policy is Known)),
+                    counts(browsers@, i) && browsers@[i].key == key && (browsers@[i].tor
+                        || says_enough(click.agreed, click.policy)),
                 Rule::Last => exists|i: int| #[trigger]
-                    counts(browsers@, i) && click.last == Some(browsers@[i].key) && (like_a_browser(
-                        click.policy,
-                    ) || browsers@[i].tor),
+                    counts(browsers@, i) && click.last == Some(browsers@[i].key) && (
+                    browsers@[i].tor || says_enough(click.agreed, click.policy)),
             }
             // LB-4. In what the rule names.
             &&& r matches Decision::Open { with } ==> match click.rule {
@@ -507,8 +560,9 @@ pub fn offered(browsers: &[Browser]) -> (r: Vec<Target>)
 
 /// Decides whether a link may be opened with `target`, asked when the user
 /// presses in a panel that warned of `warned`, with the browsers and the
-/// policy as they are then. Before a link opens at once, `warned` is what
-/// [`leaves_behind`] says at that moment.
+/// policy as they are then. Before a link opens at once, `warned` is the
+/// consent [`decide`] was given, [`Click::agreed`], so that a connection that
+/// changed since is seen (D902).
 ///
 /// LB-8: the target must be there. A browser gets only `http` and `https`
 /// links, so an address is never read as an option (D901); the system's
@@ -537,8 +591,7 @@ pub fn may_open(
                 scheme,
                 mailto(),
             ));
-            let told = like_a_browser(policy) || warned is Tor || (warned is Proxy && policy == (
-            PanelPolicy::Known { policy: NetworkPolicy::Proxy, require_tor: false }));
+            let told = says_enough(warned, policy);
             // LB-8. A browser gets a web link only.
             &&& target is Browser && r
                 ==> web
@@ -599,8 +652,29 @@ pub fn names_another_site(shown: Option<&str>, host: &str, credentials: bool) ->
     false
 }
 
-/// LB-1. Component 13 and this one agree on every link, whatever the policy:
-/// the same links open in Kyubi and the same are refused; and the links that
+/// Decides how a link gets to the browser it may be opened with: `tor` is
+/// whether that is Tor Browser, and `running` what the shell knows of its
+/// program that may run already.
+///
+/// LB-13: a Tor Browser that runs and was not started to take links would show
+/// an error of its own (D901), so the link is copied and Kyubi says so. In
+/// every other case the browser is started with the link, also where the shell
+/// cannot tell (D902). LB-12: no precondition and no panic.
+pub fn start(tor: bool, running: Running) -> (r: Start)
+    ensures
+        r == spec_start(tor, running),
+        // LB-13. Each answer, exactly when.
+        r is CopyInstead <==> tor && running is TakesNone,
+        r is Launch <==> !tor || running is No || running is TakesLinks || running is Unknown,
+{
+    // Stub of the frozen spec: always copies. The prover writes the body.
+    let _ = (tor, running);
+    Start::CopyInstead
+}
+
+/// LB-1. A pooled message's links are all refused. For every other message,
+/// component 13 and this one agree on every link, whatever the policy: the
+/// same links open in Kyubi and the same are refused; and the links that
 /// component 13 confirms for a `direct` account are the ones that open or ask
 /// here, for every account, so that all others are copied, as there.
 pub proof fn lemma_lb1_as_component_13_says(
@@ -611,29 +685,32 @@ pub proof fn lemma_lb1_as_component_13_says(
     require_tor: bool,
 )
     ensures
-        spec_decide(link, browsers, click) is InApp <==> spec_link_action(
+        click.pooled ==> spec_decide(link, browsers, click) is Refuse,
+        !click.pooled ==> (spec_decide(link, browsers, click) is InApp <==> spec_link_action(
             link,
             policy,
             require_tor,
-        ) is OpenInApp,
-        spec_decide(link, browsers, click) is Refuse <==> spec_link_action(
+        ) is OpenInApp),
+        !click.pooled ==> (spec_decide(link, browsers, click) is Refuse <==> spec_link_action(
             link,
             policy,
             require_tor,
-        ) is Refuse,
-        spec_decide(link, browsers, click) is CopyOnly <==> spec_link_action(
+        ) is Refuse),
+        !click.pooled ==> (spec_decide(link, browsers, click) is CopyOnly <==> spec_link_action(
             link,
             NetworkPolicy::Direct,
             false,
-        ) is CopyOnly,
+        ) is CopyOnly),
 {
 }
 
 /// LB-1 and LB-3, on addresses written out: `HTTPS:`, `http:`, `mailto:`,
 /// `FTP:`, `magnet:`, `File:`, `ssh:` and none, whatever the browsers and the
-/// click are. A Matrix link opens in Kyubi and a UNC path is refused under
-/// every scheme.
+/// click are, for a message that is not pooled. A Matrix link opens in Kyubi
+/// and a UNC path is refused under every scheme.
 pub proof fn lemma_lb1_lb3_by_example(browsers: Seq<Browser>, click: Click)
+    requires
+        !click.pooled,
     ensures
         ({
             let of = |scheme: Seq<u8>|
@@ -675,22 +752,23 @@ pub open spec fn example() -> Seq<Browser> {
     ]
 }
 
-/// A click under `policy` with nothing else set: no rule, nothing used last,
-/// the system's browser not known.
+/// A click under `policy` with nothing else set: no rule, no consent, nothing
+/// used last, the system's browser not known, and no pooled message.
 pub open spec fn plain_click(policy: PanelPolicy) -> Click {
     Click {
         policy,
         system: None,
         rule: Rule::Ask,
-        own: false,
+        agreed: Leaves::Nothing,
         last: None,
         doubtful: false,
         ask: false,
+        pooled: false,
     }
 }
 
-/// LB-4 and LB-5, on D900's own cases, for a web link and the browsers of
-/// [`example`]: under `direct`, `proxy`, `tor`, `direct` with
+/// LB-4 and LB-5, on the cases of D900 and D902, for a web link and the
+/// browsers of [`example`]: under `direct`, `proxy`, `tor`, `direct` with
 /// `network.require_tor` on, and a policy that is not known.
 pub proof fn lemma_lb4_lb5_by_example(link: LinkModel)
     requires
@@ -709,8 +787,8 @@ pub proof fn lemma_lb4_lb5_by_example(link: LinkModel)
             let opens = |click: Click, with: Target|
                 spec_decide(link, example(), click) == Decision::Open { with };
             let asks = |click: Click| spec_decide(link, example(), click) is Ask;
-            // A choice for the profile: enough where nothing is left behind,
-            // for a hidden browser too, and never for one that is gone.
+            // A choice of browser is enough where nothing is left behind, for
+            // a hidden browser too, and never for one that is gone.
             &&& asks(direct)
             &&& opens(Click { rule: Rule::Browser(1), ..direct }, Target::Browser(1))
             &&& opens(Click { rule: Rule::Browser(3), ..direct }, Target::Browser(3))
@@ -726,7 +804,8 @@ pub proof fn lemma_lb4_lb5_by_example(link: LinkModel)
             &&& asks(
                 Click { rule: Rule::Browser(1), ask: true, ..direct },
             )
-            // It takes no other account off Tor or its proxy,
+            // It does not leave Tor or the proxy by itself, so a choice made
+            // under `direct` asks once the account is over Tor,
             &&& asks(Click { rule: Rule::Browser(1), ..tor })
             &&& asks(Click { rule: Rule::System, ..tor })
             &&& asks(Click { rule: Rule::Browser(1), ..proxy })
@@ -742,24 +821,56 @@ pub proof fn lemma_lb4_lb5_by_example(link: LinkModel)
                 Click { rule: Rule::Browser(2), ..unknown },
                 Target::Browser(2),
             )
-            // A choice made for this account counts, unless its connection is
+            // Consent for Tor covers Tor, the proxy, and a connection that is
             // not known.
-            &&& opens(Click { rule: Rule::Browser(1), own: true, ..tor }, Target::Browser(1))
-            &&& opens(Click { rule: Rule::System, own: true, ..tor }, Target::System)
-            &&& opens(Click { rule: Rule::Browser(1), own: true, ..proxy }, Target::Browser(1))
-            &&& opens(Click { rule: Rule::Browser(1), own: true, ..required }, Target::Browser(1))
-            &&& asks(Click { rule: Rule::Browser(1), own: true, ..unknown })
-            &&& asks(
-                Click { rule: Rule::System, own: true, ..unknown },
-            )
-            // The browser last used counts only while it is Tor Browser, also
-            // when "the last one" was set for this account.
-            &&& asks(Click { rule: Rule::Last, last: Some(1), own: true, ..tor })
-            &&& asks(Click { rule: Rule::Last, last: Some(1), own: true, ..proxy })
-            &&& opens(Click { rule: Rule::Last, last: Some(2), ..tor }, Target::Browser(2))
             &&& opens(
-                Click { rule: Rule::Last, last: Some(2), ..unknown },
-                Target::Browser(2),
+                Click { rule: Rule::Browser(1), agreed: Leaves::Tor, ..tor },
+                Target::Browser(1),
+            )
+            &&& opens(Click { rule: Rule::System, agreed: Leaves::Tor, ..tor }, Target::System)
+            &&& opens(
+                Click { rule: Rule::Browser(1), agreed: Leaves::Tor, ..required },
+                Target::Browser(1),
+            )
+            &&& opens(
+                Click { rule: Rule::Browser(1), agreed: Leaves::Tor, ..proxy },
+                Target::Browser(1),
+            )
+            &&& opens(
+                Click { rule: Rule::Browser(1), agreed: Leaves::Tor, ..unknown },
+                Target::Browser(1),
+            )
+            // Consent for the proxy covers the proxy alone.
+            &&& opens(
+                Click { rule: Rule::Browser(1), agreed: Leaves::Proxy, ..proxy },
+                Target::Browser(1),
+            )
+            &&& opens(Click { rule: Rule::System, agreed: Leaves::Proxy, ..proxy }, Target::System)
+            &&& asks(Click { rule: Rule::Browser(1), agreed: Leaves::Proxy, ..tor })
+            &&& asks(Click { rule: Rule::Browser(1), agreed: Leaves::Proxy, ..required })
+            &&& asks(
+                Click { rule: Rule::Browser(1), agreed: Leaves::Proxy, ..unknown },
+            )
+            // Consent chooses no browser, and does not win over doubt or the
+            // user's own wish for the panel.
+            &&& asks(Click { agreed: Leaves::Tor, ..tor })
+            &&& asks(Click { rule: Rule::Browser(9), agreed: Leaves::Tor, ..tor })
+            &&& asks(Click { rule: Rule::Browser(1), agreed: Leaves::Tor, doubtful: true, ..tor })
+            &&& asks(
+                Click { rule: Rule::Browser(1), agreed: Leaves::Tor, ask: true, ..tor },
+            )
+            // The browser last used is no different.
+            &&& asks(Click { rule: Rule::Last, last: Some(1), ..tor })
+            &&& asks(Click { rule: Rule::Last, last: Some(1), ..proxy })
+            &&& opens(Click { rule: Rule::Last, last: Some(2), ..tor }, Target::Browser(2))
+            &&& opens(Click { rule: Rule::Last, last: Some(2), ..unknown }, Target::Browser(2))
+            &&& opens(
+                Click { rule: Rule::Last, last: Some(1), agreed: Leaves::Tor, ..tor },
+                Target::Browser(1),
+            )
+            &&& opens(
+                Click { rule: Rule::Last, last: Some(1), agreed: Leaves::Proxy, ..proxy },
+                Target::Browser(1),
             )
             // The system's handler is never taken for Tor Browser.
             &&& asks(Click { rule: Rule::System, system: Some(2), ..tor })
@@ -767,25 +878,65 @@ pub proof fn lemma_lb4_lb5_by_example(link: LinkModel)
 {
 }
 
-/// LB-5, over every link, list and click: under every connection but a plain
-/// `direct` one, a link opens unasked in nothing but Tor Browser, unless the
-/// user set that target for this very account and its connection is known.
-/// Nothing set or used elsewhere changes that.
-pub proof fn lemma_lb5_nothing_set_elsewhere_leaves_tor(
+/// LB-5, over every link, list and click: a link opens unasked in nothing but
+/// Tor Browser, unless the user agreed to leave Tor, or the account's proxy is
+/// all that is left behind and they agreed to that, or nothing is.
+pub proof fn lemma_lb5_nothing_is_left_without_consent(
     link: LinkModel,
     browsers: Seq<Browser>,
     click: Click,
 )
     requires
-        !like_a_browser(click.policy),
         spec_decide(link, browsers, click) is Open,
     ensures
         ({
             let with = spec_decide(link, browsers, click)->with;
             ||| exists|i: int| #[trigger]
                 counts(browsers, i) && browsers[i].tor && with == Target::Browser(browsers[i].key)
-            ||| click.own && click.policy is Known && (click.rule is System || (
-            click.rule is Browser && with == Target::Browser(click.rule->Browser_0)))
+            ||| click.agreed is Tor
+            ||| click.agreed is Proxy && click.policy == (PanelPolicy::Known {
+                policy: NetworkPolicy::Proxy,
+                require_tor: false,
+            })
+            ||| like_a_browser(click.policy)
+        }),
+{
+}
+
+/// LB-5. "Don't ask again", as D902 has it: after a panel that raised no
+/// doubt, the choice of a browser it offered, with consent to what it warned
+/// of, opens the same link at once. Where it warned of nothing, the consent
+/// stays as it was; so without one, a choice made under a plain `direct`
+/// connection opens nothing but Tor Browser under any other.
+pub proof fn lemma_lb5_dont_ask_again(
+    link: LinkModel,
+    browsers: Seq<Browser>,
+    click: Click,
+    key: u64,
+    later: PanelPolicy,
+)
+    requires
+        spec_decide(link, browsers, click) is Ask,
+        spec_offered(browsers).contains(Target::Browser(key)),
+        !click.doubtful,
+    ensures
+        ({
+            let warned = spec_decide(link, browsers, click)->Ask_leaves;
+            let agreed = if warned is Nothing {
+                click.agreed
+            } else {
+                warned
+            };
+            let chosen = Click { rule: Rule::Browser(key), agreed, ask: false, ..click };
+            let then = spec_decide(link, browsers, Click { policy: later, ..chosen });
+            let opens = then == (Decision::Open { with: Target::Browser(key) });
+            &&& spec_decide(link, browsers, chosen) == (Decision::Open {
+                with: Target::Browser(key),
+            })
+            &&& opens || then is Ask
+            &&& agreed is Nothing && !like_a_browser(later) && !(exists|i: int| #[trigger]
+                counts(browsers, i) && browsers[i].key == key && browsers[i].tor) ==> !opens
+            &&& warned is Tor ==> opens
         }),
 {
 }
@@ -916,8 +1067,10 @@ pub proof fn lemma_lb7_by_example()
 
 /// LB-8. Kyubi informs and does not prevent: while nothing changed since the
 /// panel was drawn, every browser it offers opens the link, under every
-/// connection, and so does the target of a link that opens at once. The
-/// system's program for `mailto` and `ftp` does too.
+/// connection, and so does the target of a link that opens at once, asked with
+/// the consent it opens by. The system's program for `mailto` and `ftp` does
+/// too. Any other link opens in nothing. That a message is pooled,
+/// [`may_open`] is not told: no panel is drawn for its links.
 pub proof fn lemma_lb8_what_was_offered_opens(
     link: LinkModel,
     browsers: Seq<Browser>,
@@ -930,7 +1083,13 @@ pub proof fn lemma_lb8_what_was_offered_opens(
             match spec_decide(link, browsers, click) {
                 Decision::Ask { marked: _, leaves } => spec_offered(browsers).contains(target)
                     ==> spec_may_open(link, target, browsers, leaves, click.policy),
-                Decision::Open { with } => spec_may_open(link, with, browsers, now, click.policy),
+                Decision::Open { with } => spec_may_open(
+                    link,
+                    with,
+                    browsers,
+                    click.agreed,
+                    click.policy,
+                ),
                 Decision::AskSystem { leaves } => spec_may_open(
                     link,
                     Target::System,
@@ -938,8 +1097,31 @@ pub proof fn lemma_lb8_what_was_offered_opens(
                     leaves,
                     click.policy,
                 ),
-                _ => !spec_may_open(link, target, browsers, now, click.policy),
+                _ => click.pooled || !spec_may_open(link, target, browsers, now, click.policy),
             }
+        }),
+{
+}
+
+/// LB-8. A link that opens at once goes by the connection there is when it
+/// opens: asked with the consent the click was decided with, `may_open` says
+/// yes exactly where the same click, decided anew, would open the link at once.
+pub proof fn lemma_lb8_at_once_only_by_consent(
+    link: LinkModel,
+    browsers: Seq<Browser>,
+    click: Click,
+    later: PanelPolicy,
+)
+    requires
+        spec_decide(link, browsers, click) is Open,
+    ensures
+        ({
+            let with = spec_decide(link, browsers, click)->with;
+            spec_may_open(link, with, browsers, click.agreed, later) <==> spec_decide(
+                link,
+                browsers,
+                Click { policy: later, ..click },
+            ) == Decision::Open { with }
         }),
 {
 }
@@ -985,9 +1167,10 @@ pub proof fn lemma_lb8_a_change_of_connection_by_example(link: LinkModel)
 }
 
 /// LB-9. Where "Don't ask again" offers the profile, a choice for the profile
-/// takes effect, under the connection it was made under: the same link opens
-/// at once with every target that is there. Where it does not, such a choice
-/// of another browser than Tor Browser would ask all the same.
+/// takes effect without any consent, under the connection it was made under:
+/// the same link opens at once with every target that is there. Where it does
+/// not, such a choice of another browser than Tor Browser would ask all the
+/// same, since consent is never set for the profile by a panel (D902).
 pub proof fn lemma_lb9_a_choice_for_the_profile(
     link: LinkModel,
     browsers: Seq<Browser>,
@@ -997,7 +1180,8 @@ pub proof fn lemma_lb9_a_choice_for_the_profile(
     requires
         spec_kind(link) is Web,
         click.rule == Rule::Browser(key),
-        !click.own,
+        click.agreed is Nothing,
+        !click.pooled,
         !click.doubtful,
         !click.ask,
         exists|i: int| #[trigger] counts(browsers, i) && browsers[i].key == key && !browsers[i].tor,
@@ -1005,6 +1189,20 @@ pub proof fn lemma_lb9_a_choice_for_the_profile(
         spec_leaves(click.policy) is Nothing <==> spec_decide(link, browsers, click) == (
         Decision::Open { with: Target::Browser(key) }),
         spec_leaves(click.policy) is Nothing <==> !(spec_decide(link, browsers, click) is Ask),
+{
+}
+
+/// LB-13, in values: Tor Browser and another one, in each state.
+pub proof fn lemma_lb13_by_example()
+    ensures
+        spec_start(true, Running::TakesNone) == Start::CopyInstead,
+        spec_start(true, Running::TakesLinks) == Start::Launch,
+        spec_start(true, Running::No) == Start::Launch,
+        spec_start(true, Running::Unknown) == Start::Launch,
+        spec_start(false, Running::TakesNone) == Start::Launch,
+        spec_start(false, Running::TakesLinks) == Start::Launch,
+        spec_start(false, Running::No) == Start::Launch,
+        spec_start(false, Running::Unknown) == Start::Launch,
 {
 }
 

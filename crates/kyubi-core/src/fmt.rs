@@ -9022,12 +9022,22 @@ impl fmt::Debug for crate::room_sidebar::RoomSidebar {
     }
 }
 
-// Which browser a link opens in (LB-1 to LB-12): the shell's own numbers and
+// Which browser a link opens in (LB-1 to LB-13): the shell's own numbers and
 // flags, which name nothing.
 debug_variants!(crate::link_browser::Leaves {
     Nothing,
     Proxy,
     Tor
+});
+debug_variants!(crate::link_browser::Running {
+    No,
+    TakesLinks,
+    TakesNone,
+    Unknown
+});
+debug_variants!(crate::link_browser::Start {
+    Launch,
+    CopyInstead
 });
 debug_model!(crate::link_browser::LinkKind => "LinkKind");
 
@@ -9067,10 +9077,11 @@ impl fmt::Debug for crate::link_browser::Click {
             .field("policy", &self.policy)
             .field("system", &self.system)
             .field("rule", &self.rule)
-            .field("own", &self.own)
+            .field("agreed", &self.agreed)
             .field("last", &self.last)
             .field("doubtful", &self.doubtful)
             .field("ask", &self.ask)
+            .field("pooled", &self.pooled)
             .finish()
     }
 }
