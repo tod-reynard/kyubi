@@ -446,4 +446,57 @@ mod tests {
             );
         }
     }
+    /// GPUI draws an icon in the colour set on the icon itself and draws
+    /// nothing without one: it takes none from what it stands in (B822). So
+    /// each place that makes one names its colour there.
+    #[test]
+    fn every_icon_has_a_colour() {
+        // Split, so that this file does not hold it.
+        let needle = ["icon", "("].concat();
+        /// The length of what stands between brackets at the start of
+        /// `text`, whose first bracket is already open.
+        fn inside(text: &str) -> usize {
+            let mut open = 1_usize;
+            text.find(|c: char| {
+                match c {
+                    '(' => open += 1,
+                    ')' => open -= 1,
+                    _ => {}
+                }
+                open == 0
+            })
+            .expect("a bracket that closes")
+        }
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut all = Vec::new();
+        sources(&src, "", &mut all);
+        let mut seen = 0;
+        for (path, text) in all {
+            if path.ends_with("tests.rs") || path.contains("tests/") || path == "assets.rs" {
+                continue;
+            }
+            for (at, _) in text.match_indices(needle.as_str()) {
+                let before = text[..at].trim_end_matches("assets::");
+                let own = before.ends_with(|c: char| c.is_alphanumeric() || "_.".contains(c));
+                let line = text[..at].lines().last().unwrap_or_default();
+                if own || before.ends_with("fn ") || line.trim_start().starts_with("//") {
+                    continue;
+                }
+                seen += 1;
+                // The calls on the icon, up to what is not one.
+                let mut rest = &text[at + needle.len()..];
+                rest = &rest[inside(rest) + 1..];
+                let mut coloured = false;
+                while let Some(call) = rest.trim_start().strip_prefix('.') {
+                    coloured |= call.starts_with("text_color(");
+                    let Some(open) = call.find('(') else { break };
+                    rest = &call[open + 1..];
+                    rest = &rest[inside(rest) + 1..];
+                }
+                let line = text[..at].matches('\n').count() + 1;
+                assert!(coloured, "{path}:{line}: an icon without a colour");
+            }
+        }
+        assert!(seen > 50, "the icons were read: {seen}");
+    }
 }

@@ -24,13 +24,14 @@ use super::inbox::{Line, filter_name};
 use super::key_tip::Words;
 use super::keys_mark::wedge;
 use super::nav_style::LatestLine;
+use super::status_bar::Ways;
 use super::{PanelKind, Workspace, id_draw, labels};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::Reader;
 use crate::assets::{Icon, MONO, icon};
 use crate::notify::actions::{
-    CancelMarkAll, ConfirmMarkAll, FilterArg, MarkAllRead, MarkRead, Select, SetFilter, SplitArg,
-    SplitSelected, ToggleInbox, ToggleRead, WriteSelected,
+    CancelMarkAll, ConfirmMarkAll, FilterArg, MarkAllRead, MarkRead, OpenInbox, Select, SetFilter,
+    SplitArg, SplitSelected, ToggleInbox, ToggleRead, WriteSelected,
 };
 use crate::scroll::scroll_bar;
 use crate::theme::{RADIUS_CONTROL, scaled};
@@ -666,7 +667,10 @@ impl Workspace {
             label,
             "Inbox",
             ViewKind::Notifications,
-            Box::new(ToggleInbox),
+            Ways {
+                open: Box::new(OpenInbox),
+                toggle: Box::new(ToggleInbox),
+            },
         )
         .child(icon(Icon::Inbox, 13.).text_color(ink))
         .when(waiting > 0, |d| {

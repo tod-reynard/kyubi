@@ -9571,3 +9571,19 @@ found is answered under I or V, which would have come before it.
   `mouse_tests::a_scroll_bar_is_dragged_from_the_edge` and
   `view_tests::media::the_viewer_is_worked_from_the_windows_edges`.
 - **Fixed by**: this entry's commit (D812).
+
+### B822. 2026-12-25, the log's button in the status bar is blank
+
+- **Found by**: the owner, who missed a button for the log.
+- **Where**: `kyubi-ui`'s `workspace/status_bar.rs` and
+  `workspace/emoji_picker.rs`, unverified shell.
+- **What goes wrong**: the button is there, takes a press and has a
+  tooltip, but draws nothing, and so do the icons beside "Emoji" and
+  "Stickers" in the composer's picker. GPUI draws an icon only in a
+  colour set on the icon itself; it takes none from its parent.
+- **Since**: 64924b576 (2026-12-23) for the log's.
+- **Would have caught it first**: a rule read from the sources: every
+  icon that is made has a colour. No family fits, since nothing is run.
+  It exists since this entry: `a11y::tests::every_icon_has_a_colour`.
+- **Regression test**: the same.
+- **Fixed by**: this entry's commit.
