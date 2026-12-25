@@ -1756,7 +1756,7 @@ fn a_picture_to_several_rooms(ctl: &Ctl, fixture: &Fixture) {
         timeline_in(s, "acct:1", "general")?["rows"]
             .as_array()?
             .iter()
-            .any(|row| row["image"] == "shown")
+            .any(|row| row["rich"]["image"] == "shown")
             .then_some(())
     });
     // Those that go well are logged at a level the session doesn't keep.

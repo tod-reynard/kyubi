@@ -24,14 +24,11 @@ $G $S -c:v mpeg4 -vtag XVID -b:v 2M -c:a libmp3lame files/xvid.avi; $G $S -c:v w
 python hurt.py
 one() { timeout 90 "$@" 2>&1 | cut -c1-330 || echo "FAILED $?: $*"; }
 FF=tff/release/vproto.exe; MP=tmpv/release/vproto.exe; H=files/h264-1080p30.mp4
-export VP_OFF=0000100010000000
-echo "--- why libmpv ends"; X="$MP play mpv $H 1280 720 4 for=2 v"
-one $X
-VP_OFF=1111111111111111 one $X
-VP_SOFT=ui one $X
-VP_SOFT=token one $X
-VP_SOFT=token VP_OFF=0000100000000000 one $X
-VP_SOFT=token,ui VP_OFF=1111111111111111 one $X
-echo "--- unconfined"; one $FF play ff $H 1920 1080 4 for=3 free; one $MP play mpv $H 1920 1080 4 for=3 free
-echo "--- libmpv with a weaker token"; export VP_SOFT=token
+echo "--- which measure stops libmpv"; NEED=1111111111111111
+for m in 0000101010000000 0000110010000000 0000100110000000 0000100011000000 0000100010100000 0000100010000001 0001100010000000 0010100010000000 0100100010000000 1000100010000000 0000110110000000 0000110010000001; do
+  r=$(VP_OFF=$m one $MP play mpv $H 1280 720 4 for=1 | grep "^mpv" | cut -c1-60); echo "$m $r"
+  case "$r" in *" ok "*) NEED=$m; break ;; esac
+done
+export VP_OFF=$NEED; echo "--- libmpv with these off: $NEED"
+one $MP play mpv $H 1920 1080 4 for=3 v
 x="$MP play mpv"; for f in h264-1080p30 h264-1080p60 h264-2160p60; do one $x files/$f.mp4 1920 1080 4 for=5; done; one $x files/h264-2160p60.mp4 3840 2160 4 for=5; one $x $H 1920 1080 4 seek=20,5,27.5 lat=100; for f in vp9.webm av1.mkv hevc10.mov xvid.avi wmv.wmv mpeg2.ts old.flv bad-half.mp4 bad-bits.mp4 bad-bits.avi bad-bits.ts bad-noise.mp4 bad-empty.mp4; do one $x files/$f 1280 720 2 for=2; done
