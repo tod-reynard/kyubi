@@ -148,6 +148,9 @@
 //! connects one that rests, when one pauses by itself, and which profiles never
 //! run at the same time ([`connect_when`]).
 //!
+//! For `/calculate` and `/convert`: which commas a sum may hold, which `in` is
+//! the inch, and where the amount of a conversion ends ([`sums`]).
+//!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
 //! ([`account_state`]), device names ([`device_name`]) and the rich-text
@@ -337,6 +340,8 @@ pub mod space_order;
 pub mod status_bar;
 
 pub mod storage;
+
+pub mod sums;
 
 pub mod switch;
 

@@ -86,7 +86,8 @@ broadcast's message in its room's send queue (component 91) is
 `exposure`'s. Sealed settings (component 129) are `sealed_settings`'s.
 Key badges (component 154) are in `keys`, in its `badges` module. The
 message a reply answers (component 139) is `replied`'s. Vim keys
-(component 123) are `vim`'s. Beyond the two crates,
+(component 123) are `vim`'s. How a sum is spelled (component 164) is
+`sums`'s. Beyond the two crates,
 [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
@@ -272,6 +273,7 @@ From
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
 - **`TF-`** is the prefix of text files (component 124).
+- **`SU-`** is the prefix of how a sum is spelled (component 164).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
