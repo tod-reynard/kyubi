@@ -60752,6 +60752,290 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: a relation between two calls found what the clauses of each
   call by itself did not say.
 
+### 2026-12-23, Person panel (the profile's other accounts), not verified
+
+- **Component and properties**:
+  [111. Person panel](verification.md#111-person-panel), PV-18 to PV-29,
+  new properties for [D442](architecture.md#decision-records), in
+  `kyubi-core::person` (`looked_through`, `look_asks`, `shared_rooms`,
+  `opens_as` and `next_account`, with their input and answer types).
+  Specified and frozen (`993fd302`, PV-18 to PV-27), audited, amended
+  and frozen again; the five bodies are stubs, not proved. The amendment
+  also changes PV-5: a space is mutual like any other room, so
+  `RoomSeen` has no `space` any more. A condition went from
+  `mutual_rooms`, its specification function, its clauses, and the
+  statements and proofs of `lemma_pv5_rooms_in_values` and
+  `lemma_pv7_the_servers_word_adds_only_joined_rooms`, and all of them
+  verify. The rest of PV-1 to PV-17 and its proofs, last proved in
+  ["Person panel, verified"](#2026-12-22-person-panel-verified), are
+  unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier (D71), a subagent of the session that wrote D442 and
+  writes the shell's side (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8, not the definition's. No switch of
+  model; no subagent was started. The amendment: the same model, role
+  and setting, a second subagent of that session. The audit: Claude
+  Fable 5.2, as the verus-auditor. Prover: not yet.
+
+- **Size**: 1,076 lines added to `person.rs` and 63 removed, by
+  `git diff --numstat` against the commit before the first freeze: 22
+  specification functions, 14 lemmas with empty bodies, six types and
+  five exec functions, stubs. `Debug` impls for the six types in
+  `fmt.rs`. As first frozen: 719 lines, 17 specification functions,
+  eight lemmas and four exec functions.
+
+- **Effort**: one session, the wall-clock time not measured. The module
+  was run alone with the release's `verus` binary in the container, its
+  digest checked: well formed on its first run, 59 verified and 11
+  errors, each a postcondition, in the four stubs and in seven of the
+  eight lemmas (about 7 s). `lemma_pv21_the_rule_of_the_panels_account`
+  verifies with its empty body. Two more runs, on copies thrown away:
+  each of the four contracts, taken as a hypothesis, proves itself, so
+  no clause fails for its trigger alone; and a body and proof for
+  `shared_rooms` alone went through on its first run, every clause and
+  at the default limit, so its contract can be met. The bodies of the
+  other three were not tried.
+
+  The amendment: the same binary on the same module, well formed on its
+  first run, 61 verified and 16 errors, each a postcondition, in the
+  five stubs and in eleven of the 14 lemmas (about 7 s). PV-21's older
+  lemma, `lemma_pv29_a_room_opens_as_one_of_its_own` and
+  `lemma_pv29_in_values` verify with their empty bodies. One more run,
+  on a copy thrown away: bodies for `shared_rooms`, `look_asks` and
+  `opens_as`, and proofs of the new lemma of PV-21, of both of PV-28 and
+  of PV-29's on a press, all went through, every clause and at the
+  default limit, so those contracts can be met. The bodies of
+  `looked_through` and `next_account` were not tried, nor the values of
+  PV-23 to PV-25, whose answers the model in Python gives. Not run: the
+  crate whole with `--no-cheating`. Clippy on `kyubi-core` with its test
+  targets is clean, and `scripts/verus-api-check.py` has 0 findings.
+  `kyubi-matrix` does not compile at this commit: it still names
+  `RoomSeen::space`, which the shell's side of the feature changes.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  PV-18: the literal clauses of `looked_through` on `rooms`,
+  `lemma_pv18_a_gone_account_takes_only_its_own` and
+  `lemma_pv18_to_pv20_in_values`. PV-19: the clause on when `names` is
+  some, and the values. PV-20: the four clauses on which account it is,
+  PV-18's lemma and the values. PV-21: the literal clauses of
+  `look_asks`, `lemma_pv21_only_what_would_be_listed_is_asked_for` and
+  `lemma_pv21_the_rule_of_the_panels_account`. PV-22: the literal
+  clauses and `lemma_pv22_names_are_read_or_asked_for`. PV-23: the
+  clauses on rooms left out, on rooms nobody tells of, on repeats and on
+  the order, and `lemma_pv23_to_pv25_in_values`. PV-24: the clauses on a
+  room's accounts, `lemma_pv24_only_one_answer` and the values. PV-25:
+  the three clauses on `opens` and the values. PV-26: the three literal
+  clauses, `lemma_pv26_every_account_comes_round` and
+  `lemma_pv26_next_in_values`. PV-27: the signatures. PV-28: the clauses
+  on the empty answer, on a room's accounts and on `opens`,
+  `lemma_pv28_counts_in_facts`,
+  `lemma_pv28_an_account_that_leaves_takes_its_entries` and the values.
+  PV-29: the literal clauses of `opens_as`,
+  `lemma_pv29_a_press_takes_effect`,
+  `lemma_pv29_a_room_opens_as_one_of_its_own` and
+  `lemma_pv29_in_values`. PV-5, as amended: its literal clauses and
+  `lemma_pv5_rooms_in_values`, without the space.
+
+- **Mutants**: planned for the independent mutation pass (D84); Verus
+  ran none but the stubs. The specifier tried those marked * on a model
+  in Python, with the literal clauses written as checks: each breaks a
+  clause on some input. Those of `shared_rooms` were tried again on the
+  amended contract. Mutant (9) of "Person panel, not verified" (a space
+  counts) is the rule now. Misreadings, each applied to the
+  specification function and the body together:
+  - (42)* PV-18, only accounts that are online are looked through: the
+    clause that none is left out, and the values;
+  - (43)* PV-18, the panel's own account is among them: the first
+    clause;
+  - (44)* PV-18, the person's own account is among them: the second
+    clause;
+  - (45)* PV-18, a panel whose account is the person, or is gone, looks
+    through the others all the same: the third clause, PV-18's lemma and
+    the values;
+  - (46) PV-18, an account that is gone counts while its answer is held:
+    the second clause and PV-18's lemma;
+  - (47)* PV-19, names are taken through another although every device
+    has one, or (48)* although the panel's account is on the person's
+    homeserver: PV-19's clause and the values;
+  - (49)* PV-20, the first of the profile that may, with no preference:
+    the clause that none is better, and the values;
+  - (50)* PV-20, one that follows before the person's own account: the
+    same;
+  - (51)* PV-20, the last among equals: the clause on those before it,
+    and the values;
+  - (52)* PV-20, only an account that is online gives names: the clause
+    that one does where one may, and the values;
+  - (53)* PV-20, an account of any homeserver that follows gives them:
+    the clause on who may;
+  - (54)* PV-20, one that is offline and has no names is chosen: the
+    clause on who may, PV-22's lemma and the values;
+  - (55)* PV-21, an offline account is asked, (56)* a restored panel
+    asks as an opened one, or (57)* an account asks about its own user:
+    the first literal clause of `look_asks`;
+  - (58)* PV-21, the button for the devices asks for the rooms too: the
+    second clause, and PV-21's lemma;
+  - (59)* PV-21, a refresh does not ask for them again, or (60)* an
+    account that follows does not ask for them: the clause for the other
+    direction, and PV-21's lemma;
+  - (61)* PV-22, names are asked for only on the button: the last
+    clause, and PV-22's lemma;
+  - (62)* PV-22, every account on the person's homeserver is asked, or
+    (63)* one that follows is asked too: the clause on `names`, and
+    PV-22's lemma for the second;
+  - (64)* PV-23, the rooms by number, or (65)* by their last entries:
+    the clause on the order, and the values for the first;
+  - (66)* PV-23, a row for each account in a room: the clause on
+    repeats;
+  - (67)* PV-23, only rooms the panel's account is in: the clause on
+    rooms left out, and the values;
+  - (68)* PV-24, the accounts in the order of their entries: the clause
+    that they rise, and the values;
+  - (69)* PV-25, a room always opens as its first account: the first
+    clause on `opens`, and the values;
+  - (70)* PV-25, it opens as the account of its first entry: the last
+    clause on `opens`, and the values;
+  - (71)* PV-26, none after the last: the clause on `None`, and the
+    round;
+  - (72)* PV-26, the next greater one where `at` is not among them: the
+    third clause, and the values;
+  - (73)* PV-26, none where `at` is not among them: the clause on
+    `None`;
+  - (81)* PV-28, entries of an account that is gone count, or (82)*
+    those of the person's own account do: the clause on a room's
+    accounts, the lemma in facts and the values;
+  - (83)* PV-28, a panel whose account is gone, or is the person, lists
+    the others' rooms: the clause on the empty answer, and the values;
+  - (84)* PV-24, a badge only for an account that knows of the person:
+    the clause that no account of a listed room is left out, and the
+    values;
+  - (85)* PV-23, a room is listed as soon as any account is joined to
+    it: the clause that none is listed that nobody tells of, and the
+    values;
+  - (86)* PV-23, the order of the first entries, whatever they say of
+    the person: the clause on the order, and the values;
+  - (87)* PV-28, only the accounts other than the panel's count: the
+    clause that no room is left out, and the values;
+  - (88)* PV-23, only what the panel's own account knows is listed: the
+    same;
+  - (89)* PV-29, the choice holds although the account has left the
+    room: the last clause of `opens_as`, the lemma that a room opens as
+    one of its own, and the values;
+  - (90)* PV-29, a choice that has gone falls to the room's first
+    account and not to `opens`: the last clause, and the values;
+  - (91)* PV-29, the choice is passed over: the first clause, the lemma
+    on a press, and the values;
+  - (92)* PV-29, the choice taken for a place in the room's list: the
+    first clause, and the values;
+  - (93) PV-21, an account is asked for rooms that are not listed, so
+    also one that left before its turn came: the second literal clause
+    of `look_asks`, and the lemma on what would be listed;
+  - (95) PV-22, the names asked for only where the rooms are listed too:
+    the last clause of `look_asks`, and PV-22's lemma, which leaves
+    `rooms` open.
+
+  Slips, the body alone:
+  - (74) `view` compared with the length by `<=`: Verus's own check of
+    the index;
+  - (75) `itself` read for `same_server` of the panel's account: PV-19's
+    clause;
+  - (76) `>=` for `>` between two sources: the clause on those before
+    it;
+  - (77) an account pushed again for a repeated entry: the clause that
+    they rise;
+  - (78) the last entry not looked at: the clauses on rooms and on
+    accounts left out;
+  - (79) `opens` set when a room is made and not when the panel's
+    account comes later: the first clause on `opens`;
+  - (80) `at + 1` looked for in place of the next place: PV-26's second
+    clause;
+  - (94)* a room's accounts gathered only from the entry on that first
+    tells of the person: the clause that no account of a listed room is
+    left out, and the values;
+  - (96) an entry's account used as a place before it is compared with
+    the length of the profile: Verus's own check of the index.
+
+- **Second check**: missing. The row "Person panel" of verification.md's
+  *Property tests in the shell* says what is owed for PV-18 to PV-29;
+  the `TODO.md` item is "The person panel's property test", for neither
+  Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed: the bodies
+  need slices, `Vec::push`, `Vec::insert` and comparisons.
+
+- **Spec review**: checked by the specifier against D442, D441, D11,
+  D134, D332 and the brief of the session that wrote D442. The brief
+  gave the interface; one field was added to it, `LookFacts::online`,
+  since D442's "an account that is not syncing is not asked" could not
+  be said of `look_asks` without it, and would have rested on the
+  caller. The literal clauses were held to a model in Python and leave
+  exactly one answer (section 111, *Determinacy*). It is not the second
+  check: its author wrote the specification. The callers were being
+  written at the same time and were not read; of the shell as it stood,
+  `account/person.rs` was, whose `devices_followed` answers `true` where
+  the store cannot be read, so section 111 says which of the two
+  `follows` may do that. On the high-stakes list; the owner has not read
+  the top-level statements.
+
+  Audited (D89) by the verus-auditor, Claude Fable 5.2, on 2026-12-23,
+  with eight findings. The answers, given by the session that wrote
+  D442:
+  - (1) `shared_rooms` took any entry, so the own profile, and an entry
+    held of an account that had left, listed rooms. Accepted: it takes
+    `accounts` and lets only entries count that `looked_through` would
+    have it read (PV-28).
+  - (2) Nothing tied `look_asks` to who is looked through. Accepted in
+    its simple form: `LookFacts::rooms`, without which the rooms are not
+    asked for (PV-21). It is still the shell that reads it, with
+    `names`, from one answer of `looked_through` when the turn comes.
+  - (3) Who is "in" a room was open: joined to it, or known to share it.
+    Accepted: an entry stands for an account that is joined, and
+    `person` says that this account knows of the person. One that knows
+    lists the room, and all that are joined have a badge (PV-23, PV-24).
+    That the person's own account has none is a reading.
+  - (4) `person_asks` asks although the panel's account is offline. Not
+    changed: D442 now says that *another* account that is not syncing is
+    not asked. The panel's own asks as it always did, and a failure is
+    shown.
+  - (5) The contract cannot tell a cause that is still the user's from
+    one kept for later. Not in the contract, since each call sees one
+    turn: a duty of the shell, now under "What the shell supplies" and
+    "Not proved", which its tests pin.
+  - (6) That the third choice for the names must be online was a
+    reading. The spec holds: D442 now says "the first of the rail that
+    is syncing".
+  - (7) `follows` has two meanings where a store cannot be read. Not
+    changed: such an account gives nothing whatever it is told, which is
+    now among the readings.
+  - (8) Nothing said what becomes of the account the user chose when a
+    room's accounts change. Accepted: `opens_as` (PV-29), over a choice
+    the shell keeps by the account's slot.
+
+  Changed with the audit's answers, at the owner's wish of the same day:
+  shared spaces are listed, in a group of their own, so PV-5 has no word
+  on spaces. Which room is a space stays with the shell. The amended
+  text was not audited again.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the five bodies and eleven lemmas, the
+  verus-prover's; and what section 111 lists under "Not proved".
+
+- **Notes**: until the proof lands the stubs look through nobody, ask
+  nothing, list no room, pass the user's choice over and give no next
+  account.
+
 ### 2026-12-23, Encrypted databases, not verified
 
 - **Component and properties**:

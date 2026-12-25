@@ -1229,6 +1229,25 @@ What M6 built is under Done. What is left of the rules in
       well under the limit when unrelated functions are added to the
       module.
 
+- [ ] Person panel, the profile's other accounts (component 111, PV-18
+      to PV-29;
+      [verification.md §111](docs/verification.md#111-person-panel),
+      [D442](docs/architecture.md#decision-records)): the spec of
+      `looked_through`, `look_asks`, `shared_rooms`, `opens_as` and
+      `next_account` was frozen on 2026-12-23 over stubs, audited by the
+      verus-auditor ([D89](docs/architecture.md#decision-records)) and
+      frozen again the same day with the audit's eight findings answered
+      (ledger entry "Person panel (the profile's other accounts), not
+      verified"). The callers are `kyubi-matrix`'s `account/person.rs`
+      and `kyubi-ui`'s `workspace/person.rs`, in the same feature. Left,
+      in order: the proof by the verus-prover, the owner's reading of
+      the top-level statements (the component is on the high-stakes
+      list), and the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). Done when the
+      module verifies whole, the ledger says whether the owner has read
+      the statements, and the mutation pass has run with each survivor
+      fixed or explained.
+
 - [ ] What the profile view leaves out
       ([D440, D441](docs/architecture.md#decision-records), built
       2026-12-22). Proposed, each on its own:
@@ -1245,10 +1264,11 @@ What M6 built is under Done. What is left of the rules in
   - whether the view is dense enough beside a timeline, on real
     profiles.
 
-- [ ] The person panel's property test (PV-1 to PV-14, PV-16 and PV-17;
+- [ ] The person panel's property test (PV-1 to PV-14, PV-16 to PV-26,
+      PV-28, PV-29;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
       for neither Verus role (D77), in `kyubi-matrix`, written from
-      D440, D441 and matrix-sdk-crypto's source without reading
+      D440, D441, D442 and matrix-sdk-crypto's source without reading
       `person`'s specification functions, as the row "Person panel" of
       verification.md's *Property tests in the shell* describes it;
       `device_reads` is compared with whom the library itself gives a
