@@ -17,6 +17,7 @@ use kyubi_core::appearance::RowMark;
 use kyubi_core::inbox::Filter;
 use kyubi_core::layout::PanelId;
 
+use super::badges::Badged as _;
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::Subject;
 use super::identity::Element;
@@ -209,12 +210,12 @@ impl Workspace {
     ) -> gpui::Stateful<Div> {
         let t = &self.tokens;
         let action: Box<dyn gpui::Action> = Box::new(action);
-        let tip = self.key_tip(Words::OnButton(label.into()), Some(p), action.boxed_clone());
+        let tip = self.badge_tip(Words::OnButton(label.into()), Some(p), action.boxed_clone());
         div()
             .id(SharedString::from(id.clone()))
             .aria_label(label)
             .selectable(id, Some(p), action)
-            .tooltip(tip)
+            .key_tipped(tip)
             .cursor_pointer()
             .flex_none()
             .h(scaled(22.))

@@ -1080,6 +1080,20 @@ What M6 built is under Done. What is left of the rules in
       describes it. Done when it passes on the proved bodies, fails on
       the frozen spec's stubs, and that row says so.
 
+- [ ] Key badges, component 154 (KB-1 to KB-9;
+      [verification.md §154](docs/verification.md#154-key-badges),
+      [D861](docs/architecture.md#decision-records)): which key an
+      element shows while a modifier is held, and when badges are on
+      screen. Specified by the verus-specifier and frozen on 2026-12-23
+      (ledger entry "Key badges, not verified"), audited and proved the
+      same day. *Left:* the independent property test in `kyubi-ui` by
+      neither Verus role
+      ([Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
+      D77), and the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). Done when the test
+      passes on the proved bodies, fails on the frozen spec's stubs and
+      that row says so, and each surviving mutant is fixed or explained.
+
 - [ ] The room's sidebar, component 128 (RB-1 to RB-7;
       [verification.md §128](docs/verification.md#128-the-rooms-sidebar),
       [D610, D611, D613](docs/architecture.md#decision-records)): the
@@ -4999,6 +5013,26 @@ promote its candidate questions to
 choices as `D`-records. The plans of 2026-12-18 (media, profile
 switcher, log viewer, terminology) already have their `Q`-numbers.
 
+- [ ] Post-quantum cryptography beyond the homeserver connection
+      ([D720](docs/architecture.md#decision-records)). *Problem:*
+      connections prefer X25519MLKEM768 since 2026-12-23, and the rest
+      does not. (a) Matrix's end-to-end encryption agrees on keys with
+      X25519; the spec's survey is
+      [matrix-spec#2491](https://github.com/matrix-org/matrix-spec/issues/2491)
+      and Olm's part
+      [matrix-spec#2492](https://github.com/matrix-org/matrix-spec/issues/2492)
+      (both opened 2026-12-04; upstream wait `matrix-post-quantum`).
+      Kyubi follows matrix-sdk there. (b) `tor/` keeps rustls 0.23.46:
+      it prefers the hybrid already, but a newer one sends a P-384 share
+      instead of an X25519 one, which changes how the helper looks to
+      relays and to whoever watches the line, so it moves with arti
+      (upstream wait `arti-rustls`). (c) *Proposal:* a third value of
+      `network.key_exchange` that refuses a server without the hybrid.
+      Done when each has its decision, (a) with a matrix-sdk release
+      that has it, (b) with an arti release that takes a newer rustls,
+      and (c) only with a message that says why the server was refused:
+      today a failed handshake looks like a server out of reach.
+
 - [ ] Decide what a mention in a message to several rooms does. Q407's
       answer and [D132](docs/architecture.md#decision-records) keep
       mentions and `@room` as mentions in every room; D410, proposed
@@ -6058,6 +6092,14 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] Connections prefer post-quantum key exchange (2026-12-23,
+      [D720](docs/architecture.md#decision-records)).
+      `network.key_exchange`, `post-quantum` by default or `classical`,
+      per profile and account. Evidence: `kyubi-net`'s `tls::tests`
+      (servers with and without the hybrid, P-256 alone, TLS 1.2 alone)
+      and `kyubi-e2e`'s `tls` tests, which read the ClientHello of
+      `direct`, `proxy` and `tor-external` clients.
 
 - [x] Onion addresses that end in a dot, and certificate checks under
       "IPv4 only" (2026-12-23, B802 and B803 in

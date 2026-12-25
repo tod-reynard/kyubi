@@ -38,6 +38,7 @@ use kyubi_settings::edit::EditOp;
 use kyubi_settings::write::{Edit, Target};
 
 use self::actions::Part;
+use super::badges::Badged as _;
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::{At, Open as OpenMenu, Subject};
 use super::identity::Element;
@@ -592,7 +593,7 @@ impl Workspace {
             .pressable("kyubi.status.view", move |event, window, cx| {
                 window.dispatch_action(Box::new(open(Some(at_click(event)))), cx);
             })
-            .tooltip(self.key_tip(
+            .key_tipped(self.badge_tip(
                 Words::say("What this panel can do"),
                 None,
                 Box::new(OpenMenu::default()),
@@ -683,7 +684,7 @@ impl Workspace {
             "Show in the room list",
             a11y::click_handler(None, action()),
         )
-        .tooltip(self.key_tip(Words::say("Show in the room list"), None, action()))
+        .key_tipped(self.badge_tip(Words::say("Show in the room list"), None, action()))
         .max_w_full()
         .child(place)
         .into_any_element()
@@ -767,7 +768,7 @@ impl Workspace {
         let action = || Box::new(crate::notify::actions::DoNotDisturb::default());
         let says = "Do not disturb is on; turn it off";
         self.status_button("quiet", says, a11y::click_handler(None, action()))
-            .tooltip(self.key_tip(Words::say(says), None, action()))
+            .key_tipped(self.badge_tip(Words::say(says), None, action()))
             .child(icon(Icon::BellOff, 13.).text_color(self.tokens.text_muted))
             .child("Do not disturb")
             .into_any_element()
@@ -798,14 +799,14 @@ impl Workspace {
         let shown = self.press_on(view) != ViewPress::Open;
         let Ways { open, toggle } = ways;
         let press = a11y::click_handler(None, toggle.boxed_clone());
-        let tip = self.key_tip_for(Words::say(tip), None, move |_| {
+        let tip = self.badge_tip_for(Words::say(tip), None, move |_| {
             let open = (!shown).then(|| open.boxed_clone());
             [toggle.boxed_clone()].into_iter().chain(open).collect()
         });
         self.status_button(id, label, press)
             .aria_toggled(shown.into())
             .when(shown, |d| d.bg(self.tokens.selection))
-            .tooltip(tip)
+            .key_tipped(tip)
     }
 
     /// What a press on `view`'s button does now: the core's answer (BA-10,
@@ -871,7 +872,7 @@ impl Workspace {
             let action = || Box::new(workspace_actions::OpenAccountManager);
             let says = format!("{} more accounts", drawn.more);
             self.status_button("more", says.clone(), a11y::click_handler(None, action()))
-                .tooltip(self.key_tip(Words::say(says), None, action()))
+                .key_tipped(self.badge_tip(Words::say(says), None, action()))
                 .child(format!("+{}", drawn.more))
         });
         div()

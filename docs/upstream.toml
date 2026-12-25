@@ -65,6 +65,14 @@ check = [
   { crate = "tor-key-forge", after = "0.49.0", dependency = "rsa", allows = "0.10.0" },
 ]
 
+[arti-rustls]
+for = "an arti that asks for rustls 0.23.48 or later"
+holds_up = "`tor/` stays at rustls 0.23.46, or the helper would start its connections to relays unlike other arti clients (D720)"
+then = "read what the helper's ClientHello becomes, and bump rustls in `tor/` with arti"
+check = [
+  { crate = "tor-rtcompat", after = "0.49.0", file = "Cargo.toml", within = '(?s)\[dependencies\.rustls-dont-use\]\nversion = "[^"]*"', has = '"0\.23\.(4[89]|[5-9][0-9])|"0\.2[4-9]' },
+]
+
 [cargo-checksum-freshness]
 for = "cargo telling a changed file by its checksum, not its time"
 holds_up = "nothing here: a build may count a file as unchanged, and CI builds afresh"
