@@ -5795,6 +5795,16 @@ handling, and stable accessibility IDs.
   `composer::RunCommand` runs a line given to it, for a key of one's own
   or `kyubi-ctl do composer::RunCommand '{"line":"/me waves"}'`; the
   draft stays as it is.
+- **Commands of bots** ([D920](architecture.md#decision-records), built
+  2026-12-25, where `features.bots` is on; how they are typed is in
+  [features-and-mscs.md](features-and-mscs.md#commands-of-bots)) stand
+  below Kyubi's in the same menu, under a line with their bot's name and
+  the tag "Bot", and are chosen with the same keys and clicks. An
+  entry's label ends in "from the bot Gatekeeper". The line of the
+  command also says what the bot wrote about the part at the caret
+  (`kyubi.panel.<view>.<p>.command.about`). Of what a bot wrote
+  `kyubi-ctl` shows the length alone, unless it may show texts. No label
+  and no snapshot has a bot's user ID.
 - **The question of `/join`, `/leave`, `/topic` and `/roomname`** stands
   in the panel, takes the focus and lists every room with what leaving
   it loses (`kyubi.panel.<view>.<p>.rooms`, context `RoomsQuestion`).

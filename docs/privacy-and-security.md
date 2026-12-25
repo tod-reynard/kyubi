@@ -2832,7 +2832,8 @@ is known to send that very request, so it can tell a kyubi user from
 another client's, as [Fingerprinting](#fingerprinting) describes for
 requests in general.
 
-The request for the commands of a room's bots (D920) goes to the same
+The request for the commands of a room's bots (D920) is made only where
+`features.bots` is on, which it is not by default. It goes to the same
 place in the same way and names the room alone, and a second one names
 the bots among its members that the account's store does not know. The
 homeserver learns that the user began a command in that room, and that

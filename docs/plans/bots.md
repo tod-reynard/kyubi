@@ -47,7 +47,8 @@ them in the composer's `/` menu below its own, grouped by bot.
 - **A bot never takes over a command.** `/ban` stays Kyubi's, also where
   Kyubi's is switched off or not usable in the room. A bot's `/ban` is
   written `/ban@gatekeeper`, by the bot's localpart, or with its server
-  where two bots share that. A name that only one bot has needs no `@`.
+  where two bots of the room share that. A name that only one bot has
+  needs no `@`, and one that several have is refused without it.
 - **Names** with spaces are typed with hyphens (`/rooms-add`). The event
   carries the name as the bot wrote it.
 - **Arguments.** Required ones go in their order and optional ones are
@@ -55,7 +56,9 @@ them in the composer's `/` menu below its own, grouped by bot.
   ([D460](../architecture.md#decision-records)). Where there are more
   words than arguments, the first list takes them, or else a last free
   text. Quotation marks hold words together, and in an argument of
-  several kinds they say that a word is text.
+  several kinds they say that a word is text. What looks like a flag
+  behind the first value is refused, unless it is quoted or `--` stands
+  before the values: `/poll -- --quiet or not`.
 - **Completion** offers people, rooms and fixed choices, and the line
   above the composer shows the argument at the caret.
 - **Which are listed.** Those of bots that are in the room now, as
@@ -126,5 +129,7 @@ a reply grow, MSC4471 fits better.
 4. The AI label and the profile field, under unstable names, once the
    owner has read the drafts.
 
-One switch, `features.bots`, covers all of it. When off, messages stay
-readable as text.
+One switch, `features.bots`, covers all of it. It is off by default
+while the proposals are in review, as for every module of that maturity
+([RG-10](../verification.md#29-registry-duplicates)). When off, messages
+stay readable as text.

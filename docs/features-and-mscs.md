@@ -628,8 +628,8 @@ closed for the context being edited. Built (2026-12-03) for an account's
 editor, by the account-level resolution; the window's and a profile's
 editors have no single context to mark. *Built, 2026-12-13:* the
 settings of a module whose maturity is `Experimental` are listed after
-every other, in a group under "Experimental" (no linked module is
-`Experimental` yet), and a key a module lists in
+every other, in a group under "Experimental" (the bots module, since
+2026-12-25), and a key a module lists in
 `FeatureModule::start_settings`, read when an account's client is built,
 carries the note "Takes effect at the account's next start"; the threads
 module lists `features.threads` and `threads.subscriptions`. The panel,
@@ -755,6 +755,49 @@ reported like an action name: a debug build refuses, a release build
 keeps the first); the composer's own names, aliases included, go to the
 check first. A command of a module that is inactive in the room is
 refused with "not available in this room", so the user learns why.
+
+### Commands of bots
+
+A bot describes its commands in the room, and the composer offers them
+([D920](architecture.md#decision-records),
+[MSC4391](https://github.com/matrix-org/matrix-spec-proposals/pull/4391);
+built 2026-12-25). The switch is `features.bots`, off by default while
+the proposal is in review. The module `kyubi-feature-bots` holds the
+switch and the row of a command without a message; reading and sending
+are `kyubi-matrix`'s (`account/bots.rs`), and the composer's part is
+`kyubi-ui`'s (`workspace/bot_commands.rs`, `workspace/to_bot.rs`).
+
+- **In the menu** they stand below Kyubi's own, under the name of their
+  bot with a "Bot" tag. Typing `/` in a room asks the account for them.
+  It answers at once with what its store has, and asks the homeserver at
+  most every ten minutes. Until the homeserver was heard, an unknown
+  name is refused with the hint that commands are still being read.
+- **Names.** A name that is Kyubi's own, an alias or a switched-off
+  module's included, is always Kyubi's. Such a command of a bot is typed
+  with the bot behind it: `/ban@gate`, or `/ban@gate:example.org` where
+  two bots in the room share the localpart. The menu writes the shortest
+  form that means the command. A name that several bots have is refused
+  without one.
+- **Parameters.** Optional ones are flags and come first, and required
+  ones follow in the bot's order: `/paint --days 3 red two boats`. A
+  boolean flag takes no value, unless the bot takes true where nothing
+  is given. More words than parameters go to the first list, or else to
+  a last free text. Quotation marks hold words together, and `--` before
+  the values ends the flags. Anything else there that looks like a flag
+  is refused.
+- **The line over the composer** marks the parameter at the caret and
+  shows what the bot says of it. The menu offers fixed values, people at
+  `@` and rooms at `#`.
+- **Sending.** The command goes to the bot with its values and, for
+  people, the draft as the message's text. The draft goes once the
+  command is queued. One that its bot asks to have without a message is
+  sent as an event of its own, and the status line says that the room
+  shows no message. A draft that answers a message is refused.
+
+`kyubi-core::bot_command`
+([verification.md §160](verification.md#160-bot-commands)) decides which
+commands are offered, which one a name means, which parameter a word is
+for and which kind of value it is.
 
 ### Account lifecycle hooks
 
@@ -1003,6 +1046,7 @@ What off means for each module, as built 2026-12-23:
 | `polls` | per room | a poll is its question and answers as text, tagged "Polls are off here"; none is begun, answered or ended |
 | `pins` | per room | no list, no button and no mark on a message; the room's notice that somebody changed the pinned messages stays |
 | `reporting` | per account | nothing offers to report, and an open report closes unsent |
+| `bots` | per room | the bots' commands are not read, not listed in the menu and not sent; a command without a message is a line that says they are off here |
 | `broadcast` | per room | nothing in the room begins such a message; the room can be chosen from another, and a message under way goes on |
 
 Each module that has a switch declares it with `kyubi-feature-api`'s
@@ -1300,7 +1344,7 @@ Examples, taken from the inventory in
 
 | Module | `egress` entries | `transport` |
 |---|---|---|
-| `polls` | (`Homeserver`, `Tcp`) | `HttpOnly` |
+| `polls`, `bots` | (`Homeserver`, `Tcp`) | `HttpOnly` |
 | `location` | (`Homeserver`, `Tcp`); (`ThirdParty`, `Tcp`, switch `location.map_tiles`) for the map style and tiles, row 13 | `HttpOnly` |
 | `calls` | (`Homeserver`, `Tcp`) for RTC transport discovery, row 1; (`ThirdParty`, `Tcp`, switch `features.calls`) for LiveKit signalling, row 16, and TURN over TCP, row 17; (`ThirdParty`, `Udp`, switch `features.calls`) for media through the SFU and TURN, row 17 | `MediaOutsideHttp` |
 | `moderation` | (`Homeserver`, `Tcp`); (`ThirdParty`, `Tcp`) for policy-server discovery, row 14, with the switch the module's egress review assigns | `HttpOnly` |
@@ -2624,6 +2668,8 @@ with what each one reveals and how each network policy routes it.
 | 3381 | Polls | FCP done, spec PR missing | `m.poll.start`, `m.poll.response`, `m.poll.end` / `org.matrix.msc3381.poll.*` with `org.matrix.msc1767.text` | timeline aggregates unstable polls only (`MsgLikeKind::Poll`); stable start lands in `Other` | `polls` | first release | Send unstable until the SDK handles stable ([Q63](open-questions.md#waiting-on-upstream)); read both . Built 2026-12-03: `kyubi-feature-polls`, with the related events kept by the account actor for both names ([Limits](#limits-of-the-module-path)) |
 | 2545 | Image packs | v1.19 | `m.room.image_pack`, `m.image_pack.rooms`, `m.sticker`, `data-mx-emoticon` / `im.ponies.room_emotes`, `im.ponies.emote_rooms`, `im.ponies.user_emotes` | `matrix_sdk_ui::image_packs::image_packs`; `Timeline::send` for a sticker | core | core | Built 2026-12-23: custom emoji and stickers are shown and sent, and both forms of the names are read ([D510 to D512](architecture.md#decision-records)). kyubi writes no pack. v1.19 has no per-user pack type, only references to room packs ([spec](https://spec.matrix.org/v1.19/client-server-api/#image-packs)) |
 | 4027 | Custom images in reactions | open (2026-12-23, [PR](https://github.com/matrix-org/matrix-spec-proposals/pull/4027)) | an `mxc://` address as the `key` of an `m.annotation`; its `shortcode` / `com.beeper.reaction.shortcode` | `Timeline::toggle_reaction`, which takes the key alone | core | core | Built 2026-12-23: shown and sent, by the address alone. The shortcode is neither sent nor read: the SDK's timeline does not give it out |
+| 4391 | Commands of bots | in review ([PR](https://github.com/matrix-org/matrix-spec-proposals/pull/4391), its diff read 2026-12-25) | `m.bot.command_description` / `org.matrix.msc4391.command_description` (state), `org.matrix.msc4391.command` (in a message), `org.matrix.msc4391.command_invocation` | none | `bots` | first release, off by default | Built 2026-12-25: a room's commands are in the `/` menu, and sent under the unstable names ([Commands of bots](#commands-of-bots), [D920](architecture.md#decision-records)). |
+| 4604 | Buttons in messages | in review ([PR](https://github.com/matrix-org/matrix-spec-proposals/pull/4604), its diff read 2026-12-25) | `com.beeper.msc4604.*` | none | `bots` | later | The [plan](plans/bots.md#buttons), on top of MSC4391 |
 | 1767 | Extensible events | FCP done, spec PR missing; sub-MSCs in review | `m.text` blocks / prefix `org.matrix.msc1767`, room version `org.matrix.msc1767.10` | none (ruma `unstable-extensible-events`) | fallback renderer | later (read); not planned (send) | The fallback reads `m.text` |
 | 3489 (+3488) | Live location | In review | `m.beacon_info`, `m.beacon` / `org.matrix.msc3672.beacon_info`, `org.matrix.msc3672.beacon`, `org.matrix.msc3488.*` keys | `Room::start_live_location_share`, `stop_live_location_share`, `send_location_beacon`, `live_locations_observer`; `MsgLikeKind::LiveLocation` | `location` | later | Experimental, off by default, `tighten-only`. Coordinates shown as text; map tiles only on click, after the egress review ([third parties](#modules-that-reach-third-parties)) |
 | 4140 | Delayed events | v1.20 | `m.delayed_events` capability / flag `org.matrix.msc4140` (+`.stable`), `…/unstable/org.matrix.msc4140/…` | `SendRawMessageLikeEvent::into_delayed`, `SendRawStateEvent::into_delayed`, `Client::update_delayed_event` | `calls` (infra); `scheduled_send` | later | Capability checked per account |

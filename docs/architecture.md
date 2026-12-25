@@ -125,7 +125,7 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi` | bin | Startup, argument parsing, wiring, the tokio runtime, the window; the `kyubi config check\|schema\|defaults\|path\|get\|convert` subcommands | everything below, `gpui_platform` |
 | `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-media` (pictures resized for drawing, D143), `kyubi-feature-api`, `gpui`, `gpui-component`, `gpui-base` |
 | `kyubi-feature-api` | lib | The `FeatureModule` trait, `Gate`, the renderer, action, keybinding and settings registries, and the widget-kit trait that `kyubi-ui` implements for module renderers | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma` types, `gpui`, `schemars`, `serde`, `serde_json`, `thiserror`, `inventory` |
-| `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `image-packs`, ... | `kyubi-feature-api`, `kyubi-matrix`, and `gpui` directly (its macros expand to literal `gpui::` paths); `kyubi-settings` for a module with settings of its own under its `<id>.` prefix (`#[derive(Setting)]` expands to `::kyubi_settings` paths) |
+| `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `bots`, ... | `kyubi-feature-api`, `kyubi-matrix`, and `gpui` directly (its macros expand to literal `gpui::` paths); `kyubi-settings` for a module with settings of its own under its `<id>.` prefix (`#[derive(Setting)]` expands to `::kyubi_settings` paths) |
 | `kyubi-matrix` | lib, Verus `verify = true` for a verified island | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; attachment uploads, each under the core's `AttachmentPermit` after `kyubi-media`'s processing step; the key pool's local decryption requests (D46); device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `kyubi-media`, `kyubi-platform` (the host and OS user names, and `WakeCause` for the wakes of D111), `kyubi-sqlite` (D630), `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
 | `kyubi-net` | lib | `make_http_client(EgressPermit)`, carrying out `kyubi-core`'s egress decisions (D16); the Tor helper supervisor; the bootstrap status stream; Tails and Whonix detection | `kyubi-core` (its requests carry the core's `EgressPermit`), `reqwest` with `socks`, tokio |
 | `kyubi-settings` | lib, Verus `verify = true` for a verified island | The `Setting` registry, per-scope JSON Schema generation, the JSONC, YAML and TOML adapters (read, validate, lossless edit), file watching, diagnostics, conversion into `kyubi-core`'s layer model | `kyubi-core`, `kyubi-settings-macros`, `schemars`, `jsonschema`, `jsonc-parser`, `toml_edit`, `serde-saphyr`, `yaml-edit`, `notify` |
@@ -12265,3 +12265,43 @@ The owner's answer to [Q363](open-questions.md#for-the-user) on
 Reason: a fixed bar would refuse libraries that kyubi cannot do without,
 matrix-sdk and GPUI among them, and would let through a crate that
 passes by numbers while a fault in it could do harm.
+
+### D920. A room's bots add their commands to the composer (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-25 for custom commands of bots and for
+buttons in their messages. Both are built on proposals in review: the
+commands on
+[MSC4391](https://github.com/matrix-org/matrix-spec-proposals/pull/4391),
+the buttons, later, on
+[MSC4604](https://github.com/matrix-org/matrix-spec-proposals/pull/4604).
+The [plan](plans/bots.md) has the order of work; what is built is in
+[features-and-mscs.md](features-and-mscs.md#commands-of-bots).
+
+- **Under the proposals' names.** The unstable names of both are sent
+  and read, and none of Kyubi's own (D23). The format may change with
+  the proposals.
+- **A bot never takes a command of Kyubi's**, also where Kyubi's is
+  switched off or cannot be used in the room. A bot's command of the
+  same name is typed with the bot behind an `@`. The core decides which
+  command a name means and how each is written (component 160, BO-1 to
+  BO-14), and never guesses between two bots.
+- **A command is sent like a message**: by the account of the panel, to
+  the room or the thread it shows, through the same checks (D11, D350).
+  It is refused in a draft that answers a message, since the proposal
+  has no place for the answer (**proposed**).
+- **Optional parameters are flags and stand first** (**proposed**), as
+  in Kyubi's own commands (D460). What looks like a flag behind the
+  first value is refused, unless it is quoted or `--` stands before the
+  values, so that a mistyped flag never reaches a bot as text.
+- **What a bot wrote is a stranger's text.** It is shortened to one
+  line, shown with the bot's name above it, and never logged. Labels and
+  snapshots have the bot's display name and never its user ID (D92).
+- **A switch, `features.bots`, off by default** (**proposed**): the
+  maturity table keeps a module whose proposal is in review off, and the
+  startup check enforces it (RG-10). Without it nothing is asked of the
+  homeserver.
+
+Reason: the bots that people run already describe their commands this
+way, and a command that has to be known by heart is found by nobody. A
+bot is a stranger in the room, so it may add to the menu and never
+change what a command of Kyubi's does.

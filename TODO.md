@@ -5602,9 +5602,13 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 - [ ] Bots' commands, buttons and marks ([plan](docs/plans/bots.md),
       [design mockup](docs/design/mockups/workspace.html); proposed
-      2026-12-25, the commands being built as D920). *Problem:* a bot's
-      commands have to be known by heart and typed as text, its buttons
-      are not shown, and nothing tells a bot from a person.
+      2026-12-25). *Problem:* a bot's commands have to be known by heart
+      and typed as text, its buttons are not shown, and nothing tells a
+      bot from a person. *Step 1, the commands, is written*
+      ([D920](docs/architecture.md#decision-records), 2026-12-25), with
+      view tests against a fake bot; it does not work before component
+      160 is proved, since the core's functions are stubs until then. It
+      has not been tried with a real bot. Steps 2 to 4 are open.
       *Intended outcome:* commands of bots in the composer's `/` menu
       (MSC4391), buttons with a form for values (MSC4604), a "Bot" tag
       from what Kyubi knows already, and a typing line that says a bot
