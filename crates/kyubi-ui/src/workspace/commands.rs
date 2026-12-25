@@ -672,13 +672,19 @@ impl Workspace {
         let Some(first) = troubles.first() else {
             return;
         };
-        let name = library.named(id).map_or(id, |t| t.name.as_str());
+        let theme = library.named(id);
+        let name = theme.map_or(id, |t| t.name.as_str());
+        let what = if theme.is_some_and(|t| t.mistakes.is_empty()) {
+            "is hard to read"
+        } else {
+            "has a mistake"
+        };
         let more = match troubles.len() - 1 {
             0 => String::new(),
             1 => " (and one more)".to_owned(),
             n => format!(" (and {n} more)"),
         };
-        let line = format!("The theme {name} has a mistake, {first}{more}");
+        let line = format!("The theme {name} {what}, {first}{more}");
         self.status = Some(StatusLine::failed(line));
     }
 

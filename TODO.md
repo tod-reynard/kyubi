@@ -2603,16 +2603,6 @@ What M6 built is under Done. What is left of the rules in
       Done when a module's renderer draws an edited custom event and a
       reaction row through them.
 
-- [ ] Theme contrast in the user theme loader (BC-1 to BC-5,
-      [verification.md §37](docs/verification.md#37-theme-contrast)).
-      The check is proved and run over the bundled themes, and themes of
-      the user are read since 2026-12-25 (D880) without it. Done when
-      `kyubi_ui::theme::library` asks `contrast_findings` for a user's
-      theme, the theme editor (step 3 of
-      [runtime-theming.md](docs/plans/runtime-theming.md)) shows the
-      findings beside the colours, and the theme still loads.
-      [Q177](docs/open-questions.md#for-the-user) may change the pairs.
-
 - [ ] The keymap's conflict findings (KT-12 to KT-18,
       [verification.md §15](docs/verification.md#15-keyboard-tools)):
       proved, with no caller. Left is the checker of
@@ -6104,6 +6094,16 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] Theme contrast in the user theme loader (BC-1 to BC-5,
+      [verification.md §37](docs/verification.md#37-theme-contrast)).
+      Done 2026-12-25 with the first step of themes (D880):
+      `kyubi_ui::theme::library` asks `contrast_findings` for each
+      scheme a user's theme sets, and choosing or reading that theme
+      names the first finding and the number of the others in the status
+      bar; the theme loads all the same. Test: `theme::library_tests`,
+      the theme "fog". [Q177](docs/open-questions.md#for-the-user) may
+      change the pairs.
 
 - [x] Connections prefer post-quantum key exchange (2026-12-23,
       [D720](docs/architecture.md#decision-records)).

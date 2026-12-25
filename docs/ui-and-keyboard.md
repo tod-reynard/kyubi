@@ -6550,10 +6550,11 @@ go with the dark ones of another.
 
 **A mistake costs one value.** A colour that cannot be read, a token
 that does not exist or a cycle of `extends` is told in the status bar
-and the log viewer, and the next value in the line above is used. A file
-that cannot be parsed after an edit leaves its last good version in use
-until Kyubi closes. A file has at most 256 KiB, and at most 256 of the
-user's themes are read.
+when the theme is chosen or read again, the first one with its line and
+the number of the others, and the next value in the line above is used.
+A file that cannot be parsed after an edit leaves its last good version
+in use until Kyubi closes. A file has at most 256 KiB, and at most 256
+of the user's themes are read.
 
 **No theme can hide a warning (D885).** The marks for encryption and
 verification are in Kyubi's own colours whatever the theme. The core
@@ -6569,11 +6570,13 @@ on every surface it is drawn on, `accent`, `focus_ring` and `border` 3:1
 (WCAG 2.2 SC 1.4.3 and 1.4.11), and every identity colour, grown or not,
 4.5:1 on each background a message can have. In high contrast text and
 identity colours have 7:1. `text_disabled` is exempt, as in WCAG. A
-user's theme loads whatever its contrast. The check
+user's theme loads whatever its contrast, and the status bar names the
+first pair that has too little and how many more there are. The check
 ([verification.md, component 37](verification.md#37-theme-contrast))
-uses an integer table and no floating point. Which pairs of tokens it
-should hold a user's theme to, and how it should say so, is
-[Q177](open-questions.md#for-the-user) and belongs to the editor.
+uses an integer table and no floating point. Whether it holds a user's
+theme to the right pairs of tokens is
+[Q177](open-questions.md#for-the-user). The editor will show each
+finding beside its colour.
 
 **Bundled:** Kyubi, Catppuccin (Latte and Mocha), Gruvbox, Nord and
 Solarized. A port uses its original's colours where they have the
