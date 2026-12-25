@@ -44,7 +44,7 @@ use tokio::sync::oneshot;
 
 use super::page_turns::AskedBy;
 use super::staged::InPlace as _;
-use super::timeline_list::{OnScreen, reveal_row, screen_of};
+use super::timeline_list::{Ask, OnScreen, reveal_row, screen_of};
 use super::{PanelId, PanelKind, Workspace};
 use crate::accounts;
 use crate::assets::Icon;
@@ -571,6 +571,14 @@ impl Workspace {
         }
     }
 
+    /// `ask` ends unsent, as a failure, which a reader that looks for where
+    /// it stopped hears too (D520).
+    pub(super) fn reader_unasked(&mut self, ask: &Ask, cx: &mut Context<'_, Self>) {
+        if let Ask::Timeline { account, room, .. } = ask {
+            self.reader_page(*account, *room, PageOutcome::Failed, cx);
+        }
+    }
+
     /// A batch changed the rows of (`account`, `room`).
     pub(super) fn reader_batch(
         &mut self,
@@ -982,13 +990,13 @@ impl Workspace {
         if shown.back {
             let label = "Back to where you were";
             let back = super::actions::JumpBack;
-            below.push(self.over_button(p, "go_back", Icon::Reset, label.into(), 0, back));
+            below.push(self.over_button(p, "go_back", Icon::Reset, label, 0, back));
         }
         if shown.mentions > 0 {
             let label = format!("Next mention, {} unread", shown.mentions);
             let next = accounts::GoToNextMention;
             let count = shown.mentions;
-            below.push(self.over_button(p, "next_mention", Icon::Mention, label, count, next));
+            below.push(self.over_button(p, "next_mention", Icon::Mention, &label, count, next));
         }
         if shown.newest {
             let label = match shown.new {
@@ -996,7 +1004,7 @@ impl Workspace {
                 new => format!("Newest message, {new} new"),
             };
             let newest = accounts::SelectNewestRow;
-            below.push(self.over_button(p, "newest", Icon::Newest, label, shown.new, newest));
+            below.push(self.over_button(p, "newest", Icon::Newest, &label, shown.new, newest));
         }
         let mut above = Vec::new();
         if reading.is_some_and(Reading::searching) {
@@ -1016,7 +1024,7 @@ impl Workspace {
         } else if shown.first {
             let label = "First unread message";
             let first = accounts::GoToUnread;
-            above.push(self.over_button(p, "first_unread", Icon::Unread, label.into(), 0, first));
+            above.push(self.over_button(p, "first_unread", Icon::Unread, label, 0, first));
         }
         let bar = |buttons: Vec<AnyElement>| {
             div()
@@ -1062,7 +1070,7 @@ impl Workspace {
         p: u64,
         name: &str,
         which: Icon,
-        label: String,
+        label: &str,
         count: usize,
         action: impl gpui::Action,
     ) -> AnyElement {

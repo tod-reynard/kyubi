@@ -6612,3 +6612,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test expects the new sentence, in this entry's
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `a_room_from_the_last_run_is_answered_for_as_it_is_now` after a merge, wrong check
+
+- **Check**: `kyubi-matrix`'s tests on the merge of the rooms that open
+  at the unread mark (D520) with those that open without asking the
+  homeserver (B472), before a landing.
+- **Change under test**: the merge, whose text had no conflict there.
+- **What failed**: "the answers are about the night too: Elapsed", each
+  time.
+- **Cause**: the test's room came without its state, so the SDK does not
+  know whether it is encrypted. Since B472 such a room waits for the
+  fetch command, which this test did not send.
+- **Bug**: none. A panel asks where its receipt stands once it has rows,
+  so it asks nothing of a room that waits.
+- **Follow-up**: the room of the last run has its encryption known, as
+  one that came through the room list has.
+- **Model**: `claude-opus-5-6`, in Claude Code.

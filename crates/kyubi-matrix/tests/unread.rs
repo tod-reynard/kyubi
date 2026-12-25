@@ -129,7 +129,18 @@ async fn a_room_from_the_last_run_is_answered_for_as_it_is_now() {
                 )
                 .into_event(),
         );
-    server.sync_room(&client, known).await;
+    let known = server.sync_room(&client, known).await;
+    // The last run learned that the room is not encrypted, too.
+    server
+        .mock_room_state_encryption()
+        .ignore_access_token()
+        .plain()
+        .mount()
+        .await;
+    known
+        .latest_encryption_state()
+        .await
+        .expect("it is not encrypted");
 
     let (handle, mut events) = actor::start_with(writer.acct, client, writer, Options::default())
         .await

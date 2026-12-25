@@ -127,13 +127,12 @@ impl Workspace {
         &self,
         accessibility_id: String,
         which: Icon,
-        label: impl Into<SharedString>,
+        label: impl Into<SharedString> + Copy,
         on: bool,
         panel: Option<u64>,
         action: Box<dyn Action>,
     ) -> Stateful<gpui::Div> {
-        let label = label.into();
-        let tip = self.key_tip(Words::say(label.clone()), panel, action.boxed_clone());
+        let tip = self.key_tip(Words::say(label), panel, action.boxed_clone());
         self.icon_button_with(accessibility_id, which, label, on, panel, action)
             .tooltip(tip)
     }

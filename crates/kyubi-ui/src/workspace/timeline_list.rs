@@ -782,15 +782,14 @@ impl Workspace {
         }
     }
 
-    /// The timeline of (`account`, `room`) was built again: its watch goes,
-    /// and with it the answer to a page that was asked for.
-    pub(super) fn timeline_rebuilt(
+    /// The timeline of (`account`, `room`) was built again and its watch is
+    /// gone, and with it the answer to a page that its readers wait for.
+    pub(super) fn reader_page_lost(
         &mut self,
         account: usize,
         room: RoomKey,
         cx: &mut Context<'_, Self>,
     ) {
-        self.lists.rebuilt(account, room);
         let lost = PageOutcome::Loaded {
             reached_start: false,
         };
@@ -989,9 +988,9 @@ impl Workspace {
             .and_then(|shown| screen_of(shown.on_screen()));
         let to = step.to(&rows, self.selected_key(panel), screen);
         self.settle_selection(panel, &rows, to, true);
+        let ask = self.step_paging(panel, account, room, &rows, to.map(|s| s.place));
         self.readers.point_out(panel, false);
         self.reader_acted(panel, cx);
-        let ask = self.step_paging(panel, account, room, &rows, to.map(|s| s.place));
         self.data_revision += 1;
         cx.notify();
         ask

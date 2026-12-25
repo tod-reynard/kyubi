@@ -5984,8 +5984,12 @@ impl Workspace {
                     None
                 }
             };
-            for (account, room) in this.features.take_rebuilt() {
-                this.timeline_rebuilt(account, room, cx);
+            let rebuilt = this.features.take_rebuilt();
+            for &(account, room) in &rebuilt {
+                this.lists.rebuilt(account, room);
+            }
+            for (account, room) in rebuilt {
+                this.reader_page_lost(account, room, cx);
             }
             if index == this.nav.account {
                 this.note_strayed(place);
