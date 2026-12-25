@@ -57,10 +57,10 @@ use proptest::prelude::*;
 use super::layouts::Preset;
 use super::session::{DEBOUNCE, FindAsk, FoundCounts, Restored};
 use super::session_file::{
-    self, AxisFile, ChildFile, Contexts, Extra, FilterFile, GeometryFile, Id, LinksFile, Loaded,
-    NavFile, NodeFile, NodePath, PanelFile, PanelPath, ParseError, RegionFile, RegionName,
-    RegionsFile, SavedLayouts, SplitFile, TabsFile, TargetFile, VisibilityFile, WindowFile,
-    WindowStateFile, WindowsFile, unavailable_facts,
+    self, AxisFile, ChildFile, Contexts, Dismissals, Extra, FilterFile, GeometryFile, Id,
+    LinksFile, Loaded, NavFile, NodeFile, NodePath, PanelFile, PanelPath, ParseError, RegionFile,
+    RegionName, RegionsFile, SavedLayouts, SplitFile, TabsFile, TargetFile, VisibilityFile,
+    WindowFile, WindowStateFile, WindowsFile, unavailable_facts,
 };
 use super::session_plan::{Held, ROOM_SETTINGS_VIEW, Saving};
 use super::stage_tests::{Config, connect, show, staged};
@@ -245,6 +245,7 @@ fn every_kind() -> WindowFile {
             display: Some(DISPLAY.to_owned()),
         }),
         layouts: SavedLayouts::default(),
+        dismissed: Dismissals::default(),
     }
 }
 
@@ -659,6 +660,7 @@ fn window_file() -> impl Strategy<Value = WindowFile> {
                 navigator: Vec::new(),
                 window: None,
                 layouts: SavedLayouts::default(),
+                dismissed: Dismissals::default(),
             },
         )
 }
@@ -1285,6 +1287,7 @@ fn what_cannot_be_shown_yet_is_kept_as_written(cx: &mut TestAppContext) {
         navigator: Vec::new(),
         window: None,
         layouts: SavedLayouts::default(),
+        dismissed: Dismissals::default(),
     };
     let restored = workspace.update_in(cx, |ws, window_, cx| {
         ws.restore_window(&window, window_, cx)
@@ -1473,6 +1476,7 @@ fn window_of(groups: Vec<Vec<PanelFile>>) -> WindowFile {
         navigator: Vec::new(),
         window: None,
         layouts: SavedLayouts::default(),
+        dismissed: Dismissals::default(),
     }
 }
 
@@ -2419,6 +2423,64 @@ fn each_profile_keeps_its_own_entry(cx: &mut TestAppContext) {
     assert_eq!(entry_named(&entries, None), Some(&a));
     assert_eq!(entry_named(&entries, Some("work")), Some(&b));
     assert!(entry_named(&entries, Some("home")).is_some_and(|w| !holds(w, "log")));
+    workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
+}
+
+/// What a profile dismissed on its privacy dashboard is saved in its own
+/// entry and read from there alone, without the accounts that left since
+/// (D593).
+#[gpui::test]
+fn each_profile_keeps_its_own_dismissals(cx: &mut TestAppContext) {
+    use kyubi_core::privacy_audit::{Kind, Mark, Severity};
+
+    use super::privacy::account_number;
+    let [here, there, gone] = [(); 3].map(|()| AcctId::new_random());
+    let mark = |kind, accounts: &[AcctId]| Mark {
+        kind,
+        severity: Severity::Medium,
+        subject: 7,
+        accounts: accounts
+            .iter()
+            .map(|acct| account_number(&acct.to_string()))
+            .collect(),
+        room_accounts: Vec::new(),
+        count: 2,
+        others: 0,
+        name: false,
+        stale: false,
+        unsigned: false,
+    };
+    let entry = |profile, marks: &[Mark]| WindowFile {
+        dismissed: Dismissals::of(marks),
+        ..entry_of(profile, "log")
+    };
+    let theirs = entry(None, &[mark(Kind::Server, &[there])]);
+    let ours = entry(
+        Some("work"),
+        &[
+            mark(Kind::Address, &[here, gone]),
+            mark(Kind::Name, &[gone]),
+        ],
+    );
+    let bytes = windows_bytes(vec![theirs.clone(), ours]);
+    let (workspace, cx) = workspace_of(cx, vec![quiet(here)]);
+    workspace.update_in(cx, |ws, window_, cx| {
+        ws.session.profile = Some("work".to_owned());
+        ws.accounts[0].profile = "work".to_owned();
+        let read = Some(WindowsRead::Read(bytes.into()));
+        let _restored = ws.layout_read(read, window_, cx);
+    });
+    let left = [mark(Kind::Address, &[here])];
+    assert!(workspace.read_with(cx, |ws, _| ws.privacy.dismissed == left));
+
+    workspace.update(cx, |ws, _| {
+        ws.privacy.dismissed.push(mark(Kind::Bound, &[here]));
+    });
+    let entries = saved_entries(&workspace, cx);
+    assert_eq!(entry_named(&entries, None), Some(&theirs), "as it was read");
+    let own = entry_named(&entries, Some("work")).expect("the entry");
+    let now = [mark(Kind::Address, &[here]), mark(Kind::Bound, &[here])];
+    assert_eq!(own.dismissed.clone().marks(), now);
     workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
 }
 

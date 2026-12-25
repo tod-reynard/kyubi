@@ -37,12 +37,13 @@ use kyubi_automation_proto::{
     LogOutline, LogRowSnapshot, ManageLineSnapshot, MemberSnapshot, MetadataSnapshot,
     NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel,
     PanelSnapshot, PersonDeviceSnapshot, PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
-    PollDraftSnapshot, PoolRowSnapshot, ProfileSnapshot, QuietDialogSnapshot, RailSnapshot,
-    RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot,
-    Response, RichSnapshot, RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL,
-    SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
-    SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot,
-    ViewerSnapshot, VimSnapshot,
+    PollDraftSnapshot, PoolRowSnapshot, PrivacyAccountSnapshot, PrivacyFindingSnapshot,
+    ProfileSnapshot, QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot,
+    RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot, Response, RichSnapshot,
+    RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
+    SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp,
+    SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot,
+    VimSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
@@ -2359,6 +2360,42 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .collect(),
             selected: inbox.selected,
             asking: inbox.asking,
+        },
+        ModelSnap::Privacy(privacy) => PanelModel::Privacy {
+            severity: privacy.severity.to_owned(),
+            account: privacy.account.map(|account| format!("acct:{account}")),
+            shows_addresses: privacy.shows_addresses,
+            shows_dismissed: privacy.shows_dismissed,
+            dismissed: privacy.dismissed,
+            high: privacy.high,
+            accounts: privacy
+                .accounts
+                .iter()
+                .map(|account| PrivacyAccountSnapshot {
+                    account: format!("acct:{}", account.account),
+                    route: account.route.to_owned(),
+                    checked: account.checked.to_owned(),
+                    selected: account.selected,
+                })
+                .collect(),
+            findings: privacy
+                .findings
+                .iter()
+                .map(|finding| PrivacyFindingSnapshot {
+                    number: finding.number,
+                    kind: finding.kind.to_owned(),
+                    severity: finding.severity.to_lowercase(),
+                    accounts: finding
+                        .accounts
+                        .iter()
+                        .map(|account| format!("acct:{account}"))
+                        .collect(),
+                    title: shown(&finding.title, clear),
+                    dismissed: finding.dismissed,
+                    ways: finding.ways.iter().map(|way| (*way).to_owned()).collect(),
+                })
+                .collect(),
+            selected: privacy.selected,
         },
         ModelSnap::Source {
             account,

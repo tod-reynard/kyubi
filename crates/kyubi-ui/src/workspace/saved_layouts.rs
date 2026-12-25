@@ -794,11 +794,12 @@ impl Workspace {
     }
 
     /// The account called `acct` left the profile: no layout keeps a panel of
-    /// it (D480).
+    /// it (D480), and no dismissed finding names it (D593).
     pub(crate) fn drop_layout_account(&mut self, acct: &str, cx: &mut Context<'_, Self>) {
         if self.drop_from_layouts(&|name| name == acct) {
             self.open_state_changed(cx);
         }
+        self.drop_dismissed_account(acct, cx);
     }
 
     /// The account at `index` left: nothing of it stays in the previous
