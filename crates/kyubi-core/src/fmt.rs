@@ -6207,6 +6207,158 @@ impl fmt::Debug for crate::profiles::Profiles {
     }
 }
 
+// When an account is connected (CW-1 to CW-18): variants, flags, counts and
+// interned values. What a wait is drawn from, how long it is and when a
+// profile ended are not printed: they say when the user was at the machine.
+debug_variants!(crate::connect_when::StartMode {
+    Auto,
+    Paused,
+    OnDemand,
+    Unread
+});
+
+debug_variants!(crate::connect_when::Resting {
+    ByHand,
+    EachTime,
+    UntilTurnedTo,
+    ModeUnread
+});
+
+debug_variants!(crate::connect_when::Cause {
+    Connect,
+    FocusMoved,
+    PanelOpened,
+    Chosen,
+    FocusFell,
+    WindowRestored,
+    WindowActivated,
+    Notification,
+    PointerOver,
+    Timer
+});
+
+debug_model!(
+    crate::connect_when::Held => "Held",
+    crate::connect_when::Event => "Event",
+    crate::connect_when::apart::Kept => "Kept",
+    crate::connect_when::apart::Step => "Step",
+);
+
+impl fmt::Debug for crate::connect_when::Begin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Starts => f.write_str("Starts"),
+            Self::Locked => f.write_str("Locked"),
+            Self::Rests(why) => f.debug_tuple("Rests").field(why).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::connect_when::Act {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::PausedByHand => f.write_str("PausedByHand"),
+            Self::PausedByItself => f.write_str("PausedByItself"),
+            Self::Connected { keys } => f.debug_struct("Connected").field("keys", keys).finish(),
+            Self::SignedIn { same_device } => f
+                .debug_struct("SignedIn")
+                .field("same_device", same_device)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::connect_when::Standing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Standing")
+            .field("state", &self.state)
+            .field("enabled", &self.enabled)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::connect_when::IdleFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("IdleFacts")
+            .field("state", &self.state)
+            .field("mode", &self.mode)
+            .field("limit_minutes", &self.limit_minutes)
+            .field("focused", &self.focused)
+            .field("busy", &self.busy)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::connect_when::IdleStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Never => "Never",
+            Self::Pause => "Pause",
+            Self::LookIn(_) => "LookIn",
+        })
+    }
+}
+
+impl fmt::Debug for crate::connect_when::apart::WaitDraw {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WaitDraw")
+            .field("from_minutes", &self.from_minutes)
+            .field("to_minutes", &self.to_minutes)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::connect_when::apart::Ended {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Ended")
+            .field("profile", &self.profile)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::connect_when::apart::Waiting {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Waiting")
+            .field("profile", &self.profile)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::connect_when::apart::AskStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Already => f.write_str("Already"),
+            Self::Switched => f.write_str("Switched"),
+            Self::Started { ends } => f.debug_struct("Started").field("ends", ends).finish(),
+            Self::Refused => f.write_str("Refused"),
+            Self::Ask(others) => f.debug_tuple("Ask").field(others).finish(),
+            Self::Waits { disconnect, ends } => f
+                .debug_struct("Waits")
+                .field("disconnect", &disconnect.len())
+                .field("ends", ends)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::connect_when::apart::Held {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nobody => f.write_str("Nobody"),
+            Self::ForAnother(p) => f.debug_tuple("ForAnother").field(p).finish(),
+            Self::For(p, _) => f.debug_tuple("For").field(p).finish_non_exhaustive(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::connect_when::apart::Connections {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Connections")
+            .field("table", self.table())
+            .finish_non_exhaustive()
+    }
+}
+
 debug_variants!(crate::wrong_account::Act {
     Message,
     Reaction,
@@ -8159,7 +8311,7 @@ impl fmt::Debug for crate::text_file::RowModel {
     }
 }
 
-// The privacy audit (PD-1 to PD-14). What stands for an address, a name or a
+// The privacy audit (PD-1 to PD-16). What stands for an address, a name or a
 // server, and the time a device was seen, are not printed, and neither is the
 // number an account or a device has beyond this start of the app (D22, D30).
 debug_variants!(crate::privacy_audit::Severity { High, Medium, Info });
@@ -8723,6 +8875,26 @@ impl fmt::Debug for crate::account_edit::DeedEnd {
                 .field("code", code)
                 .finish(),
             Self::NoAnswer => f.write_str("NoAnswer"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::privacy_audit::devices::DeviceSeen {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DeviceSeen").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::privacy_audit::devices::Renewed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Listed { at, signed, named } => f
+                .debug_struct("Listed")
+                .field("at", at)
+                .field("signed", signed)
+                .field("named", named)
+                .finish(),
+            Self::New { at } => f.debug_struct("New").field("at", at).finish(),
         }
     }
 }

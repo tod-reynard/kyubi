@@ -918,6 +918,7 @@ impl Profiles {
         }
         proof {
             lemma_reversed(self.active@);
+            assert(list@ =~= self.active@.reverse());
         }
         list
     }

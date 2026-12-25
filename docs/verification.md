@@ -143,6 +143,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [133. What a feature switch turns off](#133-what-a-feature-switch-turns-off)
   - [139. The message a reply answers](#139-the-message-a-reply-answers)
   - [148. Where a closed panel goes](#148-where-a-closed-panel-goes)
+  - [146. When an account is connected](#146-when-an-account-is-connected)
   - [154. Key badges](#154-key-badges)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -254,8 +255,8 @@ attempt, successful or not, is recorded in
 | 124 | Text files | `kyubi-core::text_file` | TF-1 to TF-21 | A file claims to be text, or Markdown, by the extension of its name or by one of five whole names, and only where the name says nothing by its declared type; one that does not, or whose bytes were read and are no text, is never fetched to be shown. Its preview is fetched unasked only when its size is known and at most 256 KiB, and the viewer fetches at most 4 MiB; a body over the limit of its purpose is refused and not fetched again for it. The byte order mark names the encoding, and a NUL makes the characters no text. Controls, characters that turn the direction of the text and those that cannot be seen are named and not drawn, ZWNJ, ZWJ and the variation selectors wherever they do not stand one at a time after a character they can belong to ([Q861](open-questions.md#for-the-user)). The rows of a window hold every character but the line ends exactly once and in order, fit its width but for a space at their end or hold one character, break after the last space, and know their line; the card has the first ten lines. A Markdown file over a bound of size, depth or raw HTML is not rendered, and a long line and what follows the first MiB is not highlighted. The limits are proposed ([Q860](open-questions.md#for-the-user); [D570](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 118 | Image packs | `kyubi-core::image_packs` | IP-1 to IP-7 | Every image pack that was seen is listed once, the nearest first, in the content of the specification's event where there is one; an image is for what it says, or what its pack says, or both uses; a custom emoji is called by its title, or else its alt, without colons and white space at the ends; a room's packs are asked for again only after ten minutes ([D510, D511](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 121 | Editing an account | `kyubi-core::account_edit` | AE-1 to AE-13 | An account is restarted only for a change of its connection or, under a Tor policy, for new circuits, and starts again only with the policy the registry was read to hold, if that hides the address or was asked for and written: one that asked for Tor never starts under `direct` or `proxy`; the device it runs on is never signed out with others, also where the list names it twice, and nothing is where that device is not known; nothing is sent to the server before the user agreed, for a deactivation by typing its word; one request is out at a time, a cancel counts only while none is, and a deed ends as done only on the server's word, as unknown where no clear answer came; an account with an OAuth session has no such deed ([D540 to D544](architecture.md#decision-records)); specified 2026-12-23, amended after the audit and proved the same day |
-| 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-23 to KT-26), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23, PA-6 amended and proved again the same day for D551 |
-| 126 | The privacy audit | `kyubi-core::privacy_audit` | PD-1 to PD-14 | The privacy dashboard lists everything D590's table calls a finding, nothing else and nothing twice, by section and the more serious first; what accounts of one profile have in common is Info, and more only where another profile has it; what is not known is never a finding, and what the shell left out counts as the worse case; restoring a default leaves the setting at the default or safer unless the command line, a policy, a session toggle or, for a setting no profile may hold, the application's file holds it, which the answer says, and changes no file of another profile; a dismissal covers a finding until another account, one of another profile included, another address, name or homeserver, a greater number, a higher severity or a new reason joins it, and the status bar counts the High findings that no dismissal covers; specified, audited and proved 2026-12-23 |
+| 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-9 to KT-11), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23 |
+| 126 | The privacy audit | `kyubi-core::privacy_audit` | PD-1 to PD-16 | The privacy dashboard lists everything D590's table calls a finding, nothing else and nothing twice, by section and the more serious first; what accounts of one profile have in common is Info, and more only where another profile has it; what is not known is never a finding, and what the shell left out counts as the worse case; restoring a default leaves the setting at the default or safer unless the command line, a policy, a session toggle or, for a setting no profile may hold, the application's file holds it, which the answer says, and changes no file of another profile; a dismissal covers a finding until another account, one of another profile included, another address, name or homeserver, a greater number, a higher severity or a new reason joins it, and the status bar counts the High findings that no dismissal covers; specified, audited and proved 2026-12-23; PD-15 and PD-16, how the homeserver's list of an account's devices follows the account's own store, specified 2026-12-23, not audited and not proved |
 | 128 | The room's sidebar | `kyubi-core::room_sidebar` | RB-1 to RB-7 | A timeline panel's one sidebar, its room's members or threads, is drawn beside the messages where both fit and over them only while it has the panel's keys; a list's button is on exactly while its list is drawn, and a press on it hides a list that is drawn and shows one that is not, with the keys only where both do not fit; the keys' own action shows its list with them; giving or taking the keys changes no list; a thread's new split leaves the sidebar beside the messages where the thread still gets its least width ([D610, D611, D613](architecture.md#decision-records)) |
 | 123 | Vim keys | `kyubi-core::vim` | VI-1 to VI-22 | Each key of the design's table means what it says after every pending key, and outside Insert and Replace no key reaches the text field; two presses of `escape` lead to Normal from anywhere; each motion, object and operator changes, yanks and leaves the caret by its rule, with a caret, a selection and a mode that are valid for the text after it; a text that is read alone is never changed; what is yanked is what was removed or named, and what was removed goes to the clipboard only where a deletion or a change names `+` or `*`; a put adds at most 65,536 characters, and 100 steps can be taken back ([D560 to D563](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 125 | What a file gives away | `kyubi-core::exposure` | MX-1 to MX-11 | Of somebody else's file only the camera, the lens and the exposure are shown as values, each a closed list of EXIF tags and of a video's entries, and what is in no list is other data; it is looked at only when the user asks for it or where a moderator's marks are on, and never downloaded for this; the account's own picture is downloaded for it only under `privacy.media.check_own` `fetch`, where media loads without a click, and up to a declared 8 MiB, one at a time, after half a minute to five minutes, and never twice by one actor once a download was started; the user is warned of whatever an own file holds, and a message is marked only for a kind whose value is held back ([D580, D581, D582](architecture.md#decision-records)); specified and proved 2026-12-23 |
@@ -265,6 +266,7 @@ attempt, successful or not, is recorded in
 | 133 | What a feature switch turns off | `kyubi-core::switch` | SW-1 to SW-6 | A module without a switch is on, whatever a settings file holds, and one with a switch only when it was read as `true`; what a module shows in a room, beyond acting there, is offered exactly where every check of the gate but the room predicate passes, so never in a room known to have its switch off; and `timeline.unsupported_events = hide` leaves a stub of an event whose module is not active ([D650](architecture.md#decision-records)); verified 2026-12-23 |
 | 139 | The message a reply answers | `kyubi-core::replied` | RP-1 to RP-12 | Over any run of inputs the account's homeserver is asked for the message that a reply answers at most once, and once more for each press of *Try again* and each return of the account, never two at once if the shell says truly whether one is out, and only when the device does not hold it and it is on screen at its account's turn or the user pressed; a deleted message stays deleted, whatever answer was on its way, and what was found or refused is never asked for again; of a list's rows exactly the ones on screen are asked for, each message once; the quote says that the message was deleted before anything else and shows nothing of a person the account ignores, and another account's text only as the key pool's; and a stored draft goes out only as the reply it is, asking first for a pooled message ([D690, D691, D692](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); verified 2026-12-23 |
+| 146 | When an account is connected | `kyubi-core::connect_when` | CW-1 to CW-18 | An account the user paused stays so until the user connects it or signs in, through an unlock and a restart in its place too; one that rests for its start mode is connected by the user's own act and by nothing else, and pauses by itself only when it was unused, unfocused and idle for as long as the user set and a random time more; no steps in any order bring two profiles of one group to run at the same time, or connect a second profile without a second act of the user, a change of the groups disconnects nothing, and from the end of one to the start of another lies a random wait unless the user leaves it out; nothing is disconnected but by the user's word, and nothing connected that the user did not ask for; specified 2026-12-23, amended after the audit the same day, not proved |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 
 Components 8 to 39 are decisions that
@@ -625,6 +627,7 @@ existing one:
 | Whether an account may be restarted for another connection or new Tor circuits and with which policy it starts again; which of its devices are signed out and what the question warns of; when the request for that, or for a deactivation, is sent, what its answer means and how the deed ends; and whether kyubi sends it at all | [121. Editing an account](#121-editing-an-account) | [D540 to D544](architecture.md#decision-records) |
 | What the privacy dashboard lists as exposed, how serious each finding is and in which order they stand; what a device's public name gives away; what restoring a setting's default changes; whether a finding is dismissed, and how many the status bar counts | [126. The privacy audit](#126-the-privacy-audit) | [D590 to D593](architecture.md#decision-records) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
+| How an account starts with its profile, what connects one that rests and when one pauses by itself; which profiles have to end before another is connected, and how long that one waits | [146. When an account is connected](#146-when-an-account-is-connected) | [D594 to D596](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -35434,6 +35437,49 @@ other terms.
   and by what zero means.
 - PD-14. Totality. No function has a precondition, and none panics,
   whatever places and numbers it is given.
+- PD-15. The devices as they are now. A device the homeserver listed
+  stays unless the account's store had it when the homeserver was asked
+  and has it no more; one the store has now, did not have then and the
+  homeserver did not list is new. The homeserver's stand first, in its
+  order, then the new ones in the store's, none twice. Second
+  statements: the clause of `devices::renewed` on which devices the
+  answer tells of, `lemma_pd15_nothing_heard_nothing_changed`,
+  `lemma_pd15_in_order` and `lemma_pd16_devices_in_values`.
+- PD-16. Their names and signatures. The signature is the store's
+  wherever the store has the device. The name is the homeserver's,
+  unless it changed in the store since then. Second statements: the
+  clauses of `devices::renewed` on each line, and
+  `lemma_pd16_devices_in_values`.
+
+PD-15 and PD-16 were specified after the others, on 2026-12-23 (ledger
+entry "When an account is connected"), audited the same day, and are not
+proved. They are what `kyubi_matrix::account::exposure::renewed` decided
+in the shell, against D15; it becomes the caller with their proof:
+
+```rust
+// privacy_audit::devices
+pub struct DeviceSeen { key: u64, named: u64 }
+pub enum Renewed { Listed { at: usize, signed: Option<usize>, named: Option<usize> },
+    New { at: usize } }
+pub fn renewed(listed: &[DeviceSeen], then: &[DeviceSeen], now: &[DeviceSeen])
+    -> (devices: Vec<Renewed>);
+```
+
+`key` and `named` are the shell's numbers of a device's ID and of the ID
+with its name, equal exactly for equal things. A line says where the
+entry, its signature and its name are to be taken from. Read where the
+design is silent: a device the store knew then and the homeserver did
+not list is not added; one that stands twice in the store's list is new
+once, where the shell had it twice; and one that stands twice in the
+homeserver's list stays so.
+
+A name that the store learned only after the homeserver was asked, for a
+device the homeserver had listed, is not taken (the audit's case): the
+homeserver's name stays until the user asks again. A store that could
+not be read when the homeserver was asked is passed as an empty list, so
+such a name cannot be told from one the store had all along, which may
+be older than the homeserver's. The signature is the store's all the
+same, since the homeserver's list has none of its own.
 
 **Readings chosen**, where D590 to D593 are silent:
 
@@ -36719,6 +36765,373 @@ is to do:
 
 **Effort.** Small; the ledger entry gives what was measured.
 
+### 146. When an account is connected
+
+**Purpose.** An account can rest while its profile is connected, and
+some profiles are never to run at the same time
+([D594 to D596](architecture.md#decision-records), on top of D134, D233,
+D240 and D241). How an account starts with its profile, what connects
+one that rests, when one pauses by itself, which profiles have to end
+before another is connected, and how long that one then waits are
+choices over plain data, so under D15 the core makes them:
+`kyubi-core::connect_when`, with the profiles in its submodule `apart`.
+Specified on 2026-12-23 by the verus-specifier, audited (D89) and
+amended the same day; not proved (ledger entry "When an account is
+connected").
+
+*Sketch (as frozen again after the audit):*
+
+```rust
+// connect_when
+pub enum StartMode { Auto, Paused, OnDemand, Unread }
+pub enum Resting { ByHand, EachTime, UntilTurnedTo, ModeUnread }
+pub enum Begin { Starts, Locked, Rests(Resting) }
+pub enum Cause { Connect, FocusMoved, PanelOpened, Chosen, FocusFell, WindowRestored,
+    WindowActivated, Notification, PointerOver, Timer }
+pub enum Act { PausedByHand, PausedByItself, Connected { keys: bool },
+    SignedIn { same_device: bool } }
+pub struct Standing { state: AccountState, enabled: bool }
+pub struct IdleFacts { state: AccountState, mode: StartMode, limit_minutes: Option<u32>,
+    last_use: u64, seed: u64, now: u64, focused: bool, busy: bool }
+pub enum IdleStep { Never, Pause, LookIn(u64) }
+pub fn begin(enabled: bool, mode: StartMode, keys: bool) -> (begin: Begin);
+impl Begin { pub fn state(self) -> (state: AccountState); }
+pub fn connects(phase: Phase, state: AccountState, enabled: bool, mode: StartMode, cause: Cause)
+    -> (yes: bool);
+pub fn after_act(state: AccountState, enabled: bool, act: Act) -> (after: Standing);
+pub fn after_restart(phase: Phase, state: AccountState, keys: bool) -> (next: AccountState);
+pub fn idle(facts: IdleFacts) -> (step: IdleStep);
+
+// connect_when::apart
+pub struct WaitDraw { seed: u64, from_minutes: u32, to_minutes: u32 }
+pub enum AskStep { Already, Switched, Started { ends: Option<ProfileRef> }, Refused,
+    Ask(Vec<ProfileRef>),
+    Waits { disconnect: Vec<ProfileStep>, ends: Option<ProfileRef> } }
+pub enum Held { Nobody, ForAnother(ProfileRef), For(ProfileRef, u64) }
+pub struct Connections { /* Profiles, the groups, the endings, the one that waits */ }
+pub fn apart(groups: &[Vec<ProfileRef>], a: ProfileRef, b: ProfileRef) -> (yes: bool);
+pub fn wait_ms(draw: WaitDraw) -> (ms: u64);
+impl Connections {
+    pub fn new(groups: Vec<Vec<ProfileRef>>) -> (r: Connections);
+    pub fn table(&self) -> (table: &Profiles);
+    pub fn set_groups(&mut self, groups: Vec<Vec<ProfileRef>>);
+    pub fn ask(&mut self, p: ProfileRef, agreed: &[ProfileDraw], draw: WaitDraw, now: u64)
+        -> (r: AskStep);
+    pub fn connect_now(&mut self, p: ProfileRef) -> (r: ShowStep);
+    pub fn unload(&mut self, p: ProfileRef) -> (r: UnloadStep);
+    pub fn stopped(&mut self, p: ProfileRef, now: u64) -> (r: bool);
+    pub fn leave(&mut self, p: ProfileRef) -> (r: bool);
+    pub fn connect_due(&mut self, p: ProfileRef, now: u64) -> (r: bool);
+    pub fn held(&self, now: u64) -> (r: Held);
+}
+```
+
+**With component 92.** `Connections` holds the one `Profiles` table of
+the process and is the only way to change it; `table` lends it for
+reading, so every answer of `Profiles` that changes nothing is asked
+there as before. `show`, `unload` and `stopped` become the steps here.
+Nothing of component 92's frozen specification changes, and with no
+groups `ask` answers as `Profiles::show` does. A profile *runs* while it
+is active or stopping. Two are *apart* when one group holds both.
+
+**The callers**, all planned in the same feature:
+`crates/kyubi-ui/src/stage.rs`, which shows and unloads profiles, for
+`Connections`; `crates/kyubi-matrix/src/account/manager.rs`, whose
+`restore_all` starts a profile's accounts and whose restart in place is
+that of D541, for `begin`, `state` and `after_restart`; and the view
+that knows focus and panels, for `connects`, `after_act` and `idle`.
+What the shell is to do:
+
+- **`begin`** is asked when a profile is connected, and for an account
+  that is moved into a connected one (D242), but not where an account's
+  client is built again in place (D541): one connected by hand under
+  `paused` stays connected (D595). It is asked with `keys` true first,
+  and the keys are read only where the answer is `Starts`, then asked
+  again with what was read.
+- **`after_restart`** is asked where an account's client is built again
+  in place (D541, D542), once its actor has ended, and an actor is built
+  only where the answer is `Starting` and D541 lets the account start
+  with the connection that was read back. The new connection is written
+  to the registry whatever the answer is. The keys are read as for
+  `begin`.
+- **`connects`** gets the mode as it is at that moment. After a yes the
+  account becomes what `after_act` says for `Connected`.
+- **`after_act`** gives the account's next state and what the registry
+  is to hold, in one answer, and both are taken. A pause by hand is
+  offered in every state, also for an account that is signed out, locked
+  or paused by itself, and always writes `enabled` as false. A login
+  that succeeded is asked with `SignedIn`, and not with component 18's
+  `after_sign_in` alone. **A write that fails** after a pause by hand
+  leaves the account paused for this run, and the page says that the
+  next start of kyubi will not know of the pause.
+- **`idle`** is asked when the account began to run or was locked, when
+  a panel of it lost the focus, when a setting changed, and when the
+  time of `LookIn` is over. `last_use` is the last moment one of its
+  panels had the focus, or when it was connected or chosen, whichever is
+  later. `seed` is drawn when `last_use` changes and kept with it, so
+  that one stretch without use has one moment at which it ends.
+- **After the computer slept**, the times of several accounts are over
+  at once. None is acted on then. Each account draws a seed, waits
+  `timing::delay_in(seed, 0, RESTART_BOUNDS.wake_ms)`, which is the
+  delay `sync_restart::after_wake` gives its sync after a resume (SY-4,
+  D107, D111), and only then is `idle` asked, with the time as it is.
+  The profile that waits is looked at after a delay of the same kind.
+- **`Connections`** is made with the groups of the setting, before any
+  profile is connected, and stepped one step at a time, as the module's
+  comment says. The groups are passed again when the setting changed and
+  when a profile was made, renamed or removed.
+- **The disconnects of a yes** are made at the times of `disconnect`,
+  each only while the profile that was asked for still waits: when the
+  wish ended meanwhile, what has not been disconnected stays connected.
+  Where the shell cannot disconnect one, because something is still
+  being sent, or cannot connect a profile that is due, it calls `leave`
+  and says so.
+- **A wish that has ended is told of**: the profile in `ends` was asked
+  for, and is not coming any more.
+- **A profile that waits and is removed** is left, with `leave`, before
+  it is removed. One that is renamed goes on waiting only where its
+  number stays the same; else it is left too.
+- **While an account is being moved** (D242) nothing is connected: a
+  profile that falls due is held back until the move is over, and then
+  looked at again.
+- **Every seed** is fresh from the operating system's random source, and
+  `now` is of one clock that does not run backwards while kyubi runs.
+
+**Properties.** The first clause of each contract names a specification
+function; what is listed as the second statement says the rule again in
+other terms.
+
+- CW-1. How an account starts with its profile. One the user paused
+  rests, whatever its mode; else `auto` starts it, or leaves it locked
+  where its keys were not read, and `paused`, `on-demand` and a mode
+  that cannot be read let it rest, each with its own reason. The answer
+  for one that rests does not depend on its keys. Second statements: the
+  clauses of `begin`, one for each answer, and
+  `lemma_cw1_auto_starts_as_an_entry_does`, by which `auto` is AS-9.
+- CW-2. The state it begins in is `Starting`, `Locked` or, for every
+  reason to rest, `Paused`; only the first syncs or sends. Second
+  statement: the clauses of `Begin::state`, state by state.
+- CW-3. What connects an account that rests. Its profile is connected
+  and its state is `Paused`; then the user's own *Connect* does, always,
+  and under `on-demand` also that the user turned to it, unless the user
+  paused it. A focus that fell to it, a restored window, a window the
+  system gave the focus, a notification, the pointer and time never do.
+  Second statements: the clauses of `connects`, cause by cause, and
+  `lemma_cw3_connecting_is_a_resume`.
+- CW-4. An account's state and what the registry holds, together. A
+  pause by hand clears `enabled` whatever the state is, one by itself
+  leaves it, and a connect sets it, as does a login that starts the
+  account. The state is component 18's for each: after a pause `Paused`,
+  or signed out as before, and in no case one that syncs or sends.
+  Second statements: the clauses of `after_act`, one for each act, for
+  the registry and for the state, and `lemma_cw4_signed_out_in_values`.
+- CW-5. Over any run of events, all the edges of component 18, an
+  unlock, a login, a stop and a restart in place among them. An account
+  the user paused, in whatever state, neither syncs nor sends before the
+  user's own word, *Connect* or a login, over restarts and changes of
+  its mode too, and nothing is left of it that an unlock would start;
+  nor does one whose mode is `paused` or cannot be read. One that runs
+  comes to rest only when the user pauses it, its profile is
+  disconnected or, under `on-demand` alone, it pauses by itself. What
+  can start an account is listed whole, and none starts where its
+  profile does not run. Where a profile runs, what the registry holds as
+  not enabled neither runs nor waits to be unlocked. Statements:
+  `lemma_cw5_a_pause_by_hand_lasts`,
+  `lemma_cw5_paused_waits_for_the_user`,
+  `lemma_cw5_one_that_runs_stays`, `lemma_cw5_what_starts_an_account`,
+  `lemma_cw5_what_runs_is_enabled`, and event by event
+  `lemma_cw5_a_day_in_values`.
+- CW-6. A pause by itself. An `on-demand` account with a limit above 0,
+  one that syncs or sends or is locked, pauses once it was unused for
+  that many minutes and a random time on top, from nothing to a quarter
+  of the limit, to the millisecond, that its seed fixes; none of its
+  panels has the focus then, and nothing is under way. Never before the
+  limit, and at the latest a quarter of it later when it is looked at in
+  time. Else the answer is when to look again: never at once, the same
+  moment from every look, and a minute later while something is under
+  way past that moment. A clock before the last use counts as no time.
+  Second statements: the clauses of `idle` in terms of the numbers and
+  the states, `lemma_cw6_idle_in_values`,
+  `lemma_cw6_never_early_never_late` and
+  `lemma_cw6_the_next_look_is_on_time`.
+- CW-7. Two profiles are apart when they are two and one group holds
+  both. A name twice in a group, a group of one and an empty one say
+  nothing, and being apart does not pass from one group to the next.
+  Second statements: the clauses of `apart` by places in the lists, and
+  `lemma_cw7_groups_in_values`.
+- CW-8. The random wait lies between the two bounds, both included,
+  whichever way round they are, to the millisecond. Second statements:
+  the clauses of `wait_ms` and `lemma_cw8_waits_in_values`.
+- CW-9. The user asks for a profile. An active one is shown and a
+  stopping one refused, as PF-3 has it. Any other is connected at once
+  where nothing keeps it back: no profile apart from it runs, and its
+  wait has passed since each of them ended. Where one runs that the user
+  did not agree to, nothing changes and the answer names all that run;
+  else the profile waits, and the answer names those to disconnect, each
+  with its time: one at once, the others within ten seconds, as far
+  apart as their seeds put them, as PF-10 has a quit. A profile that
+  waits keeps its wait when it is asked for again, and is not asked
+  about one that only has to end. Second statements: the clauses of
+  `ask` below the first, `lemma_cw9_a_change_of_profile_in_values`, step
+  by step, and `lemma_cw9_seeds_in_values`.
+- CW-10. *Connect now* leaves out the rest of the profile's own wait and
+  nothing else: it is refused while a profile apart from it runs, and
+  the wait of another goes on unless that one is apart from it. Second
+  statements: the clauses of `connect_now`, and the lemma of CW-9.
+- CW-11. What is kept. An ending counts from the report that the last
+  account ended, whether a group holds the profile or not, until the
+  profile is connected again. A profile that is connected ends the wait
+  of one apart from it, and of no other. New groups change nothing else,
+  `unload` ends no wait and `leave` only that of the profile it names.
+  Every step keeps the table sound. Second statements: the clauses of
+  `ask`, `connect_now`, `connect_due`, `stopped` and `leave` on who
+  waits and which endings there are, and
+  `lemma_cw11_every_step_keeps_it_sound`.
+- CW-12. When a wait is over. `held` says which profile waits, and
+  whether for another's end or for a time, and how long that is, exactly
+  and to the millisecond: until the profile's wait has passed since the
+  last ending of one apart from it. `connect_due` connects a profile
+  exactly when it waits and that time is 0, behind the profile that is
+  shown. Second statements: the clauses of the two, which name one
+  condition, the lemma of CW-9, and `lemma_cw12_time_left_in_values`.
+- CW-13. **Never two of a group.** From the start of kyubi, whatever
+  steps are made in whatever order, no two profiles that are apart run
+  at the same time. A change of the groups is the one exception, since
+  it disconnects nothing: two that ran then may go on. After it, two of
+  one group that both run have both run ever since the change, so once
+  one of them has ended they never run at the same time again.
+  Statements: `lemma_cw13_no_step_brings_two_together` for one step,
+  `lemma_cw13_never_two_of_a_group` and `lemma_cw13_after_a_change` for
+  any run of steps, and, in terms of the answers, the clauses of `ask`,
+  `connect_now` and `connect_due` that no profile apart from the
+  connected one runs.
+- CW-14. Nothing happens by itself. Only `unload` disconnects a profile,
+  and one that neither runs nor waits runs later only when the user
+  asked for it since. Statements: `lemma_cw14_only_unload_disconnects`,
+  `lemma_cw14_only_what_was_asked_for_connects`.
+- CW-15. The gap. From the end of one profile to the start of another of
+  its group at least the least bound of the waits passes, unless the
+  start was *Connect now*. Statement: `lemma_cw15_a_gap_between_two`,
+  over any run of steps between the two.
+- CW-16. Totality. No function has a precondition, and none panics or
+  overflows, whatever names, lists and numbers it is given.
+- CW-17. **One at a time.** One profile waits at most. One that begins
+  to wait ends the wish of whatever other waited, apart from it or not,
+  and the answer names it. One step connects one profile at most. And
+  two starts take two acts of the user: after a profile was connected by
+  the end of its wait, no other is before the user asks for it, however
+  late kyubi looks and whatever the bounds, the clock and the groups
+  are. Statements: `lemma_cw17_a_step_connects_one`,
+  `lemma_cw17_two_starts_take_two_acts` for any run of steps between the
+  two, `lemma_cw17_one_waits_in_values`, and the clauses of `ask` on
+  `ends` and of `connect_due` that none waits after it.
+- CW-18. A restart in place is no connect. An account that is paused,
+  locked, unsupported or signed out is so afterwards; one that ran or
+  had stopped starts where its profile runs, or is locked where its keys
+  were not read. The answer is the same whether it is asked before the
+  stop of the old actor or after it. Second statements: the clauses of
+  `after_restart`, state by state, and
+  `lemma_cw18_a_restart_is_no_connect`.
+
+**Readings chosen**, where D594 to D596 are silent or leave room:
+
+- **The phase of the profile is asked too** (CW-3). A *Connect* pressed
+  while the profile is being disconnected would leave an account running
+  after the profile has ended, and past CW-13.
+- **A pressed notification does not connect.** D595 names a notification
+  among what is not turning to an account and does not tell the two
+  apart. The panel it opens has its button. A panel the user opens from
+  there counts as opened.
+- **A focus that falls to a panel** because another was closed or a
+  profile came into the window is not the user moving it (`FocusFell`).
+- **An account that rests under a mode which is `auto` by now** connects
+  with *Connect* alone, or with its profile the next time.
+- **Use is more than the focus.** D595 counts from when a panel last had
+  it. An account that was connected or chosen and has no panel with the
+  focus was used then, or it would pause at once. Whether a panel counts
+  as focused while kyubi's window is in the background is the shell's to
+  say, and [Q880](open-questions.md#for-the-user).
+- **A limit of 0 minutes is off**, as one that cannot be read is.
+- **The random time is to the millisecond**, as the wait of a profile
+  is, and may be nothing. While something is under way past it, the
+  account pauses at the first look that finds nothing, up to a minute
+  after.
+- **A login is the user's word.** One that starts an account sets
+  `enabled`, also where the user had paused it while it was signed out:
+  else it would run now and rest after the next start of kyubi, with
+  nothing that says why. D594 names *Connect* alone.
+- **A restart in place starts one that had stopped**: the user asked for
+  it, and D541 leaves an account stopped when the new connection could
+  not be written, until the user tries again. A locked one waits for its
+  unlock and an unsupported one stays so, as component 18 has it.
+- **A pause by itself reaches a locked account** too. It was left like
+  any other, and the unlock that comes hours later is of the keyring,
+  not of this account.
+- **The wait is drawn for the profile that waits**, once, and not for
+  the one that ended.
+- **A profile that need not wait ends no wish** but that of one apart
+  from it, which could not come true while it runs. D596 speaks only of
+  one that has to wait. The two starts are then two acts of the user,
+  and fall together only where the wait of the one ends as the user
+  picks the other.
+- **The seeds of the disconnects come with the yes**, one beside each
+  profile the user agreed to, so none can be missing: every profile that
+  is disconnected is one of those. Of two seeds for one profile the
+  first counts.
+- **Asked for again while others still have to be disconnected**, a
+  profile is asked about again, since they are active; the new yes gives
+  new times.
+- **To the millisecond**, not in whole minutes: a gap of exactly so many
+  minutes would tell kyubi's doing from chance.
+- **Bounds the wrong way round** are taken the other way round. TM-1
+  answers with the first bound then, which here would make the wait a
+  fixed one.
+- **A wait counts after every ending**, also where the user disconnected
+  the other profile by hand and asks for this one a moment later, as
+  D596 says since the audit ([Q881](open-questions.md#for-the-user) asks
+  the owner). A profile's own ending does not hold it back.
+- **A yes is for the profiles that were named.** Where another runs by
+  then, the user is asked again, about all.
+- **One that is only stopping is asked about too**, at the first wish:
+  the yes also says that this profile may wait and be connected later.
+- **A profile that comes after a wait does not take the window** from
+  the one shown.
+- **"At no time" against "it acts on nothing by itself"** (D596): when
+  the setting puts two running profiles into one group, the second rule
+  wins, and CW-13 says what is left of the first.
+- **A profile whose accounts all rest still runs.** Its accounts may
+  connect at any time, and which rest is not the table's to know.
+- **Groups that cannot be read**: the shell passes one group of every
+  profile, so that a doubt asks rather than connects.
+- **The order of the lists** in `Ask` and `Waits` is not promised.
+
+**Not proved.**
+
+- That the shell reports a profile's end only when its last account has
+  ended and its connections are closed, and connects nothing past the
+  answers here.
+- That accounts, and the profile that waits, are not acted on in one
+  moment after the computer slept: the core answers for one account at a
+  time and does not know of the others. The rule is above, under what
+  the shell is to do, and a test of the shell is to hold it to that.
+- That the seed of a stretch without use is kept until it ends. Drawn
+  again at each look it would move the pause, never before the limit.
+- What the shell does with a profile that waits and is removed or
+  renamed, with one that falls due during a move (D242), and with a
+  write of the registry that fails.
+- That the causes are told apart rightly, the user's focus from a focus
+  that fell above all.
+- That an account moved from one profile to another of its group (D242)
+  does not connect a moment after it ended there: the table knows
+  profiles and not accounts. The setting's text or the move's question
+  is to say so.
+- What a homeserver sees in the gap itself: that one goes when the other
+  comes stays visible, as D596 says beside the setting.
+- That the profiles of an earlier run of kyubi rested: no record is kept
+  (D596).
+
+**Effort.** The ledger entry gives what the specification took.
+
 ### 154. Key badges
 
 **Purpose.** While a modifier is held, what is on screen shows the rest
@@ -37104,6 +37517,8 @@ island lands.
 | Vim keys | `kyubi-ui` | Not built ([TODO.md](../TODO.md#verified-core)). By neither Verus role and by an agent that has not read `vim`'s specification functions ([D77](architecture.md#decision-records)), through the shell's own cells and its carrying out of an edit: tables of texts, keys and results from [ui-and-keyboard.md](ui-and-keyboard.md#vim-keys), and from Vim 9.1 where the design lists no difference (VI-1, VI-2, VI-5 to VI-12, VI-15, VI-18); random keys over random texts with emoji and mentions, after each of which the caret, the selection and the yank are valid, no character was typed outside Insert and Replace, and a text that is read alone is as it was (VI-3, VI-4, VI-13, VI-14, VI-19 to VI-22); a pointer (VI-16); and every removal with each register, after which the clipboard is as it was but for `+` and `*` (VI-17) |
 | Sealed settings | `kyubi-settings` for an account's files, `kyubi-ui` for the editing session | Not built: `kyubi-core::sealed_settings` is specified (2026-12-23) and not proved. The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D620, D622 and the prose of [section 129](#129-sealed-settings) without reading the module's specification functions, and exhaustive, each list built through a `match` with no wildcard: `account_settings_source` over its twelve inputs and `text_edit_step` over its thirty, against tables written by hand. And through the shells: a move cut short before the sealed file is written, before it is read back and before the plain file is deleted, each followed by a start; a sealed file that does not open, with its bytes unchanged afterwards; a session with a save by truncating, one by deleting and creating, one with a mistake and one that cannot be applied, each followed by "Done" and by the editor closing; and a change made in the app while the file holds the same, a save, a mistake, and is gone |
 | Editing an account | `kyubi-matrix` | Not built: `kyubi-core::account_edit` is specified and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The property test of editing an account"), for neither Verus role ([D77](architecture.md#decision-records)), written from D540 to D544 and accounts-and-crypto.md without reading the specification functions |
+| How the list of devices follows the store | `kyubi-matrix` | Partly there: `tests/exposure.rs` tests the shell's `renewed`, which PD-15 and PD-16 replace, and was written before them. An open item of [TODO.md](../TODO.md) ("The tests of when an account is connected"), by neither Verus role ([D77](architecture.md#decision-records)): random lists of up to six devices of a few keys and names, some twice, against a model over the standard library's maps, for which devices there are, their order, and where each name and signature comes from |
+| When an account is connected | `kyubi-matrix` for the accounts, `kyubi-ui` for the profiles | Not built: `kyubi-core::connect_when` is specified and frozen (2026-12-23). An open item of [TODO.md](../TODO.md) ("The tests of when an account is connected"), by neither Verus role ([D77](architecture.md#decision-records)), written from D594 to D596 and the prose of CW-1 to CW-18 without reading the module's specification functions: `begin`, `connects`, `after_act` and `after_restart` over every input, each list built through a `match` with no wildcard, against tables written from D594, D595, D541 and component 18's edges; `idle` in every state, around its limit and a quarter more, looked at again with the same seed, with the clock put back and at the ends of the numbers; `wait_ms` over random seeds and bounds, both ways round; and `Connections` over random runs of every step with up to five profiles in random groups that overlap, against a model that keeps for each profile when it began and ended: never two of a group together but where a change of the groups found them so, no start sooner than the bound but by *Connect now*, no profile disconnected or connected that nobody asked for, never two that wait nor two starts at one moment without a wish between them, also where the clock jumps past every wait, `ends` naming every wish that is over, the disconnects of one yes once each within ten seconds with one at once, and `held` right at every step; and in the shell, with a clock that is moved by hand, that a resume acts on no two accounts and on no account and the profile that waits in one moment, and that a profile that waits is left when it is removed |
 | Encrypted databases | `kyubi-sqlite` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of encrypted databases"), by neither Verus role and by somebody who has not read `database`'s specification functions ([D77](architecture.md#decision-records)), from D630 and the prose of DB-1 to DB-7: the four functions over every input (10, 2,560, 10 and 48), the lists built through a `match` with no wildcard arm, against tables written from D630; and, with real SQLite files, a move stopped after each of its steps, after each of which the next start reads every row of the original, with a copy left over, whole, half written or of another database, beside it, and one whose directory could not be flushed after the rename, which is not opened |
 | Key badges | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("Key badges, component 154"), by neither Verus role and by somebody who has not read the specification functions of `keys/badges.rs` ([D77](architecture.md#decision-records)), from D861 and ui-and-keyboard.md's section: `key_badge` over every set of held modifiers and every list of up to three first keystrokes from a small set (with `b`, `1`, `!`, `(` and `)`, each with and without shift, and with the function key), acting and not, against a reference that filters the list with the standard library and takes the last; and `badge_step` over every run of up to five events, the settings changing among them, against a model that holds no state but looks back over the whole run: whether one of the three modifiers has been held since, whether anything was pressed since, and how many timers were started |
 | Where a closed panel goes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a closed panel goes"), by neither Verus role ([D77](architecture.md#decision-records)). `workspace/home_tests.rs` holds what the shell does with the answer |
