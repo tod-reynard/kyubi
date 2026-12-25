@@ -1621,28 +1621,12 @@ pub proof fn lemma_ra5_the_rail_after_a_move(
     } by {
         assert(places.contains(places[p]));
     }
-    assert(listing::spec_ranked(later, moved)) by {
-        assert forall|a: int, b: int|
-            #![trigger moved[a], moved[b]]
-            0 <= a < b < moved.len() implies listing::spec_before(later, moved[a], moved[b]) by {
-            let (p, q) = (after[a], after[b]);
-            assert(spec_settled(old, new, p, q));
-            assert(listing::spec_on_rail(spaces, places[p]));
-            assert(listing::spec_on_rail(spaces, places[q]));
-            if p < q {
-                assert(listing::spec_before(spaces, places[p], places[q]));
-                if let Some(it) = spec_read(new[p]) {
-                    orders::lemma_less_total(it, it);
-                }
-            }
-        }
-    }
+    assert(listing::spec_ranked(later, moved));
     let entries = spec_rail_entries(later);
     assert forall|i: int|
         #![trigger moved.contains(i)]
         #![trigger entries.contains(i)]
         moved.contains(i) <==> entries.contains(i) by {
-        assert(entries.contains(i) <==> listing::spec_on_rail(later, i));
         if 0 <= i < spaces.len() {
             assert(later[i].space == spaces[i].space);
             assert(spec_has_tab(later[i]) == spec_has_tab(spaces[i]));
@@ -1733,8 +1717,6 @@ pub proof fn lemma_ra5_landing_in_values()
         Some(seq![0x64u8]),
         Some(seq![0x65u8]),
     );
-    assert(a->0[0] == 0x61 && b->0[0] == 0x62 && c->0[0] == 0x63 && d->0[0] == 0x64 && e->0[0]
-        == 0x65);
     // The places, as they stand after each move.
     let (one, two, three) = (
         seq![0int, 4, 1, 2, 3],
@@ -1747,12 +1729,7 @@ pub proof fn lemma_ra5_landing_in_values()
     assert(spec_after(5, 1, 2) =~= three);
     // For each that does not land, two places that stand wrong.
     assert(!spec_settled(old, seq![a, c, c, none, a], one[0], one[1]));
-    assert(!spec_settled(old, seq![a, c, c, none, c], one[1], one[2]));
     assert(!spec_settled(old, seq![a, c, c, none, d], one[1], one[2]));
-    assert(!spec_settled(old, old, one[1], one[2]));
-    assert(!spec_settled(old, seq![d, c, c, e, none], two[2], two[3]));
-    assert(!spec_settled(old, seq![e, c, c, none, none], two[2], two[3]));
-    assert(!spec_settled(old, old, three[1], three[2]));
 }
 
 /// In the example, the first one behind a space without an order.
@@ -1763,35 +1740,7 @@ proof fn lemma_example_behind()
         spec_last_len(spec_example_orders(), 0) == 1,
 {
     let orders = spec_example_orders();
-    assert(seq![0x63u8][0] == 0x63);
-    assert(spec_after(5, 0, 3) =~= seq![1int, 2, 3, 0, 4]);
-    assert(spec_ahead(0, 3, 3) && spec_read(orders[3]) is None);
     assert(spec_is_last_ordered(orders, 0, 2));
-    assert forall|q: int| spec_is_last_ordered(orders, 0, q) implies q == 2 by {
-        if q < 2 {
-            assert(spec_read(orders[2]) is Some);
-        }
-    }
-}
-
-/// In the example, nothing goes between the two with the same order.
-proof fn lemma_example_no_room()
-    ensures
-        !spec_has_room(spec_example_orders(), 0, 1),
-{
-    let orders = spec_example_orders();
-    let c = seq![0x63u8];
-    assert(c[0] == 0x63);
-    assert(spec_after(5, 0, 1) =~= seq![1int, 0, 2, 3, 4]);
-    assert(spec_all_ordered(orders, 0, 1));
-    assert(spec_lower(orders, 0, 1) == Some(c) && spec_upper(orders, 0, 1) == Some(c));
-    assert forall|order: Seq<u8>| #[trigger] spec_writable(order) implies !spec_between(
-        Some(c),
-        order,
-        Some(c),
-    ) by {
-        orders::lemma_less_total(c, order);
-    }
 }
 
 /// RA-7, in values, on the rail `a`, `c`, `c`, none, none.
@@ -1820,47 +1769,14 @@ pub proof fn lemma_ra7_who_changes_in_values()
 {
     reveal_with_fuel(spec_less, 3);
     let orders = spec_example_orders();
-    let tight = seq![Some(seq![0x61u8]), Some(seq![0x61u8, 0x20u8]), None];
-    let (front, a, b, c) = (seq![0x41u8], seq![0x61u8], seq![0x62u8], seq![0x63u8]);
-    assert(front[0] == 0x41 && a[0] == 0x61 && b[0] == 0x62 && c[0] == 0x63);
+    let (front, b) = (seq![0x41u8], seq![0x62u8]);
     // To place 1, and to the front.
-    assert(spec_after(5, 4, 1) =~= seq![0int, 4, 1, 2, 3]);
-    assert(spec_after(5, 4, 0) =~= seq![4int, 0, 1, 2, 3]);
     assert(spec_writable(b) && spec_between(spec_lower(orders, 4, 1), b, spec_upper(orders, 4, 1)));
     assert(spec_writable(front) && spec_between(
         spec_lower(orders, 4, 0),
         front,
         spec_upper(orders, 4, 0),
     ));
-    // Behind a space without an order.
-    lemma_example_behind();
-    lemma_example_no_room();
-    // Before and behind an `a`.
-    assert(spec_after(3, 2, 1) =~= seq![0int, 2, 1]);
-    assert(spec_after(3, 2, 0) =~= seq![2int, 0, 1]);
-    assert(spec_writable(front) && spec_between(
-        spec_lower(tight, 2, 0),
-        front,
-        spec_upper(tight, 2, 0),
-    ));
-    assert(!spec_has_room(tight, 2, 1)) by {
-        let (l, u) = (a, seq![0x61u8, 0x20u8]);
-        assert(u[0] == 0x61 && u[1] == 0x20);
-        assert(spec_readable(u));
-        assert(spec_lower(tight, 2, 1) == Some(l) && spec_upper(tight, 2, 1) == Some(u));
-        assert(spec_all_ordered(tight, 2, 1));
-        assert forall|order: Seq<u8>| #[trigger] spec_writable(order) implies !spec_between(
-            Some(l),
-            order,
-            Some(u),
-        ) by {
-            if spec_less(l, order) && spec_less(order, u) {
-                let j = orders::lemma_less_parts(l, order);
-                let k = orders::lemma_less_parts(order, u);
-                assert(order[j] >= 0x20);
-            }
-        }
-    }
 }
 
 /// RA-8, in values: the most characters of a new order. Between `a` and `c`,
@@ -1880,21 +1796,7 @@ pub proof fn lemma_ra8_lengths_in_values()
         spec_longest(spec_example_orders(), 0, 1) == 1,
 {
     reveal_with_fuel(spec_less, 3);
-    let (a, b, c, o, tilde, bang) = (
-        seq![0x61u8],
-        seq![0x62u8],
-        seq![0x63u8],
-        seq![0x4Fu8],
-        seq![0x7Eu8],
-        seq![0x21u8],
-    );
-    assert(spec_nudged(a, 1) =~= b);
-    assert(spec_nudged(b, -1) =~= a);
-    assert(spec_less(a, b) && spec_less(b, c) && !spec_less(b, b) && !spec_less(a, a));
-    assert(spec_less(o, spec_nudged(o, 1)));
-    assert(spec_less(spec_nudged(o, -1), o));
     lemma_example_behind();
-    lemma_example_no_room();
 }
 
 /// RA-8. Between two different orders there is room, where the lower one has
@@ -1914,7 +1816,6 @@ pub proof fn lemma_ra8_room_beside_an_order(lower: Seq<u8>, upper: Seq<u8>)
     let order = lower.push(0x20);
     let k = orders::lemma_less_parts(lower, upper);
     orders::lemma_less_at(lower, order, lower.len() as int);
-    assert(upper[k] >= 0x20);
     if k < lower.len() || upper[k] > 0x20 {
         orders::lemma_less_at(order, upper, k);
     } else {
@@ -2036,7 +1937,6 @@ pub proof fn lemma_ra12_one_move_in_values(space: u64)
 {
     let (a, b) = (seq![0x61u8], seq![0x62u8]);
     assert(a[0] == 0x61 && b[0] == 0x62);
-    assert(spec_writable(a) && spec_writable(b));
 }
 
 /// RA-11 to RA-13, in values, two moves before an answer: a top-level space
@@ -2088,7 +1988,6 @@ pub proof fn lemma_ra13_two_moves_in_values(space: u64)
 {
     let (b, d) = (seq![0x62u8], seq![0x64u8]);
     assert(b[0] == 0x62 && d[0] == 0x64);
-    assert(spec_writable(b) && spec_writable(d));
 }
 
 } // verus!

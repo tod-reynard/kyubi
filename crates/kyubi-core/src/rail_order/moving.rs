@@ -435,7 +435,6 @@ proof fn lemma_one_given(
             }
         } else if q == from {
             let last = after[to - 1];
-            assert(spec_now(from, to, last) == to - 1);
             assert(p <= last);
             assert(spec_ahead(from, to, p) && spec_ahead(from, to, last));
             assert(spec_read(old[p]) is Some && spec_read(old[last]) is Some);
@@ -516,7 +515,6 @@ proof fn lemma_numbers_given(
             }
         }
         assert(order.last() == spec_number(place, width)[width - 1]);
-        assert(spec_writable(order));
     }
     assert forall|p: int, q: int|
         0 <= p < old.len() && 0 <= q < old.len() && #[trigger] spec_now(from, to, p)
@@ -545,7 +543,6 @@ proof fn lemma_numbers_given(
             lemma_kept_settled(old, new, from, to, p, q);
         }
     }
-    lemma_lands(old, new, from, to);
     assert forall|p: int| 0 <= p < old.len() implies spec_gets(old, from, to, p)
         == #[trigger] spec_counted(old, from, to, every, p) by {}
 }
@@ -606,13 +603,11 @@ pub(super) fn deal(orders: &[Option<&[u8]>], from: usize, to: usize) -> (fresh: 
             let fresh = give_one(orders.len(), from, order);
             proof {
                 let new = spec_dealt(old, fresh@);
-                assert(spec_has_room(old, f, t));
                 assert(new =~= old.update(f, Some(given)));
                 lemma_one_given(old, new, f, t, given);
             }
             return fresh;
         }
-        assert(!spec_has_room(old, f, t));
     } else {
         let base = last_order(orders, from, none.as_slice());
         if base.len() <= 40 {

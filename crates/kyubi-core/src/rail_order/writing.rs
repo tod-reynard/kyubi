@@ -47,14 +47,11 @@ pub(super) fn tabs(spaces: &[ArrangedSpace]) -> (tabs: Vec<RailSpace>)
             choice: one.choice,
             order: held(effective(lent(&one.kept), lent(&one.shared))),
         };
-        assert(tab@ == all[i as int]);
         let ghost before = tabs@;
         tabs.push(tab);
         assert(spec_spaces(tabs@) =~= spec_spaces(before).push(tab@));
-        assert(all.take(i + 1) =~= all.take(i as int).push(all[i as int]));
         i += 1;
     }
-    assert(all.take(all.len() as int) =~= all);
     tabs
 }
 
@@ -86,20 +83,10 @@ pub(super) fn orders_at<'a>(tabs: &'a [RailSpace], places: &[usize]) -> (orders:
         decreases places@.len() - p,
     {
         assert(rail[p as int] == places@[p as int]);
-        assert(spec_on_rail(all, rail[p as int]));
         orders.push(lent(&tabs[places[p]].order));
         p += 1;
     }
-    assert(spec_lent(orders@) =~= spec_orders_at(all, rail));
     orders
-}
-
-/// An order that a space has counts.
-proof fn lemma_effective_counts(one: ArrangedModel)
-    ensures
-        spec_read(spec_tab(one).order) == spec_tab(one).order,
-        spec_tab(one).order matches Some(order) ==> spec_readable(order),
-{
 }
 
 /// The orders of the rail are in its order.
@@ -112,11 +99,6 @@ pub(super) proof fn lemma_in_line(spaces: Seq<ArrangedModel>)
     let orders = spec_orders_at(all, places);
     lemma_rail_entries(all);
     lemma_rail_once(all);
-    assert forall|p: int| 0 <= p < orders.len() implies spec_read(#[trigger] orders[p]) == orders[p]
-        && (orders[p] matches Some(order) ==> spec_readable(order)) by {
-        assert(spec_on_rail(all, places[p]));
-        lemma_effective_counts(spaces[places[p]]);
-    }
     assert forall|p: int, q: int|
         #![trigger orders[p], orders[q]]
         0 <= p < q < orders.len() implies match (orders[p], orders[q]) {
@@ -124,7 +106,6 @@ pub(super) proof fn lemma_in_line(spaces: Seq<ArrangedModel>)
         (None, Some(_)) => false,
         _ => true,
     } by {
-        assert(spec_before(all, places[p], places[q]));
         if let (Some(a), Some(b)) = (orders[p], orders[q]) {
             lemma_less_total(a, b);
         }
@@ -304,8 +285,6 @@ pub(super) fn writes(
             None => before[p],
         };
         assert(rail[p as int] == places@[p as int]);
-        assert(all[rail[p as int]] == one@);
-        assert(spec_given(order) == new[p as int]);
         let ghost had = at;
         if let Some(write) = write_of(one, order, sharing) {
             proof {
@@ -359,20 +338,9 @@ proof fn lemma_change(
         }),
 {
     let all = spec_tabs(spaces);
-    let places = spec_rail_entries(all);
-    let one = spaces[places[p]];
     lemma_rail_once(all);
-    lemma_ra12_no_move_is_lost(one, new[p], sharing);
-    assert forall|w: int|
-        0 <= w < writes.len() && (#[trigger] writes[w]).0 == one.space implies at[w] == p by {
-        let q = at[w];
-        assert(spec_on_rail(all, places[p]) && spec_on_rail(all, places[q]));
-        assert(spec_rail(all)[q] == all[places[q]].space);
-        assert(spec_rail(all)[p] == all[places[p]].space);
-    }
     if at.contains(p) {
-        let w = at.index_of(p);
-        assert(writes[w].0 == one.space);
+        assert(writes[at.index_of(p)].0 == spaces[spec_rail_entries(all)[p]].space);
     }
 }
 
@@ -418,7 +386,6 @@ pub(super) proof fn lemma_noted(
     let all = spec_tabs(spaces);
     let later = spec_tabs(spec_noted(spaces, writes));
     let places = spec_rail_entries(all);
-    let old = spec_orders_at(all, places);
     let rail = spec_shown(spaces);
     lemma_rail_once(all);
     assert forall|p: int| 0 <= p < places.len() implies {
@@ -426,29 +393,17 @@ pub(super) proof fn lemma_noted(
         &&& spec_may_have(spaces[places[p]], spec_then(spaces[places[p]], writes))
         &&& later[places[p]].order == new[p]
     } by {
-        assert(spec_on_rail(all, places[p]));
-        lemma_may_have(spaces, new, from, to, p);
         lemma_change(spaces, writes, at, new, sharing, p);
     }
     assert(spec_orders_at(later, places) =~= new);
     assert(rail.index_of(rail[from]) == from);
-    assert forall|i: int|
-        0 <= i < all.len() && #[trigger] places.contains(i) && later[i].order
-            != all[i].order implies spec_read(later[i].order) is Some by {
-        let p = places.index_of(i);
-        assert(places[p] == i);
-        lemma_may_have(spaces, new, from, to, p);
-    }
     lemma_ra5_the_rail_after_a_move(all, later, from, to);
     assert forall|c: int| 0 <= c < writes.len() implies rail.contains((#[trigger] writes[c]).0) by {
-        assert(spec_on_rail(all, places[at[c]]));
         assert(rail[at[c]] == writes[c].0);
     }
     assert forall|c: int, d: int|
         #![trigger writes[c], writes[d]]
         0 <= c < d < writes.len() implies writes[c].0 != writes[d].0 by {
-        assert(at[c] < at[d]);
-        assert(spec_on_rail(all, places[at[c]]) && spec_on_rail(all, places[at[d]]));
         assert(rail[at[c]] == writes[c].0 && rail[at[d]] == writes[d].0);
     }
 }
@@ -472,8 +427,6 @@ pub(super) proof fn lemma_may_have(
 {
     let all = spec_tabs(spaces);
     lemma_rail_once(all);
-    assert(spec_on_rail(all, spec_rail_entries(all)[p]));
-    assert(new[p] == new[p]);
 }
 
 /// RA-12, written out: what a permit says is what its space keeps, and neither
@@ -527,25 +480,9 @@ pub(super) proof fn lemma_sent_written_out(
         &&& spaces[i]@.sent is None ==> spaces[i]@.shared != Some(permit@.order)
     }) by {
         let name = writes[c].0;
-        assert(spec_shown(all).contains(name));
         let p = spec_shown(all).index_of(name);
         let j = places[p];
-        assert(spec_on_rail(tabs, j));
         assert(tabs[j].space == name && tabs[i].space == name);
-        assert(i == j) by {
-            if i < j {
-                assert(tabs[i].space != tabs[j].space);
-            } else if j < i {
-                assert(spaces[j].space == name);
-            }
-        }
-        let one = all[j];
-        assert(spec_written(one, writes, sharing));
-        let permit = writes[c].1.share->0;
-        let order = spec_then(one, writes);
-        assert(spec_shares(one, order, sharing));
-        assert(spec_own_after(one, order) == Some(permit@.order));
-        assert(spec_writable(permit@.order));
     }
 }
 

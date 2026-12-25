@@ -3253,7 +3253,7 @@ What M6 built is under Done. What is left of the rules in
       that table's row, "How the rails are arranged". With it the
       independent mutation pass
       ([D84](docs/architecture.md#decision-records)), over the mutants
-      that the ledger entry "How the rails are arranged, not verified"
+      that the ledger entry "How the rails are arranged, verified"
       plans. Done when the tests stand in `kyubi-matrix` and `kyubi-ui`,
       fail on the frozen stubs and pass on the proved bodies, and each
       surviving mutant is fixed or explained.

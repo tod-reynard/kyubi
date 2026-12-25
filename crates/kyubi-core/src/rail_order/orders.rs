@@ -23,7 +23,6 @@ pub(super) proof fn lemma_less_at(a: Seq<u8>, b: Seq<u8>, k: int)
     decreases a.len(),
 {
     if k > 0 {
-        assert(a[0] == b[0]);
         lemma_less_at(a.drop_first(), b.drop_first(), k - 1);
     }
 }
@@ -243,7 +242,6 @@ proof fn lemma_one_fits(l: Seq<u8>, u: Seq<u8>)
 {
     let k = lemma_less_parts(l, u);
     let n = u.len() - 1;
-    assert(0x20 <= u[n] <= 0x7E);
     if k < l.len() {
         lemma_less_at(l, l.push(0x4F), l.len() as int);
         lemma_less_at(l.push(0x4F), u, k);
@@ -280,7 +278,6 @@ fn nudged(order: &[u8], up: bool) -> (it: Vec<u8>)
 {
     let mut it = bytes_copy(order);
     let last = it.len() - 1;
-    assert(0x20 <= order@[last as int] <= 0x7E);
     let byte = if up {
         it[last] + 1
     } else {
@@ -317,8 +314,7 @@ fn next(lower: &[u8]) -> (order: Option<Vec<u8>>)
                 if k < lower@.len() {
                     lemma_less_at(it@, o, k);
                 } else if spec_less(o, it@) {
-                    let m = lemma_less_parts(o, it@);
-                    assert(o[k] >= 0x20);
+                    let _ = lemma_less_parts(o, it@);
                 }
             }
         }
@@ -336,19 +332,15 @@ fn next(lower: &[u8]) -> (order: Option<Vec<u8>>)
         let last = it[it.len() - 1];
         let _ = it.pop();
         let ghost m = it@.len() as int;
-        assert(last == lower@[m]);
-        assert(it@ =~= lower@.take(m));
         if last < 0x7E {
             it.push(last + 1);
             proof {
                 lemma_less_at(lower@, it@, m);
                 assert forall|o: Seq<u8>| #[trigger]
                     spec_writable(o) && spec_less(lower@, o) implies !spec_less(o, it@) by {
-                    let k = lemma_less_parts(lower@, o);
-                    assert(k <= m);
+                    let _ = lemma_less_parts(lower@, o);
                     if spec_less(o, it@) {
-                        let j = lemma_less_parts(o, it@);
-                        assert(o[k] > lower@[k]);
+                        let _ = lemma_less_parts(o, it@);
                     }
                 }
             }
@@ -358,8 +350,7 @@ fn next(lower: &[u8]) -> (order: Option<Vec<u8>>)
     proof {
         assert forall|o: Seq<u8>| #[trigger] spec_writable(o) implies !spec_less(lower@, o) by {
             if spec_less(lower@, o) {
-                let k = lemma_less_parts(lower@, o);
-                assert(lower@[k] == 0x7E);
+                let _ = lemma_less_parts(lower@, o);
             }
         }
     }
@@ -393,7 +384,6 @@ pub(super) fn between(lower: Option<&[u8]>, upper: Option<&[u8]>) -> (order: Opt
         Some(bytes) => bytes,
         None => none.as_slice(),
     };
-    assert(l@ =~= spec_given(lower).unwrap_or(Seq::empty()));
     if !l.is_empty() && l[l.len() - 1] < 0x7E {
         let it = nudged(l, true);
         if fits(l, &it, upper) {
@@ -412,7 +402,6 @@ pub(super) fn between(lower: Option<&[u8]>, upper: Option<&[u8]>) -> (order: Opt
             let _ = it.pop();
             it.push(0x20);
             it.push(0x4F);
-            assert(it@ == spec_before_last(u@));
             if fits(l, &it, upper) {
                 return Some(it);
             }
@@ -444,7 +433,6 @@ pub(super) fn between(lower: Option<&[u8]>, upper: Option<&[u8]>) -> (order: Opt
                 o,
                 spec_given(upper),
             ) implies least is Some && spec_fits(l@, least->0@, spec_given(upper)) by {
-            assert(spec_less(l@, o));
             if let Some(u) = spec_given(upper) {
                 lemma_less_total(o, least->0@);
                 if spec_less(least->0@, o) {
@@ -510,9 +498,6 @@ proof fn lemma_number_parts(p: nat, q: nat, width: nat) -> (k: int)
 {
     let less = (width - 1) as nat;
     lemma_number(p, width);
-    lemma_number(q, width);
-    lemma_number(p / 94, less);
-    lemma_number(q / 94, less);
     if p / 94 < q / 94 {
         lemma_number_parts(p / 94, q / 94, less)
     } else {
@@ -529,8 +514,6 @@ pub(super) proof fn lemma_numbers_rise(base: Seq<u8>, p: nat, q: nat, width: nat
         spec_less(base + spec_number(p, width), base + spec_number(q, width)),
 {
     let k = lemma_number_parts(p, q, width);
-    lemma_number(p, width);
-    lemma_number(q, width);
     let (a, b) = (base + spec_number(p, width), base + spec_number(q, width));
     lemma_less_at(a, b, base.len() + k);
 }
@@ -542,7 +525,6 @@ pub(super) proof fn lemma_behind_base(base: Seq<u8>, place: nat, width: nat)
     ensures
         spec_less(base, base + spec_number(place, width)),
 {
-    lemma_number(place, width);
     lemma_less_at(base, base + spec_number(place, width), base.len() as int);
 }
 
@@ -554,13 +536,11 @@ pub(super) fn numbered(base: &[u8], place: usize, width: usize) -> (order: Vec<u
 {
     if width == 0 {
         let order = bytes_copy(base);
-        assert(order@ =~= base@ + spec_number(place as nat, 0));
         return order;
     }
     let mut order = numbered(base, place / 94, width - 1);
     #[expect(clippy::cast_possible_truncation, reason = "a digit is below 94")]
     order.push((place % 94) as u8 + 0x21);
-    assert(order@ =~= base@ + spec_number(place as nat, width as nat));
     order
 }
 

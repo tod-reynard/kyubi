@@ -61579,7 +61579,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
-### 2026-12-25, How the rails are arranged, not verified
+### 2026-12-25, How the rails are arranged, verified
 
 - **Component and properties**:
   [162. How the rails are arranged](verification.md#162-how-the-rails-are-arranged),
@@ -61588,8 +61588,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   ([decision records](architecture.md#decision-records)). Specified and
   frozen with stub bodies in the commit "Freeze the spec of how the
   rails are arranged" (`3610c32f`), audited, and frozen again in the
-  commit "Freeze the corrected spec of how the rails are arranged"; not
-  proved.
+  commit "Freeze the corrected spec of how the rails are arranged"
+  (`f0507b04`); proved in "Prove how the rails are arranged"
+  (`59cd126c`) and trimmed in the commit of this entry. Attempted and
+  proved: RA-1 to RA-14, the eight functions and the 14 lemmas. Not
+  proved: none.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -61600,13 +61603,23 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   verus-specifier, a subagent of the session that builds D940 and D941
   (Claude Code harness, cloud container), at a reasoning-effort setting
   of 8. The correction after the audit, `claude-opus-5-6` as well, as
-  another verus-specifier of the same session, at the same setting. No
-  switch of model; no subagent was started.
+  another verus-specifier of the same session, at the same setting. The
+  audit of the first freeze, between the two, by the verus-auditor
+  (Fable 5.2, `high` effort, as its definition sets). The proof,
+  `claude-opus-5-6` as the verus-prover, a subagent of the same session,
+  at a reasoning-effort setting of 8. No switch of model, and no
+  escalation to the specifier.
 
 - **Size**: `rail_order.rs` 1,591 lines, 1,081 without blank and comment
   lines (1,438 and 968 at the first freeze): eight exec functions, all
   stubs, two accessors of the permit, and 14 lemmas with empty bodies,
-  two of which verify so. In `fmt.rs` 68 lines of `Debug`.
+  two of which verify so. In `fmt.rs` 68 lines of `Debug`. Proved:
+  `rail_order.rs` 1,993 lines and four private submodules (`orders`,
+  `listing`, `moving` and `writing`) with 2,338, together 3,587 without
+  blank and comment lines: 692 exec, 762 spec and 2,133 proof, ratio
+  4.2, counted by a script over the formatted source, with type
+  definitions and `use` lines as exec and contracts, invariants and
+  hints as proof.
 
 - **Effort**: two sessions, with Verus in the session's own container,
   as the launching session asked. The run of the corrected
@@ -61617,24 +61630,56 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   is not the gate. Clippy of `kyubi-core`, its rustdoc with warnings
   denied, verusfmt 0.7.4 and `scripts/verus-api-check.py` passed.
 
-- **Exec bugs a failed proof exposed**: none. No body is written.
+  The proof took one session of about an hour and a half, about half of
+  it the trimming of hints, with the release's `verus` binary on the
+  module and its submodules (about 10 s a run). `listing` and `moving`
+  went through on their first run. Runs that failed: in `orders`, one
+  for `to_vec`, which `vstd` does not specify, and one with two missing
+  facts (that a `while let` over `pop` ends with an empty list, and that
+  no order fits where the next one does not); in `writing`, one for
+  `use_type_invariant` on a permit read out of a sequence, which a
+  clause carries instead; in `rail_order`, one with eight missing hints
+  (three triggers, two equalities of sequences, two lengths, and the
+  last account's number), and one for the first entries of the spaces
+  after a move. Another five or so stopped at a mode, a name or a brace.
+  The trim took out 160 of 476 hints, one run for each that was tried;
+  it broke `lemma_change` once, when its last case went, and `deal` in
+  the gate, where the solver's context differs from the module's own;
+  two hints went back. With `false` planted in all 90 functions and
+  lemmas, Verus refused each, one of them by running out of resources.
+  The largest is `lemma_ra5_the_rail_after_a_move`, at 11 million rlimit
+  units; no limit was raised.
+
+  The gate,
+  `cargo verus verify -p kyubi-core --check-toolchain --fwd-verus-args-to roots -- --no-cheating`:
+  two runs failed and the third, and one on the final tree, passed with
+  8,965 verified and 0 errors. The first failed on `deal`, as said, and
+  both on a loop of another component, `merged` in `room_order::sorting`
+  (component 70), which ran out of its rlimit. It does so at the frozen
+  spec `f0507b04` too and not at `b47193da`, before this component: the
+  new module alone changed the solver's context. Its step is now a lemma
+  of its own (`lemma_merge_step`), a proof and nothing else; no contract
+  and no code that runs changed. Clippy, rustdoc, verusfmt 0.7.4 and
+  `scripts/verus-api-check.py` (0 findings) passed.
+
+- **Exec bugs a failed proof exposed**: none.
 
 - **Second statements**: section 162 names the clause or the lemma for
   each property.
 
-- **Mutants**: planned for the independent mutation pass (D84), after
-  the correction. Run by the specifier with the standalone binary: the
-  stubs, and bodies that change nothing (`arrange` and
-  `arrange_accounts` with an empty list, `drops_kept` with the answer);
-  Verus refused each. And, on a copy whose lemmas on values had proofs,
-  (9), (12), (15) to (19) and the first half of (21) below, in the
-  specification alone: each failed a lemma but (19), which is for the
-  clauses of `arrange`. Misreadings, applied to the specification
-  function and the body together: (1) RA-1, a pinned subspace shows only
-  while no choice was made, or `Shown` counts for top-level spaces
-  alone: the clause of `rail` on what it contains; (2) RA-2, spaces
-  without an order first (`spec_comes_first`): the clause on any two
-  spaces; (3) RA-2, a shorter order first whatever its bytes
+- **Mutants**: planned, not run by the prover (D84). Planned for the
+  independent mutation pass, after the correction. Run by the specifier
+  with the standalone binary: the stubs, and bodies that change nothing
+  (`arrange` and `arrange_accounts` with an empty list, `drops_kept`
+  with the answer); Verus refused each. And, on a copy whose lemmas on
+  values had proofs, (9), (12), (15) to (19) and the first half of (21)
+  below, in the specification alone: each failed a lemma but (19), which
+  is for the clauses of `arrange`. Misreadings, applied to the
+  specification function and the body together: (1) RA-1, a pinned
+  subspace shows only while no choice was made, or `Shown` counts for
+  top-level spaces alone: the clause of `rail` on what it contains; (2)
+  RA-2, spaces without an order first (`spec_comes_first`): the clause
+  on any two spaces; (3) RA-2, a shorter order first whatever its bytes
   (`spec_less`): `lemma_ra2_by_the_first_difference`; (4) RA-2, equal
   orders by the space's number: the clause on any two; (5) RA-3, every
   `Hidden` space is listed, a subspace too (`spec_outside`): its literal
@@ -61689,13 +61734,16 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Trusted assumptions added**: none, and none is needed.
 
-- **Spec review**: checked by the first specifier against D940, D941,
-  D23 and the brief of the session that wrote them; against the rule for
-  `order` in the client-server specification 1.19, ruma's
-  `SpaceChildOrder` (ruma-common 0.21.0) and Element's `validOrder`,
-  which agree that an empty order is valid; and against the sort of
-  matrix-sdk-ui 0.20.1. The audit before the proof (D89), on 2026-12-25;
-  the brief of the correction gave its findings and not its model. What
+- **Spec review**: the prover changed no clause, no specification
+  function and no signature, and found none false. Checked by the first
+  specifier against D940, D941, D23 and the brief of the session that
+  wrote them; against the rule for `order` in the client-server
+  specification 1.19, ruma's `SpaceChildOrder` (ruma-common 0.21.0) and
+  Element's `validOrder`, which agree that an empty order is valid; and
+  against the sort of matrix-sdk-ui 0.20.1. The audit before the proof
+  (D89), by the verus-auditor (Fable 5.2, `high` effort) on the first
+  freeze, on 2026-12-25; the brief of the correction gave its findings
+  and not its model, which the launching session named afterwards. What
   it found, and the answers:
 
   1. A move was lost (RA-11 to RA-13). With `b` shared and `d` on its
@@ -61741,31 +61789,42 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Upgrade breakage**: none yet.
 
-- **Left unverified**: the bodies and the lemmas, the verus-prover's;
-  what section 162 lists under *Not proved*.
+- **Left unverified**: what section 162 lists under *Not proved*.
 
-- **Notes**: for the prover. The accessors of `ShareOrderPermit` have
-  their real bodies. The orders of a rail as it is shown are in its
-  order, which RA-7 needs and no lemma states any more. Which entries
-  are on the rail does not depend on the orders, and entries that name a
-  space again count for nothing, so what is noted for them does not
-  matter. An algorithm that met every clause: where all before the moved
-  one have an order, take one between the neighbours, and otherwise, or
-  for a rail without room, the last order (or nothing) followed by the
-  digits of the place after the move, in base 94 from U+0021, as many as
-  `spec_digits` says. Between two orders, the first of these that fits:
-  the lower one with its last character one up, unless that is `~`; the
-  upper one with its last character one down, unless that is a space or
-  `!`; where the upper one begins with the lower one and ends in `!`,
-  with fewer than 50 characters, the upper one with a space and `O` in
-  the place of the `!`; where it does not begin with the lower one, or
-  there is none, and the lower one has fewer than 50, the lower one
-  followed by `O`; and at last, so that RA-7's room is found whenever it
-  is there, the next order after the lower one: a space behind it, or
-  with 50 characters, without its trailing `~` and its last character
-  one up. On a copy, `lemma_ra8_lengths_in_values`,
-  `lemma_ra5_landing_in_values`, `lemma_ra10_numbers_in_values`,
-  `lemma_ra12_one_move_in_values` and `lemma_ra13_two_moves_in_values`
-  were proved with a few hints each, so they are true;
-  `reveal_with_fuel` on `spec_less` or `spec_number_at` and the first
-  byte of each order named did most of it.
+- **Notes**: the bodies follow the algorithm below, with one difference:
+  between two orders each candidate is tried and compared, so the lower
+  one followed by `O` is also taken where the upper one begins with the
+  lower one and goes on with a greater character than `O`, but only
+  after the candidates before it. A scratch crate outside the tree, not
+  committed, ran the built code: 200,000 random lists of spaces (42,171
+  moves, with the hard orders, 90 to 129 spaces in some) against the
+  standard library's stable sort and the moved rail, with the lengths,
+  the few changes and the permits; `drop_to` and `step_to` on every rail
+  of up to six; and 100,000 random calls each of `arrange_accounts` and
+  `drops_kept`. All agreed. In 50,000 random moves on rails of ten, none
+  gave every space a new order once each had one. It was written by the
+  prover and is no second check. The specifier's notes for the prover:
+  the accessors of `ShareOrderPermit` have their real bodies. The orders
+  of a rail as it is shown are in its order, which RA-7 needs and no
+  lemma states any more. Which entries are on the rail does not depend
+  on the orders, and entries that name a space again count for nothing,
+  so what is noted for them does not matter. An algorithm that met every
+  clause: where all before the moved one have an order, take one between
+  the neighbours, and otherwise, or for a rail without room, the last
+  order (or nothing) followed by the digits of the place after the move,
+  in base 94 from U+0021, as many as `spec_digits` says. Between two
+  orders, the first of these that fits: the lower one with its last
+  character one up, unless that is `~`; the upper one with its last
+  character one down, unless that is a space or `!`; where the upper one
+  begins with the lower one and ends in `!`, with fewer than 50
+  characters, the upper one with a space and `O` in the place of the
+  `!`; where it does not begin with the lower one, or there is none, and
+  the lower one has fewer than 50, the lower one followed by `O`; and at
+  last, so that RA-7's room is found whenever it is there, the next
+  order after the lower one: a space behind it, or with 50 characters,
+  without its trailing `~` and its last character one up. On a copy,
+  `lemma_ra8_lengths_in_values`, `lemma_ra5_landing_in_values`,
+  `lemma_ra10_numbers_in_values`, `lemma_ra12_one_move_in_values` and
+  `lemma_ra13_two_moves_in_values` were proved with a few hints each, so
+  they are true; `reveal_with_fuel` on `spec_less` or `spec_number_at`
+  and the first byte of each order named did most of it.
