@@ -62142,3 +62142,120 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `membership` tests.
 
 - **Notes**: none.
+
+### 2026-12-25, Received files, the permit for their bytes, not verified
+
+- **Component and properties**:
+  [97. Received files](verification.md#97-received-files), RF-12 to
+  RF-17, added to `kyubi-core::received`: `file_permit` and
+  `FilePermit::allows`, with `HashCheck`, `ReceivedFacts`, `FileUse`,
+  `FilePurpose`, `FileRefusal` and `FilePermit`, for rules 3 and 4 of
+  [Received media](privacy-and-security.md#received-media)
+  ([D841, D637, D300](architecture.md#decision-records)). RF-1 to RF-11
+  are unchanged. Not proved: all six, whose exec bodies are stubs.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification: `claude-opus-5-6`, as the
+  verus-specifier, a subagent (Claude Code harness, cloud container), at
+  a reasoning-effort setting of 8. No switch of model. Proof: none yet.
+
+- **Size**: 447 lines added to `received.rs`, 307 without blank and
+  comment lines: two specification functions, a type invariant, two exec
+  functions with stubs of one line each, and four lemmas with empty
+  bodies.
+
+- **Effort**: one session. The first focused run of the module took 1
+  min 54 s and failed only in the two stubs; the clauses on `Incomplete`
+  and `NotChecked` were added after it, and the second run gave the
+  same: 35 verified, 2 errors. The four lemmas verified with empty
+  bodies.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: RF-12: the clause on `Altered`, and
+  `lemma_rf12_an_altered_file_is_refused_for_that`. RF-13: the clauses
+  on a permit, on `Incomplete` and on `NotChecked`, the last three
+  clauses of `allows`, and `lemma_rf13_whole_and_checked_in_values`.
+  RF-14: the clauses on a permit, on `StoreNotEncrypted` and on
+  `NotAsked`, and `lemma_rf14_each_use_needs_its_own_fact`. RF-15: the
+  five clauses on the reasons, and `lemma_rf15_what_waiting_cures`.
+  RF-16: the four clauses of `allows` on the purposes. RF-17: the
+  signatures.
+
+- **Mutants**: planned by the specifier, for the independent mutation
+  pass (D84). Misreadings, each applied to the specification function
+  and the body together, with what is meant to catch it: (1) RF-12, a
+  mismatch counts only for an encrypted file that is not the account's
+  own pending one: the clause on `Altered` and RF-12's lemma; (2) RF-12,
+  `Incomplete` is said before `Altered`: the same; (3) RF-13, a pending
+  file need not be whole: the clause on a permit and RF-13's lemma; (4)
+  RF-13, a pending file needs a matching hash: the same; (5) RF-13, a
+  file that is not encrypted needs `Matched`: the same; (6) RF-14, a
+  file that came unencrypted may be kept in an unencrypted store: the
+  clause on `StoreNotEncrypted` and RF-14's lemma; (7) RF-15,
+  `Incomplete` is said before `NotAsked` and `StoreNotEncrypted`: their
+  clauses and RF-15's lemma; (8) RF-15, an unencrypted store is refused
+  as `NotAsked`: both clauses and RF-14's lemma; (9) RF-13, a hash that
+  was not compared refuses nothing: the clause on `NotChecked` and
+  RF-13's lemma; (10) RF-15, `NotChecked` is said before `Incomplete`:
+  their clauses and RF-13's lemma; (11) RF-16, a permit to open a file
+  is one to save it: the clauses of `allows` on `Save` and `Open`.
+  Slips, each in a body alone: (12) RF-16, `allows` does not compare the
+  file; (13) RF-16, it asks for the file or the purpose; (14) RF-16, the
+  permit names another file; (15) RF-12, an altered file is answered
+  `NotChecked`; (16) RF-13, the test of `whole` is left out; (17)
+  `file_permit` always refuses. The specifier ran all 17 against bodies
+  written for the check, in a copy outside the tree with the release's
+  `verus` binary: Verus rejected each, the misreadings at the statements
+  named here among others. That is no substitute for the independent
+  pass.
+
+- **Second check**: missing. The row "Received files" in
+  *Property tests in the shell* says what is owed, by neither Verus role
+  (D77). Its `TODO.md` item is left to the session that launched this
+  one.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Audit** (D89): once, by the verus-auditor (`claude-fable-5-2`), on
+  2026-12-25, before any body. It found the contract sound and what the
+  shell was told to supply wrong in one point: bytes at the place
+  `kept_as` names were said to be `Matched`, while an event could name
+  that place itself and have a server fill it (B889). The bullet now
+  says `NotChecked` until compared. Also after it: the permit names the
+  account beside the file, since two accounts can give two files one
+  key; a reading says that `SendOn` does not ask about the sending
+  account's store; and avatars are to be kept under a permit. Left as
+  they are: that a mismatch is final for the bytes and not for the file,
+  and that showing is no use here.
+
+- **Spec review**: not read by a person. The specifier checked it
+  against rules 3 and 4, D841, D637 and D300, and against the callers in
+  `kyubi-matrix` and `kyubi-ui`, which were read before the contract was
+  written, since the task named them. With the bodies of the check every
+  clause and lemma was proved, so the contract can be met, and a body
+  that always refuses fails. What a permit allows is what is written in
+  clear or leaves the account, so the component belongs on the
+  high-stakes list for RF-12 to RF-16; the owner has not read the
+  clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that the shell's facts are true, and that every
+  function which writes or hands on received bytes takes a permit and
+  asks it first. matrix-sdk puts avatars into the media store by itself,
+  under no permit.
+
+- **Notes**: where bytes came from was proposed as an input of three
+  values and is one flag, `pending`: a file from the server and one from
+  the account's store are answered alike, and a read from the store is
+  no proof of the hash. `Debug` for the new types belongs in `fmt.rs`
+  and is not written yet; the tests will need it.

@@ -226,7 +226,7 @@ attempt, successful or not, is recorded in
 | 74 | Interface zoom | `kyubi-core::appearance` | ZM-1 to ZM-6 | Zooming in goes to the least of thirteen levels above the zoom in force and zooming out to the greatest below it, staying at 300 and 50 at the ends; a reset goes to 100; the answer always lies in the setting's bounds ([D170](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 82 | Image previews | `kyubi-core::egress` | PI-1 to PI-9 | The preview of an image that is not encrypted is always the homeserver's thumbnail; an encrypted image's is the sender's thumbnail only when that is encrypted too, and otherwise the image itself; either waits for a click when it is declared larger than 8 MiB, the thumbnail coming first on that click unless the image is known to have 8 MiB or fewer; no file declared larger than 64 MiB is fetched, and a file of undeclared or falsely declared size is downloaded whole and refused before it is kept or decoded when it is over its limit; a click never takes a fetch away, is never asked for twice, and is not asked for where it could only be refused; an upload still being sent is read from the account's own store, with no request. The two limits are proposed values ([Q355](open-questions.md#for-the-user)). Whether anything loads without a click stays with component 13's `media_loads`; specified, audited twice and frozen 2026-12-21, proved 2026-12-22; the rule for a sender's thumbnail over 8 MiB changed and frozen again 2026-12-22, not proved yet |
 | 78 | Row readers | `kyubi-core::readers` | RD-2 to RD-7 | The readers of a row stand at exactly one drawn row, the nearest at or before it; at a row every reader but the sender is listed once, the newest first and those without a time last; up to three are avatars, and of more the first two are ([D185](architecture.md#decision-records)); specified and proved 2026-12-21 |
-| 97 | Received files | `kyubi-core::received` | RF-1 to RF-11 | For the media viewer, an image still being sent is read from the account's own store, with no request; any other is fetched whole unless its size is known to be above 64 MiB; a body above 64 MiB is refused, and an image asked about with the length of a refused body is not fetched again. The limit is a proposed value ([Q355](open-questions.md#for-the-user)). Opening a message shows its image or its text file, saves its other file, or opens its first link when it has no file. The viewer zooms over thirteen fixed steps, never out to smaller than fitted, and a click goes between the fit and one image pixel for each device pixel. Stepping from image to image is component 22's `move_selection` ([D301](architecture.md#decision-records)); specified and proved on 2026-12-22; RF-7 amended for text files ([D570](architecture.md#decision-records)) and proved again on 2026-12-23 |
+| 97 | Received files | `kyubi-core::received` | RF-1 to RF-17 | For the media viewer, an image still being sent is read from the account's own store, with no request; any other is fetched whole unless its size is known to be above 64 MiB; a body above 64 MiB is refused, and an image asked about with the length of a refused body is not fetched again. The limit is a proposed value ([Q355](open-questions.md#for-the-user)). Opening a message shows its image or its text file, saves its other file, or opens its first link when it has no file. The viewer zooms over thirteen fixed steps, never out to smaller than fitted, and a click goes between the fit and one image pixel for each device pixel. Stepping from image to image is component 22's `move_selection` ([D301](architecture.md#decision-records)); specified and proved on 2026-12-22; RF-7 amended for text files ([D570](architecture.md#decision-records)) and proved again on 2026-12-23. The bytes of a received file are kept, saved, opened in another program or sent on only under a `FilePermit`, given for one file and one use: the file is whole and, where it has a hash, was compared with it; a mismatch refuses everything; and the store is encrypted, or the user asked ([D841](architecture.md#decision-records)); RF-12 to RF-17 specified 2026-12-25, not proved yet |
 | 86 | Copied text | `kyubi-core::copied` | PC-1 to PC-9 | A copy of a stretch of a block's text is made of pieces that hold each of its offsets once and in order; a text piece holds no offset a mask hides, whatever the masks are, and a masked piece no other; where no two masks overlap there is one masked piece for each spoiler taken in, whole or in part; every piece ends at an end of the stretch or of a mask ([D207](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 91 | A broadcast's message in the send queue | `kyubi-core::broadcast_queue` | BQ-1 to BQ-8 | A room's queue that holds a message that failed for good takes no broadcast, and a stopped one is started only when the user asks again; a send ends once, as sent, cancelled, failed or still queued; it is said to have failed only after it was taken out of the queue, to be sent when the queue no longer had it, and otherwise that it may still go, so that another try does not leave the room the message twice; the queue is started again only after the message's own failure stopped it ([D231](architecture.md#decision-records)), and never for an account that stops, which keeps the message in its queue ([D232](architecture.md#decision-records)); specified, audited, revised and proved 2026-12-23 |
 | 92 | Profiles | `kyubi-core::profiles` | PF-1 to PF-16 | Launch activates the profile named or last shown and never another in its place ([D241](architecture.md#decision-records)); each profile is in one phase, and one that is stopping is not shown until it has stopped; disconnecting the one shown brings back the one shown before it ([D240](architecture.md#decision-records)); at a quit the active profiles stop at random places within a total, and an account waits before its own start or stop only where its setting asks for it ([D134](architecture.md#decision-records)); a new profile's name is valid and free; a window is open to capture during a switch only when both profiles allow it; specified, audited, amended and proved 2026-12-22 |
@@ -589,6 +589,7 @@ existing one:
 | Whether the media viewer reads an image from the account's store, fetches it whole or finds it too large, and which body it accepts | [97. Received files](#97-received-files) | [D301](architecture.md#decision-records), [Q355](open-questions.md#for-the-user) |
 | What `enter` or `o` does on a message: the viewer, the save dialog, its first link or nothing | [97. Received files](#97-received-files), RF-7 | [D301, D570](architecture.md#decision-records) |
 | The media viewer's zoom after a step or a click, from the scale on screen and the one that fits | [97. Received files](#97-received-files), RF-8 to RF-11 | [D301](architecture.md#decision-records) |
+| Whether the bytes of a received file may be kept in the account's store, saved, opened in another program or sent on, and the `FilePermit`; which reason is given against it | [97. Received files](#97-received-files), RF-12 to RF-17 | [D841, D637, D300](architecture.md#decision-records) |
 | Which row a reader stands at, the order of a row's readers and how many of them are avatars | [78. Row readers](#78-row-readers) | [ui-and-keyboard.md](ui-and-keyboard.md#read-receipts), [D185](architecture.md#decision-records) |
 | What the text behind a slash command's name gives it, or what is wrong with it; what the word at the caret is and which flags are offered; what a quoted value stands for; whether a draft is a command behind white space; whether two names are one slip apart; what an argument names: a user, a room, a pattern or nothing certain; whom a pattern of user IDs matches and whether it names everybody | [114. The command language](#114-the-command-language) | [D460, D461, D462](architecture.md#decision-records) |
 | Which profile launch activates; which profile is shown after another is shown or disconnected; when an account starts or stops within its profile and when each profile stops at a quit; whether two profiles share an address; a new profile's name; whether the window is hidden from capture during a switch | [92. Profiles](#92-profiles) | [D134, D240, D241](architecture.md#decision-records) |
@@ -27397,10 +27398,29 @@ opening one, not verified"), and `message_opens` was proved again that
 day ("Text files, and opening one, verified"). The missing numbers below
 97 belong to other branches.
 
-Saving a file has no decision here, since
-[D300](architecture.md#decision-records) sets it no limit of size; the
-name it is saved under is component 17's (AT-33 to AT-39). Nor has
-stepping between the viewer's images:
+A fifth choice came with the owner's rules for received media
+([D841](architecture.md#decision-records);
+[privacy-and-security.md](privacy-and-security.md#received-media), rules
+3 and 4): whether the bytes of a received file may go to a place.
+`file_permit` answers with a `FilePermit` or the reason against it, and
+the function that writes the bytes, or hands them on, takes the permit
+by value and asks `FilePermit::allows` before anything else (RF-12 to
+RF-17). They were specified on 2026-12-25 by the verus-specifier (ledger
+entry "Received files, the permit for their bytes, not verified") and
+are not proved yet.
+
+**There are four uses, and the lack of a fifth is the point.** A file is
+kept in the account's own media store, saved to a file, opened in
+another program or sent on. A temporary file, a cache beside the store,
+a decoder's scratch file, the clipboard and the system's notifications
+have no `FileUse`, so no code can ask for a permit for them, and a
+function that wrote to one would have none to show. A new place needs a
+new use here, and so a change of this specification.
+
+Saving a file has no limit of size
+([D300](architecture.md#decision-records)), so none is decided here; the
+name it is saved under is component 17's (AT-33 to AT-39). Stepping
+between the viewer's images is not decided here either:
 `kyubi-core::navigator::move_selection`
 ([component 22](#22-account-markers-and-selection-moves)) decides it
 already. Called with the place of the image shown, the number of images
@@ -27430,6 +27450,19 @@ pub fn zoom_stepped(shown: u32, fit: u32, closer: bool) -> (zoom: ViewZoom)
     ensures zoom == spec_zoom_stepped(shown, fit, closer), /* and the neighbouring step */;
 pub fn zoom_clicked(zoom: ViewZoom, fit: u32) -> (clicked: ViewZoom)
     ensures clicked == spec_zoom_clicked(zoom, fit), /* and each answer's condition, exactly */;
+
+pub enum HashCheck { NotChecked, Matched, Mismatched }
+pub struct ReceivedFacts { pub acct: AcctId, pub file: u64, pub pending: bool, pub encrypted: bool, pub whole: bool, pub hash: HashCheck }
+pub enum FileUse { Keep { encrypted: bool }, Save { chosen: bool }, Open { asked: bool }, SendOn { asked: bool } }
+pub enum FilePurpose { Keep, Save, Open, SendOn }
+pub enum FileRefusal { Altered, StoreNotEncrypted, NotAsked, Incomplete, NotChecked }   // the first that holds
+pub struct FilePermit { acct: AcctId, file: u64, purpose: FilePurpose, _issued: Ghost<(ReceivedFacts, FileUse)> }   // capability token: private fields, no Clone
+pub fn file_permit(facts: ReceivedFacts, asked: FileUse) -> (answer: Result<FilePermit, FileRefusal>)
+    ensures answer is Ok <==> spec_file_refusal(facts, asked) is None, /* and each answer's condition, exactly */;
+impl FilePermit {
+    pub fn allows(self, acct: AcctId, file: u64, purpose: FilePurpose) -> (allowed: bool)
+        ensures allowed <==> self.facts().acct == acct && self.facts().file == file && spec_file_purpose(self.asked()) == purpose, /* and what held of the file */;
+}
 ```
 
 **What the shell supplies.** As for [component 82](#82-image-previews),
@@ -27454,6 +27487,42 @@ measured in floating point and rounded to the nearest whole number, of
 the same picture and in the same window. The shell never enlarges an
 image to fit it, so its `fit` is at most 1000; the core does not rely on
 that.
+
+For a permit the shell supplies what it knows of the bytes it holds.
+`acct` is the account whose file it is, and `file` a key that names one
+file in that account, such as the `FileKey` its interner gives: the
+image of a preview, the sender's thumbnail of it and the server's are
+three files with three keys, and "the event's source" below is the
+source of the one these bytes are. `pending` is as above; a file the
+account sent earlier, or from another device, is not one. `encrypted` is
+whether the event's source is `MediaSource::Encrypted`. `whole` is
+whether every byte is here, and `hash` what became of the comparison
+with the event's SHA-256. As read in the locked sources on 2026-12-25
+(matrix-sdk 0.20.1 and matrix-sdk-crypto 0.20.1):
+
+- `AttachmentDecryptor` hashes the ciphertext as it is read and gives an
+  error at its end where the hash differs, both callers read to the end,
+  and one without a hash is not made. So a fetch of a whole encrypted
+  file that returned bytes is `whole` and `Matched`. One that failed
+  does not say whether the hash was the reason.
+- The media store checks nothing, and it finds a file by its URI alone,
+  which a server or a sender chooses. Bytes found under the file's own
+  URI, where matrix-sdk keeps what the account sent, and bytes found at
+  the place `kept_as` gives an encrypted file are `NotChecked` until
+  `is_content_of` has compared them. For the second, only bytes that a
+  fetch had checked are put there as long as no event can name that
+  place itself, which the fetcher refuses (B889); a permit does not rest
+  on that.
+- A file that is not encrypted is `whole` when the request returned its
+  body. Nothing says whether the server cut or changed it.
+
+`FileUse::Keep` is `encrypted` where matrix-sdk's store was opened with
+the account's store key, or is in memory alone, as in a test. The
+callers planned are the account's actor for `Keep`, its `ReceivedFile`
+for `Save` and `SendOn`, and the videos that play while they download,
+for which alone a file is incomplete, not checked or altered when
+something is asked. `Open` has no caller planned: opening a file in
+another program is not built (D300).
 
 **What stays in the shell.** Two parts of D301 decide with numbers and
 are not here. The most pixels a side a decoded image is handed over
@@ -27530,6 +27599,48 @@ pointer are pixel geometry in floating point, in `kyubi-ui`
   exactly when it is given, and `lemma_rf11_a_click_goes_between_two`,
   the relation that a second click takes the first back and that no
   click shows the image smaller than fitted, with eight values.
+- RF-12. An altered file. A file whose hash does not match is refused as
+  `Altered`, whatever else is known of it and whatever is asked, and no
+  other file is refused for that. Second statements: the literal clause
+  on `Altered`, and `lemma_rf12_an_altered_file_is_refused_for_that`,
+  the relation that any two altered files are answered alike for any two
+  uses and no other file shares the answer, with five values.
+- RF-13. Whole and checked. For all four uses every byte of the file
+  must be here, and a file that its event gives as encrypted must have
+  matched its hash. The account's own file that is still being sent is
+  spared the comparison and nothing else. A file that is not encrypted
+  has no hash, so it need only be whole. Second statements: the literal
+  clauses on a permit, on `Incomplete` and on `NotChecked`; what
+  `allows` says held of the file in every permit; and
+  `lemma_rf13_whole_and_checked_in_values`, all sixteen files that are
+  not altered in values, and the relation that a pending file is
+  answered as one that is not encrypted.
+- RF-14. The use. A file is kept only in a store that writes nothing
+  unencrypted, whether or not the file itself came encrypted; it is
+  saved only to a file the user chose; it is opened in another program
+  or sent on only when the user asked. Second statements: the literal
+  clauses on a permit, on `StoreNotEncrypted` and on `NotAsked`, and
+  `lemma_rf14_each_use_needs_its_own_fact`, the relation that the four
+  uses ask the same of a file, with five values.
+- RF-15. The reason. Of several, the first is given in the order
+  `Altered`, `StoreNotEncrypted` or `NotAsked`, `Incomplete`,
+  `NotChecked`. So `Incomplete` and `NotChecked` are given only where
+  waiting for the rest and for a matching hash is all that is missing.
+  Second statements: a literal clause for each reason, exactly when it
+  is given, and `lemma_rf15_what_waiting_cures`, the relation that a
+  file refused for one of those two gets its permit once it is whole and
+  matched, that one which had a permit has it still, and that the other
+  reasons stay, with three values where two or three hold at once.
+- RF-16. The permit. It is given for one file and one use, `allows` says
+  yes exactly for these, and it is spent by the question. A permit to
+  keep a file is none to save it, and one for a file is none for
+  another, nor for the file another account gives the same key. Second
+  statements: a clause of `allows` for each purpose, which names the use
+  with its fact. That a permit exists only where nothing speaks against
+  it is its type invariant.
+- RF-17. Determinism and totality, for `file_permit` and `allows`, as
+  RF-6. Carried by the signatures and by the clauses, which determine
+  each answer.
 
 **Readings**, where the design is silent:
 
@@ -27572,6 +27683,41 @@ pointer are pixel geometry in floating point, in `kyubi-ui`
 - Which picture's pixels a scale counts, the photo's or those of the
   shrunk one that is handed over, D301 does not say. The core needs only
   that `shown` and `fit` count the same.
+- D841 names keeping, saving, opening and sending on; showing a file is
+  no use here. A video may play before its hash is checked, and what a
+  decoder is given is rule 2's, for a permit of another component.
+- The account's own file that is still being sent was not received: its
+  bytes never left the machine, and nobody else could change them. So
+  `NotChecked` does not refuse it. A caller that says `Mismatched` of it
+  is refused all the same, and so is one that says it of a file with no
+  hash.
+- Whether bytes came from the server or from the account's store is not
+  asked, since it decides nothing: the store proves no hash.
+- `Matched` of a file that is not whole contradicts itself, since the
+  hash is over all of it, and is refused as `Incomplete`. `Mismatched`
+  of one that is not whole is `Altered`: a player may have dropped
+  pieces since the comparison.
+- A mismatch is final for the bytes it was found in. That a stream never
+  leaves it is that component's to hold; a file that is fetched anew has
+  other bytes and a comparison of its own.
+- What waiting cannot cure is said before what it can, so that nobody is
+  told to wait for a file they would then be refused. `Altered` is said
+  before all, since the user must be warned.
+- Keeping needs no wish of the user: which files are fetched at all is
+  component 13's. It needs a whole and checked file also where the store
+  is encrypted, since what lies there is later taken for checked.
+- `Open` allows the one file the other program needs to read. Where it
+  is written and when it is deleted no record says; D841 only allows it.
+- A copy to the clipboard is the user's own act by rule 3 and would be
+  allowed by it, but nothing copies a received picture today. It has no
+  use here until a record says how it is done.
+- Sending on is a permit to hand the bytes over, and does not ask about
+  a store. The account that sends them keeps them in its own, as
+  matrix-sdk does with everything it sends, and a store opens with its
+  key or not at all ([component 130](#130-encrypted-databases)).
+- Sending on is one permit for one attachment review, however many rooms
+  that sends to: each upload then needs an `AttachmentPermit`
+  ([component 17](#17-attachment-decisions)).
 
 **Not proved.** That the shell asks both functions about the same image,
 refuses what `image_kept` refuses before it keeps or decodes it, and
@@ -27583,7 +27729,16 @@ images in the panel's order, and that their number fits a `u32`. What
 the decoder does with a body within the limit. That the shell measures
 `shown` and `fit` as said above and draws the scale it is given; that it
 passes a message's kind and links as they are; and that what
-`message_opens` answers is what happens.
+`message_opens` answers is what happens. That every function which
+writes or hands on received bytes takes a `FilePermit`, asks `allows`
+with its own purpose and the account and key of the bytes it holds, and
+does nothing on a no; `kyubi-e2e`'s `inventory` and `kyubi-matrix`'s
+`media_on_disk` ([D637](architecture.md#decision-records)) look for one
+that does not. That the facts are true: the comparison of the hash is
+matrix-sdk's. What matrix-sdk puts into the media store by itself: the
+files the account sends. That a received file is decoded and shown only
+after its hash matched, except while it streams: the fetches check it,
+and the permit to decode is another component's.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -37240,7 +37395,7 @@ island lands.
 | Docks and the centre's edits | `kyubi-ui` | Built 2026-12-21 in `workspace/sidebar_tests.rs`, by neither Verus role (D77), from D160's text: over 1,000 random runs of the shell's edits, each group's answer against the region whose tree it is found in, through a `match` with no wildcard, and a split and an ID that names nothing any more run; `workspace/context_menu_tests.rs` holds what the shell does with the answer, each action D160 lists in the bottom dock and in the navigator's, and what still works in a dock |
 | Interface zoom | `kyubi-ui` | Built 2026-12-21 in `tests/core/interface_zoom.rs`, by neither Verus role ([D77](architecture.md#decision-records)): every step, built through a `match` with no wildcard, from every zoom of 0 to 400 and from `u32::MAX`, against a sorted list of D170's levels searched with the standard library; the levels visited in turn from the smallest; and the setting's bounds and default against D170's numbers. It fails on the frozen spec's stub and passes on the proved body |
 | Image previews | `kyubi-matrix` | `tests/preview_rules.rs`: built 2026-12-22 by the verus-prover, who had read the specification functions, and since 2026-12-23 with the independent check ([D77](architecture.md#decision-records)) by neither Verus role: a reference written from plans/media.md alone, asked for every image, and the other expected values read against the plan and the prose of section 82 as it is now. It holds every combination of a pending upload or not, an encrypted image or not, each kind of thumbnail, a click or not, and each size of image and thumbnail (undeclared, 0, 1, each limit, one byte either side of it, the largest `u64`), built through a `match` with no wildcard, to the sentences, of which exactly one must fit; the click as a relation (PI-5); the limit of every answer; and what each length of body over its limit leaves (PI-9) |
-| Received files | `kyubi-ui` | Built 2026-12-22 by the shell's author, not by a Verus role ([D77](architecture.md#decision-records)), in `tests/core/received.rs`, from D301's sentences, but having read the specification, so only partly independent: `image_fetch` over both values of `pending` and sizes absent, 0, on either side of 64 MiB and the largest, and `image_kept` over the same lengths, so that a refused body's length gives no second request; the six cases of `message_opens`; the walk of `zoom_stepped` both ways through the thirteen steps, written out apart, under fits below, at and between them; one step from any scale at or over the fit, which goes the way asked and skips no step; and `zoom_clicked` there and back |
+| Received files | `kyubi-ui` | Built 2026-12-22 by the shell's author, not by a Verus role ([D77](architecture.md#decision-records)), in `tests/core/received.rs`, from D301's sentences, but having read the specification, so only partly independent: `image_fetch` over both values of `pending` and sizes absent, 0, on either side of 64 MiB and the largest, and `image_kept` over the same lengths, so that a refused body's length gives no second request; the six cases of `message_opens`; the walk of `zoom_stepped` both ways through the thirteen steps, written out apart, under fits below, at and between them; one step from any scale at or over the fit, which goes the way asked and skips no step; and `zoom_clicked` there and back. Missing: `file_permit` and `FilePermit::allows` (RF-12 to RF-17), owed from the sentences of [Received media](privacy-and-security.md#received-media) by one who has not read the specification. The inputs are few, so the test is exhaustive: every file (two values each of `pending`, `encrypted` and `whole`, three of `hash`) under every use, listed through a `match` with no wildcard, and each permit asked for each purpose and for another file |
 | Text files | `kyubi-ui` | Built 2026-12-23 in `tests/core/text_file.rs`, by neither Verus role ([D77](architecture.md#decision-records)), by the session that built D570, in the same change as the functions' first callers, from D570, D571 and the prose of TF-1 to TF-21 without reading the specification functions: `text_claim` over every entry of the lists, written out apart, bare, in capitals, behind one and several full stops and with a space or a letter more, crossed with declared types in either case with parameters and spaces, against the standard library's `rsplit_once`, `split`, `trim_matches` and `eq_ignore_ascii_case`; `text_fetch` over every flag, `refused` among them, and sizes absent, 0, at and one byte beside both limits and the largest, and `text_kept` over the same lengths, so that a refused body gives no second request; `text_code` over every beginning of up to four of the bytes `EF BB BF FE FF 00 61`; `reads_as_text` against `contains`; `char_shown` over every `char`, at the beginning of a line and after a letter, a digit, U+FE0F, a joiner and a character of Persian, Chinese and emoji, against Unicode's own tables of `Default_Ignorable_Code_Point`, `Bidi_Control` and `Variation_Selector`, from a library that has them, with Persian, family emoji, keycaps and a hidden run written out; `char_name` over every `char` against `format!("[U+{:04X}]")`; `text_rows` over every text of up to six characters of a letter, a space, a tab, both line ends, a wide and a named character, a joiner and a selector, in windows of 0 to 10 cells and of the largest, and random longer ones, against a reference that wraps one line at a time; `text_card` against the lines of a reference cut to 200 characters, with 9 to 11 lines and lines of 199 to 201; `markdown_view` and `line_highlighted` at and beside each bound and at the largest numbers; `Limits::document()` as numbers, with a text of 4 MiB for each worst case (one line without a space, line ends alone, a space before each long word) that must end within a fixed time. All 15 tests fail on the frozen spec's stub bodies (`0bf1eddc`) and pass on the proved ones. The texts of six characters go through windows of 1, 3 and 5 cells, the shorter ones through all of them; the tables are those of the `regex` crate, by way of syntect |
 | Row readers | `kyubi-ui` | `tests/core/row_readers.rs` (2026-12-23), by neither Verus role ([D77](architecture.md#decision-records)), from D185: `readers_end` over every drawn and undrawn pattern of up to eight rows, against a walk back from each row to the nearest drawn one, with `at` in, at and past the end; `row_readers` over random receipts with few distinct times, some without one, and a sender among them, not among them and unknown, against the standard library's stable sort, and the number of avatars for none to five readers and for 120 |
 | Message search | `kyubi-matrix` | Built 2026-12-22 (`tests/message_search_rules.rs`, and `account/search_tests.rs` for the shell's obligations), by the implementer of the search, neither Verus role ([D77](architecture.md#decision-records)), from D360 and D361 without reading the specification functions: random queries of words, `from:` and `has:` over random messages with small alphabets, against a reference with the standard library (`split`, `str::contains`, `str::starts_with`), and the places highlighted against the same reference's; random hits put in one by one, against a stable sort cut to the limit; every part of a text of up to thirteen code points; every list of up to four edits, against the standard library's greatest by time and place; and every input of `loads_on` with `left` at 0, 1, 2 and the greatest, against the sentence of MS-10. It also checks the shell's three obligations of section 103: every Unicode white space reaches the core as U+0020, in query and text; the parts of one message are joined with U+0020, so no word matches across two; and the places answered, which are places in the folded text, are mapped back to the text drawn |
