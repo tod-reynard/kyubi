@@ -209,7 +209,7 @@ impl Workspace {
     ) -> gpui::Stateful<Div> {
         let t = &self.tokens;
         let action: Box<dyn gpui::Action> = Box::new(action);
-        let tip = self.key_tip(Words::OnButton(label.into()), Some(p), action.boxed_clone());
+        let tip = self.badge_tip(Words::OnButton(label.into()), Some(p), action.boxed_clone());
         div()
             .id(SharedString::from(id.clone()))
             .aria_label(label)
@@ -518,14 +518,11 @@ impl Workspace {
                 cx.stop_propagation();
                 window.dispatch_action(Box::new(MarkRead { room: Some(key) }), cx);
             })
-            .tooltip(
-                self.key_tip(
-                    Words::say("Mark read"),
-                    Some(p),
-                    Box::new(MarkRead::default()),
-                )
-                .alone(),
-            )
+            .tooltip(self.key_tip(
+                Words::say("Mark read"),
+                Some(p),
+                Box::new(MarkRead::default()),
+            ))
             .cursor_pointer()
             .flex_none()
             .size(scaled(22.))

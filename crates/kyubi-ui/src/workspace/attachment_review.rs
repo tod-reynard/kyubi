@@ -1125,7 +1125,7 @@ impl Workspace {
     ) -> AnyElement {
         let t = &self.tokens;
         let named = action.boxed_clone();
-        let tip = self.key_tip_in(
+        let tip = self.badge_tip_in(
             Words::OnButton(label.into()),
             vec![caption.clone()],
             move |_| vec![named.boxed_clone()],

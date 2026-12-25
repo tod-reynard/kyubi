@@ -344,7 +344,7 @@ impl Workspace {
         let label = format!("{}, {state}{muted}{marks}{opened}", a.label);
         let said = format!("{}, {state}{muted}{marks}{opened}", a.drawn_name());
         let browse = navigator::BrowseAccount { account: i + 1 };
-        let tip = self.key_tip(
+        let tip = self.badge_tip(
             Words::naming(&said, a.drawn_id().as_slice()),
             Some(p),
             Box::new(browse.clone()),
@@ -651,7 +651,7 @@ impl Workspace {
         let spaces: Vec<Tab> = self.nav_spaces().collect();
         let place = spaces.iter().position(|space| *space == tab);
         let last = place.is_some_and(|at| at + 1 == spaces.len());
-        let tip = self.key_tip_for(Words::say(name.to_owned()), Some(p), {
+        let tip = self.badge_tip_for(Words::say(name.to_owned()), Some(p), {
             let show = show.clone();
             move |_| {
                 let mut acts: Vec<Box<dyn gpui::Action>> = vec![Box::new(show.clone())];

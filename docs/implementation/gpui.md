@@ -779,10 +779,12 @@ own would not last, and a test that needs the zoom drawn puts the
 workspace under a `Root`. A `list` keeps each row's height, so a new
 zoom needs `ListState::remeasure`. A paint closure turns a size into
 pixels with `to_pixels(window.rem_size())`. A new button takes its
-tooltip from `Workspace::key_tip`, which adds its key. The bundled faces
-are `crate::assets::{SANS, MONO}`, added to the text system before the
-first window. A row's parts that depend on its width, such as its
-buttons, ask a `container_query`.
+tooltip and its key's badge from `Workspace::badge_tip`, passed to
+`key_tipped`; a button that each row has takes `Workspace::key_tip`, the
+tooltip with its key alone. The bundled faces are
+`crate::assets::{SANS, MONO}`, added to the text system before the first
+window. A row's parts that depend on its width, such as its buttons, ask
+a `container_query`.
 
 Kyubi's theme tokens are mapped onto gpui-component's `Theme` at load
 ([Theme files and tokens](../ui-and-keyboard.md#theme-files-and-tokens)).

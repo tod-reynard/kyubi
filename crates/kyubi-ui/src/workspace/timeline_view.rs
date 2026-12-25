@@ -875,7 +875,7 @@ impl Workspace {
             .id(SharedString::from(format!("timeline-more-{p}")))
             .role(Role::Button)
             .aria_label("More")
-            .key_tipped(self.key_tip(Words::say("More"), Some(p), Box::new(named)))
+            .key_tipped(self.badge_tip(Words::say("More"), Some(p), Box::new(named)))
             .pressable(
                 format!("kyubi.panel.timeline.{p}.more"),
                 move |event, window, cx| {
@@ -918,7 +918,7 @@ impl Workspace {
         let on = self.sidebar_on(p, SidebarList::Threads);
         // The button's own action has no key from the messages, where the one
         // that also takes the keys to the list does as much.
-        let tip = self.key_tip_for(Words::say("Threads"), Some(p), |cx| {
+        let tip = self.badge_tip_for(Words::say("Threads"), Some(p), |cx| {
             [SHOW_THREADS, "threads::FocusList"]
                 .into_iter()
                 .filter_map(|name| module_action(name, cx))
@@ -1230,7 +1230,7 @@ impl Workspace {
             .collect();
         let button = |name: &str, which, label, then: Vec<Box<dyn Action>>| {
             let named = then.last().map(|action| action.boxed_clone());
-            let tip = self.key_tip_in(Words::say(label), places.clone(), move |_| {
+            let tip = self.badge_tip_in(Words::say(label), places.clone(), move |_| {
                 named.iter().map(|action| action.boxed_clone()).collect()
             });
             div()
@@ -2250,12 +2250,9 @@ impl Workspace {
                 .id(SharedString::from(format!("row-{name}-{p}-{row}")))
                 .role(Role::Button)
                 .aria_label(label)
-                .tooltip(
-                    self.key_tip_for(Words::say(label), Some(p), move |cx| {
-                        act.action(cx).into_iter().collect()
-                    })
-                    .alone(),
-                )
+                .tooltip(self.key_tip_for(Words::say(label), Some(p), move |cx| {
+                    act.action(cx).into_iter().collect()
+                }))
                 .pressable(
                     format!("kyubi.panel.{view}.{p}.row.{row}.{name}"),
                     move |_, window, cx| {

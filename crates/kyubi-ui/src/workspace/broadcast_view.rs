@@ -911,7 +911,7 @@ impl Workspace {
         let t = &self.tokens;
         let label = label.into();
         let named = action.boxed_clone();
-        let tip = self.key_tip_in(Words::OnButton(label.clone()), vec![keys], move |_| {
+        let tip = self.badge_tip_in(Words::OnButton(label.clone()), vec![keys], move |_| {
             vec![named.boxed_clone()]
         });
         div()
@@ -961,7 +961,11 @@ impl Workspace {
                 .debug_selector(|| format!("broadcast-status-{id}"))
                 .role(Role::Button)
                 .aria_label(label)
-                .key_tipped(self.key_tip(Words::OnButton(label.into()), None, action.boxed_clone()))
+                .key_tipped(self.badge_tip(
+                    Words::OnButton(label.into()),
+                    None,
+                    action.boxed_clone(),
+                ))
                 .pressable(
                     format!("kyubi.status.broadcast.{id}"),
                     click_handler(None, action),

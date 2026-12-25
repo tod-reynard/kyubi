@@ -1087,7 +1087,7 @@ impl Workspace {
                     format!("{id}.scope"),
                     crate::a11y::click_handler(Some(p), Box::new(actions::ToggleScope)),
                 )
-                .key_tipped(self.key_tip(
+                .key_tipped(self.badge_tip(
                     Words::say(if everywhere {
                         "Search only this room"
                     } else {
@@ -1214,7 +1214,7 @@ impl Workspace {
                     id,
                     crate::a11y::click_handler(Some(p), Box::new(actions::LoadOlder)),
                 )
-                .key_tipped(self.key_tip(
+                .key_tipped(self.badge_tip(
                     Words::OnButton(text.into()),
                     Some(p),
                     Box::new(actions::LoadOlder),

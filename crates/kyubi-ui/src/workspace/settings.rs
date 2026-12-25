@@ -584,7 +584,7 @@ impl Workspace {
                     }),
                     search_key: self.frame_keys.settings_search(p),
                     searching: self.frame_keys.settings_searching(p),
-                    reset_tip: Rc::new(self.key_tip(Words::say("Reset"), Some(p), reset).alone()),
+                    reset_tip: Rc::new(self.key_tip(Words::say("Reset"), Some(p), reset)),
                     tabs: self.tab_views(of, tab, cx),
                     gone: tab.is_none().then_some(TAB_GONE),
                     names: self.account_names(),

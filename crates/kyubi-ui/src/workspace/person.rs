@@ -1278,7 +1278,7 @@ impl Workspace {
                 .role(Role::Button)
                 .aria_label(words)
                 .cursor_pointer()
-                .key_tipped(self.key_tip(
+                .key_tipped(self.badge_tip(
                     Words::say(words),
                     Some(p),
                     Box::new(actions::ViewPicture),

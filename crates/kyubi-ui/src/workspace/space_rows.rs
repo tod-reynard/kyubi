@@ -341,7 +341,7 @@ impl Workspace {
                     .role(Role::Button)
                     .aria_label("Join")
                     .debug_selector(|| format!("{base}.join"))
-                    .tooltip(tip.alone())
+                    .tooltip(tip)
                     .pressable(format!("{base}.join"), press(Press::Join))
                     .cursor_pointer()
                     .flex_none()

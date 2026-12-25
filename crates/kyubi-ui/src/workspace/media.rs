@@ -572,12 +572,9 @@ impl Workspace {
             .id(SharedString::from(id.clone()))
             .role(Role::Button)
             .aria_label(label)
-            .tooltip(
-                self.key_tip_in(Words::say(label), vec![focus], move |_| {
-                    vec![act.boxed_clone()]
-                })
-                .alone(),
-            )
+            .tooltip(self.key_tip_in(Words::say(label), vec![focus], move |_| {
+                vec![act.boxed_clone()]
+            }))
             .pressable(id, move |_, window, cx| {
                 // The press is the button's, and not the row's too.
                 cx.stop_propagation();

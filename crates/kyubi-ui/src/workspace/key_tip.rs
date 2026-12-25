@@ -119,19 +119,21 @@ impl KeyTip {
 
 impl Workspace {
     /// The tooltip of a button that does `action`, in `panel` when it acts
-    /// on one and in the focused panel otherwise.
-    pub(super) fn key_tip(
+    /// on one and in the focused panel otherwise, for
+    /// [`Badged::key_tipped`](super::badges::Badged::key_tipped), which
+    /// gives the button the key's badge as well.
+    pub(super) fn badge_tip(
         &self,
         words: Words,
         panel: Option<u64>,
         action: Box<dyn Action>,
     ) -> KeyTip {
-        self.key_tip_for(words, panel, move |_| vec![action.boxed_clone()])
+        self.badge_tip_for(words, panel, move |_| vec![action.boxed_clone()])
     }
 
-    /// [`Self::key_tip`] of a button whose actions only the app can build,
+    /// [`Self::badge_tip`] of a button whose actions only the app can build,
     /// such as a module's, or that has several.
-    pub(super) fn key_tip_for(
+    pub(super) fn badge_tip_for(
         &self,
         words: Words,
         panel: Option<u64>,
@@ -139,12 +141,43 @@ impl Workspace {
     ) -> KeyTip {
         let focused = self.layout.focused_panel().raw();
         let own = self.focus_handles.get(&panel.unwrap_or(focused)).cloned();
-        self.key_tip_in(words, own.into_iter().collect(), acts)
+        self.badge_tip_in(words, own.into_iter().collect(), acts)
     }
 
-    /// [`Self::key_tip_for`] with the places to look for a key in, the first
-    /// with one naming it.
+    /// [`Self::badge_tip`] without a badge, for one of several buttons whose
+    /// key acts on one of them, such as a row's.
+    pub(super) fn key_tip(
+        &self,
+        words: Words,
+        panel: Option<u64>,
+        action: Box<dyn Action>,
+    ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+        self.badge_tip(words, panel, action).alone()
+    }
+
+    /// [`Self::badge_tip_for`] without a badge.
+    pub(super) fn key_tip_for(
+        &self,
+        words: Words,
+        panel: Option<u64>,
+        acts: impl Fn(&App) -> Acts + 'static,
+    ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+        self.badge_tip_for(words, panel, acts).alone()
+    }
+
+    /// [`Self::badge_tip_in`] without a badge.
     pub(super) fn key_tip_in(
+        &self,
+        words: Words,
+        places: Vec<FocusHandle>,
+        acts: impl Fn(&App) -> Acts + 'static,
+    ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+        self.badge_tip_in(words, places, acts).alone()
+    }
+
+    /// [`Self::badge_tip_for`] with the places to look for a key in, the first
+    /// with one naming it.
+    pub(super) fn badge_tip_in(
         &self,
         words: Words,
         places: Vec<FocusHandle>,

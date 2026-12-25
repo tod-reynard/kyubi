@@ -716,12 +716,9 @@ impl Workspace {
             .role(Role::Button)
             .aria_label("Unpin")
             .debug_selector(|| format!("pinned-{p}-{}-unpin", key.0))
-            .tooltip(
-                self.key_tip_for(Words::say("Unpin"), Some(p), |cx| {
-                    cx.build_action(UNPIN, None).into_iter().collect()
-                })
-                .alone(),
-            )
+            .tooltip(self.key_tip_for(Words::say("Unpin"), Some(p), |cx| {
+                cx.build_action(UNPIN, None).into_iter().collect()
+            }))
             .pressable(
                 format!("kyubi.panel.timeline.{p}.pinned.entry.{}.unpin", key.0),
                 press(true),

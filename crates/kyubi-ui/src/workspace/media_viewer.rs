@@ -1232,7 +1232,7 @@ impl MediaViewer {
             .role(Role::Button)
             .aria_label(label)
             .key_tipped(
-                ws.key_tip_in(Words::say(label), vec![focus.clone()], move |_| {
+                ws.badge_tip_in(Words::say(label), vec![focus.clone()], move |_| {
                     vec![tipped.boxed_clone()]
                 }),
             )

@@ -196,7 +196,7 @@ impl Workspace {
         let t = &self.tokens;
         let label = label.into();
         let named = actions.last().map(|action| action.boxed_clone());
-        let tip = self.key_tip_in(Words::OnButton(label.clone()), places, move |_| {
+        let tip = self.badge_tip_in(Words::OnButton(label.clone()), places, move |_| {
             named.iter().map(|action| action.boxed_clone()).collect()
         });
         div()
@@ -411,7 +411,7 @@ impl Workspace {
         } else {
             "The server has another address"
         };
-        let tip = self.key_tip_for(Words::OnButton(label.into()), Some(p), |_| {
+        let tip = self.badge_tip_for(Words::OnButton(label.into()), Some(p), |_| {
             vec![Box::new(actions::ToggleHomeserver) as Box<dyn Action>]
         });
         div().flex().flex_row().child(
@@ -451,7 +451,7 @@ impl Workspace {
             .map(|policy| {
                 let name = connection_name(policy);
                 let text = connection_label(policy);
-                let tip = self.key_tip_for(
+                let tip = self.badge_tip_for(
                     Words::OnButton("Next connection".into()),
                     Some(p),
                     move |_| vec![next()],

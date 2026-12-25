@@ -133,7 +133,7 @@ impl Workspace {
         panel: Option<u64>,
         action: Box<dyn Action>,
     ) -> Stateful<gpui::Div> {
-        let tip = self.key_tip(Words::say(label), panel, action.boxed_clone());
+        let tip = self.badge_tip(Words::say(label), panel, action.boxed_clone());
         self.icon_button_with(accessibility_id, which, label, on, panel, action)
             .key_tipped(tip)
     }
@@ -280,7 +280,7 @@ impl Workspace {
             (own_left.is_some(), own_right.is_some()),
         );
         let half = |id: &'static str, label: &'static str, action: Box<dyn Action>| {
-            let tip = self.key_tip(Words::say(label), None, action.boxed_clone());
+            let tip = self.badge_tip(Words::say(label), None, action.boxed_clone());
             div()
                 .id(id)
                 .role(Role::Button)
@@ -463,7 +463,7 @@ impl Workspace {
                 window.dispatch_action(Box::new(open(Some(at_click(event)))), cx);
             })
             .menu_of(Subject::App)
-            .key_tipped(self.key_tip(Words::say("Kyubi menu"), None, Box::new(open(None))))
+            .key_tipped(self.badge_tip(Words::say("Kyubi menu"), None, Box::new(open(None))))
             .occlude()
             .cursor_pointer()
             // The hover's ground stands around the mark, which stays where
@@ -519,7 +519,7 @@ impl Workspace {
         let name = self.window_profile().to_owned();
         let title = crate::stage::title(&name, cx);
         let action = || Box::new(actions::profile::OpenSwitcher);
-        let tip = self.key_tip(Words::say("Switch profile"), None, action());
+        let tip = self.badge_tip(Words::say("Switch profile"), None, action());
         let open = a11y::click_handler(None, action());
         let behind = stage.clone();
         Some(
@@ -979,7 +979,7 @@ impl Workspace {
                         .map(|d| {
                             let of = shown.then_some(p);
                             let tip =
-                                self.key_tip(Words::say("Close"), of, Box::new(actions::Close));
+                                self.badge_tip(Words::say("Close"), of, Box::new(actions::Close));
                             // The key closes the tab that is shown.
                             if shown {
                                 d.key_tipped(tip)
@@ -1059,7 +1059,7 @@ impl Workspace {
             .pressable(format!("kyubi.group.{name}.unzoom"), |_, window, cx| {
                 window.dispatch_action(Box::new(actions::ToggleZoom), cx);
             })
-            .key_tipped(self.key_tip(
+            .key_tipped(self.badge_tip(
                 Words::say("Show the other groups"),
                 shown.as_ref().map(PanelId::raw),
                 Box::new(actions::ToggleZoom),

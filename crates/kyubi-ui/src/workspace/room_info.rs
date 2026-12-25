@@ -547,7 +547,11 @@ impl Workspace {
             .id(SharedString::from(format!("{view}-{p}-{part}")))
             .role(Role::Button)
             .aria_label(label)
-            .key_tipped(self.key_tip(Words::OnButton(label.into()), Some(p), action.boxed_clone()))
+            .key_tipped(self.badge_tip(
+                Words::OnButton(label.into()),
+                Some(p),
+                action.boxed_clone(),
+            ))
             .pressable(
                 format!("kyubi.panel.{view}.{p}.{part}"),
                 crate::a11y::click_handler(Some(p), action),

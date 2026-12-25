@@ -127,7 +127,7 @@ impl Workspace {
         action: Box<dyn Action>,
     ) -> gpui::Stateful<Div> {
         let t = &self.tokens;
-        let tip = self.key_tip(
+        let tip = self.badge_tip(
             super::key_tip::Words::say(label),
             Some(panel),
             action.boxed_clone(),

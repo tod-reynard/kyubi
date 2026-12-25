@@ -4139,10 +4139,12 @@ button and `1` to `9` on the tabs
 them off.
 
 - **What has a badge.** Every element whose tooltip names a key, since
-  `kyubi-ui`'s `key_tip` gives both, and the tabs, spaces and rooms that
-  a digit chooses. The binding is the one a press would run now: it is
-  looked up where the focus is, and an element that belongs to a panel
-  or dialog without the focus has none.
+  `kyubi-ui`'s `badge_tip` with `key_tipped` gives both, and the tabs,
+  spaces and rooms that a digit chooses. One of several buttons whose
+  key acts on one of them, such as a row's, has the tooltip alone, from
+  `key_tip`. The binding is the one a press would run now: it is looked
+  up where the focus is, and an element that belongs to a panel or
+  dialog without the focus has none.
 - **What it says.** What is left to press: `b` for `alt-b`, and for a
   sequence such as `ctrl-w v` both keys, `w v`. A key that needs `shift`
   as well is dim and starts with `⇧`, and shows only where the element

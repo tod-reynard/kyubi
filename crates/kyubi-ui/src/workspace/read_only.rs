@@ -98,7 +98,7 @@ impl Workspace {
             .debug_selector(|| format!("read-only-settings-{p}"))
             .role(Role::Button)
             .aria_label(label)
-            .key_tipped(self.key_tip(Words::say(label), Some(p), Box::new(open.clone())))
+            .key_tipped(self.badge_tip(Words::say(label), Some(p), Box::new(open.clone())))
             .pressable(
                 format!("kyubi.panel.{view}.{p}.read_only.settings"),
                 click_all(p, vec![Box::new(open)]),
