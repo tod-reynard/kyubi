@@ -46,7 +46,7 @@ pub enum InstanceError {
 /// [`InstanceError::Held`] where another process still holds the lock then,
 /// and [`InstanceError::Io`] where the lock file cannot be opened or locked.
 pub fn hold_instance(data: &Path, patience: Duration) -> Result<SoleInstance, InstanceError> {
-    std::fs::create_dir_all(data).map_err(InstanceError::Io)?;
+    crate::make_private_dir(data).map_err(InstanceError::Io)?;
     let file = File::options()
         .write(true)
         .create(true)

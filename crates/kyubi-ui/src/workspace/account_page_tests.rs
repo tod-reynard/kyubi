@@ -37,7 +37,7 @@ use super::view_tests::{click, workspace_of};
 use crate::snapshot::ModelSnap;
 
 /// What a fake actor was sent, oldest first.
-type Sent = Arc<Mutex<Vec<Command>>>;
+pub(super) type Sent = Arc<Mutex<Vec<Command>>>;
 
 /// An actor that keeps what it is sent.
 struct Keeping {
@@ -60,7 +60,7 @@ impl AccountHandle for Keeping {
     }
 }
 
-fn keeping(acct: AcctId) -> (Arc<dyn AccountHandle>, Sent) {
+pub(super) fn keeping(acct: AcctId) -> (Arc<dyn AccountHandle>, Sent) {
     let sent = Sent::default();
     let handle = Keeping {
         acct,
@@ -70,7 +70,7 @@ fn keeping(acct: AcctId) -> (Arc<dyn AccountHandle>, Sent) {
 }
 
 /// Takes the commands `of` picks out of what was sent.
-fn take<T>(sent: &Sent, of: impl Fn(Command) -> Result<T, Box<Command>>) -> Vec<T> {
+pub(super) fn take<T>(sent: &Sent, of: impl Fn(Command) -> Result<T, Box<Command>>) -> Vec<T> {
     let mut sent = sent.lock().unwrap();
     let mut picked = Vec::new();
     for command in std::mem::take(&mut *sent) {
@@ -107,7 +107,7 @@ fn snap(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> ManagerSna
     })
 }
 
-fn status(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<String> {
+pub(super) fn status(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<String> {
     cx.update(|_, cx| workspace.read(cx).status.as_deref().map(str::to_owned))
 }
 
@@ -124,11 +124,11 @@ fn pressable(cx: &mut VisualTestContext) -> Vec<String> {
     })
 }
 
-fn shows(cx: &mut VisualTestContext, end: &str) -> bool {
+pub(super) fn shows(cx: &mut VisualTestContext, end: &str) -> bool {
     pressable(cx).iter().any(|id| id.ends_with(end))
 }
 
-fn run(cx: &mut VisualTestContext, action: impl gpui::Action) {
+pub(super) fn run(cx: &mut VisualTestContext, action: impl gpui::Action) {
     cx.dispatch_action(action);
     cx.run_until_parked();
 }
@@ -709,6 +709,9 @@ fn open_tabs_go_on_with_the_new_actor(cx: &mut TestAppContext) {
             handle: next,
             policy: NetworkPolicy::Tor,
             state: AccountState::Starting,
+            enabled: true,
+            held: false,
+            unsaved: false,
         };
         ws.take_over(0, next, cx);
     });
@@ -748,6 +751,9 @@ fn the_old_actor_is_not_heard_any_more(cx: &mut TestAppContext) {
             handle: next,
             policy: NetworkPolicy::Tor,
             state: AccountState::Starting,
+            enabled: true,
+            held: false,
+            unsaved: false,
         };
         ws.take_over(0, next, cx);
     });
@@ -771,6 +777,29 @@ fn an_account_left_stopped_waits_for_the_user(cx: &mut TestAppContext) {
     assert!(status(&workspace, cx).is_some_and(|s| s.contains("not connected")));
 }
 
+/// Once kyubi's own Tor gave up, the page of an account that uses it says so
+/// and has the button that starts it again; another account's has none.
+#[gpui::test]
+fn tor_that_gave_up_is_started_from_the_page(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = managing(cx, NetworkPolicy::Tor);
+    assert!(!shows(cx, ".account.restart_tor"));
+    for (policy, offered) in [
+        (NetworkPolicy::Tor, true),
+        (NetworkPolicy::TorExternal, false),
+        (NetworkPolicy::Direct, false),
+    ] {
+        workspace.update(cx, |ws, cx| {
+            ws.accounts[0].policy = policy;
+            ws.tor_for_tests = Some(kyubi_matrix::account::tor_service::TorStatus::GaveUp {
+                maybe_outdated: false,
+            });
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert_eq!(shows(cx, ".account.restart_tor"), offered, "{policy:?}");
+    }
+}
+
 /// What the status line says of an account's new actor is what it was asked
 /// for: "as before" may be a direct connection, and is no word about Tor.
 #[gpui::test]
@@ -788,6 +817,9 @@ fn a_new_actor_is_told_as_what_it_is_for(cx: &mut TestAppContext) {
                 handle,
                 policy: NetworkPolicy::Direct,
                 state: AccountState::Starting,
+                enabled: true,
+                held: false,
+                unsaved: false,
             };
             ws.take_over(0, next, cx);
             ws.notice.as_deref().map_or_default(str::to_owned)
@@ -808,6 +840,9 @@ fn an_actor_for_a_removed_account_is_stopped(cx: &mut TestAppContext) {
             handle,
             policy: NetworkPolicy::Direct,
             state: AccountState::Starting,
+            enabled: true,
+            held: false,
+            unsaved: false,
         };
         ws.take_over(0, next, cx);
         sent

@@ -93,6 +93,7 @@ matrix-sdk-base = "0.20.1"
 matrix-sdk-test = "0.20.1"
 matrix-sdk-ui = "0.20.1"
 ruma = "0.18.0"
+rpassword = "7.5.5"
 eyeball = "0.8.8"
 eyeball-im = "0.9.1"
 futures-channel = "0.3.34"
@@ -103,6 +104,15 @@ tokio = "1.54.1"
 
 # HTTP, in kyubi-net only. No system-proxy, no native TLS (D20).
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "socks", "http2", "gzip", "stream"] }
+# The TLS configuration kyubi-net hands to reqwest, which has no option for
+# the key exchange order (D720). Since 0.23.48 the default order starts with
+# X25519MLKEM768 whatever features are on, so no older version will do. The
+# features are those reqwest's own dependencies turn on.
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+# The verifier reqwest's `rustls` feature uses, at the version it locks.
+rustls-platform-verifier = "0.7.1"
+# Key pairs for the test servers of kyubi-net's TLS tests (dev-only).
+aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 # The bundled Mozilla roots for clients without the core's revocation permit (Q76).
 webpki-root-certs = "1.0.12"
 
@@ -219,6 +229,10 @@ ashpd = { version = "0.13", default-features = false, features = ["async-io", "s
 # they already enable, so the lockfile gains no crate.
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSString"] }
+block2 = "0.6.2"
+# logind on Linux, for the screen's lock and sleep (D636): the version ashpd
+# has, so the lockfile gains no crate.
+zbus = { version = "5.19", default-features = false, features = ["async-io"] }
 wayland-client = "0.31.15"
 wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
 wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
