@@ -784,6 +784,35 @@ fn an_invitation_is_declined_with_a_reason(cx: &mut TestAppContext) {
     assert!(focused(&workspace, cx).1.is_none());
 }
 
+/// Leaving the reason's field takes the keys from nothing else: not from a
+/// new tab's filter, and not from the question itself (B481).
+#[gpui::test]
+fn leaving_no_reason_field_moves_no_focus(cx: &mut TestAppContext) {
+    let (workspace, _inbox, _, cx) = window(cx, KeymapPreset::Kyubi);
+    open(&workspace, cx, HOME);
+    cx.dispatch_action(super::actions::NewTab);
+    cx.run_until_parked();
+    let filter = cx.update(|window, cx| window.focused(cx));
+    assert!(filter.is_some());
+    cx.dispatch_action(super::reason_actions::Leave);
+    cx.run_until_parked();
+    assert_eq!(cx.update(|window, cx| window.focused(cx)), filter);
+
+    open(&workspace, cx, OTHER);
+    cx.dispatch_action(room::Leave);
+    cx.run_until_parked();
+    let question = cx.update(|window, cx| window.focused(cx));
+    cx.dispatch_action(super::reason_actions::Leave);
+    cx.run_until_parked();
+    assert_eq!(cx.update(|window, cx| window.focused(cx)), question);
+    cx.dispatch_action(super::reason_actions::Focus);
+    cx.run_until_parked();
+    assert_ne!(cx.update(|window, cx| window.focused(cx)), question);
+    cx.dispatch_action(super::reason_actions::Leave);
+    cx.run_until_parked();
+    assert_eq!(cx.update(|window, cx| window.focused(cx)), question);
+}
+
 /// The mouse's back button moves nowhere under the question before a leave,
 /// which has the keys (D205).
 #[gpui::test]
