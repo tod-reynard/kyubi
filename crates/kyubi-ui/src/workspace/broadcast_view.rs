@@ -798,6 +798,7 @@ impl Workspace {
                 )
         });
         let mut notes: Vec<(String, bool)> = Vec::new();
+        notes.extend(flow.note.clone().map(|note| (note, true)));
         notes.extend(calls(flow).into_iter().map(|note| (note, true)));
         notes.extend(holds(flow).map(|note| (note, true)));
         if shares.len() > 1 {

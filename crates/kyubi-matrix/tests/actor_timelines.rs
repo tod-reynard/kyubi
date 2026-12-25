@@ -36,7 +36,9 @@ use kyubi_matrix::account::quiet::{Parts, Quiet};
 use kyubi_matrix::account::read_only::{HeldBack, READ_ONLY};
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
-use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, RowContent, SpaceTab, TimelineRow};
+use kyubi_matrix::account::rows::{
+    Keys, RoomEntry, RoomKey, RowContent, SpaceTab, TimelineRow, UserKey,
+};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadEvent};
 use kyubi_matrix::account::{
@@ -1065,18 +1067,24 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
             mention(11..18, MentionTo::Room(room)),
             mention(19..24, MentionTo::Everyone),
             mention(25..31, MentionTo::Emoji("mxc://hs.test/wave".to_owned())),
+            mention(32..36, MentionTo::User(UserKey(u64::MAX))),
         ],
-        ..DraftText::from("ask @Carol #garden @room :wave:")
+        ..DraftText::from("ask @Carol #garden @room :wave: @Bob")
     };
     assert!(draft.has_keys() && draft.calls_room());
-    assert_eq!(draft.people(), 1);
+    assert_eq!(draft.people(), 2);
     let (done, carried) = oneshot::channel();
     let asked = BroadcastCommand::Carry { draft, done };
     account.command(Command::Broadcast(asked));
     let carried = account.answer(carried).await;
     assert!(!carried.has_keys() && carried.calls_room());
     assert_eq!(carried.people(), 1);
-    assert_eq!(carried.mentions[3].to, MentionTo::Nobody);
+    // Neither the emoji nor a key the account does not know.
+    assert!(
+        carried.mentions[3..]
+            .iter()
+            .all(|m| m.to == MentionTo::Nobody)
+    );
     let (done, sent) = oneshot::channel();
     account.command(send_text(None, carried, done));
     account.answer(sent).await.expect("the server has it");
@@ -1092,7 +1100,7 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
         .collect();
     assert_eq!(sent.len(), 4, "{sent:?}");
     let calls = sent.pop().expect("the last");
-    assert_eq!(calls["body"], "ask @Carol #garden @room :wave:");
+    assert_eq!(calls["body"], "ask @Carol #garden @room :wave: @Bob");
     assert_eq!(calls["m.mentions"]["room"], true);
     let people = calls["m.mentions"]["user_ids"].as_array().expect("people");
     assert_eq!(people.len(), 1, "{calls}");

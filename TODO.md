@@ -5001,48 +5001,6 @@ promote its candidate questions to
 choices as `D`-records. The plans of 2026-12-18 (media, profile
 switcher, log viewer, terminology) already have their `Q`-numbers.
 
-- [ ] Keep mentions in a message to several rooms
-      ([D236](docs/architecture.md#decision-records), as Q407 was
-      answered). *Built and tested, not landed* (2026-12-23): people,
-      rooms and `@room` stay mentions in every room, and the picker and
-      the question say whom they notify. A review found what is left.
-
-      *Bug:* `may_notify` is read again after the picker or the question
-      was shown, and nobody compares it. If a room's level changes
-      meanwhile, `@room` notifies a room that was said to stay quiet.
-      Show or ask again when a target went from false to true
-      (`broadcast_ready`, `Stage::Checking` and `Stage::Confirming`).
-
-      *Who asks:* trying again (`Origin::Again`) shows no list either,
-      so it asks first when the message notifies somebody, as a flag
-      does. The rule is made in `plan_broadcast` by giving the core's
-      `plan` no quiet rooms; it belongs in `kyubi_core::broadcast`
-      (D15), as a fact of its own with a property.
-
-      *A removed account:* a failed message keeps its links after the
-      composer's account is removed (`forget_broadcast_account`): make
-      them names, or drop it. D410's line that no user ID reaches the
-      interface needs a word in D236.
-
-      *Tests:* a message written in the second account, whose links that
-      account makes; `has_keys`, `for_any_account` and `carried` for
-      each kind of mention and an unknown key; a retry with a mention;
-      an answer that comes after `ANSWER_WAIT`; a flag with a person
-      alone and with `@room` alone, also under
-      `broadcast.confirm_accounts = allow`; a level that changes.
-
-      Done when these are settled, the tests pass on Windows too, and it
-      has landed.
-
-- [ ] Move to matrix-sdk 0.21 ([plan](docs/plans/matrix-sdk-0.21.md)).
-      *Problem:* 0.21.0 of 2026-12-17 has the login with a code that Q64
-      waits for, and fixes events shown twice; the bump touches files
-      that many unlanded features change. *Intended outcome:* kyubi is
-      on 0.21, sends the HTTP/2 pings a plain SDK client sends (D23), or
-      a D-record says why not, and has lost the workarounds the plan
-      lists. *Done* when the plan's table is worked off, its checks pass
-      and Q64 is answered. Start once the landing queue is short.
-
 - [ ] Forward messages the key pool opened. A message this account shows
       with another local account's key is refused
       ([D252](docs/architecture.md#decision-records)), because the pool
@@ -6080,6 +6038,21 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] A mention in a message to several rooms stays one (2026-12-25,
+      [D236](docs/architecture.md#decision-records), as Q407 was
+      answered). The composer's account makes the links, the picker and
+      the question say whom the message notifies, and what they did not
+      say asks first (BR-15, proved): after a flag, at a second try, and
+      when a room's level changed meanwhile. Evidence: `kyubi-ui`'s
+      `view_tests::broadcast`, among them
+      `a_mention_stays_one_in_the_rooms_of_two_accounts`,
+      `a_room_that_would_now_be_notified_is_asked_about`,
+      `trying_again_asks_before_it_notifies_anyone` and
+      `the_account_written_in_makes_the_links`; `kyubi-matrix`'s
+      `mentions::tests::a_key_is_only_its_accounts`, and
+      `actor_timelines::a_broadcast_replies_in_a_thread_and_writes_in_its_room`
+      for what reaches the homeserver.
 
 - [x] Onion addresses that end in a dot, and certificate checks under
       "IPv4 only" (2026-12-23, B802 and B803 in

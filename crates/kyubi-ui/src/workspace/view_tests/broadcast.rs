@@ -11,6 +11,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use gpui::{Entity, Focusable as _, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_core::broadcast::Relations;
@@ -28,6 +29,7 @@ use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo};
 use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, UserKey};
 use kyubi_matrix::account::spaces::SpaceRef;
 use kyubi_matrix::storage::AcctId;
+use tokio::sync::oneshot;
 
 use super::super::Workspace;
 use super::super::broadcast::{BroadcastRunSnap, BroadcastSnap, actions};
@@ -44,8 +46,10 @@ pub(super) struct Account {
     keys: Keys,
     rooms: Mutex<Vec<BroadcastRoom>>,
     pub(super) sends: Mutex<Vec<BroadcastSend>>,
-    /// Whether it does not say whom a message mentions.
+    /// Whether it does not say yet whom a message mentions, and who waits
+    /// for it.
     silent: AtomicBool,
+    waiting: Mutex<Vec<oneshot::Sender<DraftText>>>,
     /// The rooms that ask before a send.
     asks: Mutex<Vec<RoomKey>>,
     /// Whether something is found in the files it is given.
@@ -83,6 +87,7 @@ impl Account {
             rooms: Mutex::new(rooms),
             sends: Mutex::new(Vec::new()),
             silent: AtomicBool::new(false),
+            waiting: Mutex::new(Vec::new()),
             asks: Mutex::new(Vec::new()),
             finds: AtomicBool::new(false),
             forgotten: Mutex::new(Vec::new()),
@@ -109,6 +114,12 @@ impl Account {
             .filter_map(|s| rooms.iter().find(|r| r.room == s.room))
             .map(|r| r.name.clone())
             .collect()
+    }
+
+    /// The link the account makes for one of its keys. The same key is
+    /// somebody else's in another account.
+    fn link_to(&self, user: UserKey) -> String {
+        format!("https://matrix.to/#/@{}-{}:example.org", self.acct, user.0)
     }
 
     /// What the one send that is out says.
@@ -163,11 +174,12 @@ impl Account {
             }
             BroadcastCommand::Carry { mut draft, done } => {
                 if self.silent.load(Ordering::SeqCst) {
+                    self.waiting.lock().expect("who waits").push(done);
                     return;
                 }
                 for mention in &mut draft.mentions {
                     if let MentionTo::User(user) = mention.to {
-                        mention.to = MentionTo::Link(link_to(user));
+                        mention.to = MentionTo::Link(self.link_to(user));
                     }
                 }
                 let _told = done.send(draft);
@@ -286,18 +298,19 @@ impl<'a> Home<'a> {
         self.cx.run_until_parked();
     }
 
-    /// Has the first panel's composer hold `draft`.
-    fn hold(&mut self, draft: &DraftText) {
+    /// Has the composer of the panel written in, one of account `account`'s,
+    /// hold `draft`.
+    fn hold(&mut self, account: usize, draft: &DraftText) {
         let panel = self.panel.raw();
         self.workspace.update_in(self.cx, |ws, window, cx| {
             ws.activate_panel(panel, window, cx);
             let composer = ws.composers[&panel].clone();
-            ws.put_draft(&composer, 0, draft, window, cx);
+            ws.put_draft(&composer, account, draft, window, cx);
             cx.notify();
         });
         self.cx.run_until_parked();
         self.workspace.read_with(self.cx, |ws, cx| {
-            let held = ws.draft_in(&ws.composers[&panel], 0, cx);
+            let held = ws.draft_in(&ws.composers[&panel], account, cx);
             assert_eq!(held, *draft, "a mention, not text");
         });
     }
@@ -424,6 +437,14 @@ const CAROL: &str = "The message mentions one person. A room they are in may not
                      others get a link to them.";
 const EVERYONE_IN_ONE: &str = "@room may notify everyone in 1 room.";
 
+/// A draft that mentions `to` alone.
+fn only(to: MentionTo) -> DraftText {
+    DraftText {
+        mentions: vec![DraftMention { range: 4..10, to }],
+        ..DraftText::from("ask @Carol")
+    }
+}
+
 /// A draft that mentions a person and the whole room, with a custom emoji.
 fn mentioning() -> DraftText {
     let mention = |range, to| DraftMention { range, to };
@@ -439,11 +460,6 @@ fn mentioning() -> DraftText {
         ],
         ..DraftText::default()
     }
-}
-
-/// The link a fake account makes for one of its keys.
-fn link_to(user: UserKey) -> String {
-    format!("https://matrix.to/#/@user{}:example.org", user.0)
 }
 
 const OPEN: Relations = Relations {
@@ -517,7 +533,7 @@ fn a_mention_stays_one_in_the_rooms_of_two_accounts(cx: &mut TestAppContext) {
     let mut home = Home::new(cx);
     home.two.change("attic", |r| r.may_notify = false);
     let draft = mentioning();
-    home.hold(&draft);
+    home.hold(0, &draft);
     home.ask(None, None);
     assert_eq!(home.calls(), [EVERYONE_IN_ONE, CAROL]);
     home.cx.simulate_input("attic");
@@ -546,7 +562,7 @@ fn a_mention_stays_one_in_the_rooms_of_two_accounts(cx: &mut TestAppContext) {
         assert_eq!(
             to,
             [
-                (4..10, MentionTo::Link(link_to(UserKey(1)))),
+                (4..10, MentionTo::Link(home.one.link_to(UserKey(1)))),
                 (11..16, MentionTo::Everyone),
                 (17..23, MentionTo::Nobody),
             ]
@@ -582,7 +598,7 @@ fn a_flag_asks_before_it_notifies_anyone(cx: &mut TestAppContext) {
     home.open(0, "garden");
     let command = "/broadcast --open ";
     let draft = draft_text::behind(command, mentioning());
-    home.hold(&draft);
+    home.hold(0, &draft);
     home.ask(Some(mentioning().text), Some(OPEN));
     assert_eq!(home.stage(), Some("asking"));
     assert_eq!(home.accounts(), [(1, 2)]);
@@ -592,7 +608,7 @@ fn a_flag_asks_before_it_notifies_anyone(cx: &mut TestAppContext) {
     home.keys("ctrl-enter");
     let carol = &home.one.body().mentions[0];
     assert_eq!(carol.range, 4..10);
-    assert_eq!(carol.to, MentionTo::Link(link_to(UserKey(1))));
+    assert_eq!(carol.to, MentionTo::Link(home.one.link_to(UserKey(1))));
     assert_eq!(home.draft(), "");
 }
 
@@ -602,14 +618,143 @@ fn a_flag_asks_before_it_notifies_anyone(cx: &mut TestAppContext) {
 fn a_mention_that_cannot_be_carried_is_not_sent(cx: &mut TestAppContext) {
     let mut home = Home::new(cx);
     home.one.silent.store(true, Ordering::SeqCst);
-    home.hold(&mentioning());
-    home.ask(None, None);
+    home.hold(0, &mentioning());
+    for stops in [true, false] {
+        home.ask(None, None);
+        assert_eq!(home.stage(), Some("reading"));
+        if stops {
+            home.one.waiting.lock().expect("who waits").clear();
+        } else {
+            home.cx.executor().advance_clock(Duration::from_secs(3));
+        }
+        home.cx.run_until_parked();
+        assert_eq!(home.snap(), None);
+        assert_eq!(
+            home.status().as_deref(),
+            Some("Refused: this account did not say whom the message mentions. Try again")
+        );
+        assert_eq!(home.draft(), mentioning().text);
+    }
+    // An answer that comes too late begins nothing.
+    let late = home.one.waiting.lock().expect("who waits").pop();
+    let _late = late.expect("it waits").send(mentioning());
+    home.cx.run_until_parked();
     assert_eq!(home.snap(), None);
-    assert_eq!(
-        home.status().as_deref(),
-        Some("Refused: this account did not say whom the message mentions. Try again")
-    );
-    assert_eq!(home.draft(), mentioning().text);
+    assert!(home.one.out().is_empty() && home.two.out().is_empty());
+}
+
+/// A room that was said to stay quiet and that `@room` would notify by now,
+/// since its level changed, is asked about: after the picker, though one
+/// account alone sends, and after the question, which is asked again. A room
+/// that is not notified any more asks nothing (BR-15).
+#[gpui::test]
+fn a_room_that_would_now_be_notified_is_asked_about(cx: &mut TestAppContext) {
+    let mut home = Home::new(cx);
+    home.open(0, "garden");
+    let two = "@room may notify everyone in 2 rooms.";
+    let more = Some("@room notifies more rooms than was said before.");
+    for to in [None, Some(OPEN)] {
+        home.one.change("garden", |r| r.may_notify = false);
+        home.hold(0, &only(MentionTo::Everyone));
+        home.ask(None, to);
+        if to.is_none() {
+            home.cx.simulate_input("gard");
+            home.keys("tab");
+        } else {
+            assert_eq!(home.stage(), Some("asking"));
+        }
+        assert_eq!(home.accounts(), [(1, 2)]);
+        assert_eq!(home.calls(), [EVERYONE_IN_ONE]);
+        assert_eq!(home.note(), None);
+
+        home.one.change("garden", |r| r.may_notify = true);
+        home.keys("ctrl-enter");
+        assert_eq!(home.stage(), Some("asking"));
+        assert_eq!(home.calls(), [two]);
+        assert_eq!(home.note().as_deref(), more);
+        assert!(home.one.out().is_empty(), "nothing went yet");
+
+        home.one.change("kitchen", |r| r.may_notify = false);
+        home.keys("ctrl-enter");
+        assert_eq!(home.stage(), None, "fewer than was said");
+        home.one.end(home.cx, true);
+        home.one.end(home.cx, true);
+        assert_eq!(home.status().as_deref(), Some("Sent to 2 rooms"));
+        home.one.change("kitchen", |r| r.may_notify = true);
+    }
+}
+
+/// Nothing changed since the picker said whom the message notifies: it goes
+/// without a question.
+#[gpui::test]
+fn what_the_picker_said_is_not_asked_again(cx: &mut TestAppContext) {
+    let mut home = Home::new(cx);
+    home.hold(0, &mentioning());
+    home.ask(None, None);
+    home.keys("ctrl-enter");
+    assert_eq!(home.stage(), None);
+    assert_eq!(home.one.out(), ["kitchen"]);
+}
+
+/// Trying again shows no list, so it asks before it notifies anyone, and
+/// sends the same links.
+#[gpui::test]
+fn trying_again_asks_before_it_notifies_anyone(cx: &mut TestAppContext) {
+    let mut home = Home::new(cx);
+    for (to, said) in [
+        (MentionTo::User(UserKey(1)), CAROL),
+        (MentionTo::Everyone, EVERYONE_IN_ONE),
+    ] {
+        home.hold(0, &only(to));
+        home.ask(None, Some(OPEN));
+        assert_eq!(home.stage(), Some("asking"), "a flag asks for either");
+        assert_eq!(home.calls(), [said]);
+        home.keys("ctrl-enter");
+        let first = home.one.body();
+        home.one.end(home.cx, false);
+
+        home.cx.dispatch_action(actions::RetryFailed);
+        home.cx.run_until_parked();
+        assert_eq!(home.stage(), Some("asking"));
+        assert_eq!(home.calls(), [said]);
+        assert!(home.one.out().is_empty());
+        home.keys("ctrl-enter");
+        assert_eq!(home.one.body(), first);
+        home.one.end(home.cx, true);
+    }
+}
+
+/// The links are made by the account the message was written in, whose keys
+/// they are, also when that is not the first. When it is removed, a message
+/// that waits to be sent again keeps the names alone, and asks nothing.
+#[gpui::test]
+fn the_account_written_in_makes_the_links(cx: &mut TestAppContext) {
+    let mut home = Home::new(cx);
+    home.panel = home.open(1, "attic");
+    home.hold(1, &only(MentionTo::User(UserKey(1))));
+    home.ask(None, Some(OPEN));
+    assert_eq!(home.accounts(), [(1, 1), (2, 1)]);
+    home.keys("ctrl-enter");
+    let link = MentionTo::Link(home.two.link_to(UserKey(1)));
+    for account in [&home.one, &home.two] {
+        assert_eq!(account.body().mentions[0].to, link);
+    }
+    home.one.end(home.cx, false);
+    home.two.end(home.cx, true);
+
+    home.workspace
+        .update(home.cx, |ws, _| ws.forget_broadcast_account(1));
+    home.cx.dispatch_action(actions::RetryFailed);
+    home.cx.run_until_parked();
+    if home.stage() == Some("asking") {
+        // A flag's message goes through another account than it was written
+        // in, which asks by itself.
+        assert_eq!(home.calls(), Vec::<String>::new());
+        home.keys("ctrl-enter");
+    }
+    let body = home.one.body();
+    assert_eq!(body.text, "ask @Carol");
+    assert_eq!(body.mentions[0].to, MentionTo::Nobody);
 }
 
 /// The picker by mouse alone, and nothing in the snapshot that names a

@@ -5940,11 +5940,13 @@ Plain `enter` does nothing, so the key that sends one message never
 sends many.
 
 **The question** comes when more than one account would send, when a
-flag picks a room of another account than the composer's, when a message
-sent with a flag mentions a person or `@room`, or when a room's
-`composer.confirm_send` asks. It shows the text, or the file with its
-name, type, size and small picture, names every account with its number
-of rooms and their names, and says what gives the accounts away as one
+flag picks a room of another account than the composer's, when the
+message notifies somebody the picker did not say, or when a room's
+`composer.confirm_send` asks. The third is so after a flag and when
+trying again, which show no picker, and when `@room` notifies more rooms
+by now than was said. It shows the text, or the file with its name,
+type, size and small picture, names every account with its number of
+rooms and their names, and says what gives the accounts away as one
 person's. `ctrl-enter` sends (`broadcast::Confirm`) and `escape` goes
 back (`broadcast::Decline`), to the picker with its ticks or to the
 composer.

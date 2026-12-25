@@ -6484,8 +6484,7 @@ as not built; what D252 says of one room stands.
   "Send". No composer and no draft is touched.
 - **What is sent** follows D252: nothing names the room or the sender it
   came from, nobody is mentioned, and an emote becomes a text. A person
-  the message links to is only a name, as in any message to several
-  rooms (D410); a link to a room stays, since it is often what the
+  the message links to is only a name (D410); a link to a room stays, since it is often what the
   message is about. The row is read when the message is sent, and once
   more after a question: a message deleted or edited meanwhile is
   refused. A text without formatting goes as it is. One with formatting
