@@ -5418,14 +5418,15 @@ impl fmt::Debug for crate::rail_order::RailSpace {
     }
 }
 
-impl fmt::Debug for crate::rail_order::MovedSpace<'_> {
+impl fmt::Debug for crate::rail_order::ArrangedSpace {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("MovedSpace")
+        f.debug_struct("ArrangedSpace")
             .field("space", &self.space)
             .field("top_level", &self.top_level)
-            .field("new_len", &self.new.map(<[u8]>::len))
-            .field("kept_len", &self.kept.map(<[u8]>::len))
-            .field("shared_len", &self.shared.map(<[u8]>::len))
+            .field("choice", &self.choice)
+            .field("kept_len", &self.kept.as_ref().map(Vec::len))
+            .field("shared_len", &self.shared.as_ref().map(Vec::len))
+            .field("sent_len", &self.sent.as_ref().map(Vec::len))
             .finish()
     }
 }
@@ -5460,7 +5461,7 @@ impl fmt::Debug for crate::rail_order::OrderWrite {
 
 debug_model!(
     crate::rail_order::RailSpaceModel => "RailSpaceModel",
-    crate::rail_order::MovedModel => "MovedModel",
+    crate::rail_order::ArrangedModel => "ArrangedModel",
     crate::rail_order::KeptModel => "KeptModel",
     crate::rail_order::ShareModel => "ShareModel",
     crate::rail_order::ShareIssue => "ShareIssue",

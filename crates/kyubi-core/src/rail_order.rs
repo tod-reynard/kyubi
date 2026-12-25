@@ -10,13 +10,13 @@
 //!
 //! - [`rail`] and [`outside`]: the space rail, and the spaces that the Rooms
 //!   tab lists;
-//! - [`effective_order`] and [`moved`]: the order a space has, and the new
-//!   orders after a move;
+//! - [`effective_order`]: the order a space has;
 //! - [`drop_to`] and [`step_to`]: the place an item goes to, by a drop or by
 //!   a key;
-//! - [`order_write`] and [`drops_kept`]: what is kept and sent after a move,
-//!   by [`ShareOrderPermit`], and what an answer changes;
-//! - [`account_order`] and [`move_item`]: the account rail.
+//! - [`arrange`]: a move on the space rail, with what is kept and what is
+//!   sent, by [`ShareOrderPermit`];
+//! - [`drops_kept`]: what an answer of the homeserver changes;
+//! - [`arrange_accounts`]: a move on the account rail.
 //!
 //! Spaces and accounts are the shell's own numbers, never IDs. A *place* is
 //! an index into a rail as it is shown, from 0.
@@ -48,19 +48,22 @@ pub struct RailSpace {
     pub order: Option<Vec<u8>>,
 }
 
-/// What the move gave one space of the rail, and what is known of its orders.
-#[derive(Clone, Copy)]
-pub struct MovedSpace<'a> {
+/// One space the account has joined, with all that is known of its order.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ArrangedSpace {
     /// The shell's number for the space.
     pub space: u64,
     /// Whether no joined space holds it.
     pub top_level: bool,
-    /// The order the move gives it, where [`moved`] names its place.
-    pub new: Option<&'a [u8]>,
-    /// The order kept here before the move.
-    pub kept: Option<&'a [u8]>,
+    /// What the user chose for it.
+    pub choice: SpaceTab,
+    /// The order kept here.
+    pub kept: Option<Vec<u8>>,
     /// The order in the account data on the homeserver.
-    pub shared: Option<&'a [u8]>,
+    pub shared: Option<Vec<u8>>,
+    /// The last order that was sent, or waits to be sent, and has no answer
+    /// yet.
+    pub sent: Option<Vec<u8>>,
 }
 
 /// What becomes of the order kept here for one space.
@@ -94,18 +97,20 @@ pub ghost struct RailSpaceModel {
     pub order: Option<Seq<u8>>,
 }
 
-/// A [`MovedSpace`] in a specification.
-pub ghost struct MovedModel {
+/// An [`ArrangedSpace`] in a specification.
+pub ghost struct ArrangedModel {
     /// The space.
     pub space: u64,
     /// Whether it is a top-level space.
     pub top_level: bool,
-    /// The order the move gives it.
-    pub new: Option<Seq<u8>>,
+    /// The user's choice.
+    pub choice: SpaceTab,
     /// The order kept here.
     pub kept: Option<Seq<u8>>,
     /// The order on the homeserver.
     pub shared: Option<Seq<u8>>,
+    /// The order without an answer yet.
+    pub sent: Option<Seq<u8>>,
 }
 
 /// A [`KeptOrder`] in a specification.
@@ -128,15 +133,17 @@ pub ghost struct ShareModel {
 
 /// What a [`ShareOrderPermit`] was issued under.
 pub ghost struct ShareIssue {
-    /// The space after the move.
-    pub moved: MovedModel,
+    /// The space before the move.
+    pub one: ArrangedModel,
+    /// The order it has after the move.
+    pub order: Option<Seq<u8>>,
     /// Whether `navigator.share_space_order` was on.
     pub sharing: bool,
 }
 
 /// The permission to write one space's order into the account data on the
 /// homeserver, once. Its fields are private and it cannot be copied: the only
-/// way to one is [`order_write`], and the call that sends takes it by value
+/// way to one is [`arrange`], and the call that sends takes it by value
 /// (RA-12).
 pub struct ShareOrderPermit {
     /// The space whose order is sent.
@@ -162,16 +169,17 @@ impl View for RailSpace {
     }
 }
 
-impl View for MovedSpace<'_> {
-    type V = MovedModel;
+impl View for ArrangedSpace {
+    type V = ArrangedModel;
 
-    open spec fn view(&self) -> MovedModel {
-        MovedModel {
+    open spec fn view(&self) -> ArrangedModel {
+        ArrangedModel {
             space: self.space,
             top_level: self.top_level,
-            new: spec_given(self.new),
-            kept: spec_given(self.kept),
-            shared: spec_given(self.shared),
+            choice: self.choice,
+            kept: spec_bytes(self.kept),
+            shared: spec_bytes(self.shared),
+            sent: spec_bytes(self.sent),
         }
     }
 }
@@ -280,7 +288,7 @@ pub closed spec fn spec_read(order: Option<Seq<u8>>) -> Option<Seq<u8>> {
     }
 }
 
-/// RA-4. An order that is kept here or given by a move, and none for one that
+/// RA-4. An order that is kept here, and none for one that
 /// Kyubi does not write.
 pub closed spec fn spec_own(order: Option<Seq<u8>>) -> Option<Seq<u8>> {
     match order {
@@ -405,10 +413,11 @@ pub closed spec fn spec_rail(spaces: Seq<RailSpaceModel>) -> Seq<u64> {
     spec_rail_entries(spaces).map_values(|i: int| spaces[i].space)
 }
 
-/// The orders of the spaces on the rail, by their places: what [`moved`] is
-/// given.
-pub open spec fn spec_rail_orders(spaces: Seq<RailSpaceModel>) -> Seq<Option<Seq<u8>>> {
-    spec_rail_entries(spaces).map_values(|i: int| spaces[i].order)
+/// The orders of the spaces at these places of the list given.
+pub open spec fn spec_orders_at(spaces: Seq<RailSpaceModel>, places: Seq<int>) -> Seq<
+    Option<Seq<u8>>,
+> {
+    places.map_values(|i: int| spaces[i].order)
 }
 
 /// RA-3. The spaces the Rooms tab lists, by a walk over all entries.
@@ -452,87 +461,43 @@ pub open spec fn spec_stands_before(spaces: Seq<RailSpace>, i: int, j: int) -> b
 }
 
 // A move on the space rail.
-/// The orders given, in a specification.
-pub open spec fn spec_orders(orders: Seq<Option<Vec<u8>>>) -> Seq<Option<Seq<u8>>> {
-    Seq::new(orders.len(), |p: int| spec_bytes(orders[p]))
-}
-
-/// The changes, in a specification: a place, and its new order.
-pub open spec fn spec_changes(changes: Seq<(usize, Vec<u8>)>) -> Seq<(int, Seq<u8>)> {
-    Seq::new(changes.len(), |c: int| (changes[c].0 as int, changes[c].1@))
-}
-
 /// The places after the move, by those before it: the one at `from` taken out
 /// and put in at `to`.
 pub open spec fn spec_after(len: nat, from: int, to: int) -> Seq<int> {
     Seq::new(len, |p: int| p).remove(from).insert(to, from)
 }
 
-/// Whether a change names the place `p`.
-pub open spec fn spec_named(changes: Seq<(int, Seq<u8>)>, p: int) -> bool {
-    exists|c: int| 0 <= c < changes.len() && (#[trigger] changes[c]).0 == p
-}
-
-/// The orders once the changes are made.
-pub closed spec fn spec_applied(orders: Seq<Option<Seq<u8>>>, changes: Seq<(int, Seq<u8>)>) -> Seq<
-    Option<Seq<u8>>,
->
-    decreases changes.len(),
-{
-    if changes.len() == 0 {
-        orders
-    } else {
-        let before = spec_applied(orders, changes.drop_last());
-        let (p, order) = changes.last();
-        if 0 <= p < orders.len() {
-            before.update(p, Some(order))
-        } else {
-            before
-        }
-    }
-}
-
-/// RA-5. Whether the place `p` stands before the place `q` once the changes
-/// are made, whatever order the spaces are given in: by their orders; or
-/// because neither changed, their orders are equal or both none, and `p` stood
-/// before `q`.
+/// RA-5. Whether the place `p` stands before the place `q` once the spaces
+/// have the orders `new`, whatever order they are given in: by those orders;
+/// or because neither got a new one, their orders are equal or both none, and
+/// `p` stood before `q`.
 pub open spec fn spec_settled(
-    orders: Seq<Option<Seq<u8>>>,
-    changes: Seq<(int, Seq<u8>)>,
+    old: Seq<Option<Seq<u8>>>,
+    new: Seq<Option<Seq<u8>>>,
     p: int,
     q: int,
 ) -> bool {
-    let new = spec_applied(orders, changes);
     match (spec_read(new[p]), spec_read(new[q])) {
-        (Some(a), Some(b)) => spec_less(a, b) || (a == b && !spec_named(changes, p) && !spec_named(
-            changes,
-            q,
-        ) && p < q),
+        (Some(a), Some(b)) => spec_less(a, b) || (a == b && new[p] == old[p] && new[q] == old[q]
+            && p < q),
         (Some(_), None) => true,
         (None, Some(_)) => false,
         (None, None) => p < q,
     }
 }
 
-/// RA-5. The changes move the item at `from` to `to` and nothing else: any
+/// RA-5. The new orders move the item at `from` to `to` and nothing else: any
 /// two places stand after them as `spec_after` has them.
 pub open spec fn spec_lands(
-    orders: Seq<Option<Seq<u8>>>,
-    changes: Seq<(int, Seq<u8>)>,
+    old: Seq<Option<Seq<u8>>>,
+    new: Seq<Option<Seq<u8>>>,
     from: int,
     to: int,
 ) -> bool {
-    let after = spec_after(orders.len(), from, to);
+    let after = spec_after(old.len(), from, to);
     forall|a: int, b: int|
         #![trigger after[a], after[b]]
-        0 <= a < b < after.len() ==> spec_settled(orders, changes, after[a], after[b])
-}
-
-/// Whether the orders are those of a rail as it is shown.
-pub open spec fn spec_in_order(orders: Seq<Option<Seq<u8>>>) -> bool {
-    forall|p: int, q: int|
-        #![trigger orders[p], orders[q]]
-        0 <= p < q < orders.len() ==> spec_comes_first(orders[p], p, orders[q], q)
+        0 <= a < b < after.len() ==> spec_settled(old, new, after[a], after[b])
 }
 
 /// Whether the place `p`, not the moved one, stands before the moved one
@@ -557,21 +522,50 @@ pub open spec fn spec_all_ordered(orders: Seq<Option<Seq<u8>>>, from: int, to: i
         0 <= p < orders.len() && spec_ahead(from, to, p) ==> spec_read(#[trigger] orders[p]) is Some
 }
 
-/// Whether `order` sorts between the two neighbours of the moved one, where it
-/// has them and they have orders.
+/// The order right before the moved one after the move, if there is one.
+pub open spec fn spec_lower(orders: Seq<Option<Seq<u8>>>, from: int, to: int) -> Option<Seq<u8>> {
+    if to > 0 {
+        spec_read(orders[spec_after(orders.len(), from, to)[to - 1]])
+    } else {
+        None
+    }
+}
+
+/// The order right behind the moved one after the move, if there is one.
+pub open spec fn spec_upper(orders: Seq<Option<Seq<u8>>>, from: int, to: int) -> Option<Seq<u8>> {
+    if to + 1 < orders.len() {
+        spec_read(orders[spec_after(orders.len(), from, to)[to + 1]])
+    } else {
+        None
+    }
+}
+
+/// Whether `order` sorts between the two, where they are there.
 pub open spec fn spec_between(
-    orders: Seq<Option<Seq<u8>>>,
-    from: int,
-    to: int,
+    lower: Option<Seq<u8>>,
     order: Seq<u8>,
+    upper: Option<Seq<u8>>,
 ) -> bool {
-    let after = spec_after(orders.len(), from, to);
-    &&& to > 0 ==> (spec_read(orders[after[to - 1]]) matches Some(lower) ==> spec_less(
-        lower,
-        order,
-    ))
-    &&& to + 1 < after.len() ==> (spec_read(orders[after[to + 1]]) matches Some(upper)
-        ==> spec_less(order, upper))
+    &&& lower matches Some(l) ==> spec_less(l, order)
+    &&& upper matches Some(u) ==> spec_less(order, u)
+}
+
+/// Whether `q` is the last place but the moved one that has an order.
+pub open spec fn spec_is_last_ordered(orders: Seq<Option<Seq<u8>>>, from: int, q: int) -> bool {
+    &&& 0 <= q < orders.len()
+    &&& q != from
+    &&& spec_read(orders[q]) is Some
+    &&& forall|p: int| q < p < orders.len() && p != from ==> spec_read(#[trigger] orders[p]) is None
+}
+
+/// The length of the last order on the rail but the moved one's, and 0
+/// without one.
+pub open spec fn spec_last_len(orders: Seq<Option<Seq<u8>>>, from: int) -> nat {
+    if exists|q: int| spec_is_last_ordered(orders, from, q) {
+        spec_read(orders[choose|q: int| spec_is_last_ordered(orders, from, q)])->0.len()
+    } else {
+        0
+    }
 }
 
 /// RA-7. Whether there is room for the places that need an order.
@@ -583,37 +577,98 @@ pub open spec fn spec_between(
 pub open spec fn spec_has_room(orders: Seq<Option<Seq<u8>>>, from: int, to: int) -> bool {
     if spec_all_ordered(orders, from, to) {
         exists|order: Seq<u8>| #[trigger]
-            spec_writable(order) && spec_between(orders, from, to, order)
+            spec_writable(order) && spec_between(
+                spec_lower(orders, from, to),
+                order,
+                spec_upper(orders, from, to),
+            )
     } else {
-        forall|q: int| #[trigger]
-            spec_is_last_ordered(orders, from, q) ==> spec_read(orders[q])->0.len() <= 40
+        spec_last_len(orders, from) <= 40
     }
 }
 
-/// Whether `q` is the last place but the moved one that has an order.
-pub open spec fn spec_is_last_ordered(orders: Seq<Option<Seq<u8>>>, from: int, q: int) -> bool {
-    &&& 0 <= q < orders.len()
-    &&& q != from
-    &&& spec_read(orders[q]) is Some
-    &&& forall|p: int| q < p < orders.len() && p != from ==> spec_read(#[trigger] orders[p]) is None
-}
-
-/// RA-7. Whether only the places that need it get a new order.
-pub open spec fn spec_only_needed(orders: Seq<Option<Seq<u8>>>, from: int, to: int) -> bool {
-    spec_in_order(orders) && spec_has_room(orders, from, to)
+/// RA-7. The places that get a new order.
+pub open spec fn spec_gets(orders: Seq<Option<Seq<u8>>>, from: int, to: int, p: int) -> bool {
+    !spec_has_room(orders, from, to) || spec_needs(orders, from, to, p)
 }
 
 /// RA-8. Whether the moved one goes alone between neighbours that leave no
 /// good place: one has 50 characters, or the upper one ends in a space.
 pub open spec fn spec_is_cramped(orders: Seq<Option<Seq<u8>>>, from: int, to: int) -> bool {
-    let after = spec_after(orders.len(), from, to);
-    &&& spec_only_needed(orders, from, to)
+    &&& spec_has_room(orders, from, to)
     &&& spec_all_ordered(orders, from, to)
     &&& {
-        ||| to > 0 && (spec_read(orders[after[to - 1]]) matches Some(lower) && lower.len() == 50)
-        ||| to + 1 < after.len() && (spec_read(orders[after[to + 1]]) matches Some(upper) && (
-        upper.len() == 50 || upper.last() == 0x20))
+        ||| spec_lower(orders, from, to) matches Some(l) && l.len() == 50
+        ||| spec_upper(orders, from, to) matches Some(u) && (u.len() == 50 || u.last() == 0x20)
     }
+}
+
+/// `order` with its last character one up or one down.
+pub open spec fn spec_nudged(order: Seq<u8>, by: int) -> Seq<u8> {
+    order.update(order.len() - 1, (order.last() + by) as u8)
+}
+
+/// RA-8. The most characters of an order between the two: as many as the
+/// lower one, where that one with its last character one up fits; else as
+/// many as the upper one, where that one with its last character one down
+/// fits and does not end in a space; else one more than the longer of them.
+pub open spec fn spec_longest_between(lower: Option<Seq<u8>>, upper: Option<Seq<u8>>) -> nat {
+    let l = lower.unwrap_or(Seq::empty());
+    let u = upper.unwrap_or(Seq::empty());
+    if l.len() > 0 && l.last() < 0x7E && spec_between(lower, spec_nudged(l, 1), upper) {
+        l.len()
+    } else if u.len() > 0 && u.last() > 0x21 && spec_between(lower, spec_nudged(u, -1), upper) {
+        u.len()
+    } else if l.len() > u.len() {
+        l.len() + 1
+    } else {
+        u.len() + 1
+    }
+}
+
+/// RA-8. The characters that tell the places of a rail apart: one for up to
+/// 94, since there are 94 characters from U+0021 to U+007E.
+pub open spec fn spec_digits(len: nat) -> nat {
+    if len <= 94 {
+        1
+    } else if len <= 94 * 94 {
+        2
+    } else {
+        10
+    }
+}
+
+/// RA-8. The most characters of an order that this move writes.
+pub open spec fn spec_longest(orders: Seq<Option<Seq<u8>>>, from: int, to: int) -> nat {
+    if !spec_has_room(orders, from, to) {
+        spec_digits(orders.len())
+    } else if spec_all_ordered(orders, from, to) {
+        spec_longest_between(spec_lower(orders, from, to), spec_upper(orders, from, to))
+    } else {
+        spec_last_len(orders, from) + spec_digits(orders.len())
+    }
+}
+
+/// RA-6 to RA-8. Whether exactly the places that get a new order have one that
+/// Kyubi writes and that is no longer than it must be, and every other place
+/// has the order it had.
+pub open spec fn spec_given_out(
+    old: Seq<Option<Seq<u8>>>,
+    new: Seq<Option<Seq<u8>>>,
+    from: int,
+    to: int,
+) -> bool {
+    forall|p: int|
+        #![trigger new[p]]
+        0 <= p < old.len() ==> if spec_gets(old, from, to, p) {
+            new[p] matches Some(order) && {
+                &&& spec_writable(order)
+                &&& order.len() <= spec_longest(old, from, to)
+                &&& !spec_is_cramped(old, from, to) ==> order.last() != 0x20
+            }
+        } else {
+            new[p] == old[p]
+        }
 }
 
 /// RA-9. The place an item dragged from `from` has after a drop into the gap
@@ -650,88 +705,94 @@ pub closed spec fn spec_step_to(from: int, len: int, forward: bool) -> Option<in
 }
 
 // The accounts.
-/// `list` with those of `more` behind it that `among` has and `list` does not
-/// hold yet, each once, by a walk over `more`.
-pub closed spec fn spec_joined(list: Seq<u64>, more: Seq<u64>, among: Seq<u64>) -> Seq<u64>
-    decreases more.len(),
+/// RA-10. The number that the place `p` of the account rail has after a move:
+/// the one it had, or one more than the place before it, where that is
+/// greater.
+pub closed spec fn spec_number_at(accounts: Seq<(u64, u32)>, p: int) -> int
+    decreases p,
 {
-    if more.len() == 0 {
-        list
+    if p <= 0 {
+        accounts[0].1 as int
+    } else if accounts[p].1 > spec_number_at(accounts, p - 1) {
+        accounts[p].1 as int
     } else {
-        let before = spec_joined(list, more.drop_last(), among);
-        if among.contains(more.last()) && !before.contains(more.last()) {
-            before.push(more.last())
-        } else {
-            before
-        }
+        spec_number_at(accounts, p - 1) + 1
     }
 }
 
-/// RA-10. The accounts of the profile in the order of their rail.
-pub closed spec fn spec_account_order(saved: Seq<u64>, live: Seq<u64>) -> Seq<u64> {
-    spec_joined(spec_joined(Seq::empty(), saved, live), live, live)
-}
-
-/// Whether `i` is the first place at which `list` has `item`.
-pub open spec fn spec_first_at(list: Seq<u64>, i: int, item: u64) -> bool {
-    &&& 0 <= i < list.len()
-    &&& list[i] == item
-    &&& forall|j: int| 0 <= j < i ==> #[trigger] list[j] != item
-}
-
-/// Whether `list` has both, `a` before `b`, each taken at its first place.
-pub open spec fn spec_stands_ahead(list: Seq<u64>, a: u64, b: u64) -> bool {
-    exists|i: int, j: int| #[trigger]
-        spec_first_at(list, i, a) && #[trigger] spec_first_at(list, j, b) && i < j
+/// Whether the accounts have different numbers and stand by them.
+pub open spec fn spec_all_rising(accounts: Seq<(u64, u32)>) -> bool {
+    forall|p: int, q: int|
+        #![trigger accounts[p], accounts[q]]
+        0 <= p < q < accounts.len() ==> accounts[p].1 < accounts[q].1
 }
 
 // What is kept and what is sent.
-/// RA-11. The order of the space that is Kyubi's own after the move: the new
-/// one, else the one kept here.
-pub closed spec fn spec_own_after(moved: MovedModel) -> Option<Seq<u8>> {
-    if spec_own(moved.new) is Some {
-        spec_own(moved.new)
-    } else {
-        spec_own(moved.kept)
+/// A space as [`rail`] is given it.
+pub open spec fn spec_tab(one: ArrangedModel) -> RailSpaceModel {
+    RailSpaceModel {
+        space: one.space,
+        top_level: one.top_level,
+        choice: one.choice,
+        order: spec_effective(one.kept, one.shared),
     }
 }
 
-/// RA-12. The order the space has after the move.
-pub closed spec fn spec_order_after(moved: MovedModel) -> Option<Seq<u8>> {
-    spec_effective(spec_own_after(moved), moved.shared)
+/// The spaces as [`rail`] is given them.
+pub open spec fn spec_tabs(spaces: Seq<ArrangedModel>) -> Seq<RailSpaceModel> {
+    spaces.map_values(|one: ArrangedModel| spec_tab(one))
+}
+
+/// RA-11. The order of the space that is Kyubi's own after a move that gave it
+/// `order`: that one where it is new, else the one kept here.
+pub closed spec fn spec_own_after(one: ArrangedModel, order: Option<Seq<u8>>) -> Option<Seq<u8>> {
+    if order != spec_effective(one.kept, one.shared) {
+        order
+    } else {
+        spec_own(one.kept)
+    }
+}
+
+/// RA-12. The order the homeserver has once all that is on its way is there.
+pub closed spec fn spec_on_the_way(one: ArrangedModel) -> Option<Seq<u8>> {
+    if one.sent is Some {
+        one.sent
+    } else {
+        one.shared
+    }
 }
 
 /// RA-12. Whether the order of the space is sent.
-pub closed spec fn spec_shares(moved: MovedModel, sharing: bool) -> bool {
+pub closed spec fn spec_shares(one: ArrangedModel, order: Option<Seq<u8>>, sharing: bool) -> bool {
     &&& sharing
-    &&& moved.top_level
-    &&& spec_order_after(moved) is Some
-    &&& spec_order_after(moved) != spec_read(moved.shared)
+    &&& one.top_level
+    &&& spec_has_tab(spec_tab(one))
+    &&& spec_own_after(one, order) is Some
+    &&& spec_own_after(one, order) != spec_on_the_way(one)
 }
 
 /// RA-12. Whether the facts allow what a permit permits.
 pub closed spec fn spec_may_share(issued: ShareIssue, permitted: ShareModel) -> bool {
-    &&& spec_shares(issued.moved, issued.sharing)
-    &&& permitted.space == issued.moved.space
-    &&& spec_order_after(issued.moved) == Some(permitted.order)
+    &&& spec_shares(issued.one, issued.order, issued.sharing)
+    &&& permitted.space == issued.one.space
+    &&& spec_own_after(issued.one, issued.order) == Some(permitted.order)
     &&& spec_writable(permitted.order)
 }
 
 /// RA-11. What becomes of the order kept here.
-pub closed spec fn spec_kept_after(moved: MovedModel, sharing: bool) -> KeptModel {
-    let own = spec_own_after(moved);
-    if sharing && moved.top_level && own is Some && own == moved.shared {
-        // The homeserver has it already.
-        if spec_own(moved.kept) is Some {
-            KeptModel::Drop
-        } else {
-            KeptModel::Unchanged
-        }
+pub closed spec fn spec_kept_after(
+    one: ArrangedModel,
+    order: Option<Seq<u8>>,
+    sharing: bool,
+) -> KeptModel {
+    let own = spec_own_after(one, order);
+    if sharing && one.top_level && own is Some && one.sent is None && own == one.shared {
+        // The homeserver has it, and nothing else is on its way there.
+        KeptModel::Drop
+    } else if own is Some && own != spec_own(one.kept) {
+        KeptModel::Keep(own->0)
     } else {
-        match spec_own(moved.new) {
-            Some(new) => KeptModel::Keep(new),
-            None => KeptModel::Unchanged,
-        }
+        KeptModel::Unchanged
     }
 }
 
@@ -744,9 +805,93 @@ pub open spec fn spec_held(kept: Option<Seq<u8>>, change: KeptModel) -> Option<S
     }
 }
 
+/// What the writes say of the order kept for `space`.
+pub open spec fn spec_change(writes: Seq<(u64, OrderWrite)>, space: u64) -> KeptModel {
+    if exists|w: int| 0 <= w < writes.len() && (#[trigger] writes[w]).0 == space {
+        writes[choose|w: int| 0 <= w < writes.len() && (#[trigger] writes[w]).0 == space].1.kept@
+    } else {
+        KeptModel::Unchanged
+    }
+}
+
+/// The spaces given, in a specification.
+pub open spec fn spec_arranged(spaces: Seq<ArrangedSpace>) -> Seq<ArrangedModel> {
+    Seq::new(spaces.len(), |i: int| spaces[i]@)
+}
+
+/// The spaces once what the writes keep is noted.
+pub open spec fn spec_noted(spaces: Seq<ArrangedModel>, writes: Seq<(u64, OrderWrite)>) -> Seq<
+    ArrangedModel,
+> {
+    spaces.map_values(
+        |one: ArrangedModel|
+            ArrangedModel { kept: spec_held(one.kept, spec_change(writes, one.space)), ..one },
+    )
+}
+
+/// The rail that these spaces give.
+pub open spec fn spec_shown(spaces: Seq<ArrangedModel>) -> Seq<u64> {
+    spec_rail(spec_tabs(spaces))
+}
+
+/// RA-5 to RA-8, over the orders of the spaces on the rail before and after
+/// what the writes keep is noted, by the places they had.
+pub open spec fn spec_moves_well(
+    spaces: Seq<ArrangedModel>,
+    writes: Seq<(u64, OrderWrite)>,
+    space: u64,
+    to: int,
+) -> bool {
+    let places = spec_rail_entries(spec_tabs(spaces));
+    let old = spec_orders_at(spec_tabs(spaces), places);
+    let new = spec_orders_at(spec_tabs(spec_noted(spaces, writes)), places);
+    let from = spec_shown(spaces).index_of(space);
+    spec_lands(old, new, from, to) && spec_given_out(old, new, from, to)
+}
+
+/// RA-11 and RA-12. Whether the writes say of this space of the rail what they
+/// must, and name it exactly where there is something to say.
+pub open spec fn spec_written(
+    one: ArrangedModel,
+    writes: Seq<(u64, OrderWrite)>,
+    sharing: bool,
+) -> bool {
+    let order = spec_effective(spec_held(one.kept, spec_change(writes, one.space)), one.shared);
+    let named = exists|w: int| 0 <= w < writes.len() && (#[trigger] writes[w]).0 == one.space;
+    &&& named <==> !(spec_kept_after(one, order, sharing) is Unchanged) || spec_shares(
+        one,
+        order,
+        sharing,
+    )
+    &&& forall|w: int|
+        0 <= w < writes.len() && (#[trigger] writes[w]).0 == one.space ==> {
+            &&& writes[w].1.kept@ == spec_kept_after(one, order, sharing)
+            &&& writes[w].1.share is Some <==> spec_shares(one, order, sharing)
+            &&& writes[w].1.share matches Some(permit) ==> permit@.space == one.space && Some(
+                permit@.order,
+            ) == spec_own_after(one, order) && permit.issued_under() == (ShareIssue {
+                one,
+                order,
+                sharing,
+            })
+        }
+}
+
+/// Whether `i` is the first entry that names `space`.
+pub open spec fn spec_arranged_at(spaces: Seq<ArrangedSpace>, i: int, space: u64) -> bool {
+    &&& 0 <= i < spaces.len()
+    &&& spaces[i].space == space
+    &&& forall|j: int| 0 <= j < i ==> (#[trigger] spaces[j]).space != space
+}
+
 /// RA-13. Whether an answer of the homeserver takes the kept order away.
-pub closed spec fn spec_drops_kept(kept: Option<Seq<u8>>, sent: Seq<u8>, accepted: bool) -> bool {
-    accepted && kept == Some(sent)
+pub closed spec fn spec_drops_kept(
+    kept: Option<Seq<u8>>,
+    answered: Seq<u8>,
+    accepted: bool,
+    more: bool,
+) -> bool {
+    accepted && !more && kept == Some(answered)
 }
 
 /// Lists the spaces that have a tab on the space rail, in its order. `spaces`
@@ -842,80 +987,93 @@ pub fn effective_order(kept: Option<&[u8]>, shared: Option<&[u8]>) -> (order: Op
     None
 }
 
-/// Decides which spaces of the rail get a new order when the one at `from` is
-/// moved to `to`, and which. `orders` holds the orders of the spaces on the
-/// rail as it is shown, and `to` is the place the space has afterwards. A
-/// change is a place in `orders` and its new order; the changes are given by
-/// rising place.
+/// Decides a move on the space rail: `space` goes to the place `to`, which it
+/// has afterwards. The answer is what is written for it, space by space: what
+/// is kept here, and which orders are sent to the homeserver. `spaces` is
+/// every space the account has joined, in the order [`rail`] is given them,
+/// and `sharing` is `navigator.share_space_order`. The shell notes what is
+/// kept before it sends anything, and then asks [`rail`] again.
 ///
-/// - RA-6: `None` exactly when `from` or `to` is no place of the rail. No
-///   change where the two are equal. Every order written has 1 to 50
-///   characters from U+0020 to U+007E.
-/// - RA-5: with the changes made, [`rail`] shows the same spaces with that one
-///   moved, and nothing else.
-/// - RA-7: where the rail is in its order and there is room, only the moved
-///   space changes, and those without an order that come to stand before it.
-///   Everywhere else every space gets a new order.
-/// - RA-8: no order written ends in a space, where the neighbours allow it, so
-///   that there is room beside it for the next move.
+/// - RA-6: `None` exactly when the space is not on the rail or `to` is no
+///   place of it. No write where the space stands there already. Every order
+///   written has 1 to 50 characters from U+0020 to U+007E.
+/// - RA-5: with what is kept noted, [`rail`] shows the same spaces with that
+///   one moved, and nothing else.
+/// - RA-7: where there is room, only the moved space gets a new order, and
+///   those without one that come to stand before it. Else every space of the
+///   rail does.
+/// - RA-8: an order between two others is as long as one of them or one
+///   character longer than both, and the new orders of a whole rail have one
+///   character up to 94 spaces. None ends in a space, where the neighbours
+///   allow it, so that there is room beside it for the next move.
+/// - RA-11: a new order is kept here in the place of an earlier one, and else
+///   what is kept stays. None is kept any more only where the homeserver has
+///   the same and nothing is on its way there.
+/// - RA-12: a permit exactly for a top-level space on the rail, with sharing
+///   on, whose order kept here is not the one on its way to the homeserver,
+///   or, where none is, the one that is there. The order is kept here as well.
 ///
-/// RA-14: the function has no precondition and never panics.
-pub fn moved(orders: &[Option<Vec<u8>>], from: usize, to: usize) -> (changes: Option<
-    Vec<(usize, Vec<u8>)>,
+/// Only spaces on the rail are written, each once, and only where there is
+/// something to write. RA-14: the function has no precondition and never
+/// panics.
+pub fn arrange(spaces: &[ArrangedSpace], space: u64, to: usize, sharing: bool) -> (writes: Option<
+    Vec<(u64, OrderWrite)>,
 >)
     ensures
 // RA-6. Refused exactly outside the rail.
 
-        changes is None <==> from >= orders@.len() || to >= orders@.len(),
-        // RA-6. Nothing moves, nothing changes.
-        changes matches Some(all) ==> (from == to ==> all@.len() == 0),
-        // RA-6. Each place at most once, rising, and none beside the rail.
-        changes matches Some(all) ==> forall|c: int|
-            0 <= c < all@.len() ==> (#[trigger] all@[c]).0 < orders@.len(),
-        changes matches Some(all) ==> forall|c: int, d: int|
+        writes is None <==> !spec_shown(spec_arranged(spaces@)).contains(space) || to >= spec_shown(
+            spec_arranged(spaces@),
+        ).len(),
+        // RA-6. Where it stands there already, nothing is written.
+        writes matches Some(all) ==> (spec_shown(spec_arranged(spaces@))[to as int] == space
+            ==> all@.len() == 0),
+        // RA-5. The rail with that one space moved.
+        writes matches Some(all) ==> spec_shown(spec_noted(spec_arranged(spaces@), all@))
+            == spec_shown(spec_arranged(spaces@)).remove(
+            spec_shown(spec_arranged(spaces@)).index_of(space),
+        ).insert(to as int, space),
+        // RA-5 to RA-8. By orders that hold however the spaces are given, only
+        // where they are needed, and short.
+        writes matches Some(all) ==> (spec_shown(spec_arranged(spaces@))[to as int] != space
+            ==> spec_moves_well(spec_arranged(spaces@), all@, space, to as int)),
+        // RA-11 and RA-12. For every space of the rail, what must be written.
+        writes matches Some(all) ==> (spec_shown(spec_arranged(spaces@))[to as int] != space
+            ==> forall|p: int|
+            0 <= p < spec_rail_entries(spec_tabs(spec_arranged(spaces@))).len() ==> spec_written(
+                spec_arranged(spaces@)[#[trigger] spec_rail_entries(
+                    spec_tabs(spec_arranged(spaces@)),
+                )[p]],
+                all@,
+                sharing,
+            )),
+        // RA-12. Each space once, and none that is not on the rail.
+        writes matches Some(all) ==> forall|c: int, d: int|
             #![trigger all@[c], all@[d]]
-            0 <= c < d < all@.len() ==> all@[c].0 < all@[d].0,
-        // RA-6. Every order written is one to write.
-        changes matches Some(all) ==> forall|c: int|
-            0 <= c < all@.len() ==> 1 <= (#[trigger] all@[c]).1@.len() <= 50,
-        changes matches Some(all) ==> forall|c: int, x: int|
-            0 <= c < all@.len() && 0 <= x < all@[c].1@.len() ==> 32 <= #[trigger] all@[c].1@[x]
-                <= 126,
-        // RA-5. The space is moved, and nothing else.
-        changes matches Some(all) ==> (from != to ==> spec_lands(
-            spec_orders(orders@),
-            spec_changes(all@),
-            from as int,
-            to as int,
-        )),
-        // RA-7. With room, only the places that need an order.
-        changes matches Some(all) ==> (from != to && spec_only_needed(
-            spec_orders(orders@),
-            from as int,
-            to as int,
-        ) ==> forall|p: int|
-            #![trigger spec_named(spec_changes(all@), p)]
-            0 <= p < orders@.len() ==> (spec_named(spec_changes(all@), p) <==> spec_needs(
-                spec_orders(orders@),
-                from as int,
-                to as int,
-                p,
-            ))),
-        // RA-7. Otherwise every place.
-        changes matches Some(all) ==> (from != to && !spec_only_needed(
-            spec_orders(orders@),
-            from as int,
-            to as int,
-        ) ==> all@.len() == orders@.len()),
-        // RA-8. Room beside every order written.
-        changes matches Some(all) ==> (!spec_is_cramped(
-            spec_orders(orders@),
-            from as int,
-            to as int,
-        ) ==> forall|c: int| 0 <= c < all@.len() ==> (#[trigger] all@[c]).1@.last() != 0x20),
+            0 <= c < d < all@.len() ==> all@[c].0 != all@[d].0,
+        writes matches Some(all) ==> forall|c: int|
+            0 <= c < all@.len() ==> spec_shown(spec_arranged(spaces@)).contains(
+                (#[trigger] all@[c]).0,
+            ),
+        // RA-12. What is sent, written out: a top-level space's that is not
+        // taken off, with sharing on, once it is kept here, and neither what
+        // is on its way nor, where nothing is, what is there.
+        writes matches Some(all) ==> forall|c: int, i: int|
+            #![trigger all@[c], spec_arranged_at(spaces@, i, all@[c].0)]
+            0 <= c < all@.len() && spec_arranged_at(spaces@, i, all@[c].0) ==> (
+            all@[c].1.share matches Some(permit) ==> {
+                &&& sharing
+                &&& spaces@[i].top_level
+                &&& !(spaces@[i].choice is Hidden)
+                &&& permit@.space == spaces@[i].space
+                &&& 1 <= permit@.order.len() <= 50
+                &&& spec_held(spaces@[i]@.kept, all@[c].1.kept@) == Some(permit@.order)
+                &&& spaces@[i]@.sent != Some(permit@.order)
+                &&& spaces@[i]@.sent is None ==> spaces@[i]@.shared != Some(permit@.order)
+            }),
 {
     // Stub of the frozen spec: refuses. The prover writes the body.
-    let _ = (orders, from, to);
+    let _ = (spaces, space, to, sharing);
     None
 }
 
@@ -969,23 +1127,34 @@ pub fn step_to(from: usize, len: usize, forward: bool) -> (to: Option<usize>)
     None
 }
 
-/// Moves one item of a list: what the accounts' order becomes when the one at
-/// `from` goes to `to`.
+/// Moves the account at `from` to `to` on the account rail, and gives the
+/// accounts their numbers in the registry. `accounts` are those of one profile
+/// as they stand on the rail, by rising number, each with its number. The
+/// answer is the rail afterwards, each account with its new number.
 ///
-/// RA-10: `None` exactly when `from` or `to` is no place of the list.
-/// Otherwise the item stands at `to`, and the others stand as they did among
-/// themselves. RA-14: the function has no precondition and never panics.
-pub fn move_item(items: &[u64], from: usize, to: usize) -> (list: Option<Vec<u64>>)
+/// RA-10: the account stands at `to`, and the others stand as they did among
+/// themselves. A place keeps its number, so the same numbers are dealt out
+/// again. Where two places had the same one, as in an old file, the later gets
+/// one more than the place before it, and so on as far as that takes; the
+/// numbers always rise from place to place. `None` exactly when `from` or
+/// `to` is no place of the rail, or the numbers would pass `u32::MAX`, which
+/// takes two that are the same. RA-14: the function has no precondition and
+/// never panics.
+pub fn arrange_accounts(accounts: &[(u64, u32)], from: usize, to: usize) -> (rail: Option<
+    Vec<(u64, u32)>,
+>)
     ensures
-        list is None <==> from >= items@.len() || to >= items@.len(),
-        list matches Some(new) ==> new@ == items@.remove(from as int).insert(
-            to as int,
-            items@[from as int],
+        rail is None <==> from >= accounts@.len() || to >= accounts@.len() || spec_number_at(
+            accounts@,
+            accounts@.len() - 1,
+        ) > u32::MAX,
+        rail is None && from < accounts@.len() && to < accounts@.len() ==> !spec_all_rising(
+            accounts@,
         ),
-        // RA-10. Place by place.
-        list matches Some(new) ==> new@.len() == items@.len(),
-        list matches Some(new) ==> forall|p: int|
-            0 <= p < items@.len() ==> #[trigger] new@[p] == items@[if p == to {
+        // RA-10. The accounts, place by place.
+        rail matches Some(new) ==> new@.len() == accounts@.len(),
+        rail matches Some(new) ==> forall|p: int|
+            0 <= p < accounts@.len() ==> (#[trigger] new@[p]).0 == accounts@[if p == to {
                 from as int
             } else if from <= p < to {
                 p + 1
@@ -993,134 +1162,44 @@ pub fn move_item(items: &[u64], from: usize, to: usize) -> (list: Option<Vec<u64
                 p - 1
             } else {
                 p
-            }],
+            }].0,
+        // RA-10. Their numbers.
+        rail matches Some(new) ==> forall|p: int|
+            0 <= p < accounts@.len() ==> (#[trigger] new@[p]).1 == spec_number_at(accounts@, p),
+        rail matches Some(new) ==> spec_all_rising(new@),
+        // RA-10. The same ones dealt out again, where they were different.
+        rail matches Some(new) ==> (spec_all_rising(accounts@) ==> forall|p: int|
+            0 <= p < accounts@.len() ==> (#[trigger] new@[p]).1 == accounts@[p].1),
 {
     // Stub of the frozen spec: refuses. The prover writes the body.
-    let _ = (items, from, to);
+    let _ = (accounts, from, to);
     None
 }
 
-/// Lists the accounts of a profile in the order of the account rail. `saved`
-/// is the order as it was saved, and `live` the accounts there are, in the
-/// order they were added.
-///
-/// RA-10: exactly the accounts there are, each once: those the saved order
-/// names first, in its order, then the others as given. An account the order
-/// names that is no longer there is left out, and of one named twice the first
-/// mention counts. RA-14: the function has no precondition and never panics.
-pub fn account_order(saved: &[u64], live: &[u64]) -> (order: Vec<u64>)
-    ensures
-        order@ == spec_account_order(saved@, live@),
-        // RA-10. Exactly the accounts there are, each once.
-        order@.no_duplicates(),
-        forall|account: u64| #[trigger] order@.contains(account) <==> live@.contains(account),
-        // RA-10. Before an account that the saved order names stand only those
-        // it names earlier.
-        forall|a: int, b: int|
-            #![trigger order@[a], order@[b]]
-            0 <= a < b < order@.len() && saved@.contains(order@[b]) ==> spec_stands_ahead(
-                saved@,
-                order@[a],
-                order@[b],
-            ),
-        // RA-10. The others stand as given.
-        forall|a: int, b: int|
-            #![trigger order@[a], order@[b]]
-            0 <= a < b < order@.len() && !saved@.contains(order@[a]) ==> spec_stands_ahead(
-                live@,
-                order@[a],
-                order@[b],
-            ),
-{
-    // Stub of the frozen spec: no account. The prover writes the body.
-    let _ = (saved, live);
-    Vec::new()
-}
-
-/// Decides what is written of the order of one space on the rail after a
-/// move: what is kept here, and whether the order is sent to the homeserver.
-/// `sharing` is `navigator.share_space_order`. The shell asks after a move the
-/// user made, once for each space on the rail, and never at another time.
-///
-/// - RA-11: an order the move gave is kept here in the place of an earlier
-///   one, and else what is kept stays. Only where the order is shared and the
-///   homeserver has the same already is none kept. The space has the order
-///   the move gave it either way.
-/// - RA-12: a permit exactly when sharing is on, the space is a top-level one,
-///   it has an order after the move, and that is not the one the homeserver
-///   has. The permit names this space and this order, and the order is kept
-///   here as well.
-///
-/// RA-14: the function has no precondition and never panics.
-pub fn order_write(moved: MovedSpace<'_>, sharing: bool) -> (write: OrderWrite)
-    ensures
-        write.kept@ == spec_kept_after(moved@, sharing),
-        write.share is Some <==> spec_shares(moved@, sharing),
-        write.share matches Some(permit) ==> spec_order_after(moved@) == Some(permit@.order)
-            && permit.issued_under() == (ShareIssue { moved: moved@, sharing }),
-        // RA-12. Never with sharing off, and never for a pinned subspace.
-        !sharing || !moved.top_level ==> write.share is None && !(write.kept is Drop),
-        // RA-12. The order, written out: the new one, or else the kept one,
-        // where the homeserver has another or none.
-        write.share matches Some(permit) ==> {
-            &&& permit@.space == moved.space
-            &&& 1 <= permit@.order.len() <= 50
-            &&& moved@.new == Some(permit@.order) || moved@.kept == Some(permit@.order)
-            &&& moved@.shared != Some(permit@.order)
-        },
-        sharing && moved.top_level ==> (moved@.new matches Some(new) ==> (spec_writable(new)
-            && moved@.shared != Some(new) ==> (write.share matches Some(permit) && permit@.order
-            == new))),
-        sharing && moved.top_level && moved@.new is None ==> (moved@.kept matches Some(kept) ==> (
-        spec_writable(kept) && moved@.shared != Some(kept) ==> (write.share matches Some(permit)
-            && permit@.order == kept))),
-        // RA-12. What is sent is kept here first.
-        write.share matches Some(permit) ==> spec_held(moved@.kept, write.kept@) == Some(
-            permit@.order,
-        ),
-        // RA-11. Without sharing, the order the move gave is kept, and what
-        // was kept is not lost.
-        !sharing ==> (moved@.new matches Some(new) ==> (spec_writable(new) ==> write.kept@
-            == KeptModel::Keep(new))),
-        moved@.new is None ==> !(write.kept is Keep),
-        // RA-11. Kept or not, the space has the order it has after the move.
-        moved@.new matches Some(new) ==> (spec_writable(new) ==> spec_effective(
-            spec_held(moved@.kept, write.kept@),
-            moved@.shared,
-        ) == Some(new)),
-        moved@.new is None ==> spec_effective(spec_held(moved@.kept, write.kept@), moved@.shared)
-            == spec_effective(moved@.kept, moved@.shared),
-{
-    // Stub of the frozen spec: writes nothing. The prover writes the body.
-    let _ = (moved, sharing);
-    OrderWrite { kept: KeptOrder::Unchanged, share: None }
-}
-
 /// Decides whether the homeserver's answer to an order that was sent takes
-/// away the one kept here. `kept` is what is kept now, and `sent` the order
-/// that was sent. An order the homeserver accepted is the shared one from then
-/// on, and the shell notes it as such in the same step.
+/// away the one kept here. `kept` is what is kept now, `answered` the order
+/// that the answer is to, and `more` whether another order of the space was
+/// sent, or waits to be sent, and has no answer yet. An order the homeserver
+/// accepted is the shared one from then on, and the shell notes it as such in
+/// the same step.
 ///
-/// RA-13: exactly when it was accepted and what is kept is still that order.
-/// So a refused one stays, and so does one that a later move has put in its
-/// place. Taking it away changes nothing on screen. RA-14: the function has no
-/// precondition and never panics.
-pub fn drops_kept(kept: Option<&[u8]>, sent: &[u8], accepted: bool) -> (drops: bool)
+/// RA-13: exactly when it was accepted, nothing more is on its way, and what
+/// is kept is still that order. So a refused one stays, and so does one that a
+/// later move has put in its place. Taking it away changes nothing on screen.
+/// RA-14: the function has no precondition and never panics.
+pub fn drops_kept(kept: Option<&[u8]>, answered: &[u8], accepted: bool, more: bool) -> (drops: bool)
     ensures
-        drops == spec_drops_kept(spec_given(kept), sent@, accepted),
-        !accepted ==> !drops,
-        kept is None ==> !drops,
-        accepted ==> (kept matches Some(now) ==> (drops <==> now@.len() == sent@.len() && forall|
-            x: int,
-        |
-            0 <= x < now@.len() ==> #[trigger] now@[x] == sent@[x])),
-        // RA-13. With the sent one as the shared one, the space has the order
-        // it had.
-        drops && spec_writable(sent@) ==> forall|before: Option<Seq<u8>>| #[trigger]
-            spec_effective(spec_given(kept), before) == spec_effective(None, Some(sent@)),
+        drops == spec_drops_kept(spec_given(kept), answered@, accepted, more),
+        !accepted || more || kept is None ==> !drops,
+        accepted && !more ==> (kept matches Some(now) ==> (drops <==> now@.len() == answered@.len()
+            && forall|x: int| 0 <= x < now@.len() ==> #[trigger] now@[x] == answered@[x])),
+        // RA-13. With the accepted one as the shared one, the space has the
+        // order it had.
+        drops && spec_writable(answered@) ==> forall|before: Option<Seq<u8>>| #[trigger]
+            spec_effective(spec_given(kept), before) == spec_effective(None, Some(answered@)),
 {
     // Stub of the frozen spec: keeps it. The prover writes the body.
-    let _ = (kept, sent, accepted);
+    let _ = (kept, answered, accepted, more);
     false
 }
 
@@ -1215,54 +1294,36 @@ pub proof fn lemma_ra3_on_the_rail_or_among_the_rooms(spaces: Seq<RailSpaceModel
 {
 }
 
-/// The spaces once the changes of a move are made to those on the rail.
-pub open spec fn spec_with_changes(
-    spaces: Seq<RailSpaceModel>,
-    changes: Seq<(int, Seq<u8>)>,
-) -> Seq<RailSpaceModel> {
-    let shown = spec_rail_entries(spaces);
-    let new = spec_applied(spec_rail_orders(spaces), changes);
-    Seq::new(
-        spaces.len(),
-        |i: int|
-            RailSpaceModel {
-                order: if shown.contains(i) {
-                    new[shown.index_of(i)]
-                } else {
-                    spaces[i].order
-                },
-                ..spaces[i]
-            },
-    )
-}
-
-/// RA-5, over the rail itself: whatever order the spaces are given in, once
-/// changes that land the move are made, the rail is the one shown before with
-/// the item at `from` taken out and put in at `to`.
+/// RA-5, over the rail itself: the spaces later have other orders, which land
+/// the move on those of the rail, and every order that is not the old one is
+/// one that counts. Then the rail is the one shown before with the item at
+/// `from` taken out and put in at `to`.
 pub proof fn lemma_ra5_the_rail_after_a_move(
     spaces: Seq<RailSpaceModel>,
-    changes: Seq<(int, Seq<u8>)>,
+    later: Seq<RailSpaceModel>,
     from: int,
     to: int,
 )
     requires
+        later.len() == spaces.len(),
+        forall|i: int|
+            0 <= i < spaces.len() ==> (#[trigger] later[i]) == (RailSpaceModel {
+                order: later[i].order,
+                ..spaces[i]
+            }),
         0 <= from < spec_rail_entries(spaces).len(),
         0 <= to < spec_rail_entries(spaces).len(),
-        spec_lands(spec_rail_orders(spaces), changes, from, to),
-    ensures
-        spec_rail(spec_with_changes(spaces, changes)) == spec_rail(spaces).remove(from).insert(
+        spec_lands(
+            spec_orders_at(spaces, spec_rail_entries(spaces)),
+            spec_orders_at(later, spec_rail_entries(spaces)),
+            from,
             to,
-            spec_rail(spaces)[from],
         ),
-        spec_outside(spec_with_changes(spaces, changes)) == spec_outside(spaces),
-{
-}
-
-/// RA-7. The orders of a rail as it is shown are in its order, so a move on it
-/// changes more than it needs only where there is no room.
-pub proof fn lemma_ra7_a_rail_is_in_order(spaces: Seq<RailSpaceModel>)
+        forall|i: int|
+            0 <= i < spaces.len() && #[trigger] spec_rail_entries(spaces).contains(i)
+                && later[i].order != spaces[i].order ==> spec_read(later[i].order) is Some,
     ensures
-        spec_in_order(spec_rail_orders(spaces)),
+        spec_rail(later) == spec_rail(spaces).remove(from).insert(to, spec_rail(spaces)[from]),
 {
 }
 
@@ -1283,57 +1344,70 @@ pub closed spec fn spec_example_orders() -> Seq<Option<Seq<u8>>> {
 pub proof fn lemma_ra5_landing_in_values()
     ensures
         ({
-            let orders = spec_example_orders();
+            let old = spec_example_orders();
             let (a, b, c, d, e) = (
-                seq![0x61u8],
-                seq![0x62u8],
-                seq![0x63u8],
-                seq![0x64u8],
-                seq![0x65u8],
+                Some(seq![0x61u8]),
+                Some(seq![0x62u8]),
+                Some(seq![0x63u8]),
+                Some(seq![0x64u8]),
+                Some(seq![0x65u8]),
             );
-            &&& spec_lands(orders, seq![(4int, b)], 4, 1)
-            &&& !spec_lands(orders, seq![(4int, a)], 4, 1)
-            &&& !spec_lands(orders, seq![(4int, c)], 4, 1)
-            &&& !spec_lands(orders, seq![(4int, d)], 4, 1)
-            &&& !spec_lands(orders, Seq::empty(), 4, 1)
-            &&& spec_lands(orders, seq![(0int, e), (3int, d)], 0, 3)
-            &&& !spec_lands(orders, seq![(0int, d), (3int, e)], 0, 3)
-            &&& !spec_lands(orders, seq![(0int, e)], 0, 3)
-            &&& spec_lands(orders, seq![(2int, b)], 2, 1)
-            &&& spec_lands(orders, seq![(1int, d)], 1, 2)
-            &&& !spec_lands(orders, Seq::empty(), 1, 2)
+            &&& spec_lands(old, seq![a, c, c, None, b], 4, 1)
+            &&& !spec_lands(old, seq![a, c, c, None, a], 4, 1)
+            &&& !spec_lands(old, seq![a, c, c, None, c], 4, 1)
+            &&& !spec_lands(old, seq![a, c, c, None, d], 4, 1)
+            &&& !spec_lands(old, old, 4, 1)
+            &&& spec_lands(old, seq![e, c, c, d, None], 0, 3)
+            &&& !spec_lands(old, seq![d, c, c, e, None], 0, 3)
+            &&& !spec_lands(old, seq![e, c, c, None, None], 0, 3)
+            &&& spec_lands(old, seq![a, c, b, None, None], 2, 1)
+            &&& spec_lands(old, seq![a, d, c, None, None], 1, 2)
+            &&& !spec_lands(old, old, 1, 2)
         }),
 {
 }
 
 /// RA-7, in values, on the rail `a`, `c`, `c`, none, none.
 ///
-/// - The last one goes to place 1 or to the front: it alone changes.
-/// - The first one goes to place 3: it changes, and the space without an order
-///   that it comes to stand behind. The two with `c` do not, and neither does
-///   the last.
-/// - The first one goes between the two with `c`: there is no room.
+/// - The last one goes to place 1 or to the front: it alone gets an order.
+/// - The first one goes to place 3: it gets one, and so does the space without
+///   an order that it comes to stand behind. The two with `c` do not, and
+///   neither does the last.
+/// - The first one goes between the two with `c`: there is no room, and every
+///   space gets one.
 /// - On a rail `a`, `a` and a space: none goes between `a` and `a` with a
 ///   space behind it, since nothing sorts between them.
-/// - A rail that is not in its order gets new orders.
 pub proof fn lemma_ra7_who_changes_in_values()
     ensures
         ({
             let orders = spec_example_orders();
             let tight = seq![Some(seq![0x61u8]), Some(seq![0x61u8, 0x20u8]), None];
-            let swapped = seq![Some(seq![0x63u8]), Some(seq![0x61u8]), None];
-            &&& spec_only_needed(orders, 4, 1)
-            &&& forall|p: int| 0 <= p < 5 ==> (#[trigger] spec_needs(orders, 4, 1, p) <==> p == 4)
-            &&& spec_only_needed(orders, 4, 0)
-            &&& forall|p: int| 0 <= p < 5 ==> (#[trigger] spec_needs(orders, 4, 0, p) <==> p == 4)
-            &&& spec_only_needed(orders, 0, 3)
+            &&& forall|p: int| 0 <= p < 5 ==> (#[trigger] spec_gets(orders, 4, 1, p) <==> p == 4)
+            &&& forall|p: int| 0 <= p < 5 ==> (#[trigger] spec_gets(orders, 4, 0, p) <==> p == 4)
             &&& forall|p: int|
-                0 <= p < 5 ==> (#[trigger] spec_needs(orders, 0, 3, p) <==> p == 0 || p == 3)
-            &&& !spec_only_needed(orders, 0, 1)
-            &&& !spec_only_needed(tight, 2, 1)
-            &&& spec_only_needed(tight, 2, 0)
-            &&& !spec_only_needed(swapped, 2, 1)
+                0 <= p < 5 ==> (#[trigger] spec_gets(orders, 0, 3, p) <==> p == 0 || p == 3)
+            &&& forall|p: int| 0 <= p < 5 ==> #[trigger] spec_gets(orders, 0, 1, p)
+            &&& !spec_has_room(tight, 2, 1)
+            &&& spec_has_room(tight, 2, 0)
         }),
+{
+}
+
+/// RA-8, in values: the most characters of a new order. Between `a` and `c`,
+/// behind `O` and before `O`, one; between `a` and `b`, behind `~` and before
+/// `!`, two. On the rail `a`, `c`, `c`, none, none: two for the first one to go
+/// behind a space without an order, and one for each where all get one.
+pub proof fn lemma_ra8_lengths_in_values()
+    ensures
+        spec_longest_between(Some(seq![0x61u8]), Some(seq![0x63u8])) == 1,
+        spec_longest_between(Some(seq![0x4Fu8]), None) == 1,
+        spec_longest_between(None, Some(seq![0x4Fu8])) == 1,
+        spec_longest_between(None, None) == 1,
+        spec_longest_between(Some(seq![0x61u8]), Some(seq![0x62u8])) == 2,
+        spec_longest_between(Some(seq![0x7Eu8]), None) == 2,
+        spec_longest_between(None, Some(seq![0x21u8])) == 2,
+        spec_longest(spec_example_orders(), 0, 3) == 2,
+        spec_longest(spec_example_orders(), 0, 1) == 1,
 {
 }
 
@@ -1370,13 +1444,47 @@ pub proof fn lemma_ra9_a_step_is_a_drop(from: int, len: int)
 {
 }
 
-/// RA-10, in values: the accounts 1, 2, 3 and 4, and a saved order that names
-/// 3, one that is gone, 1 and 3 again.
-pub proof fn lemma_ra10_accounts_by_example()
+/// RA-10, in values: the numbers of four places. Different ones stay as they
+/// are, two that are the same are told apart, which may move the next, and
+/// `u32::MAX` twice is too much.
+pub proof fn lemma_ra10_numbers_in_values()
     ensures
-        spec_account_order(seq![3u64, 9, 1, 3], seq![1u64, 2, 3, 4]) == seq![3u64, 1, 2, 4],
-        spec_account_order(Seq::empty(), seq![5u64, 2]) == seq![5u64, 2],
-        spec_account_order(seq![2u64, 5], Seq::empty()) == Seq::<u64>::empty(),
+        ({
+            let old = seq![(9u64, 2u32), (8, 5), (7, 6), (6, 9)];
+            let same = seq![(9u64, 3u32), (8, 3), (7, 4), (6, 9)];
+            let last = seq![(9u64, u32::MAX), (8, u32::MAX)];
+            &&& spec_number_at(old, 0) == 2 && spec_number_at(old, 1) == 5
+            &&& spec_number_at(old, 2) == 6 && spec_number_at(old, 3) == 9
+            &&& spec_number_at(same, 0) == 3 && spec_number_at(same, 1) == 4
+            &&& spec_number_at(same, 2) == 5 && spec_number_at(same, 3) == 9
+            &&& spec_number_at(last, 1) > u32::MAX
+        }),
+{
+}
+
+/// RA-11 and RA-12. No move is lost: the space has the order the move gave
+/// it, or else the one it had; and with sharing on, a top-level space of the
+/// rail that has an order of its own has the one that is sent now, or that is
+/// on its way, or, where neither is, that the homeserver has. An order kept
+/// here is let go only while nothing is on its way.
+pub proof fn lemma_ra12_no_move_is_lost(one: ArrangedModel, order: Option<Seq<u8>>, sharing: bool)
+    requires
+        order == spec_effective(one.kept, one.shared) || (order matches Some(new) && spec_writable(
+            new,
+        )),
+    ensures
+        ({
+            let held = spec_held(one.kept, spec_kept_after(one, order, sharing));
+            &&& spec_effective(held, one.shared) == order
+            &&& spec_kept_after(one, order, sharing) is Drop ==> sharing && one.top_level
+                && one.sent is None && one.shared == order
+            &&& sharing && one.top_level && spec_has_tab(spec_tab(one)) && spec_own(held) is Some
+                ==> spec_shares(one, order, sharing) || (if one.sent is Some {
+                one.sent
+            } else {
+                one.shared
+            }) == order
+        }),
 {
 }
 
@@ -1390,47 +1498,92 @@ pub proof fn lemma_ra10_accounts_by_example()
 /// - accepted, `b` is no longer kept;
 /// - refused, it stays, and the next move sends it although it does not move
 ///   this space;
-/// - moved on to `c` before the answer, `c` stays whatever the answer is;
 /// - a space that only has its shared order sends nothing, and neither does
 ///   one without an order;
 /// - once the homeserver has `b`, a kept `b` goes, but only with sharing on.
 pub proof fn lemma_ra12_one_move_in_values(space: u64)
     ensures
         ({
-            let (a, b, c) = (seq![0x61u8], seq![0x62u8], seq![0x63u8]);
-            let none = None::<Seq<u8>>;
-            let first = MovedModel {
+            let (a, b) = (Some(seq![0x61u8]), Some(seq![0x62u8]));
+            let first = ArrangedModel {
                 space,
                 top_level: true,
-                new: Some(b),
-                kept: none,
-                shared: Some(a),
+                choice: SpaceTab::Automatic,
+                kept: None,
+                shared: a,
+                sent: None,
             };
-            let later = MovedModel { new: none, kept: Some(b), ..first };
-            let still = MovedModel { new: none, ..first };
-            let bare = MovedModel { shared: none, ..still };
-            let there = MovedModel { shared: Some(b), ..later };
-            let pinned = MovedModel { top_level: false, ..first };
-            &&& spec_kept_after(first, false) == KeptModel::Keep(b)
-            &&& !spec_shares(first, false)
-            &&& !spec_shares(later, false)
-            &&& spec_kept_after(first, true) == KeptModel::Keep(b)
-            &&& spec_shares(first, true)
-            &&& spec_order_after(first) == Some(b)
-            &&& spec_kept_after(pinned, true) == KeptModel::Keep(b)
-            &&& !spec_shares(pinned, true)
-            &&& spec_drops_kept(Some(b), b, true)
-            &&& !spec_drops_kept(Some(b), b, false)
-            &&& spec_shares(later, true)
-            &&& spec_order_after(later) == Some(b)
-            &&& spec_kept_after(later, true) is Unchanged
-            &&& !spec_drops_kept(Some(c), b, true)
-            &&& !spec_drops_kept(Some(c), b, false)
-            &&& !spec_shares(still, true)
-            &&& !spec_shares(bare, true)
-            &&& spec_kept_after(there, true) is Drop
-            &&& !spec_shares(there, true)
-            &&& spec_kept_after(there, false) is Unchanged
+            let later = ArrangedModel { kept: b, ..first };
+            let bare = ArrangedModel { shared: None, ..first };
+            let there = ArrangedModel { shared: b, ..later };
+            let pinned = ArrangedModel { top_level: false, choice: SpaceTab::Shown, ..first };
+            &&& spec_kept_after(first, b, false) == KeptModel::Keep(b->0)
+            &&& !spec_shares(first, b, false)
+            &&& !spec_shares(later, b, false)
+            &&& spec_kept_after(first, b, true) == KeptModel::Keep(b->0)
+            &&& spec_shares(first, b, true)
+            &&& spec_own_after(first, b) == b
+            &&& spec_kept_after(pinned, b, true) == KeptModel::Keep(b->0)
+            &&& !spec_shares(pinned, b, true)
+            &&& spec_drops_kept(b, b->0, true, false)
+            &&& !spec_drops_kept(b, b->0, false, false)
+            &&& spec_shares(later, b, true)
+            &&& spec_own_after(later, b) == b
+            &&& spec_kept_after(later, b, true) is Unchanged
+            &&& !spec_shares(first, a, true)
+            &&& !spec_shares(bare, None, true)
+            &&& spec_kept_after(there, b, true) is Drop
+            &&& !spec_shares(there, b, true)
+            &&& spec_kept_after(there, b, false) is Unchanged
+        }),
+{
+}
+
+/// RA-11 to RA-13, in values, two moves before an answer: a top-level space
+/// whose shared order is `b` is given `d` and then `b` again, with sharing on.
+///
+/// - `d` is kept and sent. While it is on its way, a move of another space
+///   sends nothing of this one, and keeps `d` even where the account data
+///   shows it already.
+/// - The second move keeps `b` and sends it, although `b` is what the
+///   homeserver had.
+/// - The answer to `d` changes nothing here, accepted, refused or come twice:
+///   the space has `b`.
+/// - The answer to `b` then takes the kept order away, if it was accepted. If
+///   not, `b` stays, and the next move sends it.
+/// - Given `d` once more while `b` waits, `d` is sent again, and the answer to
+///   the first `d` does not take the kept one away.
+pub proof fn lemma_ra13_two_moves_in_values(space: u64)
+    ensures
+        ({
+            let (b, d) = (Some(seq![0x62u8]), Some(seq![0x64u8]));
+            let first = ArrangedModel {
+                space,
+                top_level: true,
+                choice: SpaceTab::Automatic,
+                kept: None,
+                shared: b,
+                sent: None,
+            };
+            let second = ArrangedModel { kept: d, sent: d, ..first };
+            let seen = ArrangedModel { shared: d, ..second };
+            let third = ArrangedModel { kept: b, sent: b, ..first };
+            let refused = ArrangedModel { kept: b, shared: d, ..first };
+            &&& spec_kept_after(first, d, true) == KeptModel::Keep(d->0)
+            &&& spec_shares(first, d, true) && spec_own_after(first, d) == d
+            &&& spec_kept_after(second, d, true) is Unchanged && !spec_shares(second, d, true)
+            &&& spec_kept_after(seen, d, true) is Unchanged && !spec_shares(seen, d, true)
+            &&& spec_kept_after(second, b, true) == KeptModel::Keep(b->0)
+            &&& spec_shares(second, b, true) && spec_own_after(second, b) == b
+            &&& !spec_drops_kept(b, d->0, true, true) && !spec_drops_kept(b, d->0, false, true)
+            &&& !spec_drops_kept(b, d->0, true, false)
+            &&& spec_effective(b, d) == b
+            &&& spec_drops_kept(b, b->0, true, false) && spec_effective(None, b) == b
+            &&& !spec_drops_kept(b, b->0, false, false)
+            &&& spec_shares(refused, b, true) && spec_own_after(refused, b) == b
+            &&& spec_kept_after(third, d, true) == KeptModel::Keep(d->0)
+            &&& spec_shares(third, d, true) && spec_own_after(third, d) == d
+            &&& !spec_drops_kept(d, d->0, true, true)
         }),
 {
 }
