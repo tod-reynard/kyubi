@@ -195,7 +195,11 @@ impl Workspace {
     ) {
         match self.find_topic_link(action) {
             Ok((panel, account, href)) => {
-                self.topics.close(panel);
+                if self.topics.close(panel) {
+                    // Whatever pressed the link: a question it asks is
+                    // answered with the keys, which a composer would take.
+                    self.activate_panel(panel, window, cx);
+                }
                 self.data_revision += 1;
                 self.act_on_link(panel, account, href, window, cx);
             }

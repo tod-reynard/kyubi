@@ -59,7 +59,6 @@ use super::read_only::ReadOnly;
 use super::rows::{Keys, RoomKey};
 use super::topic::{self, Topic};
 use crate::log_events;
-use crate::markdown::SpoilerTooLong;
 
 /// One of a room's permissions: a power level that something needs, or that
 /// someone has.
@@ -1324,8 +1323,7 @@ impl Change<'_> {
             RoomEdit::Name(name) => {
                 content.insert("name".to_owned(), name.trim().into());
             }
-            RoomEdit::Topic(typed) => topic::write(&mut content, typed.trim())
-                .map_err(|SpoilerTooLong| EditAnswer::SpoilerTooLong)?,
+            RoomEdit::Topic(typed) => topic::write(&mut content, typed.trim())?,
             RoomEdit::Join(rule, rooms) => {
                 let rooms: Vec<_> = rooms
                     .iter()

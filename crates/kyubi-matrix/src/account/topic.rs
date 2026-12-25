@@ -20,6 +20,8 @@ use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::room::topic::RoomTopicEventContent;
 use serde_json::{Map, Value};
 
+use super::moderation::Failure;
+use super::room_admin::EditAnswer;
 use crate::markdown::{self, SpoilerTooLong};
 
 /// The most nodes a topic's HTML may have, and the longest it may take to
@@ -161,18 +163,20 @@ impl Held {
 ///
 /// # Errors
 ///
-/// [`SpoilerTooLong`] as [`markdown::render`] says.
-pub(super) fn write(content: &mut Map<String, Value>, typed: &str) -> Result<(), SpoilerTooLong> {
-    let sent = markdown::render(typed)?;
+/// [`EditAnswer::SpoilerTooLong`] as [`markdown::render`] says, and a failure
+/// where there is no topic to send.
+pub(super) fn write(content: &mut Map<String, Value>, typed: &str) -> Result<(), EditAnswer> {
+    let sent = markdown::render(typed).map_err(|SpoilerTooLong| EditAnswer::SpoilerTooLong)?;
     let topic = match sent.html {
         Some(html) => RoomTopicEventContent::html(sent.body, html),
         None => RoomTopicEventContent::new(sent.body),
     };
+    let Ok(Value::Object(new)) = serde_json::to_value(topic) else {
+        return Err(EditAnswer::Failed(Failure::Refused));
+    };
     // The forms' name before they were in the specification.
     content.remove("org.matrix.msc3765.topic");
-    if let Ok(Value::Object(new)) = serde_json::to_value(topic) {
-        content.extend(new);
-    }
+    content.extend(new);
     Ok(())
 }
 

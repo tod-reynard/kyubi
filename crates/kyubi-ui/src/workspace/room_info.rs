@@ -292,7 +292,14 @@ impl Workspace {
     ) {
         let RoomInfoEvent::Read { room, details } = event;
         if let Some(held) = self.room_info.rooms.get_mut(&(account, room)) {
-            *held = details.map_or(Followed::Unknown, Followed::Read);
+            let was = std::mem::replace(held, details.map_or(Followed::Unknown, Followed::Read));
+            let same = match (&was, &*held) {
+                (Followed::Read(was), Followed::Read(now)) => was.topic == now.topic,
+                _ => true,
+            };
+            if !same {
+                self.mask_topic((account, room));
+            }
             self.data_revision += 1;
             cx.notify();
         }
@@ -304,6 +311,11 @@ impl Workspace {
             Followed::Read(details) => Some(details),
             Followed::Asked | Followed::Unknown => None,
         }
+    }
+
+    /// Whether the actor is asked what (account, room) is, answered or not.
+    pub(super) fn follows_room(&self, account: usize, room: RoomKey) -> bool {
+        self.room_info.rooms.contains_key(&(account, room))
     }
 
     /// Whether the focused room info view has an address to copy.

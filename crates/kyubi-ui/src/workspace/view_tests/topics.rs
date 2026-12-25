@@ -341,3 +341,115 @@ fn the_card_leads_to_the_topics_field(cx: &mut TestAppContext) {
     let odd = field(cx);
     assert!(!odd.1, "{odd:?}");
 }
+
+/// A link pressed in the card takes the keys from the composer, as one in a
+/// message does: `enter` answers its question and sends no draft. That holds
+/// for the card of a panel without the focus, which the press brings forward.
+#[gpui::test]
+fn a_link_in_the_card_has_the_keys_for_its_question(cx: &mut TestAppContext) {
+    let (workspace, cx, p) = open(cx);
+    read(&workspace, cx, Some(rich()), false);
+    cx.dispatch_action(crate::accounts::FocusComposer);
+    cx.run_until_parked();
+    cx.simulate_input("not yet");
+    let draft = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            let composer = ws.composers.get(&p).expect("a composer");
+            composer.read(cx).value().to_string()
+        })
+    };
+    let press_link = |cx: &mut VisualTestContext| {
+        draw(cx);
+        let link = format!("kyubi.panel.timeline.{p}.topic_text.link.0");
+        let at = drawn(cx, &link, "");
+        click(cx, at);
+    };
+    let at = drawn(cx, "kyubi.panel.timeline.", ".topic");
+    click(cx, at);
+    assert_eq!(state(&workspace, cx, p), (true, true));
+    press_link(cx);
+    assert_eq!(state(&workspace, cx, p), (false, false));
+    assert!(asks(&workspace, cx));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(cx.opened_url().as_deref(), Some(HREF));
+    assert_eq!(draft(cx), "not yet", "nothing was sent");
+
+    // From another panel.
+    cx.dispatch_action(topic::ShowTopic);
+    cx.dispatch_action(crate::actions::SplitRight);
+    cx.run_until_parked();
+    let focused = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw())
+    };
+    assert_ne!(focused(cx), p);
+    assert!(state(&workspace, cx, p).0, "the card stays open");
+    press_link(cx);
+    assert_eq!(focused(cx), p);
+    assert!(asks(&workspace, cx));
+}
+
+/// Another topic is masked again, and the room list's plain text, which may
+/// say what a spoiler hides, stands in for no topic.
+#[gpui::test]
+fn a_spoiler_is_shown_only_when_it_was_asked_for(cx: &mut TestAppContext) {
+    let (workspace, cx, p) = open(cx);
+    workspace.update(cx, |ws, _| {
+        let model = ws.accounts.get_mut(0).expect("an account");
+        for entry in model.rooms.iter_mut() {
+            entry.topic = Some("The end: rain".into());
+        }
+    });
+    let line = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            ws.topic_text(0, RoomKey(1)).map(str::to_owned)
+        })
+    };
+    assert_eq!(line(cx), None, "not read yet");
+    read(&workspace, cx, Some(rich()), false);
+    assert!(line(cx).is_some_and(|line| !line.contains("end: rain")));
+
+    cx.dispatch_action(topic::ShowTopic);
+    cx.dispatch_action(topic::ToggleSpoilers::default());
+    cx.run_until_parked();
+    let revealed = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let topics = &workspace.read(cx).topics;
+            topics.revealed(p, (0, RoomKey(1)))
+        })
+    };
+    read(&workspace, cx, Some(rich()), false);
+    assert!(revealed(cx), "the same topic");
+    let other = formatted("Next", "Next: <span data-mx-spoiler>snow</span>");
+    read(&workspace, cx, Some(other), false);
+    assert!(!revealed(cx));
+}
+
+/// The keys go to the topic's field only for as long as the user waits for
+/// it: a room read after they went elsewhere moves nothing later.
+#[gpui::test]
+fn the_field_takes_no_keys_once_the_user_went_elsewhere(cx: &mut TestAppContext) {
+    let (workspace, cx, p) = open(cx);
+    read(&workspace, cx, Some(rich()), true);
+    cx.dispatch_action(topic::Edit);
+    cx.run_until_parked();
+    let managing = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+    assert_ne!(managing, p);
+    let go = |cx: &mut VisualTestContext, panel| {
+        cx.dispatch_action(crate::actions::ActivatePanel { panel });
+        cx.run_until_parked();
+    };
+    cx.dispatch_action(crate::actions::SplitRight);
+    cx.run_until_parked();
+    manage(&workspace, cx, Some(rich()), 100);
+    go(cx, managing);
+    manage(&workspace, cx, Some(formatted("Tea", "<b>Tea</b>")), 100);
+    let writing = cx.update(|window, cx| {
+        let ws = workspace.read(cx);
+        let state = ws.manage.panel(managing).expect("the Manage view");
+        gpui::Focusable::focus_handle(&state.topic, cx).is_focused(window)
+    });
+    assert!(!writing);
+}

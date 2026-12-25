@@ -983,6 +983,7 @@ impl Workspace {
             return;
         };
         let mut outcome = event.outcome;
+        let mut masked = false;
         // A list that could not be read this time is shown as it last was,
         // and the changes to it wait; a save reads it again itself.
         if let (Some(Ok(was)), Ok(now)) = (held.take(), &mut outcome) {
@@ -995,9 +996,14 @@ impl Workspace {
             // The same topic keeps what was made of it to draw it.
             if now.topic == was.topic {
                 now.topic = was.topic;
+            } else {
+                masked = true;
             }
         }
         *held = Some(outcome);
+        if masked {
+            self.mask_topic(at);
+        }
         for state in self.manage.panels.values_mut().filter(|s| s.at == at) {
             state.stale = true;
         }
@@ -1015,7 +1021,10 @@ impl Workspace {
             return;
         };
         let mut name = admin.name.clone().unwrap_or_default();
-        let (mut topic, whole) = admin.topic.as_ref().map_or((String::new(), true), |topic| {
+        // Who may not write it is shown the topic itself.
+        let topic = admin.topic.as_ref();
+        let topic = topic.filter(|_| admin.refuses(state.at.1, EditKind::Topic).is_none());
+        let (mut topic, whole) = topic.map_or((String::new(), true), |topic| {
             let html = topic.html.as_deref();
             let hides = html.is_some_and(may_hold_spoiler);
             topic_draft(&topic.typed, html, hides, &topic.text)
@@ -1059,6 +1068,9 @@ impl Workspace {
         self.relist(panel, cx);
         if self.layout.focused_panel().raw() == panel {
             self.write_topic_now(window, cx);
+        } else if let Some(state) = self.manage.panels.get_mut(&panel) {
+            // The user went elsewhere: the keys are not moved later.
+            state.writes_topic = false;
         }
     }
 

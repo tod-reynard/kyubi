@@ -12,8 +12,8 @@
 //!
 //! What a topic says comes from the account's actor, which follows the
 //! rooms of open timelines as it does those of room info views
-//! (`room_info.rs`). Until it has answered, the room list's plain text is
-//! shown.
+//! (`room_info.rs`). Until it has answered, no topic is shown: the room
+//! list's plain text may say what a spoiler hides.
 
 use std::collections::{HashMap, HashSet};
 
@@ -156,10 +156,12 @@ impl Workspace {
     }
 
     /// What the topic of (`account`, `room`) says, without formatting: as
-    /// its actor read it, and until then as the room list has it.
+    /// its actor read it, or, of a room it does not follow, as the room list
+    /// has it.
     pub(super) fn topic_text(&self, account: usize, room: RoomKey) -> Option<&str> {
         let text = match self.room_details(account, room) {
             Some(details) => &*details.topic.as_ref()?.text,
+            None if self.follows_room(account, room) => return None,
             None => Self::timeline_entry(self.accounts.get(account)?, room)?
                 .topic
                 .as_deref()?
@@ -227,6 +229,14 @@ impl Workspace {
             .revealed
             .retain(|(panel, account, room)| shown.get(panel) == Some(&(*account, *room)));
         self.parse_topics(cx);
+    }
+
+    /// Masks the spoilers of the topic of `at` again: it has another one,
+    /// which nobody chose to see.
+    pub(super) fn mask_topic(&mut self, at: (usize, RoomKey)) {
+        self.topics
+            .revealed
+            .retain(|(_, account, room)| (*account, *room) != at);
     }
 
     /// `timeline::ShowTopic`: opens the focused panel's card, or closes it.
@@ -450,6 +460,12 @@ impl Workspace {
         };
         let body = div()
             .id(SharedString::from(format!("{id}.body")))
+            // As a press on a message does: a link's question and a copy of
+            // the selection need the keys here. The card lies over the panel,
+            // which does not see the press.
+            .capture_any_mouse_down(cx.listener(move |this, _, window, cx| {
+                this.activate_panel(p, window, cx);
+            }))
             .child(div().pr(scaled(10.)).child(said));
         let scroll = format!("{id}.scroll");
         Some(

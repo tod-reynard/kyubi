@@ -5420,7 +5420,9 @@ palette).
 | `pagedown` / `pageup` | the messages, while the card is open | scroll it (`topic::ScrollDown`, `topic::ScrollUp`) |
 
 - **It takes no keys** from the messages or the composer, and has at
-  most three fifths of the panel's height; a longer topic scrolls.
+  most three fifths of the panel's height; a longer topic scrolls. A
+  press on the topic's text gives them to the panel, as one on a message
+  does, so that `enter` answers the question of a link.
 - **Formatting is drawn as in a message**, here, in the
   [room info](#room-info) and, for whoever cannot change it, in the
   [Manage view](#manage-view). A spoiler is masked until it is pressed
@@ -5428,6 +5430,9 @@ palette).
   as one in a message does (`topic::OpenLink`), with its question in the
   same panel; hint mode reaches both. A custom emoji is its name, and
   nothing is fetched.
+- **What a spoiler hides stays hidden.** The header shows no topic until
+  the account's actor has read it, for the room list's plain text may
+  give it away, and another topic is masked again.
 - **Its buttons** lead to the room info and, where the account may
   change the topic, to the field that does: `topic::Edit` ("Change the
   topic" in the palette) opens the Manage view with the keys there.
