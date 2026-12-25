@@ -28870,7 +28870,11 @@ matrix-sdk-base, read in their source at 0.20.1 on 2026-12-22:
   knocked. It takes a "forbidden" answer as left and sets the room's
   state to left at once. For a room that was an invitation it also sends
   `/forget`, and, when the client counts the room as a direct chat,
-  writes `m.direct` without it (`Room::forget`). A request the actor
+  writes `m.direct` without it (`Room::forget`). In 0.20.1 that
+  `/forget` is followed by a fault in the event cache (B753), so for an
+  invitation the actor sends the same requests itself, for that one
+  room, and sets the room's state to left: `WithTheSdk` is allowed only
+  where the SDK would leave no other room either. A request the actor
   sends itself (`ThisRoomOnly`) does none of these: the room stays as it
   is until the next sync, is not forgotten, and stays in `m.direct`.
 - That the next sync brings the new membership after the actor's own
