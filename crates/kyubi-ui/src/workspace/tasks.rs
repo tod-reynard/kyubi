@@ -41,6 +41,7 @@ use kyubi_core::tasks::{
 };
 use kyubi_matrix::account::moderation::{Failure, Stopper, Way, Ways};
 use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::reason::Reason;
 
 use super::acting::{Target, counted};
 use super::command_line::sentence;
@@ -216,12 +217,16 @@ pub(super) enum What {
     People {
         act: Act,
         /// The reason that was given.
-        reason: String,
+        reason: Option<Reason>,
         /// Whether the list came from a pattern.
         pattern: bool,
     },
     /// It joins, leaves or changes rooms.
-    Rooms(room_commands::Act),
+    Rooms {
+        act: room_commands::Act,
+        /// The reason that was given for a join or a leave.
+        reason: Option<Reason>,
+    },
     /// It saves settings of this room, and of the rooms of its space.
     Settings(RoomKey),
     /// It sends a message, or a file, to several rooms.
@@ -236,7 +241,7 @@ impl What {
     const fn kind(&self) -> Kind {
         match self {
             Self::People { .. } => Kind::People,
-            Self::Rooms(_) => Kind::Rooms,
+            Self::Rooms { .. } => Kind::Rooms,
             Self::Settings(_) => Kind::Settings,
             Self::Broadcast { .. } => Kind::Broadcast,
             Self::Save { .. } => Kind::Save,
@@ -587,6 +592,8 @@ pub(super) const fn failed_item(failure: Failure) -> Item {
     match failure {
         Failure::Unclear => Item::Unclear,
         Failure::Stopped => Item::NotSent,
+        // The invitation is out.
+        Failure::ReasonNotSent => Item::Done,
         Failure::UnknownRoom
         | Failure::UnknownPerson
         | Failure::Unreadable
@@ -594,6 +601,9 @@ pub(super) const fn failed_item(failure: Failure) -> Item {
         | Failure::TooManyTries
         | Failure::Refused
         | Failure::HistoryUnshared
+        // A question that opens again has the reason to take away.
+        | Failure::ReasonForInvitation
+        | Failure::ReasonForJoined
         | Failure::HeldBack(_) => Item::Failed,
     }
 }
@@ -690,7 +700,8 @@ fn several(mut rooms: impl Iterator<Item = RoomKey>) -> bool {
     rooms.any(|room| Some(room) != first)
 }
 
-/// How a step stands, in words; with why where that is known.
+/// How a step stands, in words; with why where that is known, or what a step
+/// that was done left out.
 pub(super) fn step_words(item: Item, over: Option<Over>, why: Option<&str>) -> String {
     let state = match item {
         Item::Waiting => "Waiting",
@@ -703,7 +714,7 @@ pub(super) fn step_words(item: Item, over: Option<Over>, why: Option<&str>) -> S
         Item::NotSent => "Not sent",
     };
     match why {
-        Some(why) if !matches!(item, Item::Waiting | Item::Out | Item::Done) => why.to_owned(),
+        Some(why) if !matches!(item, Item::Waiting | Item::Out) => why.to_owned(),
         _ => state.to_owned(),
     }
 }
@@ -1074,7 +1085,7 @@ impl Workspace {
         match task.what {
             What::Broadcast { .. } => self.end_broadcast(id, cx),
             What::Save { .. } => self.give_up_save(id, cx),
-            What::People { .. } | What::Rooms(_) | What::Settings(_) | What::Images(_) => {}
+            What::People { .. } | What::Rooms { .. } | What::Settings(_) | What::Images(_) => {}
         }
         self.task_moved(id, cx);
     }
@@ -1142,7 +1153,7 @@ impl Workspace {
                     account,
                     act: *act,
                     targets,
-                    reason: reason.clone(),
+                    reason: reason.as_ref().map_or("", Reason::text).to_owned(),
                     pattern: *pattern,
                     yes: false,
                     choose: true,
@@ -1151,14 +1162,14 @@ impl Workspace {
                 };
                 self.act_on_the_rest(id, wanted, window, cx);
             }
-            What::Rooms(act) => {
+            What::Rooms { act, reason } => {
                 let rooms = left
                     .filter_map(|step| match &step.about {
                         About::Room(which) => Some(which.clone()),
                         _ => None,
                     })
                     .collect();
-                let (Some(account), act) = (task.account, act.clone()) else {
+                let (Some(account), act) = (task.account, (act.clone(), reason.clone())) else {
                     return;
                 };
                 self.ask_about_the_rest(id, account, act, rooms, window, cx);
@@ -1340,7 +1351,7 @@ impl Workspace {
                     Act::SetLevel(_) => format!("Change the role of {who} in {place}"),
                 }
             }
-            What::Rooms(act) => {
+            What::Rooms { act, .. } => {
                 let rooms = counted(steps, "room", "rooms");
                 match act {
                     room_commands::Act::Join => format!("Join {rooms}"),

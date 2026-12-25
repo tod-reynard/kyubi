@@ -15,6 +15,8 @@
 //!   sanitizer;
 //! - [`markdown`]: what a draft is sent as, and where its markup stands
 //!   (D180);
+//! - [`markdown_file`]: a received Markdown file as HTML, within bounds, for
+//!   the same sanitizer (D571);
 //! - [`room`]: the invite without MSC4268's history share (Q70);
 //! - [`typed_links`]: the links typed as plain text (D266, D269).
 //!
@@ -29,6 +31,8 @@ pub mod html;
 pub mod key_pool;
 pub mod log_events;
 pub mod markdown;
+pub mod markdown_file;
+pub mod reason;
 pub mod room;
 pub mod storage;
 pub mod typed_links;

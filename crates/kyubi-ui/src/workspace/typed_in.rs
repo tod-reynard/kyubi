@@ -93,6 +93,7 @@ impl Workspace {
             && let Some(composer) = self.composer_at(typed.at)
         {
             composer.update(cx, |state, cx| state.set_value("", window, cx));
+            self.vim.refilled(composer.entity_id());
             typed.held = DraftText::default();
         }
         typed

@@ -13,12 +13,16 @@ use eyeball_im::VectorDiff;
 use gpui::{Entity, EntityInputHandler as _, TestAppContext, VisualTestContext};
 use gpui_base::input::TextareaState;
 use kyubi_core::layout::{OpenKind, PanelId};
+use kyubi_core::replied::Stage;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, SendError};
 use kyubi_matrix::account::drafts::{
-    Answers, Draft, DraftCommand, DraftPlace, Drafts, StoredReply,
+    Answers, Draft, DraftCommand, DraftPlace, Drafts, FoundReply, StoredReply,
 };
 use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo};
-use kyubi_matrix::account::rows::{RoomKey, RowKey, RowPool, Shield, UserKey};
+use kyubi_matrix::account::quotes::{DraftQuote, QuoteAnswer, QuoteCommand};
+use kyubi_matrix::account::rows::{
+    QuoteShown, Quoted, ReplyPreview, RoomKey, RowKey, RowPool, Shield, TimelineRow, UserKey,
+};
 use kyubi_matrix::account::send_as::Target;
 use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_matrix::storage::AcctId;
@@ -38,8 +42,8 @@ struct Asked {
     stored: Vec<(DraftPlace, Option<Draft>)>,
     /// How often a stored draft's message was looked for.
     looked: usize,
-    /// The row it is found at.
-    row: Option<RowKey>,
+    /// Where it is found.
+    found: Option<FoundReply>,
     /// Whether the store takes nothing.
     full: bool,
     /// The messages sent.
@@ -52,6 +56,10 @@ struct Asked {
     asks: bool,
     /// The row another account's keys decrypted.
     pooled: Option<RowKey>,
+    /// The replied-to messages asked for, and whether by a press.
+    quotes: Vec<(u64, bool)>,
+    /// The answer owed to the turn among them.
+    quote_owed: Option<oneshot::Sender<QuoteAnswer>>,
 }
 
 /// An account that keeps what it is asked.
@@ -83,7 +91,15 @@ impl AccountHandle for Keeping {
             }
             Command::Drafts(DraftCommand::FindReply { done, .. }) => {
                 asked.looked += 1;
-                let _answered = done.send(asked.row);
+                let _answered = done.send(asked.found.clone());
+            }
+            Command::Quotes(QuoteCommand::Turn { quote, done }) => {
+                asked.quotes.push((quote, false));
+                asked.quote_owed = Some(done);
+            }
+            Command::Quotes(QuoteCommand::Press { quote, done }) => {
+                asked.quotes.push((quote, true));
+                let _answered = done.send(QuoteAnswer::Answered);
             }
             Command::Drafts(DraftCommand::Settle { done }) => {
                 let _answered = done.send(true);
@@ -148,6 +164,15 @@ const ROOM: DraftPlace = DraftPlace {
 };
 
 impl<'a> Window<'a> {
+    /// The account says that a message a draft answers has changed.
+    fn quotes_changed(&mut self) {
+        self.workspace.update(self.cx, |ws, cx| {
+            ws.drafts.quotes_changed(0, RoomKey(1));
+            cx.notify();
+        });
+        self.cx.run_until_parked();
+    }
+
     fn new(cx: &'a mut TestAppContext) -> Self {
         let acct = AcctId::new_random();
         let asked = Arc::<Mutex<Asked>>::default();
@@ -454,13 +479,6 @@ fn a_stored_reply_waits_for_its_message(cx: &mut TestAppContext) {
     };
     w.answer(Some(vec![(ROOM, stored.clone())]));
     assert_eq!(w.asked().looked, 0, "no row is loaded");
-    let push = |keys: &[u64]| {
-        keys.iter()
-            .map(|key| VectorDiff::PushFront {
-                value: message_row(*key, false),
-            })
-            .collect()
-    };
     feed(&w.workspace, w.cx, push(&[3]));
     assert_eq!(w.asked().looked, 1);
     assert_eq!(w.reply_to(panel), None);
@@ -480,7 +498,7 @@ fn a_stored_reply_waits_for_its_message(cx: &mut TestAppContext) {
     changed.text = "yes!".into();
     assert_eq!(w.stored(), [(ROOM, Some(changed))]);
 
-    w.asked().row = Some(RowKey(2));
+    w.asked().found = Some(FoundReply::Row(RowKey(2)));
     feed(&w.workspace, w.cx, push(&[2]));
     assert_eq!(w.reply_to(panel), Some(RowKey(2)));
     w.rest();
@@ -665,7 +683,7 @@ fn a_found_message_leaves_a_composition_alone(cx: &mut TestAppContext) {
         state.replace_and_mark_text_in_range(None, "にほん", None, window, cx);
     });
     w.cx.run_until_parked();
-    w.asked().row = Some(RowKey(2));
+    w.asked().found = Some(FoundReply::Row(RowKey(2)));
     let row = VectorDiff::PushFront {
         value: message_row(2, false),
     };
@@ -692,7 +710,7 @@ fn a_kept_reply_to_a_pooled_message_asks(cx: &mut TestAppContext) {
         answers: StoredReply::of("$earlier:example.org").map(Answers::Stored),
     };
     w.answer(Some(vec![(ROOM, stored)]));
-    w.asked().row = Some(RowKey(2));
+    w.asked().found = Some(FoundReply::Row(RowKey(2)));
     w.asked().pooled = Some(RowKey(2));
     let mut pooled = message_row(2, false);
     pooled.pool = Some(RowPool::Shown {
@@ -734,6 +752,189 @@ fn a_kept_reply_to_a_pooled_message_asks(cx: &mut TestAppContext) {
     send(&mut w);
     assert_eq!(w.asked().replies, [(RowKey(2), true)]);
     assert_eq!(w.text(again), "");
+}
+
+/// The rows `keys`, each put before the ones that are there.
+fn push(keys: &[u64]) -> Vec<VectorDiff<TimelineRow>> {
+    keys.iter()
+        .map(|key| VectorDiff::PushFront {
+            value: message_row(*key, false),
+        })
+        .collect()
+}
+
+/// What the account has found of the message a stored draft answers, which
+/// no row stands for.
+fn quote(shown: QuoteShown, by: Option<(AcctId, RoomKey)>) -> FoundReply {
+    let stage = match shown {
+        QuoteShown::Loading => Stage::NotAsked,
+        QuoteShown::Failed => Stage::Failed,
+        QuoteShown::Deleted => Stage::Deleted,
+        QuoteShown::Refused => Stage::Refused,
+        QuoteShown::Pooled | QuoteShown::Undecryptable => Stage::Undecryptable,
+        QuoteShown::Own | QuoteShown::Ignored => Stage::Readable,
+    };
+    let named = matches!(
+        shown,
+        QuoteShown::Own | QuoteShown::Pooled | QuoteShown::Undecryptable
+    );
+    FoundReply::Quote(DraftQuote {
+        row: RowKey(900),
+        preview: Arc::new(ReplyPreview {
+            quoted: Some(Quoted { number: 4, stage }),
+            shown,
+            sender_name: if named { "Dave" } else { "" }.to_owned(),
+            by,
+            ..ReplyPreview::default()
+        }),
+    })
+}
+
+/// A draft that answers a message its timeline has not loaded is sent as
+/// that reply once the account has found it, and not before; where it
+/// cannot be answered, it stays and the window says why (D692).
+#[gpui::test]
+fn a_reply_that_waits_is_sent_once_its_message_is_found(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    let panel = w.open(OpenKind::Target);
+    let stored = Draft {
+        text: "yes".into(),
+        answers: StoredReply::of("$earlier:example.org").map(Answers::Stored),
+    };
+    w.answer(Some(vec![(ROOM, stored)]));
+    feed(&w.workspace, w.cx, push(&[1]));
+    w.typed("!");
+    for (shown, why) in [
+        (QuoteShown::Loading, "still loading"),
+        (QuoteShown::Failed, "could not be loaded"),
+        (QuoteShown::Refused, "does not exist"),
+        (QuoteShown::Ignored, "someone you ignore"),
+        (QuoteShown::Deleted, "was deleted"),
+    ] {
+        w.asked().found = Some(quote(shown, None));
+        w.quotes_changed();
+        w.cx.dispatch_action(composer::Send::default());
+        w.cx.run_until_parked();
+        assert_eq!(w.asked().sent, []);
+        let workspace = &w.workspace;
+        let status = w.cx.update(|_, cx| {
+            let status = workspace.read(cx).status.as_ref();
+            status.map(|status| status.text().to_string())
+        });
+        let status = status.unwrap_or_default();
+        assert!(status.contains(why), "{status}");
+    }
+    assert_eq!(w.text(panel), "yes!", "the draft stays");
+
+    w.asked().found = Some(quote(QuoteShown::Own, None));
+    w.quotes_changed();
+    w.cx.dispatch_action(composer::Send::default());
+    w.cx.run_until_parked();
+    assert_eq!(w.asked().replies, [(RowKey(900), false)]);
+    assert_eq!(w.text(panel), "");
+    // It answers nothing any more.
+    w.typed("next");
+    w.cx.dispatch_action(composer::Send::default());
+    w.cx.run_until_parked();
+    assert_eq!(w.asked().replies.len(), 1);
+    assert_eq!(w.asked().sent.len(), 2);
+}
+
+/// The message may be loaded while the reply to it is on its way: the draft
+/// is answered for all the same.
+#[gpui::test]
+fn a_message_loaded_while_its_reply_is_sent_is_answered(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    let panel = w.open(OpenKind::Target);
+    let stored = Draft {
+        text: "yes".into(),
+        answers: StoredReply::of("$earlier:example.org").map(Answers::Stored),
+    };
+    w.answer(Some(vec![(ROOM, stored)]));
+    w.asked().found = Some(quote(QuoteShown::Own, None));
+    feed(&w.workspace, w.cx, push(&[1]));
+    w.asked().owed = Some(Vec::new());
+    w.cx.dispatch_action(composer::Send::default());
+    w.cx.run_until_parked();
+    w.asked().found = Some(FoundReply::Row(RowKey(2)));
+    let row = VectorDiff::PushFront {
+        value: message_row(2, false),
+    };
+    feed(&w.workspace, w.cx, vec![row]);
+    assert_eq!(w.reply_to(panel), Some(RowKey(2)));
+    let owed = w.asked().owed.take().expect("the answers owed");
+    for done in owed {
+        let _answered = done.send(Ok(()));
+    }
+    w.cx.run_until_parked();
+    assert_eq!(w.asked().replies, [(RowKey(900), false)]);
+    assert_eq!((w.text(panel), w.reply_to(panel)), (String::new(), None));
+}
+
+/// Another account's keys decrypted the message: the reply asks first, and
+/// goes once the user has said yes (D46).
+#[gpui::test]
+fn a_reply_that_waits_for_a_pooled_message_asks(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    let panel = w.open(OpenKind::Target);
+    let stored = Draft {
+        text: "yes".into(),
+        answers: StoredReply::of("$earlier:example.org").map(Answers::Stored),
+    };
+    w.answer(Some(vec![(ROOM, stored)]));
+    let by = (AcctId::new_random(), RoomKey(1));
+    w.asked().found = Some(quote(QuoteShown::Pooled, Some(by)));
+    w.asked().pooled = Some(RowKey(900));
+    feed(&w.workspace, w.cx, push(&[1]));
+    w.typed("!");
+    let send = |w: &mut Window<'_>| {
+        w.cx.dispatch_action(composer::Send::default());
+        w.cx.run_until_parked();
+    };
+    let asks = |w: &mut Window<'_>| {
+        let workspace = &w.workspace;
+        w.cx.update(|_, cx| {
+            let ui = workspace.read(cx).timeline_ui.get(&panel.raw());
+            ui.is_some_and(|ui| ui.confirm.is_some())
+        })
+    };
+    send(&mut w);
+    assert_eq!(w.asked().sent, []);
+    assert!(asks(&mut w));
+    w.cx.dispatch_action(crate::accounts::pooled_row::Cancel);
+    w.cx.run_until_parked();
+    send(&mut w);
+    assert!(asks(&mut w), "it asks again after no");
+    w.cx.dispatch_action(crate::accounts::pooled_row::Continue);
+    w.cx.run_until_parked();
+    send(&mut w);
+    assert_eq!(w.asked().replies, [(RowKey(900), true)]);
+    assert_eq!(w.text(panel), "");
+}
+
+/// The message a draft answers is asked for when its composer is on screen,
+/// and *Try again* stands beside it after a failure.
+#[gpui::test]
+fn the_message_a_draft_answers_is_asked_for(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    let panel = w.open(OpenKind::Target);
+    let stored = Draft {
+        text: "yes".into(),
+        answers: StoredReply::of("$earlier:example.org").map(Answers::Stored),
+    };
+    w.answer(Some(vec![(ROOM, stored)]));
+    w.asked().found = Some(quote(QuoteShown::Loading, None));
+    feed(&w.workspace, w.cx, push(&[1]));
+    w.quotes_changed();
+    assert_eq!(w.asked().quotes, [(4, false)], "its turn came at once");
+    w.asked().found = Some(quote(QuoteShown::Failed, None));
+    w.quotes_changed();
+    // What came of it is said before the turn is answered.
+    w.asked().quote_owed = None;
+    w.cx.run_until_parked();
+    let id = format!("kyubi.panel.timeline.{}.reply.retry", panel.raw());
+    super::click(w.cx, Box::leak(id.into_boxed_str()));
+    assert_eq!(w.asked().quotes, [(4, false), (4, true)]);
 }
 
 /// A write that failed is tried again by itself.

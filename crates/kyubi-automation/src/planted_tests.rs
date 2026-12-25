@@ -53,7 +53,7 @@ use kyubi_matrix::storage::{
     SecretStore, StateKey, StoreKey,
 };
 use kyubi_settings::SettingGroup;
-use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::groups::Keymap;
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{Options, Settings};
 use kyubi_ui::Stage;
@@ -1140,7 +1140,7 @@ impl World {
             cx.set_global(LogRingGlobal(log()));
             cx.set_reduce_motion(true);
             let withheld = kyubi_ui::notify::Delivery::Withheld;
-            kyubi_ui::init(cx, withheld, KeymapPreset::default());
+            kyubi_ui::init(cx, withheld, Keymap::default());
             let modules = Modules::freeze([&Telling as &'static dyn FeatureModule]);
             kyubi_ui::features::install(modules, cx);
         });

@@ -10,8 +10,9 @@
 //! dialog, under the name the core gives it. Until the dialog opens the
 //! message says that the file is being fetched, and the same action gives it
 //! up. `media::Open` does what the core answers for the message
-//! (`kyubi_core::received::message_opens`): an image opens the viewer
-//! (`media_viewer.rs`), another file is saved, and a link opens.
+//! (`kyubi_core::received::message_opens`): an image and a file that claims to
+//! be text open in the viewer (`media_viewer.rs`), another file is saved, and
+//! a link opens.
 //!
 //! No path is logged, put in a snapshot or kept, but for the folder saved to
 //! last, until kyubi closes.
@@ -42,12 +43,15 @@ use super::rich_rows::HIDDEN_LINK;
 use super::rich_rows::actions::OpenLink;
 use super::status::StatusLine;
 use super::tasks::{About, What};
+use super::texts::claims_text;
 use crate::a11y::Pressable as _;
 use crate::assets::{Icon, icon};
 use crate::theme::{RADIUS_CONTROL, scaled};
 
 /// The widest a file's card is drawn, in design pixels.
 const CARD: f32 = 360.;
+/// The same of one that shows the file's first lines.
+const TEXT_CARD: f32 = 560.;
 /// How many files a window saves at once: each is held in memory whole until
 /// it is written, also while its dialog waits for the user.
 const AT_ONCE: usize = 8;
@@ -92,7 +96,8 @@ pub mod actions {
         }
     }
 
-    /// Open what a message holds: its image in the media viewer; or else save
+    /// Open what a message holds: its image or its text file in the media
+    /// viewer; or else save
     /// its file; or else open its first link. With no arguments, the selected
     /// message's.
     #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
@@ -279,10 +284,11 @@ impl Workspace {
 
     /// What `media::Open` does with the selected message.
     fn opens(&self, panel: PanelId, row: &TimelineRow) -> Opens {
-        let file = match file_of(row).map(|file| file.kind) {
+        let file = match file_of(row) {
             None => MessageFile::None,
-            Some(FileKind::Image) => MessageFile::Image,
-            Some(FileKind::Video | FileKind::Audio | FileKind::File) => MessageFile::Other,
+            Some(file) if file.kind == FileKind::Image => MessageFile::Image,
+            Some(file) if claims_text(file) => MessageFile::Text,
+            Some(_) => MessageFile::Other,
         };
         message_opens(file, self.find_link(&first_link(panel, row.key)).is_ok())
     }
@@ -400,6 +406,7 @@ impl Workspace {
                 {
                     this.task_heard(saving.listed, 0, Item::Failed, None, cx);
                 }
+                this.file_came(place);
                 match outcome {
                     Some(status) => this.say(status, cx),
                     None => this.moved(cx),
@@ -486,7 +493,9 @@ impl Workspace {
         }
     }
 
-    /// The card of row `key`'s file.
+    /// The card of row `key`'s file. One that claims to be text shows its
+    /// first lines where they are here, and opens the file where it is
+    /// pressed (D570).
     fn file_card(
         &self,
         p: u64,
@@ -499,24 +508,48 @@ impl Workspace {
         let words = card_words(file, step);
         let view = self.preview_view(p);
         let id = format!("kyubi.panel.{view}.{p}.row.{}", key.0);
-        div()
+        let opens = claims_text(file);
+        let text = opens
+            .then(|| self.card_text((account, room), file))
+            .flatten();
+        let card = div()
             .id(SharedString::from(format!("file-{p}-{}", key.0)))
             .debug_selector(|| format!("file-{p}-{}", key.0))
-            .role(Role::Group)
-            .aria_label(format!("{}, {words}", file.name))
-            .accessibility_id(format!("{id}.file"))
-            .w(scaled(CARD))
+            .w(scaled(if text.is_some() { TEXT_CARD } else { CARD }))
             .max_w_full()
+            .rounded(RADIUS_CONTROL)
+            .border_1()
+            .border_color(t.divider)
+            .bg(t.surface_raised)
+            .overflow_hidden();
+        let label = format!("{}, {words}", file.name);
+        let card = if opens {
+            let open = actions::Open {
+                panel: Some(p),
+                row: Some(key.0),
+            };
+            let hover = t.border;
+            card.role(Role::Button)
+                .aria_label(format!("Open {label}"))
+                .cursor_pointer()
+                .hover(move |d| d.border_color(hover))
+                .pressable(format!("{id}.file"), move |_, window, cx| {
+                    cx.stop_propagation();
+                    window.dispatch_action(Box::new(open.clone()), cx);
+                })
+        } else {
+            card.role(Role::Group)
+                .aria_label(label)
+                .accessibility_id(format!("{id}.file"))
+        };
+        let head = div()
+            .w_full()
             .flex()
             .flex_row()
             .items_center()
             .gap(scaled(10.))
             .px(scaled(10.))
             .py(scaled(7.))
-            .rounded(RADIUS_CONTROL)
-            .border_1()
-            .border_color(t.divider)
-            .bg(t.surface_raised)
             .child(icon(Icon::File, 20.).text_color(t.text_muted))
             .child(
                 div()
@@ -540,8 +573,8 @@ impl Workspace {
             .children(self.focus_handles.get(&p).map(|focus| {
                 let act = Box::new(actions::Save::default());
                 self.save_button(p, key, step, format!("{id}.file.save"), focus.clone(), act)
-            }))
-            .into_any_element()
+            }));
+        card.child(head).children(text).into_any_element()
     }
 
     /// The button that saves the file of row `key` of panel `p`, or gives it
@@ -687,6 +720,7 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::{FileKind, RowFile, Step, card_words, for_macos};
+    use kyubi_core::text_file::TextClaim;
     use kyubi_matrix::account::downloads::FileKey;
 
     /// GPUI's rule, and names it leaves alone.
@@ -718,6 +752,7 @@ mod tests {
             name: "notes.txt".into(),
             bytes,
             captioned: false,
+            text: TextClaim::Nothing,
         };
         let words = |kind, bytes| card_words(&file(kind, bytes), None);
         assert_eq!(words(FileKind::File, Some(2_300)), "File, 2 kB");

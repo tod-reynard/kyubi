@@ -14,6 +14,7 @@ use std::time::Duration;
 use eyeball_im::{Vector, VectorDiff};
 use gpui::{Entity, Focusable as _, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_core::layout::Region;
+use kyubi_core::levels::{Level, LevelFrom, RoomLevel};
 use kyubi_core::notify::{ContentLevel, NotifySettings, SharedEvent};
 use kyubi_core::quiet::Mute;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command};
@@ -35,7 +36,7 @@ use super::super::quiet::NO_HOURS;
 use super::super::stage_tests::{Config, connect, show, staged};
 use super::super::{PanelKind, Workspace};
 use super::rich::html_row;
-use super::{model, workspace_in, workspace_of};
+use super::{model, vim_workspace_of, workspace_in, workspace_of};
 use crate::notify::actions::{
     ConfirmMarkAll, FilterArg, MarkAllRead, MarkRead as MarkReadAction, OpenInbox, OpenNextUnread,
     OpenSelected, PreviewSelected, Select, SelectLast, SetFilter, ToggleRead,
@@ -213,6 +214,7 @@ fn message(room: u64, id: u64, body: &str) -> NotifyFacts {
         thread: None,
         sender_name: "Carol".to_owned(),
         sender_named: true,
+        room_name: String::new(),
         body: body.to_owned(),
         html: None,
         settings: NotifySettings {
@@ -224,7 +226,6 @@ fn message(room: u64, id: u64, body: &str) -> NotifyFacts {
             from_own_accounts: false,
             encrypted_text: false,
             show_room: false,
-            muted: false,
             do_not_disturb: false,
         },
         own: vec![900],
@@ -799,6 +800,49 @@ fn what_is_muted_for_a_while_is_left_out(cx: &mut TestAppContext) {
     );
 }
 
+/// D500: a room's level says what waits in it. One muted by its level is
+/// left out, and one that another client muted is there again, with what
+/// notified, once kyubi sets it to more.
+#[gpui::test]
+fn a_room_s_level_says_what_waits(cx: &mut TestAppContext) {
+    let (handles, _marks) = accounts(1);
+    let (workspace, cx) = workspace_of(cx, handles);
+    act(cx, OpenInbox);
+    let rooms = vec![room(1, "general", 5, 2), room(2, "random", 4, 0)];
+    list(&workspace, cx, 0, rooms);
+    workspace.update(cx, |ws, cx| {
+        let silenced = RoomActivity {
+            at: NOON,
+            silenced: true,
+        };
+        let muted = AccountEvent::Activity(vec![(RoomKey(2), silenced)]);
+        ws.account_event(0, muted, cx);
+    });
+    cx.run_until_parked();
+    let general = "1 room general";
+    let random = "1 room random";
+    assert_eq!(rows(&workspace, cx), [general], "no level is known yet");
+    let level_is = |cx: &mut VisualTestContext, levels: [Level; 2]| {
+        let from = LevelFrom::Room;
+        let told = [1, 2].map(RoomKey).into_iter().zip(levels);
+        let told = told.map(|(room, level)| (room, RoomLevel { level, from }));
+        workspace.update(cx, |ws, cx| {
+            ws.account_event(0, AccountEvent::Levels(told.collect()), cx);
+        });
+        cx.run_until_parked();
+    };
+    level_is(cx, [Level::Mentions, Level::All]);
+    assert_eq!(rows(&workspace, cx), [general, random]);
+    level_is(cx, [Level::Mute, Level::All]);
+    assert_eq!(rows(&workspace, cx), [random]);
+    level_is(cx, [Level::All, Level::Mute]);
+    assert_eq!(rows(&workspace, cx), [general]);
+    // What notified stays listed while the room has as much that does.
+    level_is(cx, [Level::Mentions, Level::All]);
+    arrive(&workspace, cx, 0, message(2, 10, "kept"));
+    assert_eq!(rows(&workspace, cx), [general, random, "  kept"]);
+}
+
 /// A row that left since it was drawn is not acted on through the one that
 /// took its place.
 #[gpui::test]
@@ -905,7 +949,7 @@ fn it_works_by_mouse_alone(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_selected_rows_room_is_muted(cx: &mut TestAppContext) {
     let (handles, _) = accounts(1);
-    let (workspace, cx) = workspace_of(cx, handles);
+    let (workspace, cx) = vim_workspace_of(cx, handles);
     act(cx, OpenInbox);
     let mut invited = room(4, "book club", 0, 0);
     invited.membership = Membership::Invited;

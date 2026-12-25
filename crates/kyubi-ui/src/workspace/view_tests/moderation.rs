@@ -26,6 +26,7 @@ use kyubi_matrix::account::room_admin::{
     RoomEvent, Servers,
 };
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
+use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::AcctId;
 
 use super::super::acting::{Target, Wanted};
@@ -325,7 +326,7 @@ fn several_people_are_banned_in_one_question(cx: &mut TestAppContext) {
         let batch = h.acted.first().expect("the user agreed");
         assert_eq!(h.acted.len(), 1);
         assert!(matches!(batch.act, Act::Ban));
-        assert_eq!(batch.reason.as_deref(), Some("spam"));
+        assert_eq!(batch.reason.as_ref().map(Reason::text), Some("spam"));
         let people: Vec<u64> = batch.pairs.iter().map(|p| p.user.0).collect();
         assert_eq!(people, [3, 4, 5], "nobody the core refused");
         assert!(batch.pairs.iter().all(|p| p.agreed.is_some()));

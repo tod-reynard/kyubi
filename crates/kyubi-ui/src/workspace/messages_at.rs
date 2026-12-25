@@ -83,6 +83,19 @@ impl Workspace {
         Some((at, self.row_of(at, self.chosen_message(at)?)?))
     }
 
+    /// [`Self::focused_message`], or none, with the reason in the status
+    /// line.
+    pub(super) fn chosen_in_focus(
+        &mut self,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<(MessagesAt, TimelineRow)> {
+        let chosen = self.focused_message().map(|(at, row)| (at, row.clone()));
+        if chosen.is_none() {
+            self.refuse("Refused: no message selected", cx);
+        }
+        chosen
+    }
+
     /// The key of the selected row of `at`.
     pub(super) fn chosen_message(&self, at: MessagesAt) -> Option<RowKey> {
         let panel = at.panel.raw();

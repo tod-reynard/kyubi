@@ -180,7 +180,7 @@ impl<'a> Shown<'a> {
 
     /// Opens the view by its keys, and has the keys in it.
     fn open_view(&mut self) {
-        self.keys("escape space o t");
+        self.keys("escape ctrl-shift-b");
         let workspace = &self.workspace;
         self.cx.update(|_, cx| {
             let ws = workspace.read(cx);
@@ -406,4 +406,23 @@ fn a_question_pauses_its_command(cx: &mut TestAppContext) {
     assert_eq!(w.tasks(), ["running: 0 of 3"]);
     w.keys("escape");
     assert!(w.asked_to_stop(0));
+}
+
+/// Somebody who was invited without the reason is invited: the step is done,
+/// says so, and is not asked about again.
+#[gpui::test]
+fn an_invitation_without_its_reason_is_done(cx: &mut TestAppContext) {
+    let mut w = Shown::new(cx);
+    w.unban(1..3);
+    w.keys("b");
+    w.goes_out(0, 0);
+    w.answers(0, 0, Answer::Failed(Failure::ReasonNotSent));
+    w.goes_out(0, 1);
+    w.answers(0, 1, Answer::Done);
+    w.ends(0);
+    let task = w.snap().tasks.remove(0);
+    assert_eq!((task.done, task.not_done, task.state), (2, 0, "done"));
+    assert_eq!(task.offers, [""; 0]);
+    let said = w.status().expect("a failure stays");
+    assert!(said.ends_with("the reason was not sent to 1"), "{said}");
 }

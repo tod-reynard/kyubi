@@ -3,3 +3,28 @@
 
 // Icon resource 1: the one gpui loads for the window and the taskbar.
 1 ICON "kyubi.ico"
+
+// What the task manager, a firewall's question and the file's properties
+// say. build.rs gives the version's numbers.
+1 VERSIONINFO
+FILEVERSION KYUBI_MAJOR,KYUBI_MINOR,KYUBI_PATCH,0
+PRODUCTVERSION KYUBI_MAJOR,KYUBI_MINOR,KYUBI_PATCH,0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "Kyubi"
+            VALUE "ProductName", "Kyubi"
+            VALUE "CompanyName", "The Kyubi contributors"
+            VALUE "LegalCopyright", "The Kyubi contributors, GPL-3.0-or-later"
+            VALUE "OriginalFilename", "kyubi.exe"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

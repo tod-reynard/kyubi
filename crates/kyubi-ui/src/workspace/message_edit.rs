@@ -22,7 +22,7 @@ use std::collections::HashMap;
 
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement as _, ParentElement as _, Role, SharedString,
+    InteractiveElement as _, IntoElement as _, KeyContext, ParentElement as _, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use gpui_base::input::{Input, InputAccessibility, InputState, TextareaState};
@@ -137,7 +137,7 @@ struct Asked {
     by: Option<AcctId>,
     /// Whether an edit emptied of its text asked.
     from_edit: bool,
-    /// The field for a reason, where the message is somebody else's.
+    /// The field for a reason, where the homeserver deletes the message.
     reason: Option<Entity<InputState>>,
 }
 
@@ -147,7 +147,7 @@ const CHANGE_UNCONFIRMED: &str =
     "Nothing was changed: it needed your confirmation, and its panel is gone";
 
 /// The label of the field for a reason.
-const REASON: &str = "Reason (optional)";
+const REASON: &str = "Reason (optional; everyone in the room can read it)";
 
 /// Names `field`, for a reason, by the panel of `at`.
 fn name_reason(field: &Entity<InputState>, at: MessagesAt, cx: &mut App) {
@@ -253,8 +253,12 @@ impl EditsUi {
 
     /// The focus of the field for a reason in panel `panel`'s question.
     pub(super) fn reason_focus(&self, panel: u64, cx: &App) -> Option<FocusHandle> {
-        let field = self.asked.get(&panel)?.reason.as_ref()?;
-        Some(field.read(cx).focus_handle(cx))
+        Some(self.reason_field(panel)?.read(cx).focus_handle(cx))
+    }
+
+    /// The field for a reason in panel `panel`'s question.
+    pub(super) fn reason_field(&self, panel: u64) -> Option<&Entity<InputState>> {
+        self.asked.get(&panel)?.reason.as_ref()
     }
 
     /// Moves what names a row of (`account`, `room`)'s timeline to the row
@@ -281,6 +285,14 @@ impl EditsUi {
                 moved(row);
             }
         }
+    }
+
+    /// [`Self::reason_focus`] where the question opens with the keys in the
+    /// field: for somebody else's message. The question about an own message
+    /// keeps them, since a reason is seldom wanted there (D463).
+    pub(super) fn keys_in_reason(&self, panel: u64, cx: &App) -> Option<FocusHandle> {
+        self.asked.get(&panel).filter(|asked| !asked.own)?;
+        self.reason_focus(panel, cx)
     }
 
     /// The panels this keeps state for, by what it keeps, for the workspace
@@ -502,6 +514,7 @@ impl Workspace {
         // An edit keeps the panel, as a draft does (D99).
         self.keep_preview(panel, cx);
         self.focus_composer_at(at, window, cx);
+        self.vim_writes(at.panel, window, cx);
         self.status = None;
         self.data_revision += 1;
         cx.notify();
@@ -633,8 +646,8 @@ impl Workspace {
         }
         let (standing, by) = provenance(row);
         let own = row.own;
-        // A deletion of what the account wrote itself needs none.
-        let reason = (!own && matches!(what, Deletion::Redact)).then(|| {
+        // Taking back what was not sent has nobody to tell.
+        let reason = matches!(what, Deletion::Redact).then(|| {
             let field = cx.new(|cx| InputState::new(window, cx).placeholder(REASON));
             name_reason(&field, at, cx);
             field
@@ -908,20 +921,23 @@ impl Workspace {
     }
 
     /// The key context of `composer`, panel `panel`'s: `empty` while `up`
-    /// there edits the latest message.
+    /// there edits the latest message, `completing` while the menu is open,
+    /// and what Vim's modes add.
     pub(super) fn composer_context(
         &self,
         panel: u64,
         composer: &Entity<TextareaState>,
         cx: &App,
-    ) -> &'static str {
+    ) -> KeyContext {
+        let mut context = KeyContext::default();
+        context.add("Composer");
         if self.completion.open_in(panel).is_some() {
-            "Composer completing"
+            context.add("completing");
         } else if composer.read(cx).value().is_empty() && !self.is_editing(panel) {
-            "Composer empty"
-        } else {
-            "Composer"
+            context.add("empty");
         }
+        self.vim_context(composer, &mut context);
+        context
     }
 
     /// Forgets the edits and deletions of panels that are gone or show

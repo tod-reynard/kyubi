@@ -7,7 +7,7 @@
 //! facts below ([ui-and-keyboard.md](../../docs/ui-and-keyboard.md#data-model)).
 //! A new-tab panel is the exception: each is made with a key of its own.
 
-use kyubi_core::layout::{ContextKey, PanelAccounts, PanelFacts, PanelRole};
+use kyubi_core::layout::{ContextKey, PanelAccounts, PanelFacts, PanelRole, Region, ViewHome};
 
 /// A kind of panel.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -113,6 +113,30 @@ impl ViewKind {
             accounts,
             per_room: false,
         }
+    }
+
+    /// The dock the view belongs in: where it opens, and where it goes back
+    /// to when it is closed elsewhere (D780). A new view that opens in a dock
+    /// is named here too.
+    pub fn home(self) -> Option<Region> {
+        matches!(
+            self,
+            ViewKind::Log | ViewKind::Notifications | ViewKind::Tasks
+        )
+        .then_some(Region::Bottom)
+    }
+
+    /// The views that belong in a dock, as the core takes them.
+    pub fn homes() -> Vec<ViewHome> {
+        ViewKind::ALL
+            .into_iter()
+            .filter_map(|kind| {
+                Some(ViewHome {
+                    view: kind.key(),
+                    dock: kind.home()?,
+                })
+            })
+            .collect()
     }
 
     /// The view's name in snapshots and accessibility IDs.

@@ -4,8 +4,8 @@
 //! route (D16).
 //!
 //! Component 13 of [verification.md](../../../docs/verification.md), "The
-//! egress route", properties EG-1 to EG-15. The shell converts a request into
-//! plain data: the account's [`NetworkPolicy`], the [`Destination`] class, the
+//! egress route", properties EG-1 to EG-15 and EG-29. The shell converts a
+//! request into plain data: the account's [`NetworkPolicy`], the [`Destination`] class, the
 //! [`Transport`], the [`Stage`], whether the request follows an explicit user
 //! action, and the [`EgressSettings`] in force. It calls [`route`] and carries
 //! out the answer. `kyubi-net` takes the [`EgressPermit`] by value and reads
@@ -79,7 +79,7 @@ pub closed spec fn revocation_fetch(dest: Destination) -> bool {
     dest == Destination::OperatingSystem(OsFetch::Revocation)
 }
 
-/// EG-2, EG-3, EG-6, EG-7, EG-9, EG-11, EG-12, EG-14. Every rule a request
+/// EG-2, EG-3, EG-6, EG-7, EG-9, EG-11, EG-12, EG-14, EG-29. Every rule a request
 /// can fail, one flag for each, set exactly when its rule fails. The rules are
 /// independent: a request that fails several has several flags set (EG-10).
 pub closed spec fn spec_denial(
@@ -98,6 +98,7 @@ pub closed spec fn spec_denial(
         require_tor: settings.require_tor && !tor_policy(policy),
         tor_operating_system: tor_policy(policy) && dest is OperatingSystem,
         proxy_revocation: policy is Proxy && revocation_fetch(dest),
+        ipv4_only_revocation: policy is Direct && settings.ipv4_only && revocation_fetch(dest),
         direct_udp: policy is Direct && transport is Udp && !(dest is ThirdParty),
         onboarding_destination: stage is Onboarding && (dest is OtherHomeserver
             || dest is ThirdParty),
@@ -109,7 +110,8 @@ pub closed spec fn spec_denial(
 pub closed spec fn denies(denial: Denial) -> bool {
     denial.tor_udp || denial.third_party_off || denial.no_user_action || denial.proxy_udp
         || denial.require_tor || denial.tor_operating_system || denial.proxy_revocation
-        || denial.direct_udp || denial.onboarding_destination || denial.onboarding_udp
+        || denial.ipv4_only_revocation || denial.direct_udp || denial.onboarding_destination
+        || denial.onboarding_udp
 }
 
 /// EG-10. A request is allowed exactly when it fails no rule of
@@ -181,7 +183,8 @@ pub closed spec fn spec_family(policy: NetworkPolicy, ipv4_only: bool) -> Addres
 /// route, whether it bypasses the proxy, and its address family. Of the
 /// settings only `ipv4_only`, the resolved `network.direct.ipv4_only`, is
 /// read, and only for the family (EG-15). The other settings and the user
-/// action decide whether a permit is issued, never what it says.
+/// action decide whether a permit is issued, never what it says. That setting
+/// also decides whether a revocation fetch gets a permit at all (EG-29).
 pub closed spec fn spec_permit(
     policy: NetworkPolicy,
     dest: Destination,
@@ -206,6 +209,7 @@ pub closed spec fn spec_permit(
 /// are the ones those facts give (EG-1, EG-4, EG-5, EG-6, EG-12). EG-15: only
 /// a `direct` permit is bound to IPv4. The setting that binds it is not
 /// recorded, so the invariant cannot say which `direct` permits are bound.
+/// EG-29: none for a revocation fetch is.
 pub closed spec fn permit_safe(facts: PermitFacts) -> bool {
     &&& !(tor_policy(facts.policy) && facts.transport is Udp)
     &&& !(tor_policy(facts.policy) && facts.dest is OperatingSystem)
@@ -217,6 +221,7 @@ pub closed spec fn permit_safe(facts: PermitFacts) -> bool {
     &&& facts.route == spec_route(facts.policy, facts.dest, facts.stage)
     &&& facts.bypasses_proxy == spec_bypasses_proxy(facts.policy, facts.dest, facts.transport)
     &&& facts.family is Ipv4 ==> facts.policy is Direct
+    &&& !(facts.family is Ipv4 && revocation_fetch(facts.dest))
 }
 
 /// An account's network policy (glossary). Every account has exactly one.
@@ -323,8 +328,10 @@ pub struct EgressSettings {
     /// The resolved `network.require_tor`.
     pub require_tor: bool,
     /// The resolved `network.direct.ipv4_only` (EG-15, D43). It decides the
-    /// address family of a `direct` permit and nothing else: it changes no
-    /// allow or deny answer, and no other policy reads it.
+    /// address family of a `direct` permit, and it denies a `direct` account
+    /// the operating system's revocation fetches, which kyubi cannot bind to
+    /// IPv4 (EG-29). It changes no other allow or deny answer, and no other
+    /// policy reads it.
     pub ipv4_only: bool,
 }
 
@@ -351,6 +358,10 @@ pub struct Denial {
     /// EG-9. The policy is `proxy` and the operating system would make a
     /// revocation fetch.
     pub proxy_revocation: bool,
+    /// EG-29. The policy is `direct`, `network.direct.ipv4_only` is on and the
+    /// operating system would make a revocation fetch, which could leave over
+    /// IPv6.
+    pub ipv4_only_revocation: bool,
     /// EG-14. The policy is `direct`, the transport is UDP and the
     /// destination is not a third party.
     pub direct_udp: bool,
@@ -474,6 +485,8 @@ fn slot_for(dest: Destination, stage: Stage) -> (r: Slot)
 /// - EG-8: the policy is a required argument.
 /// - EG-9: `tor` and `tor-external` get no permit for the operating system,
 ///   and `proxy` gets none for a revocation fetch.
+/// - EG-29: `direct` with `settings.ipv4_only` on gets none for a revocation
+///   fetch either. The browser stays allowed.
 /// - EG-10: the function has no precondition, never panics, and its answer
 ///   depends only on its arguments.
 /// - EG-12: onboarding reaches only the homeserver and the operating system,
@@ -484,7 +497,7 @@ fn slot_for(dest: Destination, stage: Stage) -> (r: Slot)
 ///   after a user action.
 /// - EG-15: the permit's address family is `Ipv4` exactly under `direct` with
 ///   `settings.ipv4_only` on, and `Any` otherwise. The setting changes no
-///   allow or deny answer.
+///   allow or deny answer but EG-29's.
 ///
 /// # Errors
 ///
@@ -510,8 +523,9 @@ pub fn route(
             &&& r is Ok <==> !(tor && udp) && !(third_party && !settings.third_party_on) && !(
             third_party && !user_action) && !(policy is Proxy && udp) && !(settings.require_tor && (
             policy is Direct || policy is Proxy)) && !(tor && dest is OperatingSystem) && !(
-            policy is Proxy && revocation) && !(policy is Direct && udp && !third_party) && !(
-            onboarding && (dest is OtherHomeserver || third_party)) && !(onboarding && udp)
+            policy is Proxy && revocation) && !(policy is Direct && settings.ipv4_only
+                && revocation) && !(policy is Direct && udp && !third_party) && !(onboarding && (
+            dest is OtherHomeserver || third_party)) && !(onboarding && udp)
             &&& match r {
                 Ok(permit) => {
                     let facts = permit@;
@@ -557,7 +571,13 @@ pub fn route(
                     // EG-9. The operating system is asked only off Tor, and
                     // by a proxy account only for the browser.
                     &&& dest is OperatingSystem ==> !tor && (policy is Proxy ==> dest
-                        == Destination::OperatingSystem(OsFetch::Browser))
+                        == Destination::OperatingSystem(
+                        OsFetch::Browser,
+                    ))
+                    // EG-29. Nor by a direct account for a revocation fetch
+                    // while its setting keeps it to IPv4.
+                    &&& revocation ==> policy is Direct && !settings.ipv4_only
+                        && facts.family is Any
                     &&& policy is Direct ==> facts.route
                         == Route::Direct
                     // EG-2, EG-6, EG-14. UDP leaves only for a third party
@@ -584,8 +604,8 @@ pub fn route(
                     &&& denies(denial)
                     &&& denial.tor_udp || denial.third_party_off || denial.no_user_action
                         || denial.proxy_udp || denial.require_tor || denial.tor_operating_system
-                        || denial.proxy_revocation || denial.direct_udp
-                        || denial.onboarding_destination
+                        || denial.proxy_revocation || denial.ipv4_only_revocation
+                        || denial.direct_udp || denial.onboarding_destination
                         || denial.onboarding_udp
                     // EG-2.
                     &&& denial.tor_udp <==> tor && udp
@@ -604,6 +624,9 @@ pub fn route(
                     // EG-9.
                     &&& denial.tor_operating_system <==> tor && dest is OperatingSystem
                     &&& denial.proxy_revocation <==> policy is Proxy
+                        && revocation
+                    // EG-29.
+                    &&& denial.ipv4_only_revocation <==> policy is Direct && settings.ipv4_only
                         && revocation
                     // EG-14.
                     &&& denial.direct_udp <==> policy is Direct && udp
@@ -633,13 +656,15 @@ pub fn route(
         require_tor: settings.require_tor && !tor,
         tor_operating_system: tor && operating_system,
         proxy_revocation: proxy && revocation,
+        ipv4_only_revocation: direct && settings.ipv4_only && revocation,
         direct_udp: direct && udp && !third_party,
         onboarding_destination: onboarding && (other_homeserver || third_party),
         onboarding_udp: onboarding && udp,
     };
     if denial.tor_udp || denial.third_party_off || denial.no_user_action || denial.proxy_udp
         || denial.require_tor || denial.tor_operating_system || denial.proxy_revocation
-        || denial.direct_udp || denial.onboarding_destination || denial.onboarding_udp {
+        || denial.ipv4_only_revocation || denial.direct_udp || denial.onboarding_destination
+        || denial.onboarding_udp {
         return Err(denial);
     }
     let route = match policy {
@@ -860,7 +885,8 @@ pub proof fn lemma_eg9_tor_never_asks_the_operating_system(
 /// operating system fetch revocation or issuer data is denied under `tor`,
 /// `tor-external` and `proxy`, whatever the transport, the stage, the user
 /// action and the settings, and under `proxy` the denial says so. Only a
-/// `direct` account is allowed one.
+/// `direct` account is allowed one, and since EG-29 only while
+/// `network.direct.ipv4_only` is off.
 pub proof fn lemma_eg9_revocation_fetch_only_under_direct(
     policy: NetworkPolicy,
     transport: Transport,
@@ -890,7 +916,7 @@ pub proof fn lemma_eg9_revocation_fetch_only_under_direct(
             &&& spec_denial(policy, dest, transport, stage, user_action, settings).proxy_revocation
                 <==> policy is Proxy
             &&& spec_allowed(policy, dest, transport, stage, user_action, settings)
-                ==> policy is Direct
+                ==> policy is Direct && !settings.ipv4_only
         }),
         forall|dest: Destination|
             #![trigger revocation_fetch(dest)]
@@ -900,9 +926,10 @@ pub proof fn lemma_eg9_revocation_fetch_only_under_direct(
 
 /// EG-9. The decision denies nothing else of the operating system: over TCP a
 /// link handed to the browser is allowed under `proxy` and `direct`, and a
-/// revocation fetch under `direct`, at both stages, unless
-/// `network.require_tor` is on. So the browser stays open to a `proxy`
-/// account, as LA-6 needs.
+/// revocation fetch under `direct` while `network.direct.ipv4_only` is off
+/// (EG-29), at both stages, unless `network.require_tor` is on. So the browser
+/// stays open to a `proxy` account, as LA-6 needs, and to a `direct` one
+/// whatever its IPv4 setting says.
 pub proof fn lemma_eg9_browser_is_allowed_off_tor(
     policy: NetworkPolicy,
     stage: Stage,
@@ -927,7 +954,7 @@ pub proof fn lemma_eg9_browser_is_allowed_off_tor(
             stage,
             user_action,
             settings,
-        ) <==> !settings.require_tor,
+        ) <==> !settings.require_tor && !settings.ipv4_only,
 {
 }
 
@@ -955,6 +982,8 @@ pub proof fn lemma_eg10_denial_lists_every_failed_rule(
             &&& denial.tor_operating_system <==> tor && dest is OperatingSystem
             &&& denial.proxy_revocation <==> policy is Proxy && dest
                 == Destination::OperatingSystem(OsFetch::Revocation)
+            &&& denial.ipv4_only_revocation <==> policy is Direct && settings.ipv4_only && dest
+                == Destination::OperatingSystem(OsFetch::Revocation)
             &&& denial.direct_udp <==> policy is Direct && transport is Udp && !(dest is ThirdParty)
             &&& denial.onboarding_destination <==> stage is Onboarding && (dest is OtherHomeserver
                 || dest is ThirdParty)
@@ -962,7 +991,8 @@ pub proof fn lemma_eg10_denial_lists_every_failed_rule(
             &&& spec_allowed(policy, dest, transport, stage, user_action, settings) <==> !(
             denial.tor_udp || denial.third_party_off || denial.no_user_action || denial.proxy_udp
                 || denial.require_tor || denial.tor_operating_system || denial.proxy_revocation
-                || denial.direct_udp || denial.onboarding_destination || denial.onboarding_udp)
+                || denial.ipv4_only_revocation || denial.direct_udp || denial.onboarding_destination
+                || denial.onboarding_udp)
             &&& denies(denial) <==> !spec_allowed(
                 policy,
                 dest,
@@ -1279,10 +1309,11 @@ pub proof fn lemma_eg15_only_direct_permits_are_bound(facts: PermitFacts)
 {
 }
 
-/// EG-15. The family changes no allow or deny answer: two settings that
-/// differ only in `network.direct.ipv4_only` allow the same requests and deny
-/// the others with the same flags.
-pub proof fn lemma_eg15_family_changes_no_answer(
+/// EG-15, EG-29. The setting changes one allow or deny answer and no other:
+/// two settings that differ only in `network.direct.ipv4_only` allow the same
+/// requests and deny the others with the same flags, for every request but a
+/// `direct` account's revocation fetch.
+pub proof fn lemma_eg15_family_changes_no_other_answer(
     policy: NetworkPolicy,
     dest: Destination,
     transport: Transport,
@@ -1294,6 +1325,7 @@ pub proof fn lemma_eg15_family_changes_no_answer(
     requires
         settings.third_party_on == other.third_party_on,
         settings.require_tor == other.require_tor,
+        !(policy is Direct) || dest != Destination::OperatingSystem(OsFetch::Revocation),
     ensures
         spec_allowed(policy, dest, transport, stage, user_action, settings) == spec_allowed(
             policy,
@@ -1311,6 +1343,41 @@ pub proof fn lemma_eg15_family_changes_no_answer(
             user_action,
             other,
         ),
+{
+}
+
+/// EG-29. Under `network.direct.ipv4_only` a `direct` account is where a
+/// `proxy` account is: the operating system fetches no revocation data for
+/// it, whatever the transport, the stage, the user action and the other
+/// settings, and the denial says so. Turning the setting on sets that flag
+/// and no other, and it takes nothing else away: the browser is allowed as
+/// before, and so is the homeserver.
+pub proof fn lemma_eg29_ipv4_only_denies_the_revocation_fetch(
+    transport: Transport,
+    stage: Stage,
+    user_action: bool,
+    third_party_on: bool,
+    require_tor: bool,
+)
+    ensures
+        ({
+            let policy = NetworkPolicy::Direct;
+            let fetch = Destination::OperatingSystem(OsFetch::Revocation);
+            let on = EgressSettings { third_party_on, require_tor, ipv4_only: true };
+            let off = EgressSettings { third_party_on, require_tor, ipv4_only: false };
+            let denied = spec_denial(policy, fetch, transport, stage, user_action, on);
+            let before = spec_denial(policy, fetch, transport, stage, user_action, off);
+            let browser = Destination::OperatingSystem(OsFetch::Browser);
+            let home = Destination::Homeserver;
+            &&& !spec_allowed(policy, fetch, transport, stage, user_action, on)
+            &&& denied == Denial { ipv4_only_revocation: true, ..before }
+            &&& !before.ipv4_only_revocation
+            &&& spec_allowed(policy, fetch, Transport::Tcp, stage, user_action, off)
+                <==> !require_tor
+            &&& spec_allowed(policy, browser, Transport::Tcp, stage, user_action, on)
+                <==> !require_tor
+            &&& spec_allowed(policy, home, Transport::Tcp, stage, user_action, on) <==> !require_tor
+        }),
 {
 }
 

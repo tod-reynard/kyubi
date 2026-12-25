@@ -27,6 +27,7 @@ use kyubi_matrix::account::mentions::{DraftText, MentionTo, SentAs};
 use kyubi_matrix::account::moderation::{Answer, Batch, Failure, ModerationCommand, Rights};
 use kyubi_matrix::account::room_admin::{EditAnswer, RoomEdit};
 use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey, UserKey};
+use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::AcctId;
 
 use super::super::link_opener::actions as link;
@@ -35,7 +36,7 @@ use super::{draft, workspace};
 use crate::accounts::composer;
 use crate::snapshot::ModelSnap;
 use crate::workspace::ActingSnap;
-use crate::workspace::room_commands_actions as rooms;
+use crate::workspace::{room_commands_actions as rooms, tasks_actions};
 
 /// What the fake account was asked, and what it answers next.
 #[derive(Default)]
@@ -57,6 +58,8 @@ struct Asked {
     read: Vec<RoomKey>,
     /// Each change of a room, and whether it was made or only asked about.
     changed: Vec<(RoomKey, RoomEdit, bool)>,
+    /// The reasons the links and the leaves came with.
+    why: Vec<String>,
     /// What waits for its answer; `None` where everything is answered at
     /// once.
     late: Option<Vec<Command>>,
@@ -251,13 +254,18 @@ impl Asked {
             Command::Links(LinkCommand::Open {
                 href,
                 confirmed,
+                reason,
                 done,
             }) => {
+                asked.why.extend(reason.map(|why| why.text().to_owned()));
                 asked.links.push((href, confirmed));
                 let answer = asked.opens.pop_front().expect("an answer to a link");
                 let _answered = done.send(answer);
             }
-            Command::Links(LinkCommand::Join { href, done, .. }) => {
+            Command::Links(LinkCommand::Join {
+                href, reason, done, ..
+            }) => {
+                asked.why.extend(reason.map(|why| why.text().to_owned()));
                 asked.links.push((href, true));
                 let answer = asked.opens.pop_front().expect("an answer to a link");
                 let _answered = done.send(match answer {
@@ -269,9 +277,12 @@ impl Asked {
                 room,
                 ask: MembershipAsk::Leave,
                 confirmed,
+                reason,
                 done,
                 ..
             }) => {
+                assert!(confirmed || reason.is_none(), "no reason before the answer");
+                asked.why.extend(reason.map(|why| why.text().to_owned()));
                 asked.leaves.push((room, confirmed));
                 let answer = if confirmed {
                     asked.left.pop_front().unwrap_or(Ok(MembershipChange::Left))
@@ -542,7 +553,14 @@ fn a_mistake_sends_nothing_and_keeps_the_draft(cx: &mut TestAppContext) {
         ("/me ", "Refused: /me: write <what you do> behind it"),
         (
             "/leave garden",
-            "Refused: /leave: it takes rooms alone: a room from the menu, or a whole address",
+            "Refused: /leave: it takes rooms alone: a room from the menu, or a whole address. A \
+             reason goes behind --reason, in \"quotes\"",
+        ),
+        (
+            "/invite @carol:example.org #garden:example.org",
+            "Refused: /invite: the text behind the people is the reason, and this one starts as a \
+             person or a room does. Name a room behind --in, and put such a reason behind \
+             --reason",
         ),
     ] {
         w.typed(typed);
@@ -570,18 +588,23 @@ fn a_command_completes_and_explains_itself(cx: &mut TestAppContext) {
     w.keys("tab");
     assert_eq!(w.text(), "/leave ");
     let hint = w.hint();
-    assert_eq!(hint.usage, "/leave [<room>]... [-n|--dry-run]");
+    assert_eq!(
+        hint.usage,
+        "/leave [<room>]... [-r|--reason <text>] [-n|--dry-run]"
+    );
     assert_eq!(hint.here.as_deref(), Some("[<room>]..."));
     assert_eq!(hint.problem, None);
     assert!(w.offered().is_empty(), "an empty place waits for tab");
     w.typed("--");
+    assert_eq!(w.offered().len(), 2);
+    w.typed("d");
     assert_eq!(w.offered(), ["--dry-run, Only show what would happen"]);
     w.keys("tab");
     assert_eq!(w.text(), "/leave --dry-run ");
     w.typed("--yes ");
     assert_eq!(
         w.hint().problem.as_deref(),
-        Some("it has no flag --yes; it has --dry-run")
+        Some("it has no flag --yes; it has --reason, --dry-run")
     );
     w.clear();
     // By another name, and a name typed whole is run and not completed.
@@ -705,6 +728,148 @@ fn joining_several_rooms_asks_once(cx: &mut TestAppContext) {
     assert_eq!(room, Some(SHED));
 }
 
+/// The question shows the reason `/leave` was given, in a field where it can
+/// be changed; `enter` in the field leaves nothing, and each room left gets
+/// what stands there then.
+#[gpui::test]
+fn each_room_left_is_told_why(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    let chars = |w: &mut Window<'_>| w.snaps().2.expect("the question").reason_chars;
+    w.typed("/leave #garden:example.org #shed:example.org -r \"moving on\"");
+    w.keys("enter");
+    assert_eq!(w.said(), None);
+    assert_eq!(chars(&mut w), Some(9));
+    w.keys("r");
+    w.typed(", bye");
+    w.keys("enter");
+    assert_eq!(chars(&mut w), Some(14));
+    assert!(w.asked().leaves.iter().all(|(_, agreed)| !agreed));
+    w.keys("tab");
+    w.typed("y");
+    assert_eq!(chars(&mut w), Some(15), "a letter in the field is text");
+    w.keys("backspace escape");
+    assert!(w.question().is_some(), "escape leaves the field first");
+    w.keys("y");
+    assert_eq!(w.asked().why, ["moving on, bye", "moving on, bye"]);
+    assert_eq!(w.question(), None);
+
+    // Without one, one can be given in the question, and sent from it.
+    w.write();
+    w.run("/leave #garden:example.org");
+    assert_eq!(chars(&mut w), Some(0));
+    w.keys("tab");
+    w.typed("  so long ");
+    w.keys("ctrl-enter");
+    assert_eq!(w.asked().why[2..], ["so long"]);
+
+    // A dry run sends none, so it asks for none.
+    w.write();
+    w.run("/leave -n -r why #garden:example.org");
+    assert_eq!(chars(&mut w), None);
+    w.keys("r y");
+    assert_eq!(w.asked().why.len(), 3);
+}
+
+/// `/join` gives its reason to each room it joins, and is refused where
+/// there is no join to give one for.
+#[gpui::test]
+fn each_room_joined_is_told_why(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    let joined = |room| Ok(LinkTarget::Room { room, event: None });
+    w.asked().opens = VecDeque::from([joined(GARDEN), joined(SHED), joined(SHED)]);
+    w.typed("/join --reason \"by carol\" #a:example.org #b:example.org");
+    w.keys("enter y");
+    assert_eq!(w.asked().why, ["by carol", "by carol"]);
+    w.keys("escape");
+    w.run("/join --reason=hello #c:example.org");
+    assert_eq!(w.asked().why[2..], ["hello"]);
+    let links = w.asked().links.len();
+    for line in [
+        "/join -r hello #garden:example.org",
+        "/join -r hello #garden:example.org #d:example.org",
+    ] {
+        w.run(line);
+        assert_eq!(
+            w.said().as_deref(),
+            Some(
+                "Refused: /join: you are in one of those rooms or invited to it, so there is no \
+                 join to give a reason for"
+            )
+        );
+    }
+    assert_eq!(w.question(), None);
+    assert_eq!(w.asked().links.len(), links);
+    // Only blanks are no reason.
+    w.asked().opens = VecDeque::from([joined(GARDEN)]);
+    w.run("/join -r \" \" #garden:example.org");
+    assert_eq!(w.asked().links.len(), links + 1);
+    assert_eq!(w.asked().why.len(), 3);
+}
+
+/// A command that is asked about again from the background tasks starts with
+/// the reason it had.
+#[gpui::test]
+fn what_is_left_keeps_its_reason(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    let joined = |room| Ok(LinkTarget::Room { room, event: None });
+    w.asked().opens = VecDeque::from([joined(GARDEN), Err(LinkError::JoinFailed)]);
+    w.asked().left = VecDeque::from([Err(MembershipError::NotAllowed)]);
+    // One room alone would not be listed.
+    for (line, why) in [
+        ("/join -r hello #a:example.org #b:example.org", "hello"),
+        ("/leave -r bye #garden:example.org #shed:example.org", "bye"),
+    ] {
+        w.write();
+        w.run(line);
+        w.keys("y");
+        w.keys("escape");
+        let task = w.workspace.read_with(w.cx, |ws, _| {
+            let tasks = ws.tasks_snap().tasks;
+            let left = tasks.iter().find(|t| t.offers.contains(&"try_again"));
+            left.map(|task| task.id)
+        });
+        assert!(task.is_some(), "{line}");
+        w.asked().why.clear();
+        w.asked().opens = VecDeque::from([joined(SHED)]);
+        w.cx.dispatch_action(tasks_actions::TryAgain { task });
+        w.cx.run_until_parked();
+        let chars = w.snaps().2.expect("the question").reason_chars;
+        assert_eq!(chars, Some(why.len()));
+        w.keys("y");
+        assert_eq!(w.asked().why, [why]);
+        assert_eq!(w.question(), None);
+    }
+}
+
+/// `/invite` takes a reason as the other commands about people do: behind
+/// them, or behind its flag, where it may start with anything.
+#[gpui::test]
+fn an_invitation_says_why(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    for (line, why) in [
+        ("/invite @carol:example.org", None),
+        (
+            "/invite @carol:example.org for the plans",
+            Some("for the plans"),
+        ),
+        (
+            "/invite @carol:example.org -r \"@bob asked\"",
+            Some("@bob asked"),
+        ),
+    ] {
+        w.run(line);
+        let batch = w.asked().acted.pop().expect(line);
+        assert!(batch.act == Act::Invite, "{line}");
+        assert_eq!(batch.reason.as_ref().map(Reason::text), why, "{line}");
+    }
+    w.run("/invite @carol:example.org @dave:example.org to plan");
+    let asked = w.acting().expect("two are asked about");
+    assert_eq!((asked.act, asked.reason_chars), ("invite", 7));
+    w.keys("y");
+    let batch = w.asked().acted.pop().expect("the user agreed");
+    assert_eq!(batch.reason.as_ref().map(Reason::text), Some("to plan"));
+}
+
 /// `/msg` opens the chat with the message ready to send, behind what the
 /// chat's draft holds, and asks before it starts one.
 #[gpui::test]
@@ -797,7 +962,10 @@ fn a_person_is_removed_after_the_question(cx: &mut TestAppContext) {
             panic!("one act");
         };
         assert_eq!(pairs(batch), [(1, 1)]);
-        assert_eq!(batch.reason.as_deref(), Some("-enough of this"));
+        assert_eq!(
+            batch.reason.as_ref().map(Reason::text),
+            Some("-enough of this")
+        );
         assert!(!batch.pattern && !batch.yes);
     }
     assert!(w.acting().is_none());
@@ -820,7 +988,7 @@ fn a_pattern_lists_whom_it_matches(cx: &mut TestAppContext) {
     assert_eq!(w.asked().acted.len(), 0);
     w.keys("y");
     let batch = w.asked().acted.pop().expect("the user agreed");
-    assert_eq!(batch.reason.as_deref(), Some("spam"));
+    assert_eq!(batch.reason.as_ref().map(Reason::text), Some("spam"));
     assert!(batch.pattern);
 
     w.write();
@@ -1189,7 +1357,7 @@ fn a_paused_command_asks_for_no_other_room(cx: &mut TestAppContext) {
         (task.state, task.done)
     };
     assert_eq!(state(&mut w), ("paused", 1));
-    w.cx.dispatch_action(crate::workspace::tasks_actions::TogglePauseAll);
+    w.cx.dispatch_action(tasks_actions::TogglePauseAll);
     w.cx.run_until_parked();
     assert_eq!(left(&w), 2);
     assert_eq!(state(&mut w), ("done", 2));

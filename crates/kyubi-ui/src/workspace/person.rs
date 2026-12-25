@@ -393,8 +393,8 @@ impl Workspace {
     }
 
     /// Whom `user` names in panel `panel`, or whom the panel is on: the
-    /// person it shows, the member selected in it, or the sender of the
-    /// message selected in it.
+    /// person it shows, the member selected in it, the sender of the
+    /// invitation it shows, or the sender of the message selected in it.
     fn person_at(&self, panel: Option<u64>, user: Option<u64>) -> Result<Whom, &'static str> {
         let id = match panel {
             Some(raw) => self.panel_numbered(raw).ok_or("Refused: no such panel")?,
@@ -417,6 +417,16 @@ impl Workspace {
                 .selected_member(id.raw())
                 .map(|m| m.user)
                 .ok_or("Refused: no member selected")?;
+            Ok((account, PersonIn { room, user }))
+        } else if let PanelKind::Timeline(account, room) = self.panel_kind(id)
+            && self.not_joined_yet(account, room)
+        {
+            // An invitation's page has no messages, and is on its sender.
+            let sender = self.membership.invitation((account, room));
+            let user = sender
+                .ok_or("Refused: the panel names nobody")?
+                .inviter
+                .user;
             Ok((account, PersonIn { room, user }))
         } else {
             let (_, account, room, row) = self.find_message(Some(id.raw()), None)?;
@@ -511,6 +521,19 @@ impl Workspace {
         self.person.people.retain(|whom, _| whom.0 != index);
         self.person.opened.retain(|whom| whom.0 != index);
         self.person.views.retain(|(_, whom), _| whom.0 != index);
+    }
+
+    /// Has account `index`'s actor, which is another than before, follow the
+    /// people shown of it. It reads its own store and asks the homeserver
+    /// for nothing.
+    pub(super) fn people_again(&self, index: usize) {
+        for (account, person) in self.person.people.keys().filter(|whom| whom.0 == index) {
+            let open = PersonCommand::Open {
+                person: *person,
+                cause: Cause::Restored,
+            };
+            let _sent = self.tell_person(*account, open);
+        }
     }
 
     /// Follows everybody a person view shows, and stops following those none

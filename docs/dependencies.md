@@ -164,7 +164,7 @@ higher `rust-version`, and Cargo refuses to build a crate whose
 | Crate | Version | `rust_version` | Evidence |
 |---|---|---|---|
 | `matrix-sdk`, `-ui`, `-crypto`, `-sqlite`, `-base` | 0.20.1 | 1.96 | API |
-| `arti-client`, `tor-dirmgr` | 0.48.0 | 1.92 | API |
+| `arti-client`, `tor-dirmgr` | 0.49.0 | 1.92 | API |
 | `notify`, `notify-debouncer-full` | 9.0.0, 0.8.0 | 1.91 | API |
 | `cargo-deny` (tool) | 0.22.2 | 1.95 | API |
 | `cargo-nextest` (tool) | 0.9.152 | 1.91 | API |
@@ -350,6 +350,20 @@ which enables the entry the rust skill leaves commented out. The
 `cfg(kani)` entry was added with the first harnesses on 2026-12-18
 (D105), so the table never declared a cfg nothing set.
 
+### Packaging tools
+
+What `packages.yml` makes the Windows installer and the AppImage with
+([D800](architecture.md#decision-records)). None is installed on the
+development machine or linked into kyubi; two of them leave code in what
+users download.
+
+| Tool | Version | Licence | From | In the package |
+|---|---|---|---|---|
+| NSIS | 3.10 (Ubuntu's `3.10-2ubuntu2`, read 2026-12-23) | zlib, and bzip2 and CPL-1.0 for two compression modules; the LZMA module's CPL-1.0 has an exception for installers ([licence](https://nsis.sourceforge.io/License)) | the CI runner's apt | the installer's and the uninstaller's own program |
+| AppImage type 2 runtime | release `20251108`, pinned by SHA-256 | MIT; static with musl, libfuse (LGPL-2.1) and squashfuse (BSD-2-Clause) ([source](https://github.com/AppImage/type2-runtime)) | its GitHub release | the start of the AppImage |
+| `mksquashfs`, `patchelf`, `strip` | the runner's | GPL-2.0-or-later, GPL-3.0-or-later | apt | nothing |
+| Docker's official Rust image `1.100-bookworm` | pinned by digest | Debian 12's packages | Docker Hub | `libxkbcommon`, `libxkbcommon-x11` and `libxcb-xkb` (MIT), for systems that lack them, with their copyright files |
+
 ## Planned dependencies
 
 Grouped by the kyubi crate that declares the dependency, following the
@@ -392,7 +406,7 @@ sources on 2026-12-21.
 | `wayland-protocols` | `0.32.13` | 2026-06-19 | MIT | 1.86 | `kyubi-ui`, Linux and FreeBSD: `ext-data-control-v1` | `client`, `staging`, both among `gpui-pre-linux`' own | API (crates.io, read 2026-12-13). Already in the lockfile through `gpui-pre-linux` |
 | `wayland-protocols-wlr` | `0.3.12` | 2026-03-31 | MIT | 1.71 | `kyubi-ui`, Linux and FreeBSD: `wlr-data-control-unstable-v1`, for compositors without the `ext` protocol | `client`, among `gpui-pre-linux`' own | API (crates.io, read 2026-12-13). Already in the lockfile through `gpui-pre-linux` |
 | `unicode-segmentation` | `1.13.3` | 2026-06-01 | MIT OR Apache-2.0 | 1.85.0 | `kyubi-ui` since 2026-12-21: the extended grapheme clusters of a text, whose starts the shell hands the core's emoji presentation (D133, EX-3) | defaults | API (`UnicodeSegmentation::graphemes`, read in the registry source; Unicode 17.0.0) and licence (crates.io, read 2026-12-21). Already in the lockfile through `gpui-pre`, `cosmic-text` and `matrix-sdk-ui`, so the lockfile gains no package; 1.14.0 is the newest release |
-| `emojis` | `0.9.1` | 2026-10-17 | (MIT OR Apache-2.0) AND Unicode-3.0 | 1.66 | `kyubi-ui` since 2026-12-22: every emoji with its Unicode name, group and GitHub short codes, for the composer's completion and the emoji picker (D410, D411) | defaults (none) | API (`iter`, `get`, `Group::emojis`, `Emoji::{as_str, name, shortcode, shortcodes}`, read in the 0.9.1 source; a static table, no I/O) and licence (crates.io, read 2026-12-22; `Unicode-3.0` is already allowed in `deny.toml`). Already in the lockfile through matrix-sdk-ui, so the lockfile gains no package |
+| `emojis` | `0.9.1` | 2026-10-17 | (MIT OR Apache-2.0) AND Unicode-3.0 | 1.66 | `kyubi-ui` since 2026-12-22: every emoji with its Unicode name, group and GitHub short codes, for the composer's completion and the emoji picker (D410, D411); `kyubi-matrix` since 2026-12-23: which emoji a reaction's key means (D513) | defaults (none) | API (`iter`, `get`, `get_by_shortcode`, `Group::emojis`, `Emoji::{as_str, name, shortcode, shortcodes}`, read in the 0.9.1 source; a static table, no I/O) and licence (crates.io, read 2026-12-22; `Unicode-3.0` is already allowed in `deny.toml`). Already in the lockfile through matrix-sdk-ui, so the lockfile gains no package |
 | `unicode-properties` | `0.1.3` | 2024-09-30 | (MIT OR Apache-2.0) AND Unicode-3.0 | not declared | `kyubi-ui` since 2026-12-21: each character's `Emoji` and `Emoji_Presentation` properties for the core's emoji presentation (D133, EX-3) | no defaults; `emoji` | API (`UnicodeEmoji::emoji_status`, `is_emoji_char`, `EmojiStatus`, read in the 0.1.3 source; Unicode 16.0.0) and licence (crates.io, read 2026-12-21; `Unicode-3.0` is already allowed in `deny.toml`). Held at 0.1.3 because `gpui_platform_web` 0.3.0 requires `=0.1.3` (D137); 0.1.5 has Unicode 18.0.0 and the same API. Already in the lockfile through gpui, `rustybuzz` and `stringprep`, so the lockfile gains no package |
 
 gpui-component 0.11.0 depended on `notify ^8.2.0` while `kyubi-settings`
@@ -819,7 +833,7 @@ others, so their "used by" column is **proposed**.
 | `secrecy` | `0.10.3` | 2024-10-09 | Apache-2.0 OR MIT | 1.60 | `kyubi-matrix`, `kyubi-net` (SOCKS credentials) | none | API |
 | `uuid` | `1.29.3` | 2026-11-17 | Apache-2.0 OR MIT | 1.89 | `kyubi-matrix` (`acct-id`s, cache file names) | `v4` | API |
 | `directories` | `6.0.0` | 2025-01-12 | MIT OR Apache-2.0 | not declared | `kyubi` (resolves `ProjectDirs` once as the platform defaults that `kyubi-core`'s directory decision takes, with `--data-root` and, in development builds, `KYUBI_DATA_ROOT` ([D26](architecture.md#decision-records)), and passes the chosen paths down) | none | API. Last release about 22 months ago; it has no known defect that matters here |
-| `embed-resource` | `3.0.12` | 2026-10-06 | MIT | 1.76 | `kyubi`, as a build-dependency: its build script compiles `resources/kyubi.rc`, which names `resources/kyubi.ico` (made from the brand mark by `scripts/make-windows-icon.py`) as icon resource 1, the one `gpui-pre-windows` 0.3.14 loads for the window and the taskbar (`platform.rs`, `load_icon`); on other targets it compiles nothing | none | API and licence (crates.io, read 2026-12-20; the latest release); already in the lockfile through `gpui-pre`'s `windows-manifest` feature, so adding it changed no version |
+| `embed-resource` | `3.0.12` | 2026-10-06 | MIT | 1.76 | `kyubi`, as a build-dependency: its build script compiles `resources/kyubi.rc`, which names `resources/kyubi.ico` (made from the brand mark by `scripts/make-icons.py`) as icon resource 1, the one `gpui-pre-windows` 0.3.14 loads for the window and the taskbar (`platform.rs`, `load_icon`); on other targets it compiles nothing | none | API and licence (crates.io, read 2026-12-20; the latest release); already in the lockfile through `gpui-pre`'s `windows-manifest` feature, so adding it changed no version |
 | `tracing` | `0.1.44` | 2025-12-18 | MIT | 1.65 | every non-verified crate | defaults `std`, `attributes` | API |
 | `tracing-subscriber` | `0.3.23` | 2026-03-13 | MIT | 1.65 | `kyubi` (installs kyubi's own JSON Lines layer, which redacts before it serializes, [privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor)); `kyubi-tor` has its own row in [tor/](#tor-kyubi-tor-and-kyubi-socks) | defaults (`smallvec`, `fmt`, `ansi`, `tracing-log`, `std`); `fmt` brings `registry`, which kyubi's layer sits on. **Not `json`** (below). `env-filter` if the log view needs runtime filters. Built (M2, 2026-11-30): the filter is `filter::Targets` (in the default set), which reads the `target=level` subset of `EnvFilter` syntax, so `env-filter` stays off | API (feature table read 2026-11-29; `fmt` = `registry`, `std`) |
 | `blake3` | `1.8.7` | 2026-08-20 | CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception | not declared | `kyubi` (the log redactor's tags: `keyed_hash` of each span's text under a key drawn at startup, cut to 8 hex digits, D33); `kyubi-matrix` since 2026-12-16 (the colour seed of a Matrix ID, a whole degree, [User colours](ui-and-keyboard.md#user-colours)); `kyubi-sqlite` since 2026-12-23 (the page key, D630) | `default-features = false`, `std` | API (crates.io, read 2026-11-30); already in the lockfile through `matrix-sdk-store-encryption`, so adding it changed no version |
@@ -862,7 +876,7 @@ or `kyubi-socks` ([kyubi-core](#kyubi-core)).
 |---|---|---|---|---|---|---|---|
 | `thiserror` | `2.0.21` | 2026-09-23 | MIT OR Apache-2.0 | 1.77 | library crates: `kyubi-net`, `kyubi-matrix`, `kyubi-settings`, `kyubi-ui`, `kyubi-feature-api`, `kyubi-feature-*` | default | API |
 | `anyhow` | `1.0.105` | 2026-11-23 | MIT OR Apache-2.0 | 1.68 | kyubi's own code: the `kyubi` and `kyubi-tor` binaries' startup code, and tests. The vendored `gpui_tokio` also uses it, as upstream does | default | API |
-| `proptest` | `1.12.0` | 2026-10-10 | MIT OR Apache-2.0 | 1.88 | dev: the shell crates that test core components, first `kyubi-ui`'s layout property test (M1, 2026-11-29) (`kyubi-settings`, `kyubi-ui`, `kyubi-matrix`, `kyubi`, `kyubi-tor`, `kyubi-feature-polls`; [verification.md](verification.md#property-tests-in-the-shell)) | default | API |
+| `proptest` | `1.12.0` | 2026-10-10 | MIT OR Apache-2.0 | 1.88 | dev: the shell crates that test core components, first `kyubi-ui`'s layout property test (M1, 2026-11-29) (`kyubi-settings`, `kyubi-ui`, `kyubi-matrix`, `kyubi-media`, `kyubi`, `kyubi-tor`, `kyubi-feature-polls`; [verification.md](verification.md#property-tests-in-the-shell)) | default | API |
 | `proptest-state-machine` | `0.9.0` | 2026-10-10 | MIT OR Apache-2.0 | 1.88 | dev (since 2026-12-19, approved by the owner that day): `kyubi-ui`'s workspace walk, random sequences of actions, keys, pointer moves and background events judged after every step ([testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), family W of [bug-ledger.md](bug-ledger.md#checks-the-entries-call-for)) | default | API. Still the newest release on 2026-12-19 (crates.io), well past the publish-age cooldown; its one dependency is `proptest` 1.12.0, already locked, so the lockfile added only this package |
 | `insta` | `1.49.0` | 2026-10-03 | Apache-2.0 | 1.66.0 | dev (since 2026-12-06): `kyubi-settings` (the generated scope schemas), `kyubi-ui` (`formatted_body` rendering), `kyubi-automation-proto` (the protocol schema); since 2026-12-13 `kyubi-matrix` (its pinned log-event list) and `kyubi-ui`'s golden semantic snapshots of views; planned: the keymap schema ([testing-and-automation.md](testing-and-automation.md#6-snapshot-tests)) | `json`, `yaml` (the semantic snapshots). Default `colors` kept. `redactions` stays off until a snapshot needs one: it pulls pest, whose stack guard brings `psm`, `stacker`, `object` and `pest_stack_guard`, four build scripts `deny.toml` does not admit (checked with `cargo deny check bans`, 2026-12-06) | API (rechecked 2026-11-29: `json` = `serde`; `yaml` and `redactions` exist). The lockfile added `console` 0.16.6 and `encode_unicode` 1.0.0 with it |
 | `skrifa` | `0.44.0` | 2026-07-04 | MIT OR Apache-2.0 | 1.85 | dev (since 2026-12-20): `kyubi-ui`'s check that the bundled monospace face tells look-alike characters apart and gives every printable ASCII character one advance (`assets::tests`, [D123](architecture.md#decision-records)); on Windows also `kyubi`'s check of how the bundled emoji are drawn, since 2026-12-23 (`tests/faces.rs`, with `image`, D641) | defaults (`std`, `autohint_shaping`; neither adds a crate) | API (`FontRef::new`, `MetadataProvider`'s `metrics`, `charmap`, `glyph_metrics` and `outline_glyphs`, `OutlinePen`, `DrawSettings::unhinted`, read in the registry source) and licence (crates.io, read 2026-12-20). Already in the lockfile through `swash`, so adding it changed no version, only `kyubi-ui`'s list; `cargo metadata --locked` accepted it. Not the newest release (0.50.0, crates.io, read 2026-12-20), which would add a second copy for a test. Chosen over `ttf-parser`, also locked, after `cargo deny` failed the first landing on RUSTSEC-2026-0192 (unmaintained) for it as a direct dependency |
@@ -1005,11 +1019,11 @@ workspace with its own `Cargo.lock`.
 
 | Crate | Version | Released | Licence | MSRV | Used by | Features | Evidence |
 |---|---|---|---|---|---|---|---|
-| `arti-client` | `0.48.0` | 2026-11-04 | MIT OR Apache-2.0 | 1.92 | `kyubi-tor` only | `default-features = false`, then `tokio`, `rustls`, `compression`, `onion-service-client`, `vanguards`, `static-sqlite`, `bridge-client`, `pt-client`. Never `experimental-api` | API for the feature table; the list follows [privacy-and-security.md](privacy-and-security.md#tor) |
-| `tor-dirmgr` and the other `tor-*` crates | `0.48.0`, transitive | 2026-11-04 | MIT OR Apache-2.0 | 1.92 | through `arti-client` | via arti-client features | API |
-| `rustls` | `0.23.46` | 2026-10-14 | Apache-2.0 OR ISC OR MIT | 1.71 | `kyubi-tor` (installs the crypto provider at startup) | defaults: `aws_lc_rs`, `logging`, `prefer-post-quantum`, `std`, `tls12`. Not `ring` | API for the version and features. tor-rtcompat 0.48.0 requires `rustls 0.23.46` (src) |
-| `tokio` | `1.54.1` | 2026-10-21 | MIT | 1.85 | `kyubi-tor` | `rt-multi-thread`, `net`, `io-util`, `io-std` (stdin and stdout, M4), `macros`, `sync`, `time`; `test-util` for the tests' paused clock | API; tor-rtcompat 0.48.0 requires `tokio 1.54.1` (src) |
-| `tor-rtcompat` | `0.48.0` | 2026-11-04 | MIT OR Apache-2.0 | 1.92 | `kyubi-tor` (M4, 2026-12-01): names `PreferredRuntime`, the runtime type of the helper's `TorClient`, which arti-client does not re-export | `default-features = false`; arti-client's `tokio` and `rustls` unify into it | API; already in the lockfile through arti-client |
+| `arti-client` | `0.49.0` | 2026-12-01 | MIT OR Apache-2.0 | 1.92 | `kyubi-tor` only | `default-features = false`, then `tokio`, `rustls`, `compression`, `onion-service-client`, `vanguards`, `static-sqlite`, `bridge-client`, `pt-client`. Never `experimental-api` | API for the feature table; the list follows [privacy-and-security.md](privacy-and-security.md#tor) |
+| `tor-dirmgr` and the other `tor-*` crates | `0.49.0`, transitive | 2026-12-01 | MIT OR Apache-2.0 | 1.92 | through `arti-client` | via arti-client features | API |
+| `rustls` | `0.23.46` | 2026-10-14 | Apache-2.0 OR ISC OR MIT | 1.71 | `kyubi-tor` (installs the crypto provider at startup) | defaults: `aws_lc_rs`, `logging`, `prefer-post-quantum`, `std`, `tls12`. Not `ring` | API for the version and features. tor-rtcompat 0.49.0 requires `rustls 0.23.46` (src) |
+| `tokio` | `1.54.1` | 2026-10-21 | MIT | 1.85 | `kyubi-tor` | `rt-multi-thread`, `net`, `io-util`, `io-std` (stdin and stdout, M4), `macros`, `sync`, `time`; `test-util` for the tests' paused clock | API; tor-rtcompat 0.49.0 requires `tokio 1.54.1` (src) |
+| `tor-rtcompat` | `0.49.0` | 2026-12-01 | MIT OR Apache-2.0 | 1.92 | `kyubi-tor` (M4, 2026-12-01): names `PreferredRuntime`, the runtime type of the helper's `TorClient`, which arti-client does not re-export | `default-features = false`; arti-client's `tokio` and `rustls` unify into it | API; already in the lockfile through arti-client |
 | `futures` | `0.3.34` | 2026-08-11 | MIT OR Apache-2.0 | 1.71 | `kyubi-tor` (M4): `StreamExt` over `TorClient::bootstrap_events()` | `default-features = false`, `std` | API; already in the lockfile through arti |
 | `serde`, `serde_json` | `1.0.229`, `1.0.154` | as in the root workspace | MIT OR Apache-2.0 | 1.56, 1.71 | `kyubi-tor` (M4): the protocol-v1 lines, and the `configure` and test-network configuration in the builder's serde form | `serde/derive` | API; already in the lockfile through arti |
 | `proptest` | `1.12.0` | 2026-10-10 | MIT OR Apache-2.0 | 1.88 | dev: `kyubi-tor`'s property tests of `kyubi-socks` (M4) | default | API; new to `tor/Cargo.lock` (2026-12-01) with its own dependencies |
@@ -1020,7 +1034,8 @@ workspace with its own `Cargo.lock`.
 `main` returns an `ExitCode`, and each failure is a named log event.
 `kyubi-tor`'s `test-network` feature adds no crate (D45).
 
-What the arti-client features do, from its 0.48.0 feature table (API):
+What the arti-client features do, from its feature table (API, read at
+0.48.0; 0.49.0 has the same):
 
 - The defaults are `tokio`, **`native-tls`** and `compression`. Turning
   defaults off removes native-tls (OpenSSL or SChannel), so `rustls`
@@ -1098,7 +1113,9 @@ Both workspaces compile SQLite from source:
 Windows has no system `sqlite3` library for `libsqlite3-sys` to link,
 and bundling gives every platform the same SQLite version, pinned by the
 lockfile. The two workspaces compile different SQLite versions, which is
-fine because they are different processes.
+fine because they are different processes. Since 2026-12-23 both hold
+SQLite 3.54.1: `tor/` through `libsqlite3-sys` 0.40.0 from crates.io,
+which the patch of the root workspace does not reach.
 
 ## Rejected crates
 
@@ -1112,7 +1129,7 @@ fine because they are different processes.
 | `serde_norway` | 0.9.42, 2024-12-21 | No release in 23 months. Built on `unsafe-libyaml-norway`. It also does not preserve comments, and lossless editing is what kyubi needs ([D9](architecture.md#decision-records)) | API; (R) |
 | `figment` | 0.10.19, 2024-05-17 | No release in 30 months. It has no scope allow-lists, no conditional blocks and no lossless write-back. kyubi's resolver is custom and verified (D9) | API; [research/config.md](research/config.md) (R) |
 | `arti-hyper` | 0.19.0, 2024-06-05, still listed | Arti stopped publishing it in Arti 1.2.5 (2024-06-27). In any case reqwest cannot take an arti stream as a connector ([D5](architecture.md#decision-records)) | API; [research/tor-privacy.md](research/tor-privacy.md#1-three-findings-that-block-the-design) (R) |
-| `arti` (the binary crate) and arti-client's `experimental-api` | `arti` 2.8.0, 2026-11-04 | Since Arti 2.0.0 every `arti` crate API except `main()` is behind `experimental-api`, so `arti::run_proxy` is not a stable API. `kyubi-tor` writes its own SOCKS bridge on `arti-client` | API; (R) |
+| `arti` (the binary crate) and arti-client's `experimental-api` | `arti` 2.9.0, 2026-12-01 | Since Arti 2.0.0 every `arti` crate API except `main()` is behind `experimental-api`, so `arti::run_proxy` is not a stable API. `kyubi-tor` writes its own SOCKS bridge on `arti-client` | API; (R) |
 | `tor-socksproto` | 0.48.0 | Lower-level and less stable than arti-client. kyubi's SOCKS5 subset is a small verified parser in `kyubi-socks` instead | [research/tor-privacy.md](research/tor-privacy.md#22-how-the-socks-bridge-works) (R) |
 | `keyring` as a direct dependency | 4.2.0, 2026-08-29 | Now a sample and compatibility wrapper. Its README directs applications to `keyring-core` plus store crates | API; [research/tor-privacy.md](research/tor-privacy.md#6-local-protection-at-rest) (R) |
 | `linux-keyutils-keyring-store` for keys | 1.0.0 | Kernel keyring does not persist across reboot | (R) |
@@ -1128,17 +1145,17 @@ has two Cargo workspaces: the root (all of `crates/`) and `tor/`
 (`kyubi-tor`, `kyubi-socks`). Each has its own `Cargo.lock`. One
 `rust-toolchain.toml` at the root governs both.
 
-The conflict, with each requirement as published:
+Each brings a SQLite of its own, with each requirement as published:
 
 ```mermaid
 flowchart LR
     subgraph root["root workspace"]
         msdk["matrix-sdk-sqlite 0.20.0"] --> rq41["rusqlite 0.41.1"]
-        rq41 --> l39["libsqlite3-sys 0.39<br/>links sqlite3"]
+        rq41 --> l39["libsqlite3-sys 0.39, patched<br/>links sqlite3"]
     end
     subgraph tor["tor/ workspace"]
-        dm["tor-dirmgr 0.48.0"] --> rq40["rusqlite 0.40.2"]
-        rq40 --> l38["libsqlite3-sys 0.38<br/>links sqlite3"]
+        dm["tor-dirmgr 0.49.0"] --> rq42["rusqlite 0.42.0"]
+        rq42 --> l40["libsqlite3-sys 0.40<br/>links sqlite3"]
     end
 ```
 
@@ -1146,25 +1163,23 @@ flowchart LR
 |---|---|---|
 | matrix-sdk-sqlite 0.20.0 → rusqlite | `^0.41.1`, features `limits`, `fallible_uint`, `cache` | API |
 | rusqlite 0.41.1 → libsqlite3-sys | `^0.39.0` | API |
-| tor-dirmgr 0.48.0 → rusqlite | `>=0.36.0, <0.41.0`, feature `time`. The newest match is 0.40.2 (2026-08-08) | API |
-| rusqlite 0.40.2 → libsqlite3-sys | `^0.38.2` on every target except `wasm`/`unknown` (`^0.38.1` there) | API |
-| libsqlite3-sys 0.38.2 and 0.39.1 manifests | both `links = "sqlite3"` | src (read from both `.crate` tarballs) |
+| tor-dirmgr 0.49.0 → rusqlite | `>=0.36.0, <0.43.0`, feature `time`. The newest match is 0.42.0 (2026-11-11) | API |
+| rusqlite 0.42.0 → libsqlite3-sys | `^0.40.0` | API |
+| libsqlite3-sys 0.39.1 and 0.40.0 manifests | both `links = "sqlite3"` | src (read from both `.crate` tarballs) |
 
-Cargo allows at most one package per `links` value in a graph. `^0.41.1`
-means `>=0.41.1, <0.42.0`, and it does not overlap `<0.41.0`. No
-resolution exists, and the research reproduced the failure with
-`cargo generate-lockfile`
+Cargo allows at most one package per `links` value in a graph. Until
+arti 0.48 the two requirements did not overlap (`^0.41.1` against
+`<0.41.0`), so no resolution existed
 ([research/tor-privacy.md](research/tor-privacy.md#1-three-findings-that-block-the-design),
-R).
-
-**When it goes away.** Arti `main` widened the range to
-`>=0.36.0, <0.43.0` on 2026-11-26 (R). That range contains rusqlite
-0.41.1, which satisfies both sides. The newer rusqlite 0.42.0 and 0.43.0
-(2026-11-11, 2026-11-15) require `libsqlite3-sys ^0.40.0` (API), so
-matrix-sdk-sqlite's `^0.41.1` keeps the shared graph on 0.41.x. Even
-after an arti release with the wider range, D5 keeps the helper process,
-because of arti's `exit(1)` on an obsolete consensus
-([Q6](open-questions.md#waiting-on-upstream)).
+R). Since tor-dirmgr 0.49.0 (2026-12-01) both sides allow rusqlite
+0.41.1, and one graph would resolve. The workspaces stay apart all the
+same ([D761](architecture.md#decision-records)): the root's SQLite is
+patched to encrypt matrix-sdk's databases (D630), and the helper process
+stays because of arti's `exit(1)` on an obsolete consensus
+([Q6](open-questions.md#waiting-on-upstream)). matrix-sdk-sqlite 0.21.0
+requires rusqlite `^0.43.0`, which arti's range leaves out. One graph
+resolves all the same, with two rusqlites on one libsqlite3-sys 0.40.0
+(tried with `cargo generate-lockfile`, 2026-12-23).
 
 What the two workspaces share, and how drift is prevented
 (**proposed**):
@@ -1185,18 +1200,47 @@ marked.
 
 ### Acceptance rule
 
-**Proposed** (2026-12-18), from the owner's leaning of the same day;
-[Q363](open-questions.md#for-the-user) asks the owner to accept or
-adjust it. A crate with unsafe or C code beneath it is accepted when it
-is large, actively maintained and itself audited: matrix-rust-sdk is the
-case, and replacing it for purity would be worse. A small or
-unmaintained crate is replaced with kyubi's own verified, pure-Rust code
-where what kyubi uses of it could be written over plain data
-([D15](architecture.md#decision-records)). The rule applies to every
-locked crate of both workspaces, at each dependency change and at the
-monthly `cargo update` ([Bump cadence](#bump-cadence)).
+**Decided** ([D842](architecture.md#decision-records), the owner,
+2026-12-23), as a guideline to weigh each dependency against and not as
+a hard rule. The signals and classes below say where to look first. They
+decide nothing alone: a crate is judged on its own merits, and a
+judgement that departs from its class says why.
 
-Each crate is measured on these signals, each from a named source:
+- **At one end, what kyubi must not write itself.** A Matrix library,
+  its cryptography above all, and a UI toolkit are far too large, and a
+  first version of kyubi's own would be worse than what many people use
+  and read. Kyubi takes these with the unsafe and C code beneath them,
+  audited or not. It prefers the audited and the widely used, and asks
+  what safety it can add on top: a sandbox
+  ([D841](architecture.md#decision-records)), limits and checks on what
+  goes in and comes out, fewer features, fuzzing, its own review.
+- **At the other end, what kyubi should write itself.** A crate that is
+  small enough to be easily written over plain data, and that is little
+  used, inactive or unaudited enough to be suspicious of, is likely
+  better replaced by kyubi's own verified code
+  ([D15](architecture.md#decision-records)). A proof covers only what
+  its specification says, so a small crate that very many projects use
+  may still be the better choice.
+- **In between, weigh**: what the crate reads (another party's bytes,
+  the network, keys), what a fault in it could do, how many people use
+  and maintain it, who audited it and when, how much of it kyubi
+  reaches, and what replacing it costs now and at every later update.
+- **All the way down.** The same questions go to every crate that a
+  dependency brings along, and to theirs. An audit of one crate says
+  nothing about what lies beneath it: an audited library can still pull
+  in a small crate that nobody has maintained for years. Such a crate is
+  dealt with through its parent first: a feature that drops it, another
+  parent, a report or a change offered upstream. Where a fault in it
+  could do harm and the parent does not move, `[patch.crates-io]` can
+  put kyubi's own version in its place. That is kyubi's to maintain from
+  then on, so it needs a decision record with an exit condition
+  ([Lockfiles and pins](#lockfiles-and-pins)).
+
+It is asked of every locked crate of both workspaces, at each dependency
+change and at the monthly `cargo update`
+([Bump cadence](#bump-cadence)).
+
+The signals, each from a named source:
 
 | Signal | Threshold | Source |
 |---|---|---|
@@ -1207,7 +1251,9 @@ Each crate is measured on these signals, each from a named source:
 | Unsafe and FFI | unsafe sites (`unsafe` blocks, functions, impls and traits) in the crate's own source; FFI is a `links` key, an `extern "C"` or `extern "system"` block, or C, C++ or assembly files in the package | the locked source in the cargo registry |
 | Advisories | a RustSec vulnerability, `unsound` or `unmaintained` advisory on the locked version, or a yanked locked version | `cargo deny check advisories` against a fresh advisory database |
 
-The class is the first that matches:
+The class is the first that matches. It sorts more than a thousand
+crates, so that the judging starts where it matters, and what it says to
+do is the usual course:
 
 1. **Act.** The locked version is yanked or has an advisory. Update it,
    or ignore the advisory in `deny.toml` with a reason and an expiry
@@ -1235,7 +1281,7 @@ The class is the first that matches:
    here is dealt with through its parent: a feature that drops it,
    another parent, or a report upstream.
 
-Three refinements:
+Three refinements of the classes:
 
 - **Unsafe and FFI raise priority, they do not decide.** In Watch and
   Review they move a crate up the replacement list; in Accept they are
@@ -1247,14 +1293,17 @@ Three refinements:
 - **A replacement never lowers the bar.** It is code in `kyubi-core` (or
   a verified island, D15 and [verification.md](verification.md)), or a
   crate that itself reaches Accept. A formally verified crate from
-  elsewhere still has to meet the rule
+  elsewhere is weighed like any other
   ([research/2026-12-18-verified-rust-crates.md](research/2026-12-18-verified-rust-crates.md)).
 
 ### The audit of 2026-12-18
 
-Every locked crate of both workspaces was sorted by the rule on
-2026-12-18, at `origin/master` `fac93d23b`. The full tables, the method
-and the sources are in
+Every locked crate of both workspaces was sorted into the classes on
+2026-12-18, at `origin/master` `fac93d23b`. That was a sorting by
+numbers: the crates in Review that others bring in were not judged one
+by one, and the move to the official `gpui` on 2026-12-21
+([D137](architecture.md#decision-records)) came after it. The full
+tables, the method and the sources are in
 [research/2026-12-18-dependency-audit.md](research/2026-12-18-dependency-audit.md);
 the verified crates that might replace a dependency are surveyed in
 [research/2026-12-18-verified-rust-crates.md](research/2026-12-18-verified-rust-crates.md).
@@ -1306,7 +1355,7 @@ The replacement candidates and the audits this calls for are TODO items
   - `vstd =0.0.0-2026-11-22-0344` in both workspaces (**decided**, D1).
 - Every other dependency uses Cargo's default caret requirement at the
   version in the tables above. For 0.x crates (`matrix-sdk 0.20`,
-  `arti-client 0.48`, `ruma 0.18`), a caret already excludes the next
+  `arti-client 0.49`, `ruma 0.18`), a caret already excludes the next
   minor, which is where those crates put breaking changes.
 - `[patch.crates-io]` and git dependencies are not used. A patch needs a
   decision record that names the reason and the exit condition. Zed's
@@ -1394,7 +1443,7 @@ it for libfuzzer-sys alone through a `[[licenses.exceptions]]` entry.
 nom-exif declares its licence by file only, so it gets a
 `[[licenses.clarify]]` entry ([kyubi-media](#kyubi-media-attachments)).
 
-**OpenSSL licence text.** tor-rtcompat 0.48.0's manifest still marks its
+**OpenSSL licence text.** tor-rtcompat 0.49.0's manifest still marks its
 `rustls` feature non-additive because the TLS stack once carried code
 under the old OpenSSL licence, which is GPL-incompatible. Its source
 says aws-lc was relicensed in March 2026 (src). The `aws-lc-sys`
@@ -1505,9 +1554,9 @@ Recorded on 2026-11-29 from the M0 workspace commit.
   with the LICENSE file's CRC-32 `0x96600c02`. `self_cell` is
   `Apache-2.0 OR GPL-2.0-only` and passes through Apache-2.0.
 - **Advisories in `tor/`.** RUSTSEC-2023-0071 (`rsa` 0.9.10, through
-  arti) and RUSTSEC-2026-0459 (`libsqlite3-sys` 0.38.2, the D5 conflict)
-  are ignored with reasons and expiry dates in `deny.toml`. The root
-  graph has none.
+  arti) is ignored with a reason and an expiry date in `deny.toml`.
+  RUSTSEC-2026-0459 (`libsqlite3-sys` 0.38.2) was too, until arti 0.49
+  (2026-12-23) allowed the fixed version. The root graph has none.
 - **wasm-only crates.** gpui-kit-assets 0.11.0, under gpui-component,
   depended on `gpui-pre-reqwest` 0.12.15 (an HTTP client, with rustls on
   ring) only for `cfg(target_family = "wasm")`. gpui-kit-assets 1.0.0
@@ -1579,7 +1628,7 @@ job.
 | Dependency | Upstream cadence (observed) | kyubi policy |
 |---|---|---|
 | matrix-sdk family (and ruma with it) | A breaking minor every one to five months, about every three on average: 0.16.0 2025-12-04, 0.17.0 2026-05-08, 0.18.0 2026-06-02, 0.19.0 2026-09-16, 0.20.0 2026-11-25 (API) | Bump within a few weeks of each release, in one PR that moves every matrix-sdk crate, ruma and the ruma features together. Read the CHANGELOGs. Re-run the integration tests ([accounts-and-crypto.md](accounts-and-crypto.md)) and re-check the facts other documents cite at the old tag |
-| arti-client and `tor-*` | Monthly: 0.45.0 2026-08-03, 0.46.0 2026-09-02, 0.47.0 2026-10-01, 0.48.0 2026-11-04 (API). Releases carry RUSTSEC fixes, and an obsolete arti can stop working | Bump `tor/` every release, promptly. A security fix triggers a kyubi release, because users run the `kyubi-tor` binary kyubi ships |
+| arti-client and `tor-*` | Monthly: 0.45.0 2026-08-03, 0.46.0 2026-09-02, 0.47.0 2026-10-01, 0.48.0 2026-11-04, 0.49.0 2026-12-01 (API). Releases carry RUSTSEC fixes, and an obsolete arti can stop working | Bump `tor/` every release, promptly. A security fix triggers a kyubi release, because users run the `kyubi-tor` binary kyubi ships |
 | gpui | One release of the new line so far: 0.3.0 2026-12-09 (API); before it, `gpui-pre` snapshots weekly until 0.3.16 2026-12-07 | Never on its own. Only when gpui-component publishes a release that pins a new one, with gpui-component, gpui-base, every `gpui*` crate and the vendored `gpui_tokio` checked in one commit, after the source check above |
 | gpui-component, gpui-base | Weekly: 0.8.0 2026-10-19 to 0.13.0 2026-12-07, then 1.0.0 2026-12-14 and 1.1.0 2026-12-21 (API) | Monthly at most unless a fix is needed. Each bump includes the GPUI bump it implies |
 | Verus, vstd | Weekly releases | Deliberate, as its own PR ([verification.md](verification.md#updating-verus)) |

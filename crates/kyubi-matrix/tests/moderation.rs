@@ -18,6 +18,7 @@ use kyubi_matrix::account::room_admin::{
 };
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::{Keys, RoomKey, UserKey};
+use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::AcctId;
 use matrix_sdk::Client;
 use matrix_sdk::ruma::events::AnySyncStateEvent;
@@ -51,6 +52,10 @@ struct Held {
     meanwhile: Arc<Mutex<Option<(String, String, Value)>>>,
     /// Whether every act is refused.
     refuses: Arc<Mutex<bool>>,
+    /// Whether an act with a reason is refused.
+    refuses_reasons: Arc<Mutex<bool>>,
+    /// As `pauses`, for the acts with a reason alone.
+    pauses_reasons: Arc<Mutex<u32>>,
 }
 
 /// A path's parts after `/rooms/` or `/list/room/`, unescaped.
@@ -89,8 +94,14 @@ impl Respond for Held {
                 _ => ok(json!({ "visibility": "private" })),
             };
         }
+        let reasoned = body.get("reason").is_some();
+        let counted = if reasoned && *self.pauses_reasons.lock().expect("lock") > 0 {
+            &self.pauses_reasons
+        } else {
+            &self.pauses
+        };
         {
-            let mut pauses = self.pauses.lock().expect("lock");
+            let mut pauses = counted.lock().expect("lock");
             if *pauses > 0 {
                 *pauses -= 1;
                 if let Some((kind, key, content)) = self.meanwhile.lock().expect("lock").take() {
@@ -101,7 +112,9 @@ impl Respond for Held {
                 }));
             }
         }
-        if *self.refuses.lock().expect("lock") {
+        if *self.refuses.lock().expect("lock")
+            || reasoned && *self.refuses_reasons.lock().expect("lock")
+        {
             return ResponseTemplate::new(403)
                 .set_body_json(json!({ "errcode": "M_FORBIDDEN", "error": "no" }));
         }
@@ -251,7 +264,7 @@ impl Fixture {
                     agreed: *agreed,
                 })
                 .collect(),
-            reason: Some(" spam ".into()),
+            reason: Reason::given(" spam "),
             pattern: false,
             yes: false,
             unshared: false,
@@ -460,7 +473,7 @@ async fn an_invitation_and_a_lifted_ban_are_one_request_each() {
     assert_eq!(answers, [Answer::Done]);
     assert_eq!(
         f.held.sent(),
-        [("invite".into(), json!({ "user_id": NEW }))]
+        [("invite".into(), json!({ "user_id": NEW, "reason": "spam" }))]
     );
     f.held
         .set("m.room.member", BEN, json!({ "membership": "ban" }));
@@ -498,6 +511,63 @@ async fn an_invitation_can_go_without_the_history() {
     *f.held.refuses.lock().expect("lock") = false;
     assert_eq!(f.run(&batch, false).await, [Answer::Done]);
     assert_eq!(f.held.sent().len(), 1);
+}
+
+/// The SDK's invitation, which shares the history, takes no reason. So the
+/// invitation goes out once more with it, and where that fails the answer
+/// says that the person is invited all the same.
+#[tokio::test]
+async fn an_invitation_with_the_history_says_why_after_it() {
+    let f = fixture_with(|held| {
+        held.set(
+            "m.room.encryption",
+            "",
+            json!({ "algorithm": "m.megolm.v1.aes-sha2" }),
+        );
+    })
+    .await;
+    let plain = || ("invite".to_owned(), json!({ "user_id": NEW }));
+    let mut batch = f.batch(Act::Invite, &[(NEW, None)]);
+    assert_eq!(f.run(&batch, false).await, [Answer::Done]);
+    let reasoned = json!({ "user_id": NEW, "reason": "spam" });
+    assert_eq!(f.held.sent(), [plain(), ("invite".into(), reasoned)]);
+
+    // A pause before the reason. Where the invitation still stands it goes
+    // out then; somebody who declined it meanwhile is not invited again.
+    let again = json!({ "user_id": NEW, "reason": "spam" });
+    for (now, sent) in [
+        ("invite", vec![plain(), ("invite".into(), again)]),
+        ("leave", vec![plain()]),
+    ] {
+        f.held
+            .set("m.room.member", NEW, json!({ "membership": "leave" }));
+        *f.held.pauses_reasons.lock().expect("lock") = 1;
+        *f.held.meanwhile.lock().expect("lock") = Some((
+            "m.room.member".into(),
+            NEW.into(),
+            json!({ "membership": now }),
+        ));
+        let answer = if now == "invite" {
+            Answer::Done
+        } else {
+            Answer::Failed(Failure::ReasonNotSent)
+        };
+        assert_eq!(f.run(&batch, false).await, [answer]);
+        assert_eq!(f.held.sent(), sent, "{now}");
+    }
+    f.held
+        .set("m.room.member", NEW, json!({ "membership": "leave" }));
+
+    *f.held.refuses_reasons.lock().expect("lock") = true;
+    assert_eq!(
+        f.run(&batch, false).await,
+        [Answer::Failed(Failure::ReasonNotSent)]
+    );
+    assert_eq!(f.held.sent(), [plain()]);
+
+    batch.reason = None;
+    assert_eq!(f.run(&batch, false).await, [Answer::Done]);
+    assert_eq!(f.held.sent(), [plain()], "one request without a reason");
 }
 
 /// Stopping keeps what is left from being sent, and says so.

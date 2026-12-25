@@ -21,17 +21,21 @@ use std::time::Duration;
 
 use gpui::{App, Context, Task, Window};
 use kyubi_core::completion::{LoadStep, MirrorStep, StoreStep, load_step, mirror_step, store_step};
+use kyubi_core::key_pool::ConfirmRead;
+use kyubi_core::replied::{DraftStep, draft_step};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::drafts::{
-    Answers, Draft, DraftCommand, DraftPlace, Drafts, StoredReply,
+    Answers, Draft, DraftCommand, DraftPlace, Drafts, FoundReply, StoredReply,
 };
 use kyubi_matrix::account::mentions::DraftText;
-use kyubi_matrix::account::rows::{RoomKey, RowKey};
+use kyubi_matrix::account::quotes::DraftQuote;
+use kyubi_matrix::account::rows::{QuoteShown, RoomKey, RowKey};
 use kyubi_matrix::account::send_as::Target;
 use tokio::sync::oneshot;
 
 use super::Workspace;
 use super::messages_at::MessagesAt;
+use super::quotes::refusal;
 
 /// How long a draft rests before it is stored.
 const REST: Duration = Duration::from_millis(500);
@@ -102,6 +106,21 @@ struct Kept {
     /// The loaded rows the message it answers was last looked for in: how
     /// many, and the first and the last.
     looked: Option<(usize, RowKey, RowKey)>,
+    /// What the account has found of a message that no row stands for
+    /// (`Reply::Waits`, D692). Kept once a row does: a send may be out that
+    /// names the message by this.
+    quote: Option<DraftQuote>,
+    /// Whether the user confirmed acting on it as `quote` shows it.
+    confirmed: bool,
+}
+
+impl Kept {
+    /// The message it answers is another, or none.
+    fn answers_anew(&mut self) {
+        self.looked = None;
+        self.quote = None;
+        self.confirmed = false;
+    }
 }
 
 /// What a composer held when it was last looked at.
@@ -158,6 +177,7 @@ impl DraftsUi {
     /// does.
     fn unconfirm(&mut self, shown: &[Place]) {
         for (_, kept) in self.places.iter_mut().filter(|(p, _)| !shown.contains(p)) {
+            kept.confirmed = false;
             let stored = match &mut kept.stored {
                 Stored::Is(stored) => Some(&mut stored.reply),
                 Stored::Unknown => None,
@@ -183,6 +203,8 @@ impl DraftsUi {
             typed: false,
             rest: None,
             looked: None,
+            quote: None,
+            confirmed: false,
         })
     }
 
@@ -256,6 +278,39 @@ impl DraftsUi {
             .is_some_and(|kept| matches!(kept.draft.reply, Reply::Waits(_)))
     }
 
+    /// What was found of the message the draft of `at` answers, while its
+    /// timeline has not loaded it.
+    pub(super) fn waiting_quote(&self, at: MessagesAt) -> Option<&DraftQuote> {
+        let kept = self.places.get(&place_of(at))?;
+        let waits = matches!(kept.draft.reply, Reply::Waits(_));
+        kept.quote.as_ref().filter(|_| waits)
+    }
+
+    /// Notes that the user confirmed acting on `row`, if it is the message
+    /// that the draft of `place` answers and no timeline row stands for.
+    /// Whether it is.
+    pub(super) fn confirm_quote(&mut self, account: usize, place: DraftPlace, row: RowKey) -> bool {
+        let Some(kept) = self.places.get_mut(&(account, place)) else {
+            return false;
+        };
+        let waits = matches!(kept.draft.reply, Reply::Waits(_));
+        let same = waits && kept.quote.as_ref().is_some_and(|quote| quote.row == row);
+        kept.confirmed |= same;
+        same
+    }
+
+    /// Has the messages that the drafts of (`account`, `room`) answer be
+    /// looked for again: what was found of one has changed.
+    pub(super) fn quotes_changed(&mut self, account: usize, room: RoomKey) {
+        for (_, kept) in self
+            .places
+            .iter_mut()
+            .filter(|((a, place), _)| (*a, place.room) == (account, room))
+        {
+            kept.looked = None;
+        }
+    }
+
     /// The panels this keeps state for, by what it keeps, for the workspace
     /// walk's check that each names a live panel.
     #[cfg(test)]
@@ -323,7 +378,7 @@ impl Workspace {
             }
             if let Some(reply) = replies {
                 kept.draft.reply = reply.map_or(Reply::None, Reply::Row);
-                kept.looked = None;
+                kept.answers_anew();
             }
             kept.typed = true;
             changed.push(place);
@@ -460,7 +515,7 @@ impl Workspace {
             match load_step(kept.typed, true) {
                 LoadStep::Show => {
                     kept.draft = written;
-                    kept.looked = None;
+                    kept.answers_anew();
                 }
                 LoadStep::Keep => {}
             }
@@ -593,13 +648,19 @@ impl Workspace {
         self.absorb_drafts(cx);
         let place = (account, place);
         let kept = self.drafts.kept(place);
-        let answered = reply.is_some() && kept.draft.reply.row().map(|(row, ..)| row) == reply;
+        // The message has a row of its own once its timeline loads it, which
+        // may be after the send.
+        let quote = kept.quote.as_ref().map(|quote| quote.row);
+        let row = kept.draft.reply.row().map(|(row, ..)| row);
+        let answered =
+            reply.is_some() && kept.draft.reply != Reply::None && (row == reply || quote == reply);
         let whole = sent.is_some_and(|sent| super::slash::sent_from(&kept.draft.text, sent));
         if !answered && !whole {
             return;
         }
         if answered {
             kept.draft.reply = Reply::None;
+            kept.answers_anew();
         }
         if whole {
             kept.draft.text = DraftText::default();
@@ -621,6 +682,7 @@ impl Workspace {
         let place = place_of(at);
         let kept = self.drafts.kept(place);
         kept.draft.reply = Reply::None;
+        kept.answers_anew();
         kept.typed = true;
         self.store_draft(place, false, cx);
         self.data_revision += 1;
@@ -628,8 +690,39 @@ impl Workspace {
         true
     }
 
+    /// The message that a send of the draft of `at` answers, if any, or why
+    /// the draft is not sent. One that its timeline has not loaded can be
+    /// answered once the account has found it (D692, RP-11): the actor asks
+    /// the user first where another account's keys decrypted it (D46).
+    pub(super) fn answered_by_draft(
+        &self,
+        at: MessagesAt,
+    ) -> Result<Option<ReplyTo>, &'static str> {
+        if !self.drafts.reply_waits(at) {
+            let ui = self.timeline_ui.get(&at.panel.raw());
+            return Ok(ui.and_then(|ui| ui.reply_to));
+        }
+        let kept = self.drafts.places.get(&place_of(at));
+        let found = kept.and_then(|kept| Some((kept.quote.as_ref()?, kept.confirmed)));
+        let Some(((quote, confirmed), model)) = found.zip(self.accounts.get(at.account)) else {
+            return Err(refusal(QuoteShown::Loading));
+        };
+        let shown = quote.preview.shown;
+        match draft_step(shown, ConfirmRead::Unresolved, confirmed) {
+            DraftStep::Send | DraftStep::AskFirst => {
+                let target = Target {
+                    acct: model.acct,
+                    room: at.room,
+                };
+                Ok(Some((quote.row, confirmed, target)))
+            }
+            DraftStep::Wait | DraftStep::Refuse => Err(refusal(shown)),
+        }
+    }
+
     /// Looks for the message the draft of `at` answers among the rows its
-    /// timeline has loaded since it was last looked for.
+    /// timeline has loaded since it was last looked for, and beyond them
+    /// (D692).
     fn find_answered(&mut self, at: MessagesAt, cx: &mut Context<'_, Self>) {
         let place = place_of(at);
         let Some(Kept {
@@ -670,16 +763,27 @@ impl Workspace {
         }
         self.drafts.kept(place).looked = now;
         cx.spawn(async move |this, cx| {
-            let Ok(Some(row)) = answer.await else {
+            let Ok(Some(found)) = answer.await else {
                 return;
             };
             let _updated = this.update(cx, |this, cx| {
                 let waits = Reply::Waits(reply);
                 let kept = this.drafts.kept(place);
+                let row = match found {
+                    FoundReply::Row(row) => row,
+                    FoundReply::Quote(quote) => {
+                        if kept.draft.reply == waits {
+                            kept.quote = Some(quote);
+                            this.data_revision += 1;
+                            cx.notify();
+                        }
+                        return;
+                    }
+                };
                 // The same message, so what is stored is still the draft.
-                // Nobody has confirmed acting on the row: one that asks for
-                // it asks when the reply is sent (KS-24, `send_as.rs`).
-                let found = Reply::Row((row, false, target));
+                // One that nobody has confirmed acting on asks when the
+                // reply is sent (KS-24, `send_as.rs`).
+                let found = Reply::Row((row, kept.confirmed, target));
                 if let Stored::Is(stored) = &mut kept.stored
                     && stored.reply == waits
                 {

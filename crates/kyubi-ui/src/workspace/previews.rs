@@ -378,6 +378,7 @@ impl Workspace {
             return;
         }
         let missed = matches!(answer, PreviewAnswer::Failed);
+        let loaded = matches!(answer, PreviewAnswer::Loaded(_));
         self.previews
             .answered((account, room, preview), answer, self.frames);
         if let Some((left, any_missed)) = self.previews.on_way.get_mut(&(account, room))
@@ -389,6 +390,9 @@ impl Workspace {
                 self.previews.on_way.remove(&(account, room));
             }
             self.images_load(account, room, left, missed, cx);
+        }
+        if loaded {
+            self.preview_came(account, room, preview);
         }
         self.remeasure_rows(account, room, &|row| {
             image_of(row).is_some_and(|image| image.preview == preview)

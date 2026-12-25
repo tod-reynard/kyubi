@@ -29,25 +29,26 @@ use kyubi_automation_proto::{
     AccountSnapshot, ActedOnSnapshot, ActingSnapshot, ActionInfo, AddAccountSnapshot,
     AttachmentReviewSnapshot, BroadcastFlowSnapshot, BroadcastRowSnapshot, BroadcastRunSnapshot,
     BroadcastShareSnapshot, BroadcastSnapshot, ChatAskSnapshot, CommandSnapshot,
-    CompletionSnapshot, ConfirmSnapshot, CreateJoinSnapshot, DISCOVERY_DIR, DeletionSnapshot,
-    Discovery, EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
-    FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InboxRowSnapshot,
-    InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot, LogOutline,
-    LogRowSnapshot, ManageLineSnapshot, MemberSnapshot, NewTabEntrySnapshot, NodeSnapshot,
-    NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PersonDeviceSnapshot,
-    PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
-    ProfileSnapshot, QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot,
-    RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot, Response, RichSnapshot,
-    RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
-    SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp,
-    SwitcherSnapshot, TabSnapshot, TaskSnapshot, ThreadEntrySnapshot, UnsentSnapshot,
-    ViewerSnapshot,
+    CompletionSnapshot, ConfirmSnapshot, ConnectionSnapshot, CreateJoinSnapshot, DISCOVERY_DIR,
+    DeedSnapshot, DeletionSnapshot, DeviceSnapshot, DevicesSnapshot, Discovery,
+    EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
+    FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InCommonSnapshot,
+    InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot,
+    LogOutline, LogRowSnapshot, ManageLineSnapshot, MemberSnapshot, MetadataSnapshot,
+    NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel,
+    PanelSnapshot, PersonDeviceSnapshot, PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
+    PollDraftSnapshot, PoolRowSnapshot, ProfileSnapshot, QuietDialogSnapshot, RailSnapshot,
+    RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot,
+    Response, RichSnapshot, RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL,
+    SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
+    SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot, TaskSnapshot, ThreadEntrySnapshot,
+    UnsentSnapshot, ViewerSnapshot, VimSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
 use kyubi_core::network::UrlParts;
 use kyubi_ui::snapshot::{
-    CompletionSnap, EmojiPickerSnap, ModelSnap, NodeSnap, UnsentSnap, WorkspaceSnap,
+    CompletionSnap, EmojiPickerSnap, ModelSnap, NodeSnap, UnsentSnap, VimSnap, WorkspaceSnap,
 };
 use kyubi_ui::workspace::{CommandSnap, RoomsSnap};
 use kyubi_ui::{ActionAnswer, Stage};
@@ -1129,6 +1130,16 @@ fn rich(r: &kyubi_ui::snapshot::RichSnap) -> RichSnapshot {
         details: r.details.iter().map(|d| (*d).to_owned()).collect(),
         image: r.image.map(str::to_owned),
         file: r.file.map(str::to_owned),
+        text: r.text.map(str::to_owned),
+        metadata: r.metadata.as_ref().map(|m| MetadataSnapshot {
+            state: m.state.to_owned(),
+            open: m.open,
+            warned: m.warned,
+            marked: m.marked,
+            asks_chat: m.asks_chat,
+            kinds: m.kinds.iter().map(|k| (*k).to_owned()).collect(),
+        }),
+        quote: r.quote.map(str::to_owned),
     }
 }
 
@@ -1162,6 +1173,14 @@ fn completion_snapshot(menu: &CompletionSnap, clear: Option<&RevealPermit>) -> C
     }
 }
 
+/// The mode of a composer, for the wire.
+fn vim_snapshot(vim: &VimSnap) -> VimSnapshot {
+    VimSnapshot {
+        mode: vim.mode.to_owned(),
+        pending: vim.pending.clone(),
+    }
+}
+
 /// The slash command a composer holds. What is wrong with it can repeat a
 /// word of the draft: a name no command has, or a flag's.
 fn command_snapshot(command: &CommandSnap, clear: Option<&RevealPermit>) -> CommandSnapshot {
@@ -1179,6 +1198,7 @@ fn rooms_snapshot(question: &RoomsSnap) -> RoomsSnapshot {
         stage: question.stage.to_owned(),
         dry_run: question.dry_run,
         rooms: question.rooms.iter().map(|r| (*r).to_owned()).collect(),
+        reason_chars: question.reason_chars,
     }
 }
 
@@ -1298,6 +1318,7 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
                     title: shown(&d.title, clear),
                     text: d.text.clone(),
                     choices: d.choices.iter().map(|&id| id.to_owned()).collect(),
+                    current: d.current.map(str::to_owned),
                     selected: d.selected,
                 }),
         },
@@ -1307,6 +1328,8 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
             panel: v.panel,
             row: v.row.map(|row| format!("msg:{row}")),
             image: v.image.to_owned(),
+            text: v.text.map(str::to_owned),
+            line: v.line,
             scale: v.scale,
             nth: v.nth,
             count: v.count,
@@ -1374,11 +1397,20 @@ fn convert_broadcast(snap: &kyubi_ui::workspace::BroadcastSnap) -> BroadcastSnap
     }
 }
 
+fn common_snapshot((all, listed): &(usize, Vec<u64>)) -> InCommonSnapshot {
+    InCommonSnapshot {
+        all: *all,
+        listed: listed.iter().map(|room| format!("room:{room}")).collect(),
+    }
+}
+
 fn leaving_snapshot(question: &kyubi_ui::workspace::LeavingSnap) -> LeavingSnapshot {
     LeavingSnapshot {
         room: format!("room:{}", question.room),
+        ask: question.ask.to_owned(),
         state: question.state.to_owned(),
         warnings: question.warnings.iter().map(|w| (*w).to_owned()).collect(),
+        reason_chars: question.reason_chars,
     }
 }
 
@@ -1433,6 +1465,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                         t.name.clone()
                     },
                     selected: t.selected,
+                    unread: t.unread,
+                    mentions: t.mentions,
                 })
                 .collect(),
             filter: (!filter.is_empty()).then(|| shown(filter, clear)),
@@ -1450,6 +1484,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     count: e.count,
                     mentions: e.mentions,
                     muted: e.muted,
+                    level: e.level.map(str::to_owned),
                     membership: (e.membership != "joined").then(|| e.membership.to_owned()),
                     latest: e.latest.as_deref().map(|line| shown(line, clear)),
                 })
@@ -1478,6 +1513,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             deletion,
             unsent,
             completion,
+            vim,
             command,
             rooms,
             emoji_picker,
@@ -1500,6 +1536,10 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     space: i.space,
                     inviter: i.inviter,
                     reason_chars: i.reason_chars,
+                    verified: i.verified.map(str::to_owned),
+                    encrypted: i.encrypted,
+                    rooms: common_snapshot(&i.rooms),
+                    spaces: common_snapshot(&i.spaces),
                     sending: i.sending.map(str::to_owned),
                 })
             }),
@@ -1564,6 +1604,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             completion: completion
                 .as_ref()
                 .map(|c| Box::new(completion_snapshot(c, clear))),
+            vim: vim.as_ref().map(vim_snapshot),
             command: command
                 .as_ref()
                 .map(|c| Box::new(command_snapshot(c, clear))),
@@ -1624,6 +1665,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             }),
             invite: invite.as_ref().map(|i| InviteDialogSnapshot {
                 user_chars: i.chars,
+                reason_chars: i.reason_chars,
                 sending: i.sending,
             }),
             failed_invites: failed_invites
@@ -1756,6 +1798,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .as_ref()
                 .map(|l| kyubi_automation_proto::SpaceLeaveSnapshot {
                     loading: l.loading,
+                    reason_chars: l.reason_chars,
                     rooms: l
                         .rooms
                         .iter()
@@ -1791,6 +1834,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             deletion,
             unsent,
             completion,
+            vim,
             command,
             rooms,
             emoji_picker,
@@ -1849,6 +1893,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             completion: completion
                 .as_ref()
                 .map(|c| Box::new(completion_snapshot(c, clear))),
+            vim: vim.as_ref().map(vim_snapshot),
             command: command
                 .as_ref()
                 .map(|c| Box::new(command_snapshot(c, clear))),
@@ -2185,6 +2230,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             selected: manager.selected.map(|a| format!("acct:{a}")),
             rename: manager.rename.as_ref().map(|r| RenameSnapshot {
                 account: format!("acct:{}", r.account),
+                other_device: r.other_device,
                 stage: r.stage.to_owned(),
                 name_chars: r.name_chars,
                 flagged: r.flagged.map(str::to_owned),
@@ -2211,6 +2257,43 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 problem: a.problem.map(str::to_owned),
                 left: a.left.map(str::to_owned),
             }),
+            connection: manager.connection.as_ref().map(|c| ConnectionSnapshot {
+                account: format!("acct:{}", c.account),
+                now: c.now.to_owned(),
+                connection: c.connection.to_owned(),
+                connections: c.connections.iter().map(|c| (*c).to_owned()).collect(),
+                endpoint_chars: c.endpoint_chars,
+                warnings: c.warnings.iter().map(|w| (*w).to_owned()).collect(),
+                problem: c.problem,
+            }),
+            devices: manager.devices.as_ref().map(|d| DevicesSnapshot {
+                account: format!("acct:{}", d.account),
+                state: d.state.to_owned(),
+                devices: d
+                    .devices
+                    .iter()
+                    .map(|device| DeviceSnapshot {
+                        device: device.device,
+                        this: device.this,
+                        verified: device.verified,
+                        selected: device.selected,
+                    })
+                    .collect(),
+                by_page: d.by_page,
+                addresses: d.addresses,
+                page: d.page.map(str::to_owned),
+            }),
+            deed: manager.deed.as_ref().map(|d| DeedSnapshot {
+                account: format!("acct:{}", d.account),
+                kind: d.kind.to_owned(),
+                devices: d.devices,
+                stage: d.stage.to_owned(),
+                erase: d.erase,
+                warnings: d.warnings.iter().map(|w| (*w).to_owned()).collect(),
+                page: d.page.map(str::to_owned),
+            }),
+            reconnecting: manager.reconnecting,
+            left_stopped: manager.left_stopped,
         },
         ModelSnap::Features { rows } => PanelModel::Features {
             rows: rows
@@ -2450,6 +2533,8 @@ fn convert_node(node: &NodeSnap, clear: Option<&RevealPermit>) -> NodeSnapshot {
                         shown(&p.label, clear)
                     },
                     preview: p.preview,
+                    unread: p.unread,
+                    mentions: p.mentions,
                     model: p.model.as_ref().map(|m| convert_model(m, clear)),
                 })
                 .collect(),
@@ -3395,6 +3480,7 @@ mod reveal {
                 count: 0,
                 mentions: 0,
                 muted: false,
+                level: Some("mentions"),
                 membership: "joined",
                 latest: Some("hello".to_owned()),
             }],

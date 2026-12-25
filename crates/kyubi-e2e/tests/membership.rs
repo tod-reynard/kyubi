@@ -11,6 +11,8 @@
 //!
 //! Like `real.rs`, every test is `#[ignore]`d and runs through `just e2e`.
 
+use std::time::Duration;
+
 use kyubi_core::room_list::Membership;
 use kyubi_e2e_peer::{Fixture, Peer};
 use kyubi_matrix::account::actor::{AccountHandle as _, Command, PageAnswer, page_reply};
@@ -20,12 +22,13 @@ use kyubi_matrix::account::membership::{
     membership_reply,
 };
 use kyubi_matrix::account::rows::{RoomKey, RowContent};
+use kyubi_matrix::reason::Reason;
 use matrix_sdk::ruma::api::client::room::create_room::v3::{
     CreationContent, Request as CreateRoomRequest,
 };
 use matrix_sdk::ruma::events::room::create::PreviousRoom;
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId};
+use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, RoomId, UserId};
 use tokio::sync::oneshot;
 
 use crate::real::{Kyubi, fixture};
@@ -37,6 +40,17 @@ async fn ask(
     ask: MembershipAsk,
     confirmed: bool,
 ) -> MembershipOutcome {
+    ask_why(kyubi, room, ask, confirmed, None).await
+}
+
+/// [`ask`], with a reason.
+async fn ask_why(
+    kyubi: &Kyubi,
+    room: RoomKey,
+    ask: MembershipAsk,
+    confirmed: bool,
+    why: Option<&str>,
+) -> MembershipOutcome {
     let (done, answer) = membership_reply();
     kyubi
         .handle
@@ -45,6 +59,7 @@ async fn ask(
             ask,
             confirmed,
             stop: None,
+            reason: why.and_then(Reason::given),
             done,
         }))
         .expect("the actor takes commands");
@@ -67,6 +82,25 @@ async fn listed(kyubi: &mut Kyubi, name: &str, membership: Membership) -> RoomKe
         .find(is)
         .map(|e| e.room)
         .expect("the room is listed")
+}
+
+/// Waits until `peer` reads `why` as the reason of `user`'s membership.
+async fn told(peer: &Peer, room: &RoomId, user: &UserId, why: &str) {
+    let mut reason = None;
+    for _ in 0..50 {
+        peer.sync_once().await.expect("the peer syncs");
+        let told = peer.client().get_room(room).expect("the peer is in it");
+        let member = told
+            .get_member_no_sync(user)
+            .await
+            .expect("the store reads");
+        reason = member.and_then(|m| m.event().reason().map(str::to_owned));
+        if reason.as_deref() == Some(why) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(reason.as_deref(), Some(why));
 }
 
 async fn gone(kyubi: &mut Kyubi, room: RoomKey) {
@@ -110,7 +144,8 @@ async fn create_successor(
 
 /// An invitation is listed and read with who sent it; accepting it joins
 /// the room, whose messages arrive; leaving is asked about first, then
-/// takes the room off the list. A second invitation is declined.
+/// takes the room off the list. A second invitation is declined. The room is
+/// told why, both times (D463).
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the T1a homeserver; run it through `just e2e`"]
 async fn kyubi_accepts_an_invitation_and_leaves_the_room() {
@@ -190,21 +225,24 @@ async fn kyubi_accepts_an_invitation_and_leaves_the_room() {
         })
     ));
     assert_eq!(
-        ask(&kyubi, room, MembershipAsk::Leave, true).await,
+        ask_why(&kyubi, room, MembershipAsk::Leave, true, Some("too loud")).await,
         Ok(MembershipChange::Left)
     );
     gone(&mut kyubi, room).await;
+    told(&peer, &room_id, &own, "too loud").await;
 
     let name = format!("declined {}", fixture.run_id);
-    peer.create_room(&name, &[own])
+    let room_id = peer
+        .create_room(&name, std::slice::from_ref(&own))
         .await
         .expect("peer-a creates the room");
     let room = listed(&mut kyubi, &name, Membership::Invited).await;
     assert_eq!(
-        ask(&kyubi, room, MembershipAsk::Decline, false).await,
+        ask_why(&kyubi, room, MembershipAsk::Decline, false, Some("not now")).await,
         Ok(MembershipChange::Left)
     );
     gone(&mut kyubi, room).await;
+    told(&peer, &room_id, &own, "not now").await;
 }
 
 /// A room whose creator names a room the account is in as its predecessor:
