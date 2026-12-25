@@ -242,7 +242,7 @@ fn status(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> String {
 }
 
 /// Opening it sends nothing. It lists what the accounts have in common, and
-/// the status bar has its button only while a High finding is open.
+/// the window bar's button counts the High findings that are open.
 #[gpui::test]
 fn opening_it_asks_no_homeserver(cx: &mut TestAppContext) {
     let (workspace, logs, cx) = window(cx, links(2, true));
@@ -254,7 +254,8 @@ fn opening_it_asks_no_homeserver(cx: &mut TestAppContext) {
         let asked = asked(log);
         assert_eq!(asked.checks.len() + asked.clears.len(), 0);
     }
-    assert!(cx.debug_bounds("kyubi.status.privacy").is_none());
+    let plain = cx.debug_bounds("kyubi.bar.privacy");
+    let plain = plain.expect("the window bar has the button").size.width;
 
     workspace.update(cx, |ws, cx| {
         let mut elsewhere = links(2, true);
@@ -277,13 +278,35 @@ fn opening_it_asks_no_homeserver(cx: &mut TestAppContext) {
         },
     );
     act(cx, ShowAccount { account: Some(2) });
-    let button = cx.debug_bounds("kyubi.status.privacy");
-    let button = button.expect("the status bar has the button");
+    let button = cx.debug_bounds("kyubi.bar.privacy");
+    let button = button.expect("the window bar has the button");
+    assert!(button.size.width > plain, "it has a number too");
+    assert_eq!(button.top(), gpui::px(0.), "as high as the bar (D812)");
     cx.simulate_click(button.center(), Modifiers::none());
     cx.run_until_parked();
     let shown = snap(&workspace, cx);
     assert_eq!((shown.severity, shown.account), ("high", None));
     assert_eq!(found(&workspace, cx), ["High name [1, 2]"]);
+}
+
+/// What one account shares with another profile shows less while it is
+/// paused (D594), so its finding offers that, but not to an account that
+/// rests already.
+#[gpui::test]
+fn a_finding_across_profiles_offers_a_pause(cx: &mut TestAppContext) {
+    let mut across = links(1, true);
+    across.elsewhere.names = vec![7];
+    let (workspace, _logs, cx) = window(cx, across);
+    assert_eq!(found(&workspace, cx), ["High name [1]"]);
+    let ways = |ws: &Workspace| -> Vec<WayArg> {
+        let ways = ws.privacy_ways(&ws.privacy.report.rows[0]);
+        ways.into_iter().map(|(way, _)| way).collect()
+    };
+    workspace.update(cx, |ws, _| {
+        assert_eq!(ways(ws), [WayArg::Pause]);
+        ws.accounts[0].state = AccountState::Paused;
+        assert_eq!(ways(ws), []);
+    });
 }
 
 /// It opens where a click opens things, in the group of the room last

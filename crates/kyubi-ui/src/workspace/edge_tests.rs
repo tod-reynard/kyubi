@@ -63,7 +63,9 @@ fn dock_drawn(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> bool
 fn the_window_bar_reaches_the_top(cx: &mut TestAppContext) {
     let (workspace, cx) = rooms(cx);
     let all = controls(cx, "kyubi.bar.");
-    for id in ["menu", "back", "forward", "switcher", "palette", "settings"] {
+    for id in [
+        "menu", "back", "forward", "switcher", "palette", "privacy", "settings",
+    ] {
         assert!(
             all.iter().any(|d| d.id.ends_with(id)),
             "{id} is not in the bar"

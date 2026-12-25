@@ -15,6 +15,7 @@ mod announce_runs_tests;
 #[cfg(test)]
 mod announce_tests;
 pub mod assets;
+pub mod at_rest;
 #[cfg(test)]
 mod broadcast_rules_tests;
 pub mod capture;
@@ -83,6 +84,7 @@ pub mod syntax;
 pub mod theme;
 pub mod unlock;
 pub mod views;
+mod waking;
 pub mod which_key;
 pub mod widgets;
 pub mod workspace;
@@ -94,7 +96,7 @@ use gpui::{App, AppContext, WindowHandle, WindowOptions};
 use gpui_component::{Root, TitleBar};
 
 pub use stage::Stage;
-pub use workspace::{ActionAnswer, Workspace};
+pub use workspace::{ActionAnswer, Workspace, start_mode};
 
 use thiserror as _;
 use tracing as _;

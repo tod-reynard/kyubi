@@ -36,23 +36,23 @@ use crate::restore::{
 };
 
 /// How long nothing may arrive for "nothing is sent" to count.
-const QUIET: Duration = Duration::from_secs(1);
+pub(crate) const QUIET: Duration = Duration::from_secs(1);
 
-const STEP: Duration = Duration::from_secs(60);
+pub(crate) const STEP: Duration = Duration::from_secs(60);
 
-struct Rig {
-    temp: Temp,
-    store: Arc<MemoryStore>,
-    server: MatrixMockServer,
-    manager: Manager,
-    acct: AcctId,
-    handle: Arc<ActorHandle>,
-    events: Events,
+pub(crate) struct Rig {
+    pub(crate) temp: Temp,
+    pub(crate) store: Arc<MemoryStore>,
+    pub(crate) server: MatrixMockServer,
+    pub(crate) manager: Manager,
+    pub(crate) acct: AcctId,
+    pub(crate) handle: Arc<ActorHandle>,
+    pub(crate) events: Events,
 }
 
 impl Rig {
     /// One `direct` account that has synced, in the active default profile.
-    async fn new(name: &str) -> Self {
+    pub(crate) async fn new(name: &str) -> Self {
         let temp = Temp::new(name);
         let store = Arc::new(MemoryStore::default());
         let server = MatrixMockServer::new().await;
@@ -82,7 +82,7 @@ impl Rig {
         }
     }
 
-    fn restart(
+    pub(crate) fn restart(
         &self,
         to: Option<NetworkPolicy>,
         busy: bool,
@@ -109,14 +109,14 @@ impl Rig {
     }
 
     /// The connection the registry has on disk.
-    fn on_disk(&self) -> NetworkPolicy {
+    pub(crate) fn on_disk(&self) -> NetworkPolicy {
         let registry = AccountBook::open(self.store.as_ref(), &self.temp.data())
             .and_then(|book| book.registry())
             .expect("the registry as it is on disk");
         registry.accounts[0].network.clone()
     }
 
-    async fn requests(&self) -> usize {
+    pub(crate) async fn requests(&self) -> usize {
         let requests = self.server.server().received_requests().await;
         requests.unwrap_or_default().len()
     }
@@ -141,7 +141,7 @@ impl Rig {
     }
 
     /// Its number, asked for by its ID: [`add_synced`] has read the list.
-    async fn restored_room(&self) -> RoomKey {
+    pub(crate) async fn restored_room(&self) -> RoomKey {
         let (done, found) = oneshot::channel();
         self.handle
             .command(Command::Saved(SavedCommand::Find {

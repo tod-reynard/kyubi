@@ -177,7 +177,7 @@ impl Workspace {
     /// [`Self::icon_button`] in the window bar: it is as high as the bar,
     /// so that a pointer thrown at the top of the screen is on it (D812),
     /// and looks like the others.
-    fn bar_button(
+    pub(super) fn bar_button(
         &self,
         accessibility_id: String,
         which: Icon,
@@ -298,7 +298,10 @@ impl Workspace {
         // One field in two halves: where to go, and what to do. In a window
         // with no room for its keys beside the bar's ends the halves keep
         // their words, and their tooltips say the keys.
-        let room = window.viewport_size().width / window.rem_size() * 16.;
+        // Where Kyubi decorates the window, a shadow stands around the frame.
+        let shadow = gpui_component::window_paddings(window);
+        let room = window.viewport_size().width - shadow.left - shadow.right;
+        let room = room / window.rem_size() * 16.;
         let roomy = room >= BAR_ENDS * 2. + BAR_FIELD * 0.9;
         let settings = (!resting).then(|| {
             self.bar_button(
@@ -309,7 +312,9 @@ impl Workspace {
                 Box::new(actions::OpenSettings),
             )
         });
+        let privacy = (!resting).then(|| self.render_privacy_button());
         let mut buttons: Vec<_> = [
+            privacy,
             settings,
             dock(Region::Left, Side::Left, Icon::Sidebar, "Left dock"),
             dock(
@@ -331,7 +336,8 @@ impl Workspace {
         let crowded = bar_is_crowded(
             room,
             (chip.is_some(), !resting),
-            buttons.len().max(1),
+            // The settings', and the dashboard's, which may hold a number.
+            buttons.len().max(2),
             (own_left.is_some(), own_right.is_some()),
         );
         // At the window's own corner the last button is what a pointer thrown
