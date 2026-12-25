@@ -6675,3 +6675,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the room of the last run has its encryption known, as
   one that came through the room list has.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `a_failed_invitation_keeps_its_reason` now and then, wrong check
+
+- **Check**: `kyubi-matrix`'s tests in a cloud container, before a
+  landing. Beside other work it failed in 3 of 65 runs.
+- **Change under test**: the option without read receipts (D522), which
+  does not reach invitations.
+- **What failed**: "the invitation fails: Ok(())".
+- **Cause**: the homeserver of the test says that the room is encrypted
+  when asked, and its first sync answer that it is not. Where that
+  answer was taken in first, no history was shared, so each invitation
+  took one request less and the next one met another answer.
+- **Bug**: none.
+- **Follow-up**: the first answer holds the room's encryption. 280 runs
+  passed.
+- **Model**: `claude-opus-5-6`, in Claude Code.
