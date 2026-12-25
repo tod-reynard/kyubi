@@ -1080,6 +1080,21 @@ What M6 built is under Done. What is left of the rules in
       describes it. Done when it passes on the proved bodies, fails on
       the frozen spec's stubs, and that row says so.
 
+- [ ] Key badges, component 154 (KB-1 to KB-9;
+      [verification.md §154](docs/verification.md#154-key-badges),
+      [D861](docs/architecture.md#decision-records)): which key an
+      element shows while a modifier is held, and when badges are on
+      screen. Specified by the verus-specifier and frozen on 2026-12-23
+      (ledger entry "Key badges, not verified"). *Left:* the audit
+      ([D89](docs/architecture.md#decision-records)), the bodies and
+      their proof, the independent property test in `kyubi-ui` by
+      neither Verus role
+      ([Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
+      D77), and the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). Done when the test
+      passes on the proved bodies, fails on the frozen spec's stubs and
+      that row says so, and each surviving mutant is fixed or explained.
+
 - [ ] The room's sidebar, component 128 (RB-1 to RB-7;
       [verification.md §128](docs/verification.md#128-the-rooms-sidebar),
       [D610, D611, D613](docs/architecture.md#decision-records)): the
