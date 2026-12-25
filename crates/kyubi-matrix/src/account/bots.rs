@@ -27,7 +27,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kyubi_core::bot_command::{
-    BotCommand as CoreCommand, Described, LARGEST_WHOLE, ParameterFacts, kept, offered,
+    self as decide, Asked, BotCommand as CoreCommand, Described, LARGEST_WHOLE, ParameterFacts,
+    Resolved, Written, kept, key_typable, name_typable, offered,
 };
 use kyubi_core::ids::{self as core_ids, MatrixUri, UriKind};
 use kyubi_core::image_packs::packs_due;
@@ -116,8 +117,9 @@ impl std::fmt::Debug for BotCommand {
 pub struct Parameter {
     /// Its key, which is what is sent.
     pub key: Arc<str>,
-    /// The key as it is shown, and typed as a flag: with hyphens for white
-    /// space and `=`, and none in front.
+    /// The key as it is shown, and typed as a flag where `optional`: with
+    /// hyphens for white space, `_` and `=`, and none in front. Empty for a
+    /// required one whose key has nothing to show.
     pub typed: Arc<str>,
     /// What it is for.
     pub description: Option<Arc<str>>,
@@ -602,8 +604,7 @@ impl Description {
         let read = Self {
             bot,
             name: Arc::from(name),
-            // An `@` would start the bot's name, and a second slash escapes.
-            typed: typed(name).filter(|typed| !typed.contains('@') && !typed.starts_with('/')),
+            typed: typed(name).filter(|typed| name_typable(typed.as_bytes())),
             description: words(content),
             parameters,
             hidden: content.get("hide_invocation").and_then(Value::as_bool) == Some(true),
@@ -619,6 +620,7 @@ impl Description {
             optional: read.optional,
             readable: read.schema.is_some(),
             default_fits: read.default.is_ok(),
+            typable: key_typable(read.typed.as_bytes()),
         });
         let facts: Vec<ParameterFacts> = facts.collect();
         let shown = |at: usize| {
@@ -637,15 +639,11 @@ impl Description {
 }
 
 impl Read {
-    /// The parameter `value` describes; `None` for one without a key that
-    /// can be typed.
+    /// The parameter `value` describes; `None` for one without a key.
     fn of(value: &Value) -> Option<Self> {
         let key = value.get("key")?.as_str().filter(|key| short(key, NAME))?;
-        let flag = typed(&key.replace('=', " "))?;
+        let flag = typed(&key.replace(['=', '_'], " ")).unwrap_or_default();
         let flag = flag.trim_start_matches('-');
-        if flag.is_empty() {
-            return None;
-        }
         let schema = value.get("schema").and_then(schema);
         let default = match (value.get("static_default_value"), &schema) {
             (None | Some(Value::Null), _) => Ok(None),
@@ -831,6 +829,11 @@ impl Numbers {
         let next = u64::try_from(self.0.len()).unwrap_or(u64::MAX);
         *self.0.entry(Arc::clone(text)).or_insert(next)
     }
+
+    /// The number of a text that has one.
+    fn known(&self, text: &str) -> Option<u64> {
+        self.0.get(text).copied()
+    }
 }
 
 /// A person who is in the room, as a list of their commands names them.
@@ -844,7 +847,7 @@ struct Bot {
 /// `bots` are those of the people who described them that are joined to the
 /// room (BO-8, BO-9).
 fn commands(descriptions: &[Description], bots: &HashMap<OwnedUserId, Bot>) -> Vec<BotCommand> {
-    let (mut names, mut people) = (Numbers::default(), Numbers::default());
+    let (mut names, mut people, mut locals) = <(Numbers, Numbers, Numbers)>::default();
     let nameless: Arc<str> = Arc::from("");
     let kept: Vec<Option<Arc<[Parameter]>>> = descriptions.iter().map(Description::kept).collect();
     let described: Vec<Described> = descriptions
@@ -853,6 +856,7 @@ fn commands(descriptions: &[Description], bots: &HashMap<OwnedUserId, Bot>) -> V
         .map(|(read, kept)| Described {
             command: CoreCommand {
                 bot: people.of(&Arc::from(read.bot.as_str())),
+                local: locals.of(&Arc::from(read.bot.localpart())),
                 name: names.of(read.typed.as_ref().unwrap_or(&nameless)),
             },
             joined: bots.contains_key(&read.bot),
@@ -874,6 +878,61 @@ fn commands(descriptions: &[Description], bots: &HashMap<OwnedUserId, Bot>) -> V
         })
     };
     offered(&described).into_iter().filter_map(shown).collect()
+}
+
+/// A user ID without its `@` and its server.
+fn local_part(bot_id: &str) -> &str {
+    let id = bot_id.strip_prefix('@').unwrap_or(bot_id);
+    id.split_once(':').map_or(id, |(local, _)| local)
+}
+
+/// `commands`, which a room offers, as the core takes them, with the numbers
+/// their names have.
+fn numbered(commands: &[BotCommand]) -> (Vec<Described>, [Numbers; 3]) {
+    let [mut names, mut people, mut locals] = <[Numbers; 3]>::default();
+    let described = commands.iter().map(|command| Described {
+        command: CoreCommand {
+            bot: people.of(&command.bot_id),
+            local: locals.of(&Arc::from(local_part(&command.bot_id))),
+            name: names.of(&command.typed),
+        },
+        // Only what a room offers is told to the UI.
+        joined: true,
+        usable: true,
+    });
+    (described.collect(), [names, people, locals])
+}
+
+/// Which of `commands`, all that a room offers, `/name` means, or
+/// `/name@bot` with a `bot`: a bot's localpart, or `localpart:server` (BO-10).
+/// `own` is whether Kyubi has a command of that name, switched off or not.
+#[must_use]
+pub fn resolve(own: bool, name: &str, bot: Option<&str>, commands: &[BotCommand]) -> Resolved {
+    let (described, [mut names, people, locals]) = numbered(commands);
+    let asked = match bot {
+        None => Asked::Plain,
+        Some(bot) if bot.contains(':') => {
+            let known = people.known(&format!("@{bot}"));
+            known.map_or(Asked::Nobody, Asked::Bot)
+        }
+        Some(bot) => locals.known(bot).map_or(Asked::Nobody, Asked::Local),
+    };
+    decide::resolve(own, asked, names.of(&Arc::from(name)), &described)
+}
+
+/// How the command at place `at` of `commands` is written, without its slash:
+/// by its name where that means it, or else with the bot's localpart or that
+/// and its server behind an `@` (BO-10). `own` is as in [`resolve`].
+#[must_use]
+pub fn written(own: bool, at: usize, commands: &[BotCommand]) -> Option<String> {
+    let (described, _) = numbered(commands);
+    let command = commands.get(at)?;
+    let (name, bot) = (&command.typed, command.bot_id.trim_start_matches('@'));
+    Some(match decide::written(own, at, &described)? {
+        Written::Name => name.to_string(),
+        Written::Local => format!("{name}@{}", local_part(bot)),
+        Written::Whole => format!("{name}@{bot}"),
+    })
 }
 
 /// What was heard of one room's commands.

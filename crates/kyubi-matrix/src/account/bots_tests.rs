@@ -12,8 +12,9 @@ use matrix_sdk::ruma::{event_id, owned_user_id};
 use serde_json::{Map, Value, json};
 
 use super::{
-    Argument, CHOICES, Description, INVOCATION, Invocation, Kind, NAME, Named, Names, PARAMETERS,
-    Schema, TEXT, UNSTABLE_DESCRIPTION, default, member, names, schema,
+    Argument, BotCommand, CHOICES, Description, INVOCATION, Invocation, Kind, NAME, Named, Names,
+    PARAMETERS, Resolved, Schema, TEXT, UNSTABLE_DESCRIPTION, UserKey, default, member, names,
+    resolve, schema, written,
 };
 
 /// The description with `content`, as its event gives it.
@@ -80,6 +81,83 @@ fn a_name_that_cannot_be_typed_has_no_typed_form() {
     }
 }
 
+/// A required parameter is filled by its place, so its key need not be one
+/// that can be typed; an optional one is a flag, and is left out without.
+#[test]
+fn a_key_is_typed_only_where_it_is_a_flag() {
+    let one = |key: &str, optional: bool| json!({ "key": key, "schema": primitive("string"), "optional": optional });
+    let shown = |parameters: Value| {
+        let read = read(&json!({ "command": "a", "parameters": parameters })).expect("read");
+        let kept = read.kept().expect("it is shown");
+        let typed = kept
+            .iter()
+            .map(|one| (one.key.to_string(), one.typed.to_string()));
+        typed.collect::<Vec<_>>()
+    };
+    let pair = |key: &str, typed: &str| (key.to_owned(), typed.to_owned());
+    assert_eq!(
+        shown(json!([
+            one("größe", false),
+            one("--", false),
+            one("max_lines", true)
+        ])),
+        [
+            pair("größe", "größe"),
+            pair("--", ""),
+            pair("max_lines", "max-lines")
+        ]
+    );
+    assert_eq!(shown(json!([one("größe", true), one("--", true)])), []);
+}
+
+/// What is written means the command it was written for: Kyubi's own keeps
+/// the bare name, and of two bots with one localpart the server tells.
+#[test]
+fn a_command_is_written_as_shortly_as_it_is_told_apart() {
+    let command = |bot: u64, bot_id: &str, typed: &str| BotCommand {
+        bot: UserKey(bot),
+        bot_id: Arc::from(bot_id),
+        bot_name: Arc::from("A bot"),
+        name: Arc::from(typed),
+        typed: Arc::from(typed),
+        description: None,
+        parameters: [].into(),
+        hidden: false,
+    };
+    let all = [
+        command(1, "@helper:a.test", "ban"),
+        command(1, "@helper:a.test", "lists"),
+        command(2, "@helper:b.test", "ban"),
+        command(3, "@keeper:b.test", "ban"),
+    ];
+    let forms: Vec<Option<String>> = (0..=all.len()).map(|at| written(true, at, &all)).collect();
+    let some = |text: &str| Some(text.to_owned());
+    assert_eq!(forms[0], some("ban@helper:a.test"));
+    // Kyubi has no `lists` here, whatever it has besides.
+    assert_eq!(written(false, 1, &all), some("lists"));
+    assert_eq!(forms[1], some("lists@helper"));
+    assert_eq!(forms[2], some("ban@helper:b.test"));
+    assert_eq!(forms[3], some("ban@keeper"));
+    assert_eq!(forms[4], None);
+    let means = |own, name, bot| resolve(own, name, bot, &all);
+    assert!(means(true, "ban", None) == Resolved::Own);
+    assert!(means(false, "ban", None) == Resolved::Ambiguous);
+    assert!(means(true, "ban", Some("helper")) == Resolved::Ambiguous);
+    assert!(means(true, "ban", Some("helper:b.test")) == Resolved::Bot(2));
+    assert!(means(false, "lists", None) == Resolved::Bot(1));
+    for (name, bot) in [
+        ("ban", "nobody"),
+        ("ban", "helper:c.test"),
+        ("lists", "keeper"),
+    ] {
+        assert!(
+            means(false, name, Some(bot)) == Resolved::Unknown,
+            "{name}@{bot}"
+        );
+    }
+    assert!(means(false, "kick", None) == Resolved::Unknown);
+}
+
 #[test]
 fn what_makes_no_sense_is_no_description() {
     let key = |key: &str| json!([{ "key": key, "schema": primitive("string") }]);
@@ -94,8 +172,6 @@ fn what_makes_no_sense_is_no_description() {
         json!({ "command": "a", "parameters": {} }),
         json!({ "command": "a", "parameters": ["b"] }),
         json!({ "command": "a", "parameters": [{ "schema": primitive("string") }] }),
-        json!({ "command": "a", "parameters": key("") }),
-        json!({ "command": "a", "parameters": key("--") }),
         json!({ "command": "a", "parameters": key(&"x".repeat(NAME + 1)) }),
         json!({ "command": "a", "parameters": many }),
     ] {
