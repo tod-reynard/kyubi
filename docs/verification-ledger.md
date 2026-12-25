@@ -61578,3 +61578,117 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `membership` tests.
 
 - **Notes**: none.
+
+### 2026-12-25, Profiles (renaming and deleting), not verified
+
+- **Component and properties**:
+  [92. Profiles](verification.md#92-profiles), PF-17 to PF-22, for
+  [D243 and D244](architecture.md#decision-records), beside PF-1 to
+  PF-16, which are proved and unchanged
+  ([2026-12-22](#2026-12-22-profiles-verified)). Specified and frozen
+  with stub bodies. Not audited, not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the rename and
+  the deletion (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. No switch of model; no subagent was
+  started.
+
+- **Size**: 265 lines added to `profiles.rs` and 1,018 in the new
+  `profiles/deletion.rs`, blank and comment lines included; 114 of
+  `Debug` in `fmt.rs`. New: 5 public exec functions that are stubs
+  (`renamed_name`, `Profiles::rename`, `Deletions::running`, `begin` and
+  `done`), and 12 lemmas with empty bodies.
+
+- **Effort**: one session. Verus ran in the cloud container and not on
+  CI. Two drafts were not well formed: `x matches Some(y) && c ==> d`
+  does not parse as a clause, and `nat + 1` is no index of a `Seq`. The
+  gate in the crate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  8,862 verified and 14 errors, 6 min 58 s with the build. The 14 are
+  the five stubs and nine lemmas, each a postcondition not satisfied:
+  three of PF-17, PF-18's relation, PF-19's refusals in values, PF-20's
+  two and PF-21's two. `lemma_pf18_renames_in_values`,
+  `lemma_pf19_a_deletion_only_makes_moves_that_are_allowed` and
+  `lemma_pf22_one_deletion_at_a_time` verify with the empty body
+  already. Clippy of `kyubi-core` with all targets and rustdoc are clean
+  with warnings denied, the API scan has 0 findings, and verusfmt 0.7.4
+  formatted the files.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named in verification.md for each of PF-17 to
+  PF-22.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, applied to the specification function and the body
+  together: (1) a reserved present name is passed over:
+  `lemma_pf17_renames_in_values`, `con`; (2) the present name counts as
+  taken: the clause on the stem and the values; (3) `default` is renamed
+  as any other, or every reserved name is kept as `default` is: the
+  clauses on `default` and the values; (4) a new label is refused while
+  the profile stops: the clause on `LabelOnly`; (5) `shown` true for
+  every active profile: its clause; (6) a removal allowed while the
+  profile is not connected: the clause on `Ok`; (7) the mark on an
+  account that moves asks for the confirmation: the same; (8) accounts
+  without a fate let through: the same, and PF-21's run; (9) a move to
+  an inactive profile refused: the same; (10) the disconnect before the
+  removals, or (11) the moves before the disconnect:
+  `lemma_pf20_plans_in_values`; (12) the erase whatever is left: the
+  clause on `Erase` and PF-21's run; (13) an account that is left ends
+  the run at any step: `lemma_pf21_a_run_in_values`; (14) a failed step
+  is passed over: the clauses of `done`; (15) a removal's ticket says
+  confirmed for every account: the clause on the first step and the
+  plans in values; (16) a second deletion begins while one runs:
+  `lemma_pf22_one_deletion_at_a_time`; (17) `NotConnected` before
+  `Unsettled`: the refusals in values; (18) `MoveAll` also where nothing
+  moves: the plans in values; (19) a report for another profile taken:
+  PF-22's lemma. Slips, the body alone: (20) `left > 1`; (21) a failure
+  that leaves the run in place; (22) `n < 999`; (23) a removal for the
+  place after the account's; (24) `shown` read from the first of the
+  active profiles. All 24, with both readings of (3), were run once by
+  the specifier on the probe below, and Verus rejected each. In (10),
+  (11), (15) and (23) the error reported stood in a proof hint or a
+  private contract of the probe, before the frozen statement named here
+  was reached.
+
+- **Second check**: missing. The row "Profiles" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  says what it is to hold; the `TODO.md` item for it is still to be
+  opened by the session that launched the specifier, which kept that
+  file to itself.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D243, D244, D240 to
+  D242, D134, ui-and-keyboard.md's "Renaming a profile" and "Deleting a
+  profile", accounts-and-crypto.md's "Removing an account" and ST-13 to
+  ST-17; the readings are in the component's section. That the
+  statements are true and agree with each other was tried on a copy with
+  bodies and proofs written for the purpose and thrown away: the
+  contracts of the five stubs and all 12 lemmas verified there. Two
+  proved items of PF-7 and PF-9 failed on that copy, which has stand-ins
+  for `layout` and `timing`; in the crate they verify. The callers are
+  written in the same milestone, in `kyubi-ui`'s `stage.rs`; the calls
+  they replace or join (`rename`, `unload`, `move_account`) were read
+  after the properties were chosen. PF-19 to PF-21 are on the
+  high-stakes list: the owner has not read their top-level statements.
+  The verus-auditor has not read the spec.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the failing lemmas, the
+  verus-prover's; what the shell supplies and must do (verification.md),
+  the shell's.
+
+- **Notes**: until the proof lands the stubs refuse every rename that
+  asks them and every deletion.

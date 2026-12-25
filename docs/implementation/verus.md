@@ -1754,20 +1754,21 @@ that every other statement named. What that means in kyubi:
   previews), 86 (copied text: a masked spoiler is never copied as text),
   111 (person panel: PV-1 to PV-4, what is asked of the homeserver about
   a person, and PV-8 to PV-12 and PV-16, which devices are said to
-  read), 92 (profiles: PF-1, what launch connects, and PF-15, capture
-  during a switch), 106 (identity reset), 98 (adding an account: AA-1 to
-  AA-3, what an add undoes and leaves on the server, AA-7 to AA-9, the
-  login page and a proxy's address, and AA-11, when OAuth may be used),
-  95 (joining and leaving a room), 115 (moderation) and 96 (what a
-  re-encoded picture is written with) and 102 (wrong-account guards) and
-  114 (the command language: CL-8, what is refused before a command
-  acts, CL-18, whom a pattern names, and CL-22, whom a word names), 121
-  (editing an account: AE-1 to AE-3, with which policy an account starts
-  again, AE-4 to AE-6, which devices are signed out, and AE-8 to AE-12,
-  when a request that cannot be undone is sent and what is said of its
-  end) and 130 (encrypted databases: DB-1 to DB-6). A new component that
-  decides what leaves the machine, what is shown in clear, or what is
-  kept secret joins the list.
+  read), 92 (profiles: PF-1, what launch connects, PF-15, capture during
+  a switch, and PF-19 to PF-21, when a profile may be deleted and when
+  its settings, "require Tor" among them, go), 106 (identity reset), 98
+  (adding an account: AA-1 to AA-3, what an add undoes and leaves on the
+  server, AA-7 to AA-9, the login page and a proxy's address, and AA-11,
+  when OAuth may be used), 95 (joining and leaving a room), 115
+  (moderation) and 96 (what a re-encoded picture is written with) and
+  102 (wrong-account guards) and 114 (the command language: CL-8, what
+  is refused before a command acts, CL-18, whom a pattern names, and
+  CL-22, whom a word names), 121 (editing an account: AE-1 to AE-3, with
+  which policy an account starts again, AE-4 to AE-6, which devices are
+  signed out, and AE-8 to AE-12, when a request that cannot be undone is
+  sent and what is said of its end) and 130 (encrypted databases: DB-1
+  to DB-6). A new component that decides what leaves the machine, what
+  is shown in clear, or what is kept secret joins the list.
 
 Component 125 (what a file gives away) is on it too: MX-1, which values
 are shown, MX-2 and MX-3, which files are looked at and downloaded for

@@ -6046,8 +6046,8 @@ impl fmt::Debug for crate::readers::Readers {
     }
 }
 
-// Profiles (PF-1 to PF-16): interned values, times and answers, which name
-// nothing.
+// Profiles (PF-1 to PF-22): interned values, places, times and answers, which
+// name nothing.
 debug_variants!(crate::profiles::Phase {
     Inactive,
     Active,
@@ -6145,6 +6145,118 @@ impl fmt::Debug for crate::profiles::Exit {
             Self::Proxy(n) => f.debug_tuple("Proxy").field(n).finish(),
             Self::Isolated => f.write_str("Isolated"),
         }
+    }
+}
+
+impl fmt::Debug for crate::profiles::RenameStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused => f.write_str("Refused"),
+            Self::LabelOnly => f.write_str("LabelOnly"),
+            Self::AtOnce => f.write_str("AtOnce"),
+            Self::Reconnect { shown } => f.debug_struct("Reconnect").field("shown", shown).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::profiles::AccountFate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unchosen => f.write_str("Unchosen"),
+            Self::Move(to) => f.debug_tuple("Move").field(to).finish(),
+            Self::Remove => f.write_str("Remove"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::profiles::LeavingAccount {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LeavingAccount")
+            .field("fate", &self.fate)
+            .field("keys_at_stake", &self.keys_at_stake)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::profiles::DeletionFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DeletionFacts")
+            .field("is_default", &self.is_default)
+            .field("extended", &self.extended)
+            .field("key_loss_confirmed", &self.key_loss_confirmed)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::profiles::DeletionRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Busy => f.write_str("Busy"),
+            Self::IsDefault => f.write_str("IsDefault"),
+            Self::Extended => f.write_str("Extended"),
+            Self::Stopping => f.write_str("Stopping"),
+            Self::Unsettled { left } => f.debug_struct("Unsettled").field("left", left).finish(),
+            Self::NotConnected => f.write_str("NotConnected"),
+            Self::MoveToItself => f.write_str("MoveToItself"),
+            Self::MoveToStopping => f.write_str("MoveToStopping"),
+            Self::KeyLossUnconfirmed => f.write_str("KeyLossUnconfirmed"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::profiles::DeletionStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Remove {
+                account,
+                key_loss_confirmed,
+            } => f
+                .debug_struct("Remove")
+                .field("account", account)
+                .field("key_loss_confirmed", key_loss_confirmed)
+                .finish(),
+            Self::Disconnect => f.write_str("Disconnect"),
+            Self::MoveAll => f.write_str("MoveAll"),
+            Self::Erase => f.write_str("Erase"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::profiles::StepEnd {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Failed => f.write_str("Failed"),
+            Self::Done { left } => f.debug_struct("Done").field("left", left).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::profiles::DeletionTicket {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DeletionTicket")
+            .field("profile", &self.profile())
+            .field("step", &self.step())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::profiles::DeletionNext {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Do(ticket) => f.debug_tuple("Do").field(ticket).finish(),
+            Self::Finished => f.write_str("Finished"),
+            Self::Failed(step) => f.debug_tuple("Failed").field(step).finish(),
+            Self::AccountsLeft => f.write_str("AccountsLeft"),
+            Self::NotRunning => f.write_str("NotRunning"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::profiles::Deletions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Deletions")
+            .field("running", &self.running())
+            .finish()
     }
 }
 
