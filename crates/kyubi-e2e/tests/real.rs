@@ -359,9 +359,11 @@ impl Kyubi {
                 | AccountEvent::Recovery(_)
                 | AccountEvent::Backup(_)
                 | AccountEvent::Device(_)
+                | AccountEvent::Identities
                 | AccountEvent::IdentityReset(_)
                 | AccountEvent::NewRecoveryKey(_)
                 | AccountEvent::TorRequired
+                | AccountEvent::DatabaseShut
                 | AccountEvent::InviteFailed { .. }
                 | AccountEvent::ServerFacts(_)
                 | AccountEvent::RoomFacts { .. }
@@ -379,10 +381,14 @@ impl Kyubi {
                 | AccountEvent::Held { .. }
                 | AccountEvent::SpaceChildren(_)
                 | AccountEvent::SpaceSettings { .. }
+                | AccountEvent::Levels(_)
                 | AccountEvent::Profile(_)
                 | AccountEvent::Avatar { .. }
+                | AccountEvent::Quotes { .. }
                 | AccountEvent::Preview { .. }
+                | AccountEvent::TextPreview { .. }
                 | AccountEvent::FileFacts { .. }
+                | AccountEvent::OlderPhotos(_)
                 | AccountEvent::ImagePacks { .. }
                 | AccountEvent::Mutes(_)
                 | AccountEvent::ServiceStatus { .. } => {}

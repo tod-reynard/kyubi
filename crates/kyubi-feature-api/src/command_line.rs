@@ -439,7 +439,12 @@ fn problem(spec: &CommandSpec, draft: &DraftText, mistake: Mistake) -> Problem {
                 "it takes people alone: a mention from the menu, or a whole user ID".to_owned()
             }
             Arguments::Rooms { .. } => {
-                "it takes rooms alone: a room from the menu, or a whole address".to_owned()
+                let rooms = "it takes rooms alone: a room from the menu, or a whole address";
+                if spec.flags.iter().any(|flag| flag.long == "reason") {
+                    format!("{rooms}. A reason goes behind --reason, in \"quotes\"")
+                } else {
+                    rooms.to_owned()
+                }
             }
         },
         MistakeKind::MissingArguments => match spec.arguments {

@@ -99,7 +99,7 @@ fn the_module_is_registered() {
     let modules = Modules::collect();
     let found: Vec<_> = modules.modules().iter().filter(|m| m.id == ID).collect();
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].flag_key, "features.threads");
+    assert_eq!(found[0].flag_key.as_deref(), Some("features.threads"));
     assert_eq!(Threads.info().mscs, &[3440, 3771, 3773, 4306, 4308]);
 }
 
@@ -127,7 +127,7 @@ fn every_action_and_binding_is_in_the_threads_namespace() {
     );
     assert_eq!(claims.commands.len(), 0, "no {}", stringify!(commands));
     let actions: Vec<&str> = claims.actions.iter().map(|(_, a)| *a).collect();
-    assert_eq!(actions.len(), 14);
+    assert_eq!(actions.len(), 17);
     for action in &actions {
         assert!(action.starts_with("threads::"), "{action}");
     }
@@ -185,7 +185,7 @@ fn the_flag_and_subscriptions_take_effect_at_the_next_start() {
     }
 }
 
-/// The flag: `features.threads`, on by default, `replace`, room scope; the
+/// The flag: `features.threads`, on by default, `replace`, account scope; the
 /// module's own settings under `threads.`, with their defaults:
 /// subscriptions on (D49), threads opening in a split, and replies
 /// notifying for subscribed threads.
@@ -197,7 +197,9 @@ fn the_flag_and_settings_have_their_defaults() {
         (meta.default_value)().expect("default"),
         serde_json::Value::Bool(true)
     );
-    assert_eq!(meta.max_scope, kyubi_settings::Scope::Room);
+    // Hiding replies is decided for the whole account, so off can be kept no
+    // narrower (D650).
+    assert_eq!(meta.max_scope, kyubi_settings::Scope::Account);
     assert_eq!(meta.merge, kyubi_settings::MergeKind::Replace);
     assert_eq!(THREADS_FLAG.feature, Some("threads"));
     let group = ThreadSettings::GROUP;

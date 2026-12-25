@@ -41,6 +41,7 @@ use kyubi_core::layout::{
 };
 use kyubi_core::network::Environment;
 use kyubi_core::person::Cause;
+use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::timeline::DiffKind;
 use kyubi_feature_api::ModuleId;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, Tab};
@@ -150,6 +151,7 @@ fn every_kind() -> WindowFile {
                         ..with_room("timeline", ACCT, "!a:hs.test")
                     },
                     PanelFile {
+                        threads: true,
                         preview_of: Some(PanelPath(RegionName::Left, vec![], 0)),
                         ..with_room("timeline", ACCT, "!b:hs.test")
                     },
@@ -270,6 +272,7 @@ fn every_view_kind_round_trips_through_the_file() {
         "\"auto_hide\"",
         "\"!a:hs.test\"",
         "\"members\":true",
+        "\"threads\":true",
         "\"folded\":[\"!s:hs.test\"]",
         "\"browsed\":true",
         "\"window\":{\"state\":\"maximized\",\"x\":-24,\"y\":48,\"width\":1111,\"height\":777",
@@ -551,9 +554,10 @@ fn panel_file() -> impl Strategy<Value = PanelFile> {
         proptest::option::of(panel_path()),
         proptest::option::of("[a-z]{1,6}"),
         any::<bool>(),
+        any::<bool>(),
     )
         .prop_map(
-            |(view, account, room, opened_by, preview_of, extra, members)| {
+            |(view, account, room, opened_by, preview_of, extra, members, threads)| {
                 let mut rest = Extra::default();
                 if let Some(key) = extra {
                     rest.0
@@ -569,6 +573,7 @@ fn panel_file() -> impl Strategy<Value = PanelFile> {
                     opened_by,
                     preview_of,
                     members,
+                    threads,
                     rest,
                 }
             },
@@ -840,7 +845,7 @@ fn saved_window(
         ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
         ws.preview_room(1, RoomKey(1), false, window, cx);
         let from = ws.layout.focused_panel();
-        let settings = ws.settings_facts(SettingsOf::Account(0)).expect("facts");
+        let settings = ws.settings_facts(SettingsOf::Window).expect("facts");
         ws.edit(window, cx, |l| l.open(from, settings, OpenKind::Target));
         let from = ws.layout.focused_panel();
         let verification = ws.verification_facts(1).expect("facts");
@@ -969,7 +974,7 @@ fn a_restored_window_shows_what_was_on_screen(cx: &mut TestAppContext) {
     assert_eq!(after, (focus, panels, revision), "nothing moved");
     let now = kinds(&workspace, cx);
     assert!(now.contains(&PanelKind::Timeline(1, RoomKey(7))));
-    assert!(now.contains(&PanelKind::Settings(SettingsOf::Account(1))));
+    assert!(now.contains(&PanelKind::Settings(SettingsOf::Window)));
     assert!(now.contains(&PanelKind::Verification(0)));
     // The other account has not answered: its preview still waits.
     assert_eq!(placeholders(&now), 1);
@@ -1142,9 +1147,9 @@ fn a_panel_whose_account_or_room_is_gone_is_dropped(cx: &mut TestAppContext) {
         ws.restore_window(&window, window_, cx)
     });
     cx.run_until_parked();
-    // The first account's timeline and settings.
-    assert_eq!(restored.unavailable, 2);
-    assert_eq!(restored.dropped_panels, 2);
+    // The first account's timeline; the settings are the window's.
+    assert_eq!(restored.unavailable, 1);
+    assert_eq!(restored.dropped_panels, 1);
     assert_eq!(restored.case, SessionCase::AsWritten);
     // Only the account's absence dropped them: the file is as written.
     assert!(restored.as_written());
@@ -1159,11 +1164,38 @@ fn a_panel_whose_account_or_room_is_gone_is_dropped(cx: &mut TestAppContext) {
     assert!(
         after
             .iter()
-            .all(|(view, _)| !["timeline", "settings", "unavailable"].contains(view)),
+            .all(|(view, _)| !["timeline", "unavailable"].contains(view)),
         "{after:?}"
     );
-    assert!(after.contains(&("verification", false)));
-    assert!(after.contains(&("navigator", false)));
+    for view in ["settings", "verification", "navigator"] {
+        assert!(after.contains(&(view, false)), "{view}");
+    }
+}
+
+/// A layout of before D660 may hold settings of accounts beside the
+/// window's, which `saved_window` has: they come back as that one panel,
+/// also where an account is gone.
+#[gpui::test]
+fn an_accounts_settings_come_back_as_the_windows(cx: &mut TestAppContext) {
+    let (a, b) = (AcctId::new_random(), AcctId::new_random());
+    let (mut window, _) = saved_window(cx, a, b);
+    let of = |acct: Option<AcctId>| PanelFile {
+        account: acct.map(|acct| acct.to_string()),
+        ..panel("settings")
+    };
+    let gone = AcctId::new_random();
+    window.regions.right = RegionFile {
+        visibility: VisibilityFile::Shown,
+        size: 30,
+        root: Some(tabs(vec![of(Some(b)), of(Some(gone)), of(Some(a))])),
+    };
+    let (workspace, cx) = workspace_of(cx, vec![quiet(a), quiet(b)]);
+    workspace.update_in(cx, |ws, window_, cx| {
+        let _restored = ws.restore_window(&window, window_, cx);
+    });
+    cx.run_until_parked();
+    let settings = PanelKind::Settings(SettingsOf::Window);
+    assert_eq!(showing(&workspace, cx, settings), 1);
 }
 
 /// What a restore cannot show yet is kept as it was written, never
@@ -1516,7 +1548,7 @@ fn a_removed_accounts_panels_set_nothing_aside(cx: &mut TestAppContext) {
             (restored, ws.session.saving)
         });
         let restored = restored.expect("restored");
-        assert_eq!((restored.unavailable, restored.dropped_panels), (2, 2));
+        assert_eq!((restored.unavailable, restored.dropped_panels), (1, 1));
         assert!(restored.as_written());
         assert_eq!(saving, Saving::On, "nothing was set aside");
     }
@@ -2445,7 +2477,7 @@ fn a_profile_switch_saves_one_entry_and_restores_another(cx: &mut TestAppContext
 /// what the other profile leaves unset is the application's.
 #[gpui::test]
 fn a_window_reads_its_own_profiles_settings(cx: &mut TestAppContext) {
-    use crate::settings_editor::Subject;
+    use crate::settings_editor::{Subject, Tab};
     use kyubi_core::appearance::ThemeMode;
 
     let config = Config::new(&[(
@@ -2460,7 +2492,8 @@ fn a_window_reads_its_own_profiles_settings(cx: &mut TestAppContext) {
     let read = |cx: &mut VisualTestContext| {
         let workspace = stage.read_with(cx, |stage, _| stage.workspace().clone());
         workspace.update(cx, |ws, cx| {
-            let Ok(Subject::Window { profile }) = ws.subject(SettingsOf::Window, cx) else {
+            let subject = ws.subject(SettingsOf::Window, Tab::Profile, cx);
+            let Ok(Subject::Window { profile, .. }) = subject else {
                 panic!("the window's editor is for the window");
             };
             let colours = &ws.identity_colours;
@@ -2481,11 +2514,11 @@ fn a_window_reads_its_own_profiles_settings(cx: &mut TestAppContext) {
     assert_eq!(read(cx), default);
 }
 
-/// A timeline's member list shown is saved with its panel and shown again
-/// when the panel is; one hidden stays hidden; before the account answers
+/// The list at a timeline's side, its members or its threads, is saved with
+/// its panel and is there again when the panel is; one hidden stays hidden; before the account answers
 /// a save writes the placeholder's as read (D118).
 #[gpui::test]
-fn a_timelines_member_list_comes_back(cx: &mut TestAppContext) {
+fn the_list_at_a_timelines_side_comes_back(cx: &mut TestAppContext) {
     let a = AcctId::new_random();
     let window = {
         let (workspace, cx) = workspace_of(cx, vec![quiet(a)]);
@@ -2493,18 +2526,21 @@ fn a_timelines_member_list_comes_back(cx: &mut TestAppContext) {
             ws.open_room(0, RoomKey(1), OpenKind::Target, window_, cx);
             let focused = ws.layout.focused_panel();
             assert_eq!(ws.panel_kind(focused), PanelKind::Timeline(0, RoomKey(1)));
-            ws.toggle_members(window_, cx);
+            ws.toggle_sidebar(SidebarList::Members, window_, cx);
             assert!(ws.members_shown(focused.raw()));
             ws.open_room(0, RoomKey(2), OpenKind::Target, window_, cx);
+            ws.open_room(0, RoomKey(21), OpenKind::Target, window_, cx);
+            ws.toggle_sidebar(SidebarList::Threads, window_, cx);
             ws.session.named(
                 0,
-                &[RoomKey(1), RoomKey(2)],
+                &[RoomKey(1), RoomKey(2), RoomKey(21)],
                 &[],
                 &[],
                 Names {
                     rooms: vec![
                         Some(SavedId::new("!m:hs.test".to_owned())),
                         Some(SavedId::new("!n:hs.test".to_owned())),
+                        Some(SavedId::new("!t:hs.test".to_owned())),
                     ],
                     threads: Vec::new(),
                     people: Vec::new(),
@@ -2516,14 +2552,16 @@ fn a_timelines_member_list_comes_back(cx: &mut TestAppContext) {
             .expect("a save");
         file.windows.into_iter().next().expect("a window")
     };
-    let members = |w: &WindowFile, room: &str| {
+    let beside = |w: &WindowFile, room: &str| {
         file_panels(w)
             .into_iter()
             .find(|p| p.room.as_ref().is_some_and(|r| r.0 == room))
-            .map(|p| p.members)
+            .map(|p| p.sidebar())
     };
-    assert_eq!(members(&window, "!m:hs.test"), Some(true));
-    assert_eq!(members(&window, "!n:hs.test"), Some(false));
+    let (members, threads) = (Some(SidebarList::Members), Some(SidebarList::Threads));
+    let all = |w: &WindowFile| ["!m:hs.test", "!n:hs.test", "!t:hs.test"].map(|r| beside(w, r));
+    let saved = [Some(members), Some(None), Some(threads)];
+    assert_eq!(all(&window), saved);
 
     let (workspace, cx) = workspace_of(cx, vec![quiet(a)]);
     workspace.update_in(cx, |ws, window_, cx| {
@@ -2532,23 +2570,27 @@ fn a_timelines_member_list_comes_back(cx: &mut TestAppContext) {
     let (waiting, ..) = cx
         .update(|_, cx| workspace.read(cx).session_file())
         .expect("a save");
-    assert_eq!(members(&waiting.windows[0], "!m:hs.test"), Some(true));
+    assert_eq!(all(&waiting.windows[0]), saved);
     workspace.update_in(cx, |ws, window_, cx| {
         let (ask, found) = answer(
             ws,
             0,
-            &[("!m:hs.test", RoomKey(5)), ("!n:hs.test", RoomKey(6))],
+            &[
+                ("!m:hs.test", RoomKey(5)),
+                ("!n:hs.test", RoomKey(6)),
+                ("!t:hs.test", RoomKey(7)),
+            ],
         );
         let _counts = ws.account_found(&ask, &found, window_, cx);
     });
     cx.run_until_parked();
     let sidebars = workspace.update(cx, |ws, _| {
-        let mut sidebars: Vec<(PanelKind, bool)> = ws
+        let mut sidebars: Vec<(PanelKind, Option<SidebarList>)> = ws
             .layout
             .panels()
             .into_iter()
             .filter(|p| matches!(ws.panel_kind(*p), PanelKind::Timeline(..)))
-            .map(|p| (ws.panel_kind(p), ws.members_shown(p.raw())))
+            .map(|p| (ws.panel_kind(p), ws.sidebar_to_save(p.raw())))
             .collect();
         sidebars.sort_by_key(|(kind, _)| format!("{kind:?}"));
         sidebars
@@ -2556,15 +2598,15 @@ fn a_timelines_member_list_comes_back(cx: &mut TestAppContext) {
     assert_eq!(
         sidebars,
         [
-            (PanelKind::Timeline(0, RoomKey(5)), true),
-            (PanelKind::Timeline(0, RoomKey(6)), false),
+            (PanelKind::Timeline(0, RoomKey(5)), members),
+            (PanelKind::Timeline(0, RoomKey(6)), None),
+            (PanelKind::Timeline(0, RoomKey(7)), threads),
         ]
     );
     let (file, ..) = cx
         .update(|_, cx| workspace.read(cx).session_file())
         .expect("a save");
-    assert_eq!(members(&file.windows[0], "!m:hs.test"), Some(true));
-    assert_eq!(members(&file.windows[0], "!n:hs.test"), Some(false));
+    assert_eq!(all(&file.windows[0]), saved);
 }
 
 /// A window whose navigator browses space `!s` of the first account and
@@ -3028,7 +3070,7 @@ fn what_is_open_is_saved_without_a_layout_edit(cx: &mut TestAppContext) {
             assert_eq!(ws.session.saving, Saving::On);
             ws.open_room(0, RoomKey(1), OpenKind::Target, window_, cx);
             ws.session.timer = None;
-            ws.toggle_members(window_, cx);
+            ws.toggle_sidebar(SidebarList::Members, window_, cx);
             assert!(ws.session.timer.take().is_some(), "the member list");
             ws.browse_account(1, cx);
             assert!(ws.session.timer.take().is_some(), "the account browsed");
@@ -3430,7 +3472,7 @@ fn a_shown_window_opens_where_it_was_and_an_automation_window_does_not(cx: &mut 
         crate::init(
             cx,
             crate::notify::Delivery::Withheld,
-            kyubi_settings::groups::KeymapPreset::default(),
+            kyubi_settings::groups::Keymap::default(),
         );
     });
     let default = cx

@@ -21,6 +21,7 @@ use kyubi_matrix::account::actor::AccountHandle;
 use super::session_file::Windows;
 use super::status::StatusLine;
 use super::{Workspace, threads};
+use crate::emoji::faces::EmojiFaces as _;
 use crate::stage::Stage;
 
 /// Where a workspace stands.
@@ -144,12 +145,14 @@ impl Workspace {
         self.end_presence();
         self.hand_back_first_hidden(cx);
         self.palette = None;
+        let _ticks = self.end_list();
         self.menu = None;
         self.room_picker = None;
         self.emoji_picker = None;
         self.layout_list = None;
         self.layout_list_back = None;
         drop(self.save_now(cx));
+        self.quotes.step_back();
         self.shown = false;
         self.covered = false;
         cx.notify();
@@ -220,10 +223,11 @@ impl Workspace {
         Some(parted)
     }
 
-    /// Whether an account of it is being added, read or removed, which
+    /// Whether an account of it is being added, read, reconnected or
+    /// removed, which
     /// disconnecting it would leave running or half done.
-    pub(crate) const fn changes_accounts(&self) -> bool {
-        self.pending_logins > 0 || self.removal.pending > 0
+    pub(crate) fn changes_accounts(&self) -> bool {
+        self.pending_logins > 0 || self.removal.pending > 0 || self.reroutes.any()
     }
 
     /// The theme's colours it draws with.
@@ -254,6 +258,7 @@ impl Workspace {
             .bg(t.background)
             .text_color(t.text)
             .font_family(crate::assets::SANS)
+            .emoji_faces()
             .text_size(crate::theme::scaled(crate::theme::TEXT))
             .child(self.render_window_bar(window, cx))
             .into_any_element()

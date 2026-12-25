@@ -28,8 +28,8 @@
 //! has no role: the `Splitter` and the resize keys do the same without it.
 
 use gpui::{
-    AccessibleAction, AnyElement, App, Bounds, Context, Div, DragMoveEvent, Empty, Orientation,
-    Pixels, Point, Role, SharedString, Stateful, Window,
+    AccessibleAction, AnyElement, App, Bounds, ClickEvent, Context, Div, DragMoveEvent, Empty,
+    Orientation, Pixels, Point, Role, SharedString, Stateful, Window,
 };
 use gpui::{div, prelude::*, px, relative};
 use kyubi_core::layout::{Axis, Drawn, NodeId, NodeView, Region, WEIGHT_TOTAL};
@@ -247,6 +247,7 @@ impl Workspace {
         child: usize,
         shares: Shares,
         dividers: usize,
+        cx: &Context<'_, Self>,
     ) -> AnyElement {
         let name = node_name(split);
         // The children share what the dividers and the strips leave of the
@@ -261,11 +262,21 @@ impl Workspace {
         let (strips_before, strips) = shares.fixed(self.strip);
         let fixed = share.mul_add(-(dividers + strips), before + strips_before);
         let offset = px((HANDLE - 1.).mul_add(-0.5, fixed));
-        let handle = self.handle(
-            format!("divider-handle-{name}-{child}"),
-            Resizing::Divider { split, child },
-            axis,
-        );
+        let handle = self
+            .handle(
+                format!("divider-handle-{name}-{child}"),
+                Resizing::Divider { split, child },
+                axis,
+            )
+            // A double click is the mouse's `workspace::Equalize`, for the
+            // region the divider is in and not the focused one.
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                if event.click_count() == 2
+                    && let Some(region) = this.layout.region_of(split)
+                {
+                    this.edit(window, cx, |l| l.equalize(region));
+                }
+            }));
         match axis {
             Axis::Horizontal => handle
                 .top_0()
@@ -450,7 +461,7 @@ impl Workspace {
     /// A drag resized something. Unlike a key's edit it leaves the focus
     /// where it is: a drag beside a composer does not take the keys from
     /// it.
-    fn resized(&mut self, cx: &mut Context<'_, Self>) {
+    pub(super) fn resized(&mut self, cx: &mut Context<'_, Self>) {
         self.layout_changed(cx);
         self.status = None;
         cx.notify();

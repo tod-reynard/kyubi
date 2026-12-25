@@ -386,7 +386,7 @@ fn without_randomness_nothing_is_sent(cx: &mut TestAppContext) {
     });
     assert_eq!(
         said.as_deref(),
-        Some("No randomness to space the accounts' requests for older rows")
+        Some("No randomness to space the accounts' requests for older messages")
     );
     // The requests ended as failures and are not waited for: with randomness
     // back, a press asks.

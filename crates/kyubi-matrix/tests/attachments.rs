@@ -12,6 +12,7 @@
 //! `kyubi-e2e`'s inventory test and clippy's `disallowed-methods`. Every
 //! identifier and file is synthetic.
 
+use std::fmt::Write as _;
 use std::time::Duration;
 
 use kyubi_core::attachment::{
@@ -413,7 +414,10 @@ fn review_of(name: &str, given: &[u8], original_quality: Option<bool>) -> (Revie
 fn a_hash_is_of_what_is_sent() {
     let named = |bytes: &[u8], extension: &str| {
         let digest: [u8; 32] = Sha256::digest(bytes).into();
-        let digits: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
+        let digits: String = digest[..8].iter().fold(String::new(), |mut text, byte| {
+            write!(text, "{byte:02x}").expect("a string takes it");
+            text
+        });
         Some(format!("{digits}.{extension}"))
     };
     let file = photo();

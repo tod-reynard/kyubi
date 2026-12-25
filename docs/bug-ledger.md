@@ -61,30 +61,31 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 136: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B391, B401, B402, B406, B408, B420, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B491, B493, B513, B584, B587, B589 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
-| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 49: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B403, B404, B409, B430, B512 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
-| N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 15: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 154: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B187, B188, B189, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B225, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B391, B401, B402, B406, B408, B420, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B491, B493, B513, B541, B542, B544, B545, B560, B561, B563, B584, B587, B589, B610, B615, B650, B652, B654, B801, B820 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 50: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B403, B404, B409, B430, B502, B512 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
+| N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 16: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511, B546 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 4: B1, B91, B251, B457 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 12: B7, B51, B130, B141, B240, B262, B300, B356, B380, B459, B490, B510 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
-| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 9: B6, B80, B127, B212, B215, B220, B302, B320, B321 | no |
+| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 18: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B459, B490, B501, B510, B543, B612, B901, B903 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
+| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 12: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
+| Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 5: B810, B811, B812, B813, B814 | yes for the packages, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 8: B52, B53, B54, B55, B193, B195, B472, B473 | no; `TODO.md`, "Account timing under D11's budget" |
-| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 15: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B580, B581 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
+| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 18: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B570, B573, B580, B581, B620 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 5: B16, B93, B126, B269, B350 | nightly only on macOS |
-| V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 3: B24, B25, B26 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
+| V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 5: B24, B25, B26, B551, B653 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 8: B40, B41, B44, B45, B48, B142, B271, B326 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
-| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 17: B49, B109, B110, B173, B177, B197, B238, B354, B355, B405, B437, B438, B439, B550, B583, B585, B586 | yes, with every change |
+| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 25: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B393, B405, B437, B438, B439, B550, B562, B571, B572, B583, B585, B586, B900, B902, B904 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 7: B58, B81, B211, B407, B474, B475, B582 | in part, since 2026-12-23: `planted_tests` in `kyubi-automation`, over the endpoint's replies in sessions the core refuses and in fixture sessions; not over log lines on disk, notifications or the tree handed to the OS |
-| D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 1: B65 | yes, since 2026-12-23: `start_rules_tests` in `kyubi`, over every root as plain data and, for a development build, on disk |
+| D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers, a kyubi already running there) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 2: B65, B800 | yes, since 2026-12-23: `start_rules_tests` in `kyubi`, over every root as plain data and, for a development build, on disk |
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background; an overlay stays inside the window | 7: B56, B71, B111, B116, B120, B216, B217 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace"); overlays inside the window: the palette alone, by its own test |
-| G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths, scale factors and text sizes | texts drawn on one line have their baselines painted on one device pixel row, read from the shaped lines GPUI paints and compared exactly, never within a rounding tolerance; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does; every text of a line lies within the line's box; a gap between two texts is the same whatever their lengths; marks that hold one place in the rows of a list have their middles on one line | 8: B82, B83, B85, B86, B121, B390, B492, B588 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
-| U. Hostile text | identifiers, names and room texts holding every class of character a homeserver may send: controls (a line feed, a tab, NUL, DEL, C1), bidirectional and format characters, combining marks, look-alikes, through every drawn text, tooltip and label | a drawn text or tooltip holds no control or bidirectional character from its input, and has exactly the lines its design gives it; each character the design escapes is escaped wherever it is drawn | 4: B88, B244, B245, B269 | in part, since 2026-12-21: `id_draw`'s tooltip tests feed a line feed, NUL, DEL and a C1 control; not over every drawn text |
-| M. Image sampling | every frame a view test or the workspace walk draws, at random element sizes, text sizes and scale factors (1, 1.25, 1.5, 2), with images of random sizes and with thin lines and transparent edges | each raster image is painted from a texture of the device pixels its bounds cover, give or take one: GPUI samples once per pixel without mipmaps, so a larger texture aliases; and a transparent edge is no darker than the colours beside it | 1: B92 | in part, since 2026-12-21: `kyubi-media`'s `sized` tests (an even tone from thin lines, no dark fringe) and `kyubi-ui`'s `picture` tests (a picture is made at the size asked); nothing reads the sizes a frame paints (`TODO.md`, "Image sampling over every drawn frame") |
-| V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one, and none of its ink is lost; a sequence with text presentation is drawn in the text face | 7: B89, B94, B165, B166, B168, B170, B357 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
+| G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths, scale factors and text sizes | texts drawn on one line have their baselines painted on one device pixel row, read from the shaped lines GPUI paints and compared exactly, never within a rounding tolerance; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does; every text of a line lies within the line's box; a gap between two texts is the same whatever their lengths; marks that hold one place in the rows of a list have their middles on one line | 9: B82, B83, B85, B86, B121, B390, B492, B588, B613 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
+| U. Hostile text | identifiers, names and room texts holding every class of character a homeserver may send: controls (a line feed, a tab, NUL, DEL, C1), bidirectional and format characters, combining marks, look-alikes, through every drawn text, tooltip and label | a drawn text or tooltip holds no control or bidirectional character from its input, and has exactly the lines its design gives it; each character the design escapes is escaped wherever it is drawn | 6: B88, B227, B244, B245, B269, B503 | in part, since 2026-12-21: `id_draw`'s tooltip tests feed a line feed, NUL, DEL and a C1 control; not over every drawn text |
+| M. Image sampling | every frame a view test or the workspace walk draws, at random element sizes, text sizes and scale factors (1, 1.25, 1.5, 2), with images of random sizes and with thin lines and transparent edges | each raster image is painted from a texture of the device pixels its bounds cover, give or take one: GPUI samples once per pixel without mipmaps, so a larger texture aliases; and a transparent edge is no darker than the colours beside it; and an emoji looks as the same glyph drawn much larger and averaged | 2: B92, B640 | in part, since 2026-12-21: `kyubi-media`'s `sized` tests (an even tone from thin lines, no dark fringe) and `kyubi-ui`'s `picture` tests (a picture is made at the size asked); since 2026-12-23 `crates/kyubi/tests/faces.rs` compares every 29th glyph of the bundled emoji fonts on Windows; nothing reads the sizes a frame paints (`TODO.md`, "Image sampling over every drawn frame") |
+| V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one, and none of its ink is lost; a sequence with text presentation is drawn in the text face | 8: B89, B94, B165, B166, B168, B170, B357, B641 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
 | K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 3: B95, B171, B172 | in part: `just land-test` makes up a refused deletion, a refused takeover and a refused push to master, chosen by hand |
 | X. Zoom scaling | every frame of the workspace, drawn at two interface zooms in windows whose sizes have the same ratio | each element's bounds have that ratio too, but for one-pixel lines | 1: B123 | in part, since 2026-12-21: `kyubi-ui`'s `zoom_tests` measure parts chosen by hand; not over every drawn element (`TODO.md`, "Every drawn element follows the zoom") |
 | Y. Accessibility contract | every frame any view test or the workspace walk draws, in a window with a screen reader connected | the tree GPUI makes for the reader: every element with a role has a name, what can be selected or pressed has a Click, no label holds an identifier, and a selection the keys move is the focused element or is spoken; and each announcement changes what the platform's adapter reads | 6: B178, B340, B341, B342, B343, B348 | yes, since 2026-12-22: `kyubi-ui`'s `workspace/contract_tests.rs`; that every announcement is a change is a unit test of the live region, not judged over every frame |
-| J. Read scopes | nothing run: every place in the shell that reads a setting | a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 1: B98 | no; `TODO.md`, "A lint for settings read in too broad a place" |
+| J. Read scopes | nothing run: every place in the shell that reads a setting | a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 2: B98, B651 | no; `TODO.md`, "A lint for settings read in too broad a place" |
 
 ## Entries
 
@@ -3485,6 +3486,29 @@ found is answered under I or V, which would have come before it.
   import that one of them has at another place of the file is still
   found only by CI.
 
+### B174. 2026-12-23, a landing puts one entry into the check ledger several times
+
+- **Found by**: another agent, whose shared runs failed the Markdown
+  lint.
+- **Where**: `merged_tree` in `scripts/land.py` and `merge` in
+  `scripts/merge_records.py`, both scripts.
+- **What goes wrong**: several features carried the same entry of
+  [check-ledger.md](check-ledger.md), word for word, because the same
+  check had failed for each. The merge of the records keeps what both
+  sides added, and git sees no conflict where the copies stand at
+  different places, so the shared runs 51409558722 and 51409876918 held
+  the entry three times and twice. rumdl refuses a heading that is there
+  twice, so such a run fails though no feature in it is at fault.
+- **Since**: 2026-12-22, with [D221](architecture.md#decision-records).
+- **Would have caught it first**: the change's own tests
+  ([E](#checks-the-entries-call-for)), with the case of one entry that
+  two features bring.
+- **Regression test**: `test_shared_entry` in `scripts/land-test.py`.
+- **Fixed by**: this entry's commit. In the records an entry with a
+  heading that both sides brought stands once. If the two texts under
+  one heading differ, the features conflict, and the later one waits for
+  the next run instead of failing this one.
+
 ### B200. 2026-12-22, an edit opens with the text a spoiler in a link hides
 
 - **Found by**: the `shell-reviewer` (D90), before the change landed.
@@ -3763,6 +3787,77 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `an_invitation_that_changes_is_followed`.
 - **Fixed by**: this entry's commit.
 
+### B224. 2026-12-23, a member list asks a server about an unanswered invitation
+
+- **Found by**: the `shell-reviewer`, on D282's change, as a doubt; a
+  test then showed it.
+- **Where**: `kyubi-matrix::account::members`, unverified shell.
+- **What goes wrong**: a member list opened for a room the account is
+  only invited to, as one that comes back with a saved window can be,
+  was read through the SDK's `Room::members`. Where the invitation says
+  that the room's history can be read by anybody or by those invited,
+  which is for its sender to write, the SDK asks the homeserver for the
+  members (`Room::sync_members`, matrix-sdk 0.20.1). The user had
+  pressed nothing.
+- **Since**: the member list (landed before 2026-12-22).
+- **Would have caught it first**: random calls through the real library
+  ([R](#checks-the-entries-call-for)), judged by "a read about a room
+  the account has yet to join sends no request".
+- **Regression test**: `kyubi-matrix`'s
+  `an_invitation_says_what_the_device_knows_of_its_sender`.
+- **Fixed by**: this entry's commit.
+
+### B225. 2026-12-23, a sender stays verified after their identity changed
+
+- **Found by**: the `shell-reviewer`, on D282's change, before it
+  landed.
+- **Where**: `kyubi-ui::workspace::membership`, unverified shell.
+- **What goes wrong**: an open invitation was read again only when the
+  account's rooms changed. When the sender's cross-signing identity was
+  replaced, the page went on saying that the account had verified them.
+- **Since**: never landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with changed identities among its
+  background events, judged by "what a page states is what the account
+  holds".
+- **Regression tests**: `kyubi-matrix`'s
+  `an_invitation_says_that_a_verified_senders_identity_changed`, and
+  `kyubi-ui`'s `changes_during_a_read_are_read_once_after_it`.
+- **Fixed by**: this entry's commit.
+
+### B226. 2026-12-23, an invitation's answers are dropped or taken for others
+
+- **Found by**: the `shell-reviewer`, on D282's change, before it
+  landed.
+- **Where**: `kyubi-ui::workspace::membership`, unverified shell.
+- **What goes wrong**: each change of the rooms sent a further read, and
+  only the answer to the newest counted, so while a busy account synced
+  the page stayed empty and the reads piled up. The reads were numbered
+  from one again after a page closed, so an answer to the closed page
+  could pass for the newest of the page opened since.
+- **Since**: never landed.
+- **Would have caught it first**: every order of the answers and the
+  changes ([C](#checks-the-entries-call-for)), judged by the result of
+  the same steps one after another.
+- **Regression tests**: `changes_during_a_read_are_read_once_after_it`
+  and `an_answer_to_a_closed_page_is_dropped`.
+- **Fixed by**: this entry's commit.
+
+### B227. 2026-12-23, the name of a shared room is drawn whole
+
+- **Found by**: the `shell-reviewer`, on D282's change, before it
+  landed.
+- **Where**: `kyubi-matrix::account::membership`, unverified shell.
+- **What goes wrong**: D282 cuts every name on an invitation's page, and
+  the names of the rooms shared with the sender were not cut. A room's
+  name is text somebody else wrote, as long as they like.
+- **Since**: never landed.
+- **Would have caught it first**: hostile text through every drawn text
+  ([U](#checks-the-entries-call-for)).
+- **Regression test**: `kyubi-matrix`'s
+  `an_invitation_says_that_a_verified_senders_identity_changed`.
+- **Fixed by**: this entry's commit.
+
 ### B180. 2026-12-22, the keys are lost once a broadcast is confirmed
 
 - **Found by**: the `shell-reviewer`, on D132's shell, before it landed.
@@ -3899,6 +3994,64 @@ found is answered under I or V, which would have come before it.
   their account stops before they act on a report and before they start
   a queue, and the task that follows the queues ends before they are
   switched off.
+
+### B187. 2026-12-23, a file forwarded to several rooms goes after its review was closed
+
+- **Found by**: the `shell-reviewer`, before the change landed.
+- **Where**: `kyubi-ui`, `workspace::attachment_review` and
+  `workspace::broadcast`, unverified shell.
+- **What goes wrong**: "Send to N rooms" copied the file and its caption
+  and then asked the accounts for their rooms, which takes up to 3 s
+  where one is stuck. Meanwhile the review stayed open and took keys:
+  closed, it did not stop the file, and a caption changed there was
+  lost.
+- **Since**: D235's first commit, which never reached `master`. From the
+  picker of rooms it could not happen, since that covers the review.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with accounts that answer late,
+  judged by "what the user closed or took back sends nothing".
+- **Regression test**: `forward_several::`
+  `a_file_whose_review_is_closed_goes_nowhere` in `kyubi-ui`.
+- **Fixed by**: the commit that adds this line: the review is held as it
+  is from the press on, and closing it ends the send.
+
+### B188. 2026-12-23, a ticked room whose account goes offline looks unticked and still counts
+
+- **Found by**: the `shell-reviewer`, before the change landed.
+- **Where**: `kyubi-ui`, `workspace::broadcast`, unverified shell.
+- **What goes wrong**: the list a message is forwarded from drew the box
+  empty, as for any room that cannot receive, while the room stayed
+  among the ticked ones. It could not be unticked, and got the message
+  if its account was back in time.
+- **Since**: D235's first commit, which never reached `master`.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with accounts that go offline
+  between two steps, judged by "the boxes drawn as ticked are the rooms
+  the button counts".
+- **Regression test**: `forward_several::`
+  `a_ticked_room_that_goes_offline_can_be_unticked` in `kyubi-ui`.
+- **Fixed by**: the commit that adds this line: the box shows the tick
+  and the reason, and takes the tick away.
+
+### B189. 2026-12-23, a message deleted while the send-as question is open is forwarded
+
+- **Found by**: the `shell-reviewer`, before the change landed.
+- **Where**: `kyubi-ui`, `workspace::forward` and
+  `workspace::broadcast`, unverified shell.
+- **What goes wrong**: the text was copied before the question that asks
+  whether several accounts may send, which can stay open for as long as
+  the user likes. A message deleted or edited by then went out as it had
+  been. "Back" also looked for the message at its old place in the
+  timeline, so older messages that had come before it lost the ticks.
+- **Since**: D235's first commit, which never reached `master`.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with messages deleted and edited
+  between two steps, judged by "what is sent is what a panel shows when
+  it is sent".
+- **Regression test**: `forward_several::`
+  `the_message_is_looked_at_again_after_the_question` in `kyubi-ui`.
+- **Fixed by**: the commit that adds this line: the row is found by its
+  key and read again before the first send.
 
 ### B230. 2026-12-22, a confirmation given before the findings are known counts
 
@@ -6688,6 +6841,25 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: such a removal is refused, with
   where the value is.
 
+### B393. 2026-12-23, an invitation in a room's history reads as a join
+
+- **Found by**: the `verus-auditor`, reading the shell around RO-9
+  before the senders of D452 landed.
+- **Where**: `kyubi-matrix`'s `account/latest.rs`, unverified shell.
+- **What goes wrong**: matrix-sdk also takes an invitation of the
+  account itself, as when its request to join is accepted, for a room's
+  latest message. The navigator's line called every membership event of
+  the account a join. With D452's names it would have said that the
+  inviter joined.
+- **Since**: the preview rows (D175).
+- **Would have caught it first**: the change's own tests
+  ([E](#checks-the-entries-call-for)) over each kind of event the SDK's
+  filter lets through. There was none for a membership event.
+- **Regression test**: `kyubi-matrix`'s `account/latest.rs`,
+  `a_member_event_is_told_of_whom_it_is_about`.
+- **Fixed by**: this entry's commit: such an event is an invitation,
+  which names nobody.
+
 ### B400. 2026-12-23, the menu offers flags for a flag given twice
 
 - **Found by**: the property test of the command language, against a
@@ -7798,6 +7970,72 @@ found is answered under I or V, which would have come before it.
   chosen filter was a button nothing could press, and a space browser
   still named its selected row while a question held the keys.
 
+### B500. 2026-12-23, "Open the setting" opens the settings, but not at that setting
+
+- **Where**: `kyubi-ui`'s `workspace/quiet.rs`, unverified shell.
+- **What goes wrong**: the button of "Does this room notify?" that leads
+  to the setting that decided (D342) opens the account's settings at
+  their first row. It sent the selection as a GPUI action, which goes to
+  what the last frame drew, and the settings it had just opened were not
+  drawn yet, so nothing took it.
+- **Found by**: pressing the button in the running app while checking
+  the notification levels (D500). Its test looked only at which panel
+  had the focus.
+- **Would have caught it first**: the workspace walk (family W) with a
+  rule that a choice in a dialog does what its words say: after "Open
+  the setting" the focused editor's snapshot has that key selected.
+- **Fixed by**: the choice selects the setting in the editor itself; the
+  tests of both dialogs now ask which setting is selected, and all fail
+  without the fix.
+
+### B501. 2026-12-23, a message deleted within seconds still notifies
+
+- **Found by**: the shell-reviewer, reading the change of D503.
+- **Where**: `kyubi-matrix`'s `account/missed.rs`, unverified shell.
+- **What goes wrong**: after a sync answer that was cut short, a room's
+  new messages wait up to 10 seconds for what was left out (D432). One
+  deleted in that time was reported all the same, with its text at
+  `full`.
+- **Since**: D432 (2026-12-22).
+- **Would have caught it first**: the interleavings
+  ([C](#checks-the-entries-call-for)) of the report loop: a deletion
+  between any two steps of a message on its way to a notification leaves
+  no notification.
+- **Regression test**: `kyubi-matrix`'s
+  `a_message_deleted_while_it_is_held_back_is_not_reported`.
+- **Fixed by**: a deletion also drops the messages that wait.
+
+### B502. 2026-12-23, a notification that says "Name:" and nothing else
+
+- **Found by**: the shell-reviewer, reading the change of D503.
+- **Where**: `kyubi-core`'s `notify`, verified: the specification let an
+  empty text through (NT-2, NT-21).
+- **What goes wrong**: at `notifications.content = full` a message whose
+  key has not come yet, a sticker or a poll notifies with the sender's
+  name, a colon and no text.
+- **Since**: NT-21 for encrypted rooms, which nothing switched on before
+  D503; NT-2 for stickers and polls.
+- **Would have caught it first**: the independent tests
+  ([I](#checks-the-entries-call-for)), with events of every type made
+  through the real library: no posted text is empty or ends in a colon.
+- **Regression test**: `kyubi-ui`'s
+  `a_strange_name_and_an_unknown_text_leave_a_plain_notification`.
+- **Fixed by**: NT-30: such an event says "New message".
+
+### B503. 2026-12-23, a sender's name can add lines to a notification
+
+- **Found by**: the shell-reviewer, reading the change of D503.
+- **Where**: `kyubi-ui`'s `workspace/notifier.rs`, unverified shell.
+- **What goes wrong**: a display name with a line break or a direction
+  control reached the notification as it was, so it could add a line or
+  turn the text around. Everywhere else such names are cleaned.
+- **Since**: the first notifications.
+- **Would have caught it first**: the hostile text
+  ([U](#checks-the-entries-call-for)), with posted notifications among
+  the sites it goes through.
+- **Regression test**: as for B502.
+- **Fixed by**: the name goes through `plain_name`, like the room's.
+
 ### B510. 2026-12-23, a room shows no packs that another room's request brings
 
 - **Found by**: the `shell-reviewer` (D90), before the feature landed.
@@ -7923,6 +8161,184 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `test_additions` in `scripts/land-test.py`.
 - **Fixed by**: this entry's commit: a line has one way to be cut.
 
+### B517. 2026-12-23, asking for a message's emoji fetches one that a spoiler hides
+
+- **Found by**: the shell-reviewer, reading the change before it landed.
+- **Where**: `Block::emoji` in `kyubi-ui`'s `workspace/rich_rows.rs`,
+  unverified shell.
+- **What goes wrong**: `g e` on a message with a custom emoji in a
+  masked spoiler asked the account for its picture, and dropped it from
+  the list only then. The homeserver learned that the message was looked
+  at, and the card said nothing of it.
+- **Since**: the card of a message's emoji (D514), not landed before.
+- **Would have caught it first**: a property test over the commands a
+  fake account gets: whatever the keys do, no picture is asked for that
+  no frame draws.
+- **Regression test**:
+  `view_tests::custom_emoji::a_custom_emoji_is_asked_for_when_it_is_drawn`.
+- **Fixed by**: this entry's commit.
+
+### B518. 2026-12-23, taking back a reaction of two forms can stop half-way or send one
+
+- **Found by**: the shell-reviewer, reading the change before it landed.
+- **Where**: `press_reaction` in `kyubi-matrix`'s `account/actor.rs`,
+  unverified shell.
+- **What goes wrong**: the forms were taken back one after the other,
+  each waiting for the homeserver. The reaction stood on the row until
+  the last went, so that a second click, meant to help, sent it anew; a
+  timeline that was emptied in between ended the press as done with a
+  form left; and the step that was to undo a wrong send could send
+  another.
+- **Since**: merged reactions (D513), not landed before.
+- **Would have caught it first**: a mock-server test with a homeserver
+  that is slow and refuses, for every action of several requests
+  ([E](#checks-the-entries-call-for)).
+- **Regression test**:
+  `readers::a_form_that_is_not_taken_back_is_shown_again` in
+  `kyubi-matrix`.
+- **Fixed by**: this entry's commit: all forms go together.
+
+### B540. 2026-12-23, an account that connects directly is said to use new Tor circuits
+
+- **Found by**: the `shell-reviewer`, before the landing of D540 to
+  D544; it never reached `master`.
+- **Where**: `kyubi-ui`'s `workspace::reroute`, unverified shell.
+- **What goes wrong**: "Connect as before", and another address for the
+  same kind of connection, were announced as "through new Tor circuits",
+  since the text was guessed from the connection's kind being the same.
+- **Since**: the first version of the account's page, the same day.
+- **Would have caught it first**: none: that a sentence is true is
+  judged by who wrote it. The change's own tests (E) had not read it.
+- **Regression test**: `kyubi-ui`'s `workspace::account_page_tests`:
+  `a_new_actor_is_told_as_what_it_is_for`.
+- **Fixed by**: this entry's commit: the text follows what was asked
+  for.
+
+### B541. 2026-12-23, the devices listed are not the selected account's
+
+- **Found by**: the `shell-reviewer`, before the landing of D540 to
+  D544; it never reached `master`.
+- **Where**: `kyubi-ui`'s `workspace::account_manager`, unverified
+  shell.
+- **What goes wrong**: with one account's devices listed, an action that
+  named another account selected that one and left the list, whose "Sign
+  out all others" still meant the first.
+- **Since**: the first version of the account's page, the same day.
+- **Would have caught it first**: a workspace walk
+  ([W](#checks-the-entries-call-for)) over an account manager, judged by
+  "what a panel shows and what its buttons act on is one account". The
+  walk does not judge that.
+- **Regression test**: `kyubi-ui`'s `workspace::account_page_tests`:
+  `the_list_is_the_selected_accounts`.
+- **Fixed by**: this entry's commit: every selection drops another
+  account's list.
+
+### B542. 2026-12-23, an account left stopped starts in the open by itself
+
+- **Found by**: the `shell-reviewer`, before the landing of D540 to
+  D544; it never reached `master`.
+- **Where**: `kyubi-matrix::account::{restart, manager}`, unverified
+  shell.
+- **What goes wrong**: an account whose change from `direct` could not
+  be written stays stopped (AE-3). Moving it to another profile, also in
+  vain, or connecting its profile again started it directly.
+- **Since**: the first version of the account's page, the same day.
+- **Would have caught it first**: a workspace walk
+  ([W](#checks-the-entries-call-for)) with writes that fail, judged by
+  AE-3 over every start and not only the restart's own.
+- **Regression test**: `kyubi-matrix`'s `tests/edit_account.rs`:
+  `a_connection_that_cannot_be_written_leaves_the_account_stopped`.
+- **Fixed by**: this entry's commit: the manager holds such accounts for
+  as long as it runs, and lists them as stopped.
+
+### B543. 2026-12-23, `network.require_tor` misses an account between two actors
+
+- **Found by**: the `shell-reviewer`, before the landing of D540 to
+  D544; it never reached `master`.
+- **Where**: `kyubi-matrix::account::restart` and `kyubi-ui`'s
+  `workspace::require_tor`, unverified shell.
+- **What goes wrong**: a restart kept the settings it began with. Turned
+  on while the old actor ended, the setting stopped only that one, and
+  the next connected without Tor until another setting was written.
+- **Since**: the first version of the account's page, the same day.
+- **Would have caught it first**: an interleaving test
+  ([C](#checks-the-entries-call-for)) of a settings write and a restart,
+  judged by NP-4.
+- **Regression test**: `kyubi-matrix`'s `tests/edit_account.rs`:
+  `require_tor_reaches_an_account_that_restarts`.
+- **Fixed by**: this entry's commit: the restart hears of it, and the
+  window checks each new actor.
+
+### B544. 2026-12-23, a deactivation that was sent is forgotten with its panel
+
+- **Found by**: the `shell-reviewer`, before the landing of D540 to
+  D544; it never reached `master`.
+- **Where**: `kyubi-ui`'s `workspace::deed_dialog`, unverified shell.
+- **What goes wrong**: closing the panel, or `escape` in the moment
+  before the actor said that the request was out, dropped the question.
+  Its end was never told, and the account could be restarted or removed
+  under it.
+- **Since**: the first version of the account's page, the same day.
+- **Would have caught it first**: a workspace walk
+  ([W](#checks-the-entries-call-for)) that closes panels between a
+  request and its answer, judged by "every request that cannot be taken
+  back has an outcome that is told" (AE-10).
+- **Regression test**: `kyubi-ui`'s `workspace::account_page_tests`:
+  `a_yes_cannot_be_taken_back`, `a_request_outlives_its_panel`.
+- **Fixed by**: this entry's commit: the window keeps what is out by
+  itself, from the yes on, and the actor counts as busy.
+
+### B545. 2026-12-23, an account that is being removed can be started again
+
+- **Found by**: the `shell-reviewer`, before the landing of D540 to
+  D544; it never reached `master`.
+- **Where**: `kyubi-ui`'s `workspace::reroute`, unverified shell.
+- **What goes wrong**: "Connect as before" by name did not ask whether
+  something else was changing the account, so that an actor could start
+  on stores that a removal was deleting.
+- **Since**: the first version of the account's page, the same day.
+- **Would have caught it first**: a workspace walk
+  ([W](#checks-the-entries-call-for)) that runs every action while a
+  removal runs, judged by "one act on an account at a time".
+- **Regression test**: `kyubi-ui`'s `workspace::account_page_tests`:
+  `an_unsettled_account_opens_nothing`,
+  `an_actor_for_a_removed_account_is_stopped`.
+- **Fixed by**: this entry's commit: it is refused, and an actor that
+  comes too late is stopped.
+
+### B546. 2026-12-23, an account without a network waits for its list of devices
+
+- **Found by**: the `shell-reviewer`, before the landing of D540 to
+  D544; it never reached `master`.
+- **Where**: `kyubi-matrix::account::actor`, unverified shell.
+- **What goes wrong**: before the devices were asked for, the actor's
+  own loop asked the server a second question, whose answer nobody used,
+  with the SDK's retries. Offline, an account without a cross-signing
+  identity did nothing else until that gave up.
+- **Since**: the first version of the account's page, the same day.
+- **Would have caught it first**: a faulty network
+  ([N](#checks-the-entries-call-for)) with random commands, judged by "a
+  command that needs no server is answered within its bound".
+- **Regression test**: none: the question is gone.
+- **Fixed by**: this entry's commit: nothing about the devices is
+  awaited in the loop.
+
+### B547. 2026-12-23, a refusal for what is still being sent is remembered for ever
+
+- **Found by**: the `shell-reviewer`, before the landing of D540 to
+  D544; it never reached `master`.
+- **Where**: `kyubi-ui`'s `workspace::reroute`, unverified shell.
+- **What goes wrong**: the first try to reconnect an account that is
+  sending is refused, and the second goes ahead. The second could come
+  hours later, while something else was being sent.
+- **Since**: the first version of the account's page, the same day.
+- **Would have caught it first**: none that is general: the design gives
+  the time limit for a profile's end, and one sentence did not say it
+  for this.
+- **Regression test**: none.
+- **Fixed by**: this entry's commit: the limit of 30 s that `stage.rs`
+  has.
+
 ### B550. 2026-12-23, the palette lists commands that have nothing to do with what is typed, before the one meant
 
 - **Found by**: the owner, using the app: `logs` listed "Open accounts"
@@ -7945,6 +8361,176 @@ found is answered under I or V, which would have come before it.
   `palette_tests::a_word_lists_only_the_commands_that_have_it`, and
   `command_search_tests`.
 - **Fixed by**: this entry's commit (D550, component 122).
+
+### B551. 2026-12-23, a name typed in full is listed after names that only have its letters
+
+- **Found by**: the owner, using the `@` menu, who asked for exact
+  matches first.
+- **Where**: `keys::rank` in `kyubi-core`, verified, whose specification
+  said so (KT-11), and what `kyubi-ui`'s lists made of it.
+- **What goes wrong**: a letter gave one point, one beside the letter
+  before it two and one at the start three, whatever stood between them.
+  `ann` scored the same for "Ann" and "Annette", and the start of a
+  second word no more than a part inside one. In the `@` menu every name
+  with the letters anywhere stood before the person whose user ID was
+  typed in full, and in the switcher before a room's alias; a "#" or an
+  emoji before a name took its start away.
+- **Since**: KT-11 (2026-11-29).
+- **Would have caught it first**: a table of the design's sentences in
+  values ([V](#checks-the-entries-call-for)) with an exact name, a
+  longer one and a scattered one in one list. The specification had no
+  sentence about any of the three.
+- **Regression test**: `name_rank_tests` and the view tests
+  `people_stand_by_fit_and_then_by_who_wrote_last` and
+  `rooms_stand_by_fit_and_then_by_the_last_message`.
+- **Fixed by**: D551 (KT-23 to KT-27) and this entry's commit.
+
+### B560. 2026-12-23, `ctrl-w enter` in the composer's Normal mode sends the draft
+
+- **Found by**: the `shell-reviewer`, before Vim's modes landed.
+- **Where**: `kyubi-ui::keymap` and `workspace/vim.rs`, unverified
+  shell.
+- **What goes wrong**: `ctrl-w` waits for the key of a window command.
+  GPUI runs a key that completes no sequence by itself, so `enter` sent,
+  `escape` cancelled the edit or the reply, and `a` went to Insert. The
+  engine drops such keys behind its own commands (VI-1).
+- **Since**: the branch of Vim's modes (D560), which never landed so.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) under Vim's keys, pressing the
+  beginning of a sequence and any key, judged by: a key that completes
+  no command sends nothing and leaves the draft and the mode. The walk
+  has only the presets' keys.
+- **Regression test**:
+  `view_tests::vim::a_key_that_ends_no_sequence_does_nothing`.
+- **Fixed by**: this entry's commit.
+
+### B561. 2026-12-23, `vim::Press` with several keys goes on in a field that lost the keyboard
+
+- **Found by**: the `shell-reviewer`, before Vim's modes landed.
+- **Where**: `kyubi-ui::workspace::vim`, unverified shell.
+- **What goes wrong**: the action found its field once. With text of
+  another profile's account on the clipboard, `p enter` opened the
+  question of D351 and then sent the draft without waiting for the
+  answer; `k x` went to the messages and deleted a character behind
+  them. `kyubi-ctl do` and a user's keymap reach it.
+- **Since**: the branch of Vim's modes (D560), which never landed so.
+- **Would have caught it first**: two outputs that must agree
+  ([W](#checks-the-entries-call-for)): random keys pressed one by one,
+  and the same given to `vim::Press` at once, leave the same workspace.
+  It does not exist.
+- **Regression test**:
+  `view_tests::vim::press_stops_where_the_keys_would_leave` and
+  `view_tests::wrong_account::vims_put_asks_and_registers_stay_an_accounts`.
+- **Fixed by**: this entry's commit.
+
+### B562. 2026-12-23, `ctrl-w` in Insert closes the tab with `composer_only`
+
+- **Found by**: the `shell-reviewer`, before Vim's modes landed.
+- **Where**: `kyubi-ui::keymap`, unverified shell.
+- **What goes wrong**: on Windows and Linux, over the `kyubi` preset
+  with `keymap.modal_scope` at `composer_only`, the preset's binding of
+  `ctrl-w` was bound after the mode's and won: the tab closed where a
+  word should have been deleted.
+- **Since**: the branch of Vim's modes (D560), which never landed so.
+- **Would have caught it first**: the change's own tests
+  ([E](#checks-the-entries-call-for)), had they pressed each key of the
+  table of modes in both scopes. They looked for the row in the table.
+- **Regression test**: `view_tests::vim::composer_only_has_the_modes`.
+- **Fixed by**: this entry's commit.
+
+### B563. 2026-12-23, a draft given to a composer while an input method composes is taken back
+
+- **Found by**: the `shell-reviewer`, before Vim's modes landed.
+- **Where**: `kyubi-ui::workspace::vim`, unverified shell.
+- **What goes wrong**: the note that a field was given another draft was
+  used up by a frame in which an input method composed, and the modes
+  learned nothing of the draft. When the composition ended in Normal,
+  they put back the text before it: that of an edit just cancelled, say.
+- **Since**: the branch of Vim's modes (D560), which never landed so.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with Vim's keys and compositions
+  among its steps, judged by: what the modes hold equals what the field
+  holds. The walk has neither.
+- **Regression test**:
+  `view_tests::vim::a_draft_given_while_composing_is_new`.
+- **Fixed by**: this entry's commit.
+
+### B570. 2026-12-23, one HTML tag in a Markdown file holds a thread up for 44 seconds
+
+- **Found by**: a hostile file among the change's own tests, before it
+  landed (check ledger, 2026-12-23, "hostile Markdown files").
+- **Where**: `kyubi-matrix::markdown_file`, unverified shell, in what it
+  counted for `markdown_view`, which is verified.
+- **What goes wrong**: the bound on raw HTML counted tags. html5ever
+  compares each attribute of a tag with all before it, so one tag with
+  52,000 attributes was one piece and took 44 s.
+- **Since**: the function's first version, the same day.
+- **Would have caught it first**: a fuzzer
+  ([F](#checks-the-entries-call-for)) over Markdown up to 256 KiB with a
+  bound on the time of one input. It does not exist; the fuzzers judge
+  no panic, round trips and limits.
+- **Regression test**: `markdown_file`'s test of hostile files, which
+  bounds the time of each.
+- **Fixed by**: this entry's commit: a tag with more than 100 spaces,
+  slashes and quotes counts as that many pieces.
+
+### B571. 2026-12-23, the images of a Markdown file leave no trace
+
+- **Found by**: an agent looking at a document in the running app,
+  before it landed.
+- **Where**: `kyubi-ui`'s `rich_rows::document`, unverified shell.
+- **What goes wrong**: the sanitizer keeps an image whose address is a
+  homeserver's and drops any other with its description, as a message
+  needs. A file's images are all elsewhere, so none was mentioned,
+  though D571 says that an image shows its description.
+- **Since**: the module's first version, the same day.
+- **Would have caught it first**: the change's own tests
+  ([E](#checks-the-entries-call-for)), had they gone through D571
+  sentence by sentence.
+- **Regression test**:
+  `rich_rows::document::tests::a_document_is_drawn_in_bounded_parts`.
+- **Fixed by**: this entry's commit.
+
+### B572. 2026-12-23, a Markdown file of one paragraph stops the window for seconds
+
+- **Found by**: an agent timing hostile files in the running app, before
+  it landed: 3.5 s for 255 kB in a development build.
+- **Where**: `kyubi-ui`'s `rich_rows::document`, unverified shell.
+- **What goes wrong**: the list draws only the blocks in sight, but a
+  block is laid out whole on the window's thread, and one block can be
+  the whole file.
+- **Since**: the module's first version, the same day.
+- **Would have caught it first**: the change's own tests
+  ([E](#checks-the-entries-call-for)), had they bounded the size of what
+  one item of the list draws. The view tests draw hostile files, but
+  with a text system that measures nothing.
+- **Regression test**:
+  `rich_rows::document::tests::a_document_is_drawn_in_bounded_parts`.
+- **Fixed by**: this entry's commit: a paragraph over 8 KiB and a block
+  of code over 32 KiB are drawn in parts. A single link or table cell of
+  that size is still one part.
+
+### B573. 2026-12-23, markup in quoted values leads the bounds of a Markdown file astray
+
+- **Found by**: the `shell-reviewer`, before it landed.
+- **Where**: `kyubi-matrix::markdown_file` and `kyubi-ui`'s
+  `rich_rows::document`, unverified shell.
+- **What goes wrong**: the count of a file's HTML reads every `<`. An
+  end tag inside a quoted value closes nothing for html5ever and made
+  the depth too small. A `<` inside a value began the count of a tag's
+  parts anew, so B570's fix was walked round. And a table was one item
+  of the list however many cells it had, up to about 30,000.
+- **Since**: the first versions of both, the same day.
+- **Would have caught it first**: a fuzzer
+  ([F](#checks-the-entries-call-for)) over Markdown with a bound on time
+  and memory, as for B570. It does not exist.
+- **Regression test**:
+  `html::tests::a_bound_changes_nothing_or_gives_up`, the new files in
+  `markdown_file::tests::hostile_files_are_read_in_time` and
+  `rich_rows::document::tests::a_long_table_is_drawn_in_parts`.
+- **Fixed by**: this entry's commit: the parser is stopped by the nodes
+  it has made and by the time, whatever the count said, and a table is
+  drawn in parts.
 
 ### B580. 2026-12-23, a small picture somebody sends can take gigabytes and end kyubi
 
@@ -8116,3 +8702,789 @@ found is answered under I or V, which would have come before it.
   `a_file_goes_to_several_rooms_under_the_name_chosen`.
 - **Fixed by**: this entry's commit: both places say that there is no
   random name, and the room can be tried again.
+
+### B610. 2026-12-23, the latest reply under a message names its writer by user ID
+
+- **Found by**: an agent looking at the running app.
+- **Where**: `kyubi-matrix`'s `ReadBy`, unverified shell.
+- **What goes wrong**: the line under a thread's first message said
+  "@name:server: text" where every message by the same person showed
+  their display name. A sync brings the profiles of those who wrote
+  messages it shows, and a thread's replies are not among them.
+- **Since**: threads (M6).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), judged by "one person has one
+  name in a frame".
+- **Regression test**: `kyubi-matrix`'s
+  `readers::the_latest_to_reply_in_a_thread_is_named_by_the_member_list`.
+- **Fixed by**: this entry's commit: the writer is asked of the store's
+  member list, as readers are, and named anew when it changes.
+
+### B611. 2026-12-23, after a restart a thread is gone from under its first message
+
+- **Found by**: an agent looking at the running app.
+- **Where**: `kyubi-matrix`'s `Roots`, unverified shell, over matrix-sdk
+  0.20.1.
+- **What goes wrong**: a message with a thread showed "3 replies" until
+  Kyubi was started again, and then nothing, so that the thread could
+  only be found in the list of threads. The SDK's event cache takes the
+  server's summary off an event before it stores it, and makes none of
+  its own for the threads it reads back.
+- **Since**: threads (M6).
+- **Would have caught it first**: random sequences of library calls
+  ([R](#checks-the-entries-call-for)) with a restart among them, judged
+  by "a room read back from the store has the rows it had".
+- **Regression test**: `kyubi-matrix`'s
+  `threads::a_root_without_its_summary_shows_the_replies_held`.
+- **Fixed by**: this entry's commit: a message without a summary shows
+  the replies the store holds.
+
+### B612. 2026-12-23, a room opened at start shows the replies in threads among its messages
+
+- **Found by**: an agent looking at the running app, in about one start
+  of four.
+- **Where**: `kyubi-matrix`'s actor, unverified shell.
+- **What goes wrong**: a window opens its rooms at start. Where that
+  came before the account had learned from its server that the threads
+  module is active, the room listed every reply in a thread as a message
+  of its own, with a quote and "in thread", until it was closed and
+  opened again. Turning the module on or off left open rooms as they
+  were too.
+- **Since**: threads (M6).
+- **Would have caught it first**: a check of interleavings
+  ([C](#checks-the-entries-call-for)): a room opened before and after
+  the module's answer has the same rows.
+- **Regression test**: `kyubi-matrix`'s
+  `readers::an_open_room_follows_the_threads_module`.
+- **Fixed by**: this entry's commit: the actor builds the open rooms'
+  timelines again when the answer changes.
+
+### B613. 2026-12-23, a thread opened from a zoomed room gets too little of it
+
+- **Found by**: the verus-auditor, reading the caller of RB-7; it never
+  reached `master`.
+- **Where**: `kyubi-ui`'s `Workspace::thread_share`, unverified shell.
+- **What goes wrong**: the width a thread gets beside its room was
+  reckoned from the width the room was drawn at. A zoomed room is drawn
+  over its neighbours' place too, and opening the thread ends the zoom:
+  of a room 500 px wide the thread got 212, though the list of threads
+  the rest was kept for did not fit either way.
+- **Since**: the same change (D613).
+- **Would have caught it first**: a check of geometry at random window
+  widths and layouts ([G](#checks-the-entries-call-for)), judged by "a
+  new split gives neither side less than its least width while the other
+  has more".
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::room_sidebar::a_thread_from_a_zoomed_room_halves_it`.
+- **Fixed by**: this entry's commit: a zoomed room's thread gets half.
+
+### B614. 2026-12-23, in a thread opened again a deletion or an edit reaches another message
+
+- **Found by**: the shell-reviewer, reading reactions in threads (D614).
+- **Where**: `kyubi-matrix`'s `Keys::row`, unverified shell, over
+  matrix-sdk-ui 0.20.1.
+- **What goes wrong**: a row's key came from the item's number in its
+  timeline. A thread closed and opened again gets a new timeline, which
+  counts from the start, so the same keys then named other messages.
+  What a panel or a question still held by key acted on whichever
+  message had the key by then: a deletion of the third reply took back
+  the fourth. A room's timelines were told apart by their generation; a
+  thread's all had the same one.
+- **Since**: editing and deleting in threads (D250).
+- **Would have caught it first**: random sequences of library calls
+  ([R](#checks-the-entries-call-for)) with timelines closed and opened
+  among them, judged by "a key names one event for as long as the
+  account runs".
+- **Regression test**: `kyubi-matrix`'s
+  `message_edits::a_thread_opened_again_keeps_its_rows` and
+  `a_thread_s_event_keeps_its_key`.
+- **Fixed by**: this entry's commit: each opening of a thread has a
+  generation of its own, and an event keeps its key over all of them.
+
+### B615. 2026-12-23, a press on a message that has just gone acts on the one selected before
+
+- **Found by**: the shell-reviewer, reading reactions in threads (D614).
+- **Where**: `kyubi-ui`'s `select_row` and `select_thread_row`,
+  unverified shell.
+- **What goes wrong**: a button on a message selects the message and
+  then acts on the selected one. Where the message had gone since the
+  last frame, the first step was refused and left the selection as it
+  was, and the second reacted to, edited or asked to delete the message
+  selected before. A script that selects and then acts did the same.
+- **Since**: the buttons on a message (M6).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), with a record that removes a row
+  between the draw and the press.
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::thread_reactions::a_press_on_a_message_that_went_reacts_to_none`.
+- **Fixed by**: this entry's commit: a refused selection leaves no
+  message selected.
+
+### B620. 2026-12-23, a comment that begins `/*/` is taken for a whole one
+
+- **Found by**: a new property test of settings text (random JSONC, TOML
+  and YAML texts, edited and changed back); it never reached a user that
+  we know of.
+- **Where**: `kyubi-settings`' `edit::skip_trivia`, unverified shell.
+- **What goes wrong**: in a settings file, `/*/` opens a comment and
+  does not close it. The planner of an edit took it for a whole comment,
+  so it read what follows as text of the file. It then left behind a
+  line it should have removed. The check after each edit refuses a text
+  that says something else, so no setting was changed by it.
+- **Since**: the first edits of settings files that keep comments.
+- **Would have caught it first**: a round trip over random texts with
+  random comments ([F](#checks-the-entries-call-for)): a value that is
+  set and removed again leaves the text as it was. It exists since this
+  entry (`text::a_text_comes_back_as_it_was_typed`).
+- **Regression test**: `kyubi-settings`'
+  `jsonc::tests::a_comment_that_starts_with_a_slash_is_skipped_whole`.
+- **Fixed by**: this entry's commit.
+
+### B621. 2026-12-23, on Windows `<data>` is in the folder that roams
+
+- **Found by**: the `shell-reviewer`, on the way through the change that
+  seals accounts' settings (D620).
+- **Where**: the `kyubi` crate, `directories` in `main.rs`, unverified
+  shell.
+- **What goes wrong**: `<data>` is `ProjectDirs::data_dir`, which on
+  Windows is under the roaming AppData folder. The design says
+  `data_local_dir`
+  ([privacy-and-security.md](privacy-and-security.md#saved-files)). In a
+  domain with roaming profiles, the sealed files and the encrypted
+  stores are copied to a server, though their keys are not.
+- **Since**: the first start with a data directory.
+- **Would have caught it first**: a list of the directories each OS
+  gives, checked on that OS against the design's, which must not hold a
+  path under the roaming folder. It does not exist.
+- **Regression test**: none yet.
+- **Fixed by**: not fixed. Existing data has to move, which
+  [TODO.md](../TODO.md) plans.
+
+### B630. 2026-12-23, an error of a database's move holds the page key
+
+- **Found by**: the review of the change before its landing (D90).
+- **Where**: `kyubi-sqlite`'s `sealing.rs`, unverified shell.
+- **What goes wrong**: the encrypted copy is written to a name that
+  holds its key. Where SQLite cannot make the file, its message repeats
+  the name, and the error kept the message for as long as the account
+  ran. Nothing logged it, but one more field in a log line would have.
+- **Since**: this entry's commit; it never landed.
+- **Would have caught it first**: planted data
+  ([L](#checks-the-entries-call-for)): a fixture key, and every fallible
+  call failing in turn, with no error's text holding a byte of it.
+- **Regression test**: `sealing::tests::no_error_repeats_the_key`.
+- **Fixed by**: this entry's commit: an error keeps SQLite's code alone.
+
+### B631. 2026-12-23, an account does not start where its databases cannot be locked
+
+- **Found by**: the same review.
+- **Where**: `kyubi-sqlite`'s `sealing.rs`, unverified shell.
+- **What goes wrong**: a move takes a lock file first. Where it cannot
+  be made or locked, on a full disk or on some network file systems, the
+  account did not start at all, though D630 has a database that cannot
+  be moved used as it is.
+- **Since**: this entry's commit; it never landed.
+- **Would have caught it first**: any fallible operating-system call
+  failing at any call ([W](#checks-the-entries-call-for)), over the
+  start of an account.
+- **Regression test**:
+  `sealing::tests::a_directory_that_cannot_be_locked_is_used_as_it_is`.
+- **Fixed by**: this entry's commit.
+
+### B632. 2026-12-23, one account's databases hold up the starts of all others
+
+- **Found by**: the same review.
+- **Where**: `kyubi-sqlite`'s `open`, unverified shell.
+- **What goes wrong**: one lock for the whole process was held while an
+  account's databases were moved. Accounts whose delays had ended
+  meanwhile then started right after one another, across profiles too
+  (D134), and a second kyubi that was slow over one directory would have
+  held up every start.
+- **Since**: this entry's commit; it never landed.
+- **Would have caught it first**: account timing
+  ([T](#checks-the-entries-call-for)), with a start that takes long.
+- **Regression test**: none for the delays;
+  `sealing::tests::every_holder_hears_what_became_of_the_databases` has
+  two holders of one directory wait for the same move.
+- **Fixed by**: this entry's commit: only holders of the same directory
+  wait for each other, and the lock of another kyubi for two seconds.
+
+### B633. 2026-12-23, a removed account's directory can come back
+
+- **Found by**: the same review.
+- **Where**: `kyubi-matrix`'s `account/databases.rs`, unverified shell.
+- **What goes wrong**: a move goes on for a while after its account was
+  stopped. Were the account removed meanwhile, the step from the first
+  directory to the second would have made that one anew, empty, with the
+  account's local ID as its name.
+- **Since**: this entry's commit; it never landed.
+- **Would have caught it first**: every interleaving of an account's
+  start with its removal ([C](#checks-the-entries-call-for)).
+- **Regression test**: none.
+- **Fixed by**: this entry's commit: both directories are made before
+  anything is moved, and a move makes none.
+
+### B640. 2026-12-23, small emoji have coloured edges
+
+- **Found by**: the owner using the app.
+- **Where**: how gpui's Windows text system draws a COLRv0 glyph, as
+  kyubi used it since D133; unverified shell.
+- **What goes wrong**: each flat shape of an emoji is smoothed by itself
+  and laid over the one below, so the lower one's colour shows along
+  every edge they share. At 28 pixels between 18 and 31 pixels of an
+  emoji are visibly off, in all four bundled sets.
+- **Since**: 6778612 (D133).
+- **Would have caught it first**: a pixel comparison of every glyph of
+  the bundled emoji fonts, at the sizes kyubi draws, with the same glyph
+  drawn much larger and averaged: image sampling
+  ([M](#checks-the-entries-call-for)) widened from images to glyphs.
+- **Regression test**: `an_emoji_has_no_coloured_edges` in
+  `crates/kyubi/tests/faces.rs`, on Windows.
+- **Fixed by**: this entry's commit (D641).
+
+### B641. 2026-12-23, input fields ignore the emoji setting
+
+- **Found by**: the owner using the app. `TODO.md` had listed it since
+  D133.
+- **Where**: `kyubi-ui`, unverified shell: the composer and every other
+  field.
+- **What goes wrong**: an emoji being typed is drawn in the text face's
+  symbol or the system's emoji face, whatever `appearance.emoji` says,
+  so on Windows a flag is two letters until it is sent.
+- **Since**: 6778612 (D133), which left the fields out.
+- **Would have caught it first**: the Unicode corpus
+  ([V](#checks-the-entries-call-for)), with input fields among the sites
+  it goes through. It does not exist.
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::typed_emoji::typed_emoji_are_laid_out_in_the_emoji_faces`,
+  and `a_typed_emoji_is_drawn_from_the_setting_s_face` in
+  `crates/kyubi/tests/faces.rs`, on Windows.
+- **Fixed by**: this entry's commit (D640).
+
+### B650. 2026-12-23, a switch that turns off half of a feature
+
+- **Found by**: the owner, using the app.
+- **Where**: the `spaces` module's flag, `features.spaces`; unverified
+  shell.
+- **What goes wrong**: set to off it took the space browser away and
+  left the navigator's space tabs, a space's settings and a room's home
+  space, so that it seemed to do nothing.
+- **Since**: the module (M6).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with a random module switched off,
+  judged by "nothing on screen names or serves a module that is off".
+- **Regression test**: `kyubi`'s
+  `features::tests::a_switch_says_what_off_means_and_basic_parts_have_none`.
+- **Fixed by**: this entry's commit: spaces have no switch (D650).
+
+### B651. 2026-12-23, pinned messages switched off for a room stay there
+
+- **Found by**: reading what each module's switch does, after B650.
+- **Where**: `kyubi-ui`'s `Workspace::pins_active`, unverified shell.
+- **What goes wrong**: the button, the menu entry and the list asked
+  only the account's answer, so `features.pins` off for one room left
+  them in it, and the pinned mark stayed on messages under any value. An
+  open list stayed open and went on being followed.
+- **Since**: the module (M6).
+- **Would have caught it first**: the walk of B650, or a lint for
+  settings read in too broad a place
+  ([J](#checks-the-entries-call-for)).
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::switches::pins_off_for_one_room_leave_nothing_of_them_there`.
+- **Fixed by**: this entry's commit, through the core's
+  `offered_in_room`.
+
+### B652. 2026-12-23, a thread's reply count is a button that does nothing
+
+- **Found by**: reading what each module's switch does, after B650.
+- **Where**: `kyubi-ui`'s `Workspace::render_row_thread`, unverified
+  shell.
+- **What goes wrong**: with threads off, the reply count under a
+  thread's first message still took a press and asked for
+  `threads::Open`, which nothing handled. With threads off for one room
+  only, the "Threads" button and the row's thread button did nothing in
+  the same way, while the replies stayed hidden.
+- **Since**: the thread rows (M6).
+- **Would have caught it first**: the walk of B650, which presses what
+  it finds, judged by "a press does something or says why not"
+  ([W](#checks-the-entries-call-for)).
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::switches::a_reply_count_is_no_button_where_threads_are_off`.
+- **Fixed by**: this entry's commit; the switch goes no narrower than an
+  account now.
+
+### B653. 2026-12-23, a poll vanishes where polls are off
+
+- **Found by**: reading what each module's switch does, after B650.
+- **Where**: `kyubi-feature-api`'s `Modules::choose`, unverified shell.
+- **What goes wrong**: with polls off and `timeline.unsupported_events`
+  at `hide`, a poll had no row at all, though the setting is for events
+  Kyubi does not know. Under the other values it was tagged
+  "unsupported" with its event type, as if Kyubi had no polls.
+- **Since**: the generic fallback (M6).
+- **Would have caught it first**: a second statement of the fallback's
+  rule from the design ([V](#checks-the-entries-call-for)): "an event
+  whose module is only inactive is never hidden".
+- **Regression test**: `kyubi-ui`'s
+  `features::tests::a_row_of_an_inactive_module_says_what_it_is`.
+- **Fixed by**: this entry's commit, through the core's
+  `fallback_setting`.
+
+### B654. 2026-12-23, a report can be sent after reporting is switched off
+
+- **Found by**: reading what each module's switch does, after B650.
+- **Where**: `kyubi-ui`'s report dialog, unverified shell.
+- **What goes wrong**: a report dialog that was open when
+  `features.reporting` was set to off stayed open and sent its report.
+- **Since**: the module (M6).
+- **Would have caught it first**: the walk of B650, with a settings
+  write between any two steps ([W](#checks-the-entries-call-for)).
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::switches::reporting_off_closes_its_dialog`.
+- **Fixed by**: this entry's commit: the dialog closes.
+
+### B660. 2026-12-23, another account's setting is said to be "this account's"
+
+- **Found by**: an agent reading the settings editor's notes while
+  giving each account a tab (D660).
+- **Where**: `kyubi-ui`'s `settings_editor::section_name`, unverified
+  shell.
+- **What goes wrong**: a row says where else its setting is set. Every
+  account's file was named `account`, which reads "this account", so in
+  one account's editor a value that only another account had was said to
+  be its own, and accounts of other profiles counted in the same way.
+- **Since**: the editor's first form (M3, 2026-12-01).
+- **Would have caught it first**: a property test of the notes over
+  stores with several accounts, judged by the store: "this account" is
+  said exactly when the editor's own account sets it. Each test had one
+  account.
+- **Regression test**: `kyubi-ui`'s
+  `settings_editor::tests::a_shared_tab_names_the_accounts_that_differ`.
+- **Fixed by**: this entry's commit.
+
+### B661. 2026-12-23, the standard keys do not reach the settings' scope tabs
+
+- **Found by**: an agent reading the keymap for the settings' keys in
+  each preset (D660).
+- **Where**: `kyubi-ui`'s `keymap.rs`, unverified shell.
+- **What goes wrong**: the next and the previous scope tab had only the
+  bare keys `]` and `[`, which the `standard` preset leaves out. There
+  the tabs needed a mouse or the palette.
+- **Since**: the editor's first form (M3, 2026-12-01).
+- **Would have caught it first**: a walk of every view in every preset
+  that asks of each control drawn whether some key acts on it.
+- **Regression test**: `kyubi-ui`'s
+  `settings_tabs_tests::the_tabs_are_walked_by_key`, for the keys every
+  preset has.
+- **Fixed by**: this entry's commit: `right` and `left` do it in every
+  preset.
+
+### B700. 2026-12-23, a quote says "not loaded" for ever, and of messages that are loaded
+
+- **Found by**: the owner using the app.
+- **Where**: `kyubi-matrix`'s `account/rows.rs`, unverified shell, and
+  its caller in `kyubi-ui`.
+- **What goes wrong**: the quote over a reply was filled only from the
+  messages that its panel had loaded, so it read "A message that is not
+  loaded" until somebody scrolled to the message. The same words stood
+  over a message that was deleted, over one that could not be decrypted
+  and over a poll, which were loaded.
+- **Since**: the first quotes; matrix-sdk-ui leaves the loading to a
+  call that nothing made.
+- **Would have caught it first**: a random timeline of every kind of
+  message, each answered by a reply, judged by an invariant: once the
+  account is idle, no quote says that it still waits, and two messages
+  in different states are not described by the same words. It does not
+  exist; the table of answers in `tests/quotes.rs` is a fixed form of
+  it.
+- **Regression test**: `each_answer_shows_as_what_it_is` and
+  `the_homeserver_is_asked_once_when_the_turn_comes` in
+  `crates/kyubi-matrix/tests/quotes.rs`, and `kyubi-ui`'s
+  `view_tests::quotes`.
+- **Fixed by**: this entry's commit (D690 to D692).
+
+### B701. 2026-12-23, a profile in the background goes on asking for replied-to messages
+
+- **Found by**: the `shell-reviewer`, before the code landed.
+- **Where**: `kyubi-ui`'s `workspace/quotes.rs`, unverified shell.
+- **What goes wrong**: the quotes that the last frame painted were taken
+  as on screen after another profile's workspace had taken the window,
+  so what waited for its turn was asked for, one after another, with
+  nothing spacing it from the other profile's requests.
+- **Since**: D690's shell; it never landed.
+- **Would have caught it first**: random switches of profile between
+  random requests, judged by D134: a workspace that is not shown asks
+  for nothing. It does not exist.
+- **Regression test**: `a_workspace_that_steps_back_asks_for_nothing` in
+  `view_tests/quotes.rs`.
+- **Fixed by**: this entry's commit.
+
+### B702. 2026-12-23, a reply from a stored draft asks for its message a second time
+
+- **Found by**: the `shell-reviewer`, before the code landed.
+- **Where**: `kyubi-matrix`'s `account/actor.rs`, unverified shell.
+- **What goes wrong**: `Timeline::send_reply` asks the homeserver for a
+  message that the event cache lacks, which every fetched one is,
+  outside the queue and with retries, while the account's other commands
+  wait.
+- **Since**: D690's shell; it never landed.
+- **Would have caught it first**: a request budget over random runs of
+  quotes, drafts and sends: the mock homeserver counts the requests for
+  one event and fails above what the core allowed. The counts in
+  `tests/quotes.rs` are a fixed form of it.
+- **Regression test**:
+  `a_reply_to_a_fetched_message_asks_for_it_no_more` in
+  `tests/quotes.rs`.
+- **Fixed by**: this entry's commit.
+
+### B703. 2026-12-23, an edited encrypted message reads "A message without text" once its key comes
+
+- **Found by**: the `shell-reviewer`, before the code landed.
+- **Where**: `kyubi-matrix`'s `account/quotes.rs`, unverified shell.
+- **What goes wrong**: an edit that could not be decrypted was kept as
+  an edit without words, and stood when the message became readable. An
+  edit whose key came after the message's was never read, and one
+  deleted before the key came was shown with it.
+- **Since**: D690's shell; it never landed.
+- **Would have caught it first**: random orders of a message, its edits,
+  their keys and their deletions, judged by agreement: whatever the
+  order, the quote ends with what a client that had every key from the
+  start shows. It does not exist.
+- **Regression test**: `a_key_that_comes_later_shows_the_edit` in
+  `tests/quotes.rs`.
+- **Fixed by**: this entry's commit.
+
+### B704. 2026-12-23, a composer can stay at "Loading the message…"
+
+- **Found by**: the `shell-reviewer`, before the code landed.
+- **Where**: `kyubi-matrix`'s `account/quotes.rs`, unverified shell.
+- **What goes wrong**: what is known of a draft's message was read
+  before the draft was marked as listening, so a change between the two
+  was told to nobody.
+- **Since**: D690's shell; it never landed.
+- **Would have caught it first**: every interleaving of the reads and
+  the changes ([C](#checks-the-entries-call-for)), judged by the
+  composer showing what the account holds once both are done.
+- **Regression test**: none: the window is a few microseconds, and the
+  order of the two is now the other one.
+- **Fixed by**: this entry's commit.
+
+### B705. 2026-12-23, a deletion is forgotten when the list of ignored people changes
+
+- **Found by**: the `shell-reviewer`, before the code landed.
+- **Where**: `kyubi-matrix`'s `account/quotes.rs`, unverified shell.
+- **What goes wrong**: a change of the list looks for every message
+  anew, and an answer from before the deletion, still on its way, was
+  then shown.
+- **Since**: D690's shell; it never landed.
+- **Would have caught it first**: random runs of what a sync and a
+  homeserver can bring, judged by an invariant: after a deletion no
+  quote shows the text. The core's proof has it (RP-5) for one run of
+  its state, and the shell began a new one.
+- **Regression test**: `a_deletion_outlives_a_change_of_ignored_people`
+  in `tests/quotes.rs`.
+- **Fixed by**: this entry's commit.
+
+### B706. 2026-12-23, a replied-to message waits for the read receipt
+
+- **Found by**: use of the running app, with the homeserver frozen,
+  before the code landed.
+- **Where**: `kyubi-matrix`'s `account/actor.rs`, unverified shell.
+- **What goes wrong**: the actor waits for the homeserver's answer to a
+  read receipt before it takes the next command. Opening a room sends
+  one, so the turns of the room's quotes waited as long as that answer
+  took, up to the request's time limit.
+- **Since**: D690's shell, which never landed. The wait itself is older
+  and holds up every other command (`TODO.md`).
+- **Would have caught it first**: a run of each command of the actor
+  with every earlier request left unanswered, which asserts that only
+  what depends on the answer waits.
+- **Regression test**: `a_slow_receipt_holds_no_turn_up` in
+  `tests/quotes.rs`.
+- **Fixed by**: this entry's commit: the handle gives such a command
+  straight to the task that asks for these messages.
+
+### B707. 2026-12-23, after a restart in place no replied-to message loads
+
+- **Found by**: reading the merge with D541, before either landed
+  together.
+- **Where**: `kyubi-matrix`'s `account/quotes.rs` and `account/rows.rs`,
+  unverified shell.
+- **What goes wrong**: an account whose connection is edited starts
+  again with the keys of its last run (D541). The replied-to messages
+  are kept with the keys, and their one runner had ended with that run,
+  so a quote stayed at "Loading the message…" until Kyubi was closed.
+- **Since**: the merge of D690 and D541. No commit on master has it.
+- **Would have caught it first**: a test that restarts an account in
+  place and then drives every kind of command once.
+- **Regression test**:
+  `a_restart_keeps_the_messages_and_looks_for_them_anew` in
+  `account/quotes.rs`.
+- **Fixed by**: this entry's commit.
+
+### B800. 2026-12-23, a second kyubi writes over the account list of the first
+
+- **Found by**: reading the code for what a first release needs.
+  `TODO.md` had listed the missing lock since 2026-12-12.
+- **Where**: `kyubi`'s startup, unverified shell.
+- **What goes wrong**: kyubi started twice opens the same data twice.
+  Both sync every account with the same device and keys, and each saves
+  the account list from the copy it read at its start, so an account
+  added in one is gone after the other's next change, with its session.
+- **Since**: the first build with accounts.
+- **Would have caught it first**: data-root states
+  ([D](#checks-the-entries-call-for)) with a kyubi already running on
+  the root among the states. They start one at a time.
+- **Regression test**: `a_second_kyubi_is_refused_and_touches_nothing`
+  in `crates/kyubi/tests/instance.rs`, and `instance` in
+  `kyubi-platform`, with a second process that is killed.
+- **Fixed by**: this entry's commit (D790).
+
+### B801. 2026-12-23, a thread or a direct chat that opens late takes the focus
+
+- **Found by**: looking for other cases of B301 while closing what it
+  had left.
+- **Where**: `kyubi-ui::workspace`, `threads.rs` (the thread of a
+  message), `members.rs` (a direct chat from the member list), and the
+  two B301 named, `pins.rs` and `rich_rows.rs`; unverified shell.
+- **What goes wrong**: each asks the account and opens a room when the
+  answer comes, wherever the user is by then. What they type next goes
+  to the room that opened, in the worst case as another account.
+- **Since**: each since it was built. Starting a direct chat takes
+  longest, since the homeserver makes the room.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with an account whose answers come
+  some steps late, as for B301.
+- **Regression test**: `view_tests::late_answers`, and
+  `view_tests::members::a_chat_that_comes_late_moves_no_focus`.
+- **Fixed by**: this entry's commit.
+
+### B802. 2026-12-23, an onion address with a dot after it is taken for one Tor knows
+
+- **Found by**: reading the sources of arti and C tor on 2026-12-13 for
+  a doubt in the network decisions' specification (Q310); written here
+  with the fix.
+- **Where**: `kyubi-core::network::policy_check` and
+  `egress::redirect_hop`, verified, and right by the specification of
+  that time.
+- **What goes wrong**: `http://name.onion.` counts as an onion host, so
+  plain `http` to it is allowed. C tor, under `tor-external`, reads an
+  ordinary name and hands it to an exit relay, which learns the onion
+  name and could answer in its place and see the login. Read from the
+  source, never seen.
+- **Since**: the first specification of the network decisions.
+- **Would have caught it first**: a comparison of kyubi's reading of a
+  host with Tor's own, over names with dots, upper case and ports. It
+  does not exist.
+- **Regression test**:
+  `an_onion_homeserver_with_a_dot_after_it_never_starts` in
+  `kyubi-matrix`, and
+  `a_redirect_to_an_onion_host_with_a_dot_is_refused` in `kyubi-net`.
+- **Fixed by**: this entry's commit (D822).
+
+### B803. 2026-12-23, certificate checks leave over IPv6 under "IPv4 only"
+
+- **Found by**: Fable's second look at the specifications on 2026-12-19
+  (HS13-2, Q386); written here with the fix.
+- **Where**: `kyubi-core::egress::route`, verified, and right by the
+  specification of that time.
+- **What goes wrong**: with `network.direct.ipv4_only` on, meant for a
+  VPN that carries IPv4 alone, a `direct` client still had the operating
+  system check whether a certificate is revoked. The system makes those
+  requests by itself and can make them over IPv6, past the VPN, from the
+  real address, naming the homeserver's certificate. Accounts behind a
+  proxy or Tor were never concerned.
+- **Since**: the setting (D43).
+- **Would have caught it first**: the leak test with an IPv4-only tunnel
+  and a certificate that names a revocation list
+  ([privacy-and-security.md](privacy-and-security.md)). `just leak-test`
+  has no such run.
+- **Regression test**: `under_ipv4_only_the_os_checks_no_revocation` in
+  `kyubi-net`.
+- **Fixed by**: this entry's commit.
+
+### B810. 2026-12-23, the window that asks for the passphrase has no title
+
+- **Found by**: the trial of the AppImage in a new container, which
+  looks for a window named Kyubi.
+- **Where**: `kyubi-ui`'s `unlock.rs`, unverified shell.
+- **What goes wrong**: on a system without a keyring the first window is
+  the one that asks for a passphrase. The taskbar, the window switcher
+  and a screen reader have no name for it.
+- **Since**: 7f6e472, which added the window.
+- **Would have caught it first**: clean machines
+  ([Q](#checks-the-entries-call-for)), which looks for the window by its
+  title on a system without a keyring.
+- **Regression test**: `kyubi-ui`'s
+  `a_new_passphrase_is_typed_twice_and_makes_the_key_file`.
+- **Fixed by**: this entry's commit.
+
+### B811. 2026-12-23, the Linux build starts on the newest distributions only
+
+- **Found by**: reading what the built program asks of the system.
+- **Where**: `app.yml`, which built on Ubuntu 26.04.
+- **What goes wrong**: `kyubi` needs glibc 2.43 and `kyubi-tor` 2.39 and
+  `liblzma`. On Debian 13, Ubuntu 24.04 or openSUSE Leap 16 the
+  installed app ends at once with "version `GLIBC_2.43' not found".
+- **Since**: the first `app.yml` (D93).
+- **Would have caught it first**: clean machines
+  ([Q](#checks-the-entries-call-for)), which did not exist.
+- **Regression test**: `scripts/package.py` refuses such a program, and
+  `packages.yml` starts it on seven distributions.
+- **Fixed by**: this entry's commit (D801).
+
+### B812. 2026-12-23, the Windows build does not start on a clean Windows
+
+- **Found by**: reading which DLLs the built program names.
+- **Where**: `app.yml` and the build settings.
+- **What goes wrong**: `kyubi.exe` and `kyubi-tor.exe` need
+  `vcruntime140.dll`, which comes with other programs and not with
+  Windows. Without it Windows refuses to start them.
+- **Since**: the first `app.yml` (D93).
+- **Would have caught it first**: clean machines
+  ([Q](#checks-the-entries-call-for)). The runner that tries the
+  packages has the DLL, so there the list of allowed ones judges.
+- **Regression test**: `scripts/package.py` refuses a program that needs
+  a DLL outside its list.
+- **Fixed by**: this entry's commit (D801).
+
+### B813. 2026-12-23, the installed app has no icon in a Linux menu
+
+- **Found by**: reading `scripts/app-install.py` for the packages.
+- **Where**: the menu entry it writes on Linux.
+- **What goes wrong**: the entry names no icon and none is installed, so
+  the menu and the taskbar show a blank one.
+- **Since**: the first `just app-install` (D93).
+- **Would have caught it first**: clean machines
+  ([Q](#checks-the-entries-call-for)), judging that the menu entry names
+  an icon that is there.
+- **Regression test**: none for `just app-install`; it now writes the
+  packages' entry and icons.
+- **Fixed by**: this entry's commit (D800).
+
+### B814. 2026-12-23, on Linux kyubi sometimes ends while it starts
+
+- **Found by**: the trial of the AppImage on Debian and openSUSE, with
+  four containers at work at once.
+- **Where**: `crates/kyubi/src/contrast.rs`, unverified shell, with
+  `ashpd` 0.13.13 and `zbus` 5.19.0.
+- **What goes wrong**: "there is no reactor running", from zbus on a
+  thread of GPUI's. `ashpd` keeps one connection to the session bus for
+  the whole program, and zbus ties a connection to the runtime of the
+  thread that opens it. Kyubi asked for the desktop's contrast on tokio;
+  where that came before GPUI's own first question, GPUI used a tokio
+  connection outside tokio. On a machine with seven kyubis starting at
+  once, 10 of 94 starts ended so. On an idle one, none of 24.
+- **Since**: D401.
+- **Would have caught it first**: clean machines
+  ([Q](#checks-the-entries-call-for)), with several starts at once.
+- **Regression test**: `packages.yml`, whose containers start it some 30
+  times on a busy machine.
+- **Fixed by**: this entry's commit: the question goes out on GPUI's
+  background threads.
+
+### B820. 2026-12-23, hint mode has no label for the log's fields
+
+- **Found by**: an agent reading code, while a view test of the mouse
+  looked for the field.
+- **Where**: `kyubi-ui`'s `workspace/log_view.rs`, unverified shell.
+- **What goes wrong**: hint mode labels every field but the log's filter
+  and its session filter, so in the log it cannot reach them. A click
+  and their own keys do.
+- **Since**: not looked up.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with one more rule: every text
+  field drawn has a hint target. The walk exists, the rule does not.
+- **Regression test**:
+  `view_tests::log_view::the_filter_is_emptied_by_mouse`, for the
+  filter, by the same target.
+- **Fixed by**: this entry's commit.
+
+### B900. 2026-12-23, a picture deleted in one of two rooms is still downloaded
+
+- **Found by**: the `shell-reviewer`; it never reached `master`.
+- **Where**: `kyubi-matrix`'s `account/file_facts.rs`, unverified shell.
+- **What goes wrong**: whether a picture's message was deleted was asked
+  of one room alone. A message of the same file in another room was not
+  found there, and what is not found counted as not deleted, so a
+  picture deleted where it was drawn was downloaded all the same. A
+  check of older pictures also kept only the first room of each.
+- **Since**: the same change (D580, D584).
+- **Would have caught it first**: tests of the change
+  ([E](#checks-the-entries-call-for)) with one file in two rooms.
+- **Regression test**: `kyubi-matrix`'s
+  `a_picture_deleted_in_one_room_counts_for_the_other` and
+  `a_picture_deleted_where_it_is_drawn_is_not_downloaded`.
+- **Fixed by**: this entry's commit: a room answers for its own
+  messages, and each room of a file is tried at its turn.
+
+### B901. 2026-12-23, a stop right after the start of a check is lost
+
+- **Found by**: the `shell-reviewer`; it never reached `master`.
+- **Where**: `kyubi-ui`'s `workspace/file_facts.rs` and `kyubi-matrix`'s
+  `account/file_facts/older.rs`, unverified shell.
+- **What goes wrong**: the window knew that a check ran only once the
+  account had said so. A stop pressed before that was answered "no older
+  photos are being checked", and the check went on. A stop that came
+  while the check waited behind the download of a drawn message took
+  effect only when that had ended.
+- **Since**: the same change (D584).
+- **Would have caught it first**: interleavings
+  ([C](#checks-the-entries-call-for)) of the two commands with the
+  account's reports and downloads.
+- **Regression test**: `kyubi-ui`'s
+  `older_photos_are_checked_on_request` and `kyubi-matrix`'s
+  `a_stop_does_not_wait_for_a_drawn_messages_download`.
+- **Fixed by**: this entry's commit.
+
+### B902. 2026-12-23, a check of older pictures ends with the count from before it
+
+- **Found by**: the `shell-reviewer`; it never reached `master`.
+- **Where**: `kyubi-matrix`'s `account/file_facts/older.rs`, unverified
+  shell.
+- **What goes wrong**: the report that a check had ended carried the
+  number of missing pictures counted before it began, and the right one
+  followed later. A room whose messages could not be read counted as one
+  without pictures, so the number could be too low without a word.
+- **Since**: the same change (D584).
+- **Would have caught it first**: tests of the change
+  ([E](#checks-the-entries-call-for)) that compare every report with
+  what is on the computer at that moment.
+- **Regression test**: `kyubi-matrix`'s
+  `a_check_downloads_the_older_pictures_that_are_missing`. A room that
+  cannot be read has no test.
+- **Fixed by**: this entry's commit: there is no number while a check
+  runs or where a room could not be read, and the end is told with the
+  new one.
+
+### B903. 2026-12-23, a stopped check leaves messages waiting for a picture
+
+- **Found by**: the `shell-reviewer`; it never reached `master`.
+- **Where**: `kyubi-matrix`'s `account/file_facts/older.rs`, unverified
+  shell.
+- **What goes wrong**: a message drawn while a check waited for its
+  picture was told that the picture would come. After a stop it was told
+  otherwise only for one of its rooms, and where the room's own setting
+  is to download, nothing was put into that list.
+- **Since**: the same change (D584).
+- **Would have caught it first**: interleavings
+  ([C](#checks-the-entries-call-for)) of drawn messages with the start
+  and the end of a check.
+- **Regression test**: `kyubi-matrix`'s
+  `after_a_stop_the_rooms_setting_decides_for_a_drawn_message`.
+- **Fixed by**: this entry's commit.
+
+### B904. 2026-12-23, files are counted that the window cannot go to
+
+- **Found by**: the `shell-reviewer`; it never reached `master`.
+- **Where**: `kyubi-ui`'s `workspace/file_facts.rs`, unverified shell.
+- **What goes wrong**: a check of older pictures counts files whose
+  messages no timeline has loaded. The action that goes to the newest of
+  them said that there were none.
+- **Since**: the same change (D584).
+- **Would have caught it first**: tests of the change
+  ([E](#checks-the-entries-call-for)) that go to what was counted.
+- **Regression test**: `kyubi-ui`'s
+  `a_file_found_further_back_is_gone_to`.
+- **Fixed by**: this entry's commit: the account says where the message
+  is, and it opens with its context.

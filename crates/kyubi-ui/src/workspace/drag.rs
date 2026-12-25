@@ -32,6 +32,7 @@ use super::navigator_view::tip;
 use super::{Workspace, node_name};
 use crate::actions::Towards;
 use crate::actions::panel::{Drop, Place, What};
+use crate::emoji::faces::EmojiFaces as _;
 use crate::theme::{RADIUS_OVERLAY, Tokens, scaled};
 use crate::views::ViewKind;
 
@@ -81,6 +82,7 @@ impl Render for Ghost {
                     .text_color(t.text)
                     .text_size(scaled(12.5))
                     .font_family(crate::assets::SANS)
+                    .emoji_faces()
                     .child(crate::emoji::text(self.title.clone())),
             )
     }

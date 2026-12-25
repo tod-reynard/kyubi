@@ -39,11 +39,15 @@ mod portal {
     use kyubi_core::appearance::OsContrast;
     use tokio::sync::mpsc;
 
-    /// Asks on tokio, where zbus has its runtime, and reports on GPUI's
-    /// thread.
+    /// Asks on GPUI's background threads and reports on its main one.
+    ///
+    /// Never on tokio: ashpd keeps one connection to the session bus for the
+    /// whole program, and zbus ties a connection to the runtime of whoever
+    /// opens it. GPUI asks the portal through the same one outside tokio, so
+    /// a connection opened on tokio ends the program there (B814).
     pub(super) fn watch(cx: &mut App) {
         let (answers, mut received) = mpsc::unbounded_channel();
-        let _asking = gpui_tokio::Tokio::handle(cx).spawn(ask(answers));
+        cx.background_executor().spawn(ask(answers)).detach();
         cx.spawn(async move |cx: &mut AsyncApp| {
             while let Some(now) = received.recv().await {
                 cx.update(|cx| kyubi_ui::os_contrast::report(now, cx));

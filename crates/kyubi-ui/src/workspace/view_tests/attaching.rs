@@ -344,7 +344,7 @@ fn the_dialog_works_by_mouse(cx: &mut TestAppContext) {
         let asked = held(&asked);
         let sent: Vec<_> = asked.sent.iter().map(|s| s.item).collect();
         assert_eq!(sent, [2]);
-        assert!(asked.sent[0].name == NameMode::Neutral);
+        assert_eq!(asked.sent[0].name, NameMode::Neutral);
         assert_eq!(asked.discarded, [1], "the first run's item");
     }
     assert_eq!(dialog(&workspace, cx), None);
@@ -408,7 +408,7 @@ fn a_file_is_named_by_keys_or_by_clicks(cx: &mut TestAppContext) {
 
     click(cx, ".attachment.name.random");
     click(cx, ".attachment.send");
-    assert!(held(&asked).sent[0].name == NameMode::Random);
+    assert_eq!(held(&asked).sent[0].name, NameMode::Random);
 }
 
 /// Under a hash the dialog says what the name tells, and more where the file
@@ -464,7 +464,7 @@ fn a_file_without_random_bytes_is_not_sent_at_random(cx: &mut TestAppContext) {
     cx.dispatch_action(review::NameHash);
     cx.dispatch_action(review::Send);
     settle(cx);
-    assert!(held(&asked).sent[0].name == NameMode::Hash);
+    assert_eq!(held(&asked).sent[0].name, NameMode::Hash);
 }
 
 /// Closing the panel drops its dialog, and the account forgets the item:

@@ -1106,7 +1106,8 @@ fn thread_rows_and_entries_are_selected_by_key(cx: &mut TestAppContext) {
     assert!(!refused(cx));
     cx.dispatch_action(SelectRow { row: 99 });
     cx.run_until_parked();
-    assert_eq!(selected(cx), Some(2), "no row 99");
+    // What a press or a script does next is for the row it named (B615).
+    assert_eq!(selected(cx), None, "no row 99");
     assert!(refused(cx));
 
     workspace
@@ -1232,8 +1233,8 @@ fn a_click_opens_a_listed_thread_and_its_label_names_no_user_id(cx: &mut TestApp
     let mut nameless = entry(3, 0);
     nameless.root.name = "@carol:example.org".to_owned();
     nameless.root.id = None;
-    assert!(entry_label(&entry(1, 0)).starts_with("Carol: root 1, 1 reply"));
-    let label = entry_label(&nameless);
+    assert!(entry_label(&entry(1, 0), false).starts_with("Carol: root 1, 1 reply"));
+    let label = entry_label(&nameless, false);
     assert!(!label.contains('@') && !label.contains("example.org"));
     let list = |threads: Vec<ThreadEntry>| ThreadEvent::List {
         room: RoomKey(1),

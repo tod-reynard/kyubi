@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
-description = "Kyubi, a keyboard-driven Matrix client: the application binary"
+description = "Kyubi, a Matrix client for mouse and keyboard alike: the application binary"
 
 [lints]
 workspace = true
@@ -69,3 +69,8 @@ futures-util.workspace = true
 [build-dependencies]
 # Embeds resources/kyubi.ico in the Windows executable (build.rs).
 embed-resource.workspace = true
+
+# The bundled emoji faces as DirectWrite draws them (`tests/faces.rs`).
+[target.'cfg(windows)'.dev-dependencies]
+image.workspace = true
+skrifa.workspace = true

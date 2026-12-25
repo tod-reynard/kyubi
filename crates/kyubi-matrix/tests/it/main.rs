@@ -31,12 +31,16 @@ mod broadcast_queue;
 mod cross_verify;
 #[path = "../custom_reactions.rs"]
 mod custom_reactions;
+#[path = "../databases.rs"]
+mod databases;
 #[path = "../device_name.rs"]
 mod device_name;
 #[path = "../device_rename.rs"]
 mod device_rename;
 #[path = "../downloads.rs"]
 mod downloads;
+#[path = "../edit_account.rs"]
+mod edit_account;
 #[path = "../event_panel.rs"]
 mod event_panel;
 #[path = "../exposure_properties.rs"]
@@ -53,6 +57,8 @@ mod focused;
 mod held_by;
 #[path = "../image_packs.rs"]
 mod image_packs;
+#[path = "../latest_names.rs"]
+mod latest_names;
 #[path = "../links.rs"]
 mod links;
 #[path = "../log_events.rs"]
@@ -109,6 +115,8 @@ mod preview_rules;
 mod previews;
 #[path = "../quiet.rs"]
 mod quiet;
+#[path = "../quotes.rs"]
+mod quotes;
 #[path = "../read_only.rs"]
 mod read_only;
 #[path = "../readers.rs"]
@@ -153,6 +161,8 @@ mod spaces;
 mod storage;
 #[path = "../sync_restart.rs"]
 mod sync_restart;
+#[path = "../texts.rs"]
+mod texts;
 #[path = "../threads.rs"]
 mod threads;
 #[path = "../timeline.rs"]

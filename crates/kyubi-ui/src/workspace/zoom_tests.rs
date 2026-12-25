@@ -15,7 +15,7 @@ use gpui::{Bounds, Entity, Modifiers, MouseButton, Pixels, TestAppContext, Visua
 use gpui_component::Root;
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::rows::RoomKey;
-use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::groups::{Keymap, KeymapPreset};
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{Options, Settings};
 
@@ -26,10 +26,11 @@ use crate::accounts::navigator;
 use crate::actions;
 use crate::settings::SettingsGlobal;
 
-const PRESETS: [KeymapPreset; 3] = [
-    KeymapPreset::Kyubi,
-    KeymapPreset::VimLike,
-    KeymapPreset::Standard,
+const PRESETS: [Keymap; 4] = [
+    Keymap::plain(KeymapPreset::Kyubi),
+    Keymap::vim(KeymapPreset::Kyubi),
+    Keymap::plain(KeymapPreset::Standard),
+    Keymap::vim(KeymapPreset::Standard),
 ];
 
 /// An empty configuration directory of this test's own, with `user` as the
@@ -55,13 +56,14 @@ fn load(dir: &Path) -> Settings {
         new_file_format: FileFormat::Jsonc,
     })
     .expect("the settings load")
+    .with_memory_accounts()
 }
 
 /// A workspace under gpui-component's `Root`, which sets the text size each
 /// frame as in the app, with `settings`, `preset`'s keys and one account.
 fn workspace(
     cx: &mut TestAppContext,
-    preset: KeymapPreset,
+    preset: impl Into<Keymap>,
     settings: Settings,
 ) -> (Entity<Workspace>, &mut VisualTestContext) {
     cx.update(|cx| {
@@ -145,7 +147,7 @@ fn the_icons_take_their_thickness_from_the_profile(cx: &mut TestAppContext) {
     let config = Config::new(&[("work", "{ \"appearance.icon_stroke\": 80 }")]);
     let (stage, cx) = staged(cx, &config, None);
     show(&stage, cx, "default");
-    assert_eq!(pin(), "kyubi/lucide/pin.svg#120");
+    assert_eq!(pin(), "kyubi/lucide/pin.svg#100");
     show(&stage, cx, "work");
     assert_eq!(pin(), "kyubi/lucide/pin.svg#80");
     cx.dispatch_action(actions::OpenSettings);
@@ -156,7 +158,7 @@ fn the_icons_take_their_thickness_from_the_profile(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(pin(), "kyubi/lucide/pin.svg#160");
     show(&stage, cx, "default");
-    assert_eq!(pin(), "kyubi/lucide/pin.svg#120");
+    assert_eq!(pin(), "kyubi/lucide/pin.svg#100");
 }
 
 #[gpui::test]

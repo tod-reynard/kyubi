@@ -17,7 +17,7 @@ use kyubi_matrix::account::actor::{
     AccountHandle as _, Command, Options, RestartBounds, SendError,
 };
 use kyubi_matrix::account::attachments::{Attachment, AttachmentSend};
-use kyubi_matrix::account::drafts::{Answers, Draft, DraftCommand, DraftPlace};
+use kyubi_matrix::account::drafts::{Answers, Draft, DraftCommand, DraftPlace, FoundReply};
 use kyubi_matrix::account::edits::{Change, ChangeMessage, Done, Place, RedactRights, Replaces};
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::held::What;
@@ -25,7 +25,7 @@ use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo};
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, SendState};
 use kyubi_matrix::account::send_as::{SendAs, Target};
-use kyubi_matrix::account::threads::ThreadCommand;
+use kyubi_matrix::account::threads::{ThreadCommand, ThreadKey};
 use kyubi_matrix::storage::AcctId;
 use matrix_sdk::Client;
 use matrix_sdk::QueueWedgeError;
@@ -436,8 +436,9 @@ async fn only_what_the_account_may_change_is_changed() {
     account.stop().await;
 }
 
-/// A settings route that has Markdown on in threads alone.
-fn markdown_in_threads() -> RoomSettingsLookups {
+/// A settings route that has Markdown on in threads alone, and has
+/// `composer.confirm_send` ask there as `confirm` says.
+fn in_threads(confirm: &'static str) -> RoomSettingsLookups {
     let (route, mut asked) = RoomSettingsLookups::channel();
     tokio::spawn(async move {
         while let Some(request) = asked.recv().await {
@@ -446,6 +447,7 @@ fn markdown_in_threads() -> RoomSettingsLookups {
             };
             let value = |key: &String| match key.as_str() {
                 "composer.markdown" => Some(json!(lookup.facts.thread)),
+                "composer.confirm_send" if lookup.facts.thread => Some(json!(confirm)),
                 "composer.confirm_send" => Some(json!("never")),
                 "composer.read_only" => Some(json!(false)),
                 _ => None,
@@ -457,15 +459,9 @@ fn markdown_in_threads() -> RoomSettingsLookups {
     route
 }
 
-/// A row of a thread's timeline is changed through that timeline, by the
-/// thread's settings, and a row of the room's is none of the thread's.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_thread_s_row_is_changed() {
-    let options = Options {
-        room_settings: Some(markdown_in_threads()),
-        ..slow()
-    };
-    let (mut account, _queue) = start_with("thread-edits", options).await;
+/// The thread under "a text" opened, with its two replies loaded: its root's
+/// row in the room, and the thread.
+async fn open_thread(account: &mut Account) -> (RowKey, ThreadKey) {
     let room = account.room;
     let event = |id: &str, body: &str, thread: bool| {
         let mut content = json!({ "msgtype": "m.text", "body": body });
@@ -499,7 +495,7 @@ async fn a_thread_s_row_is_changed() {
         )))
         .mount(account.server.server())
         .await;
-    let root = row(&account, "a text");
+    let root = row(account, "a text");
     let (done, resolved) = oneshot::channel();
     account.command(Command::Threads(ThreadCommand::Resolve {
         room,
@@ -508,19 +504,35 @@ async fn a_thread_s_row_is_changed() {
     }));
     let thread = account.answer(resolved).await.expect("a thread's root");
     account.command(Command::Threads(ThreadCommand::Open { room, thread }));
-    let reply = |account: &Account, text: &str| {
-        let mut rows = account.thread_rows.iter();
-        let found =
-            rows.find(|r| matches!(&r.content, RowContent::Message { body, .. } if body == text));
-        found.map(|r| r.key)
-    };
     tokio::time::timeout(STEP, async {
-        while reply(&account, "second reply").is_none() {
+        while reply(account, "second reply").is_none() {
             account.settle().await;
         }
     })
     .await
     .expect("the thread's rows arrive");
+    (root, thread)
+}
+
+/// The row of the open thread that says `text`.
+fn reply(account: &Account, text: &str) -> Option<RowKey> {
+    let mut rows = account.thread_rows.iter();
+    let found =
+        rows.find(|r| matches!(&r.content, RowContent::Message { body, .. } if body == text));
+    found.map(|r| r.key)
+}
+
+/// A row of a thread's timeline is changed through that timeline, by the
+/// thread's settings, and a row of the room's is none of the thread's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_thread_s_row_is_changed() {
+    let options = Options {
+        room_settings: Some(in_threads("never")),
+        ..slow()
+    };
+    let (mut account, _queue) = start_with("thread-edits", options).await;
+    let room = account.room;
+    let (root, thread) = open_thread(&mut account).await;
     let place_of = |row| Place {
         room,
         thread: Some(thread),
@@ -560,6 +572,151 @@ async fn a_thread_s_row_is_changed() {
         .await
         .expect("the edit is dropped");
     goes_out(&mut account, "to the room", 3).await;
+    account.stop().await;
+}
+
+/// A reaction to a thread's message goes out through the thread's timeline
+/// and names that message alone; the same again takes it back. A row of the
+/// room's timeline is none of the thread's, and the thread's own settings
+/// say whether the account is asked about first (D614). A short code goes out
+/// as its emoji, and the emoji takes it back (D513).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_thread_s_row_is_reacted_to() {
+    let options = Options {
+        room_settings: Some(in_threads("always")),
+        ..slow()
+    };
+    let (mut account, _queue) = start_with("thread-reactions", options).await;
+    let room = account.room;
+    let acct = account.handle.acct();
+    let (root, thread) = open_thread(&mut account).await;
+    let sure = SendAs {
+        confirmed_for: Some(acct),
+        ..SendAs::new(acct)
+    };
+    let thumb = "\u{1f44d}";
+    let react = |row, send_as, key: &str| {
+        let (done, answer) = oneshot::channel();
+        let command = Command::React {
+            send_as,
+            room,
+            thread: Some(thread),
+            row,
+            target: Target { acct, room },
+            key: key.to_owned(),
+            confirmed: false,
+            done,
+        };
+        (command, answer)
+    };
+    let (command, answer) = react(root, sure, thumb);
+    account.command(command);
+    let refused = account.answer(answer).await;
+    assert!(matches!(refused, Err(SendError::NoSuchRow)));
+
+    let second = reply(&account, "second reply").expect("its row");
+    let (command, answer) = react(second, SendAs::new(acct), thumb);
+    account.command(command);
+    let refused = account.answer(answer).await;
+    assert!(matches!(refused, Err(SendError::ConfirmSend)));
+    assert_eq!(seen(&account, "/send/m.reaction/").await, []);
+    let (command, answer) = react(second, sure, ":+1:");
+    account.command(command);
+    account
+        .answer(answer)
+        .await
+        .expect("the reaction is queued");
+    let sent = requests(&account, "/send/m.reaction/", 1).await;
+    let relation = json!({
+        "rel_type": "m.annotation",
+        "event_id": "$second:hs.test",
+        "key": thumb,
+    });
+    assert_eq!(sent[0].1, json!({ "m.relates_to": relation }));
+    let own = |account: &Account| {
+        let row = account.thread_rows.iter().find(|r| r.key == second);
+        row.is_some_and(|r| r.reactions.iter().any(|reaction| reaction.own))
+    };
+    tokio::time::timeout(STEP, async {
+        while !own(&account) {
+            account.settle().await;
+        }
+    })
+    .await
+    .expect("the thread's row shows it");
+
+    let (command, answer) = react(second, sure, thumb);
+    account.command(command);
+    account.answer(answer).await.expect("it is taken back");
+    tokio::time::timeout(STEP, async {
+        while own(&account) {
+            account.settle().await;
+        }
+    })
+    .await
+    .expect("the row shows it no more");
+    let redacted = requests(&account, "/redact/", 1).await;
+    assert_eq!(redacted.len(), 1);
+    account.stop().await;
+}
+
+/// B614: a thread that is opened again numbers its items anew, and what was
+/// asked of a message before still reaches that message. The replies that
+/// came while the thread was open are the ones whose numbers change.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_thread_opened_again_keeps_its_rows() {
+    let (mut account, queue) = start_with("thread-again", slow()).await;
+    let room = account.room;
+    let (_, thread) = open_thread(&mut account).await;
+    let live = |id: &str, body: &str| {
+        let relation = json!({ "rel_type": "m.thread", "event_id": "$text:hs.test" });
+        let content = json!({ "msgtype": "m.text", "body": body, "m.relates_to": relation });
+        message(id, ME, &content)
+    };
+    let names = ["third reply", "fourth reply", "fifth reply"];
+    let ids = ["$third:hs.test", "$fourth:hs.test", "$fifth:hs.test"];
+    let timeline: Vec<_> = ids.iter().zip(names).map(|(id, n)| live(id, n)).collect();
+    queue.push(json!({ "pos": "3", "rooms": { ROOM: { "timeline": timeline } } }));
+    tokio::time::timeout(STEP, async {
+        while reply(&account, "fifth reply").is_none() {
+            account.settle().await;
+        }
+    })
+    .await
+    .expect("the new replies arrive");
+    let before = names.map(|name| reply(&account, name));
+
+    account.thread_rows.clear();
+    account.command(Command::Threads(ThreadCommand::Open { room, thread }));
+    // Asked at once, before the rows are there again.
+    let third = Place {
+        room,
+        thread: Some(thread),
+        row: before[0].expect("its row"),
+    };
+    change(&mut account, third, DELETE)
+        .await
+        .expect("the redaction is queued");
+    let redacted = requests(&account, "/redact/", 1).await;
+    assert!(
+        redacted[0].0.contains("/redact/$third:hs.test/"),
+        "{}",
+        redacted[0].0
+    );
+    tokio::time::timeout(STEP, async {
+        while reply(&account, "fifth reply").is_none() {
+            account.settle().await;
+        }
+    })
+    .await
+    .expect("the rows arrive again");
+    assert_eq!(
+        names[1..]
+            .iter()
+            .map(|n| reply(&account, n))
+            .collect::<Vec<_>>(),
+        before[1..]
+    );
     account.stop().await;
 }
 
@@ -708,7 +865,10 @@ async fn a_draft_is_stored_and_read_again() {
     let Some(Answers::Stored(reply)) = back.answers.clone() else {
         panic!("the draft answers a message");
     };
-    for (room, found) in [(account.room, Some(answered)), (RoomKey(u64::MAX), None)] {
+    for (room, found) in [
+        (account.room, Some(FoundReply::Row(answered))),
+        (RoomKey(u64::MAX), None),
+    ] {
         let (done, answer) = oneshot::channel();
         account.command(Command::Drafts(DraftCommand::FindReply {
             room,
@@ -904,6 +1064,7 @@ async fn react(account: &mut Account, row: RowKey) {
     account.command(Command::React {
         send_as: SendAs::new(acct),
         room,
+        thread: None,
         row,
         target: Target { acct, room },
         key: "+".to_owned(),

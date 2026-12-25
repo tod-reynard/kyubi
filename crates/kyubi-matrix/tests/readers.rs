@@ -16,14 +16,16 @@ use std::time::Duration;
 
 use eyeball_im::Vector;
 use kyubi_matrix::account::actor::{
-    self, AccountEvent, AccountHandle as _, ActorHandle, Command, Events, Options,
+    self, AccountEvent, AccountHandle as _, ActorHandle, Command, Events, Options, SendError,
 };
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::rows::{Person, RoomKey, RowContent, RowThread, TimelineRow};
+use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadEvent, ThreadKey};
 use matrix_sdk::ruma::{event_id, room_id, user_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
-use matrix_sdk::test_utils::wiremock::{Request, Respond, ResponseTemplate};
+use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
+use matrix_sdk::test_utils::wiremock::{Mock, Request, Respond, ResponseTemplate};
 use matrix_sdk_test::event_factory::EventFactory;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
@@ -426,6 +428,68 @@ async fn a_reader_the_sync_left_out_is_named_by_the_member_list() {
     account.stop().await;
 }
 
+/// Reaction `n`, to message 1.
+fn react(n: u64, sender: &str, key: &str) -> Value {
+    json!({
+        "type": "m.reaction",
+        "event_id": format!("$r{n}:hs.test"),
+        "sender": sender,
+        "origin_server_ts": 2_000 + n,
+        "content": { "m.relates_to": {
+            "rel_type": "m.annotation", "event_id": "$m1:hs.test", "key": key,
+        } },
+    })
+}
+
+/// So is who wrote the latest reply in a thread, on the thread's root
+/// (B610), and named anew when their name changes.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_latest_to_reply_in_a_thread_is_named_by_the_member_list() {
+    let messages = [message(1, CAROL), reply(2, ERIN)];
+    let mut account = Account::start("late-replier", &messages, true).await;
+    let latest = |a: &Account| {
+        a.rows.iter().find_map(|row| match &row.thread {
+            Some(RowThread::Root(summary)) => summary.latest_sender.clone(),
+            _ => None,
+        })
+    };
+    account
+        .until("Erin by her name", |a| latest(a).as_deref() == Some("Erin"))
+        .await;
+    let renamed = member(ERIN, Some("Erin F"), "$j7:hs.test");
+    account.sync(json!({ "rooms": { ROOM: { "required_state": [renamed] } } }));
+    account
+        .until("Erin by her new name", |a| {
+            latest(a).as_deref() == Some("Erin F")
+        })
+        .await;
+    account.stop().await;
+}
+
+/// A room opened before the account learned that the threads module is on
+/// takes the replies in threads out of its messages once it knows, and
+/// shows them again when the module goes (B612).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_open_room_follows_the_threads_module() {
+    let messages = [message(1, CAROL), reply(2, BOB)];
+    let mut account = Account::start("follow-threads", &messages, false).await;
+    let bodies = |a: &Account| -> Vec<String> {
+        let rows = readers(&a.rows);
+        rows.into_iter().map(|(body, _)| body).collect()
+    };
+    let count = |a: &Account| bodies(a).len();
+    account
+        .until("the reply among the messages", |a| count(a) == 2)
+        .await;
+    for (hide, shown) in [(true, 1), (false, 2)] {
+        account.command(Command::Threads(ThreadCommand::HideThreaded { hide }));
+        account
+            .until("the module's answer", |a| count(a) == shown)
+            .await;
+    }
+    account.stop().await;
+}
+
 /// Each reaction to the first message, with its count, whether the account
 /// sent it, and the names of the others who did.
 fn reacted(account: &Account) -> Vec<(String, usize, bool, Vec<String>)> {
@@ -446,17 +510,6 @@ fn reacted(account: &Account) -> Vec<(String, usize, bool, Vec<String>)> {
 /// and by the new one when a name changes (D267).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reaction_names_who_sent_it() {
-    let react = |n: u64, sender: &str, key: &str| {
-        json!({
-            "type": "m.reaction",
-            "event_id": format!("$r{n}:hs.test"),
-            "sender": sender,
-            "origin_server_ts": 2_000 + n,
-            "content": { "m.relates_to": {
-                "rel_type": "m.annotation", "event_id": "$m1:hs.test", "key": key,
-            } },
-        })
-    };
     let timeline = [
         message(1, CAROL),
         react(1, DAN, "+1"),
@@ -486,6 +539,159 @@ async fn a_reaction_names_who_sent_it() {
     } } }));
     account
         .until("Bob by his new name", |a| reacted(a) == expected("Robert"))
+        .await;
+    account.stop().await;
+}
+
+/// An emoji, its short codes and its other way to be written are one
+/// reaction, which counts each person once; a skin tone and a code nobody
+/// knows stay apart. A press on one the account sent takes back every form
+/// of it the account sent and nothing else, and a press on another sends the
+/// plain emoji, whatever form the others used (D513).
+#[tokio::test(flavor = "multi_thread")]
+async fn reactions_that_mean_one_emoji_are_one() {
+    const THUMB: &str = "\u{1f44d}";
+    let timeline = [
+        message(1, CAROL),
+        react(1, DAN, ":+1:"),
+        react(2, OWN, THUMB),
+        react(3, DAN, THUMB),
+        react(4, OWN, ":thumbsup:"),
+        react(5, BOB, "\u{1f44d}\u{1f3fd}"),
+        react(6, BOB, ":heart:"),
+        react(7, DAN, "\u{2764}"),
+        react(8, OWN, ":nobody_knows:"),
+    ];
+    let mut account = Account::start("one-emoji", &timeline, false).await;
+    let server = &account.server;
+    let send = server.mock_room_send().ignore_access_token();
+    send.ok(event_id!("$sent:hs.test")).mount().await;
+    let redact = server.mock_room_redact().ignore_access_token();
+    redact.ok(event_id!("$gone:hs.test")).mount().await;
+    // Asked before a send.
+    let encryption = server.mock_room_state_encryption();
+    encryption.ignore_access_token().plain().mount().await;
+    let (dan, bob) = (DAN.to_owned(), "Bob".to_owned());
+    let expected = [
+        (THUMB, 2, true, vec![dan.clone()]),
+        ("\u{1f44d}\u{1f3fd}", 1, false, vec![bob.clone()]),
+        ("\u{2764}\u{fe0f}", 2, false, vec![bob, dan]),
+        (":nobody_knows:", 1, true, Vec::new()),
+    ]
+    .map(|(key, count, own, others)| (key.to_owned(), count, own, others));
+    account
+        .until("the merged reactions", |a| reacted(a) == expected)
+        .await;
+
+    let (room, acct) = (account.room, account.handle.acct());
+    let message = |row: &&TimelineRow| matches!(&row.content, RowContent::Message { .. });
+    let row = account.rows.iter().find(message).expect("the message").key;
+    // Any form presses the same reaction.
+    for key in [":heart:", ":+1:"] {
+        let (done, pressed) = oneshot::channel();
+        account.command(Command::React {
+            thread: None,
+            send_as: SendAs::new(acct),
+            room,
+            row,
+            target: Target { acct, room },
+            key: key.to_owned(),
+            confirmed: false,
+            done,
+        });
+        let answer = tokio::time::timeout(STEP, pressed).await;
+        let answer = answer.expect("an answer in time").expect("the actor runs");
+        answer.expect("the press is carried out");
+    }
+    account
+        .until("what the presses changed", |a| {
+            let reacted = reacted(a);
+            let own = |key: &str| reacted.iter().any(|r| r.0 == key && r.2);
+            own("\u{2764}\u{fe0f}") && !own(THUMB) && own(":nobody_knows:")
+        })
+        .await;
+    let went = async |part: &str| {
+        let requests = account.server.server().received_requests().await;
+        let mut requests = requests.expect("the server records its requests");
+        requests.retain(|r| r.url.path().contains(part));
+        requests
+    };
+    tokio::time::timeout(STEP, async {
+        while went("/send/m.reaction/").await.is_empty() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the reaction reaches the homeserver");
+    let sent = went("/send/m.reaction/").await;
+    assert_eq!(sent.len(), 1);
+    let body: Value = serde_json::from_slice(&sent[0].body).expect("JSON");
+    assert_eq!(body["m.relates_to"]["key"], "\u{2764}\u{fe0f}");
+    let taken = went("/redact/").await;
+    let mut taken: Vec<_> = taken.iter().map(|r| r.url.path()).collect();
+    // They go together, in no order.
+    taken.sort_unstable();
+    assert!(
+        matches!(taken[..], [plain, code] if plain.contains("r2:") && code.contains("r4:")),
+        "each form once: {taken:?}"
+    );
+    account.stop().await;
+}
+
+/// A press that takes back two forms has the reaction gone from the row at
+/// once, before the homeserver answers. One that is refused stands there
+/// again as the account's, and the press says that it failed (D513).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_form_that_is_not_taken_back_is_shown_again() {
+    const THUMB: &str = "\u{1f44d}";
+    let timeline = [
+        message(1, CAROL),
+        react(1, OWN, THUMB),
+        react(2, OWN, ":+1:"),
+    ];
+    let mut account = Account::start("refused-form", &timeline, false).await;
+    // The first form is taken back, the second refused, both after a while.
+    let after = Duration::from_secs(3);
+    let redact = |event: &str, answer: ResponseTemplate| {
+        let path = format!("^/_matrix/client/v3/rooms/.*/redact/.*{event}.*");
+        Mock::given(method("PUT"))
+            .and(path_regex(path))
+            .respond_with(answer.set_delay(after))
+            .mount(account.server.server())
+    };
+    redact(
+        "r1",
+        ResponseTemplate::new(200).set_body_json(json!({ "event_id": "$gone:hs.test" })),
+    )
+    .await;
+    let refused = json!({ "errcode": "M_FORBIDDEN", "error": "no" });
+    redact("r2", ResponseTemplate::new(403).set_body_json(refused)).await;
+    let own = vec![(THUMB.to_owned(), 1, true, Vec::new())];
+    account.until("the reaction", |a| reacted(a) == own).await;
+    let (room, acct) = (account.room, account.handle.acct());
+    let message = |row: &&TimelineRow| matches!(&row.content, RowContent::Message { .. });
+    let row = account.rows.iter().find(message).expect("the message").key;
+    let (done, mut pressed) = oneshot::channel();
+    account.command(Command::React {
+        thread: None,
+        send_as: SendAs::new(acct),
+        room,
+        row,
+        target: Target { acct, room },
+        key: THUMB.to_owned(),
+        confirmed: false,
+        done,
+    });
+    account.until("none", |a| reacted(a).is_empty()).await;
+    assert!(
+        pressed.try_recv().is_err(),
+        "the homeserver has not answered"
+    );
+    let answer = tokio::time::timeout(STEP, pressed).await;
+    let answer = answer.expect("an answer in time").expect("the actor runs");
+    assert!(matches!(answer, Err(SendError::Queue(_))), "{answer:?}");
+    account
+        .until("the refused form", |a| reacted(a) == own)
         .await;
     account.stop().await;
 }

@@ -40,7 +40,10 @@ use matrix_sdk::ruma::events::room::message::{
     AddMentions, ReplyWithinThread, RoomMessageEventContentWithoutRelation,
 };
 use matrix_sdk::ruma::events::sticker::StickerEventContent;
-use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, RoomId, UserId};
+use matrix_sdk::ruma::events::{
+    AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent,
+};
+use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk::send_queue::SendHandle;
 use matrix_sdk::{Client, Room};
 use matrix_sdk_base::store::ThreadSubscriptionStatus;
@@ -81,10 +84,16 @@ pub struct ThreadKey(pub u64);
 /// timeline's items would otherwise share keys with its room's.
 const THREAD_ROW_SPACE: u64 = 1 << 40;
 
-/// The generation a thread timeline's row keys are made with, in the
-/// thread timelines' own key space.
-pub fn row_generation(thread: ThreadKey) -> u64 {
-    THREAD_ROW_SPACE + thread.0
+/// The generation the row keys of the `opened`th thread timeline are made
+/// with, in the thread timelines' own key space. No two have the same, nor
+/// has one that is built again (B614).
+pub(super) const fn generation(opened: u64) -> u64 {
+    THREAD_ROW_SPACE + opened
+}
+
+/// Whether `generation` is a thread timeline's.
+pub(super) const fn is_thread(generation: u64) -> bool {
+    generation & !(THREAD_ROW_SPACE - 1) == THREAD_ROW_SPACE
 }
 
 /// What is known of one thread, as plain data: the core's inputs
@@ -346,10 +355,10 @@ impl ThreadCommand {
 /// A thread command from the UI.
 #[derive(Debug)]
 pub enum ThreadCommand {
-    /// Whether the room timelines opened from now on hide thread replies
+    /// Whether the room timelines hide thread replies
     /// (`TimelineFocus::Live { hide_threaded_events }`): the threads
-    /// module's account-level resolution, which its hook sends. A timeline
-    /// already open keeps its focus.
+    /// module's account-level resolution, which its hook sends. The actor
+    /// builds a timeline that is open already again where this changes.
     HideThreaded {
         /// Hide them.
         hide: bool,
@@ -615,6 +624,8 @@ impl ThreadMemory {
 /// An open thread timeline.
 struct OpenThread {
     timeline: Arc<Timeline>,
+    /// What its rows' keys are made with.
+    generation: u64,
     forward: JoinHandle<()>,
 }
 
@@ -638,6 +649,8 @@ pub struct Threads {
     /// `hide`, shared with the notification task (`super::notify`).
     active: super::notify::ThreadsActive,
     timelines: HashMap<(RoomKey, ThreadKey), OpenThread>,
+    /// How many thread timelines were built.
+    opened: u64,
     lists: HashMap<RoomKey, OpenList>,
     /// The poll relations a thread timeline's poll row carries, as the
     /// room timelines' rows carry them.
@@ -671,6 +684,7 @@ impl Threads {
             hide: false,
             active: super::notify::ThreadsActive::default(),
             timelines: HashMap::new(),
+            opened: 0,
             lists: HashMap::new(),
             polls: None,
             seat: None,
@@ -692,6 +706,13 @@ impl Threads {
     #[must_use]
     pub(crate) fn with_seat(mut self, seat: Option<Seat>) -> Self {
         self.seat = seat;
+        self
+    }
+
+    /// Goes on with the thread interner of the account's last actor (D541).
+    #[must_use]
+    pub(crate) fn with_ids(mut self, ids: ThreadKeys) -> Self {
+        self.ids = ids;
         self
     }
 
@@ -731,13 +752,13 @@ impl Threads {
         self.hide
     }
 
-    /// The open timeline of a thread, for the automatic read receipt
-    /// (`super::receipts`), which sends on it so the receipt's thread
-    /// follows the timeline's focus.
-    pub fn open_timeline(&self, room: RoomKey, thread: ThreadKey) -> Option<Arc<Timeline>> {
+    /// The open timeline of a thread and the generation of its row keys. The
+    /// automatic read receipt (`super::receipts`) is sent on it, so that the
+    /// receipt's thread follows the timeline's focus.
+    pub fn open_timeline(&self, room: RoomKey, thread: ThreadKey) -> Option<(Arc<Timeline>, u64)> {
         self.timelines
             .get(&(room, thread))
-            .map(|open| Arc::clone(&open.timeline))
+            .map(|open| (Arc::clone(&open.timeline), open.generation))
     }
 
     /// Carries out one command.
@@ -835,7 +856,7 @@ impl Threads {
         let items = timeline.items().await;
         let event = items
             .iter()
-            .find(|i| self.keys.row(room, generation, &i.unique_id().0) == row)?
+            .find(|i| self.keys.row(room, generation, i) == row)?
             .as_event()?
             .clone();
         let root = match event.content().thread_root() {
@@ -896,9 +917,12 @@ impl Threads {
         let timeline = Arc::new(timeline);
         let (items, stream) = timeline.subscribe().await;
         tracing::info!(name: log_events::ACCOUNT_THREAD_OPENED, rows = items.len());
+        self.opened += 1;
+        let generation = generation(self.opened);
         let forward = ForwardThread {
             room,
             thread,
+            generation,
             root: root.clone(),
             room_id: sdk_room.room_id().to_owned(),
             polls: self.polls.clone(),
@@ -907,7 +931,7 @@ impl Threads {
             keys: self.keys.clone(),
             memory: self.memory.clone(),
             events: self.events.clone(),
-            read_by: ReadBy::new(self.keys.clone()),
+            read_by: ReadBy::new(self.keys.clone(), None),
         };
         let task = tokio::spawn(forward.run(items, stream).in_current_span());
         // Up to 30 events of the thread's history, through the thread's
@@ -931,6 +955,7 @@ impl Threads {
             (room, thread),
             OpenThread {
                 timeline,
+                generation,
                 forward: task,
             },
         );
@@ -1210,19 +1235,29 @@ pub struct Roots {
     /// Reads the roots' facts; `None` in a timeline that shows thread
     /// replies inline, where no root carries any.
     memory: Option<ThreadMemory>,
-    /// The roots' facts as last read, by root.
-    facts: Arc<std::sync::Mutex<HashMap<OwnedEventId, RootFacts>>>,
+    /// The roots' facts as last read, by root; `None` for a message that
+    /// was looked at and roots no thread.
+    facts: Arc<std::sync::Mutex<HashMap<OwnedEventId, Option<RootFacts>>>>,
 }
 
 /// What was read of a root besides its timeline item.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct RootFacts {
     info: ThreadInfo,
-    /// How many of the thread's replies the account's event cache holds.
-    /// matrix-sdk 0.20.1 counts them itself only when a synced reply or a
-    /// reload touches the thread; until then a thread it registered, by
-    /// opening one or reading its receipts, says 0 (B212).
-    held: u32,
+    held: HeldReplies,
+}
+
+/// The replies of a thread that the account's event cache holds. matrix-sdk
+/// 0.20.1 counts them itself only when a synced reply or a reload touches the
+/// thread; until then a thread it registered, by opening one or reading its
+/// receipts, says 0 (B212). And a thread it was told of only with its root,
+/// read back from the homeserver, is no thread to it once the root comes from
+/// its store, which keeps nothing of it (B611).
+#[derive(Clone, Default, PartialEq, Eq)]
+struct HeldReplies {
+    count: u32,
+    /// Who sent the newest, and its text.
+    latest: Option<(OwnedUserId, String)>,
 }
 
 impl Roots {
@@ -1231,7 +1266,7 @@ impl Roots {
         self.memory.is_some()
     }
 
-    fn facts(&self) -> std::sync::MutexGuard<'_, HashMap<OwnedEventId, RootFacts>> {
+    fn facts(&self) -> std::sync::MutexGuard<'_, HashMap<OwnedEventId, Option<RootFacts>>> {
         self.facts
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1247,21 +1282,29 @@ impl Roots {
         };
         let content = event.content();
         let room = room.to_owned();
-        if let Some(summary) = content.thread_summary() {
+        let facts = event
+            .event_id()
+            .and_then(|root| self.facts().get(root).cloned().flatten());
+        let summary = content.thread_summary();
+        if summary.is_some() || facts.is_some() {
             let Some(root) = event.event_id() else {
                 return;
             };
-            let (latest_sender, latest_body) = match &summary.latest_event {
-                TimelineDetails::Ready(latest) => (
+            let told = summary.as_ref().map_or(0, |s| s.num_replies);
+            let (latest_sender, latest_body) = match summary.map(|s| s.latest_event) {
+                Some(TimelineDetails::Ready(latest)) => (
                     Some(profile_name(&latest.sender_profile, &latest.sender)),
                     Some(quoted(&latest.content).unwrap_or_default()),
                 ),
-                _ => (None, None),
+                _ => facts
+                    .as_ref()
+                    .and_then(|f| f.held.latest.clone())
+                    .map(|(sender, body)| (sender.to_string(), body))
+                    .unzip(),
             };
-            let facts = self.facts().get(root).copied();
             row.thread = Some(RowThread::Root(Arc::new(RootSummary {
                 thread: self.ids.key(&room, &root.to_owned()),
-                replies: summary.num_replies.max(facts.map_or(0, |f| f.held)),
+                replies: told.max(facts.as_ref().map_or(0, |f| f.held.count)),
                 latest_sender,
                 latest_body,
                 info: facts.map(|f| f.info),
@@ -1273,9 +1316,25 @@ impl Roots {
         }
     }
 
+    /// Who wrote the latest reply in the thread `item` roots, as
+    /// [`Self::attach`] shows it. matrix-sdk-ui 0.20.1 reads their profile
+    /// once, with the root, and not again when the member list comes, as it
+    /// does a row's own sender (B610).
+    pub(super) fn latest_replier(&self, item: &TimelineItem) -> Option<OwnedUserId> {
+        let event = item.as_event()?;
+        let told = event.content().as_msglike()?.thread_summary.as_ref();
+        if let Some(TimelineDetails::Ready(latest)) = told.map(|s| &s.latest_event) {
+            return Some(latest.sender.clone());
+        }
+        let facts = self.facts();
+        let held = &facts.get(event.event_id()?)?.as_ref()?.held;
+        held.latest.as_ref().map(|(sender, _)| sender.clone())
+    }
+
     /// Reads the facts of the thread roots among `items`, `room`'s main
     /// timeline's items: every root when `all`, else the roots not read
-    /// yet. Answers whether any root's facts changed, so the forwarder
+    /// yet. A message the SDK knows no thread of is looked at once, for
+    /// replies the account holds. Answers whether any root's facts changed, so the forwarder
     /// sends their rows again. Nothing is read in a timeline that shows
     /// thread replies inline.
     pub async fn refresh(
@@ -1288,33 +1347,47 @@ impl Roots {
             return false;
         };
         let own = self.client.user_id().map(ToOwned::to_owned);
-        let wanted: Vec<(OwnedEventId, bool, bool)> = {
+        let wanted: Vec<(OwnedEventId, bool, bool, bool)> = {
             let facts = self.facts();
             items
                 .iter()
                 .filter_map(|item| {
                     let event = item.as_event()?;
-                    let summary = event.content().thread_summary()?;
+                    let content = event.content().as_msglike()?;
                     let root = event.event_id()?;
-                    if !all && facts.contains_key(root) {
+                    let summary = content.thread_summary.as_ref();
+                    if content.thread_root.is_some() && summary.is_none() {
+                        return None;
+                    }
+                    let looked_at = facts.contains_key(root);
+                    let read = matches!(facts.get(root), Some(Some(_)));
+                    let known = read || summary.is_some();
+                    let done = if known { read && !all } else { looked_at };
+                    if done {
                         return None;
                     }
                     let own_reply = matches!(
-                        &summary.latest_event,
-                        TimelineDetails::Ready(latest) if Some(&latest.sender) == own.as_ref()
+                        summary.map(|s| &s.latest_event),
+                        Some(TimelineDetails::Ready(latest)) if Some(&latest.sender) == own.as_ref()
                     );
-                    Some((root.to_owned(), event.is_own(), own_reply))
+                    Some((root.to_owned(), event.is_own(), own_reply, known))
                 })
                 .collect()
         };
         let mut changed = false;
-        for (root, own_root, own_reply) in wanted {
-            let info = read_info(&self.client, memory, room, &root, own_root, own_reply).await;
-            let facts = RootFacts {
-                info,
-                held: held_replies(&self.client, room, &root).await,
+        for (root, own_root, own_reply, known) in wanted {
+            let held = held_replies(&self.client, room, &root).await;
+            let facts = if known || held.count > 0 {
+                let latest = held.latest.as_ref();
+                let own_reply =
+                    own_reply || latest.is_some_and(|(sender, _)| Some(sender) == own.as_ref());
+                let info = read_info(&self.client, memory, room, &root, own_root, own_reply).await;
+                Some(RootFacts { info, held })
+            } else {
+                None
             };
-            changed |= self.facts().insert(root, facts) != Some(facts);
+            let before = self.facts().insert(root, facts.clone());
+            changed |= before.flatten() != facts;
         }
         changed
     }
@@ -1442,21 +1515,42 @@ async fn read_info(
     }
 }
 
-/// How many replies of the thread `root` the event cache of `room` holds,
-/// with no request; 0 when it cannot be read.
-async fn held_replies(client: &Client, room: &Room, root: &EventId) -> u32 {
+/// The replies of the thread `root` the event cache of `room` holds, with no
+/// request; none when it cannot be read.
+async fn held_replies(client: &Client, room: &Room, root: &EventId) -> HeldReplies {
     let Some(caches) = client.event_cache() else {
-        return 0;
+        return HeldReplies::default();
     };
     let Ok((cache, _tasks)) = caches.room(room.room_id()).await else {
-        return 0;
+        return HeldReplies::default();
     };
     match cache
         .find_event_relations(root, Some(vec![RelationType::Thread]))
         .await
     {
-        Ok(replies) => u32::try_from(replies.len()).unwrap_or(u32::MAX),
-        Err(_) => 0,
+        Ok(replies) => HeldReplies {
+            count: u32::try_from(replies.len()).unwrap_or(u32::MAX),
+            latest: replies
+                .iter()
+                .filter_map(|reply| reply.raw().deserialize().ok())
+                .max_by_key(AnySyncTimelineEvent::origin_server_ts)
+                .map(|reply| (reply.sender().to_owned(), reply_text(&reply))),
+        },
+        Err(_) => HeldReplies::default(),
+    }
+}
+
+/// The text of a reply, a sticker's description included: empty for one
+/// that has neither.
+fn reply_text(reply: &AnySyncTimelineEvent) -> String {
+    match reply {
+        AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
+            SyncMessageLikeEvent::Original(message),
+        )) => rows::quoted_text(&message.content.msgtype),
+        AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::Sticker(
+            SyncMessageLikeEvent::Original(sticker),
+        )) => sticker.content.body.clone(),
+        _ => String::new(),
     }
 }
 
@@ -1745,6 +1839,7 @@ async fn convert_diff(
 struct ForwardThread {
     room: RoomKey,
     thread: ThreadKey,
+    generation: u64,
     root: OwnedEventId,
     room_id: OwnedRoomId,
     /// The actor's poll store, so a poll row carries its relations.
@@ -1768,13 +1863,7 @@ impl ForwardThread {
             .seat
             .as_ref()
             .and_then(|seat| seat.entry(item.as_event()?.event_id()?));
-        let mut row = rows::row(
-            &self.keys,
-            self.room,
-            row_generation(self.thread),
-            item,
-            pool,
-        );
+        let mut row = rows::row(&self.keys, self.room, self.generation, item, pool);
         if let Some(polls) = &self.polls {
             polls.attach(&self.room_id, item, &mut row);
         }
@@ -1887,6 +1976,8 @@ impl ForwardThread {
         // sent after a row is converted would leave it stale.
         let mut pool_changes = self.seat.as_ref().map(Seat::changes);
         let mut reports = self.seat.as_ref().map(Seat::reports);
+        // And a change to a message that a row answers (D690).
+        let mut quotes = Some(self.keys.quotes().changes());
         // So is a change to the members, before any reader's profile is
         // read.
         let mut members = Some(MemberChanges::of(&self.sdk_room));
@@ -1973,6 +2064,12 @@ impl ForwardThread {
                     if changed.is_none() {
                         break;
                     }
+                }
+                changed = super::actor::quoted_in(&mut quotes, &self.room_id) => {
+                    if changed && !self.resend(&mirror, &mut shown) {
+                        break;
+                    }
+                    continue;
                 }
                 change = super::actor::next_change(&mut pool_changes) => {
                     match change {
@@ -2074,12 +2171,13 @@ mod tests {
         let forward = ForwardThread {
             room: keys.room(fixture.room.room_id()),
             thread: ThreadKey(1),
+            generation: super::generation(1),
             root: fixture.event.clone(),
             room_id: fixture.room.room_id().to_owned(),
             polls: None,
             seat: Some(seat.clone()),
             sdk_room: fixture.room.clone(),
-            read_by: ReadBy::new(keys.clone()),
+            read_by: ReadBy::new(keys.clone(), None),
             keys,
             memory: ThreadMemory::new(fixture.client.clone(), key),
             events,

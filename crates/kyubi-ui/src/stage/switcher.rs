@@ -6,7 +6,7 @@
 //! every profile with what it is doing, filtered as typed, to show, connect,
 //! rename or disconnect one, or to make a new one. It shares the palette's
 //! keys, and the core's `kyubi_core::keys::rank` orders what fits the query
-//! (KT-9 to KT-11). While no profile is connected it fills the window and
+//! (KT-23 to KT-27). While no profile is connected it fills the window and
 //! does not close.
 //!
 //! A row says how many accounts choosing it connects, because nothing else
@@ -24,6 +24,7 @@ use super::{ProfileRow, ProfileState, Stage};
 use crate::a11y::Pressable as _;
 use crate::actions::{self, profile};
 use crate::assets::{Icon, icon};
+use crate::emoji::faces::EmojiFaces as _;
 use crate::live_region;
 use crate::palette::fold;
 use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
@@ -274,7 +275,7 @@ impl Switcher {
             Vec::new()
         };
         let folded: Vec<Vec<u32>> = self.rows.iter().map(|row| fold(&row.title)).collect();
-        self.order = kyubi_core::keys::rank(&query, &folded);
+        self.order = crate::matching::best(&query, &folded);
         // An account does not move to where it is.
         if matches!(self.asking, Asking::MoveTo(_)) {
             let rows = &self.rows;
@@ -726,6 +727,7 @@ impl Render for Switcher {
             .bg(t.overlay)
             .text_color(t.text)
             .font_family(crate::assets::SANS)
+            .emoji_faces()
             .text_size(scaled(crate::theme::TEXT))
             .border_1()
             .border_color(if resting { t.divider } else { t.border })

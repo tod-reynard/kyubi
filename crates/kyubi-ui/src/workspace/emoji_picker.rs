@@ -11,7 +11,7 @@
 //! The filter has the focus while the picker is open, and the keys that move
 //! in the grid are the field's there. Which cell a step selects is the
 //! core's `grid_move` (CM-8, CM-9), and what the filter finds
-//! `emoji_table.rs`'s over the core's `keys::rank`. An emoji goes to the
+//! `emoji_table.rs`'s over the core's `keys::rank_named`. An emoji goes to the
 //! caret of the composer, or as a reaction to the message the picker was
 //! opened for, never to one selected since. A sticker is sent
 //! (`stickers.rs`).
@@ -36,9 +36,10 @@ use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::Workspace;
 use super::custom_emoji::{self, from_pack, pack_name, placed, written};
+use super::emoji_large::Large;
 use super::key_tip::plain_tip;
 use super::messages_at::MessagesAt;
-use super::row_actions::Act;
+use super::who_reacted::{LARGE, key_drawn};
 use crate::a11y::{Pressable as _, click_handler, shortcut};
 use crate::assets::{Icon, icon};
 use crate::emoji_table::{self, TONES};
@@ -1024,7 +1025,7 @@ impl EmojiPicker {
         div()
             .id("emoji-selected")
             .flex_none()
-            .h(scaled(38.))
+            .h(scaled(58.))
             .px(scaled(6.))
             .flex()
             .flex_row()
@@ -1041,7 +1042,7 @@ impl EmojiPicker {
                     .text_color(t.text_muted)
                     .child(self.nothing(cx)),
                 Some(cell @ Cell::Picture(..)) => {
-                    d.child(self.face(cell, 28., cx))
+                    d.child(self.face(cell, LARGE, cx))
                         .children(self.offered.picture(cell).map(|(pack, image)| {
                             // A picture is fetched as it is, whoever may read the
                             // messages around it (D512).
@@ -1071,26 +1072,11 @@ impl EmojiPicker {
                                 )
                         }))
                 }
-                Some(Cell::Emoji(emoji)) => d
-                    .child(div().flex_none().text_size(scaled(22.)).child(
-                        crate::emoji::reaction_key(emoji_table::toned(emoji, self.tone).as_str()),
-                    ))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(scaled(12.5))
-                            .child(emoji.name()),
-                    )
-                    .children(emoji.shortcode().map(|code| {
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(scaled(11.5))
-                            .text_color(t.text_muted)
-                            .child(format!(":{code}:"))
-                    })),
+                Some(Cell::Emoji(emoji)) => {
+                    let large = Large::called_as(emoji_table::toned(emoji, self.tone), emoji);
+                    d.child(key_drawn(&large.key, LARGE))
+                        .children(large.words(t))
+                }
             })
     }
 }
@@ -1191,7 +1177,7 @@ impl Render for EmojiPicker {
             }))
             .on_action(cx.listener(|this, _: &actions::Close, w, cx| this.close(w, cx)))
             .w(scaled(CELL.mul_add(9., 18.)))
-            .h(scaled(if self.of == For::Composer { 434. } else { 400. }))
+            .h(scaled(if self.of == For::Composer { 454. } else { 420. }))
             .p(scaled(8.))
             .flex()
             .flex_col()
@@ -1295,10 +1281,7 @@ impl Workspace {
         if self.refuse_read_only(panel, cx) {
             return;
         }
-        let Some(row) = self.chosen_row(cx) else {
-            return;
-        };
-        if let Some(at) = self.messages_at(panel) {
+        if let Some((at, row)) = self.chosen_in_focus(cx) {
             self.open_emoji_picker(at, For::Reaction(row.key), window, cx);
         }
     }
@@ -1355,12 +1338,11 @@ impl Workspace {
             }
             (For::Reaction(key), taken) => match self.row_of(at, key).cloned() {
                 Some(row) => {
-                    let here = (at.panel.raw(), at.account, at.room);
-                    let act = Act::React(match taken {
+                    let reaction = match taken {
                         Taken::Emoji(emoji) => emoji.as_str().to_owned(),
                         Taken::Custom(image) | Taken::Sticker(image) => image.uri.to_string(),
-                    });
-                    self.act_on(here, act, &row, window, cx);
+                    };
+                    self.react_at(at, reaction, &row, window, cx);
                 }
                 None => self.refuse("Refused: the message picked for is not here any more", cx),
             },

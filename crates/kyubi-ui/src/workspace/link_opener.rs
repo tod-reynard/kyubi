@@ -118,6 +118,10 @@ pub mod actions {
 /// in its panel.
 pub(super) const LINK_WAITS: &str = "Refused: a question waits for an answer in this panel";
 
+/// What the status line says of a join or a chat the user agreed to, done
+/// when they were elsewhere.
+pub(super) const LINK_DONE: &str = "What the link asked for is done: it is in the room list";
+
 /// A question a panel asks before it acts on a link, with the link
 /// it shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -266,8 +270,19 @@ impl Workspace {
     /// policy it was started under, and the resolved `network.require_tor`
     /// for it. Where the setting cannot be read, or there is no settings
     /// store, the policy is not known, which the core answers as the
-    /// strictest one (LA-11).
+    /// strictest one (LA-11). It is not known either while the account is
+    /// on its way to another connection or did not get it: the user may
+    /// have chosen one the browser does not go through (D541).
     pub(super) fn panel_policy(&self, account: usize, cx: &App) -> PanelPolicy {
+        if self.reroutes.unsettled(account) {
+            return PanelPolicy::Unknown;
+        }
+        self.policy_it_has(account, cx)
+    }
+
+    /// The same of the connection account `account` has, whatever it is to
+    /// get.
+    pub(super) fn policy_it_has(&self, account: usize, cx: &App) -> PanelPolicy {
         let Some(model) = self.accounts.get(account) else {
             return PanelPolicy::Unknown;
         };
@@ -475,8 +490,12 @@ impl Workspace {
 
     /// Panel `p`'s question, while one waits: an `AlertDialog`
     /// labelled with the question, the full link as text with no role or
-    /// label, and a button for each answer.
-    pub(super) fn render_link_ask(&self, p: u64) -> Option<AnyElement> {
+    /// label, and a button for each answer. It is drawn in the panel, or over
+    /// the media viewer while that is open, which asks for it `in_viewer`.
+    pub(super) fn render_link_ask(&self, p: u64, in_viewer: bool) -> Option<AnyElement> {
+        if self.viewer.is_some() != in_viewer {
+            return None;
+        }
         let ask = self.timeline_ui.get(&p)?.link.as_ref()?;
         let t = &self.tokens;
         let text = ask.text();

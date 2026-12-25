@@ -329,9 +329,10 @@ impl AddError {
                 BuildError::Tor(_) => AddFailure::TorDown,
                 BuildError::Unsupported => AddFailure::NoSlidingSync,
                 // The stores are opened before the server is asked.
-                BuildError::Http(_) | BuildError::Build(ClientBuildError::SqliteStore(_)) => {
-                    AddFailure::Local
-                }
+                BuildError::Http(_)
+                | BuildError::Databases(_)
+                | BuildError::DatabaseShut
+                | BuildError::Build(ClientBuildError::SqliteStore(_)) => AddFailure::Local,
                 BuildError::Versions(_) | BuildError::Build(_) => AddFailure::NoServer,
             },
             Self::Login(LoginError::Rejected(error)) => {
@@ -1074,6 +1075,8 @@ impl Kept {
             pending,
             state,
             facts_timer: self.facts_timer,
+            // It has its lease already.
+            asked_for: true,
             halt: adding.tor_required.0,
         };
         // Read again: "require Tor" may have come on since the add began.

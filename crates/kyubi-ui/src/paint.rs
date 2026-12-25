@@ -324,7 +324,13 @@ mod checks {
                 .filter(|(o, _)| own.within(*o))
                 .collect();
             for &(i, f) in fills.iter().take_while(|(i, _)| *i < j) {
-                if f.within(own) || inside.iter().any(|(o, first)| i < *first || !f.within(*o)) {
+                // An element's own fill, which GPUI may draw in strips, each
+                // clipped on its own, as it does the border.
+                let same = Rect::of(&quads[i].bounds) == Rect::of(&q.bounds);
+                if same
+                    || f.within(own)
+                    || inside.iter().any(|(o, first)| i < *first || !f.within(*o))
+                {
                     continue;
                 }
                 for &(band, across) in &bands {
@@ -540,6 +546,19 @@ mod checks {
                 quad(counter, true, 0.),
             ];
             assert!(crossings(&right, &[], 1.).is_empty());
+        }
+
+        /// A bordered field cut by the end of its list, within its bottom
+        /// border: the strips of its fill and of its border are clipped
+        /// apart, and are of one element all the same.
+        #[test]
+        fn a_border_cut_by_its_list_does_not_cross_its_own_fill() {
+            let field = rect(100., 55., 600., 54.);
+            let mut face = quad(field, true, 0.);
+            face.content_mask.bounds = rect(110., 56., 580., 52.);
+            let mut bottom = quad(field, false, 2.);
+            bottom.content_mask.bounds = rect(100., 106., 600., 2.);
+            assert!(crossings(&[face, bottom], &[], 2.).is_empty());
         }
 
         /// A bordered button inside a filled panel, and a frame's border

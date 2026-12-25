@@ -309,6 +309,7 @@ impl Workspace {
         self.lists.forget_panels();
         self.threads.forget_panels();
         self.members.forget_panels();
+        self.sidebars.forget_panels();
         self.manage.forget_panels();
         self.acting.keep(&none);
         self.file_facts.keep(&none);

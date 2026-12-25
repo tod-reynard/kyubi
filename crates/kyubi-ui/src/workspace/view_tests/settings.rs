@@ -7,9 +7,12 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui::{Bounds, Entity, Modifiers, Pixels, TestAppContext, VisualTestContext, px, size};
+use gpui::{
+    Bounds, Entity, Modifiers, MouseButton, Pixels, Point, ScrollDelta, ScrollEvent,
+    TestAppContext, VisualTestContext, point, px, size,
+};
 use kyubi_core::layout::PanelId;
-use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::groups::{Keymap, KeymapPreset};
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{Options, Settings};
 
@@ -17,7 +20,7 @@ use super::workspace_in;
 use crate::a11y::Pressables;
 use crate::actions;
 use crate::settings::SettingsGlobal;
-use crate::settings_editor::{Select, Set, SetTarget, TargetArg};
+use crate::settings_editor::{Select, SelectSection, Set, SetTarget, TargetArg};
 use crate::snapshot::{ModelSnap, SettingRowSnap};
 use crate::workspace::Workspace;
 
@@ -34,13 +37,14 @@ fn load(dir: &Path) -> Settings {
         new_file_format: FileFormat::Jsonc,
     })
     .expect("the settings load")
+    .with_memory_accounts()
 }
 
 /// The window's settings editor over an empty configuration, with the
 /// configuration's directory.
 fn editor(
     cx: &mut TestAppContext,
-    preset: KeymapPreset,
+    preset: impl Into<Keymap>,
 ) -> (Entity<Workspace>, PathBuf, &mut VisualTestContext) {
     let name = std::thread::current().name().map(str::to_owned);
     let name = name.unwrap_or_default().replace(':', "-");
@@ -152,7 +156,7 @@ fn in_view(cx: &mut VisualTestContext, key: &str) -> bool {
 /// settings past the panel's edge could not be reached).
 #[gpui::test]
 fn every_setting_is_scrolled_into_view(cx: &mut TestAppContext) {
-    let (workspace, dir, cx) = editor(cx, KeymapPreset::VimLike);
+    let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
     let all: Vec<&str> = shown(&workspace, cx).rows.iter().map(|r| r.key).collect();
     assert!(all.len() > 50, "the registry is linked: {}", all.len());
     assert_eq!(shown(&workspace, cx).total, all.len());
@@ -180,7 +184,7 @@ fn every_setting_is_scrolled_into_view(cx: &mut TestAppContext) {
 /// goes to its first setting.
 #[gpui::test]
 fn sections_are_reached_by_key_and_by_press(cx: &mut TestAppContext) {
-    let (workspace, dir, cx) = editor(cx, KeymapPreset::VimLike);
+    let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
     let first = shown(&workspace, cx).rows[0].section;
     keys(cx, "}");
     let now = shown(&workspace, cx);
@@ -201,11 +205,190 @@ fn sections_are_reached_by_key_and_by_press(cx: &mut TestAppContext) {
     let _removed = std::fs::remove_dir_all(&dir);
 }
 
+/// The sections listed, in their order.
+fn sections(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<&'static str> {
+    let mut all: Vec<_> = shown(workspace, cx)
+        .rows
+        .iter()
+        .map(|r| r.section)
+        .collect();
+    all.dedup();
+    all
+}
+
+/// The section the list of sections marks.
+fn marked(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> &'static str {
+    let marked = workspace.read_with(cx, |ws, _| {
+        ws.editors[&ws.layout.focused_panel().raw()].marked()
+    });
+    marked.expect("a section is marked")
+}
+
+/// Turns the wheel over the settings: up the list for a positive `by`.
+fn wheel(cx: &mut VisualTestContext, by: f32) {
+    let position = over_the_rows(cx);
+    cx.simulate_event(ScrollEvent {
+        position,
+        delta: ScrollDelta::Pixels(point(px(0.), px(by))),
+        ..ScrollEvent::default()
+    });
+    cx.run_until_parked();
+}
+
+/// A place over the settings, right of the list of sections.
+fn over_the_rows(cx: &mut VisualTestContext) -> Point<Pixels> {
+    let window = cx.update(|window, _| window.viewport_size());
+    point(window.width - px(60.), window.height - px(120.))
+}
+
+/// The entry of `section` is drawn whole in the list of sections.
+fn entry_in_view(cx: &mut VisualTestContext, section: &str) -> bool {
+    let window = cx.update(|window, _| window.viewport_size());
+    let (Some(entry), Some(tab)) = (
+        drawn(cx, &format!(".section.{section}")),
+        drawn(cx, ".target.profile"),
+    ) else {
+        return false;
+    };
+    entry.top() >= tab.bottom() - px(1.) && entry.bottom() <= window.height
+}
+
+/// D661: the wheel alone marks each section in its turn, down to the last
+/// ones, which are too short to reach the top, and back. The marked entry
+/// stays in view, and the selected setting stays selected.
+#[gpui::test]
+fn the_list_of_sections_follows_the_wheel(cx: &mut TestAppContext) {
+    let (workspace, dir, cx) = editor(cx, KeymapPreset::Standard);
+    let all = sections(&workspace, cx);
+    let selected = shown(&workspace, cx).selected();
+    let mut there = vec![marked(&workspace, cx)];
+    let turn = |by: f32, until: &str, cx: &mut VisualTestContext| {
+        let mut seen = vec![marked(&workspace, cx)];
+        for _ in 0..1000 {
+            if seen.last() == Some(&until) {
+                break;
+            }
+            wheel(cx, by);
+            let now = marked(&workspace, cx);
+            if seen.last() != Some(&now) {
+                assert!(entry_in_view(cx, now), "{now}");
+                seen.push(now);
+            }
+        }
+        seen
+    };
+    let (first, last) = (all[0], all[all.len() - 1]);
+    there.extend(turn(-40., last, cx));
+    there.dedup();
+    assert_eq!(there, all, "down");
+    let back = turn(40., first, cx);
+    assert!(back.iter().eq(all.iter().rev()), "up: {back:?}");
+    assert_eq!(shown(&workspace, cx).selected(), selected);
+    let _removed = std::fs::remove_dir_all(&dir);
+}
+
+/// D661: a section gone to is the one marked, at once and from then on,
+/// also one of the last, which does not reach the top. The wheel then takes
+/// the mark along, and a step by key goes on from the marked section, while
+/// a step among the settings goes back to the selected one.
+#[gpui::test]
+fn a_section_gone_to_is_marked_until_a_scroll(cx: &mut TestAppContext) {
+    let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
+    let all = sections(&workspace, cx);
+    for section in all.iter().rev() {
+        cx.dispatch_action(SelectSection {
+            section: (*section).to_owned(),
+        });
+        assert_eq!(marked(&workspace, cx), *section, "in the first frame");
+        for _ in 0..3 {
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+            assert_eq!(marked(&workspace, cx), *section);
+        }
+        assert!(entry_in_view(cx, section), "{section}");
+    }
+    // By a press on the last but one, from the end of the list.
+    let last = all.len() - 1;
+    wheel(cx, -100_000.);
+    assert_eq!(marked(&workspace, cx), all[last]);
+    click(cx, &format!(".section.{}", all[last - 1]));
+    assert_eq!(marked(&workspace, cx), all[last - 1]);
+
+    // From the top again, away from the selected setting.
+    keys(cx, "g g");
+    assert_eq!(marked(&workspace, cx), all[0]);
+    while marked(&workspace, cx) != all[4] {
+        wheel(cx, -40.);
+    }
+    assert_eq!(
+        shown(&workspace, cx).selected(),
+        shown(&workspace, cx).rows[0].key
+    );
+    keys(cx, "}");
+    assert_eq!(marked(&workspace, cx), all[5]);
+    wheel(cx, -100_000.);
+    assert_eq!(marked(&workspace, cx), all[last]);
+    keys(cx, "j");
+    let now = shown(&workspace, cx);
+    let section = now.row(now.selected()).section;
+    assert_eq!(marked(&workspace, cx), section, "the selected setting's");
+    let _removed = std::fs::remove_dir_all(&dir);
+}
+
+/// D661: the scroll bar takes the mark along too, although it goes further
+/// in one move than the rows that were drawn. Where all settings found fit,
+/// the selected one's section stays marked under the wheel.
+#[gpui::test]
+fn the_list_of_sections_follows_the_scroll_bar(cx: &mut TestAppContext) {
+    let (workspace, dir, cx) = editor(cx, KeymapPreset::Standard);
+    let all = sections(&workspace, cx);
+    let last = all[all.len() - 1];
+    let row = shown(&workspace, cx).selected();
+    let row = drawn(cx, &format!(".setting.{row}")).expect("the row is drawn");
+    let bottom = cx.update(|window, _| window.viewport_size().height);
+    let edge = row.right() - px(6.);
+    let (top, end) = (
+        point(edge, row.top() - px(20.)),
+        point(edge, bottom - px(40.)),
+    );
+    let drag = |cx: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>| {
+        let none = Modifiers::default();
+        cx.simulate_mouse_move(from, None, none);
+        cx.simulate_mouse_down(from, MouseButton::Left, none);
+        cx.simulate_mouse_move(from + (to - from) * 0.5, MouseButton::Left, none);
+        cx.simulate_mouse_move(to, MouseButton::Left, none);
+        cx.simulate_mouse_up(to, MouseButton::Left, none);
+        cx.run_until_parked();
+    };
+    let below = end + point(px(0.), px(200.));
+    drag(cx, top, below);
+    let there = marked(&workspace, cx);
+    let at = all.iter().position(|s| *s == there).expect("a section");
+    assert!(at > all.len() / 2, "{there}");
+    // A drag keeps the length the list had at its start, with a guess for
+    // each row not drawn yet, so the end may take more than one.
+    for _ in 0..4 {
+        drag(cx, end, below);
+    }
+    assert_eq!(marked(&workspace, cx), last);
+    drag(cx, end, top - point(px(0.), px(200.)));
+    assert_eq!(marked(&workspace, cx), all[0]);
+
+    keys(cx, "ctrl-f");
+    cx.simulate_input("typing");
+    cx.run_until_parked();
+    let found = shown(&workspace, cx);
+    let section = found.row(found.selected()).section;
+    wheel(cx, -50.);
+    assert_eq!(marked(&workspace, cx), section);
+    let _removed = std::fs::remove_dir_all(&dir);
+}
+
 /// `/` goes to the search field, typing narrows the settings, `enter` goes
 /// to them, and `escape` shows them all with the found one still selected.
 #[gpui::test]
 fn the_search_narrows_and_escape_clears_it(cx: &mut TestAppContext) {
-    let (workspace, dir, cx) = editor(cx, KeymapPreset::VimLike);
+    let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
     keys(cx, "/");
     // Keys that mean something among the rows are text here.
     cx.simulate_input("typing");
@@ -244,7 +427,7 @@ fn the_search_narrows_and_escape_clears_it(cx: &mut TestAppContext) {
 /// and `x` puts it back.
 #[gpui::test]
 fn a_checkbox_switches_its_setting(cx: &mut TestAppContext) {
-    let (workspace, dir, cx) = editor(cx, KeymapPreset::VimLike);
+    let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
     let key = "timeline.show_membership_events";
     select(cx, key);
     let before = shown(&workspace, cx).row(key).value.clone();
@@ -278,7 +461,7 @@ fn a_checkbox_switches_its_setting(cx: &mut TestAppContext) {
 /// press; a press outside it or `escape` leaves the setting alone.
 #[gpui::test]
 fn a_drop_down_list_chooses_a_value(cx: &mut TestAppContext) {
-    let (workspace, dir, cx) = editor(cx, KeymapPreset::VimLike);
+    let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
     let key = "composer.send_key";
     select(cx, key);
     assert_eq!(shown(&workspace, cx).row(key).widget, "choice");
@@ -320,7 +503,7 @@ fn a_drop_down_list_chooses_a_value(cx: &mut TestAppContext) {
 /// takes out; `enter` types the set as words.
 #[gpui::test]
 fn a_sets_values_are_pressed_or_typed(cx: &mut TestAppContext) {
-    let (workspace, dir, cx) = editor(cx, KeymapPreset::VimLike);
+    let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
     let key = "notifications.quiet_whole_days";
     select(cx, key);
     assert_eq!(shown(&workspace, cx).row(key).widget, "set");
@@ -345,7 +528,7 @@ fn a_sets_values_are_pressed_or_typed(cx: &mut TestAppContext) {
 /// again when its panel does.
 #[gpui::test]
 fn a_field_keeps_a_refused_value(cx: &mut TestAppContext) {
-    let (workspace, dir, cx) = editor(cx, KeymapPreset::VimLike);
+    let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
     let key = "privacy.attachments.jpeg_quality";
     select(cx, key);
     assert_eq!(shown(&workspace, cx).row(key).widget, "number");
@@ -383,7 +566,7 @@ fn a_field_keeps_a_refused_value(cx: &mut TestAppContext) {
 /// in the shared file, and is never refused (D145).
 #[gpui::test]
 fn a_shared_setting_is_set_from_the_profiles_tab(cx: &mut TestAppContext) {
-    let (workspace, dir, cx) = editor(cx, KeymapPreset::VimLike);
+    let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
     let key = "log.filter";
     assert_eq!(
         shown(&workspace, cx).row(key).set_in.as_deref(),
@@ -403,6 +586,7 @@ fn a_shared_setting_is_set_from_the_profiles_tab(cx: &mut TestAppContext) {
     assert!(file(&dir, "settings.jsonc").contains("debug"));
     cx.dispatch_action(SetTarget {
         scope: TargetArg::Application,
+        account: None,
     });
     cx.run_until_parked();
     keys(cx, "x");
@@ -448,5 +632,29 @@ fn a_window_says_that_settings_could_not_be_read(cx: &mut TestAppContext) {
         let said = cx.update(|_, cx| ws.read(cx).notice.clone());
         let said = said.as_deref().unwrap_or_default();
         assert_eq!(said.contains("kyubi config check"), lost, "{said}");
+    }
+}
+
+/// The search is emptied by the button in its field, and by the one where no
+/// setting matches (D200).
+#[gpui::test]
+fn the_search_is_emptied_by_mouse(cx: &mut TestAppContext) {
+    let (workspace, _dir, cx) = editor(cx, KeymapPreset::Kyubi);
+    let all = shown(&workspace, cx).rows.len();
+    super::super::mouse_alone_tests::empties(cx, "settings", ".search", true);
+    assert_eq!(shown(&workspace, cx).rows.len(), all);
+}
+
+/// "Do not disturb" is turned on and off again from the menu of Kyubi as a
+/// whole (D810).
+#[gpui::test]
+fn do_not_disturb_is_switched_by_mouse(cx: &mut TestAppContext) {
+    use super::super::mouse_alone_tests::choose;
+    use super::super::notifier::do_not_disturb;
+
+    let (_workspace, _dir, cx) = editor(cx, KeymapPreset::Kyubi);
+    for on in [true, false] {
+        choose(cx, "quiet");
+        assert_eq!(cx.update(|_, cx| do_not_disturb(cx)), on);
     }
 }

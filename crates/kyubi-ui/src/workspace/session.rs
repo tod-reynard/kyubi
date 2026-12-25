@@ -30,7 +30,7 @@
 //! The file holds one entry per profile (D118): a window reads its own
 //! profile's entry, writes over it alone, and writes the others back as it
 //! read them. Beside the layout an entry keeps what is open in the window:
-//! each timeline panel's member list, which comes back when its panel is
+//! the list at each timeline panel's side, which comes back when its panel is
 //! shown again, and each account's navigator, its folds and the space it
 //! browsed, named by room ID through the same `Name` and `Find` questions
 //! and restored when the account answers. What the file names that the
@@ -47,6 +47,7 @@ use kyubi_core::layout::{
     AccountHome, AcctRef, ContextKey, Layout, LayoutDesc, NodeView, PanelAccounts, PanelFacts,
     PanelId, PanelRef, PanelRole, ProfileRef, Region, SessionCase,
 };
+use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::timeline::DiffKind;
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::manager::{Manager, WindowsRead};
@@ -400,10 +401,6 @@ impl Naming<'_> {
             PanelKind::Settings(SettingsOf::Room(a, room)) => {
                 self.with_room(ROOM_SETTINGS_VIEW, a, room)
             }
-            PanelKind::Settings(SettingsOf::Account(a)) => PanelFile {
-                account: self.account(a),
-                ..view(ViewKind::Settings.name())
-            },
             PanelKind::Verification(a) => PanelFile {
                 account: self.account(a),
                 ..view(verification::VERIFICATION_VIEW)
@@ -497,6 +494,9 @@ impl Contexts for Naming<'_> {
 /// interning each context, as [`session_plan::classify`] says.
 struct Loading<'a> {
     ws: &'a mut Workspace,
+    /// Whether a panel with the window's settings was made, and then
+    /// whether it was an account's when it was saved.
+    settings: Option<bool>,
 }
 
 impl Contexts for Loading<'_> {
@@ -521,6 +521,16 @@ impl Contexts for Loading<'_> {
             written: panel.role.map(RoleFile::role),
             used_as,
         });
+        // Accounts' settings, saved before there was one editor for the
+        // window (D660), come back as that one.
+        let settings = plan == Plan::View(ViewKind::Settings);
+        let account = panel.account.is_some();
+        if settings && self.settings.is_some_and(|first| first || account) {
+            return Loaded::Unavailable(unavailable_facts(PanelRole::Other, false));
+        }
+        if settings {
+            self.settings = Some(account);
+        }
         let loaded = self.ws.load_plan(plan, panel);
         // A panel made as it is keeps the fields this build does not read
         // for its save; a placeholder keeps them in its entry.
@@ -538,6 +548,10 @@ impl Contexts for Loading<'_> {
     }
 }
 
+/// The list each timeline panel has at its side, by the panel's path in the
+/// file form.
+pub(super) type SidebarLists = HashMap<PanelPath, Option<SidebarList>>;
+
 impl Workspace {
     /// Every change to the layout comes through here: the revision moves,
     /// and, once the saved layout was restored, a save is due
@@ -549,7 +563,7 @@ impl Workspace {
 
     /// What is open in the window changed, not its layout (D118): the user
     /// folded or unfolded a space, browsed another account or space, or
-    /// showed or hid a timeline's member list. A save is due as after an
+    /// showed or hid the list at a timeline's side. A save is due as after an
     /// edit, so the spaces it names are named before it; the layout's
     /// revision stays.
     pub(super) fn open_state_changed(&mut self, cx: &mut Context<'_, Self>) {
@@ -644,10 +658,6 @@ impl Workspace {
             // `workspace::NewTab` makes one (D112).
             Plan::View(ViewKind::NewTab) => Loaded::Shown(self.new_tab_facts()),
             Plan::View(kind) => Loaded::Shown(kind.facts()),
-            Plan::Settings(a) => match self.settings_facts(SettingsOf::Account(a)) {
-                Some(facts) => Loaded::Shown(facts),
-                None => not_rebuilt(self, Some(a)),
-            },
             Plan::Verification(a) => match self.verification_facts(a) {
                 Some(facts) => Loaded::Shown(facts),
                 None => not_rebuilt(self, Some(a)),
@@ -696,7 +706,7 @@ impl Workspace {
                 && k.file.room == file.room
                 && k.file.thread == file.thread
                 && k.file.user == file.user
-                && k.file.members == file.members
+                && k.file.sidebar() == file.sidebar()
         };
         let shared = if why == Held::Waiting && room.is_some() {
             self.session
@@ -760,7 +770,10 @@ impl Workspace {
     /// cannot show listed for the core to drop; the panels it keeps as
     /// written are interned.
     pub(super) fn load_desc(&mut self, file: &WindowFile) -> (LayoutDesc, Vec<PanelRef>) {
-        let mut loading = Loading { ws: self };
+        let mut loading = Loading {
+            ws: self,
+            settings: None,
+        };
         session_file::to_desc(file, &mut loading)
     }
 
@@ -988,19 +1001,19 @@ impl Workspace {
         paths
     }
 
-    /// Whether each timeline panel shows its member list (D118), by its path
-    /// in the file form.
-    pub(super) fn member_lists(&self) -> HashMap<PanelPath, bool> {
+    /// The list each timeline panel has at its side (D118, D610), by its
+    /// path in the file form.
+    pub(super) fn sidebar_lists(&self) -> SidebarLists {
         let paths = self.panel_paths().into_iter();
         paths
             .filter(|(_, id)| matches!(self.panel_kind(*id), PanelKind::Timeline(..)))
-            .map(|(path, id)| (path, self.members_shown(id.raw())))
+            .map(|(path, id)| (path, self.sidebar_to_save(id.raw())))
             .collect()
     }
 
-    /// Marks the timeline panels of `w` that show their member list, as
+    /// Notes in the timeline panels of `w` the list each has at its side, as
     /// `shown` has them. A placeholder keeps what its file entry said.
-    pub(super) fn mark_members(w: &mut WindowFile, shown: &HashMap<PanelPath, bool>) {
+    pub(super) fn mark_sidebars(w: &mut WindowFile, shown: &SidebarLists) {
         for (name, region) in [
             (RegionName::Centre, &mut w.regions.centre),
             (RegionName::Left, &mut w.regions.left),
@@ -1023,7 +1036,7 @@ impl Workspace {
                     NodeFile::Tabs(tabs) => {
                         for (tab, panel) in tabs.panels.iter_mut().enumerate() {
                             if let Some(shown) = shown.get(&PanelPath(name, path.clone(), tab)) {
-                                panel.members = *shown;
+                                panel.set_sidebar(*shown);
                             }
                         }
                     }
@@ -1037,7 +1050,7 @@ impl Workspace {
     /// logged, when the core refuses to describe the workspace.
     pub(super) fn session_file(&self) -> Option<(WindowsFile, usize, usize)> {
         let (mut window, panels, unnamed) = self.window_file(&self.layout)?;
-        Self::mark_members(&mut window, &self.member_lists());
+        Self::mark_sidebars(&mut window, &self.sidebar_lists());
         window.navigator = self.nav_files();
         window.window.clone_from(&self.session.geometry);
         window.layouts.clone_from(&self.session.layouts);
@@ -1843,14 +1856,13 @@ impl Workspace {
     fn show_contexts(&mut self, contexts: Vec<u64>, cx: &mut Context<'_, Self>) -> usize {
         let mut shown = 0;
         for context in contexts {
-            // A timeline saved with its member list shown shows it again
-            // (D118).
-            let members = self
+            // A timeline saved with a list at its side has it again (D118).
+            let sidebar = self
                 .session
                 .kept
                 .get(&context)
-                .filter(|k| k.file.members && k.room == Some(RoomView::Timeline))
-                .and_then(|k| k.account.zip(k.found.map(|(room, _)| room)));
+                .filter(|k| k.room == Some(RoomView::Timeline))
+                .and_then(|k| Some((k.file.sidebar()?, k.account?, k.found?.0)));
             if !self.show_kept(context) {
                 continue;
             }
@@ -1866,8 +1878,8 @@ impl Workspace {
                 .collect();
             for panel in panels {
                 self.revive(panel, cx);
-                if let Some((account, room)) = members {
-                    self.show_member_sidebar(panel.raw(), account, room, cx);
+                if let Some((list, account, room)) = sidebar {
+                    self.show_sidebar(panel.raw(), list, account, room, cx);
                 }
                 shown += 1;
             }
@@ -1970,7 +1982,7 @@ impl Workspace {
             .filter_map(|p| self.layout.facts(p).map(|f| f.context.raw()))
             .filter(|context| {
                 self.session.kept.get(context).is_some_and(|k| {
-                    matches!(k.why, Held::ThreadsOff | Held::SpacesOff)
+                    matches!(k.why, Held::ThreadsOff | Held::NoHierarchy)
                         && k.account == Some(a)
                         && k.room.and_then(RoomView::needs).is_some_and(|module| {
                             self.features.account_active(a, module) == Some(true)

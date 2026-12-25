@@ -22,7 +22,10 @@ pub mod attachments;
 pub mod avatars;
 pub mod broadcast;
 pub mod crypto;
+mod databases;
+pub mod deed;
 pub mod device;
+pub mod devices;
 pub mod downloads;
 pub mod drafts;
 pub mod edits;
@@ -34,8 +37,10 @@ pub mod held;
 pub mod identity_reset;
 pub mod image_packs;
 mod late;
+mod late_keys;
 pub mod latest;
 pub mod layouts;
+pub mod levels;
 pub mod links;
 pub mod login;
 pub mod manager;
@@ -55,11 +60,14 @@ pub mod poll_start;
 pub mod polls;
 pub mod previews;
 pub mod quiet;
+pub mod quotes;
+pub mod reactions;
 pub mod read_only;
 mod readers;
 pub mod receipts;
 pub mod removal;
 pub mod reporting;
+pub mod restart;
 pub mod room_admin;
 pub mod room_info;
 pub mod room_settings;
@@ -72,6 +80,7 @@ pub mod services;
 mod space_children;
 pub mod space_edits;
 pub mod spaces;
+pub mod texts;
 pub mod threads;
 pub mod tor_service;
 mod typing;
@@ -390,6 +399,14 @@ pub enum BuildError {
     /// available.
     #[error("Tor is not available for this account")]
     Tor(#[source] Option<TorUnavailable>),
+    /// The account's databases could not be made ready to be opened with
+    /// their key (D630).
+    #[error("the account's databases could not be opened")]
+    Databases(#[source] kyubi_sqlite::OpenError),
+    /// One of the account's databases may not be opened in this run, so that
+    /// nothing hides that it is gone (DB-1, DB-4; Q920).
+    #[error("a database of the account may not be opened")]
+    DatabaseShut,
     /// matrix-sdk refused the build for another reason.
     #[error("matrix-sdk could not build the client")]
     Build(#[source] ClientBuildError),
@@ -471,6 +488,18 @@ pub fn may_stay_connected(policy: kyubi_core::egress::NetworkPolicy, require_tor
     .is_ok()
 }
 
+/// The parts of the address of `network`'s proxy or SOCKS server, for the
+/// two connections that have one.
+fn endpoint(network: &NetworkPolicy) -> Result<Option<UrlParts>, BuildError> {
+    match network {
+        NetworkPolicy::Direct | NetworkPolicy::Tor => Ok(None),
+        NetworkPolicy::Proxy { url } => url_parts(url, "proxy").map(Some),
+        NetworkPolicy::TorExternal { external_socks } => {
+            url_parts(external_socks, "proxy").map(Some)
+        }
+    }
+}
+
 /// The core's answers for one homeserver: whether the account may start
 /// with it, then the permit for its route, then whether the operating
 /// system may fetch revocation data for its certificates (inventory row 8).
@@ -480,18 +509,8 @@ fn decide(
     spec: &ClientSpec<'_>,
     homeserver: &UrlParts,
 ) -> Result<(EgressPermit, Option<EgressPermit>, Option<UrlParts>), BuildError> {
-    let (policy, proxy) = match spec.network {
-        NetworkPolicy::Direct => (kyubi_core::egress::NetworkPolicy::Direct, None),
-        NetworkPolicy::Tor => (kyubi_core::egress::NetworkPolicy::Tor, None),
-        NetworkPolicy::Proxy { url } => (
-            kyubi_core::egress::NetworkPolicy::Proxy,
-            Some(url_parts(url, "proxy")?),
-        ),
-        NetworkPolicy::TorExternal { external_socks } => (
-            kyubi_core::egress::NetworkPolicy::TorExternal,
-            Some(url_parts(external_socks, "proxy")?),
-        ),
-    };
+    let policy = spec.network.kind();
+    let proxy = endpoint(spec.network)?;
     let answer = kyubi_core::network::policy_check(
         homeserver,
         policy,
@@ -662,6 +681,8 @@ async fn build_client_telling(
         },
     )
     .map_err(BuildError::Http)?;
+    // Held by the client, whose stores can open no database without it.
+    let databases = databases::open(spec.dirs, spec.store_key).await?;
     let store = SqliteStoreConfig::with_low_memory_config(&spec.dirs.sdk)
         .key(Some(spec.store_key.as_bytes()));
     // `None` asks nothing of the network in `build()`; the version is set
@@ -714,6 +735,7 @@ async fn build_client_telling(
             ClientBuildError::SlidingSyncVersion(_) => BuildError::Unsupported,
             other => BuildError::Build(other),
         })?;
+    client.add_event_handler_context(databases);
     if discover {
         // The host `.well-known` named, or the one first contacted when
         // there was none: the core judges it before anything is sent to

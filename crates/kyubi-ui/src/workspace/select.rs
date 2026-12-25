@@ -25,6 +25,7 @@ use gpui::{App, Context, Entity, Focusable as _, SharedString, Window};
 use gpui_base::input::InputState;
 use kyubi_core::appearance::LastInput;
 use kyubi_core::layout::NodeView;
+use kyubi_core::room_sidebar::SidebarList;
 
 use super::keys_mark::last_input;
 use super::members::actions as member_actions;
@@ -74,6 +75,8 @@ pub(super) struct FrameKeys {
     answers: super::questions::AnswerKeys,
     /// The keys the status bar names, each with what it leads to.
     hints: Vec<(SharedString, Lead)>,
+    /// The mode and the keys that wait, with Vim's keys.
+    vim: super::vim::Shown,
 }
 
 impl FrameKeys {
@@ -134,6 +137,11 @@ impl FrameKeys {
         self.switcher.clone()
     }
 
+    /// What the status bar shows of Vim's modes.
+    pub(super) fn vim(&self) -> &super::vim::Shown {
+        &self.vim
+    }
+
     /// The keys the status bar names, each with what it leads to.
     pub(super) fn hints(&self) -> &[(SharedString, Lead)] {
         &self.hints
@@ -186,18 +194,29 @@ impl Workspace {
                     }
                 }
                 PanelKind::Timeline(..) => {
-                    // Its member sidebar has the keys only while it is active.
-                    if let Some(sidebar) = self.members.sidebars.get(&p).filter(|s| s.active)
+                    // Its members have the keys only while they are active.
+                    if self.active_list(p) == Some(SidebarList::Members)
+                        && let Some(sidebar) = self.active_sidebar(p)
                         && !self
                             .members
                             .filters
                             .get(&p)
                             .is_some_and(|f| typing(&f.input))
                         && let Some(text) =
-                            shortcut(&member_actions::FocusFilter, &sidebar.focus, window, cx)
+                            shortcut(&member_actions::FocusFilter, sidebar, window, cx)
                     {
                         keys.member_filter.insert(p, text);
                     }
+                    for (name, button) in RowButton::ALL {
+                        let keys_of = button
+                            .action(cx)
+                            .and_then(|action| shortcut(&*action, handle, window, cx));
+                        if let Some(text) = keys_of {
+                            keys.row_buttons.insert((p, name), text);
+                        }
+                    }
+                }
+                PanelKind::Thread(..) => {
                     for (name, button) in RowButton::ALL {
                         let keys_of = button
                             .action(cx)
@@ -240,6 +259,7 @@ impl Workspace {
             keys.switcher = shortcut(&crate::actions::switcher::Open, handle, window, cx);
         }
         keys.hints = self.leads_now(window, cx);
+        keys.vim = self.vim_shown(window, cx);
         keys
     }
 

@@ -24,8 +24,9 @@ use kyubi_matrix::account::attachments::NotSent;
 use kyubi_matrix::account::broadcast::{
     BroadcastCommand, BroadcastError, BroadcastOutcome, BroadcastRoom, BroadcastSend,
 };
+use kyubi_matrix::account::downloads::ReceivedFile;
 use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo};
-use kyubi_matrix::account::rows::{Keys, RoomKey, UserKey};
+use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, UserKey};
 use kyubi_matrix::account::spaces::SpaceRef;
 use kyubi_matrix::storage::AcctId;
 
@@ -37,11 +38,11 @@ use super::attaching::picture;
 use super::{draft, workspace_of};
 
 /// One fake account: its rooms, and the sends it holds.
-struct Account {
+pub(super) struct Account {
     acct: AcctId,
     keys: Keys,
     rooms: Mutex<Vec<BroadcastRoom>>,
-    sends: Mutex<Vec<BroadcastSend>>,
+    pub(super) sends: Mutex<Vec<BroadcastSend>>,
     /// The rooms that ask before a send.
     asks: Mutex<Vec<RoomKey>>,
     /// Whether something is found in the files it is given.
@@ -84,19 +85,19 @@ impl Account {
         })
     }
 
-    fn room(&self, name: &str) -> RoomKey {
+    pub(super) fn room(&self, name: &str) -> RoomKey {
         let id = format!("!{name}:example.org");
         self.keys.room(id.as_str().try_into().expect("a room ID"))
     }
 
-    fn change(&self, name: &str, change: impl Fn(&mut BroadcastRoom)) {
+    pub(super) fn change(&self, name: &str, change: impl Fn(&mut BroadcastRoom)) {
         let room = self.room(name);
         let mut rooms = self.rooms.lock().expect("the rooms");
         rooms.iter_mut().filter(|r| r.room == room).for_each(change);
     }
 
     /// The names of the rooms whose send is out.
-    fn out(&self) -> Vec<String> {
+    pub(super) fn out(&self) -> Vec<String> {
         let rooms = self.rooms.lock().expect("the rooms");
         let sends = self.sends.lock().expect("the sends");
         sends
@@ -107,7 +108,7 @@ impl Account {
     }
 
     /// Ends the one send that is out, and gives it back.
-    fn end(&self, cx: &mut VisualTestContext, sent: bool) -> (String, bool, bool) {
+    pub(super) fn end(&self, cx: &mut VisualTestContext, sent: bool) -> (String, bool, bool) {
         self.end_with(
             cx,
             if sent {
@@ -125,7 +126,7 @@ impl Account {
     ) -> (String, bool, bool) {
         let send = self.sends.lock().expect("the sends").remove(0);
         let seen = (
-            send.body.clone(),
+            send.body.text.clone(),
             send.send_as.confirmed_for == Some(self.acct),
             send.again,
         );
@@ -178,6 +179,9 @@ impl AccountHandle for Handle {
                 let found = self.0.finds.load(Ordering::SeqCst);
                 let _answered = done.send(Ok(picture(ITEM, &attachment.name, found)));
             }
+            Command::FetchFile { done, .. } => {
+                let _answered = done.send(Ok(ReceivedFile::new(b"abc".to_vec(), "notes.txt")));
+            }
             Command::DiscardAttachment { item } => {
                 self.0.forget(item);
             }
@@ -194,16 +198,18 @@ impl AccountHandle for Handle {
 /// A window with two accounts, the first writing in its `kitchen`:
 /// the first has `kitchen`, `garden` and `lobby`, the second `kitchen` and
 /// `attic`.
-struct Home<'a> {
-    one: Arc<Account>,
-    two: Arc<Account>,
-    workspace: Entity<Workspace>,
-    panel: PanelId,
-    cx: &'a mut VisualTestContext,
+pub(super) struct Home<'a> {
+    pub(super) one: Arc<Account>,
+    pub(super) two: Arc<Account>,
+    pub(super) workspace: Entity<Workspace>,
+    pub(super) panel: PanelId,
+    /// An entry of a room list, to fill in.
+    pub(super) entry: RoomEntry,
+    pub(super) cx: &'a mut VisualTestContext,
 }
 
 impl<'a> Home<'a> {
-    fn new(cx: &'a mut TestAppContext) -> Self {
+    pub(super) fn new(cx: &'a mut TestAppContext) -> Self {
         let one = Account::new(&["kitchen", "garden", "lobby"]);
         let two = Account::new(&["kitchen", "attic"]);
         let handles: Vec<Arc<dyn AccountHandle>> = vec![
@@ -211,6 +217,7 @@ impl<'a> Home<'a> {
             Arc::new(Handle(Arc::clone(&two))),
         ];
         let (workspace, cx) = workspace_of(cx, handles);
+        let entry = workspace.read_with(cx, |ws, _| ws.accounts[0].rooms[0].clone());
         workspace.update(cx, |ws, _| {
             for (at, id) in ["@one:example.org", "@two:example.org"].iter().enumerate() {
                 ws.accounts[at].rooms.clear();
@@ -223,6 +230,7 @@ impl<'a> Home<'a> {
             two,
             workspace,
             panel,
+            entry,
             cx,
         };
         home.panel = home.open(0, "kitchen");
@@ -230,7 +238,7 @@ impl<'a> Home<'a> {
     }
 
     /// Opens a room's timeline and gives its panel.
-    fn open(&mut self, account: usize, name: &str) -> PanelId {
+    pub(super) fn open(&mut self, account: usize, name: &str) -> PanelId {
         let room = [&self.one, &self.two][account].room(name);
         self.workspace.update_in(self.cx, |ws, window, cx| {
             ws.open_room(account, room, OpenKind::Target, window, cx);
@@ -258,16 +266,16 @@ impl<'a> Home<'a> {
         self.cx.run_until_parked();
     }
 
-    fn snap(&mut self) -> Option<BroadcastSnap> {
+    pub(super) fn snap(&mut self) -> Option<BroadcastSnap> {
         self.workspace
             .read_with(self.cx, |ws, _| ws.broadcast_snap())
     }
 
-    fn stage(&mut self) -> Option<&'static str> {
+    pub(super) fn stage(&mut self) -> Option<&'static str> {
         self.snap()?.flow.map(|f| f.stage)
     }
 
-    fn accounts(&mut self) -> Vec<(usize, usize)> {
+    pub(super) fn accounts(&mut self) -> Vec<(usize, usize)> {
         self.snap()
             .and_then(|s| s.flow)
             .map_or_else(Vec::new, |f| f.accounts)
@@ -277,12 +285,12 @@ impl<'a> Home<'a> {
         self.snap()?.run
     }
 
-    fn keys(&mut self, keys: &str) {
+    pub(super) fn keys(&mut self, keys: &str) {
         self.cx.simulate_keystrokes(keys);
         self.cx.run_until_parked();
     }
 
-    fn click(&mut self, selector: &'static str) {
+    pub(super) fn click(&mut self, selector: &'static str) {
         let at = self
             .cx
             .debug_bounds(selector)
@@ -293,7 +301,7 @@ impl<'a> Home<'a> {
     }
 
     /// Turns the broadcast module on or off in the first panel's room.
-    fn module(&mut self, active: bool) {
+    pub(super) fn module(&mut self, active: bool) {
         let room = self.one.room("kitchen");
         let resolution = Resolution {
             active,
@@ -326,7 +334,7 @@ impl<'a> Home<'a> {
 
     /// Whether the first panel still shows its file, and whether the keys
     /// are in its caption.
-    fn dialog(&mut self) -> (bool, bool) {
+    pub(super) fn dialog(&mut self) -> (bool, bool) {
         let panel = self.panel.raw();
         self.workspace.update_in(self.cx, |ws, window, cx| {
             let open = ws.review_snap(panel, cx).is_some();
@@ -334,11 +342,11 @@ impl<'a> Home<'a> {
         })
     }
 
-    fn draft(&mut self) -> String {
+    pub(super) fn draft(&mut self) -> String {
         draft(&self.workspace, self.cx, self.panel, false)
     }
 
-    fn status(&mut self) -> Option<String> {
+    pub(super) fn status(&mut self) -> Option<String> {
         self.workspace
             .read_with(self.cx, |ws, _| ws.status.as_deref().map(str::to_owned))
     }
@@ -350,7 +358,7 @@ impl<'a> Home<'a> {
         })
     }
 
-    fn note(&mut self) -> Option<String> {
+    pub(super) fn note(&mut self) -> Option<String> {
         self.workspace.read_with(self.cx, |ws, _| {
             ws.broadcasts.flow.as_ref().and_then(|f| f.note.clone())
         })
@@ -912,7 +920,7 @@ fn a_reviewed_file_goes_to_rooms_of_two_accounts(cx: &mut TestAppContext) {
         let [send] = sends.as_slice() else {
             panic!("one send each");
         };
-        assert_eq!(send.body, "the menu");
+        assert_eq!(send.body.text, "the menu");
         let file = send.file.as_ref().expect("the file");
         assert!(file.name == NameMode::Neutral && file.confirmed.is_empty());
     }
@@ -1003,7 +1011,7 @@ fn a_file_goes_to_several_rooms_under_the_name_chosen(cx: &mut TestAppContext) {
             let file = sends.first().and_then(|s| s.file.as_ref());
             file.expect("the file").name
         };
-        assert!(chosen == way);
+        assert_eq!(chosen, way);
         if way == NameMode::Original {
             home.one.end(home.cx, true);
             home.one.end(home.cx, true);

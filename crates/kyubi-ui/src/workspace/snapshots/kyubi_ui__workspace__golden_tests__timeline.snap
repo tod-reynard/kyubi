@@ -8,6 +8,8 @@ PanelSnap {
     label: "general - Account 1",
     plain_label: false,
     preview: false,
+    unread: false,
+    mentions: 0,
     model: Some(
         Timeline {
             account: 1,
@@ -35,7 +37,9 @@ PanelSnap {
                             spoilers: None,
                             details: [],
                             image: None,
+                            quote: None,
                             file: None,
+                            text: None,
                             metadata: None,
                         },
                     ),
@@ -61,7 +65,9 @@ PanelSnap {
                             spoilers: None,
                             details: [],
                             image: None,
+                            quote: None,
                             file: None,
+                            text: None,
                             metadata: None,
                         },
                     ),
@@ -77,6 +83,12 @@ PanelSnap {
             deletion: None,
             unsent: None,
             completion: None,
+            vim: Some(
+                VimSnap {
+                    mode: "insert",
+                    pending: "",
+                },
+            ),
             command: None,
             rooms: None,
             emoji_picker: None,
@@ -94,6 +106,7 @@ PanelSnap {
             invitation: None,
             leaving: None,
             members: None,
+            threads: None,
         },
     ),
 }

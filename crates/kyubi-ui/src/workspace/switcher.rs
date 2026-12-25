@@ -13,6 +13,7 @@
 //! Nothing here asks a server anything: the places are what the accounts
 //! already hold, and going to a room asks that room's account alone (D11).
 
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
 use gpui::{
@@ -21,16 +22,18 @@ use gpui::{
 };
 use kyubi_core::layout::{Axis, OpenKind, Side};
 use kyubi_core::switcher::{Place, PlaceKind, switcher_order};
+use kyubi_core::thread_rules::RoomBadge;
 use kyubi_matrix::account::actor::Tab;
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
 
 use super::identity::Element;
-use super::labels::{entry_badge, entry_calls, entry_label, entry_marks, membership_mark};
+use super::labels::{entry_badge, entry_label, entry_marks, membership_mark};
 use super::navigator_view::id_line;
 use super::{PanelKind, Workspace};
 use crate::accounts::{Reader, Text};
 use crate::actions;
 use crate::assets::{Icon, icon};
+use crate::matching::unmarked;
 use crate::palette::fold;
 use crate::theme::scaled;
 use crate::views::ViewKind;
@@ -128,12 +131,18 @@ pub(crate) struct Places {
 }
 
 impl Places {
-    fn push(&mut self, to: Destination, kind: PlaceKind, title: Text, words: &[&str]) {
+    /// Adds a place found by its title and by `words`, a room's alias and the
+    /// account's label. The alias goes before the title in the text they
+    /// make, so that typing it counts as the start of a text (D551).
+    fn push(&mut self, to: Destination, kind: PlaceKind, title: Text, words: [&str; 2]) {
         let name = fold(&title.drawn);
-        let mut found_by = name.clone();
-        for more in words.iter().filter(|w| !w.is_empty()) {
-            found_by.push(u32::from(' '));
-            found_by.extend(fold(more));
+        let [alias, label] = words;
+        let mut found_by = fold(alias);
+        for more in [name.clone(), fold(label)] {
+            if !(found_by.is_empty() || more.is_empty()) {
+                found_by.push(u32::from(' '));
+            }
+            found_by.extend(more);
         }
         self.to.push(to);
         self.titles.push(title);
@@ -146,10 +155,42 @@ impl Places {
         });
     }
 
+    /// Puts the places in `order`, which names each once.
+    fn arrange(&mut self, order: &[usize]) {
+        let mut all: Vec<_> = std::mem::take(&mut self.to)
+            .into_iter()
+            .zip(std::mem::take(&mut self.titles))
+            .zip(std::mem::take(&mut self.facts))
+            .map(Some)
+            .collect();
+        for at in order {
+            if let Some(((to, title), facts)) = all.get_mut(*at).and_then(Option::take) {
+                self.to.push(to);
+                self.titles.push(title);
+                self.facts.push(facts);
+            }
+        }
+    }
+
     /// The places for `query`, as places in [`Self::get`], the first to
     /// show first.
     pub(crate) fn order(&self, query: &str) -> Vec<usize> {
-        switcher_order(&fold(query.trim()), &self.facts, &self.been, self.here)
+        let query = fold(query.trim());
+        // What is matched follows the sign that narrows the list.
+        let matched = match query.first() {
+            Some(sign) if [u32::from('#'), u32::from('@')].contains(sign) => &query[1..],
+            _ => &query[..],
+        };
+        let facts: Vec<Place> = self
+            .facts
+            .iter()
+            .map(|place| Place {
+                name: unmarked(matched, &place.name),
+                words: unmarked(matched, &place.words),
+                ..*place
+            })
+            .collect();
+        switcher_order(&query, &facts, &self.been, self.here)
     }
 
     /// The same places without those `keep` does not name.
@@ -212,7 +253,6 @@ impl Workspace {
     /// (D112, D370).
     pub(super) fn places(&self) -> Places {
         let mut places = Places::default();
-        let mut rooms: HashMap<(usize, RoomKey), usize> = HashMap::new();
         let live = self.live_accounts();
         for account in &live {
             let account = *account;
@@ -233,18 +273,35 @@ impl Workspace {
                 } else {
                     PlaceKind::Room
                 };
-                rooms.insert((account, entry.room), places.to.len());
                 places.push(
                     Destination::Room(account, entry.room),
                     kind,
                     room_title(&entry.name).into(),
-                    &[alias(entry), &model.label],
+                    [alias(entry), &model.label],
                 );
                 if let Some(facts) = places.facts.last_mut() {
-                    (facts.unread, facts.mentions) = entry_marks(entry);
+                    let marks = entry_marks(model, entry);
+                    (facts.unread, facts.mentions) = (marks.unread, marks.mentions > 0);
                 }
             }
         }
+        // The rooms of all accounts together, the last written in first, so
+        // that this decides between two that fit equally well (D551).
+        let mut latest: Vec<usize> = (0..places.to.len()).collect();
+        latest.sort_by_key(|at| match places.to.get(*at) {
+            Some(Destination::Room(account, room)) => {
+                Reverse(self.inbox.last_active(*account, *room))
+            }
+            _ => Reverse(0),
+        });
+        places.arrange(&latest);
+        let rooms = places.to.iter().zip(0..);
+        let rooms: HashMap<(usize, RoomKey), usize> = rooms
+            .filter_map(|(to, at)| match to {
+                Destination::Room(account, room) => Some(((*account, *room), at)),
+                _ => None,
+            })
+            .collect();
         let mut panels: HashMap<u64, usize> = HashMap::new();
         for account in live {
             let Some(model) = self.accounts.get(account) else {
@@ -255,7 +312,7 @@ impl Workspace {
                     Destination::Space(account, space.space),
                     PlaceKind::Space,
                     room_title(&space.name).into(),
-                    &[&model.label],
+                    ["", &model.label],
                 );
             }
         }
@@ -275,13 +332,13 @@ impl Workspace {
                 Destination::Panel(panel.raw()),
                 PlaceKind::Panel,
                 title,
-                &[&label],
+                ["", &label],
             );
         }
         for kind in ViewKind::OFFERED {
             if self.layout.find(kind.key()).is_none() {
                 let title = kind.title().to_owned().into();
-                places.push(Destination::View(kind), PlaceKind::View, title, &[]);
+                places.push(Destination::View(kind), PlaceKind::View, title, [""; 2]);
             }
         }
         let at = |context: u64| {
@@ -413,6 +470,15 @@ impl Workspace {
         model.rooms.iter().find(|r| r.room == room)
     }
 
+    /// The marks of a place that is a room, an invitation's dot too.
+    fn place_marks(&self, to: Destination) -> Option<RoomBadge> {
+        let Destination::Room(account, _) = to else {
+            return None;
+        };
+        let model = self.accounts.get(account)?;
+        Some(entry_marks(model, self.place_entry(to)?))
+    }
+
     /// What a place says it is, beside its name; nothing for a room.
     fn place_kind(to: Destination, entry: Option<&RoomEntry>) -> &'static str {
         match to {
@@ -435,8 +501,10 @@ impl Workspace {
                     .accounts
                     .get(account)
                     .map_or("", |a| a.name(Reader::Tree));
-                match self.place_entry(to) {
-                    Some(e) => entry_label(name, entry_badge(e), membership_mark(e), label),
+                match self.accounts.get(account).zip(self.place_entry(to)) {
+                    Some((model, e)) => {
+                        entry_label(name, entry_badge(model, e), membership_mark(e), label)
+                    }
                     None if matches!(to, Destination::Space(..)) => {
                         format!("{name}, space, as {label}")
                     }
@@ -455,7 +523,7 @@ impl Workspace {
     pub(crate) fn render_place(&self, places: &Places, to: Destination, title: &Text) -> Div {
         let t = &self.tokens;
         let entry = self.place_entry(to);
-        let badge = entry.map(entry_badge);
+        let marks = self.place_marks(to);
         let invited = entry.and_then(membership_mark);
         let (picture, account): (AnyElement, _) = match to {
             Destination::Room(account, room) => {
@@ -512,11 +580,12 @@ impl Workspace {
                 (holder.into_any_element(), None)
             }
         };
-        let unread = badge.filter(|b| b.unread);
+        // An invitation has its word in place of the dot.
+        let unread = marks.filter(|b| b.unread && invited.is_none());
         let address = places
             .namesake(to)
             .then(|| entry.map_or_else(String::new, |e| e.address.clone()));
-        let calls = entry.is_some_and(entry_calls);
+        let calls = marks.is_some_and(|b| b.unread);
         let several = self.live_accounts().len() > 1;
         let marker = account
             .filter(|_| several)
@@ -561,9 +630,9 @@ impl Workspace {
             .children(invited.map(|mark| self.word_pill(mark)))
             .children(unread.map(|b| {
                 if b.count > 0 {
-                    self.count_pill(b.count, b.mentions > 0)
+                    self.count_pill(b.count, true)
                 } else {
-                    self.unread_dot(b.mentions > 0)
+                    self.unread_dot()
                 }
             }))
             .child(

@@ -23,13 +23,14 @@ use super::identity::Element;
 use super::inbox::{Line, filter_name};
 use super::key_tip::Words;
 use super::keys_mark::wedge;
+use super::nav_style::LatestLine;
 use super::{PanelKind, Workspace, id_draw, labels};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::Reader;
 use crate::assets::{Icon, MONO, icon};
 use crate::notify::actions::{
-    CancelMarkAll, ConfirmMarkAll, FilterArg, MarkAllRead, MarkRead, OpenInbox, Select, SetFilter,
-    SplitArg, SplitSelected, ToggleRead, WriteSelected,
+    CancelMarkAll, ConfirmMarkAll, FilterArg, MarkAllRead, MarkRead, Select, SetFilter, SplitArg,
+    SplitSelected, ToggleInbox, ToggleRead, WriteSelected,
 };
 use crate::scroll::scroll_bar;
 use crate::theme::{RADIUS_CONTROL, scaled};
@@ -428,7 +429,7 @@ impl Workspace {
         if marking {
             said.push("marking it read".to_owned());
         }
-        said.extend(latest.clone());
+        said.extend(latest.as_ref().map(LatestLine::said));
         said.push(model.label.clone());
         let several = self.live_accounts().len() > 1;
         let named = self.identity(Element::RoomListName, entry.face.seed);
@@ -472,10 +473,9 @@ impl Workspace {
             div()
                 .flex_1()
                 .min_w_0()
-                .truncate()
                 .text_size(scaled(12.))
                 .text_color(t.text_muted)
-                .children(latest.map(crate::emoji::text))
+                .children(latest.map(|line| line.draw(&format!("inbox-{p}-latest-{key}"))))
                 .into_any_element(),
         );
         if invited {
@@ -661,10 +661,13 @@ impl Workspace {
             ),
         };
         let ink = if waiting > 0 { t.text } else { t.text_muted };
-        self.status_button("inbox", label, |_, window, cx| {
-            window.dispatch_action(Box::new(OpenInbox), cx);
-        })
-        .tooltip(self.key_tip(Words::say("Inbox"), None, Box::new(OpenInbox)))
+        self.status_view_button(
+            "inbox",
+            label,
+            "Inbox",
+            ViewKind::Notifications,
+            Box::new(ToggleInbox),
+        )
         .child(icon(Icon::Inbox, 13.).text_color(ink))
         .when(waiting > 0, |d| {
             d.child(self.count_pill(waiting as u64, mention))

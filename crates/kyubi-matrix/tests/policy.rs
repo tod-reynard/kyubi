@@ -9,7 +9,8 @@
 //! (`kyubi_matrix::account`), so this crate is its caller. The rule the
 //! answers are compared with is written apart from the core's: the system
 //! kyubi runs on is the one the markers name while detection is on and a
-//! plain one while it is off, and NP-5 is then read off that system.
+//! plain one while it is off, and NP-5 is then read off that system. And of
+//! onion homeservers written with a dot after them (NP-10, D822).
 
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::{Environment, UrlParts, env_in_force, policy_check};
@@ -147,4 +148,61 @@ fn np9_detection_off_allows_the_tor_policy_on_tails() {
     assert!(!off.refusals.tor_over_tor);
     assert_eq!(off.preselection, NetworkPolicy::Direct);
     assert_eq!(off.homeserver_accepted, on.homeserver_accepted);
+}
+
+/// D822: an onion homeserver written with a dot after its name starts under
+/// no policy, with either scheme, and not when a harness lists it either;
+/// any other host is judged with a dot as it is without. The texts go through
+/// `url_parts`, as an account's do.
+#[test]
+fn an_onion_homeserver_with_a_dot_after_it_never_starts() {
+    let hosts = [
+        "name.onion",
+        "NAME.Onion",
+        "sub.name.onion",
+        "example.org",
+        "onion.example",
+    ];
+    let mut started = 0;
+    for (policy, scheme, host) in POLICIES
+        .into_iter()
+        .flat_map(|p| ["http", "https"].map(|s| (p, s)))
+        .flat_map(|(p, s)| hosts.map(|h| (p, s, h)))
+    {
+        let proxy = match policy {
+            NetworkPolicy::Proxy => Some(url("socks5h", "127.0.0.1", Some(1080))),
+            NetworkPolicy::TorExternal => Some(url("socks5h", "127.0.0.1", Some(9050))),
+            NetworkPolicy::Tor | NetworkPolicy::Direct => None,
+        };
+        let starts = |dots: &str, listed: bool| {
+            let text = format!("{scheme}://{host}{dots}");
+            let parts = || kyubi_matrix::account::url_parts(&text, "homeserver").expect("a URL");
+            let harness = if listed { vec![parts()] } else { Vec::new() };
+            policy_check(
+                &parts(),
+                policy,
+                proxy.as_ref(),
+                false,
+                Environment::Plain,
+                false,
+                NetworkPolicy::Tor,
+                &harness,
+            )
+            .may_start
+        };
+        let onion = host.to_ascii_lowercase().ends_with(".onion");
+        for listed in [false, true] {
+            let plain = starts("", listed);
+            started += u32::from(plain);
+            for dots in [".", ".."] {
+                assert_eq!(
+                    starts(dots, listed),
+                    plain && !onion,
+                    "{policy:?} {scheme}://{host}{dots}, listed: {listed}"
+                );
+            }
+        }
+    }
+    // Not refused for another reason throughout.
+    assert!(started > 20, "{started}");
 }
