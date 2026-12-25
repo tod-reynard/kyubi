@@ -1763,7 +1763,8 @@ that every other statement named. What that means in kyubi:
   between own accounts), 49 (sending to several rooms), 82 (image
   previews), 86 (copied text: a masked spoiler is never copied as text),
   111 (person panel: PV-1 to PV-4, what is asked of the homeserver about
-  a person, and PV-8 to PV-12 and PV-16, which devices are said to
+  a person, PV-18 to PV-22, which other accounts are looked through and
+  what each asks, and PV-8 to PV-12 and PV-16, which devices are said to
   read), 92 (profiles: PF-1, what launch connects, and PF-15, capture
   during a switch), 106 (identity reset), 98 (adding an account: AA-1 to
   AA-3, what an add undoes and leaves on the server, AA-7 to AA-9, the

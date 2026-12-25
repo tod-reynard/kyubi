@@ -55,8 +55,9 @@
 //! does to a text, its caret and the registers, and the counts outside text
 //! ([`vim`]).
 //! For the panel of one person: what it asks the homeserver, which rooms are
-//! mutual, whether a device reads what the account sends, and where a long
-//! text is cut ([`person`]).
+//! mutual, whether a device reads what the account sends, where a long text is
+//! cut, and which rooms and names it takes from the profile's other accounts
+//! ([`person`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
 //! their order and how many are avatars ([`readers`]). For an account's
 //! identity reset: which call comes next, and that the old key backup is
