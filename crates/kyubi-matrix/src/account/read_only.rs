@@ -20,7 +20,7 @@
 //! made private and never refused.
 //!
 //! What the setting lets go into a room is then put to
-//! [`Identities::check`]: a member's changed identity may hold it back
+//! `Identities::check`: a member's changed identity may hold it back
 //! (D871, `super::identities`).
 
 use kyubi_core::identity_change::Outgoing;

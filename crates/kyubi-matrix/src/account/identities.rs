@@ -5,7 +5,7 @@
 //! ([D870 to D873](../../../../docs/architecture.md#decision-records);
 //! [accounts-and-crypto.md](../../../../docs/accounts-and-crypto.md#when-somebodys-identity-changes)).
 //!
-//! One task of the account ([`Watch`]) reads the identity of everybody the
+//! One task of the account (`Watch`) reads the identity of everybody the
 //! SDK follows once after a start, and of each person again whose identity
 //! the SDK says is new or changed, and those of a room's members it did not
 //! follow then. From the store alone: nothing here asks the homeserver, but

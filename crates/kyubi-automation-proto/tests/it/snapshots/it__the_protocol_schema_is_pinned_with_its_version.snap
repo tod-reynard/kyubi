@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 71,
+  "protocol_version": 72,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -953,6 +953,18 @@ expression: schema
                 ],
                 "default": null
               },
+              "identity": {
+                "description": "What the room says of its members' changed identities, until it\nis settled (protocol 72).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/IdentitySnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "completion": {
                 "description": "The composer's completion menu, while it is open (protocol 51).",
                 "anyOf": [
@@ -1490,6 +1502,18 @@ expression: schema
                 "anyOf": [
                   {
                     "$ref": "#/$defs/UnsentSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "identity": {
+                "description": "What the room says of its members' changed identities, until it\nis settled (protocol 72).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/IdentitySnapshot"
                   },
                   {
                     "type": "null"
@@ -2485,6 +2509,11 @@ expression: schema
               "recovery_entry_open": {
                 "description": "Whether the recovery-key field is open (never its value).",
                 "type": "boolean"
+              },
+              "replaced": {
+                "description": "Whether the account's own identity was replaced elsewhere, until\nthe user settles it (protocol 72).",
+                "type": "boolean",
+                "default": false
               },
               "recovery_task": {
                 "description": "The latest recovery command: `setting_up`, `set_up`,\n`setup_failed`, `recovering`, `recovered` or `recovery_failed`.",
@@ -3546,6 +3575,31 @@ expression: schema
           "what",
           "failure",
           "retried"
+        ]
+      },
+      "IdentitySnapshot": {
+        "description": "What a panel's room says of its members' changed identities (D870,\nprotocol 72).",
+        "type": "object",
+        "properties": {
+          "change": {
+            "description": "`reset`, `broken` or `lapsed`.",
+            "type": "string"
+          },
+          "people": {
+            "description": "How many people it is about.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "holds": {
+            "description": "Whether nothing encrypted is sent into the room meanwhile.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "change",
+          "people",
+          "holds"
         ]
       },
       "CompletionSnapshot": {
