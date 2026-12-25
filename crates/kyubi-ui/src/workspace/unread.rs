@@ -166,7 +166,7 @@ impl Workspace {
             .get(account)
             .is_some_and(|m| m.handle.command(Command::Unread(asked)).is_ok());
         if !sent {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -204,7 +204,9 @@ impl Workspace {
                         this.go_to_linked(account, room, Some(event), window, cx);
                     }
                     Ok(None) => this.status = Some("No unread messages".into()),
-                    Err(_gone) => this.status = Some("Refused: the account has stopped".into()),
+                    Err(_gone) => {
+                        this.status = Some("Refused: the account is not connected".into());
+                    }
                 }
                 cx.notify();
             });

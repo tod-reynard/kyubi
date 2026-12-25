@@ -4182,6 +4182,11 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | Fixed: kyubi's own protocol identifiers | None by default: no kyubi-specific event type, account-data type or unstable identifier. A feature that needs one, such as settings sync ([Q18](open-questions.md#for-the-user)), is off and says so when turned on | n/a | n/a | D23 |
 | `privacy.timing.startup_delay_max_secs` | `30` | application | replace | D11 (P) |
 | `privacy.timing.within_profile` | `false` | account | replace | D134 (D) |
+| `privacy.timing.apart` | empty | application | replace | D596 (P) |
+| `privacy.timing.apart_min_minutes` | `5` | application | replace | D596 (P) |
+| `privacy.timing.apart_max_minutes` | `30` | application | replace | D596 (P) |
+| `accounts.start_mode` | `auto` | account | replace | D595 (P) |
+| `accounts.idle_pause_minutes` | `0` | account | replace | D595 (P) |
 | `privacy.url_previews.server` | `false`; never requested in encrypted rooms whatever the value | room | replace\* | P |
 | `privacy.url_previews.client_fetch` | `false`; not in the first release | account | tighten-only\* | P |
 | `privacy.url_previews.render_bundled` | `true`; images follow `privacy.media.autoload` | room | replace | P |

@@ -406,7 +406,9 @@ impl Workspace {
             cx.notify();
             return;
         };
-        self.open_room(account, room, OpenKind::Target, window, cx);
+        self.for_a_notification(|this| {
+            this.open_room(account, room, OpenKind::Target, window, cx);
+        });
         self.data_revision += 1;
         cx.notify();
     }

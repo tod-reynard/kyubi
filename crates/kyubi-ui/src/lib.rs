@@ -83,6 +83,7 @@ pub mod syntax;
 pub mod theme;
 pub mod unlock;
 pub mod views;
+mod waking;
 pub mod which_key;
 pub mod widgets;
 pub mod workspace;
@@ -94,7 +95,7 @@ use gpui::{App, AppContext, WindowHandle, WindowOptions};
 use gpui_component::{Root, TitleBar};
 
 pub use stage::Stage;
-pub use workspace::{ActionAnswer, Workspace};
+pub use workspace::{ActionAnswer, Workspace, start_mode};
 
 use thiserror as _;
 use tracing as _;

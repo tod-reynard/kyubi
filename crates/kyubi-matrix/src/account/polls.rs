@@ -359,7 +359,7 @@ pub enum PollError {
     #[error("the send was not checked")]
     NoPermit,
     /// The actor has stopped.
-    #[error("the account actor has stopped")]
+    #[error("the account is not connected")]
     Gone,
 }
 

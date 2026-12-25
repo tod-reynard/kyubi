@@ -735,7 +735,7 @@ impl Workspace {
             .is_some_and(|m| m.handle.command(command).is_ok());
         if !sent {
             self.acting.question = None;
-            self.status = Some(StatusLine::refused("Refused: the account has stopped"));
+            self.status = Some(StatusLine::refused("Refused: the account is not connected"));
             self.sync_focus(window, cx);
             return;
         }

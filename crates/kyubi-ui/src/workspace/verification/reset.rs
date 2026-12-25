@@ -231,7 +231,7 @@ impl Workspace {
         };
         let (done, answer) = key_loss_reply();
         if model.handle.command(Command::ReadKeyLoss { done }).is_err() {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -359,7 +359,7 @@ impl Workspace {
             .command(Command::ResetIdentity { by_user, done })
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -373,7 +373,7 @@ impl Workspace {
                 match outcome {
                     Ok(Ok(())) => {}
                     Ok(Err(e)) => this.command_failed(account, &format!("Refused: {e}")),
-                    Err(_) => this.status = Some("Refused: the account has stopped".into()),
+                    Err(_) => this.status = Some("Refused: the account is not connected".into()),
                 }
                 this.data_revision += 1;
                 cx.notify();
@@ -393,7 +393,7 @@ impl Workspace {
             .command(Command::RenewRecoveryKey { done })
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }

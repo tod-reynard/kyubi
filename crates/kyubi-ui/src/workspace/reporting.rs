@@ -118,7 +118,7 @@ fn outcome_text(outcome: Result<Result<(), ReportError>, impl Sized>) -> String 
     match outcome {
         Ok(Ok(())) => "Report sent to your homeserver".to_owned(),
         Ok(Err(e)) => format!("Report not sent: {e}"),
-        Err(_) => "Report not sent: the account has stopped".to_owned(),
+        Err(_) => "Report not sent: the account is not connected".to_owned(),
     }
 }
 
@@ -446,7 +446,7 @@ impl Workspace {
         window.focus(&handle, cx);
         if !sent {
             self.status = Some(StatusLine::refused(
-                "Report not sent: the account has stopped",
+                "Report not sent: the account is not connected",
             ));
             cx.notify();
             return;

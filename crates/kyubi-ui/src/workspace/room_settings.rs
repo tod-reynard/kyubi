@@ -157,7 +157,7 @@ pub(super) fn in_words(
     match answer {
         Ok(Ok(())) => Ok(()),
         Ok(Err(e)) => Err(format!("Refused: {e}")),
-        Err(_gone) => Err("Refused: the account has stopped".to_owned()),
+        Err(_gone) => Err("Refused: the account is not connected".to_owned()),
     }
 }
 

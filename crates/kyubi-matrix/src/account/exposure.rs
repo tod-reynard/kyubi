@@ -21,6 +21,7 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use kyubi_core::privacy_audit::devices::{self, DeviceSeen, Renewed};
 use kyubi_core::privacy_audit::{DeviceName, name_kind};
 use matrix_sdk::Client;
 use matrix_sdk::ruma::api::client::device::Device;
@@ -217,37 +218,35 @@ fn device(id: &str, name: Option<&str>, own: &[String]) -> OwnDevice {
 
 /// The homeserver's list of devices, brought up to date with what the
 /// account's own store heard since: `then` is what the store had when the
-/// homeserver was asked, and `now` what it has. A device the store no longer
-/// has was signed out, one that is new to it was signed in, and a name or a
-/// signature that changed there is the newer one. The store knows no device
-/// without keys, so the list's own stay.
+/// homeserver was asked, and `now` what it has. Which devices those are, and
+/// where the signature and the name of each come from, the core decides
+/// (PD-15, PD-16).
 #[must_use]
 pub fn renewed(listed: &[OwnDevice], then: &[OwnDevice], now: &[OwnDevice]) -> Vec<OwnDevice> {
-    let find = |all: &'_ [OwnDevice], key: u64| all.iter().position(|device| device.key == key);
-    let mut devices = Vec::with_capacity(listed.len());
-    for device in listed {
-        let before = find(then, device.key).and_then(|at| then.get(at));
-        let after = find(now, device.key).and_then(|at| now.get(at));
-        let mut device = device.clone();
-        match (before, after) {
-            (Some(_), None) => continue,
-            (None, None) => {}
-            (before, Some(after)) => {
+    let seen = |all: &[OwnDevice]| -> Vec<DeviceSeen> {
+        let seen = all.iter().map(|device| DeviceSeen {
+            key: device.key,
+            named: device.named,
+        });
+        seen.collect()
+    };
+    let devices = devices::renewed(&seen(listed), &seen(then), &seen(now));
+    let devices = devices.into_iter().filter_map(|device| match device {
+        Renewed::New { at } => now.get(at).cloned(),
+        Renewed::Listed { at, signed, named } => {
+            let mut device = listed.get(at)?.clone();
+            if let Some(after) = signed.and_then(|at| now.get(at)) {
                 device.signed = after.signed;
-                if before.is_some_and(|before| before.named != after.named) {
-                    device.name.clone_from(&after.name);
-                    device.named = after.named;
-                    device.kind = after.kind;
-                }
             }
+            if let Some(after) = named.and_then(|at| now.get(at)) {
+                device.name.clone_from(&after.name);
+                device.named = after.named;
+                device.kind = after.kind;
+            }
+            Some(device)
         }
-        devices.push(device);
-    }
-    let new = now
-        .iter()
-        .filter(|device| find(then, device.key).is_none() && find(listed, device.key).is_none());
-    devices.extend(new.cloned());
-    devices
+    });
+    devices.collect()
 }
 
 /// The devices the store knows, this one first, then by name; none where it

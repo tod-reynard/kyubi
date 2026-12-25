@@ -118,6 +118,14 @@ pub(super) enum For {
     Circuits,
     /// The connection it had, after a change left it stopped.
     AsBefore,
+    /// To rest, since the user paused it (D594).
+    Pause,
+    /// To rest, since it was unused (D595).
+    PauseUnused,
+    /// To end its rest, since the user connected it.
+    Connect,
+    /// To end its rest, since the user turned to it.
+    TurnedTo,
 }
 
 impl For {
@@ -127,7 +135,43 @@ impl For {
             Self::Change => "Reconnecting the account the new way",
             Self::Circuits => "Reconnecting the account through new Tor circuits",
             Self::AsBefore => "Reconnecting the account the way it was connected before",
+            Self::Pause => "The account is paused until you connect it",
+            Self::PauseUnused => "The account is paused: you have not used it for a while",
+            Self::Connect | Self::TurnedTo => "Connecting the account",
         }
+    }
+
+    /// What it says instead where the account goes on resting.
+    const fn words_at_rest(self) -> &'static str {
+        match self {
+            Self::Change => "Saved. The account is paused, and uses this once you connect it",
+            Self::Circuits => "The account is paused, and gets new circuits once you connect it",
+            _ => self.words(),
+        }
+    }
+
+    /// What it says where the registry could not be written; none for what
+    /// writes nothing of a pause there.
+    const fn words_unsaved(self) -> Option<&'static str> {
+        match self {
+            Self::Pause => Some(
+                "The account is paused, but that could not be saved: the next start of Kyubi \
+                 does not know of it",
+            ),
+            Self::Connect => Some(
+                "The account connects, but that could not be saved: it is paused again when \
+                 Kyubi starts next",
+            ),
+            Self::Change | Self::Circuits | Self::AsBefore | Self::PauseUnused | Self::TurnedTo => {
+                None
+            }
+        }
+    }
+
+    /// Whether the account may be left stopped by it, with a connection that
+    /// is not the one the user asked for (AE-3).
+    const fn may_be_held(self) -> bool {
+        matches!(self, Self::Change | Self::Circuits | Self::AsBefore)
     }
 }
 
@@ -137,6 +181,12 @@ pub(super) struct Next {
     pub(super) handle: Arc<dyn AccountHandle>,
     pub(super) policy: Policy,
     pub(super) state: AccountState,
+    /// Whether the user lets the account connect.
+    pub(super) enabled: bool,
+    /// Whether a change of its connection keeps it stopped.
+    pub(super) held: bool,
+    /// Whether the registry does not hold that.
+    pub(super) unsaved: bool,
 }
 
 /// Why account manager and status line say nothing was changed.
@@ -156,12 +206,19 @@ fn refusal(why: NoRestart) -> &'static str {
             "Refused: that is no address of a proxy, such as socks5h://127.0.0.1:9050"
         }
         NoRestart::NoAccount => "Refused: the list of accounts could not be read",
+        NoRestart::Held => {
+            "Refused: the account's new connection could not be saved. Change its connection \
+             again, or connect it as before"
+        }
     }
 }
 
 /// What the status line says of an account that is not connected again.
 const STAYED_STOPPED: &str = "The account is not connected: its new connection could not be \
      saved, and Kyubi did not go back to the old one";
+
+/// What it says of one that could not be listed again.
+const NOT_LISTED: &str = "The account is not connected: the list of accounts could not be read";
 
 /// How soon a change must be asked for again to be done although something
 /// is still being sent, as for a profile that is disconnected.
@@ -264,6 +321,42 @@ impl Workspace {
         Ok(())
     }
 
+    /// Has account `index` rest, or ends its rest, as `why` says (D594,
+    /// D595).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::reroute`].
+    pub(super) fn replace_actor(
+        &mut self,
+        index: usize,
+        why: For,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), SharedString> {
+        if self.account_changes(index) {
+            return Err(refusal(NoRestart::Refused(RestartRefusal::Busy)).into());
+        }
+        #[cfg(test)]
+        self.rests.asked.push((index, why));
+        let model = self.accounts.get(index).filter(|a| !a.removed);
+        let handle = Arc::clone(&model.ok_or("Refused: no such account")?.handle);
+        let manager = cx
+            .try_global::<AccountsGlobal>()
+            .map(|global| Arc::clone(&global.0))
+            .ok_or("Refused: no account manager in this build")?;
+        let inputs = self.restart_inputs(index, None, cx);
+        let seeds = Box::new(kyubi_matrix::storage::keys::random_seed);
+        let answer = if matches!(why, For::Pause | For::PauseUnused) {
+            drop(self.save_drafts_now(cx));
+            // Settings that cannot be read keep nobody connected.
+            manager.pause(handle, why == For::Pause, inputs.unwrap_or_default(), seeds)
+        } else {
+            manager.connect(handle, inputs?, seeds)
+        };
+        self.await_restart(index, why, answer.map_err(refusal)?, cx);
+        Ok(())
+    }
+
     /// Whether account `index` is being changed, so that nothing else may
     /// change it.
     pub(super) fn account_changes(&self, index: usize) -> bool {
@@ -331,10 +424,19 @@ impl Workspace {
                 events,
                 state,
                 network,
+                enabled,
+                held,
+                unsaved,
                 ..
             }) = row
             else {
-                let _gone = this.update(cx, |this, cx| this.stayed_stopped(index, cx));
+                let _gone = this.update(cx, |this, cx| {
+                    if why.may_be_held() {
+                        this.stayed_stopped(index, cx);
+                    } else {
+                        this.not_listed(index, cx);
+                    }
+                });
                 return;
             };
             let unheard = handle.clone();
@@ -343,6 +445,9 @@ impl Workspace {
                 handle: Arc::new(handle),
                 policy: network.kind(),
                 state,
+                enabled,
+                held,
+                unsaved,
             };
             if this
                 .update(cx, |this, cx| this.take_over(index, next, cx))
@@ -379,10 +484,24 @@ impl Workspace {
     pub(super) fn stayed_stopped(&mut self, index: usize, cx: &mut Context<'_, Self>) {
         self.reroutes.running.remove(&index);
         self.reroutes.stopped.insert(index);
-        if let Some(model) = self.accounts.get_mut(index) {
+        if let Some(model) = self.accounts.get_mut(index)
+            && model.state != AccountState::Paused
+        {
             model.state = AccountState::Stopped;
         }
         self.status = Some(StatusLine::failed(STAYED_STOPPED));
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Account `index` was to rest or to connect, and nothing was listed for
+    /// it: its actor has ended.
+    fn not_listed(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+        self.reroutes.running.remove(&index);
+        if let Some(model) = self.accounts.get_mut(index) {
+            model.state = AccountState::Stopped;
+        }
+        self.status = Some(StatusLine::failed(NOT_LISTED));
         self.data_revision += 1;
         cx.notify();
     }
@@ -391,7 +510,12 @@ impl Workspace {
     /// it has.
     pub(super) fn take_over(&mut self, index: usize, next: Next, cx: &mut Context<'_, Self>) {
         self.reroutes.running.remove(&index);
-        self.reroutes.stopped.remove(&index);
+        if next.held {
+            self.reroutes.stopped.insert(index);
+        } else {
+            self.reroutes.stopped.remove(&index);
+        }
+        self.rests.listed(index, next.enabled, next.unsaved);
         if self.accounts.get(index).is_none_or(|a| a.removed) {
             // The account left the window meanwhile: nobody else would stop
             // what was started for it.
@@ -422,8 +546,21 @@ impl Workspace {
         }
         // `network.require_tor` speaks up again for the connection it has.
         self.tor_told.remove(&acct);
-        self.ask_again(index, cx);
-        self.notice = Some(next.why.words().into());
+        // One that rests has nobody to ask, and the window shows what it
+        // had.
+        let starts = next.state == AccountState::Starting;
+        if starts {
+            self.ask_again(index, cx);
+        }
+        let unsaved = next.why.words_unsaved().filter(|_| next.unsaved);
+        self.notice = Some(if let Some(words) = unsaved {
+            StatusLine::failed(words)
+        } else if starts {
+            next.why.words().into()
+        } else {
+            next.why.words_at_rest().into()
+        });
+        self.look_whether_unused(index, cx);
         // The setting may have come on while the account was between its
         // two actors, whatever became of its connection (NP-4).
         self.stop_accounts_without_tor(cx);

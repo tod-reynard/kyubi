@@ -24,11 +24,15 @@
 //! something is not known, nothing connects.
 pub mod apart;
 
-use crate::account_state::{AccountState, EdgeModel};
+use crate::account_state::{
+    AccountState, EdgeModel, after_pause, after_resume, after_sign_in, after_stop, at_restore,
+};
 #[cfg(verus_only)]
 use crate::account_state::{
-    spec_after_pause, spec_after_resume, spec_after_sign_in, spec_after_stop, spec_at_restore,
-    spec_edge, spec_syncs_or_sends,
+    lemma_an_edge_neither_rests_nor_starts, lemma_as9_where_an_account_starts,
+    lemma_as12_pause_and_resume, lemma_as14_the_store_is_kept_only_after_a_soft_sign_out,
+    lemma_states_told_apart, spec_after_pause, spec_after_resume, spec_after_sign_in,
+    spec_after_stop, spec_at_restore, spec_edge, spec_syncs_or_sends,
 };
 use crate::profiles::Phase;
 use vstd::prelude::*;
@@ -324,9 +328,19 @@ pub fn begin(enabled: bool, mode: StartMode, keys: bool) -> (begin: Begin)
         begin is Starts <==> enabled && mode is Auto && keys,
         begin is Locked <==> enabled && mode is Auto && !keys,
 {
-    // The stub of the frozen spec: every account rests.
-    let _ = (enabled, mode, keys);
-    Begin::Rests(Resting::ByHand)
+    if !enabled {
+        return Begin::Rests(Resting::ByHand);
+    }
+    match mode {
+        StartMode::Auto => if keys {
+            Begin::Starts
+        } else {
+            Begin::Locked
+        },
+        StartMode::Paused => Begin::Rests(Resting::EachTime),
+        StartMode::OnDemand => Begin::Rests(Resting::UntilTurnedTo),
+        StartMode::Unread => Begin::Rests(Resting::ModeUnread),
+    }
 }
 
 impl Begin {
@@ -340,9 +354,15 @@ impl Begin {
             state is Locked <==> self is Locked,
             spec_syncs_or_sends(state) <==> self is Starts,
     {
-        // The stub of the frozen spec: every account rests.
-        let _ = self;
-        AccountState::Paused
+        let state = match self {
+            Begin::Starts => AccountState::Starting,
+            Begin::Locked => AccountState::Locked,
+            Begin::Rests(_) => AccountState::Paused,
+        };
+        proof {
+            lemma_states_told_apart(state);
+        }
+        state
     }
 }
 
@@ -369,9 +389,21 @@ pub fn connects(
         cause is FocusFell || cause is WindowRestored || cause is WindowActivated
             || cause is Notification || cause is PointerOver || cause is Timer ==> !yes,
 {
-    // The stub of the frozen spec: nothing connects.
-    let _ = (phase, state, enabled, mode, cause);
-    false
+    if !matches!(phase, Phase::Active) || !matches!(state, AccountState::Paused) {
+        return false;
+    }
+    match cause {
+        Cause::Connect => true,
+        Cause::FocusMoved | Cause::PanelOpened | Cause::Chosen => {
+            enabled && matches!(mode, StartMode::OnDemand)
+        },
+        Cause::FocusFell
+        | Cause::WindowRestored
+        | Cause::WindowActivated
+        | Cause::Notification
+        | Cause::PointerOver
+        | Cause::Timer => false,
+    }
 }
 
 /// CW-4. Decides how an account stands after an act: its next state, by
@@ -411,9 +443,33 @@ pub fn after_act(state: AccountState, enabled: bool, act: Act) -> (after: Standi
                 && same_device) ==> after.state == state
         },
 {
-    // The stub of the frozen spec: nothing changes.
-    let _ = act;
-    Standing { state, enabled }
+    proof {
+        lemma_states_told_apart(state);
+    }
+    match act {
+        Act::PausedByHand => Standing { state: after_pause(state), enabled: false },
+        Act::PausedByItself => Standing { state: after_pause(state), enabled },
+        Act::Connected { keys } => Standing { state: after_resume(state, keys), enabled: true },
+        Act::SignedIn { same_device } => {
+            proof {
+                lemma_as14_the_store_is_kept_only_after_a_soft_sign_out(state, same_device);
+            }
+            // A login that is not refused starts an account that did not run.
+            let starts = match state {
+                AccountState::SignedOut | AccountState::Locked => true,
+                AccountState::SoftLoggedOut => same_device,
+                AccountState::Starting
+                | AccountState::WaitingForTor
+                | AccountState::Syncing
+                | AccountState::Offline
+                | AccountState::Error
+                | AccountState::Paused
+                | AccountState::Unsupported
+                | AccountState::Stopped => false,
+            };
+            Standing { state: after_sign_in(state, same_device), enabled: enabled || starts }
+        },
+    }
 }
 
 /// CW-18. Decides the state of an account that is restarted in its place, once
@@ -444,9 +500,17 @@ pub fn after_restart(phase: Phase, state: AccountState, keys: bool) -> (next: Ac
         },
         spec_syncs_or_sends(next) ==> next is Starting && phase is Active,
 {
-    // The stub of the frozen spec: every account rests.
-    let _ = (phase, state, keys);
-    AccountState::Paused
+    let stopped = after_stop(state);
+    let next = if matches!(phase, Phase::Active) && matches!(stopped, AccountState::Stopped) {
+        at_restore(true, keys)
+    } else {
+        stopped
+    };
+    proof {
+        lemma_states_told_apart(state);
+        lemma_states_told_apart(next);
+    }
+    next
 }
 
 /// CW-6. Decides whether an account pauses by itself, or when to look again.
@@ -492,9 +556,38 @@ pub fn idle(facts: IdleFacts) -> (step: IdleStep)
             &&& !facts.focused && facts.now - facts.last_use >= after ==> ms == 60_000
         },
 {
-    // The stub of the frozen spec: no account pauses by itself.
-    let _ = facts;
-    IdleStep::Never
+    proof {
+        lemma_states_told_apart(facts.state);
+    }
+    let may_pause = match facts.state {
+        AccountState::Starting
+        | AccountState::WaitingForTor
+        | AccountState::Syncing
+        | AccountState::Offline
+        | AccountState::Error
+        | AccountState::Locked => true,
+        AccountState::Paused
+        | AccountState::Unsupported
+        | AccountState::SoftLoggedOut
+        | AccountState::SignedOut
+        | AccountState::Stopped => false,
+    };
+    let minutes = facts.limit_minutes.unwrap_or(0);
+    if !may_pause || !matches!(facts.mode, StartMode::OnDemand) || minutes == 0 {
+        return IdleStep::Never;
+    }
+    let limit = u64::from(minutes) * 60_000;
+    let after = limit + facts.seed % (limit / 4 + 1);
+    let unused = facts.now.saturating_sub(facts.last_use);
+    if facts.focused {
+        IdleStep::LookIn(limit)
+    } else if unused < after {
+        IdleStep::LookIn(after - unused)
+    } else if facts.busy {
+        IdleStep::LookIn(BUSY_LOOK_MS)
+    } else {
+        IdleStep::Pause
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -667,6 +760,8 @@ pub proof fn lemma_cw1_auto_starts_as_an_entry_does(enabled: bool, mode: StartMo
         // are not told apart by their state, but by this answer.
         enabled ==> spec_begin(enabled, mode, keys) != Begin::Rests(Resting::ByHand),
 {
+    lemma_as9_where_an_account_starts(enabled, keys);
+    lemma_as9_where_an_account_starts(false, keys);
 }
 
 /// CW-3. A paused account that connects starts as AS-12's resume starts it.
@@ -684,6 +779,8 @@ pub proof fn lemma_cw3_connecting_is_a_resume(
         },
         spec_syncs_or_sends(state) ==> !spec_connects(phase, state, enabled, mode, cause),
 {
+    lemma_states_told_apart(state);
+    lemma_what_the_users_acts_give(state);
 }
 
 /// CW-18. A restart is a stop and then a start where the account ran. It
@@ -710,6 +807,187 @@ pub proof fn lemma_cw18_a_restart_is_no_connect(phase: Phase, state: AccountStat
         spec_after_restart(Phase::Active, AccountState::Unsupported, true) is Unsupported,
         spec_after_restart(Phase::Stopping, AccountState::Syncing, true) is Stopped,
 {
+    lemma_what_a_restart_gives(phase, state, keys);
+    lemma_what_a_restart_gives(phase, spec_after_stop(state), keys);
+    lemma_what_a_restart_gives(phase, spec_after_pause(state), keys);
+    lemma_what_the_users_acts_give(state);
+    lemma_what_a_restart_gives(Phase::Active, AccountState::Paused, true);
+    lemma_what_a_restart_gives(Phase::Active, AccountState::Syncing, true);
+    lemma_what_a_restart_gives(Phase::Active, AccountState::WaitingForTor, true);
+    lemma_what_a_restart_gives(Phase::Active, AccountState::Error, false);
+    lemma_what_a_restart_gives(Phase::Active, AccountState::Stopped, true);
+    lemma_what_a_restart_gives(Phase::Active, AccountState::Locked, true);
+    lemma_what_a_restart_gives(Phase::Active, AccountState::SoftLoggedOut, true);
+    lemma_what_a_restart_gives(Phase::Active, AccountState::Unsupported, true);
+    lemma_what_a_restart_gives(Phase::Stopping, AccountState::Syncing, true);
+}
+
+/// What the user's pause, *Connect* and login make of each state.
+proof fn lemma_what_the_users_acts_give(state: AccountState)
+    ensures
+        spec_after_pause(state) == (if state is SoftLoggedOut || state is SignedOut {
+            state
+        } else {
+            AccountState::Paused
+        }),
+        spec_after_resume(state, true) == (if state is Paused {
+            AccountState::Starting
+        } else {
+            state
+        }),
+        spec_after_resume(state, false) == (if state is Paused {
+            AccountState::Locked
+        } else {
+            state
+        }),
+{
+    lemma_states_told_apart(state);
+    lemma_as12_pause_and_resume(state, true);
+    lemma_as12_pause_and_resume(state, false);
+    lemma_as9_where_an_account_starts(true, true);
+    lemma_as9_where_an_account_starts(true, false);
+}
+
+/// What a restart in its place makes of each state.
+proof fn lemma_what_a_restart_gives(phase: Phase, state: AccountState, keys: bool)
+    ensures
+        spec_after_restart(phase, state, keys) == (if !spec_syncs_or_sends(state) && !(
+        state is Stopped) {
+            state
+        } else if !(phase is Active) {
+            AccountState::Stopped
+        } else if keys {
+            AccountState::Starting
+        } else {
+            AccountState::Locked
+        }),
+        !spec_syncs_or_sends(state) <==> state is Locked || state is Paused || state is Unsupported
+            || state is SoftLoggedOut || state is SignedOut || state is Stopped,
+{
+    lemma_states_told_apart(state);
+    lemma_as9_where_an_account_starts(true, keys);
+}
+
+/// CW-5. What one event does to an account, whichever it is: what starts it,
+/// what brings it to rest, to be locked or stopped, and what the registry
+/// holds then.
+proof fn lemma_what_an_event_does(held: Held, event: Event)
+    ensures
+        ({
+            let after = spec_happens(held, event);
+            &&& after.active == (held.active && !(event is ProfileDisconnected)
+                || event is ProfileConnected)
+            // The registry.
+            &&& after.enabled && !held.enabled ==> spec_users_word(event) && held.active
+            &&& held.enabled && !after.enabled
+                ==> event is PausedByHand
+            // What starts it.
+            &&& spec_syncs_or_sends(after.state) && !spec_syncs_or_sends(held.state) ==> {
+                &&& after.active
+                &&& match event {
+                    Event::ProfileConnected { mode, keys } => !held.active && held.enabled
+                        && mode is Auto && keys,
+                    Event::Caused { mode, cause, keys } => held.state is Paused && keys && (
+                    cause is Connect || held.enabled && mode is OnDemand && spec_turned_to(cause)),
+                    Event::SignedIn { .. } => held.state is SignedOut || held.state is SoftLoggedOut
+                        || held.state is Locked,
+                    Event::Moved(edge) => edge is Unlocked && held.state is Locked,
+                    Event::Restarted { keys } => held.state is Stopped && keys,
+                    _ => false,
+                }
+            }
+            // What brings one that did not run to be locked or stopped.
+            &&& after.state is Stopped && !(held.state is Stopped) ==> spec_syncs_or_sends(
+                held.state,
+            )
+            &&& after.state is Locked && !(held.state is Locked) ==> match event {
+                Event::ProfileConnected { mode, .. } => held.enabled && mode is Auto,
+                Event::Caused { mode, cause, .. } => cause is Connect || held.enabled
+                    && mode is OnDemand,
+                Event::Restarted { .. } => held.state is Stopped || spec_syncs_or_sends(held.state),
+                _ => false,
+            }
+            // What starts one, or would, is on the registry.
+            &&& after.active && (spec_may_pause(after.state) || after.state is Stopped)
+                ==> after.enabled || held.active && !held.enabled && (spec_may_pause(held.state)
+                || held.state is Stopped)
+            // What brings one to rest, or changes it, while it runs.
+            &&& spec_syncs_or_sends(held.state) && held.active ==> {
+                &&& after.state is Paused ==> event is PausedByHand || event is Looked
+                    && event->Looked_0.mode is OnDemand
+                &&& after != held ==> event is PausedByHand || event is ProfileDisconnected
+                    || event is Looked || event is Restarted || event is Moved
+                &&& event matches Event::Restarted { keys: true } ==> after.state is Starting
+            }
+        }),
+{
+    let after = spec_happens(held, event);
+    lemma_states_told_apart(held.state);
+    lemma_states_told_apart(after.state);
+    lemma_what_the_users_acts_give(held.state);
+    match event {
+        Event::SignedIn { same_device } => {
+            lemma_as14_the_store_is_kept_only_after_a_soft_sign_out(held.state, same_device);
+        },
+        Event::Restarted { keys } => {
+            lemma_what_a_restart_gives(spec_phase_of(held), held.state, keys);
+        },
+        Event::Moved(edge) => if !(edge is Pause || edge is Resume || edge is SignedIn) {
+            lemma_an_edge_neither_rests_nor_starts(held.state, edge);
+        },
+        _ => {},
+    }
+}
+
+/// CW-5. An account the registry has as paused, and that neither runs nor
+/// would once it is unlocked or restarted, stays so under every event but the
+/// user's own word.
+proof fn lemma_one_that_rests_rests_on(held: Held, event: Event)
+    requires
+        !held.enabled,
+        !spec_syncs_or_sends(held.state) && !(held.state is Locked) && !(held.state is Stopped),
+        !spec_users_word(event),
+    ensures
+        ({
+            let after = spec_happens(held, event);
+            &&& !after.enabled
+            &&& !spec_syncs_or_sends(after.state)
+            &&& !(after.state is Locked) && !(after.state is Stopped)
+        }),
+{
+    lemma_what_an_event_does(held, event);
+}
+
+/// CW-5. What a run without the user's own word, and under modes that rest,
+/// keeps of an account that rests: it does not run, and where its profile
+/// does it is neither locked nor stopped.
+proof fn lemma_no_event_connects_under_a_mode_that_rests(held: Held, events: Seq<Event>)
+    requires
+        !spec_syncs_or_sends(held.state),
+        held.active ==> held.state is Paused,
+        forall|i: int|
+            0 <= i < events.len() ==> spec_mode_rests(#[trigger] events[i]) && !spec_users_word(
+                events[i],
+            ),
+    ensures
+        ({
+            let after = spec_happened(held, events);
+            &&& !spec_syncs_or_sends(after.state)
+            &&& after.active ==> !(after.state is Locked) && !(after.state is Stopped)
+        }),
+    decreases events.len(),
+{
+    if events.len() > 0 {
+        let before = events.drop_last();
+        assert forall|i: int| 0 <= i < before.len() implies spec_mode_rests(#[trigger] before[i])
+            && !spec_users_word(before[i]) by {
+            assert(before[i] == events[i]);
+        }
+        lemma_no_event_connects_under_a_mode_that_rests(held, before);
+        let last = events[events.len() - 1];
+        assert(spec_mode_rests(last) && !spec_users_word(last));
+        lemma_what_an_event_does(spec_happened(held, before), last);
+    }
 }
 
 /// CW-5. An account the user paused neither syncs nor sends again before the
@@ -732,6 +1010,20 @@ pub proof fn lemma_cw5_a_pause_by_hand_lasts(held: Held, events: Seq<Event>)
         }),
     decreases events.len(),
 {
+    let paused = spec_happens(held, Event::PausedByHand);
+    lemma_what_the_users_acts_give(held.state);
+    lemma_states_told_apart(paused.state);
+    if events.len() > 0 {
+        let before = events.drop_last();
+        assert forall|i: int| 0 <= i < before.len() implies !spec_users_word(
+            #[trigger] before[i],
+        ) by {
+            assert(before[i] == events[i]);
+        }
+        lemma_cw5_a_pause_by_hand_lasts(held, before);
+        assert(!spec_users_word(events[events.len() - 1]));
+        lemma_one_that_rests_rests_on(spec_happened(paused, before), events.last());
+    }
 }
 
 /// CW-5. An account whose mode is `paused`, or cannot be read, does not
@@ -750,6 +1042,7 @@ pub proof fn lemma_cw5_paused_waits_for_the_user(held: Held, events: Seq<Event>)
         !spec_syncs_or_sends(spec_happened(held, events).state),
     decreases events.len(),
 {
+    lemma_no_event_connects_under_a_mode_that_rests(held, events);
 }
 
 /// CW-5. Everything that starts an account: its profile, under `auto` and
@@ -775,6 +1068,7 @@ pub proof fn lemma_cw5_what_starts_an_account(held: Held, event: Event)
             _ => false,
         },
 {
+    lemma_what_an_event_does(held, event);
 }
 
 /// CW-5. The registry and the state agree: where a profile runs, an account
@@ -791,6 +1085,8 @@ pub proof fn lemma_cw5_what_runs_is_enabled(held: Held, event: Event)
                 ==> after.enabled
         }),
 {
+    lemma_what_an_event_does(held, event);
+    lemma_states_told_apart(spec_happens(held, event).state);
 }
 
 /// CW-5. One that runs under `paused`, `auto` or a mode that cannot be read
@@ -818,6 +1114,7 @@ pub proof fn lemma_cw5_one_that_runs_stays(held: Held, event: Event)
             event,
         ).state is Starting,
 {
+    lemma_what_an_event_does(held, event);
 }
 
 /// CW-5. What an `on-demand` account does over a day, event by event.
@@ -880,6 +1177,14 @@ pub proof fn lemma_cw5_a_day_in_values(quiet: IdleFacts)
             &&& spec_happens(rests, Event::PausedByHand) == kept
         }),
 {
+    lemma_what_the_users_acts_give(AccountState::Paused);
+    lemma_what_the_users_acts_give(AccountState::Starting);
+    lemma_what_the_users_acts_give(AccountState::Locked);
+    lemma_states_told_apart(AccountState::Starting);
+    lemma_an_edge_neither_rests_nor_starts(AccountState::Locked, EdgeModel::Unlocked);
+    lemma_an_edge_neither_rests_nor_starts(AccountState::Paused, EdgeModel::Unlocked);
+    lemma_what_a_restart_gives(Phase::Active, AccountState::Paused, true);
+    lemma_what_a_restart_gives(Phase::Active, AccountState::Starting, true);
 }
 
 /// CW-4 and CW-5. An account that is signed out, event by event: a pause by
@@ -914,6 +1219,12 @@ pub proof fn lemma_cw4_signed_out_in_values()
             ) == (Held { enabled: true, state: AccountState::Starting, active: true })
         }),
 {
+    let out = AccountState::SoftLoggedOut;
+    lemma_what_the_users_acts_give(out);
+    lemma_states_told_apart(out);
+    lemma_what_a_restart_gives(Phase::Active, out, true);
+    lemma_as14_the_store_is_kept_only_after_a_soft_sign_out(out, true);
+    lemma_as14_the_store_is_kept_only_after_a_soft_sign_out(out, false);
 }
 
 /// CW-6. A look on time finds it: an account that nobody used since, whose
@@ -1002,6 +1313,15 @@ pub proof fn lemma_cw6_idle_in_values(facts: IdleFacts)
             IdleFacts { limit_minutes: Some(u32::MAX), last_use: 0, now: u64::MAX, ..facts },
         ) is Pause,
 {
+    lemma_states_told_apart(AccountState::Syncing);
+    lemma_states_told_apart(AccountState::WaitingForTor);
+    lemma_states_told_apart(AccountState::Paused);
+    lemma_states_told_apart(AccountState::SignedOut);
+    assert(spec_extra_ms(1, 1_800_000) == 1) by (compute);
+    assert(spec_extra_ms(7, 1_800_000) == 7) by (compute);
+    assert(spec_extra_ms(123_456, 1_800_000) == 123_456) by (compute);
+    assert(spec_extra_ms(450_000, 1_800_000) == 450_000) by (compute);
+    assert(spec_extra_ms(450_001, 1_800_000) == 0) by (compute);
 }
 
 } // verus!

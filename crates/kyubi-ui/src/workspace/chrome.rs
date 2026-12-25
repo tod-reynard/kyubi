@@ -253,7 +253,10 @@ impl Workspace {
         // One field in two halves: where to go, and what to do. In a window
         // with no room for its keys beside the bar's ends the halves keep
         // their words, and their tooltips say the keys.
-        let room = window.viewport_size().width / window.rem_size() * 16.;
+        // Where Kyubi decorates the window, a shadow stands around the frame.
+        let shadow = gpui_component::window_paddings(window);
+        let room = window.viewport_size().width - shadow.left - shadow.right;
+        let room = room / window.rem_size() * 16.;
         let roomy = room >= BAR_ENDS * 2. + BAR_FIELD * 0.9;
         let docks: Vec<_> = [
             dock(Region::Left, Side::Left, Icon::Sidebar, "Left dock"),
@@ -276,7 +279,8 @@ impl Workspace {
         let crowded = bar_is_crowded(
             room,
             (chip.is_some(), !resting),
-            docks.len() + 1,
+            // The settings', and the dashboard's, which may hold a number.
+            docks.len() + 2,
             (own_left.is_some(), own_right.is_some()),
         );
         let half = |id: &'static str, label: &'static str, action: Box<dyn Action>| {
@@ -392,6 +396,7 @@ impl Workspace {
                             .flex()
                             .flex_row()
                             .gap(scaled(3.))
+                            .children((!resting).then(|| self.render_privacy_button()))
                             .children((!resting).then(|| {
                                 self.icon_button(
                                     "kyubi.bar.settings".to_owned(),

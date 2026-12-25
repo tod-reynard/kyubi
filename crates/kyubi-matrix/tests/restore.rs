@@ -287,8 +287,8 @@ pub(crate) fn run(test: impl Future<Output = ()>) {
 }
 
 /// AS-9: every entry is listed in `order`, in the state the core gives it.
-/// An entry that is not enabled is paused and its keys are not read; an
-/// enabled one without its keys is locked. Neither has an actor, so its
+/// An entry that is not enabled is paused, and its keys give its user ID and
+/// nothing else (D597); an enabled one without its keys is locked. Neither has an actor, so its
 /// handle refuses commands. Only the starting account gets a wait.
 #[test]
 fn as9_entries_start_paused_locked_or_starting_and_only_starting_ones_wait() {
@@ -302,9 +302,6 @@ fn as9_entries_start_paused_locked_or_starting_and_only_starting_ones_wait() {
         let paused = account(&store, &book, NetworkPolicy::Direct, true);
         drop(book);
         pause_entry(&store, &temp, paused);
-        let reads_before = store.reads_of(SecretName::StoreKey(paused))
-            + store.reads_of(SecretName::Session(paused));
-
         let manager = manager(&temp, &store, &[]);
         let mut listed: Vec<Restored> = step(
             "the restore lists",
@@ -327,11 +324,11 @@ fn as9_entries_start_paused_locked_or_starting_and_only_starting_ones_wait() {
             ],
             "listed in order, each where at_restore says"
         );
+        let named: Vec<bool> = listed.iter().map(|r| r.user_id.is_some()).collect();
         assert_eq!(
-            store.reads_of(SecretName::StoreKey(paused))
-                + store.reads_of(SecretName::Session(paused)),
-            reads_before,
-            "a paused account's keys are not read"
+            named,
+            [true, false, true],
+            "a paused account has its name, a locked one has none to read"
         );
         for restored in &mut listed[1..] {
             assert_eq!(
@@ -968,6 +965,7 @@ fn a_waiting_account_never_starts_after_a_disconnect_or_a_quit() {
                 max_secs: 3,
                 spread: HashSet::from([acct]),
                 accounts: HashMap::from([(acct, direct())]),
+                modes: None,
             };
             // 1 s before it starts, and 3 s before it would stop.
             let listed = step(

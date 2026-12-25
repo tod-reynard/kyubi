@@ -475,7 +475,7 @@ impl Workspace {
         let command = Command::Quotes(QuoteCommand::Press { quote, done });
         let model = self.accounts.get(account);
         if model.is_none_or(|model| model.handle.command(command).is_err()) {
-            self.refuse("Refused: the account has stopped", cx);
+            self.refuse("Refused: the account is not connected", cx);
             return;
         }
         cx.spawn(async move |this, cx| {

@@ -178,7 +178,7 @@ use actions::For;
 const LOOK: Duration = Duration::from_secs(60);
 
 /// Said where the account's actor no longer answers.
-const STOPPED: &str = "Refused: the account has stopped";
+const STOPPED: &str = "Refused: the account is not connected";
 
 /// The hour that "until morning" means, 08:00 (D340).
 const MORNING: i8 = 8;

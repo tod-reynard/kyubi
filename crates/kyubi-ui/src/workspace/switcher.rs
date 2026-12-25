@@ -20,6 +20,7 @@ use gpui::{
     Action, AnyElement, App, ClickEvent, Context, Div, FontWeight, ParentElement as _, Styled as _,
     Window, div, prelude::*,
 };
+use kyubi_core::connect_when::Cause;
 use kyubi_core::layout::{Axis, OpenKind, Side};
 use kyubi_core::switcher::{Place, PlaceKind, switcher_order};
 use kyubi_core::thread_rules::RoomBadge;
@@ -410,6 +411,7 @@ impl Workspace {
                 if self.nav.account != account {
                     self.browse_account(account, cx);
                 }
+                self.turned_to(account, Cause::Chosen, cx);
                 self.browse_tab(Tab::Space(space), cx);
             }
             Destination::Panel(raw) => self.activate_panel(raw, window, cx),

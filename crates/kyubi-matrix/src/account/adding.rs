@@ -1064,6 +1064,7 @@ impl Kept {
         }
         let (handle, pending, events) = prepare(adding.acct);
         let state = StateCell::starting(pending.events());
+        adding.shared.keep_state(adding.acct, state.clone());
         let start = Launch {
             acct: adding.acct,
             homeserver: self.homeserver.clone(),

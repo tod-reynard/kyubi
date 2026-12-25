@@ -38,6 +38,9 @@ use crate::capture::NOTICE;
 use crate::settings::SettingsGlobal;
 use crate::stage::{ProfileState, Stage};
 
+/// Profiles that never run together (`stage_tests/apart.rs`, D596).
+mod apart;
+
 /// A configuration directory of a test's own, removed when it is dropped,
 /// and where the accounts' settings are kept.
 pub(super) struct Config(PathBuf, Arc<MemoryVault>);
@@ -776,6 +779,7 @@ fn an_account_moves_to_another_profile_with_keys(cx: &mut TestAppContext) {
         cx,
         profile::Switch {
             name: "work".into(),
+            disconnect: Vec::new(),
         },
     );
     assert_eq!(status(&ws, cx), refused);

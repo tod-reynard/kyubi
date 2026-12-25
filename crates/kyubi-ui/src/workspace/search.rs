@@ -530,7 +530,7 @@ impl Workspace {
             .get(account)
             .is_some_and(|m| m.handle.command(Command::Search(command)).is_ok());
         if !sent {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
         }
         cx.notify();
         sent
@@ -806,7 +806,7 @@ impl Workspace {
                         this.status = Some("Refused: the message is no longer known".into());
                     }
                     Err(_gone) => {
-                        this.status = Some("Refused: the account has stopped".into());
+                        this.status = Some("Refused: the account is not connected".into());
                     }
                 }
                 cx.notify();

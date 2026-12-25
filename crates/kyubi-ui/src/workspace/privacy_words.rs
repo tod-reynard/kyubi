@@ -161,8 +161,18 @@ fn index(count: u32) -> usize {
 }
 
 fn common(what: Shared, accounts: &[usize], elsewhere: u32, about: &About<'_>) -> Said {
-    let who = names(accounts, about);
+    let ours = names(accounts, about);
     let one = accounts.len() == 1;
+    let theirs = match elsewhere {
+        1 => "an account of another profile".to_owned(),
+        n => format!("{n} accounts of other profiles"),
+    };
+    let who = match (elsewhere, one) {
+        (0, _) => ours,
+        (_, true) => format!("{ours} and {theirs}"),
+        (_, false) => format!("{ours}, and {theirs},"),
+    };
+    let one = one && elsewhere == 0;
     let (title, body, seen_by) = match what {
         Shared::Address => (
             "One address",
@@ -204,17 +214,7 @@ fn common(what: Shared, accounts: &[usize], elsewhere: u32, about: &About<'_>) -
     }
     Said {
         title: format!("{title} across profiles"),
-        body: format!(
-            "{body} So {} of another profile, which was meant to stay apart.",
-            match (what, elsewhere) {
-                (Shared::Address, 1) => "does an account".to_owned(),
-                (Shared::Address, n) => format!("do {n} accounts"),
-                (Shared::Name, 1) => "has an account".to_owned(),
-                (Shared::Name, n) => format!("have {n} accounts"),
-                (Shared::Server, 1) => "is an account".to_owned(),
-                (Shared::Server, n) => format!("are {n} accounts"),
-            }
-        ),
+        body: format!("{body} Profiles are meant to stay apart."),
         seen_by: Some(seen_by),
     }
 }
@@ -360,5 +360,41 @@ fn relaxed(accounts: &[usize], rooms_of: &[usize], in_rooms: usize, about: &Abou
         title,
         body: body.join(" "),
         seen_by: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What an account shares with one of another profile alone is said of
+    /// both: "comes from the same address" says of nobody else as whose.
+    #[test]
+    fn an_account_is_named_beside_whom_it_shares_with() {
+        let name = |account: usize| ["Ada", "Ben"][account].to_owned();
+        let about = About {
+            name: &name,
+            device: None,
+            device_name: DeviceName::Unnamed,
+            seen: None,
+            phones: 0,
+            setting: "",
+            resettable: 0,
+        };
+        let starts = |accounts: &[usize], elsewhere, start: &str| {
+            let said = common(Shared::Address, accounts, elsewhere, &about).body;
+            assert!(said.starts_with(start), "{said}");
+        };
+        starts(&[0, 1], 0, "Ada and Ben come from the same address");
+        starts(
+            &[0],
+            1,
+            "Ada and an account of another profile come from the same address",
+        );
+        starts(
+            &[0, 1],
+            2,
+            "Ada and Ben, and 2 accounts of other profiles, come from",
+        );
     }
 }

@@ -172,6 +172,7 @@ fn the_kyubi_preset_has_the_chords_of_d119() {
             ("secondary-,", "workspace::OpenSettings"),
             ("secondary-shift-a", "workspace::OpenAccountManager"),
             ("secondary-shift-m", "notifications::OpenInbox"),
+            ("secondary-shift-y", "privacy::OpenDashboard"),
             ("secondary-shift-o", "workspace::OpenLayout"),
             ("secondary-shift-h", "navigator::ShowOutside"),
             ("secondary-shift-d", "navigator::ShowDirect"),

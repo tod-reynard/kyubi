@@ -216,6 +216,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::BrowseTab { .. }
         | Command::IdentityStatus { .. }
         | Command::RefreshServerFacts { .. }
+        | Command::CountWaiting { .. }
         | Command::WatchRoomFacts { .. }
         | Command::RefreshRoomSettings
         | Command::WatchSpaceSetting { .. }

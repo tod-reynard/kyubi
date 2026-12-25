@@ -109,6 +109,9 @@ pub mod actions {
         Account,
         /// Show the account's direct chats in the navigator.
         DirectChats,
+        /// Pause the account, so that it is not connected at the same time
+        /// as the account of the other profile.
+        Pause,
     }
 
     /// Deal with the selected finding, or with one named by its number.
@@ -845,6 +848,25 @@ impl Workspace {
     /// The ways to deal with a finding, the first one first, each with the
     /// words of its button.
     pub(super) fn privacy_ways(&self, row: &Row) -> Vec<(WayArg, &'static str)> {
+        let mut ways = self.privacy_repairs(row);
+        // What two profiles have in common shows least while only one of the
+        // two accounts is connected (D594).
+        let apart = match row.finding {
+            Finding::RoomsElsewhere { .. } => true,
+            Finding::Common { elsewhere, .. } => elsewhere > 0,
+            _ => false,
+        };
+        if let (true, [index]) = (apart, &row.accounts[..])
+            && !self.rests(*index)
+            && self.can_pause(*index)
+        {
+            ways.push((WayArg::Pause, "Pause the account"));
+        }
+        ways
+    }
+
+    /// The ways that repair what a finding is about.
+    fn privacy_repairs(&self, row: &Row) -> Vec<(WayArg, &'static str)> {
         match &row.finding {
             Finding::Common {
                 what: Shared::Address,
@@ -1213,6 +1235,7 @@ impl Workspace {
                     self.open_account(index, window, cx);
                 }
             }
+            WayArg::Pause => self.pause_meant(first.map(|index| index + 1), cx),
             WayArg::DirectChats => {
                 if let Some(index) = first {
                     self.browse_account(index, cx);
@@ -1521,7 +1544,7 @@ pub struct PrivacySnap {
     pub shows_dismissed: bool,
     /// How many findings are dismissed.
     pub dismissed: usize,
-    /// How many High findings are open, which the status bar says.
+    /// How many High findings are open, which the window bar says.
     pub high: usize,
     /// The accounts of the table.
     pub accounts: Vec<PrivacyAccountSnap>,

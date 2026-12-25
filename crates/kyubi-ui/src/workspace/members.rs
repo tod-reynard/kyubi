@@ -808,7 +808,7 @@ impl Workspace {
             return;
         };
         if model.handle.command(Command::Members(command)).is_err() {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -1444,7 +1444,7 @@ impl Workspace {
             .command(Command::Members(MembersCommand::OpenChat { member, done }))
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -1463,7 +1463,9 @@ impl Workspace {
                     Ok(Err(ChatError::NoChat)) if !this.still_shows(asked.at, cx) => {}
                     Ok(Err(ChatError::NoChat)) => this.ask_member_chat(panel.raw(), member, cx),
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
-                    Err(_gone) => this.status = Some("Refused: the account has stopped".into()),
+                    Err(_gone) => {
+                        this.status = Some("Refused: the account is not connected".into());
+                    }
                 }
                 cx.notify();
             });
@@ -1537,7 +1539,7 @@ impl Workspace {
             .command(Command::Members(MembersCommand::StartChat { member, done }))
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -1565,7 +1567,9 @@ impl Workspace {
                         this.open_room(account, room, OpenKind::Target, window, cx);
                     }
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
-                    Err(_gone) => this.status = Some("Refused: the account has stopped".into()),
+                    Err(_gone) => {
+                        this.status = Some("Refused: the account is not connected".into());
+                    }
                 }
                 cx.notify();
             });

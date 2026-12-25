@@ -298,7 +298,7 @@ fn a_stopped_account_takes_no_order(cx: &mut TestAppContext) {
     cx.dispatch_action(nav::NextSort);
     let (sort, own, said) = order(&ws, cx);
     assert_eq!((sort, own), ("recent", false));
-    assert!(said.contains("the account has stopped"), "{said}");
+    assert!(said.contains("the account is not connected"), "{said}");
 }
 
 /// Where something else decides over the space's own order, the list shows
