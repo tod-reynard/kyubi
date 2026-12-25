@@ -454,22 +454,80 @@ fn a_kept_old_file_is_not_written_over() {
     assert!(first.get(lost).expect("read").is_some());
 }
 
-/// The user can go back to the old file, which opens with every key it had,
-/// and never over a key file that is there.
+/// The user can go back to the old file with its own passphrase alone, which
+/// opens every key it had, and never over a key file that is there. Whatever
+/// does not open leaves the keys to the keyring (B1050).
 #[test]
-fn the_old_file_is_put_back_by_hand() {
+fn the_earlier_passphrase_goes_back_to_the_old_file() {
     let made = installation();
-    let _nothing = put_back(made.data()).expect_err("there is no old file");
+    let back = |passphrase: &str| go_back(made.data(), passphrase.into());
+    let nothing = back(PASSPHRASE).expect_err("there is no old file");
+    assert!(matches!(nothing, KeyFileError::Io(..)));
     made.lock().expect("moved");
-    let _in_use = put_back(made.data()).expect_err("there is a key file");
+    let in_use = back(PASSPHRASE).expect_err("there is a key file");
+    assert!(matches!(in_use, KeyFileError::Exists));
     to_keyring(&made.open(), &made.keyring, made.data()).expect("back");
-    put_back(made.data()).expect("put back");
-    let store = made.open();
+
+    let stays = || old_file_left(made.data()) && !key_file_exists(made.data()).expect("looked");
+    let wrong = back("not that one").expect_err("another passphrase");
+    assert!(matches!(wrong, KeyFileError::Closed) && stays());
+    let old = made.data().join(OLD_KEYS_FILE);
+    let whole = std::fs::read(&old).expect("read");
+    std::fs::write(&old, &whole[..20]).expect("cut");
+    let damaged = back(PASSPHRASE).expect_err("a damaged file");
+    assert!(matches!(damaged, KeyFileError::Damaged) && stays());
+    std::fs::write(&old, &whole).expect("whole again");
+
+    let store = back(PASSPHRASE).expect("it opens");
     for acct in &made.accounts {
         let key = store.get(SecretName::StoreKey(*acct)).expect("read");
         assert!(key.is_some());
     }
     assert!(!old_file_left(made.data()));
+    // The next start opens the same file.
+    let _again = made.open();
+}
+
+/// An old file whose keys do not open the list of accounts is no way back.
+#[test]
+fn an_old_file_of_other_accounts_is_no_way_back() {
+    let made = installation();
+    made.lock().expect("moved");
+    to_keyring(&made.open(), &made.keyring, made.data()).expect("back");
+    let other = TempDir::new();
+    let _store = PassphraseStore::create_with(&other.0, PASSPHRASE, QUICK).expect("made");
+    std::fs::copy(other.0.join(KEYS_FILE), made.data().join(OLD_KEYS_FILE)).expect("copied");
+    let refused = go_back(made.data(), PASSPHRASE.into()).expect_err("others' keys");
+    assert!(matches!(refused, KeyFileError::Damaged));
+    assert!(!key_file_exists(made.data()).expect("looked"));
+}
+
+/// An account that was added after the move is locked once the user went
+/// back, and the keyring keeps its key and forgets the others: moving the keys
+/// there again brings it back.
+#[test]
+fn an_account_added_since_comes_back_with_the_keyring() {
+    let made = installation();
+    made.lock().expect("moved");
+    to_keyring(&made.open(), &made.keyring, made.data()).expect("back");
+    let new = SecretName::StoreKey(AcctId::new_random());
+    made.keyring.set(new, &[3; 32]).expect("an account more");
+    let store = go_back(made.data(), PASSPHRASE.into()).expect("it opens");
+    assert!(store.get(new).expect("read").is_none());
+    assert_eq!(
+        forget(&store, &made.keyring, made.data()).expect("asked"),
+        3
+    );
+    assert!(
+        made.keyring
+            .get(SecretName::StateKey)
+            .expect("read")
+            .is_none()
+    );
+    to_keyring(&store, &made.keyring, made.data()).expect("moved again");
+    let kept = made.keyring.get(new).expect("read").expect("its key");
+    assert_eq!(kept.as_slice(), [3; 32]);
+    made.assert_whole();
 }
 
 /// While the old file is kept, so is a refreshed session beside it, or a
@@ -582,7 +640,7 @@ fn a_keyring_that_does_not_open_once_costs_nothing() {
     assert_eq!(step, OldFileStep::Nothing);
     made.keyring.shut.store(true, Ordering::Relaxed);
     let unknown = see_to_old_file(Some(&made.keyring), made.data());
-    let _stopped = unknown.expect_err("a start does not go on by a guess");
+    assert!(matches!(unknown, Err(OldFileError::Silent)));
     made.keyring.shut.store(false, Ordering::Relaxed);
     assert!(old.exists() && !key_file_exists(made.data()).expect("looked"));
     assert!(made.keyring.get(new).expect("read").is_some());

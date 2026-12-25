@@ -71,12 +71,12 @@ found is answered under I or V, which would have come before it.
 | Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 5: B810, B811, B812, B813, B814 | yes for the packages, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 9: B52, B53, B54, B55, B193, B195, B472, B473, B1015 | no; `TODO.md`, "Account timing under D11's budget" |
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 18: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B570, B573, B580, B581, B620 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
-| O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 5: B16, B93, B126, B269, B350 | nightly only on macOS |
+| O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 6: B16, B93, B126, B269, B350, B1051 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 5: B24, B25, B26, B551, B653 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 8: B40, B41, B44, B45, B48, B142, B271, B326 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
 | E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 24: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B393, B405, B437, B438, B439, B550, B562, B571, B572, B583, B585, B586, B597, B730 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 7: B58, B81, B211, B407, B474, B475, B582 | in part, since 2026-12-23: `planted_tests` in `kyubi-automation`, over the endpoint's replies in sessions the core refuses and in fixture sessions; not over log lines on disk, notifications or the tree handed to the OS |
-| D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers, a kyubi already running there) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 2: B65, B800 | yes, since 2026-12-23: `start_rules_tests` in `kyubi`, over every root as plain data and, for a development build, on disk |
+| D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers, a kyubi already running there) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 3: B65, B800, B1050 | in part (not the sequences of what the start window offers), since 2026-12-23: `start_rules_tests` in `kyubi`, over every root as plain data and, for a development build, on disk |
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background; an overlay stays inside the window | 7: B56, B71, B111, B116, B120, B216, B217 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace"); overlays inside the window: the palette alone, by its own test |
 | G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths, scale factors and text sizes | texts drawn on one line have their baselines painted on one device pixel row, read from the shaped lines GPUI paints and compared exactly, never within a rounding tolerance; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does; every text of a line lies within the line's box; a gap between two texts is the same whatever their lengths; marks that hold one place in the rows of a list have their middles on one line | 9: B82, B83, B85, B86, B121, B390, B492, B588, B613 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
 | U. Hostile text | identifiers, names and room texts holding every class of character a homeserver may send: controls (a line feed, a tab, NUL, DEL, C1), bidirectional and format characters, combining marks, look-alikes, through every drawn text, tooltip and label | a drawn text or tooltip holds no control or bidirectional character from its input, and has exactly the lines its design gives it; each character the design escapes is escaped wherever it is drawn | 6: B88, B227, B244, B245, B269, B503 | in part, since 2026-12-21: `id_draw`'s tooltip tests feed a line feed, NUL, DEL and a C1 control; not over every drawn text |
@@ -10154,3 +10154,43 @@ found is answered under I or V, which would have come before it.
   `the_bars_field_covers_nothing_in_a_narrow_window` at 640 pixels, with
   the new button.
 - **Fixed by**: this entry's commit: the shadow is taken off first.
+
+### B1050. 2026-12-25, going back to a passphrase nobody has tried
+
+- **Found by**: the `shell-reviewer`, before the change landed.
+- **Where**: `kyubi-ui`'s `unlock.rs` and `kyubi-matrix`'s
+  `storage/key_move.rs`, unverified shell.
+- **What goes wrong**: where the system's keyring did not open, the
+  window's way back to the earlier key file gave that file its place
+  first and asked for its passphrase after that. Whoever had forgotten
+  it, or had lost a key file, was then asked for it at every start, even
+  with the keyring back and all keys in it. No key was lost, but only
+  moving a file by hand helped, and nothing said so.
+- **Since**: the button itself (2026-12-25), never on `master`.
+- **Would have caught it first**: random sequences of what a start and
+  its window offer, with right and wrong passphrases and a keyring that
+  opens or not, over random data roots
+  ([D](#checks-the-entries-call-for)): whatever opened the accounts
+  before a step still opens them after a step that failed.
+- **Regression test**:
+  `the_earlier_passphrase_goes_back_to_the_old_file` and
+  `a_kept_key_file_is_the_way_back_from_a_lost_keyring`.
+- **Fixed by**: this entry's commit: the file is opened under its old
+  name, and renamed once it opened.
+
+### B1051. 2026-12-25, quitting on macOS ends the accounts before the last drafts
+
+- **Found by**: the `shell-reviewer`, before the change landed.
+- **Where**: `kyubi`'s `main.rs`, the hook at quit, unverified shell.
+- **What goes wrong**: the hook that ends the accounts on macOS was
+  registered before any window's and so was polled first. A draft that
+  was only handed to its account by then was dropped: what was typed in
+  the last half second before quitting could be lost.
+- **Since**: the hook itself (2026-12-25), never on `master`.
+- **Would have caught it first**: an end-to-end test on every system
+  ([O](#checks-the-entries-call-for)) that types, quits at once and
+  starts again: the draft is there. None runs on macOS.
+- **Regression test**: none; the hook exists on macOS alone, where no
+  test starts the app.
+- **Fixed by**: this entry's commit: the accounts are ended after 150 of
+  the 200 ms that GPUI waits for its hooks.

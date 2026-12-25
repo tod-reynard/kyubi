@@ -69,6 +69,17 @@ pub enum MoveError {
     ReadBack,
 }
 
+/// The old key file was not seen to.
+#[derive(Debug, thiserror::Error)]
+pub enum OldFileError {
+    /// The keyring opens and does not say whether it holds the state key.
+    #[error("the keyring does not say whether it holds the keys")]
+    Silent,
+    /// The files could not be looked at or changed.
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}
+
 /// Why the core refuses a move, for the person who asked.
 fn refusal(why: KeyMoveRefusal) -> &'static str {
     match why {
@@ -261,13 +272,13 @@ fn retire(data: &Path) -> std::io::Result<()> {
 /// # Errors
 ///
 /// When the files cannot be looked at or changed, or the keyring opens and
-/// does not say whether it holds the state key. The start stops then: it
-/// would ask the keyring again, and might take a second answer for the truth
-/// and begin a new list of accounts.
+/// does not say whether it holds the state key. The start does not ask that
+/// keyring again: it might take a second answer for the truth and begin a new
+/// list of accounts.
 pub fn see_to_old_file(
     keyring: Option<&dyn SecretStore>,
     data: &Path,
-) -> std::io::Result<OldFileStep> {
+) -> Result<OldFileStep, OldFileError> {
     let keys_file = data.join(KEYS_FILE).try_exists()?;
     // What a key file holds is not known before its passphrase.
     let keyring = keyring.filter(|_| !keys_file);
@@ -291,7 +302,14 @@ pub fn see_to_old_file_beside(
     let _locked = store.lock_file()?;
     let place = store.is_as_on_disk()?.then_some(store as &dyn SecretStore);
     flush_name(&data.join(KEYS_FILE)).map_err(|e| KeyFileError::Io("written", e))?;
-    old_file_step(place, data, true).map_err(|e| KeyFileError::Io("deleted", e))
+    old_file_step(place, data, true).map_err(|e| {
+        let e = match e {
+            OldFileError::Io(e) => e,
+            // A store that is open answers.
+            OldFileError::Silent => std::io::Error::other(e),
+        };
+        KeyFileError::Io("deleted", e)
+    })
 }
 
 /// Whether a move to the keyring left a key file. A window that says why
@@ -301,25 +319,42 @@ pub fn old_file_left(data: &Path) -> bool {
     data.join(OLD_KEYS_FILE).try_exists().unwrap_or(true)
 }
 
-/// Puts the old key file back because the user says so, where the keyring that
-/// has the keys now is gone for good. From here on the passphrase from before
-/// the move opens kyubi, and an account that was added since is locked: its
-/// key was in the keyring alone. The caller holds the data directory's lock,
-/// and no account runs.
+/// Goes back to the old key file because the user says so, where the keyring
+/// that has the keys now is gone for good: opens it with `with`, and only then
+/// gives it the key file's name, since a key file always wins over a keyring
+/// (ST-19). An account that was added since the move is locked from here on:
+/// its key was in the keyring alone, and stays there. The copies of the file's
+/// own keys go from the keyring as after any move ([`forget`]), if it ever
+/// opens again. The caller holds the data directory's lock, and no account
+/// runs. Blocks for as long as the passphrase takes to stretch.
 ///
 /// # Errors
 ///
-/// When there is a key file, which is never written over, or no old one, or
-/// it cannot be renamed.
-pub fn put_back(data: &Path) -> std::io::Result<()> {
+/// [`KeyFileError::Exists`] when there is a key file, which is never written
+/// over; [`KeyFileError::Closed`] when `with` does not open the old one;
+/// [`KeyFileError::Damaged`] when that is no key file, or its keys do not
+/// open the list of accounts; otherwise when memory or the disk fails.
+/// Nothing was changed then.
+pub fn go_back(data: &Path, with: Unlocking<'_>) -> Result<PassphraseStore, KeyFileError> {
     let file = data.join(KEYS_FILE);
-    if file.try_exists()? {
-        return Err(std::io::ErrorKind::AlreadyExists.into());
+    if file
+        .try_exists()
+        .map_err(|e| KeyFileError::Io("looked for", e))?
+    {
+        return Err(KeyFileError::Exists);
     }
-    std::fs::rename(data.join(OLD_KEYS_FILE), &file)?;
+    let store = PassphraseStore::open_from(OLD_KEYS_FILE, data, with)?;
+    let state = store.keys().state;
+    match read_sealed(&data.join(REGISTRY_FILE), &state, Purpose::Registry) {
+        Ok(_) => {}
+        Err(SealError::Io(what, e)) => return Err(KeyFileError::Io(what, e)),
+        Err(_) => return Err(KeyFileError::Damaged),
+    }
+    write_atomically(&data.join(OWED_FILE), &[]).map_err(|e| KeyFileError::Io("written", e))?;
+    std::fs::rename(data.join(OLD_KEYS_FILE), &file).map_err(|e| KeyFileError::Io("renamed", e))?;
     // Whichever name is there after a power cut, the file is whole.
     let _tried = flush_name(&file);
-    Ok(())
+    Ok(store)
 }
 
 /// Asks the core what becomes of the old key file, and does it. `place` is
@@ -328,7 +363,7 @@ fn old_file_step(
     place: Option<&dyn SecretStore>,
     data: &Path,
     keys_file: bool,
-) -> std::io::Result<OldFileStep> {
+) -> Result<OldFileStep, OldFileError> {
     let old = data.join(OLD_KEYS_FILE);
     if !old.try_exists()? {
         return Ok(OldFileStep::Nothing);
@@ -339,9 +374,7 @@ fn old_file_step(
         None => (None, false),
     };
     if state_key.is_none() && place.is_some() {
-        return Err(std::io::Error::other(
-            "it is not known whether the keys are where they should be",
-        ));
+        return Err(OldFileError::Silent);
     }
     let step = old_keys_file_step(
         true,

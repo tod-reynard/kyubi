@@ -5623,8 +5623,9 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       process before `run` returns, so `Manager::end` in `kyubi`'s
       `main.rs`, which waits for writes that have begun, never runs
       there. *Built 2026-12-25*, read and type-checked only: an on-quit
-      hook ends them, whose one poll GPUI's 200 ms do not cut short.
-      Done when that is seen on macOS.
+      hook ends them after 150 of GPUI's 200 ms, in which the last
+      drafts are written, and one poll of it is never cut short. Done
+      when that is seen on macOS.
 
 - [ ] Privacy-first in-app AI agent ([plan](docs/plans/ai-agent.md),
       [design mockup](docs/design/mockups/workspace.html),

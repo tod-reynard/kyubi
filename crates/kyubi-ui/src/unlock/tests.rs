@@ -211,8 +211,8 @@ fn a_refused_start_asks_for_nothing(cx: &mut TestAppContext) {
 }
 
 /// Where the keyring is gone and the key file from before the move there is
-/// kept, the window asks before it goes back to it, and `enter` alone does all
-/// of it.
+/// kept, its passphrase goes back to it, and nothing before that does: the
+/// keys would be out of reach for whoever has forgotten it (B1050).
 #[gpui::test]
 fn a_kept_key_file_is_the_way_back_from_a_lost_keyring(cx: &mut TestAppContext) {
     let dir = TempDir::new();
@@ -226,14 +226,18 @@ fn a_kept_key_file_is_the_way_back_from_a_lost_keyring(cx: &mut TestAppContext) 
     assert_eq!(form(&shown, cx), Form::GoBack);
     press(actions::Back, cx);
     assert_eq!(form(&shown, cx), Form::RefuseOrGoBack);
-    assert!(
-        !key_file_exists(dir.path()).expect("a look"),
-        "it only asked"
-    );
     cx.simulate_keystrokes("enter enter");
     cx.run_until_parked();
-    assert_eq!(form(&shown, cx), Form::Enter);
+    fill(&shown, &["another one"], cx);
+    press(actions::Submit, cx);
+    assert_eq!(form(&shown, cx), Form::GoBack);
     assert_eq!(shown.opened.get(), 0);
+    assert!(
+        !key_file_exists(dir.path()).expect("a look"),
+        "the keyring still has the keys"
+    );
+    cx.executor().advance_clock(Duration::from_secs(60));
+    cx.run_until_parked();
     fill(&shown, &[passphrase], cx);
     press(actions::Submit, cx);
     assert_eq!(shown.with.get(), "file");

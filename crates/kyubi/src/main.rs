@@ -784,35 +784,43 @@ fn choose_secrets(
     let look = |e: std::io::Error| format!("could not look into the data directory: {e}");
     let own = harness.is_none();
     let keyring = keyring_of(source, dirs, own, who)?;
+    let mut opens = keyring.is_ok();
     let mut old_file = OldFileStep::Nothing;
-    if own && who == For::Start {
-        // What a move of the keys left behind, before it is asked where they
-        // are (ST-30).
-        old_file = key_move::see_to_old_file(
-            keyring
-                .as_ref()
-                .ok()
-                .map(|keyring| keyring as &dyn SecretStore),
-            &dirs.data,
-        )
-        .map_err(|e| {
-            format!(
-                "could not see to the key file that an earlier move left: {e}; nothing was changed"
-            )
-        })?;
-    }
-    let keys_file = kyubi_matrix::storage::key_file_exists(&dirs.data).map_err(look)?;
     let registry = dirs
         .data
         .join(kyubi_matrix::storage::registry::REGISTRY_FILE)
         .try_exists()
         .map_err(look)?;
+    if own && who == For::Start {
+        // What a move of the keys left behind, before it is asked where they
+        // are (ST-30).
+        let place = keyring
+            .as_ref()
+            .ok()
+            .map(|keyring| keyring as &dyn SecretStore);
+        old_file = match key_move::see_to_old_file(place, &dirs.data) {
+            Ok(step) => step,
+            // Locked, for example. The accounts' keys are in it, and it is
+            // not asked again: the window says so, and has the way back.
+            Err(key_move::OldFileError::Silent) if registry => {
+                opens = false;
+                OldFileStep::Nothing
+            }
+            Err(e) => {
+                return Err(format!(
+                    "could not see to the key file that an earlier move left: {e}; nothing was \
+                     changed"
+                ));
+            }
+        };
+    }
+    let keys_file = kyubi_matrix::storage::key_file_exists(&dirs.data).map_err(look)?;
     let choice = kyubi_core::storage::choose_secret_store(
         build,
         source,
         harness.is_some(),
         kyubi_core::storage::key_storage_at_start(wanted, registry, keys_file),
-        keyring.is_ok(),
+        opens,
         keys_file,
     );
     let secrets = match choice.store {
@@ -1193,14 +1201,17 @@ fn main() -> ExitCode {
         gpui_tokio::init_from_handle(cx, handle.clone());
         contrast::watch(cx);
         // Quitting ends the process on macOS (`terminate:`), and what follows
-        // `run` below never happens there: it is done here. GPUI polls this
-        // once every other hook has begun what it saves, and its 200 ms do not
-        // cut a poll short, so the accounts have their time.
+        // `run` below never happens there: it is done here. GPUI waits 200 ms
+        // for its hooks. The accounts write the last drafts in the first 150,
+        // and are ended then. One poll of a hook is never cut short, so that
+        // has the time it needs.
         if cfg!(target_os = "macos") {
             let left = Rc::clone(&left_in_app);
-            cx.on_app_quit(move |_| {
+            cx.on_app_quit(move |cx| {
                 let (left, writing) = (Rc::clone(&left), Rc::clone(&writing_in_app));
+                let drafts = cx.background_executor().timer(Duration::from_millis(150));
                 async move {
+                    drafts.await;
                     if let Some(manager) = left.manager.get() {
                         manager.end();
                     }
