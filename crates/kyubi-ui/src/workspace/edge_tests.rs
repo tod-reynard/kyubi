@@ -157,11 +157,15 @@ fn the_rails_and_the_status_bar_reach_the_edge(cx: &mut TestAppContext) {
 #[gpui::test]
 fn every_views_scroll_bar_is_at_the_edge(cx: &mut TestAppContext) {
     let (workspace, cx) = rooms(cx);
-    let views = [ViewKind::AccountManager, ViewKind::NewTab];
+    let views = [
+        ViewKind::AccountManager,
+        ViewKind::NewTab,
+        ViewKind::PrivacyDashboard,
+    ];
     for kind in views.into_iter().map(Some).chain([None]) {
         let group = workspace.update_in(cx, |ws, window, cx| {
             match kind {
-                Some(kind) => ws.open_view(kind, window, cx),
+                Some(kind) => ws.open_in_preview(kind.facts(), window, cx),
                 None => ws.open_verification(&verification::Open { account: Some(1) }, window, cx),
             }
             super::node_name(ws.layout.focus())
