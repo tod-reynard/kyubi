@@ -140,6 +140,10 @@
 //! For the quote over a reply: when the message it answers is asked of the
 //! homeserver, what came of it, and what is shown ([`replied`]).
 //!
+//! For received pictures and video, which a confined process of its own
+//! decodes: when it may be given a file, which of its answers are believed,
+//! and when it is asked or started again ([`decoding`]).
+//!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
 //! ([`account_state`]), device names ([`device_name`]) and the rich-text
@@ -203,6 +207,8 @@ pub mod ctl;
 pub mod custom_event;
 
 pub mod database;
+
+pub mod decoding;
 
 pub mod device_name;
 
