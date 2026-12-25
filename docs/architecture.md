@@ -885,7 +885,7 @@ message metadata. Names and shapes are safe to read, values are not.
 Separating the two lets an agent work alone on most problems and ask
 before it reads anything private.
 
-### D23. Nothing on the wire names kyubi (accepted)
+### D23. Nothing on the wire names kyubi (accepted; the key exchange amended by D720 on 2026-12-23)
 
 Supersedes D7. The owner chose, on 2026-11-29, to be as
 unfingerprintable as possible (Q69): anything that names kyubi to a
@@ -916,8 +916,9 @@ matrix-rust-sdk clients wherever the protocol allows.
 - **TLS and HTTP.** Kyubi keeps the TLS and HTTP behaviour matrix-sdk's
   default feature set produces: the same rustls configuration, the same
   `Accept-Encoding`, and no post-quantum or cipher changes of its own.
-  This answers Q105. CI asserts the headers and a ClientHello
-  fingerprint against golden values.
+  This answers Q105. (The key exchange is D720's since 2026-12-23.) CI
+  asserts the headers and a ClientHello fingerprint against golden
+  values.
 - **Protocol surface.** By default kyubi sends no kyubi-specific event
   types, account-data types or unstable identifiers. Features that need
   one, such as settings sync with its namespaced account data (Q18), are
@@ -3676,7 +3677,7 @@ navigator, be saved and restored the same way as its panels (D110).
 Reason: the owner's choice; a window should come back as it was left,
 and one profile's layout must not overwrite another's.
 
-### D119. The `kyubi` preset: one chord per app-wide action, a panel modifier, and digits by list (accepted; what it says of `vim-like` superseded by D560 on 2026-12-23)
+### D119. The `kyubi` preset: one chord per app-wide action, a panel modifier, and digits by list (accepted; the chords of rooms and of tabs by digit superseded by D860, and what it says of `vim-like` by D560, both on 2026-12-23)
 
 The owner asked on 2026-12-20 that the `kyubi` preset be vim-like only
 where it acts on what has focus, and that everything acting on the whole
@@ -11094,6 +11095,162 @@ Reason: a room that cares about this needs to find such messages without
 opening each one. Without the power to delete them, a mark would only
 point at people.
 
+### D590. The privacy dashboard: one view of what the profile's accounts give away (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for the privacy dashboard to be built, by
+its [plan](plans/privacy-dashboard.md) and the design mockup
+([design/mockups/workspace.html](design/mockups/workspace.html), the
+privacy scene).
+
+- **One view for the window's profile** (D134, D240). It lists what is
+  exposed as findings, each with who can see it, how serious it is and a
+  button that leads to the remedy. Above them stands one line per
+  account: how it reaches its homeserver, and what the homeserver says
+  it saw.
+
+- **Two sources, kept apart.** What kyubi knows by itself (settings, the
+  registry, room lists, the device names and signatures the crypto store
+  already has) is always up to date and sends nothing, so there is no
+  button to run a local audit (the mockup has one). What only the
+  homeserver knows is asked for by the user (D591). An account that was
+  not asked says so, and the view never says that nothing is exposed: it
+  says what it looked at.
+
+- **How serious** a finding is follows from who can use it
+  (**proposed**). *High*: it links accounts of two profiles, which are
+  meant to be unlinkable (D134), or says who or where the user is to
+  people outside. *Medium*: it narrows that down, or is easy to do away
+  with. *Info*: worth knowing, and may be wanted.
+
+  | Finding | Severity |
+  |---|---|
+  | Accounts of this and another profile come from one address (both direct, or one proxy) | High |
+  | An account of another profile has the same display name | High |
+  | An account of another profile is on the same homeserver | Medium |
+  | An account of another profile is in some of the same rooms | Medium |
+  | Accounts of this profile share an address, a display name, a homeserver or rooms | Info |
+  | A device's public name holds this computer's name, the user's name on it, the account's user name or its homeserver | High |
+  | A device's public name says which app or system it runs | Medium |
+  | A device has some other public name | Info |
+  | Another device was not seen for 90 days, or is not signed by the account's identity | Medium |
+  | The profile publishes a time zone, which kyubi never does | High |
+  | Email addresses or phone numbers are bound to the account | Info |
+  | Direct chats without encryption | Medium |
+  | A setting is less safe than kyubi's default, here or in single rooms | Medium |
+  | The user's own pictures say where they were taken, as far as kyubi looked at them (D580) | High |
+  | They carry only other data, such as the camera | Medium |
+  | The key pool is on for several accounts of the profile, which is the default (D46) | Info |
+
+  The mockup calls one homeserver for two accounts of one profile
+  Medium. D134 made the profile the boundary since then, so within one
+  it is Info.
+
+- **Another profile is never named.** A finding across profiles says
+  that an account of another profile is concerned, not which account nor
+  which profile: the window is one profile's, and may be on a shared
+  screen. The remedy is to act on the account that is here.
+
+- **Findings that several accounts share stand once**, with all the
+  accounts named, instead of once per pair. Shared rooms are one line
+  for the whole profile: how many rooms hold more than one of its
+  accounts, and which accounts those are.
+
+- **A device that cannot be signed** counts as not signed: a session of
+  the account that has no device keys at all, as the homeserver's list
+  shows it, is as unvouched for as one that nobody signed. Where kyubi
+  does not know the account's identity it says nothing.
+
+- **The comparison is made in memory**, between hashes, and only a
+  dismissal is written to disk, sealed (D593). An account of a profile
+  that was not active since kyubi started has no known name and rooms,
+  which the view says; its homeserver and its route are in the registry.
+
+- **What the dashboard changes itself** is a setting back to its default
+  (D592) and the published time zone. Devices, the connection and
+  encryption belong to the account manager (D540), and the buttons lead
+  there.
+
+- **The status bar** says how many High findings are open, in the
+  warning colour, and nothing at zero (**proposed**; the plan's first
+  open question). A press opens the dashboard with those findings
+  listed.
+
+- **The core decides** what is a finding, how serious it is, what a
+  dismissal covers (D593) and what the status bar counts, from numbers
+  that stand for names (`kyubi_core::privacy_audit`,
+  [verification.md §126](verification.md#126-the-privacy-audit)).
+
+Addresses, names of devices, bound addresses, user IDs and homeservers
+are drawn, and are in no label, accessibility ID, snapshot or log (D22,
+D92).
+
+### D591. The dashboard asks a homeserver only when told to, for one account at a time (accepted; the choices listed as proposed are proposed)
+
+- **Nothing on opening**, nor when a view comes back with its window.
+  The *Check* button of an account sends three requests to its own
+  homeserver: its devices (`GET /devices`), its own profile and the
+  addresses bound to it (`GET /account/3pid`). *Check all* lets the
+  accounts of the profile take turns, with the same random gaps between
+  them as "Mark all read" has (D431).
+- **An answer is kept in memory** until the account leaves the window or
+  kyubi ends, with the time it came. How long a device was not seen is
+  counted up to that time, not to now.
+- **What the homeserver last saw** is the address and the time it gives
+  for this device. The address is drawn masked until the user asks for
+  it, and is masked again when the window loses the focus
+  (**proposed**). A masked address keeps nothing of itself: the mockup's
+  first two parts of an IPv4 address name the provider, and often the
+  region. A homeserver may leave the address out or give that of its own
+  proxy, and the time may lag, which the view says.
+- **No third party is asked.** Looking up an address, and asking an
+  outside service what address it sees, come with the plan's third phase
+  and their own review (D16).
+
+### D592. A relaxed setting is one less safe than its default (accepted; the choices listed as proposed are proposed)
+
+- **Every setting with a safety order** that is tagged `privacy`,
+  `security` or `network` is compared with its default by that order
+  (SR-3). A setting registered later is covered without a change to the
+  dashboard. A setting stricter than its default is no finding, nor is a
+  default that is not the strictest value: the defaults are kyubi's own
+  recommendation, and the dashboard shows where the user left it.
+- **Per account**, as the setting resolves for the account outside any
+  room. Rooms and spaces that set a less safe value of their own are
+  counted, not named.
+- **Restore the default** undoes every place that loosens the setting
+  for the profile's accounts: a value in an account's or the profile's
+  file is taken out, and over one in the application file, or in a
+  profile this one extends, the profile gets the default as its own
+  value, so that the other profiles stay as they are (**proposed**).
+  Only a profile that extends this one follows it, as the user set it
+  up. What a policy, the command line or a session toggle holds is left,
+  and the answer says so: a toggle holds for the whole process, so
+  clearing it would reach other profiles. Rooms' own values are taken
+  out by a button of their own, since each was a choice for that room;
+  `enter` never presses that button. A room that sets such a value in
+  two places, one of them a text file or a condition, is left to the
+  user.
+
+### D593. A finding can be dismissed until it gets worse (accepted; the choices listed as proposed are proposed)
+
+- **Dismissed findings** leave the list and the status bar's count. A
+  line at the foot says how many there are and shows them again, each
+  with a button to bring it back.
+- **What a dismissal covers** is that finding for those accounts and no
+  more. It comes back when another account joins it, one of another
+  profile included, when its number grows (more bound addresses, more
+  rooms with a value of their own), when it becomes more serious, when
+  what the accounts have in common is another address, name or
+  homeserver than before, or, for a device, when its name changes or it
+  has a reason it did not have. That accounts share more rooms than
+  before, or share them with another account of another profile, does
+  not bring it back (**proposed**): that changes with every room joined.
+- **Kept with the profile's window** in the sealed `windows.enc` (D32),
+  by hashes alone: of the accounts' `acct-id`s, and of what they are
+  about, a device's ID and name, or the address, name or homeserver in
+  common. An account that is removed or moved to another profile takes
+  its dismissals with it.
+
 ### D600. How thick the icons' lines are is a setting (accepted)
 
 The owner asked on 2026-12-23 whether the thickness that
@@ -11849,6 +12006,72 @@ of D412 stands.
 Reason: the draft was written as an answer, and its author should not
 have to go and find the message again to send it.
 
+### D720. Connections offer post-quantum key exchange first, by a setting (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 that TLS prefer post-quantum key exchange
+by default instead of only offering it, and then that it be a setting.
+This amends D23, which had kept the order of matrix-sdk's default
+feature set and answered [Q105](open-questions.md#for-the-user) with no.
+The rest of D23 stands.
+
+- **What went on before.** With rustls 0.23.46 kyubi listed
+  X25519MLKEM768 last and sent a key share for X25519 alone. A server
+  that takes the first share it can use, as rustls's own did, then
+  settled on X25519 although both sides knew the hybrid (tested
+  2026-12-23).
+- **The default is rustls's own, from 0.23.49** (**proposed**):
+  X25519MLKEM768, P-384, X25519, P-256, with key shares for the first
+  two. Upstream moved while this was built. 0.23.48 (2026-12-03) puts
+  the hybrid first whatever features are on, and P-384 before the
+  256-bit curves; 0.23.49 (2026-12-11) sends the second share for P-384
+  (both read in the published source).
+- **P-384 before X25519** (**proposed**). Mozilla
+  [announced the same order for Firefox](https://blog.mozilla.org/en/mozilla/post-quantum-transition/)
+  on 2026-12-03, after this month's warnings about weaknesses in some
+  classical public-key cryptography, whose details are not public. It
+  costs no round trip with a server that has P-384, since its share is
+  sent, and one more with a server that has only X25519. Another order
+  of kyubi's own would stand out and gain nothing.
+- **`network.key_exchange`**, `post-quantum` by default, or `classical`,
+  which is the same without the hybrid (**proposed**). `classical` is
+  there for a network device that cannot take the longer first message.
+  So the hybrid is not even listed: a server that prefers it would ask
+  for its share, and the second message would be the long one (seen
+  against OpenSSL 3.5.9 on 2026-12-23, when `classical` still listed it
+  last as rustls 0.23.46 did). A profile or an account may set it
+  (D145), and a login into a profile takes the profile's from its first
+  request.
+- **On every route**: `direct`, `proxy`, `tor-external` and `tor`, for
+  everything kyubi asks a server, since one function builds every
+  client. The Tor helper's own connections to relays are arti's and stay
+  as they are.
+- **No server is lost by default.** The default offers what kyubi
+  offered before, TLS 1.2 included, so a server without the hybrid
+  connects with a classical group. `classical` loses only a server that
+  takes nothing but the hybrid.
+- **Never a silent second try with less.** Whoever can break the first
+  connection could force it. A connection that fails for its longer
+  first message fails like any other, and the setting's text names the
+  way out.
+
+The cost is to blending in. The homeserver, and whoever watches the
+connection, can tell from the first message which rustls an app has and
+which order it uses. With the default kyubi looks like matrix-rust-sdk
+apps with rustls 0.23.49, and not yet like the many with an older one:
+the lockfile of matrix-sdk 0.20.1 has 0.23.46, that of its `main` branch
+0.23.48 (both read 2026-12-23). That difference shrinks as they update.
+`classical` looks like no other app known to kyubi. An account whose
+value differs from the other accounts' can be told from them by it.
+
+This is about the connection to the server alone. Matrix's end-to-end
+encryption has no post-quantum key exchange yet, and nothing in the
+interface or the documents may suggest that messages have it.
+
+Reason: traffic recorded today can be read once its key exchange is
+broken, so waiting costs what is sent meanwhile. The hybrid is at least
+as strong as X25519 alone. Blending in with old versions is worth less
+than that.
+
 ### D760. One list holds what kyubi waits for in other projects, and a script checks it (accepted)
 
 The owner asked on 2026-12-23 for one place for all that waits on
@@ -12311,3 +12534,165 @@ The owner's answer to [Q363](open-questions.md#for-the-user) on
 Reason: a fixed bar would refuse libraries that kyubi cannot do without,
 matrix-sdk and GPUI among them, and would let through a crate that
 passes by numbers while a fault in it could do harm.
+
+### D860. The easiest digits choose tabs, and each list has keys to step through it (accepted; the choices listed as proposed are proposed)
+
+The owner wrote on 2026-12-23 that in use they open tabs for what they
+care about and reach for `alt` and a digit to switch between them, not
+to open rooms from the navigator as D119 has it, and asked whether `cmd`
+and a digit would be better on macOS. This supersedes D119's chords for
+rooms (`P-1` … `P-9`), tabs (`secondary-shift-1` … `secondary-shift-9`)
+and, on macOS, spaces (`cmd-1` … `cmd-9`).
+
+| | Windows and Linux | macOS |
+|---|---|---|
+| Tabs of the group, n-th | `alt-1` … `alt-9` | `cmd-1` … `cmd-9` |
+| … previous / next | `ctrl-pageup` / `ctrl-pagedown` | `cmd-pageup` / `cmd-pagedown` |
+| Spaces of the strip, n-th | `ctrl-1` … `ctrl-9` | `ctrl-1` … `ctrl-9` |
+| … previous / next | `alt-pageup` / `alt-pagedown` | `cmd-alt-pageup` / `cmd-alt-pagedown` |
+| Rooms the navigator lists, n-th | `alt-shift-1` … `alt-shift-9` | `ctrl-alt-1` … `ctrl-alt-9` |
+| … previous / next | `alt-shift-pageup` / `alt-shift-pagedown` | `cmd-alt-shift-pageup` / `cmd-alt-shift-pagedown` |
+| Messages, previous / next | `ctrl-up` / `ctrl-down` | `ctrl-alt-up` / `ctrl-alt-down` |
+
+- **Asked for:** the tabs' keys on Windows and Linux; keys of both kinds
+  for rooms and spaces, in some combination of modifiers; and `ctrl`
+  with an arrow doing what `escape` and then `k` or `j` do.
+- **Every preset has the keys of tabs and messages.** They take nothing
+  from `standard` on Windows and Linux. On macOS it has the tab groups
+  on `cmd` and a digit, so it takes `ctrl-alt-1` … `ctrl-alt-9` for the
+  tabs there. The keys of rooms and spaces are the `kyubi` preset's.
+- **Proposed: `cmd` and a digit for tabs on macOS, and `ctrl` for spaces
+  on every system,** so that no digit chord chooses a tab on one system
+  and a space on another. Safari has its tabs on `cmd` and a digit
+  ([Apple](https://support.apple.com/en-au/guide/safari/cpsh003/mac)).
+  macOS can switch desktops by `ctrl` and a digit, which two guides say
+  is off until the user turns it on
+  ([DeskStag](https://deskstag.com/blog/mac-desktops-shortcut),
+  [SpaceJump](https://www.getspacejump.com/guides/macos-27-spaces-shortcuts-not-working));
+  [Apple's page](https://support.apple.com/guide/mac-help/work-in-multiple-spaces-mh14112/mac)
+  states no default. Whoever has it on gives the spaces other keys.
+- **Proposed: `cmd` with the page keys on macOS.** A Mac laptop has them
+  as `fn` with an arrow, and macOS tiles windows by `fn-ctrl` and
+  `fn-ctrl-shift` with an arrow
+  ([Apple](https://support.apple.com/guide/mac-help/mchl9674d0b0/mac)),
+  so `ctrl` with a page key would not arrive. All of these pages were
+  read on 2026-12-23, and none of the chords was tried on a Mac.
+- **Proposed: a step goes from the room in view,** passes over
+  subspaces, and stops at the first and last room. Where the navigator
+  does not list the room in view, it starts at the end it comes from.
+  Spaces step as `]` and `[` do in the navigator, over the pinned tabs
+  too, and tabs wrap, as `ctrl-tab` does.
+- **Proposed: from the navigator the tab keys act on the group its rooms
+  open in,** and go there. The navigator is alone in its dock (D94), so
+  they had nothing to choose among there.
+- **Proposed: `ctrl` with an arrow takes nothing back** (where it goes
+  from the composer: D863). `escape` first clears a reply or cancels an
+  edit; the arrows leave both, and the draft, waiting in the composer.
+  On macOS Mission Control has `ctrl-up` and `ctrl-down`, so D119's
+  panel modifier takes their place.
+- **Not `ctrl-alt` with a digit on Windows or Linux,** which the owner
+  named among the combinations: on Windows it is `AltGr` (D119).
+- **Shifted digits** now choose rooms, on Windows and Linux alone, so
+  what [Q344](open-questions.md#for-the-user) leaves open on layouts
+  other than the US one no longer touches tabs, nor macOS. On a layout
+  that types its digits with `shift`, `alt-1` and `alt-shift-1` are one
+  keystroke on Windows, and it chooses the tab.
+
+Reason: the owner's choice, after using the app. The keys that are
+easiest to reach go to what is switched most.
+
+### D861. While a modifier is held, everything on screen with a key for it shows that key (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for the keys to show up while a modifier
+is held, after a delay that can be set, with an off switch of its own so
+that a delay of zero means at once; and for everything on screen that
+has a binding with that modifier, not the numbered lists alone. Holding
+`alt` puts `b` on the bottom dock's button and `1` to `9` on the tabs.
+The marks are **key badges**: hint mode (D122) labels what can be
+pressed with letters of its own and takes the keys, and a badge shows
+the binding there is and takes nothing.
+
+- **Any control whose tooltip names a key has a badge** (D170), with no
+  further work: both are given by one call. The tabs, spaces and rooms
+  that a digit chooses (D860) have one too. The key is read from the
+  keymap in force where the focus is, so a rebound key shows as rebound,
+  and a key that would act elsewhere, on another panel or behind a
+  dialog, shows nothing.
+- **The keys that need `shift` as well** show dimmer, with `⇧` before
+  the key, on what has no key with the held modifiers alone. The owner
+  asked whether they should; the coordinator proposed this answer.
+  Holding `shift` too makes them bright and takes the others away.
+- **Proposed: `shift` alone shows nothing,** since it is held to type
+  capitals and to select.
+- **Proposed: a key or a mouse button pressed with the modifier ends
+  it** until the modifiers are let go, so that `ctrl-c` shows nothing,
+  and the badges go once one of them was used. A window that is not the
+  active one shows none, so `alt-tab` leaves none behind.
+- **The settings** are `keyboard.key_badges`, on by default, and
+  `keyboard.key_badges_delay_ms`, proposed as 500 and at most 5000.
+- **What shows is the core's** (component 154): from the held modifiers
+  and an element's bindings which badge it has, and from what the window
+  hears when badges are on screen.
+
+Reason: the owner's choice. Keys that are only written in tooltips and
+the palette are learnt one at a time; these are read off the screen at
+the moment of need.
+
+### D862. `alt` with the wheel scrolls faster, `secondary` with it zooms the interface (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for `alt` with scrolling to scroll faster
+and `ctrl` with it to zoom, and chose that it always zooms the
+interface: over the image viewer too, where the wheel alone keeps
+zooming the image.
+
+- **`secondary` and a scroll** do what `secondary-+` and `secondary--`
+  do (D170), a step for each notch of a wheel, wherever the pointer is.
+  That is `cmd` on macOS, as for the keys.
+- **`alt` and a scroll** go `mouse.fast_scroll` times as far in whatever
+  is under the pointer. Proposed: 5 times, which is what VS Code's
+  `editor.fastScrollSensitivity` has by default. A factor of 1 turns it
+  off. With `shift` as well it goes sideways, as without `alt`.
+- **Proposed: `mouse.wheel_zoom`** turns the zoom off, for who keeps
+  `ctrl` pressed while scrolling and does not mean it.
+- **Proposed: a touchpad zooms a step for every 60 pixels,** the image
+  viewer's own measure. A zoom that followed the fingers would write the
+  settings file at each of them.
+- **The keys that do the same** are those of the zoom, and the page
+  keys, `ctrl-d` and `ctrl-u` for going far (D25).
+- A scroll with a modifier held counts as a use of it, so it brings no
+  key badges (D861).
+
+Reason: the owner's choice, and what browsers and editors do.
+
+### D863. The composer is left for the newest message, not for the one selected before (accepted; the choices listed as proposed are proposed)
+
+The owner found on 2026-12-23 that `escape` and then `k` goes on from
+where the selection was left, which may be pages up, while most answers
+are to one of the latest messages. They asked that `ctrl-up` from the
+composer (D860) always go to the most recent message.
+
+- **`ctrl-up` from the composer selects the newest message and shows
+  it,** wherever the messages are scrolled to. `ctrl-down` does the same
+  there. Among the messages both move by one.
+- **Proposed: `escape` selects the newest message on screen and scrolls
+  nothing.** At the end of the messages that is the newest of all, and
+  scrolled up it is one the user is looking at.
+- **Proposed: `g b` goes back** to the message that was selected before
+  (`timeline::ReturnToRow`), and pressed again to where it came from.
+  `g g` and `shift-g` remember the message they leave too. `ctrl-o` goes
+  back through panels (D494), not through one panel's messages, so it is
+  not the key.
+- **The selection stays where it is** when another panel or tab takes
+  the keys and gives them back to the messages.
+- A quote, a reply and an edit hold their message themselves and do not
+  follow the selection.
+- Threads do the same, and so does `k` on the first line in Vim's Normal
+  mode (D561), which goes where `ctrl-up` does.
+
+Where the selection goes is the core's answer as before (component 36):
+from no selection `Prev` goes to the newest row on screen (TL-18), and
+`Newest` to the last (TL-6).
+
+Reason: the owner's choice for `ctrl-up`. For `escape`, a selection that
+jumps out of sight is what they called annoying, and one that scrolls
+away from what is being read would be as well.

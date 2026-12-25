@@ -465,15 +465,15 @@ recipe for each policy:
 // Common to every policy.
 let b = reqwest::Client::builder()
     .user_agent(SDK_DEFAULT_USER_AGENT)        // D23: "matrix-rust-sdk", matrix-sdk 0.20.0's own default; a test checks it
-    .min_tls_version(reqwest::tls::Version::TLS_1_2)
+    .tls_backend_preconfigured(tls)            // since 2026-12-23 (D720): rustls's whole configuration, see below
     .referer(false)                            // reqwest's default is true
     .redirect(redirect::Policy::custom(hop))   // every hop asks kyubi-core (proposed)
     .connect_timeout(..).read_timeout(..);     // see "Timeouts" in the pitfalls
 // tor: exactly one proxy, nothing else. tor-external uses the user's host:port.
 let b = b.proxy(reqwest::Proxy::all(format!("socks5h://{u}:{p}@127.0.0.1:{port}"))?);
-// tor, tor-external, proxy (proposed, Q76): verify against locally loaded roots,
-// so the OS never fetches revocation data outside the proxy.
-let b = b.tls_certs_only(roots);
+// `tls` is TLS 1.2 and 1.3 with the key exchange order of `network.key_exchange`. For tor,
+// tor-external and proxy (proposed, Q76) it verifies against locally loaded roots, so the
+// OS never fetches revocation data outside the proxy.
 // proxy:  b.proxy(Proxy::all(user_url)?), with the URL the user entered.
 // direct: b.no_proxy()
 ```
@@ -520,7 +520,10 @@ client keeps the platform verifier; without it, it calls
 `tls_certs_only` with the Mozilla roots that `webpki-root-certs`
 bundles. `Route::Tor(PerDestination)` and `Route::UserProxy` are still
 refused (`ClientError::RouteNotWired`). Tested in
-`crates/kyubi-net/tests/route.rs`.
+`crates/kyubi-net/tests/route.rs`. Since 2026-12-23 `kyubi-net`'s
+`tls.rs` makes the same choice between the two verifiers itself, because
+reqwest ignores `tls_certs_only` and its other TLS options once it is
+handed a configuration ([D720](architecture.md#decision-records)).
 
 Cookies stay off: the `cookies` feature is not enabled. The client is
 passed to matrix-sdk with `ClientBuilder::http_client(..)`. That call
@@ -1918,7 +1921,7 @@ is open.
 | 5 | OAuth and SSO authorization page | the operating system: the browser contacts the homeserver's authorization server | TCP, outside kyubi | The real address, the browser's User-Agent and fingerprint. MAS derives a device name from that User-Agent (row 41). With a `logo_uri`, kyubi's project host would see them too, so none is set (D23; [Login without leaving Tor](#login-without-leaving-tor)). The browser's way back is a listener on `127.0.0.1`, which any local program can reach while the form waits, and whose port nobody else can take until the login ends (D311) | never opened: copy, paste back (a QR code is not built) | as `tor` | opened in the browser after a warning that it bypasses the proxy; copy, paste back | opened in the browser; copy, paste back | when the user presses the form's button for the page; and at an identity reset whose server wants an approval ([D390](architecture.md#decision-records)): the panel shows the page's address and a press opens or copies it by the link rules | D311 (built 2026-12-22) |
 | 6 | Tor bootstrap, directory, guards, bridges, pluggable transports | a third party: the Tor network | TCP; a pluggable transport may use other protocols | The real address, to the guard or bridge, by design. That Tor is in use, unless a bridge hides it. A pluggable transport reveals what its own design does, which differs per transport: snowflake, for example, also reaches a broker through a domain front, STUN servers over UDP and volunteer WebRTC proxies, and transport binaries resolve names through the system resolver (inferred; see each transport's documentation, [Q30](open-questions.md#for-the-user)) | the `kyubi-tor` helper | the user's Tor, outside kyubi | n/a | n/a | while a `tor` account runs | D5 |
 | 7 | Resolving the proxy's host name | the operating system: the system resolver | DNS, outside the proxy | The proxy's host name, to the local resolver | n/a: the host is `127.0.0.1` | warning; an IP literal avoids it | warning; an IP literal avoids it | n/a | as entered | P |
-| 8 | Certificate revocation and AIA fetches by the platform verifier | the operating system, contacting a CA | the OS's own stack | The real address, to the CA; with OCSP, the certificate and so the homeserver | prevented: local roots, `tls_certs_only` | prevented | prevented | allowed; prevented while `network.direct.ipv4_only` is on (EG-29) | fixed | P, [Q76](open-questions.md#settled-by-a-test-or-prototype) |
+| 8 | Certificate revocation and AIA fetches by the platform verifier | the operating system, contacting a CA | the OS's own stack | The real address, to the CA; with OCSP, the certificate and so the homeserver | prevented: local roots alone | prevented | prevented | allowed; prevented while `network.direct.ipv4_only` is on (EG-29) | fixed | P, [Q76](open-questions.md#settled-by-a-test-or-prototype) |
 | 9 | A link opened in the system browser | the operating system: the browser contacts a third party | outside kyubi | The real address, the browser's fingerprint, the URL and the time of the click, to the site | copy only | copy only | after a confirmation showing the full URL and warning that the browser bypasses the proxy | after a confirmation showing the full URL | per click | P |
 | 10 | Permalinks: `matrix.to` and `matrix:` | none | none | Nothing: parsed locally, never fetched; a permalink `shift-y` copies is written from the store alone, its routing servers the SDK's `Room::route` over the room's server ACL and joined members (since 2026-12-13) ([Links and permalinks](#matrix-leak-controls)) | none | none | none | none | fixed | P |
 | 11 | Client-side URL previews or oEmbed | a third party | TCP | The address or exit, the full URL, the User-Agent and the time, to the site; oEmbed adds a second provider | isolated slot | isolated slot | proxy | direct | absent; if added, off and fetched only from the composer | P |
@@ -1969,6 +1972,8 @@ is open.
 | 56 | The settings of a room or a space ([D471, D472](architecture.md#decision-records), since 2026-12-22): its name, topic, encryption, join rule, history visibility, power levels and server access list (`PUT /_matrix/client/v3/rooms/{roomId}/state/{eventType}`), each written on top of what `GET /state` just gave, and its place in the public list (`PUT /directory/list/room/{roomId}`). While a Manage view is open, the reads of these, and the room's member list (`GET /members`) where the client does not hold it, for the servers of its members. Before a server access list is written the member list is asked for again, in each room of a space it goes to. Part of row 1, listed because others see it and some of it cannot be taken back | the account's homeserver, which tells the room's other servers | TCP | To the homeserver: that the account looks at a room's settings. To the room's servers and members: what was changed, by whom and when | account slot | account slot | proxy | direct | the reads when the user opens a Manage view and when the room's settings change while it is open; an edit only when the user saves, or runs `/topic` or `/roomname` (D461, since 2026-12-23), which need no Manage view | P |
 | 57 | The account's own devices ([D543](architecture.md#decision-records), since 2026-12-23): matrix-sdk 0.20.1's `Client::devices` (`GET /_matrix/client/v3/devices`), and for an account logged in by OAuth, when the user asks for the server's account page, the metadata of its authorization server (row 1's), which name the page. The answer holds the address and the time each device was last seen with; it stays in memory, and the window shows an address only on request | the account's homeserver | TCP | To the homeserver: that the user looks at the devices, and when | account slot | account slot | proxy | direct | only by the button that lists them, or Refresh | P |
 | 58 | Signing other devices out and deactivating the account ([D543, D544](architecture.md#decision-records), since 2026-12-23): `POST /_matrix/client/v3/delete_devices` with the device IDs, and `POST /_matrix/client/v3/account/deactivate` with the user's choice whether the server hides the account's messages from people who join later, naming no identity server. Each goes out once, and once more with the account's password for each time the user gives it to the server's challenge. Part of row 1, listed because neither can be taken back. An OAuth account sends neither: its server's page is opened as row 5's is | the account's homeserver, which tells the other servers of the account's rooms | TCP | To the homeserver: which devices are ended, and the password. To the servers of the account's rooms: that the devices, or the account, are gone | account slot | account slot | proxy | direct | after a question; deactivation after a typed word | P |
+| 59 | What an account's homeserver has of it, for the privacy dashboard ([D591](architecture.md#decision-records), since 2026-12-23): its devices (`GET /_matrix/client/v3/devices`), its own profile (`GET /profile/{userId}`) and the addresses bound to it (`GET /account/3pid`) | the account's homeserver | TCP | To the homeserver: that the account looks at its own devices, profile and bound addresses, as any client's session list does | account slot | account slot | proxy | direct | only when the user presses Check; Check all lets the accounts take turns, with D431's gaps | P |
+| 60 | Taking the published time zone off the account's profile (D590, since 2026-12-23): `GET /profile/{userId}`, then `DELETE /profile/{userId}/{keyName}` for `m.tz` and for the name it had before the spec, whichever is there | the account's homeserver | TCP | To the homeserver and to whoever reads the profile: that the time zone is gone | account slot | account slot | proxy | direct | only when the user presses Remove the time zone | P |
 
 **Row 43's review (2026-12-03).** Reporting sends new content, the
 reason, but only to the account's own homeserver, so D16 asks for its
@@ -2198,6 +2203,8 @@ it.
 | 56 | `kyubi_matrix::account::room_admin::run_edits` (the one function that writes a room's settings, under the core's `EditPermit`, `LevelsPermit` or `AclPermit`), and `kyubi_matrix::account::room_admin::read`, which reads a followed room, from the actor's commands of the Manage view, and the edit alone from `/topic` and `/roomname`, on the account's own client |
 | 57 | `kyubi_matrix::account::devices::command`, from the actor's commands about devices, on the account's own client; the server's account page opens in the browser through row 5's `open_in_browser`, from the account manager |
 | 58 | `kyubi_matrix::account::deed::send` (the one function that ends a device other than this one, or the account), when the core's `step` answers with a request to send, on the account's own client with the SDK's retries off |
+| 59 | `kyubi_matrix::account::exposure::run` for a check (`Check`), on the account's own client. `Read` reads the crypto store and sends nothing |
+| 60 | `kyubi_matrix::account::exposure::run` for `ClearTimeZone`, from the same place |
 | 25 | `kyubi_matrix::account::notify::watch` (the facts of a flagged event, read from local state), `kyubi_ui::notify::init` (the process's identity, activation, and the history cleared on exit) and `kyubi_ui::notify::clear_history` (the Windows toast history); the notifier posts through GPUI's `show_system_notification` |
 | 27 | `kyubi_platform::received::write_received` (since 2026-12-22: writes a saved file and its mark from the internet, D300; kyubi opens no saved file) |
 
@@ -2547,20 +2554,48 @@ any browser. kyubi leaves every `http2_*` builder option at its default
 and never calls `http1_title_case_headers` (**decided**, D23): changing
 them would move kyubi out of the hyper population into one of its own.
 
-**TLS.** matrix-sdk 0.20 resolves rustls 0.23.46 with the aws-lc-rs
-provider. Its ClientHello offers 10 cipher suites and 11 extensions, no
-GREASE and no certificate compression, and randomizes the extension
-order. Its JA4 fingerprint, which sorts extensions, is
+**TLS.** kyubi locks rustls 0.23.49 (since 2026-12-23; matrix-sdk
+0.20.1's own lockfile has 0.23.46), with the aws-lc-rs provider. Its
+ClientHello offers 10 cipher suites and 11 extensions, no GREASE and no
+certificate compression, and randomizes the extension order. Its JA4
+fingerprint, which sorts extensions, is
 `t13d1011h2_61a7ad8aa9b6_0d308c48d2a3`: computed from source, and
 matching Thumbprint's capture of reqwest 0.13.5. Public reports show the
 same value for plain reqwest clients and for OpenAI's Codex CLI (search
 snippets only).
 
-D23 (**decided**) keeps the TLS behaviour exactly as matrix-sdk's
-default feature set produces it: the same rustls configuration and
-provider, and no post-quantum or cipher-suite changes of kyubi's own
-([Q105](open-questions.md#for-the-user), answered no). What that leaves
-kyubi able and unable to change:
+D23 (**decided**) keeps the TLS behaviour as matrix-sdk's default
+feature set produces it: the same provider, and no cipher-suite changes
+of kyubi's own. The key exchange is the exception, by
+[D720](architecture.md#decision-records) (**decided**, 2026-12-23):
+
+| `network.key_exchange` | Groups, in order | Key shares | Same as |
+|---|---|---|---|
+| **`post-quantum`** | X25519MLKEM768, P-384, X25519, P-256 | the first two | rustls 0.23.49's default |
+| `classical` | P-384, X25519, P-256 | P-384 | nothing known: rustls 0.23.49's default without the hybrid |
+
+- By default a server without the hybrid gets a classical group, so none
+  is out of reach for it. `classical` does not list the hybrid at all,
+  or a server that prefers it would ask for the long key share.
+- The server chooses. After a finished handshake rustls remembers what a
+  server took and sends only that key share next time, while the client
+  lives, so a later ClientHello can have one share where the first had
+  two. The list of groups stays the same, and a server that has gained
+  the hybrid since can still ask for it.
+- The default's ClientHello is about 1,300 bytes longer. Some old
+  network devices are known to drop one that does not fit in a single
+  packet. The connection then fails as if the server were out of reach.
+  kyubi does not try again with less, because whoever can break the
+  first connection could then force the weaker one; the setting's text
+  says what to do.
+- It protects the connection, not the messages in it: Matrix's
+  end-to-end encryption has no post-quantum key exchange yet.
+- `kyubi_net::make_http_client` sets it, for every route and from the
+  first request of a login. reqwest has no option for it, so `kyubi-net`
+  builds the whole rustls configuration (`src/tls.rs`), as reqwest
+  0.13.5 would.
+
+What else kyubi is able and unable to change:
 
 - **Cannot:** look like a browser. The ClientHello is a library
   client's, and only a different TLS stack could change that. kyubi does
@@ -2572,29 +2607,22 @@ kyubi able and unable to change:
   using the aws-lc-rs provider, which matrix-sdk's default
   `rustls-aws-lc-rs` feature selects. `ring` has its own fingerprint, no
   post-quantum key exchange, and no Matrix clients in its population.
-- **Does not enable (decided, D23):** rustls's `prefer-post-quantum`
-  feature. It is among rustls's default features, but reqwest 0.13.5,
-  hyper-rustls 0.27.10, tokio-rustls 0.26.6 and rustls-platform-verifier
-  0.7.1 all depend on rustls with `default-features = false`. matrix-sdk
-  0.20.0 has no rustls dependency of its own: it reaches rustls only
-  through reqwest's `rustls-no-provider` feature, and its default
-  `rustls-aws-lc-rs` feature turns on `reqwest/rustls` (crates.io API,
-  checked 2026-11-29). So a plain graph lacks `prefer-post-quantum`, and
-  any crate in kyubi's graph that depends on rustls with default
-  features turns it on silently. kyubi keeps the plain graph's
-  behaviour, and a `cargo tree -e features -i rustls` assertion fails if
-  feature unification adds `prefer-post-quantum`. The cost is accepted:
-  with the feature, the key shares would lead with X25519MLKEM768 and
-  avoid the HelloRetryRequest round trip that the default order likely
-  causes (inferred), which matters over Tor. JA4 would stay the same
-  either way, but the key-share order is visible in the ClientHello
-  (inferred). The `tor/` workspace's rustls already uses its default
-  features ([dependencies.md](dependencies.md)).
+- **Can, and does (decided, D720):** differ from matrix-rust-sdk apps
+  whose rustls is older than 0.23.49, by the order of the groups and the
+  key shares. JA4 leaves both out and stays the same; whoever compares
+  them can tell. That is the price of D720, and it falls as those apps
+  update: matrix-sdk's `main` branch locks 0.23.48 (read 2026-12-23),
+  which already lists the groups in this order.
+- **Rests on the rustls version, not on its features.** Up to 0.23.47
+  the feature `prefer-post-quantum` decided the order; since 0.23.48 it
+  decides nothing. A rustls update can change the default again, and the
+  golden test then fails. `classical` is the default without the groups
+  that rustls calls post-quantum, and moves with it.
 - **Certificate verification does not change the ClientHello.** The
   platform verifier reports the provider's signature schemes on every
   OS, so the OS does not leak through `signature_algorithms`. That the
-  WebPKI verifier, which `tls_certs_only` selects for Tor and proxy
-  accounts, reports the same list was inferred and is now tested: the
+  WebPKI verifier, which `kyubi-net` selects for Tor and proxy accounts,
+  reports the same list was inferred and is now tested: the
   `tor-external` client, on the bundled roots, sends the same
   ClientHello as the `direct` client (2026-12-01, below).
 - **The extension order is drawn per connection** (tested, 2026-12-01,
@@ -2605,13 +2633,13 @@ kyubi able and unable to change:
 **Test (decided by D23; details proposed).** A `kyubi-net` test captures
 the ClientHello and the request headers against a local server, under
 each network policy, and compares them with golden values: the JA4 above
-and the key-share order without `prefer-post-quantum`, the Akamai
-fingerprint above, the header names `authorization`, `content-type`,
-`accept`, `user-agent` and `accept-encoding`,
-`user-agent: matrix-rust-sdk` and `accept-encoding: gzip`. A second test
-compares `SDK_DEFAULT_USER_AGENT` with the literal in the pinned
-matrix-sdk source. `cargo tree -e features -i rustls` and `-i reqwest`
-assertions fail on unexpected features.
+and the order of groups and key shares (D720), the Akamai fingerprint
+above, the header names `authorization`, `content-type`, `accept`,
+`user-agent` and `accept-encoding`, `user-agent: matrix-rust-sdk` and
+`accept-encoding: gzip`. A second test compares `SDK_DEFAULT_USER_AGENT`
+with the literal in the pinned matrix-sdk source.
+`cargo tree -e features -i rustls` and `-i reqwest` assertions fail on
+unexpected features.
 
 *Built, 2026-12-01 (M4).* `crates/kyubi-e2e/tests/tls.rs` reads the
 first TLS record on a loopback listener and compares JA4 and the parsed
@@ -2623,8 +2651,10 @@ connecting to `localhost` and a `tor-external` client reaching
 1.2; ten cipher suites ending with the renegotiation SCSV `00ff`; eleven
 extensions; groups X25519, secp256r1, secp384r1, X25519MLKEM768; a key
 share for X25519 only, so `prefer-post-quantum` is off; ALPN `h2`,
-`http/1.1`; thirteen signature schemes. JA4 is computed in the test with
-`sha2`. The headers of a media upload are in
+`http/1.1`; thirteen signature schemes. (Since 2026-12-23 the goldens of
+`direct`, `proxy`, `tor-external` and `classical` have the groups and
+shares of the table above, D720; the JA4 is the same.) JA4 is computed
+in the test with `sha2`. The headers of a media upload are in
 `crates/kyubi-e2e/tests/golden/login-headers.txt` beside the GET and the
 login (testing-and-automation.md, layer 12). The Akamai HTTP/2
 fingerprint and the `cargo tree` feature assertions are not built.
@@ -4146,11 +4176,12 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | Fixed: third-party destinations over Tor | An isolated slot per destination host (its own credentials and reqwest client, and the helper's `per_destination` pin under `tor`), never the account's slot ([The egress decision](#the-egress-decision)) | n/a | n/a | D16 (details P) |
 | Fixed: redirects | Every hop asks `kyubi-core`: no `https` to `http` except to `.onion` hosts, no other host on an isolated slot, at most 10 hops | n/a | n/a | P |
 | Fixed: UDP under `tor` and `tor-external` | Refused by the egress decision | n/a | n/a | D16 |
-| Fixed: certificate verification for `tor`, `tor-external`, `proxy` | Local roots through `tls_certs_only`, so the OS fetches no revocation data outside the proxy | n/a | n/a | P, [Q76](open-questions.md#settled-by-a-test-or-prototype) |
+| Fixed: certificate verification for `tor`, `tor-external`, `proxy` | Local roots alone (`Verifier::BundledRoots`), so the OS fetches no revocation data outside the proxy | n/a | n/a | P, [Q76](open-questions.md#settled-by-a-test-or-prototype) |
 | Fixed: onboarding order | Network policy first; discovery on submit; discovery and login through a throwaway slot under Tor | n/a | n/a | P |
 | Fixed: User-Agent | `matrix-rust-sdk`, exactly matrix-sdk 0.20.1's own default, set on the reqwest builder because `http_client()` bypasses it; a test compares it with the pinned SDK source. A configurable value would let a user stand out | n/a | n/a | D23 |
 | `privacy.device_name` | none: no name at password or SSO login, none of kyubi's own for dehydrated devices, and a name an OAuth server derived cleared where the server allows ([Q12](open-questions.md#settled-by-a-test-or-prototype)). A generated or typed name only after the spec's warning | account | replace | D23 |
-| Fixed: HTTP and TLS fingerprint | What matrix-sdk's default feature set produces: `accept-encoding: gzip` only; `http2_*` options at their defaults; aws-lc-rs provider; no `prefer-post-quantum` and no cipher changes ([Q105](open-questions.md#for-the-user)). Checked by a golden test | n/a | n/a | D23 |
+| Fixed: HTTP and TLS fingerprint | What matrix-sdk's default feature set produces: `accept-encoding: gzip` only; `http2_*` options at their defaults; aws-lc-rs provider; no cipher changes. The key exchange is the setting below. Checked by a golden test | n/a | n/a | D23 |
+| `network.key_exchange` | `post-quantum`: X25519MLKEM768 first, then P-384, as rustls 0.23.49 does by itself. `classical`, without the hybrid, for a network that cannot take the longer first message ([HTTP/2 and TLS](#http2-and-tls)) | account | replace | D720 |
 | Fixed: OAuth client metadata | The minimum the server accepts: no `client_name`, never `logo_uri`, `tos_uri` and `policy_uri` only if a server requires one. Byte-identical across installs (P) | n/a | n/a | D23 (field list P) |
 | Fixed: kyubi's own protocol identifiers | None by default: no kyubi-specific event type, account-data type or unstable identifier. A feature that needs one, such as settings sync ([Q18](open-questions.md#for-the-user)), is off and says so when turned on | n/a | n/a | D23 |
 | `privacy.timing.startup_delay_max_secs` | `30` | application | replace | D11 (P) |
@@ -4331,7 +4362,7 @@ a guarantee above.
       passes the
       [third-party egress review](#third-party-egress-review). A request
       that skips the egress decision is a bug.
-- [ ] Tor and proxy clients call `tls_certs_only` with local roots. The
+- [ ] Tor and proxy clients verify against local roots alone. The
       platform verifier lets the OS fetch revocation data outside the
       proxy (Q76).
 - [ ] Never set `logo_uri` in `ClientMetadata`. The browser would fetch
@@ -4345,10 +4376,9 @@ a guarantee above.
       fetch matrix.to, and never linkify `file:` or UNC paths.
 - [ ] Do not enable reqwest's `brotli`, `deflate` or `zstd` features or
       change `http2_*` options. Either changes kyubi's fingerprint.
-      Never enable rustls's `prefer-post-quantum` or change cipher
-      suites or the provider (D23, Q105); a crate that depends on rustls
-      with default features turns `prefer-post-quantum` on, and the
-      `cargo tree` assertion must catch it.
+      Never change cipher suites or the provider (D23). The order of the
+      key exchange groups is `network.key_exchange`'s alone (D720), set
+      in `kyubi-net`'s `tls.rs`; never add a retry with another order.
 - [ ] Never send an attachment through `AttachmentSource::File` or as
       the original bytes. Every attachment passes the processing step
       and the send permit; "send as file" is not a way around it.

@@ -417,7 +417,10 @@ impl Workspace {
                 // Settings, accounts and features open where a click on their
                 // buttons opens them (D205).
                 match kind {
-                    ViewKind::Settings | ViewKind::AccountManager | ViewKind::Features => {
+                    ViewKind::Settings
+                    | ViewKind::AccountManager
+                    | ViewKind::Features
+                    | ViewKind::PrivacyDashboard => {
                         self.open_in_preview(kind.facts(), window, cx);
                     }
                     _ => self.open_view(kind, window, cx),

@@ -316,6 +316,33 @@ fn a_quit_waits_for_the_new_connection_to_be_written() {
     });
 }
 
+/// D590, B598: the privacy dashboard hears that an account goes out by
+/// another connection, and is told the new one.
+#[test]
+fn a_changed_connection_is_heard_by_the_privacy_dashboard() {
+    run(async {
+        let rig = Rig::new("linked").await;
+        let mut changes = rig.manager.links_changed();
+        let shows_address = || {
+            let links = rig.manager.links(DEFAULT_PROFILE, &[rig.acct]);
+            links.accounts[0].address.is_some()
+        };
+        assert!(shows_address(), "directly, by this machine's address");
+        let answer = rig.restart(Some(NetworkPolicy::Tor), false);
+        let _answer = answer.expect("allowed");
+        // Read only when told, as the dashboard does.
+        step("the dashboard hears of it", async {
+            loop {
+                changes.changed().await.expect("the manager runs");
+                if !shows_address() {
+                    break;
+                }
+            }
+        })
+        .await;
+    });
+}
+
 /// The user name and password of the next connection to a SOCKS server,
 /// which is closed then (RFC 1929).
 async fn credentials(server: &TcpListener) -> Vec<u8> {

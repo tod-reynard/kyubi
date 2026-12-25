@@ -30,6 +30,8 @@ helper-override = []
 getrandom.workspace = true
 kyubi-core.workspace = true
 reqwest.workspace = true
+rustls.workspace = true
+rustls-platform-verifier.workspace = true
 secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -42,5 +44,6 @@ webpki-root-certs.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+aws-lc-rs.workspace = true
 secrecy.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "time"] }

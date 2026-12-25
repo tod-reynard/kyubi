@@ -31,7 +31,8 @@ pub struct WorkspaceSnap {
     pub busy: usize,
     /// The accounts, in the order they were added.
     pub accounts: Vec<AccountSnap>,
-    /// The labels hint mode shows, while it runs.
+    /// The labels hint mode shows, while it runs, and the key badges on
+    /// screen while a modifier is held.
     pub hints: Vec<HintSnap>,
     /// What the live-region announcer says now, if anything.
     pub announcement: Option<String>,
@@ -119,10 +120,10 @@ pub struct QuietDialogSnap {
     pub selected: usize,
 }
 
-/// One label of hint mode, and what it names.
-#[derive(Debug)]
+/// One label of hint mode, or a key badge, and what it names.
+#[derive(Clone, Debug)]
 pub struct HintSnap {
-    /// The label's letters.
+    /// The label's letters, or what a key badge says (D861).
     pub label: String,
     /// The target, by its `accessibility_id`: `kyubi.group.<index.generation>`
     /// for a tab group, and for any other element that can be pressed the
@@ -698,6 +699,8 @@ pub enum ModelSnap {
     },
     /// The inbox (D430).
     Inbox(crate::workspace::InboxSnap),
+    /// The privacy dashboard (D590).
+    Privacy(crate::workspace::PrivacySnap),
     /// A source panel: which row of which room it shows and how the row
     /// was encrypted. Never the row's JSON, which holds Matrix
     /// identifiers.
