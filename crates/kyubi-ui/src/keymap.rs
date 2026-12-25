@@ -1721,6 +1721,37 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("escape", inbox::CancelMarkAll, ASKING),
         ]);
     }
+    // The privacy dashboard (D590).
+    {
+        use crate::workspace::privacy_actions::{self as privacy, WayArg};
+        const IN: &str = "PrivacyDashboard && !Input";
+        let by = |way| privacy::Fix {
+            finding: None,
+            way: Some(way),
+        };
+        rows.extend([
+            vim("space o y", privacy::OpenDashboard, WS),
+            bare("j", privacy::SelectNext, IN),
+            all("down", privacy::SelectNext, IN),
+            bare("k", privacy::SelectPrev, IN),
+            all("up", privacy::SelectPrev, IN),
+            bare("g g", privacy::SelectFirst, IN),
+            all("home", privacy::SelectFirst, IN),
+            bare("shift-g", privacy::SelectLast, IN),
+            all("end", privacy::SelectLast, IN),
+            all("enter", privacy::Fix::default(), IN),
+            bare("s", by(WayArg::Setting), IN),
+            bare("r", by(WayArg::Rooms), IN),
+            bare("x", privacy::Dismiss::default(), IN),
+            all("delete", privacy::Dismiss::default(), IN),
+            bare("c", privacy::Check::default(), IN),
+            bare("shift-c", privacy::CheckAll, IN),
+            bare("v", privacy::ToggleAddresses, IN),
+            bare("d", privacy::ToggleDismissed, IN),
+            bare("]", privacy::NextFilter, IN),
+            bare("[", privacy::PrevFilter, IN),
+        ]);
+    }
     // Timed mutes, and why something notified (D340, D342), with the
     // dialog of both.
     {

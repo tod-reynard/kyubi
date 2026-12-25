@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 71;
+pub const PROTOCOL_VERSION: u32 = 72;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -719,7 +719,7 @@ pub enum PanelModel {
         #[serde(default)]
         unsent: Option<Box<UnsentSnapshot>>,
         /// What the room says of its members' changed identities, until it
-        /// is settled (protocol 71).
+        /// is settled (protocol 72).
         #[serde(default)]
         identity: Option<Box<IdentitySnapshot>>,
         /// The composer's completion menu, while it is open (protocol 51).
@@ -909,7 +909,7 @@ pub enum PanelModel {
         #[serde(default)]
         unsent: Option<Box<UnsentSnapshot>>,
         /// What the room says of its members' changed identities, until it
-        /// is settled (protocol 71).
+        /// is settled (protocol 72).
         #[serde(default)]
         identity: Option<Box<IdentitySnapshot>>,
         /// The composer's completion menu, while it is open (protocol 51).
@@ -1244,7 +1244,7 @@ pub enum PanelModel {
         /// Whether the recovery-key field is open (never its value).
         recovery_entry_open: bool,
         /// Whether the account's own identity was replaced elsewhere, until
-        /// the user settles it (protocol 71).
+        /// the user settles it (protocol 72).
         #[serde(default)]
         replaced: bool,
         /// The latest recovery command: `setting_up`, `set_up`,
@@ -1290,6 +1290,28 @@ pub enum PanelModel {
         selected: Option<usize>,
         /// How many rooms the open question would mark read.
         asking: Option<usize>,
+    },
+    /// The privacy dashboard (D590): what it counts and offers. No name,
+    /// address or identifier is in it.
+    Privacy {
+        /// `all`, `high`, `medium` or `info`.
+        severity: String,
+        /// The only account listed, `acct:<n>`.
+        account: Option<String>,
+        /// Whether addresses are drawn.
+        shows_addresses: bool,
+        /// Whether the dismissed findings are listed.
+        shows_dismissed: bool,
+        /// How many findings are dismissed.
+        dismissed: usize,
+        /// How many High findings are open.
+        high: usize,
+        /// The accounts of the table, in order.
+        accounts: Vec<PrivacyAccountSnapshot>,
+        /// The findings listed, in order.
+        findings: Vec<PrivacyFindingSnapshot>,
+        /// The selected finding's number.
+        selected: Option<u64>,
     },
     /// A source panel (`timeline::ViewSource`): which row of which room
     /// it shows and how the row was encrypted, never the row's JSON
@@ -1417,6 +1439,38 @@ pub struct NewTabEntrySnapshot {
     pub room: Option<String>,
     /// A room's name, or a length marker; a view's title.
     pub name: String,
+}
+
+/// One account of the privacy dashboard's table.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PrivacyAccountSnapshot {
+    /// `acct:<n>`.
+    pub account: String,
+    /// How it reaches its homeserver.
+    pub route: String,
+    /// `never`, `waiting`, `asking`, `part` or `done`.
+    pub checked: String,
+    /// Whether its line is selected.
+    pub selected: bool,
+}
+
+/// One finding of the privacy dashboard.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PrivacyFindingSnapshot {
+    /// Its number: what `privacy::Select` takes.
+    pub number: u64,
+    /// What it is, such as `address` or `device`.
+    pub kind: String,
+    /// `high`, `medium` or `info`.
+    pub severity: String,
+    /// The accounts it concerns, each `acct:<n>`.
+    pub accounts: Vec<String>,
+    /// Its title, or a length marker.
+    pub title: String,
+    /// Whether it is dismissed.
+    pub dismissed: bool,
+    /// What its buttons say, in order.
+    pub ways: Vec<String>,
 }
 
 /// One row of the inbox.
@@ -2448,7 +2502,7 @@ pub struct UnsentSnapshot {
 }
 
 /// What a panel's room says of its members' changed identities (D870,
-/// protocol 71).
+/// protocol 72).
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct IdentitySnapshot {
     /// `reset`, `broken` or `lapsed`.

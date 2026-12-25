@@ -1517,11 +1517,18 @@ impl Workspace {
     }
 
     /// How kyubi's own Tor is doing.
-    #[expect(
-        clippy::unused_self,
-        reason = "the window's view of the application's one helper"
+    #[cfg_attr(
+        not(test),
+        expect(
+            clippy::unused_self,
+            reason = "the window's view of the application's one helper"
+        )
     )]
     pub(super) fn tor_status(&self, cx: &gpui::App) -> Option<TorStatus> {
+        #[cfg(test)]
+        if self.tor_for_tests.is_some() {
+            return self.tor_for_tests.clone();
+        }
         let tor = cx.try_global::<AccountsGlobal>()?.0.tor()?;
         tor.status().borrow().clone()
     }

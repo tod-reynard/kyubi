@@ -258,6 +258,9 @@ From
   139).
 - **`SQ-`** is the prefix of kept sends (component 99).
 - **`MX-`** is the prefix of what a file gives away (component 125).
+- **The privacy audit** (component 126) is the module `privacy_audit`,
+  its properties are `PD-`, and what restoring a default changes (PD-10)
+  is among those that need two statements each.
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
 - **`SD-`** is the prefix of sealed settings (component 129).
