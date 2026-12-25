@@ -173,6 +173,8 @@ mod timeline;
 mod timeline_list;
 #[path = "../typed_name.rs"]
 mod typed_name;
+#[path = "../unread.rs"]
+mod unread;
 #[path = "../uri_differential.rs"]
 mod uri_differential;
 #[path = "../verify_direct_room.rs"]

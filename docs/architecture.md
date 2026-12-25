@@ -10665,7 +10665,7 @@ button then leads back to the reply.
 - **Keys** (D25, D200). `timeline::SelectNewestRow` is on `alt-end`, and
   `timeline::GoToNextMention` on `alt-a` (with `ctrl` as well on macOS,
   as D119's chords), both in the composer too. Among the messages
-  `shift-g` and `end` lead to the newest one, as before, and `g m` to
+  `shift-g` and `end` lead to the newest one, as before, and `g @` to
   the next mention.
 - **Sending keeps the place while something new is below**
   (**proposed**). Otherwise a message sent from further up goes to the

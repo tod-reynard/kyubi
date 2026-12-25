@@ -82,13 +82,14 @@ use gpui::{
     AnyElement, Bounds, Context, FollowMode, IntoElement as _, ListAlignment, ListOffset,
     ListState, ParentElement as _, Pixels, Styled as _, canvas, div, px,
 };
+use kyubi_core::key_pool::RowKind;
 use kyubi_core::timeline_list::{
     ListCall, ListRow, Move, PageMove, PageOutcome, PageSeen, PageWatch, Screen, Selected,
     move_selection, page_selection, selection_after, selection_place,
 };
 use kyubi_matrix::account::actor::{Command, PageAnswer, page_reply};
 use kyubi_matrix::account::room_settings::LookupFor;
-use kyubi_matrix::account::rows::{RoomKey, RowKey};
+use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
 
 use super::page_turns::AskedBy;
 use super::row_actions::{Dispatched, modules_or_none, row_kind};
@@ -400,6 +401,12 @@ impl TimelineLists {
         self.panels.clear();
     }
 
+    /// The paging watch of (`account`, `room`).
+    fn watch(&mut self, account: usize, room: RoomKey) -> Rc<RefCell<PageWatch>> {
+        let watch = self.watches.entry((account, room));
+        Rc::clone(watch.or_insert_with(|| Rc::new(RefCell::new(PageWatch::idle()))))
+    }
+
     /// Forgets the paging watch of a timeline built again: the next step
     /// starts a new one, and an answer to the old one's request reaches
     /// nothing.
@@ -420,12 +427,23 @@ impl TimelineLists {
     pub(super) fn settle_runs(
         &self,
         panel: u64,
-        rows: &eyeball_im::Vector<kyubi_matrix::account::rows::TimelineRow>,
+        rows: &eyeball_im::Vector<TimelineRow>,
         runs: &[Run],
     ) {
         if let Some(shown) = self.panels.get(&panel) {
             shown.runs.settle(&shown.list, rows, runs);
         }
+    }
+
+    /// The rows on screen of `panel` as its list's latest layout drew them,
+    /// if it is a timeline panel that was drawn.
+    pub(super) fn on_screen(&self, panel: u64) -> Option<OnScreen> {
+        self.panels.get(&panel).map(PanelList::on_screen)
+    }
+
+    /// The revision of the rows `panel` shows, 0 before it has a list.
+    pub(super) fn revision(&self, panel: u64) -> u64 {
+        self.panels.get(&panel).map_or(0, |shown| shown.revision)
     }
 
     /// The list of `panel`, if it is a timeline panel that was drawn.
@@ -507,6 +525,22 @@ impl TimelineLists {
     }
 }
 
+/// Scrolls `list` until row `place` is in view. GPUI counts a row it has
+/// not measured as one without height (gpui 0.3.0, `list.rs`,
+/// `scroll_to_reveal_item`), so with such a row on the way down it would stop
+/// short (B520): the row goes to the top of the view then.
+pub(super) fn reveal_row(list: &ListState, place: usize) {
+    let top = list.logical_scroll_top().item_ix;
+    if (top..=place).all(|row| list.bounds_for_item(row).is_some()) {
+        list.scroll_to_reveal_item(place);
+    } else {
+        list.scroll_to(ListOffset {
+            item_ix: place,
+            offset_in_item: px(0.),
+        });
+    }
+}
+
 /// Carries out one call of the core's on a list (TL-1). Rows hold no focus
 /// handle yet, so a replaced row is spliced with none.
 fn carry_out(list: &ListState, call: ListCall) {
@@ -520,7 +554,7 @@ fn carry_out(list: &ListState, call: ListCall) {
 
 impl Workspace {
     /// The timeline panels, by raw ID, that show (`account`, `room`).
-    fn panels_of(&self, account: usize, room: RoomKey) -> Vec<u64> {
+    pub(super) fn panels_of(&self, account: usize, room: RoomKey) -> Vec<u64> {
         self.layout
             .panels()
             .into_iter()
@@ -547,6 +581,29 @@ impl Workspace {
     /// draws it by (KS-35; a module's row and the fallback's by the core's
     /// choice for the room, D55).
     pub(super) fn list_rows(&self, account: usize, room: RoomKey, cx: &gpui::App) -> Vec<ListRow> {
+        self.rows_as(account, room, cx, |row, kind| ListRow {
+            key: row.key.0,
+            kind,
+        })
+    }
+
+    /// Whether the mirror of (`account`, `room`) holds a row.
+    pub(super) fn has_rows(&self, account: usize, room: RoomKey) -> bool {
+        self.accounts
+            .get(account)
+            .and_then(|m| m.timelines.get(&room))
+            .is_some_and(|rows| !rows.is_empty())
+    }
+
+    /// Every row of the mirror of (`account`, `room`), in its order, as `of`
+    /// makes it of the row and the kind the panel draws it by.
+    pub(super) fn rows_as<T>(
+        &self,
+        account: usize,
+        room: RoomKey,
+        cx: &gpui::App,
+        of: impl Fn(&TimelineRow, RowKind) -> T,
+    ) -> Vec<T> {
         let Some(model) = self.accounts.get(account) else {
             return Vec::new();
         };
@@ -564,10 +621,7 @@ impl Workspace {
         };
         model.timelines.get(&room).map_or_else(Vec::new, |rows| {
             rows.iter()
-                .map(|r| ListRow {
-                    key: r.key.0,
-                    kind: row_kind(r, dispatched),
-                })
+                .map(|r| of(r, row_kind(r, dispatched)))
                 .collect()
         })
     }
@@ -613,7 +667,10 @@ impl Workspace {
                 // the watch.
                 let this = this.clone();
                 cx.defer(move |cx| {
-                    let _heard = this.update(cx, |_, cx| cx.notify());
+                    let _heard = this.update(cx, |this, cx| {
+                        this.reader_acted(panel, cx);
+                        cx.notify();
+                    });
                 });
             });
             self.lists.panels.insert(
@@ -653,6 +710,7 @@ impl Workspace {
             for step in waiting {
                 asks.extend(self.move_now(panel, account, room, step, cx));
             }
+            self.note_drawn(panel, account, room, cx);
             let Some(shown) = self.lists.panels.get(&panel) else {
                 continue;
             };
@@ -723,6 +781,7 @@ impl Workspace {
         {
             watch.borrow_mut().replaced();
         }
+        self.readers.carry(account, room, &batch.carried);
         self.carry_keys(account, room, &batch.carried, cx);
         let before: Vec<u64> = batch
             .before
@@ -738,8 +797,50 @@ impl Workspace {
             self.settle_selection(panel, &rows, to, false);
         }
         if changed {
+            self.reader_batch(account, room, cx);
             // The layout of the new rows is what steps the watch.
             cx.notify();
+        }
+    }
+
+    /// The timeline of (`account`, `room`) was built again and its watch is
+    /// gone, and with it the answer to a page that its readers wait for.
+    pub(super) fn reader_page_lost(
+        &mut self,
+        account: usize,
+        room: RoomKey,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let lost = PageOutcome::Loaded {
+            reached_start: false,
+        };
+        self.reader_page(account, room, lost, cx);
+    }
+
+    /// Asks for a page of rows older than the first of (`account`, `room`),
+    /// for a reader that looks for where it stopped. Where a request is under
+    /// way its answer serves; where there is nothing older, that is said.
+    pub(super) fn ask_older(&mut self, account: usize, room: RoomKey, cx: &mut Context<'_, Self>) {
+        let rows = self.list_rows(account, room, cx);
+        let watch = self.lists.watch(account, room);
+        // The step of a panel that shows its first row.
+        let seen = PageSeen {
+            first_visible: Some(0),
+            selected: None,
+        };
+        let asks = watch.borrow_mut().step(&rows, seen);
+        if asks {
+            let ask = Ask::Timeline {
+                account,
+                room,
+                watch: Rc::downgrade(&watch),
+            };
+            self.ask_in_turn(vec![ask], cx);
+        } else if !watch.borrow().waits() {
+            let start = PageOutcome::Loaded {
+                reached_start: true,
+            };
+            self.reader_page(account, room, start, cx);
         }
     }
 
@@ -861,7 +962,7 @@ impl Workspace {
             // A list still following would put its end back in the next
             // layout.
             list.pause_following_tail();
-            list.scroll_to_reveal_item(at.place);
+            reveal_row(list, at.place);
         }
     }
 
@@ -913,6 +1014,8 @@ impl Workspace {
             self.keep_earlier(panel, before);
         }
         let ask = self.step_paging(panel, account, room, &rows, to.map(|s| s.place));
+        self.readers.point_out(panel, false);
+        self.reader_acted(panel, cx);
         self.data_revision += 1;
         cx.notify();
         ask
@@ -969,6 +1072,8 @@ impl Workspace {
             return false;
         };
         self.settle_selection(panel.raw(), &rows, Some(at), true);
+        self.readers.point_out(panel.raw(), false);
+        self.reader_acted(panel.raw(), cx);
         if let Some(ask) = self.step_paging(panel.raw(), account, room, &rows, Some(at.place)) {
             match by {
                 AskedBy::Press => self.ask_at_press(ask, cx),
@@ -1001,12 +1106,7 @@ impl Workspace {
             }
             None => None,
         };
-        let watch = Rc::clone(
-            self.lists
-                .watches
-                .entry((account, room))
-                .or_insert_with(|| Rc::new(RefCell::new(PageWatch::idle()))),
-        );
+        let watch = self.lists.watch(account, room);
         let ask = watch.borrow_mut().step(
             rows,
             PageSeen {
@@ -1058,6 +1158,7 @@ impl Workspace {
             .is_some_and(|m| m.handle.command(Command::Paginate { room, done }).is_ok());
         if !sent {
             let _again = alive.borrow_mut().answered(PageOutcome::Failed);
+            self.reader_page(account, room, PageOutcome::Failed, cx);
             return;
         }
         drop(alive);
@@ -1067,11 +1168,12 @@ impl Workspace {
                 Ok(PageAnswer::Failed) | Err(_) => PageOutcome::Failed,
             };
             let _updated = this.update(cx, |ws, cx| {
-                let again = watch
-                    .upgrade()
-                    .is_some_and(|w| w.borrow_mut().answered(outcome));
-                if again {
-                    ws.step_after_answer(account, room, cx);
+                if let Some(watch) = watch.upgrade() {
+                    let again = watch.borrow_mut().answered(outcome);
+                    ws.reader_page(account, room, outcome, cx);
+                    if again {
+                        ws.step_after_answer(account, room, cx);
+                    }
                 }
                 ws.data_revision += 1;
                 cx.notify();

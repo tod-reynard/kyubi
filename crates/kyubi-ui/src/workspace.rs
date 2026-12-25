@@ -222,6 +222,7 @@ mod removal;
 pub use removal::RemovalSnap;
 mod people_commands;
 mod quiet;
+mod reading;
 #[cfg(test)]
 mod removal_tests;
 mod reporting;
@@ -726,8 +727,8 @@ pub struct Workspace {
     receipts: receipts::ReceiptsUi,
     /// The question before a paste as another account (`paste_check.rs`).
     pastes: paste_check::PasteUi,
-    /// Where the account stopped reading each open room (`unread.rs`).
-    unread: unread::UnreadUi,
+    /// Each timeline panel's reader (`reading.rs`).
+    readers: reading::ReadersUi,
     /// The desktop notifications this window posted (`notifier.rs`).
     notifier: notifier::Notifier,
     /// The inbox (`inbox.rs`, D430).
@@ -953,7 +954,7 @@ impl Workspace {
             account_page: account_page::PageUi::default(),
             pastes: paste_check::PasteUi::default(),
             receipts: receipts::ReceiptsUi::default(),
-            unread: unread::UnreadUi::default(),
+            readers: reading::ReadersUi::default(),
             notifier: notifier::Notifier::default(),
             inbox: inbox::InboxUi::default(),
             privacy: privacy::PrivacyUi::new(cx),
@@ -2350,6 +2351,7 @@ impl Workspace {
         all.extend(self.search.panel_keys());
         all.extend(self.person.panel_keys());
         all.extend(self.receipts.panel_keys());
+        all.extend(self.readers.panel_keys());
         all.extend(self.pins.panel_keys());
         all.extend(self.edits.panel_keys());
         all.extend(self.drafts.panel_keys());
@@ -2919,7 +2921,8 @@ impl Workspace {
                     typing: self.typists(account, room).len(),
                     draft_chars: draft,
                     selected: ui.and_then(|u| u.selected).map(|k| k.0),
-                    selection_shown: self.selection_shown(panel.raw()),
+                    selection_shown: self.selection_shown(panel.raw())
+                        || self.readers.points_out(panel.raw()),
                     reply_to: ui.and_then(|u| u.reply_to).map(|(k, _, _)| k.0),
                     pinned: self.pinned_snap(panel.raw()),
                     report: self.report_snap(panel.raw(), cx),
@@ -4997,6 +5000,12 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &accounts::ReturnToRow, _, cx| {
                 this.return_to_row(cx);
             }))
+            .on_action(cx.listener(|this, _: &accounts::GoToNextMention, _, cx| {
+                this.go_to_next_mention(cx);
+            }))
+            .on_action(cx.listener(|this, a: &accounts::GoToReplied, w, cx| {
+                this.go_to_replied(a.row, w, cx);
+            }))
             .on_action(cx.listener(|this, _: &pins::actions::GoToPinned, w, cx| {
                 this.go_to_pinned(w, cx);
             }))
@@ -6053,8 +6062,12 @@ impl Workspace {
                     None
                 }
             };
-            for (account, room) in this.features.take_rebuilt() {
+            let rebuilt = this.features.take_rebuilt();
+            for &(account, room) in &rebuilt {
                 this.lists.rebuilt(account, room);
+            }
+            for (account, room) in rebuilt {
+                this.reader_page_lost(account, room, cx);
             }
             if index == this.nav.account {
                 this.note_strayed(place);

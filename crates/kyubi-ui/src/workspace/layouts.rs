@@ -307,6 +307,7 @@ impl Workspace {
         self.new_tabs.forget_panels();
         self.editors.clear();
         self.lists.forget_panels();
+        self.readers.forget_panels();
         self.threads.forget_panels();
         self.members.forget_panels();
         self.sidebars.forget_panels();
