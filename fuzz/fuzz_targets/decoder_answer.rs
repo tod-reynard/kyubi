@@ -53,7 +53,10 @@ fuzz_target!(|data: &[u8]| {
     };
     if let Ok(image) = read_pixels(&mut written, &asked, width, height) {
         assert_eq!(image.dimensions(), (width, height));
-        assert_eq!(image.as_raw().len() as u64, 4 * u64::from(width) * u64::from(height));
+        assert_eq!(
+            image.as_raw().len() as u64,
+            4 * u64::from(width) * u64::from(height)
+        );
         let (shorter, longer) = (width.min(height), width.max(height));
         // A side of nothing still gives a picture of one pixel.
         let side = side.max(1);
