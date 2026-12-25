@@ -394,7 +394,7 @@ impl Account {
                 return;
             }
             AccountEvent::ReactionUses(uses) => {
-                let uses = uses.iter().map(|key| key.to_string());
+                let uses = uses.iter().map(ToString::to_string);
                 self.uses.push(uses.collect());
                 return;
             }

@@ -768,7 +768,7 @@ fn the_quick_reactions_are_the_user_s(cx: &mut TestAppContext) {
     assert_eq!(quick(&mut w).len(), 3);
     w.cx.run_until_parked();
     assert_eq!(w.asked().held, [RoomKey(1)]);
-    assert!(w.asked().packs.is_empty());
+    assert_eq!(w.asked().packs, []);
     w.event(AccountEvent::ReactionUses(Vec::new()));
 
     // A name no emoji of Unicode's has needs the room's packs, once.
@@ -818,7 +818,7 @@ fn the_quick_reactions_are_the_user_s(cx: &mut TestAppContext) {
     assert_eq!(w.asked().held, [RoomKey(1)]);
     // Any settings may turn the counting off.
     let looks = w.asked().looks;
-    w.workspace.update(w.cx, |ws, cx| ws.refresh_features(cx));
+    w.workspace.update(w.cx, Workspace::refresh_features);
     assert_eq!(w.asked().looks, looks + 1);
 }
 
@@ -911,7 +911,7 @@ fn the_picker_starts_with_the_most_used(cx: &mut TestAppContext) {
     let used = ["\u{1f44d}\u{1f3fd}", FOX, EYES];
     w.event(AccountEvent::ReactionUses(used.map(Into::into).to_vec()));
     w.write();
-    w.cx.dispatch_action(accounts::composer::PickEmoji);
+    w.cx.dispatch_action(composer::PickEmoji);
     w.cx.run_until_parked();
     let (_, category, selected) = w.picked();
     assert_eq!(category.as_deref(), Some("Recent and common"));

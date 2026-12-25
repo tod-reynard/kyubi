@@ -116,16 +116,19 @@
 //! and whom a word or a pattern names ([`command`]). For the feature modules'
 //! switches: whether a module without one or with one runs, whether what it
 //! shows in a room is offered there, and that an event of a module that is not
-//! active leaves a trace ([`switch`]). For the sidebar of a timeline panel:
-//! whether its room's members or threads are drawn, beside the messages or over
-//! them, and what the lists' buttons and keys leave of it ([`room_sidebar`]).
-//! For image packs: which are listed and in which order, what an image of one
-//! is for, what a custom emoji is called, and when a room's packs are asked for
-//! again ([`image_packs`]). For the command palette: which commands it lists
-//! for what is typed, and in which order ([`command_search`]). For the
-//! reactions to a message: which keys are shown as one, who is counted for it,
-//! and what a press on one does ([`reactions`]). For the quick reactions: which
-//! are offered and which one a key sends, how the most used are counted, and the
+//! active leaves a trace ([`switch`]). For the privacy dashboard: what the
+//! accounts of a profile expose and how serious that is, what a device's name
+//! gives away, how a setting's default is restored, and what a dismissal covers
+//! ([`privacy_audit`]). For the sidebar of a timeline panel: whether its room's
+//! members or threads are drawn, beside the messages or over them, and what the
+//! lists' buttons and keys leave of it ([`room_sidebar`]). For image packs:
+//! which are listed and in which order, what an image of one is for, what a
+//! custom emoji is called, and when a room's packs are asked for again
+//! ([`image_packs`]). For the command palette: which commands it lists for what
+//! is typed, and in which order ([`command_search`]). For the reactions to a
+//! message: which keys are shown as one, who is counted for it, and what a
+//! press on one does ([`reactions`]). For the quick reactions: which are
+//! offered and which one a key sends, how the most used are counted, and the
 //! moves in a menu with a row of them ([`quick_reactions`]).
 //!
 //! For settings that are sealed: which of an account's files counts at its
@@ -272,6 +275,8 @@ pub mod person;
 pub mod pins;
 
 pub mod poll;
+
+pub mod privacy_audit;
 
 pub mod profiles;
 

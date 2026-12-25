@@ -200,9 +200,8 @@ mod tests {
         let secrets = FileStore::new(&dir).expect("a fixture store");
         let key = Arc::new(StoreKey::create(&secrets, AcctId::new_random()).expect("a key"));
         let start = || ReactionUses::new(client.clone(), Arc::clone(&key));
-        let texts = |used: Vec<Arc<str>>| -> Vec<String> {
-            used.iter().map(|key| key.to_string()).collect()
-        };
+        let texts =
+            |used: Vec<Arc<str>>| -> Vec<String> { used.iter().map(ToString::to_string).collect() };
 
         let mut uses = start();
         assert_eq!(texts(uses.most_used().await), [""; 0]);

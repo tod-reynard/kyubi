@@ -247,6 +247,11 @@ pub const ACCOUNT_DEVICE_RENAMED: &str = "account.device_renamed";
 /// A rename was refused or failed; `error` says why (`flagged` for a name
 /// the check flagged that the user has not confirmed).
 pub const ACCOUNT_DEVICE_RENAME_FAILED: &str = "account.device_rename_failed";
+/// The homeserver was asked what it has of the account, for the privacy
+/// dashboard; each field says whether that part was answered (D591).
+pub const ACCOUNT_EXPOSURE_CHECKED: &str = "account.exposure_checked";
+/// The time zone was to be taken off the profile; `ok` says whether it was.
+pub const ACCOUNT_TIME_ZONE_CLEARED: &str = "account.time_zone_cleared";
 /// The account's devices were asked for; `ok` says whether the homeserver
 /// answered and `devices` how many there are.
 pub const ACCOUNT_DEVICES_LISTED: &str = "account.devices_listed";
@@ -899,6 +904,20 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_REPORT_FAILED,
         level: "warn",
         fields: &[("subject", "string"), ("error", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_EXPOSURE_CHECKED,
+        level: "info",
+        fields: &[
+            ("devices", "boolean"),
+            ("profile", "boolean"),
+            ("bound", "boolean"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_TIME_ZONE_CLEARED,
+        level: "info",
+        fields: &[("ok", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_DEVICE_RENAMED,

@@ -193,6 +193,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::ResetIdentity { .. }
         | Command::Recover { .. }
         | Command::RenameDevice(_)
+        | Command::Exposure(_)
         | Command::Devices(_)
         | Command::Deed(_)
         | Command::SignOut { .. }
@@ -223,6 +224,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::ChangeRoomSettings { .. }
         | Command::DiscardRoomSettings { .. }
         | Command::ResetRoomSettings { .. }
+        | Command::RestoreRoomSetting { .. }
         | Command::ReportRoomSettings { .. }
         | Command::UnwatchRoomFacts { .. }
         | Command::StartServices { .. }

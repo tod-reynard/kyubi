@@ -238,6 +238,7 @@ impl Account {
             notify: None,
             facts_timer: None,
             own_users: None,
+            linked: None,
             restart_bounds: None,
             threading: kyubi_matrix::account::Threading::Off,
             tor: None,
@@ -311,6 +312,7 @@ impl Account {
             | AccountEvent::TextPreview { .. }
             | AccountEvent::FileFacts { .. }
             | AccountEvent::ImagePacks { .. }
+            | AccountEvent::ReactionUses(_)
             | AccountEvent::Threads(_)
             | AccountEvent::Pins(_)
             | AccountEvent::Quotes { .. }
