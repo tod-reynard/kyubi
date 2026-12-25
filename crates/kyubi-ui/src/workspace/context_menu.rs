@@ -1177,6 +1177,13 @@ impl Workspace {
         );
         let of = Some(account);
         items.line();
+        if self.rests(account - 1) {
+            let connect = account_actions::Resume { account: of };
+            items.named("resume", "Connect", connect);
+        } else if self.can_pause(account - 1) {
+            let pause = account_actions::Pause { account: of };
+            items.named("pause", "Pause", pause);
+        }
         if self.uses_tor(account - 1) {
             let circuit = account_actions::NewTorCircuit { account: of };
             items.named("new_circuit", "New Tor circuit", circuit);

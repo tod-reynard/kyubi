@@ -5699,7 +5699,7 @@ expression: schema
             "type": "string"
           },
           "state": {
-            "description": "`shown`, `background`, `stopping` or `inactive`.",
+            "description": "`shown`, `background`, `stopping`, `inactive` or `waiting`: to be\nconnected once a profile it never runs together with has been gone\nfor a while.",
             "type": "string"
           },
           "accounts": {
@@ -5735,7 +5735,7 @@ expression: schema
         "type": "object",
         "properties": {
           "asking": {
-            "description": "What it asks for: `profile`, or the name of a new one (`new_label`)\nor of one there is (`label`), or where an account moves to\n(`move_to`, and `new_for` for the name of a new one).",
+            "description": "What it asks for: `profile`, or the name of a new one (`new_label`)\nor of one there is (`label`), or where an account moves to\n(`move_to`, and `new_for` for the name of a new one), or whether to\ndisconnect others for a profile (`disconnect`) or to leave out the\nrest of its wait (`connect_now`).",
             "type": "string"
           },
           "selected": {

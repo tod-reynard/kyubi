@@ -62384,3 +62384,127 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   which endings there are. Until the proof lands every account rests, no
   two profiles are apart and every wish to see one is refused: the shell
   must not call the module before.
+
+### 2026-12-23, When an account is connected, verified
+
+- **Component and properties**:
+  [146. When an account is connected](verification.md#146-when-an-account-is-connected),
+  CW-1 to CW-18, in `kyubi-core::connect_when` and
+  `connect_when::apart`, and
+  [126. The privacy audit](verification.md#126-the-privacy-audit), PD-15
+  and PD-16, in `privacy_audit::devices`, against the spec frozen for
+  the second time in `2f666bde`. Proved: all of them, that is the
+  contracts of the seventeen functions that were stubs, that of
+  `Connections::new`, and all 31 lemmas. Not proved: none. The entry of
+  the specification is
+  ["When an account is connected, not verified"](#2026-12-23-when-an-account-is-connected-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the dashboard (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**, in lines without blank and comment lines: `connect_when.rs`
+  983 (679 at the freeze), `apart.rs` 2,101 (930), `devices.rs` 519
+  (227), and helper lemmas elsewhere: 73 lines in `profiles.rs`, 21 in
+  `account_state/edges.rs`, 9 in `account_state.rs`. Of what was added,
+  707 lines stand in exec functions, their contracts, invariants and
+  hints counted, 1,134 in proof functions and 24 in private
+  specification functions. Counted by the function a line stands in.
+
+- **Effort**: one session of an hour and a quarter, all runs in the
+  container, none on CI. The specifier's notes on where helpers are
+  needed held. The scratch proofs of the specification were not read.
+  - The account's half and `devices` verified at their first run, 107
+    functions with `account_state`.
+  - `apart` ran in a small crate outside the tree, with `profiles` and
+    stubs of the two modules it imports, 12 to 40 s a run against two to
+    three minutes in the crate. Its first complete run left 13 errors in
+    8 functions: two loops whose invariants did not name what a push
+    holds (`in_the_way`, `disconnects`), four clauses over
+    `spec_apart(.., p, q)` whose trigger the proof never named (two in
+    `connect_now`, one each in `connect_due` and `ask`), waits in values
+    that needed `by (compute)`, and the two long lemmas in values, which
+    had no proof yet. All the inductions over runs of steps, CW-13 to
+    CW-15 and CW-17, went through in that run. The second run left two:
+    a `compute` over a name bound by `let`, which does not unfold it,
+    and the clause of `ask` on which profiles are disconnected, which
+    took four more runs (see *Notes*). Before the first run, two stopped
+    at a parse error and at a stub that was missing.
+  - Clippy refused the first bodies for two nested `if`s, two proof
+    blocks that end a branch and a destructuring of a struct inside
+    `verus!`; `cargo doc` refused a link that an import had made
+    redundant. All while the proof was being written.
+  - A trim took each `assert` out of `apart` and `devices` in turn: 31
+    went, 156 are needed. Of ten hints tried in the account's half, five
+    went.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+    8,381 verified, 0 errors, in 6 min 36 s on four shared cores. The
+    solver spends 2.4 s on `apart`, 1.2 s on `connect_when` and 0.6 s on
+    `devices`. The dearest function is `lemma_cw5_a_day_in_values`, 3.3
+    million rlimit units of about 30 million; no function has a limit of
+    its own.
+  - `cargo clippy -p kyubi-core --all-targets`, a plain build and
+    `cargo doc` pass with warnings denied. `scripts/verus-api-check.py`:
+    0 findings in 741 files.
+
+- **Exec bugs a failed proof exposed**: none; no run showed a wrong
+  answer.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet. The `TODO.md` item "The tests of when an
+  account is connected" stays open, for both parts.
+
+- **Human help**: none.
+
+- **Unsupported features met**: as the specifier found, `Connections`
+  cannot step its table in place. A private method swaps the value with
+  a new one and gives its four parts; each step puts them back whole.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audit was before the second freeze, and the
+  amended text was not audited again, as the entry above says. The
+  prover changed no specification function, `requires`, `ensures` or
+  property, and found no clause false or unprovable. Three remarks for
+  the specifier, none of which touches what is proved. (1) The model of
+  CW-5 says that only the user's pause and the profile's own connecting
+  reach an account whose profile does not run, but its `Looked` does not
+  ask whether the profile runs: a locked account of a profile that was
+  disconnected is `Paused` after a look. It never starts by that, and
+  the profile's next connecting begins it anew. (2) In
+  `lemma_cw15_a_gap_between_two` the requirement `!start.waits(q)`
+  follows from the two before it, since a profile that is stopping runs
+  and one that runs does not wait. (3) The steps of `disconnect` say
+  nothing of their order, as section 146 has it. The component is on the
+  high-stakes list; the owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the two sections list under *Not proved*.
+  The shell calls neither module yet:
+  `kyubi_matrix::account::exposure::renewed` still decides PD-15 and
+  PD-16 there.
+
+- **Notes**: the runs of steps rest on one lemma, `lemma_a_step`, that
+  says of any step and one profile what starts it, what makes it wait
+  and which endings are kept; those of events on
+  `lemma_what_an_event_does`. A `forall` whose body is
+  `a && b <==> exists|i| ..` does not prove itself: a caller that got it
+  from a contract could not assert it again word for word, though each
+  direction followed for a profile at hand. Two implications over a
+  named specification function (`spec_names`) do. `profiles`,
+  `account_state` and its `edges` gained five lemmas that say in terms
+  of sets and states what their closed specification functions give.

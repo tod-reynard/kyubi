@@ -1616,6 +1616,90 @@ proof fn lemma_unload(t: Table, p: ProfileRef)
     lemma_first_place(t.active, p);
 }
 
+/// PF-3 to PF-5, told by which profiles are active and which are stopping:
+/// for `connect_when::apart`, to which the specification functions here are
+/// closed.
+pub(crate) proof fn lemma_the_steps_by_what_they_hold(t: Table, p: ProfileRef)
+    requires
+        t.wf(),
+    ensures
+        ({
+            let shown = spec_show(t, p);
+            let left = spec_unload(t, p);
+            let ended = spec_stopped(t, p);
+            &&& shown.wf() && left.wf() && ended.wf()
+            &&& t.stopping.contains(p) || t.active.len() > 0 && t.active.last() == p ==> shown == t
+            &&& !t.stopping.contains(p) ==> {
+                &&& shown.stopping == t.stopping
+                &&& shown.active.len() > 0 && shown.active.last() == p
+                &&& forall|q: ProfileRef| #[trigger]
+                    shown.active.contains(q) <==> t.active.contains(q) || q == p
+            }
+            &&& !t.stopping.contains(p) && !t.active.contains(p) ==> shown.active == t.active.push(
+                p,
+            )
+            &&& !t.active.contains(p) ==> left == t
+            &&& t.active.contains(p) ==> left.stopping == t.stopping.insert(p)
+            &&& forall|q: ProfileRef| #[trigger]
+                left.active.contains(q) <==> t.active.contains(q) && q != p
+            &&& ended == (Table { active: t.active, stopping: t.stopping.remove(p) })
+        }),
+{
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    lemma_show(t, p);
+    lemma_unload(t, p);
+    lemma_without(t.active, p);
+}
+
+/// PF-2 to PF-4. A profile's phase, the one shown, and the answers to a wish
+/// to show or to disconnect one, told like the steps.
+pub(crate) proof fn lemma_the_answers_by_what_they_hold(t: Table, p: ProfileRef)
+    ensures
+        spec_phase(t, p) == (if t.active.contains(p) {
+            Phase::Active
+        } else if t.stopping.contains(p) {
+            Phase::Stopping
+        } else {
+            Phase::Inactive
+        }),
+        spec_shown(t) == (if t.active.len() == 0 {
+            None
+        } else {
+            Some(t.active.last())
+        }),
+        t.active.contains(p) ==> spec_show_step(t, p) == (if t.active.last() == p {
+            ShowStep::Already
+        } else {
+            ShowStep::Switched
+        }),
+        !t.active.contains(p) ==> spec_show_step(t, p) == (if t.stopping.contains(p) {
+            ShowStep::Refused
+        } else {
+            ShowStep::Started
+        }),
+        spec_unload_step(t, p) is Refused <==> !t.active.contains(p),
+{
+}
+
+/// PF-3 and PF-4. An active profile that is shown or disconnected leaves its
+/// place in the order.
+pub(crate) proof fn lemma_an_active_one_leaves_its_place(t: Table, p: ProfileRef, at: int)
+    requires
+        t.wf(),
+        0 <= at < t.active.len(),
+        t.active[at] == p,
+    ensures
+        spec_show(t, p) == (Table { active: t.active.remove(at).push(p), stopping: t.stopping }),
+        spec_unload(t, p) == (Table {
+            active: t.active.remove(at),
+            stopping: t.stopping.insert(p),
+        }),
+{
+    lemma_without_at(t.active, p, at);
+    assert(t.active.contains(p));
+}
+
 /// A list of profiles that each stand once, from its end.
 proof fn lemma_reversed(list: Seq<ProfileRef>)
     ensures

@@ -454,7 +454,9 @@ pub struct ProfileSnapshot {
     pub reference: u32,
     /// What it is called, or a length marker.
     pub label: String,
-    /// `shown`, `background`, `stopping` or `inactive`.
+    /// `shown`, `background`, `stopping`, `inactive` or `waiting`: to be
+    /// connected once a profile it never runs together with has been gone
+    /// for a while.
     pub state: String,
     /// How many accounts it has, whether they run or not.
     pub accounts: usize,
@@ -471,7 +473,9 @@ pub struct ProfileSnapshot {
 pub struct SwitcherSnapshot {
     /// What it asks for: `profile`, or the name of a new one (`new_label`)
     /// or of one there is (`label`), or where an account moves to
-    /// (`move_to`, and `new_for` for the name of a new one).
+    /// (`move_to`, and `new_for` for the name of a new one), or whether to
+    /// disconnect others for a profile (`disconnect`) or to leave out the
+    /// rest of its wait (`connect_now`).
     pub asking: String,
     /// The number of the profile selected in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]

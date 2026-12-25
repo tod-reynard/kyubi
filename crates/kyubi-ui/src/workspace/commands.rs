@@ -111,6 +111,14 @@ impl Workspace {
                 .filter(|i| self.uses_tor(*i))
                 .map(|i| i + 1)
                 .collect(),
+            pausable: (0..self.accounts.len())
+                .filter(|i| self.can_pause(*i))
+                .map(|i| i + 1)
+                .collect(),
+            resting: (0..self.accounts.len())
+                .filter(|i| self.rests(*i))
+                .map(|i| i + 1)
+                .collect(),
             browsed: self.nav.account + 1,
             account_known: known.is_some(),
             spaces,
@@ -220,8 +228,8 @@ impl Workspace {
             }
         };
 
-        let connected = self
-            .listed_profiles(cx)
+        let profiles = self.listed_profiles(cx);
+        let connected = profiles
             .iter()
             .filter(|row| matches!(row.state, ProfileState::Shown | ProfileState::Background))
             .count();
@@ -235,6 +243,10 @@ impl Workspace {
             ],
         );
         needs(connected > 1, &["profile::Next", "profile::Previous"]);
+        let waits = profiles
+            .iter()
+            .any(|row| matches!(row.state, ProfileState::Waiting(_)));
+        needs(waits, &["profile::ConnectNow"]);
         needs(
             self.stage().is_some() && self.account_to_move(None).is_some(),
             &["profile::MoveAccount"],

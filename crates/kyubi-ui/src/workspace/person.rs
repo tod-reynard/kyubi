@@ -699,7 +699,7 @@ impl Workspace {
             self.status = None;
             cx.notify();
         } else {
-            self.say("Refused: the account has stopped", cx);
+            self.say("Refused: the account is not connected", cx);
         }
     }
 
@@ -933,7 +933,7 @@ impl Workspace {
             .is_some_and(|m| m.handle.command(Command::Members(command)).is_ok());
         if !sent {
             self.set_chat(key, Chat::None);
-            return self.say("Refused: the account has stopped", cx);
+            return self.say("Refused: the account is not connected", cx);
         }
         cx.notify();
         let at = self.panel_at(self.layout.focused_panel());
@@ -963,7 +963,9 @@ impl Workspace {
                     }
                     Ok(Ok(_) | Err(ChatError::NoChat)) => {}
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
-                    Err(_gone) => this.status = Some("Refused: the account has stopped".into()),
+                    Err(_gone) => {
+                        this.status = Some("Refused: the account is not connected".into());
+                    }
                 }
                 this.data_revision += 1;
                 cx.notify();

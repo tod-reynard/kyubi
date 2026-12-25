@@ -586,7 +586,7 @@ impl Workspace {
             focus: key,
         }));
         if sent.is_err() {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
         }
     }
 

@@ -1065,7 +1065,7 @@ impl Workspace {
             })
             .is_err()
         {
-            self.refuse("Refused: the account has stopped", cx);
+            self.refuse("Refused: the account is not connected", cx);
             return;
         }
         if let Some(ui) = self.browsers.get_mut(&context) {
@@ -1129,7 +1129,7 @@ impl Workspace {
             .command(Command::PageHierarchy { browser, permit })
             .is_err()
         {
-            self.refuse("Refused: the account has stopped", cx);
+            self.refuse("Refused: the account is not connected", cx);
             return;
         }
         if let Some(expansion) = self
@@ -1190,7 +1190,7 @@ impl Workspace {
             })
             .is_err()
         {
-            self.refuse("Refused: the account has stopped", cx);
+            self.refuse("Refused: the account is not connected", cx);
             return Err(HostError::NotHere);
         }
         self.next_context += 2;
@@ -1571,7 +1571,7 @@ impl Workspace {
             })
             .is_err()
         {
-            self.refuse("Refused: the account has stopped", cx);
+            self.refuse("Refused: the account is not connected", cx);
             return Err(HostError::NotHere);
         }
         self.data_revision += 1;
@@ -1622,7 +1622,7 @@ impl Workspace {
             })
             .is_err()
         {
-            self.refuse("Refused: the account has stopped", cx);
+            self.refuse("Refused: the account is not connected", cx);
             return Err(HostError::NotHere);
         }
         if let Some(ui) = self.browsers.get_mut(&context) {
@@ -1703,7 +1703,7 @@ impl Workspace {
             })
             .is_err()
         {
-            self.refuse("Refused: the account has stopped", cx);
+            self.refuse("Refused: the account is not connected", cx);
             return Err(HostError::NotHere);
         }
         let panel = [self.layout.focused_panel()]
@@ -1822,7 +1822,7 @@ impl Workspace {
             })
             .is_err()
         {
-            self.refuse("Refused: the account has stopped", cx);
+            self.refuse("Refused: the account is not connected", cx);
             return Err(HostError::NotHere);
         }
         cx.spawn(async move |this, cx| {

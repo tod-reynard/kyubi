@@ -259,6 +259,10 @@ pub const ACCOUNT_DEED: &str = "account.deed";
 /// circuits; `changed` says which, `written` whether the registry took the
 /// change and `started` whether the account starts again.
 pub const ACCOUNT_REROUTED: &str = "account.rerouted";
+/// An account was stopped to rest, or connected after a rest; `act` says
+/// which and on whose word (`paused_by_hand`, `paused_by_itself`,
+/// `connected`), `written` whether the registry holds it.
+pub const ACCOUNT_RESTED: &str = "account.rested";
 /// The room list's room subscriptions were set; `rooms` counts them
 /// (in-room verifications and open timelines).
 pub const ACCOUNT_ROOMS_SUBSCRIBED: &str = "account.rooms_subscribed";
@@ -939,6 +943,11 @@ pub const EVENTS: &[EventDecl] = &[
             ("written", "boolean"),
             ("started", "boolean"),
         ],
+    },
+    EventDecl {
+        name: ACCOUNT_RESTED,
+        level: "info",
+        fields: &[("act", "string"), ("written", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_ROOMS_SUBSCRIBED,

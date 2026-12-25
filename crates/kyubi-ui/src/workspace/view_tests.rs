@@ -1920,7 +1920,7 @@ mod moderation;
 
 /// The navigator's tree, filter and reveal, the avatars and the member
 /// sidebar (`view_tests/navigator.rs`).
-mod navigator;
+pub(super) mod navigator;
 
 /// Identity colours: each element's switch, the focused panel's border,
 /// round avatars and the rails' choices without a ring, and an account's

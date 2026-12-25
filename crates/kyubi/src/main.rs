@@ -35,7 +35,7 @@ mod start_rules_tests;
 mod vault;
 mod wakes;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -472,7 +472,7 @@ fn resolved_within_profile(settings: &Settings, context: &Context<'_>) -> Result
 }
 
 /// What connecting a profile is given for `accounts`, its own: the delays'
-/// bound, which of them wait, and each account's client settings resolved
+/// bound, which of them wait, when each connects, and each account's client settings resolved
 /// in its own context, where its own layer counts (TODO.md, threads at
 /// restore).
 fn restore_inputs(settings: &Settings, accounts: &[String]) -> Result<RestoreInputs, String> {
@@ -480,6 +480,7 @@ fn restore_inputs(settings: &Settings, accounts: &[String]) -> Result<RestoreInp
         max_secs: resolved_startup_delay(settings)?,
         ..RestoreInputs::default()
     };
+    let mut modes = HashMap::with_capacity(accounts.len());
     for acct in accounts {
         let context = Context::Account {
             account: acct,
@@ -490,10 +491,12 @@ fn restore_inputs(settings: &Settings, accounts: &[String]) -> Result<RestoreInp
         if resolved_within_profile(settings, &context)? {
             inputs.spread.insert(id);
         }
+        modes.insert(id, kyubi_ui::start_mode(settings, acct));
         inputs
             .accounts
             .insert(id, client_settings(settings, &context)?);
     }
+    inputs.modes = Some(modes);
     Ok(inputs)
 }
 
@@ -2036,6 +2039,44 @@ mod tests {
             inputs.accounts.get(&id).map(|s| s.send_to)
         };
         assert_eq!(send_to(&other), Some(SendTo::CrossSignedDevices));
+        let _removed = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D595: how each account starts goes to the account manager with the
+    /// rest, and one whose setting cannot be read is told as such.
+    #[test]
+    fn the_start_modes_reach_the_restore() {
+        use kyubi_core::connect_when::StartMode;
+        let cases = [
+            ("{}", StartMode::Auto),
+            (r#"{ "accounts.start_mode": "auto" }"#, StartMode::Auto),
+            (r#"{ "accounts.start_mode": "paused" }"#, StartMode::Paused),
+            (
+                r#"{ "accounts.start_mode": "on-demand" }"#,
+                StartMode::OnDemand,
+            ),
+            (r#"{ "accounts.start_mode": 7 }"#, StartMode::Unread),
+            ("{", StartMode::Unread),
+        ];
+        let dir = std::env::temp_dir().join(format!("kyubi-modes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a directory");
+        for (text, mode) in cases {
+            std::fs::write(dir.join("settings.jsonc"), text).expect("a settings file");
+            let mut settings = load_settings(&dir)
+                .expect("the settings load")
+                .with_memory_accounts();
+            let id = kyubi_matrix::storage::AcctId::new_random();
+            let acct = id.to_string();
+            settings.set_account(
+                &acct,
+                AccountInfo {
+                    profile: kyubi_core::settings::DEFAULT_PROFILE.to_owned(),
+                    network: kyubi_core::egress::NetworkPolicy::Direct,
+                },
+            );
+            let inputs = restore_inputs(&settings, &[acct]).expect("the account restores");
+            assert_eq!(inputs.modes, Some(HashMap::from([(id, mode)])), "{text}");
+        }
         let _removed = std::fs::remove_dir_all(&dir);
     }
 

@@ -48,6 +48,7 @@ use crate::settings::SettingsGlobal;
 const UNLISTED: &[(&str, &[&str])] = &[
     ("profile::UnloadSelected", &["profile::Unload"]),
     ("profile::RenameSelected", &["profile::Rename"]),
+    ("profile::ConnectSelectedNow", &["profile::ConnectNow"]),
     ("workspace::RenameLayout", &["workspace::OpenLayout"]),
     ("workspace::DeleteLayout", &["workspace::OpenLayout"]),
     ("layouts::SaveNew", &["workspace::SaveLayout"]),
@@ -709,6 +710,14 @@ const REFUSED: &[(&str, &str)] = &[
     (
         "notifications::Levels.0",
         "the fixture has no report of a room's settings; `quiet_tests` has",
+    ),
+    (
+        "account::Pause.0",
+        "the fixture has no account manager; `pausing_tests` has",
+    ),
+    (
+        "account::Pause.1",
+        "the fixture has no account manager; `pausing_tests` has",
     ),
 ];
 

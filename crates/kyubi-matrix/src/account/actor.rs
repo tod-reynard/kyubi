@@ -535,6 +535,13 @@ pub enum Command {
     /// Edit or delete a message of a room's or a thread's open timeline
     /// (`super::edits`, D250), under the send-as check.
     ChangeMessage(ChangeMessage),
+    /// Count what of the account waits to be sent, in every room, for the
+    /// question before it is paused (D594).
+    CountWaiting {
+        /// Answered with how many messages, edits, reactions and deletions
+        /// wait.
+        done: oneshot::Sender<usize>,
+    },
     /// Read the account's server facts again and send
     /// [`AccountEvent::ServerFacts`] if they differ from the last ones sent
     /// (features-and-mscs.md, When the gate is re-evaluated). The UI sends
@@ -1346,13 +1353,13 @@ pub enum SendError {
     #[error(transparent)]
     HeldBack(#[from] read_only::HeldBack),
     /// The actor has stopped.
-    #[error("the account actor has stopped")]
+    #[error("the account is not connected")]
     Gone,
 }
 
 /// The actor has stopped and takes no more commands.
 #[derive(Debug, thiserror::Error)]
-#[error("the account actor has stopped")]
+#[error("the account is not connected")]
 pub struct ActorGone;
 
 /// The UI's only view of an account (architecture.md, Runtimes and
@@ -3082,6 +3089,9 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             } => {
                 actor.gate.set_facts_inputs(policy, capabilities);
                 actor.refresh_server_facts().await;
+            }
+            Command::CountWaiting { done } => {
+                let _answered = done.send(held::count(&actor.client).await);
             }
             Command::WatchRoomFacts {
                 room,

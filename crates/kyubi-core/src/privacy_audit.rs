@@ -1264,7 +1264,7 @@ pub closed spec fn spec_covers(dismissed: MarkModel, now: MarkModel) -> bool {
     &&& now.unsigned ==> dismissed.unsigned
 }
 
-/// PD-13. Whether the line at `at` counts in the status bar: it is as serious
+/// PD-13. Whether the line at `at` counts in the window bar: it is as serious
 /// as can be, and is not said to be dismissed.
 pub closed spec fn spec_open_at(listed: Seq<Listed>, dismissed: Seq<bool>, at: int) -> bool {
     listed[at].severity is High && !(at < dismissed.len() && dismissed[at])
@@ -2419,7 +2419,7 @@ pub fn is_dismissed(dismissals: &[Mark], now: Option<&Mark>) -> (dismissed: bool
     false
 }
 
-/// Counts what the status bar says: the findings as serious as can be that
+/// Counts what the window bar says: the findings as serious as can be that
 /// are not dismissed. `dismissed` says of each line of `listed` whether it is
 /// ([`is_dismissed`]).
 ///

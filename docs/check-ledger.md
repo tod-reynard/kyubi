@@ -6683,3 +6683,52 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none, nothing had landed.
 - **Follow-up**: the type is imported for both, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, the first run of the tests of a pause and its waits, wrong check
+
+- **Check**: the tests of `kyubi-ui`, `kyubi` and `kyubi-matrix` that
+  the change concerns, on GitHub's Linux machines.
+- **Change under test**: pausing accounts, start modes and profiles that
+  never run together (D594 to D596), before landing.
+- **What failed**: 3 of 193. `the_start_modes_reach_the_restore` found
+  no start mode. `after_a_sleep_an_account_waits_a_time_of_its_own` and
+  `a_wait_that_slept_ends_a_random_time_after_waking` saw no sleep.
+- **Cause**: the first read accounts whose settings no key had opened.
+  The other two moved GPUI's test clock with `advance_clock`, which runs
+  each timer at its own time, so that none is ever late. A sleep is one
+  step of the scheduler's clock with the timers run after it.
+- **Bug**: none.
+- **Follow-up**: the tests open the settings, and sleep with
+  `waking::sleep_through`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, Clippy of the pause, slip
+
+- **Check**: Clippy of `kyubi-ui` in `check.yml`, on the branch.
+- **Change under test**: the same (D594 to D599).
+- **What failed**: ten warnings: eight missing semicolons, a closure
+  that only calls a method, and an `Option<Option<_>>`.
+- **Cause**: only `cargo check` ran in the cloud container, whose disk
+  was full.
+- **Bug**: none.
+- **Follow-up**: all ten are mended, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, all tests of the interface with the dashboard's key and button, code bug
+
+- **Check**: the tests of `kyubi-ui`, `kyubi`, `kyubi-matrix` and
+  `kyubi-settings`, on GitHub's Linux machines.
+- **Change under test**: the dashboard's key and its button in the
+  window bar (D598, D599), before landing.
+- **What failed**: 2 of 3,073. `the_kyubi_preset_has_the_chords_of_d119`
+  missed the key in the context that holds in text too, and
+  `the_bars_field_covers_nothing_in_a_narrow_window` found the bar's
+  field up against the new button in a window 640 px wide. On Windows
+  `the_bars_field_keeps_its_room_at_the_largest_zoom` failed instead,
+  whose window is made just wide enough for the bar: it is a button
+  wider now.
+- **Cause**: the key was bound outside text alone, against what D598
+  says. The bar measured the whole window, its shadow on Linux included.
+- **Bug**: B1021 for the bar. The key had not landed.
+- **Follow-up**: both are mended, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.

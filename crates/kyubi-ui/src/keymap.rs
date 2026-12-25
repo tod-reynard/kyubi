@@ -405,6 +405,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const TG: &str = "TabGroup && !Input";
     const PAL: &str = "Palette > Input";
     const SWITCH: &str = "ProfileSwitcher > Input";
+    // A question of the profile switcher, which has no field.
+    const SWITCH_ASKS: &str = "ProfileSwitcher && asking && !Input";
     const SWITCHER: &str = "Palette && mode == switcher > Input";
     const TICKS: &str = "Palette && ticks > Input";
     const TICKED: &str = "Palette && ticked > Input";
@@ -611,6 +613,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("escape", actions::palette::Close, PAL),
         all("ctrl-d", actions::profile::UnloadSelected, SWITCH),
         all("f2", actions::profile::RenameSelected, SWITCH),
+        all("ctrl-enter", actions::profile::ConnectSelectedNow, SWITCH),
+        all("enter", actions::palette::Confirm, SWITCH_ASKS),
+        all("escape", actions::palette::Close, SWITCH_ASKS),
         all("secondary-s", actions::layouts::SaveNew, LAYOUTS),
         all(
             "secondary-enter",
@@ -1578,6 +1583,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("shift-f", manager::ForgetAccount, AM),
             bare("c", account::Connection::default(), AM),
             bare("t", account::NewTorCircuit::default(), AM),
+            bare("p", account::Pause::default(), AM),
+            bare("shift-p", account::Resume::default(), AM),
             bare("d", account::Devices::default(), AM),
             all("enter", removal::Confirm, REMOVING),
             all("ctrl-enter", removal::ConfirmKeyLoss, REMOVING),
@@ -1732,6 +1739,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             way: Some(way),
         };
         rows.extend([
+            all("secondary-shift-y", privacy::OpenDashboard, "Workspace"),
             vim("space o y", privacy::OpenDashboard, WS),
             bare("j", privacy::SelectNext, IN),
             all("down", privacy::SelectNext, IN),

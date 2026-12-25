@@ -7,6 +7,22 @@ expression: s
   "title": "Kyubi application settings",
   "type": "object",
   "properties": {
+    "accounts.idle_pause_minutes": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "title": "Pause when unused after",
+      "description": "For an account that connects on demand: how many minutes after you\nlast used one of its panels it pauses again, and up to a quarter of\nthat longer, at random. It waits while something is still being sent.\nMessages that arrive while it is paused are neither fetched nor\nnotified until you turn to it again. 0 never pauses it.",
+      "markdownDescription": "For an account that connects on demand: how many minutes after you\nlast used one of its panels it pauses again, and up to a quarter of\nthat longer, at random. It waits while something is still being sent.\nMessages that arrive while it is paused are neither fetched nor\nnotified until you turn to it again. 0 never pauses it.",
+      "default": 0,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy",
+        "network"
+      ]
+    },
     "accounts.marker_tag": {
       "type": "string",
       "maxLength": 3,
@@ -17,6 +33,42 @@ expression: s
       "x-kyubi-max-scope": "account",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
+    },
+    "accounts.start_mode": {
+      "description": "What the account does when its profile is connected. While it is\npaused, Kyubi has no connection to its homeserver: nothing is fetched\nor sent for it, and it notifies you of nothing. An account you paused\nyourself stays paused until you connect it, whatever this says.",
+      "type": "string",
+      "enum": [
+        "paused",
+        "on-demand",
+        "auto"
+      ],
+      "enumDescriptions": [
+        "Stay paused each time, until you connect the account yourself.",
+        "Stay paused until you turn to the account: you move to one of its\npanels, open one, or choose the account in the navigator or a\nswitcher.",
+        "Connect together with the profile."
+      ],
+      "markdownEnumDescriptions": [
+        "Stay paused each time, until you connect the account yourself.",
+        "Stay paused until you turn to the account: you move to one of its\npanels, open one, or choose the account in the navigator or a\nswitcher.",
+        "Connect together with the profile."
+      ],
+      "title": "When the account connects",
+      "markdownDescription": "What the account does when its profile is connected. While it is\npaused, Kyubi has no connection to its homeserver: nothing is fetched\nor sent for it, and it notifies you of nothing. An account you paused\nyourself stays paused until you connect it, whatever this says.",
+      "default": "auto",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy",
+        "network"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "paused",
+          "on-demand",
+          "auto"
+        ]
+      }
     },
     "allow.members": {
       "type": "array",
@@ -1909,6 +1961,56 @@ expression: s
         "safe": true
       }
     },
+    "privacy.timing.apart": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "title": "Profiles that never run together",
+      "description": "Groups of profiles, such as [[\"work\", \"home\"]], by the names of\ntheir folders. Kyubi never connects two of a group at the same time:\nit asks before it disconnects the other, and waits a random time\nbefore it connects the one you chose.\n\nWhoever sees both profiles still sees that one goes when the other\ncomes, and what both do over weeks. Kyubi keeps no record of when a\nprofile ran, so nothing waits after Kyubi was restarted.",
+      "markdownDescription": "Groups of profiles, such as `[[\"work\", \"home\"]]`, by the names of\ntheir folders. Kyubi never connects two of a group at the same time:\nit asks before it disconnects the other, and waits a random time\nbefore it connects the one you chose.\n\nWhoever sees both profiles still sees that one goes when the other\ncomes, and what both do over weeks. Kyubi keeps no record of when a\nprofile ran, so nothing waits after Kyubi was restarted.",
+      "default": [],
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy",
+        "network"
+      ]
+    },
+    "privacy.timing.apart_max_minutes": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "title": "Longest wait between such profiles",
+      "description": "The greatest number of minutes between the two.",
+      "markdownDescription": "The greatest number of minutes between the two.",
+      "default": 30,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
+    "privacy.timing.apart_min_minutes": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "title": "Shortest wait between such profiles",
+      "description": "The least number of minutes between the end of a profile and the\nstart of another that never runs together with it. Each wait is drawn\nat random between this and the longest one.",
+      "markdownDescription": "The least number of minutes between the end of a profile and the\nstart of another that never runs together with it. Each wait is drawn\nat random between this and the longest one.",
+      "default": 5,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
     "privacy.timing.startup_delay_max_secs": {
       "type": "integer",
       "format": "uint32",
@@ -2054,6 +2156,22 @@ expression: s
     "accounts": {
       "type": "object",
       "properties": {
+        "idle_pause_minutes": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Pause when unused after",
+          "description": "For an account that connects on demand: how many minutes after you\nlast used one of its panels it pauses again, and up to a quarter of\nthat longer, at random. It waits while something is still being sent.\nMessages that arrive while it is paused are neither fetched nor\nnotified until you turn to it again. 0 never pauses it.",
+          "markdownDescription": "For an account that connects on demand: how many minutes after you\nlast used one of its panels it pauses again, and up to a quarter of\nthat longer, at random. It waits while something is still being sent.\nMessages that arrive while it is paused are neither fetched nor\nnotified until you turn to it again. 0 never pauses it.",
+          "default": 0,
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ]
+        },
         "marker_tag": {
           "type": "string",
           "maxLength": 3,
@@ -2064,6 +2182,42 @@ expression: s
           "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
+        },
+        "start_mode": {
+          "description": "What the account does when its profile is connected. While it is\npaused, Kyubi has no connection to its homeserver: nothing is fetched\nor sent for it, and it notifies you of nothing. An account you paused\nyourself stays paused until you connect it, whatever this says.",
+          "type": "string",
+          "enum": [
+            "paused",
+            "on-demand",
+            "auto"
+          ],
+          "enumDescriptions": [
+            "Stay paused each time, until you connect the account yourself.",
+            "Stay paused until you turn to the account: you move to one of its\npanels, open one, or choose the account in the navigator or a\nswitcher.",
+            "Connect together with the profile."
+          ],
+          "markdownEnumDescriptions": [
+            "Stay paused each time, until you connect the account yourself.",
+            "Stay paused until you turn to the account: you move to one of its\npanels, open one, or choose the account in the navigator or a\nswitcher.",
+            "Connect together with the profile."
+          ],
+          "title": "When the account connects",
+          "markdownDescription": "What the account does when its profile is connected. While it is\npaused, Kyubi has no connection to its homeserver: nothing is fetched\nor sent for it, and it notifies you of nothing. An account you paused\nyourself stays paused until you connect it, whatever this says.",
+          "default": "auto",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "paused",
+              "on-demand",
+              "auto"
+            ]
+          }
         }
       },
       "additionalProperties": false
@@ -4580,6 +4734,56 @@ expression: s
             "safe": true
           }
         },
+        "timing.apart": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "title": "Profiles that never run together",
+          "description": "Groups of profiles, such as [[\"work\", \"home\"]], by the names of\ntheir folders. Kyubi never connects two of a group at the same time:\nit asks before it disconnects the other, and waits a random time\nbefore it connects the one you chose.\n\nWhoever sees both profiles still sees that one goes when the other\ncomes, and what both do over weeks. Kyubi keeps no record of when a\nprofile ran, so nothing waits after Kyubi was restarted.",
+          "markdownDescription": "Groups of profiles, such as `[[\"work\", \"home\"]]`, by the names of\ntheir folders. Kyubi never connects two of a group at the same time:\nit asks before it disconnects the other, and waits a random time\nbefore it connects the one you chose.\n\nWhoever sees both profiles still sees that one goes when the other\ncomes, and what both do over weeks. Kyubi keeps no record of when a\nprofile ran, so nothing waits after Kyubi was restarted.",
+          "default": [],
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ]
+        },
+        "timing.apart_max_minutes": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Longest wait between such profiles",
+          "description": "The greatest number of minutes between the two.",
+          "markdownDescription": "The greatest number of minutes between the two.",
+          "default": 30,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
+        "timing.apart_min_minutes": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Shortest wait between such profiles",
+          "description": "The least number of minutes between the end of a profile and the\nstart of another that never runs together with it. Each wait is drawn\nat random between this and the longest one.",
+          "markdownDescription": "The least number of minutes between the end of a profile and the\nstart of another that never runs together with it. Each wait is drawn\nat random between this and the longest one.",
+          "default": 5,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
         "timing.startup_delay_max_secs": {
           "type": "integer",
           "format": "uint32",
@@ -5001,6 +5205,56 @@ expression: s
         "timing": {
           "type": "object",
           "properties": {
+            "apart": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "title": "Profiles that never run together",
+              "description": "Groups of profiles, such as [[\"work\", \"home\"]], by the names of\ntheir folders. Kyubi never connects two of a group at the same time:\nit asks before it disconnects the other, and waits a random time\nbefore it connects the one you chose.\n\nWhoever sees both profiles still sees that one goes when the other\ncomes, and what both do over weeks. Kyubi keeps no record of when a\nprofile ran, so nothing waits after Kyubi was restarted.",
+              "markdownDescription": "Groups of profiles, such as `[[\"work\", \"home\"]]`, by the names of\ntheir folders. Kyubi never connects two of a group at the same time:\nit asks before it disconnects the other, and waits a random time\nbefore it connects the one you chose.\n\nWhoever sees both profiles still sees that one goes when the other\ncomes, and what both do over weeks. Kyubi keeps no record of when a\nprofile ran, so nothing waits after Kyubi was restarted.",
+              "default": [],
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy",
+                "network"
+              ]
+            },
+            "apart_max_minutes": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "title": "Longest wait between such profiles",
+              "description": "The greatest number of minutes between the two.",
+              "markdownDescription": "The greatest number of minutes between the two.",
+              "default": 30,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
+            "apart_min_minutes": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "title": "Shortest wait between such profiles",
+              "description": "The least number of minutes between the end of a profile and the\nstart of another that never runs together with it. Each wait is drawn\nat random between this and the longest one.",
+              "markdownDescription": "The least number of minutes between the end of a profile and the\nstart of another that never runs together with it. Each wait is drawn\nat random between this and the longest one.",
+              "default": 5,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
             "startup_delay_max_secs": {
               "type": "integer",
               "format": "uint32",

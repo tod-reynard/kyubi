@@ -1582,9 +1582,10 @@ when the choice would show one address to the servers of two profiles
 | Action | Key | What it does |
 |---|---|---|
 | `profile::OpenSwitcher` | `secondary-shift-s`, `space w p`; click the chip | opens the switcher |
-| `profile::Switch {name}` | `enter` or click in the switcher | shows the profile, activating it if needed |
+| `profile::Switch {name, disconnect}` | `enter` or click in the switcher | shows the profile, activating it if needed; `disconnect` names the profiles the user agreed to disconnect for it |
 | `profile::Next` / `profile::Previous` | `secondary-shift-pagedown` / `secondary-shift-pageup`, `space w ]` / `space w [` | shows the next or previous active profile; never activates one |
-| `profile::Unload {name}` | `ctrl-d` in the switcher; the cross on the row, and "Disconnect" in the chip's right-click menu | disconnects the profile and closes its stores; asks first while something is still being sent |
+| `profile::Unload {name}` | `ctrl-d` in the switcher; the cross on the row, and "Disconnect" in the chip's right-click menu | disconnects the profile and closes its stores; asks first while something is still being sent. For a profile that waits: it is not connected any more |
+| `profile::ConnectNow {name, agreed}` | `ctrl-enter` in the switcher; the button on the row of a profile that waits, and the palette | connects it without the rest of its wait, once the user agreed |
 | `profile::Create` | the switcher's last row, "New profile" | asks for a name, then shows the new profile, empty |
 | `profile::Rename {name, label}` | `f2` in the switcher; the pencil on the row, and the chip's right-click menu | changes the label; nothing on disk moves |
 | `profile::MoveAccount {account, to, new}` | `m` in the account manager; "Move to another profile" in the right-click menu of an account on the rail | asks for the profile, or makes a new one, and moves the account there |
@@ -1596,6 +1597,23 @@ with [Vim keys](#vim-keys), as everywhere.
 When the profile shown is disconnected, the window shows the active
 profile shown most recently before it. With none, or at a launch that
 asks, the list of profiles fills the window and nothing is connected.
+
+**Profiles that never run together**
+([D596](architecture.md#decision-records), `privacy.timing.apart`; built
+2026-12-25, `kyubi-ui` `stage/apart.rs`). Choosing a profile while
+another of its group runs asks in the switcher first: it names the
+profiles that would be disconnected and says how long the wait after
+that is. `enter` or the button agrees, `escape` or "Cancel" changes
+nothing. The profile chosen then waits, first until the other has ended
+and then a random time. Its row says "Waits until the other profile has
+ended" or "Connects in about 12 minutes", and has a button that connects
+it now, which asks and says what that gives away, and one that ends the
+wait. When the time has come the profile connects behind the one that is
+shown, or in the window where none is, and the status line says so. Only
+one profile waits: asking for another ends the first wish, and the
+status line says that too. If the other profile can't be disconnected,
+because something is still being sent, the wait ends and the status line
+gives the reason.
 
 **Moving an account** ([D242](architecture.md#decision-records)). The
 switcher opens as "Move @alice:example.org to", without the profile the
@@ -1614,10 +1632,12 @@ is found.
 **For assistive tools and automation.** The switcher is a `Dialog`,
 `kyubi.switcher`, with the field `kyubi.switcher.query` and a `ListBox`
 whose options are `kyubi.switcher.profile.<n>` and `kyubi.switcher.new`;
-a row's buttons are `kyubi.switcher.rename.<n>` and
-`kyubi.switcher.unload.<n>`, and the chip is `kyubi.bar.profile`. `<n>`
-is the profile's number in this process: no ID and no snapshot has its
-name in it
+a row's buttons are `kyubi.switcher.rename.<n>`,
+`kyubi.switcher.unload.<n>` and, while the profile waits,
+`kyubi.switcher.now.<n>`; the answers of a question are
+`kyubi.switcher.no` and `kyubi.switcher.yes`, and the chip is
+`kyubi.bar.profile`. `<n>` is the profile's number in this process: no
+ID and no snapshot has its name in it
 ([The semantic snapshot](testing-and-automation.md#the-semantic-snapshot)).
 
 ## Views
@@ -1825,6 +1845,21 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
     Kyubi never goes back by itself.
   - *New Tor circuit* (`t`, `account::NewTorCircuit`), for an account
     over Tor alone.
+  - *Pause* and *Connect* (`p`, `account::Pause`; `shift-p`,
+    `account::Resume`; [D594](architecture.md#decision-records)).
+    Pausing ends everything of the account that is connected, in its
+    place: its panels keep what they show, each with a strip that says
+    the account is paused and offers "Connect". Nothing is asked first,
+    unless messages wait to be sent or something is just being sent:
+    then the status line says so, and a second press within 30 seconds
+    pauses it all the same. The page says why an account rests: because
+    the user paused it, because its start mode does so
+    ([`accounts.start_mode`](configuration.md)), or because its settings
+    can't be read. One on `on-demand` connects when the user moves into
+    one of its panels, opens one or chooses it in the navigator or a
+    switcher; a window that comes to the front, a notification and the
+    pointer connect nothing. The keys that step along the rail don't
+    either: they pass accounts on their way.
   - *Kyubi's own Tor gave up.* The page of an account that uses it says
     so and has "Restart Tor" (`.restart_tor`, `tor::Restart`), which is
     in the palette then too. The account connects no other way.
@@ -1853,10 +1888,11 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
 
 - **The account's menu** is one menu, for a right click on the account
   in the rail and for a click on it in the status bar: browse its rooms,
-  "New Tor circuit" for an account over Tor, its connection, its
-  devices, verification, mute, then "Edit account", "Move to another
-  profile" where there are profiles, and "Remove from Kyubi…", which
-  asks first. Deactivating is not in it (D540).
+  "Pause" or, while it rests, "Connect", "New Tor circuit" for an
+  account over Tor, its connection, its devices, verification, mute,
+  then "Edit account", "Move to another profile" where there are
+  profiles, and "Remove from Kyubi…", which asks first. Deactivating is
+  not in it (D540).
 
 - **Settings that name kyubi to the homeserver.** Turning on a setting
   whose data sits in kyubi's own namespace, such as
@@ -1944,9 +1980,11 @@ what is left").
 The view `PrivacyDashboard`, titled "Privacy"
 ([D590 to D593](architecture.md#decision-records)). It lists what the
 accounts of the window's profile give away, how serious each thing is,
-who can see it, and the way to the remedy. `space o y`, the palette, the
-new-tab panel and the button in the status bar open it as a tab of the
-centre.
+who can see it, and the way to the remedy. `secondary-shift-y`, the
+palette, the new-tab panel and the shield in the window bar
+(`kyubi.bar.privacy`, D599) open it as a tab of the centre. While a High
+finding is open the shield is drawn as a warning with the number of
+them, and opens the dashboard with those listed.
 
 - **The head** holds the filters by severity, each with its number of
   findings, "Show addresses" and, with several accounts, "Check all" and
@@ -2227,7 +2265,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `?` | `help::Bindings` (all bindings for the focused context) | yes |
 | `secondary-,` | `workspace::OpenSettings`, the window's settings ([SettingsEditor](#settingseditor)) | |
 | `space o r` / `o s` / `o k` / `o a` | open the navigator (D38; the room list before M3) / settings / keymap editor / account manager; an open one is focused, so `space o r` is the way to reach the navigator wherever it is | yes |
-| `space o y` | open the privacy dashboard, or focus it where it is (`privacy::OpenDashboard`, D590) | yes |
+| `secondary-shift-y`, with Vim keys `space o y` too | open the privacy dashboard, or focus it where it is (`privacy::OpenDashboard`, D590, D598); the chord works in text too | yes |
 | `space o n` | open the inbox in the bottom dock, or focus it where it is (`notifications::OpenInbox`, D430) | yes |
 | `space n n` | open the next unread room of any account, mentions first (`notifications::OpenNextUnread`, D430) | yes |
 | none; the palette | open the room of the latest desktop notification, through the account it names first (`notifications::Open`, built 2026-12-05, D62); activating a notification dispatches the same action with its number (`id`) | |
@@ -2768,6 +2806,7 @@ the account's page, 2026-12-23.
 | `alt-g` in the name field | offer a generated name (`device_rename::Generate`) | |
 | `enter` / `ctrl-enter` / `escape` in the name field | rename (`device_rename::Submit`) / send a flagged name as it is (`device_rename::SendAnyway`) / close the dialog (`device_rename::Cancel`) | |
 | `c` / `t` / `d` | the selected account's connection (`account::Connection`) / new Tor circuit (`account::NewTorCircuit`) / devices (`account::Devices`) | yes |
+| `p` / `shift-p` | pause the selected account (`account::Pause`) / connect it again (`account::Resume`) | yes |
 | `alt-c` / `enter` / `escape` while `connecting` | the next connection (`account_connection::NextConnection`; `UseConnection {connection}` takes one by name) / reconnect that way (`Submit`) / close the form (`Cancel`) | |
 | `j` / `down`, `k` / `up` while `devices` | next / previous device (`account_devices::SelectNext`, `SelectPrev`; `Select {place}` takes one by its place) | yes |
 | `r` / `x` / `shift-x` / `i` while `devices` | rename the selected device (`account_devices::Rename`) / sign it out (`SignOut`) / sign out all but this one (`SignOutOthers`) / show or hide the addresses (`ToggleAddresses`) | yes |
@@ -3896,6 +3935,7 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `secondary-,` | everywhere, text too | open settings |
 | `secondary-shift-a` | everywhere, text too | open the account manager (`workspace::OpenAccountManager`) |
 | `secondary-shift-m` | everywhere, text too | open the inbox (`notifications::OpenInbox`, D430) |
+| `secondary-shift-y` | everywhere, text too | open the privacy dashboard (`privacy::OpenDashboard`, D598); in the `standard` preset too |
 | `secondary-shift-o` | everywhere, text too | list the layouts (`workspace::OpenLayout`) |
 | `secondary-shift-h` | everywhere, text too | show the rooms outside any space, the strip's first tab (`navigator::ShowOutside`) |
 | `secondary-shift-d` | everywhere, text too | show the direct messages, the strip's second tab (`navigator::ShowDirect`, D176) |

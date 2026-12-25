@@ -5754,7 +5754,8 @@ document in brackets at the end of an entry is the one that raised it.
   in front when the user walked away never pauses, which is the case the
   setting is for. Recommended: a panel counts as focused only while
   kyubi's window has the system's focus. The core takes either answer.
-  [verification.md, 146]
+  [verification.md, 146] *Answered 2026-12-23 as recommended (proposed),
+  in [D595](architecture.md#decision-records).*
 
 - **Q881. Does the random wait also follow a disconnect by hand?**
   (Raised 2026-12-23 with component 146.) D596 begins the wait after the
@@ -5763,6 +5764,8 @@ document in brackets at the end of an entry is the one that raised it.
   could follow each other within a second. The specification lets the
   wait follow every ending, however it came, and *Connect now* leaves it
   out as always. Recommended: as specified. [verification.md, 146]
+  *Answered 2026-12-23 as recommended (proposed), in
+  [D596](architecture.md#decision-records).*
 
 ## Settled by a test or prototype
 

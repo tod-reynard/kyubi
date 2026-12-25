@@ -5337,26 +5337,56 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       review control ship with view tests, and a unit test checks the
       digest reflects stripped output bytes rather than raw input bytes.
 
-- [ ] The privacy dashboard's second and third part
+- [ ] The privacy dashboard's third part
       ([plan](docs/plans/privacy-dashboard.md),
       [privacy-and-security.md](docs/privacy-and-security.md#matrix-leak-controls),
-      [D6, D11, D15, D16, D134, D590 to D593](docs/architecture.md#decision-records)).
-      *Problem:* the dashboard (built 2026-12-23) says that accounts of
-      two profiles share a homeserver or an address, and kyubi has no
-      remedy: both still run at the same time, which the operator can
-      compare. It shows an address without saying what the address gives
-      away. *Intended outcome:* the second part adds a start mode for
-      each account (`auto`, `paused`, `on_demand` with an optional pause
-      after a time without use) and groups of accounts that never run
-      together, with a random pause between two of them. The third part
-      adds, from data on this computer alone, the country, the network
-      and whether an address looks like a home's or a server's (a guess,
-      and drawn as one), a warning for an account that is meant to use a
-      VPN, and a check of the exit address that asks an outside service
-      only when the user presses it, after the review of D16.
-      *Done when:* the second part passes its proofs and the lifecycle
-      tests, and the third its egress review and its tests against a
-      mock service.
+      [D6, D15, D16, D590, D591](docs/architecture.md#decision-records)).
+      *Problem:* the dashboard shows an address without saying what the
+      address gives away. *Intended outcome:* from data on this computer
+      alone, the country, the network and whether an address looks like
+      a home's or a server's (a guess, and drawn as one); a warning for
+      an account that is meant to use a VPN; and a check of the exit
+      address that asks an outside service only when the user presses
+      it, after the review of D16. *Done when:* it has its egress review
+      and its tests against a mock service.
+
+- [ ] Choosing profiles that never run together without writing JSON
+      ([D596](docs/architecture.md#decision-records),
+      [configuration.md](docs/configuration.md#initial-registry-outline)).
+      *Problem:* `privacy.timing.apart` is a list of lists, which the
+      settings editor offers only as text, by the names of the profiles'
+      folders, and a name that no profile has is passed over in silence:
+      a slip there leaves two profiles together that the user believes
+      apart. *Intended outcome:* the profile switcher and the
+      dashboard's finding between two profiles offer "Never run together
+      with ...", and take it back, and a name without a profile is a
+      line of the dashboard. Adding and removing a pair in the groups is
+      a decision over plain data and goes to the core (D15).
+      *Done when:* it works by mouse alone and by keys alone and the
+      core's part is proved.
+
+- [ ] The rooms and messages of a paused account
+      ([D594, D597](docs/architecture.md#decision-records)). *Problem:*
+      after a start, a paused account shows its name and no rooms, and a
+      panel that was not open before the pause stays empty: both are in
+      the account's database, which only its actor opens.
+      *Intended outcome:* what is stored can be read while the account
+      is paused, from a client that cannot reach the network.
+      *Done when:* a test opens a room of a paused account after a
+      restart, reads its stored messages, and the mock server has seen
+      no request.
+
+- [ ] What is typed while an account is paused
+      ([D594](docs/architecture.md#decision-records), B1018 of
+      [bug-ledger.md](docs/bug-ledger.md)). *Problem:* the panels of a
+      paused account stay open with their message fields, and drafts are
+      kept in the account's own store, which nobody has open then. Text
+      typed meanwhile is in the window alone: it is kept once the
+      account is connected, and lost without a word when kyubi quits or
+      the profile is disconnected. *Intended outcome:* the draft is kept
+      without connecting the account, or the user is asked before it is
+      lost. *Done when:* a test types into a paused account's field,
+      quits, starts again and finds the text.
 
 - [ ] What the privacy dashboard leaves out
       ([D590 to D593](docs/architecture.md#decision-records)).
@@ -5367,15 +5397,11 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       not at the device or the connection. Profile fields besides the
       time zone, and names that differ in single rooms, are not looked
       at. A direct chat counts as unencrypted while kyubi does not know
-      its state, which is until its first sync. And how the homeserver's
-      list of devices follows the account's own store
-      (`exposure::renewed`) is a decision over plain data that stands in
-      the shell, against D15. *Intended outcome:* the pictures' line
-      with its button; the buttons lead to the device and the connection
-      once the account manager has them (D540); the other profile fields
-      are listed; a chat whose state is not known is no finding; and
-      `renewed` is in the core with the second part's rules.
-      *Done when:* each has a view test, and the last its proof.
+      its state, which is until its first sync. *Intended outcome:* the
+      pictures' line with its button; the buttons lead to the device and
+      the connection once the account manager has them (D540); the other
+      profile fields are listed; and a chat whose state is not known is
+      no finding. *Done when:* each has a view test.
 
 - [ ] Per-account VPN SOCKS5 proxy pools (Mullvad / IVPN / manual)
       ([plan](docs/plans/per-account-vpn-proxies.md),
@@ -6174,6 +6200,20 @@ to a verified rule begins with the verus-specifier.
       divider. Evidence: `kyubi-ui`'s `workspace/mouse_alone_tests.rs`,
       `the_search_is_emptied_by_mouse`, `the_filter_is_emptied_by_mouse`
       and `do_not_disturb_is_switched_by_mouse`.
+
+- [x] The privacy dashboard's second part: when an account is connected
+      ([plan](docs/plans/privacy-dashboard.md),
+      [accounts-and-crypto.md](docs/accounts-and-crypto.md#states),
+      [D594 to D596](docs/architecture.md#decision-records)). Built
+      2026-12-25: an account is paused and connected in its place by
+      hand, has a start mode, and pauses by itself when unused; and
+      profiles of one group never run at the same time, with a random
+      wait between them. The decisions are the verified
+      `kyubi_core::connect_when` (CW-1 to CW-18), and the shell asks
+      `privacy_audit::devices::renewed` (PD-15, PD-16) in place of a
+      decision of its own. Checked by `kyubi-matrix`'s
+      `tests/pausing.rs` against a mock server and by the view tests
+      `workspace/pausing_tests.rs` and `stage_tests/apart.rs`.
 
 - [x] The privacy dashboard's first part
       ([plan](docs/plans/privacy-dashboard.md),

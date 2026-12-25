@@ -675,6 +675,7 @@ fn docks_and_accounts_have_menus(cx: &mut TestAppContext) {
     right_click(cx, at);
     let direct = [
         "browse",
+        "pause",
         "connection",
         "devices",
         "verify",
@@ -693,7 +694,7 @@ fn docks_and_accounts_have_menus(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     let mut over_tor = direct.to_vec();
-    over_tor.insert(1, "new_circuit");
+    over_tor.insert(2, "new_circuit");
     for (start, end) in [
         ("kyubi.panel.navigator.", ".account.1"),
         ("kyubi.status", ".account.1"),

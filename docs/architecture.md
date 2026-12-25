@@ -11258,8 +11258,10 @@ profile, or to remove it.
   focus. Without the random part the account would leave at a
   recognisable distance from the moment the user turned to another. Not
   while it sends, uploads, verifies or recovers something, and not while
-  one of its panels has the focus. With this on, what arrives meanwhile
-  is neither fetched nor notified, which the setting says.
+  one of its panels has the focus in a window the user is in: once
+  another application is in front, the time runs. With this on, what
+  arrives meanwhile is neither fetched nor notified, which the setting
+  says.
 - **The user's own word goes first.** An account paused by hand (D594)
   is not connected by turning to it: it shows its button. One connected
   by hand under `paused` stays connected until its profile is
@@ -11303,6 +11305,48 @@ profile, or to remove it.
 - **What it does not hide** is said beside the setting: whoever sees
   both still sees that one goes when the other comes, and what both do
   over weeks.
+
+### D597. An account that rests is shown by its name (accepted)
+
+Until 2026-12-25 the session of a paused account was not read when kyubi
+started, so the account stood in the window as "Account 1" with the
+number for a picture, and an account that starts on demand (D595) looked
+like that at every start. Nobody can choose which account to turn to by
+that.
+
+Its store key and its session are now read as those of any other
+account, for the user ID, and dropped at once. Its database stays
+closed, no client is built, and nothing is sent. Whether it rests does
+not depend on what was read (CW-1): one whose keys cannot be read rests
+all the same, under its label.
+
+Its rooms and messages are not shown while it rests, since that would
+need its database. The navigator says so and offers *Connect*.
+
+Reason: the user ID is what an account is known by (D96). It is on the
+screen whenever the account is connected, and reading it gives away
+nothing outside this computer.
+
+### D598. The privacy dashboard opens with `secondary-shift-y` (accepted)
+
+Its only key was `space o y`, which since D119 and D560 exists with
+Vim's keys alone, so by default the dashboard had no key. It has a chord
+now, as D119 asks of what acts on the whole app: `secondary-shift-y`, in
+both presets and in text too. The letter is the one it has among Vim's
+keys, and no other chord of kyubi, of its text fields or of a familiar
+chat client uses it. `secondary-shift-p` is the palette's.
+
+### D599. The privacy dashboard has a button in the window bar at all times (accepted)
+
+2026-12-25. The owner asked for a permanent button: in the status bar if
+the dashboard opens in the bottom dock, beside the window's own buttons
+if it opens as a tab or a split. It opens as a tab, so the button stands
+in the window bar, left of the settings button.
+
+It is a plain shield. While a High finding is open it is the warning
+shield with their number, and a press then opens the dashboard with
+those listed. The button that the status bar had only at such a time
+(D590, proposed there) is gone, since one place is enough.
 
 ### D600. How thick the icons' lines are is a setting (accepted)
 
