@@ -5737,6 +5737,35 @@ document in brackets at the end of an entry is the one that raised it.
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): neither, for now.
 
+- **Q1190. Does a browser chosen for an account still count after the
+  account moves to Tor?** (Raised 2026-12-25 by the specification of
+  component 158, [D900](architecture.md#decision-records).) "Don't ask
+  again" can set a browser for one account. If that account connects
+  directly then, the panel warns of nothing. When the account is moved
+  to Tor later (D541), or `network.require_tor` is turned on, D900 lets
+  the choice count, since it was made for that account: a click opens
+  the site in that browser outside Tor, and the user was never told.
+  Built so, and changed if answered otherwise: (a) the choice counts.
+  Or: (b) it counts only while a link leaves no more behind than when it
+  was made, and else a click asks once more, with the warning; Kyubi
+  keeps with the choice what the panel warned of. Or: (c) changing the
+  connection says that links of this account open in that browser, and
+  offers to ask again. Recommended: (b), since it is the informed
+  consent the owner asked for, at the price of one more question. The
+  core needs no change for it: the shell says `own` only while it holds.
+  [verification.md, Which browser a link opens in]
+
+- **Q1191. Does a browser chosen for an account count while its
+  connection is not known?** (Raised 2026-12-25 by the same work.) The
+  connection is not known while the account changes it (D541) and where
+  the settings cannot be read. D900 lets a choice for the account count
+  wherever the panel would warn. Built so, and changed if answered
+  otherwise: (a) a click asks, and only Tor Browser opens at once. Or:
+  (b) the choice counts there too, as D900 says. Recommended: (a), since
+  D541 opens no browser then, it lasts a moment, and the panel still
+  opens the link in any browser. [verification.md, Which browser a link
+  opens in]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

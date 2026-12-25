@@ -3245,6 +3245,21 @@ What M6 built is under Done. What is left of the rules in
       panel goes, not verified" plans. Done when both have run with each
       survivor fixed or explained.
 
+- [ ] The property test of which browser a link opens in
+      ([verification.md §158](docs/verification.md#158-which-browser-a-link-opens-in),
+      LB-1 to LB-12,
+      [D900, D901](docs/architecture.md#decision-records)), by neither
+      Verus role and by an agent that has not read `link_browser`'s
+      specification functions (D77), and its independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). What the test
+      covers is in verification.md, *Property tests in the shell*,
+      "Which browser a link opens in"; the plan of mutants is in the
+      ledger entry "Which browser a link opens in, not verified". Done
+      when the test stands in `kyubi-ui`, fails on the frozen spec's
+      stubs and passes on the proved bodies, the pass has run with each
+      survivor fixed or explained, and the owner has read the
+      component's top-level statements.
+
 - [ ] One layout edit for a panel that goes back to its dock
       ([D780](docs/architecture.md#decision-records)). The shell moves
       it with several of the layout's edits, so the undo stack gets

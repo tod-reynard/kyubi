@@ -61578,3 +61578,109 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `membership` tests.
 
 - **Notes**: none.
+
+### 2026-12-25, Which browser a link opens in, not verified
+
+- **Component and properties**:
+  [158. Which browser a link opens in](verification.md#158-which-browser-a-link-opens-in),
+  in `kyubi-core::link_browser`, a new module and a new component.
+  Attempted: LB-1 to LB-12 (what no browser takes, what a link leaves
+  behind, mail and FTP, when a link opens at once, nothing leaves Tor
+  unseen, the marked browser, what is offered, what may be opened, the
+  choice for a profile, doubt, repeated keys, totality). Specified and
+  frozen; not proved. Component 13 is unchanged; for links in messages
+  this one takes over LA-2, LA-6 and LA-11.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier (Claude Code harness, a subagent in a cloud
+  container), at a reasoning-effort setting of 8. The interface came
+  from the session that writes the shell's side.
+- **Size**: one file, `link_browser.rs`: seven types and a ghost one,
+  six public functions with stub bodies, 23 specification functions, two
+  of them the examples' data, and 13 lemmas with empty bodies.
+- **Effort**: one session of about an hour. The bodies and the proofs
+  were first written on a copy outside the repository, to see that the
+  contracts can be met: the module verified there at the fourth run (48
+  verified, 0 errors, about 100 s a run). A run before it had shown one
+  clause of LB-10 to be false (see *Notes*). The copy is not in the
+  repository, and the prover writes its own. The frozen file: 9 verified
+  and 19 errors, exactly the six stubs and the 13 lemmas.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: listed for each property in section 158. In
+  short: LB-1 to LB-9 literal clauses, exactly when, on the function
+  that answers; LB-1 `lemma_lb1_as_component_13_says`; LB-1 and LB-3
+  `lemma_lb1_lb3_by_example`; LB-4 and LB-5 `lemma_lb4_lb5_by_example`;
+  LB-5 `lemma_lb5_nothing_set_elsewhere_leaves_tor`; LB-6
+  `lemma_lb6_by_example`; LB-7 `lemma_lb7_the_marked_one_is_offered` and
+  `lemma_lb7_by_example`; LB-8 `lemma_lb8_what_was_offered_opens` and
+  `lemma_lb8_a_change_of_connection_by_example`; LB-9
+  `lemma_lb9_a_choice_for_the_profile`; LB-10
+  `lemma_lb10_one_site_in_every_form` and `lemma_lb10_by_example`; LB-11
+  `lemma_lb11_the_first_entry_counts`; LB-12 the signatures.
+- **Mutants**: planned for the independent mutation pass (D84), which
+  has not run. Misreadings, each applied to the specification function
+  and the body together: (1) LB-1, `magnet` is looked at before a local
+  path, so a UNC path with that scheme is copied; (2) LB-2, a policy
+  that is not known leaves nothing behind; (3) LB-3, `ftp` counts as a
+  web link; (4) LB-4, a hidden browser is not there for the setting; (5)
+  LB-5, a choice for the account counts while its connection is not
+  known; (6) LB-5, "the last one used" set for the account counts there;
+  (7) LB-5, the system's handler counts as Tor Browser where the system
+  is said to use one; (8) LB-5, only Tor is guarded, so that a choice
+  for the profile passes a proxy by unasked; (9) LB-6, a doubtful
+  address over Tor still has Tor Browser marked; (10) LB-6, over Tor
+  without a Tor Browser the last one used is marked; (11) LB-6, over Tor
+  the Tor Browser last used is marked, not the first; (12) LB-6, a
+  browser the setting names is marked when the user asked for the panel;
+  (13) LB-7, the system's handler is always offered; (14) LB-8, a
+  warning of the proxy covers Tor; (15) LB-8, a browser gets an `ftp`
+  link; (16) LB-9, the profile is offered under `proxy`; (17) LB-10,
+  `www.` makes another site; (18) LB-10, a subdomain is the same site;
+  (19) LB-11, the last entry with a key counts. Slips in the body: (20)
+  LB-2, `network.require_tor` is not read under `proxy`; (21) LB-4, the
+  user's wish for the panel is not read; (22) LB-6, a hidden browser
+  used last is marked; (23) LB-7, hidden browsers are offered; (24)
+  LB-8, no look at the scheme before a browser is found; (25) LB-3, the
+  panel for `mailto` warns of nothing; (26) LB-9, offered but over Tor;
+  (27) LB-10, `www.` is dropped before the dot; (28) LB-11, the search
+  runs from the end; (29) LB-5, `own` is read for "the last one used".
+  The specifier tried 22 of them on the copy named above, each in a run
+  of the module: 1 to 6, 8 to 11, 13, 14, 16, 17, 19 to 25 and 29. Verus
+  rejected them all, each misreading in a clause or lemma that is not
+  the specification function's own. Two rest on one statement: 16 on the
+  literal clause of `may_set_for_profile`, and 11 on
+  `lemma_lb6_by_example`.
+- **Second check**: none yet; an open item of [TODO.md](../TODO.md)
+  ("The property test of which browser a link opens in"), for neither
+  Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: written from D900 and D901 and the interface asked
+  for, and checked against the shell of today,
+  `workspace/link_opener.rs`, which had been read before and asks the
+  core again when the user confirms, with the policy as it is then. That
+  led to the two arguments of `may_open` that say what the panel warned
+  of and what holds now: the interface as asked for would have opened
+  any browser from a panel drawn before the account went over to Tor.
+  Two readings are put to the owner:
+  [Q1190](open-questions.md#for-the-user), a choice made before the
+  account was moved to Tor, and [Q1191](open-questions.md#for-the-user),
+  a choice while the connection is not known, where the specification is
+  stricter than D900's words. The verus-auditor's audit (D89) is due
+  before the proof. The component decides when a user leaves Tor, so it
+  belongs on the high-stakes list; the owner has not read its top-level
+  statements.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the bodies and the lemmas, the prover's; and what
+  section 158 lists under "Not proved".
+- **Notes**: the first form of `lemma_lb10_one_site_in_every_form` said
+  that of two final dots one stays, for every site. It is false for the
+  site `www`: `www..` without one dot is `www.`, which then loses its
+  `www.`. The clause now speaks of names of more than three bytes. On
+  the copy that lemma went over the resource limit in one of the
+  mutants' runs, so it wants its cases proved apart. `egress` re-exports
+  four words of component 13's specification and one lemma to the crate,
+  under `verus_only`.

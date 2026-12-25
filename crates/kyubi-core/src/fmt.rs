@@ -9021,3 +9021,75 @@ impl fmt::Debug for crate::room_sidebar::RoomSidebar {
             .finish()
     }
 }
+
+// Which browser a link opens in (LB-1 to LB-12): the shell's own numbers and
+// flags, which name nothing.
+debug_variants!(crate::link_browser::Leaves {
+    Nothing,
+    Proxy,
+    Tor
+});
+debug_model!(crate::link_browser::LinkKind => "LinkKind");
+
+impl fmt::Debug for crate::link_browser::Target {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::System => f.write_str("System"),
+            Self::Browser(key) => f.debug_tuple("Browser").field(key).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::link_browser::Browser {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Browser")
+            .field("key", &self.key)
+            .field("tor", &self.tor)
+            .field("shown", &self.shown)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::link_browser::Rule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Ask => f.write_str("Ask"),
+            Self::Last => f.write_str("Last"),
+            Self::System => f.write_str("System"),
+            Self::Browser(key) => f.debug_tuple("Browser").field(key).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::link_browser::Click {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Click")
+            .field("policy", &self.policy)
+            .field("system", &self.system)
+            .field("rule", &self.rule)
+            .field("own", &self.own)
+            .field("last", &self.last)
+            .field("doubtful", &self.doubtful)
+            .field("ask", &self.ask)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::link_browser::Decision {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InApp => f.write_str("InApp"),
+            Self::Refuse => f.write_str("Refuse"),
+            Self::CopyOnly => f.write_str("CopyOnly"),
+            Self::AskSystem { leaves } => {
+                f.debug_struct("AskSystem").field("leaves", leaves).finish()
+            }
+            Self::Open { with } => f.debug_struct("Open").field("with", with).finish(),
+            Self::Ask { marked, leaves } => f
+                .debug_struct("Ask")
+                .field("marked", marked)
+                .field("leaves", leaves)
+                .finish(),
+        }
+    }
+}
