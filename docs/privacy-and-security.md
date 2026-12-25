@@ -1508,7 +1508,9 @@ endpoint for URLs posted in encrypted rooms".
   room's encryption state: `kyubi_core::egress::preview_requested`
   ([EG-23](verification.md#previews-and-media), specified 2026-12-07),
   which also requests none while the room's encryption is not known or
-  the setting could not be read. Nothing calls it yet.
+  the setting could not be read. A link in an event that came encrypted
+  gets none in any room, which the function does not take yet
+  ([Q385](open-questions.md#for-the-user)). Nothing calls it yet.
 - `privacy.url_previews.client_fetch` (account scope, default `false`)
   is the client fetching pages itself. It is not in the first release.
   If it is added, it goes over the account's network policy, with a

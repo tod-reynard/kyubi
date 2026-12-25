@@ -232,7 +232,6 @@ MXID, a room ID or a homeserver name.
   settings.{jsonc|yaml|toml}     application scope
   keymap.{jsonc|yaml|toml}       user keymap
   profiles/<name>/settings.*     profile scope
-  profiles/<name>/keymap.*       optional per-profile keymap
   themes/                        theme files
   schemas/                       generated JSON Schemas: application, profile,
                                  account (space and room as $defs), policy,
