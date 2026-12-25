@@ -524,6 +524,15 @@ pub struct OpenRoom {
     pub room: u64,
 }
 
+/// How the open room's row stood before the list changed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Before {
+    /// Whether the selection was on the room.
+    pub selected: bool,
+    /// Whether the selected row was in sight.
+    pub in_sight: bool,
+}
+
 /// What the navigator does to show the open room.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Follow {
@@ -582,22 +591,33 @@ pub open spec fn spec_kept(rows: Seq<Entry>, was: Entry, at: int, r: Option<usiz
 }
 
 /// NV-10 to NV-13. What the navigator does, and the room it counts as shown
-/// from then on. NV-10: with the setting off, or no room open, nothing, and
-/// no room counts as shown. NV-11: while it is not free, nothing, and only
+/// from then on. NV-10: with the setting off, nothing, and no room counts as
+/// shown; with no room open, nothing, and the room shown last stays the one
+/// shown while a panel has it. NV-11: while it is not free, nothing, and only
 /// the open room can stay shown. NV-12: the open room is shown already:
-/// nothing, but where a change of the list moved its row while it was in
-/// sight. NV-13: another room is open: its row in the tree it shows, or else
-/// the tab that has it.
+/// nothing, but where the list changed under its row, selected and in sight.
+/// NV-13: another room is open: its row in the tree it shows, or else the tab
+/// that has it.
 pub open spec fn spec_follow(
     on: bool,
     free: bool,
     shown: Option<OpenRoom>,
+    held: bool,
     open: Option<OpenRoom>,
     row: Option<usize>,
-    moved: bool,
+    before: Option<Before>,
 ) -> (Follow, Option<OpenRoom>) {
-    if !on || open is None {
+    if !on {
         (Follow::Stay, None)
+    } else if open is None {
+        (
+            Follow::Stay,
+            if held {
+                shown
+            } else {
+                None
+            },
+        )
     } else if !free {
         (
             Follow::Stay,
@@ -609,8 +629,12 @@ pub open spec fn spec_follow(
         )
     } else if shown == open {
         (
-            match row {
-                Some(i) if moved => Follow::Select(i),
+            match (row, before) {
+                (Some(i), Some(b)) => if b.selected && b.in_sight {
+                    Follow::Select(i)
+                } else {
+                    Follow::Stay
+                },
                 _ => Follow::Stay,
             },
             open,
@@ -684,34 +708,43 @@ pub fn kept_row(rows: &[Entry], was: Entry, at: usize) -> (r: Option<usize>)
 /// room to pass as `shown` the next time.
 ///
 /// `on` is `navigator.follow_open_room`. `free` says whether the navigator
-/// can go anywhere: it is on screen, no text stands in its filter, no form
-/// is open in it, and the open room's account has told its rooms and spaces.
-/// `shown` is the room it was last taken to, and `open` the room in view.
-/// `row` is that room's row in the tree the navigator shows ([`row_of`]),
-/// and `None` also when the tree is another account's. `moved` says whether
-/// the list changed while the selection was on that room and in sight.
+/// can go to the open room: it is on screen, no text stands in its filter, no
+/// form is open in it, and the room's account has told its spaces and lists
+/// the room. `shown` is the room it was last taken to, and `held` whether a
+/// panel still has that room. `open` is the room in view. `row` is that
+/// room's row in the tree the navigator shows, as [`row_of`] answers from the
+/// selection once [`kept_row`] has placed it, and `None` also when the tree
+/// is another account's. `before` is how the open room stood before a change
+/// of the list, and `None` when the list did not change.
 ///
 /// NV-10 to NV-13, as [`spec_follow`] states them. No precondition, no panic.
 pub fn follow(
     on: bool,
     free: bool,
     shown: Option<OpenRoom>,
+    held: bool,
     open: Option<OpenRoom>,
     row: Option<usize>,
-    moved: bool,
+    before: Option<Before>,
 ) -> (r: (Follow, Option<OpenRoom>))
     ensures
-        r == spec_follow(on, free, shown, open, row, moved),
+        r == spec_follow(on, free, shown, held, open, row, before),
         // NV-10 in literal terms. Off, it never does anything, and turned on
         // it owes the open room, whatever was open before.
         !on ==> r.0 is Stay && r.1 is None,
+        // A view without a room in front of it takes the navigator nowhere,
+        // and a room behind that view is not shown again.
+        on && open is None ==> r.0 is Stay && (held ==> r.1 == shown) && (!held ==> r.1 is None),
         // NV-11. Nothing moves while it is not free, and a room opened then
         // is owed.
         !free ==> r.0 is Stay,
-        !free && shown != open ==> r.1 is None,
+        !free && open is Some && shown != open ==> r.1 is None,
         // NV-12. A room it has shown is not shown again: the user may have
         // browsed elsewhere since.
-        on && shown == open && !moved ==> r.0 is Stay && r.1 == open,
+        on && open is Some && shown == open && before is None ==> r.0 is Stay && r.1 == open,
+        // Nor where the user had moved the selection, or scrolled away.
+        open is Some && shown == open && (before matches Some(b) ==> !b.selected || !b.in_sight)
+            ==> r.0 is Stay,
         // It never leaves the tree it shows while that has a row for the
         // room.
         r.0 is Browse ==> on && free && open is Some && shown != open && row is None,
@@ -723,52 +756,52 @@ pub fn follow(
 }
 
 /// NV-10 to NV-13 in values: what a run of calls does. With room 3 of account
-/// 0 open and in row 4, the first call selects it, and the next does nothing.
-/// Room 5, which the tree does not list, is browsed to. Opened behind a
-/// filter it waits, and is browsed to once the filter is gone, also when room
-/// 3 was shown before. Going from room 3 to 5 and back behind a filter shows
-/// room 3 again. The same room of another account is another room.
+/// 0 open and in row 4, the first call selects it, and the next does nothing;
+/// where a message moved the row from under the selection it goes along,
+/// unless the user had scrolled away. Room 5, which the tree does not list, is
+/// browsed to. Opened behind a filter it waits, and is browsed to once the
+/// filter is gone. Going from room 3 to 5 and back behind a filter shows room
+/// 3 again. Settings in front of room 3 change nothing, and room 3 closed and
+/// opened again is shown again. The same room of another account is another
+/// room.
 pub proof fn lemma_nv10_to_nv13_worked_examples()
     ensures
         ({
             let a = OpenRoom { account: 0, room: 3 };
             let b = OpenRoom { account: 0, room: 5 };
             let other = OpenRoom { account: 1, room: 3 };
-            &&& spec_follow(true, true, None, Some(a), Some(4usize), false) == (
+            let seen = Some(Before { selected: true, in_sight: true });
+            let away = Some(Before { selected: true, in_sight: false });
+            let four = Some(4usize);
+            let stay = Follow::Stay;
+            let none = None::<OpenRoom>;
+            &&& spec_follow(true, true, None, false, Some(a), four, None) == (
                 Follow::Select(4),
                 Some(a),
             )
-            &&& spec_follow(true, true, Some(a), Some(a), Some(4usize), false) == (
-                Follow::Stay,
-                Some(a),
-            )
-            &&& spec_follow(true, true, Some(a), Some(a), Some(9usize), true) == (
+            &&& spec_follow(true, true, Some(a), true, Some(a), four, None) == (stay, Some(a))
+            &&& spec_follow(true, true, Some(a), true, Some(a), Some(9), seen) == (
                 Follow::Select(9),
                 Some(a),
             )
-            &&& spec_follow(true, true, Some(a), Some(a), None, true) == (Follow::Stay, Some(a))
-            &&& spec_follow(true, true, Some(a), Some(b), None, false) == (Follow::Browse, Some(b))
-            &&& spec_follow(true, false, Some(a), Some(b), None, false) == (
-                Follow::Stay,
-                None::<OpenRoom>,
+            &&& spec_follow(true, true, Some(a), true, Some(a), Some(9), away) == (stay, Some(a))
+            &&& spec_follow(true, true, Some(a), true, Some(a), None, seen) == (stay, Some(a))
+            &&& spec_follow(true, true, Some(a), true, Some(b), None, None) == (
+                Follow::Browse,
+                Some(b),
             )
-            &&& spec_follow(true, true, None, Some(b), None, false) == (Follow::Browse, Some(b))
-            &&& spec_follow(true, true, None, Some(a), Some(4usize), false) == (
-                Follow::Select(4),
-                Some(a),
+            &&& spec_follow(true, false, Some(a), true, Some(b), None, None) == (stay, none)
+            &&& spec_follow(true, true, None, false, Some(b), None, None) == (
+                Follow::Browse,
+                Some(b),
             )
-            &&& spec_follow(true, true, Some(a), Some(other), None, false) == (
+            &&& spec_follow(true, true, Some(a), true, Some(other), None, None) == (
                 Follow::Browse,
                 Some(other),
             )
-            &&& spec_follow(true, true, Some(a), None, None, false) == (
-                Follow::Stay,
-                None::<OpenRoom>,
-            )
-            &&& spec_follow(false, true, Some(a), Some(b), None, true) == (
-                Follow::Stay,
-                None::<OpenRoom>,
-            )
+            &&& spec_follow(true, true, Some(a), true, None, None, None) == (stay, Some(a))
+            &&& spec_follow(true, true, Some(a), false, None, None, None) == (stay, none)
+            &&& spec_follow(false, true, Some(a), true, Some(b), None, seen) == (stay, none)
         }),
 {
 }

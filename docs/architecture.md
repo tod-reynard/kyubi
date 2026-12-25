@@ -9702,15 +9702,17 @@ as `navigator.sync`.
   does. Focus stays where it is.
 - **Browsing stays possible.** The navigator goes to a room once. Who
   then looks at another space, folds the one the room is in or scrolls
-  away is left alone until another room is opened (**proposed**).
+  away is left alone until another room is opened (**proposed**). The
+  settings or another view in front of the room and closed again change
+  nothing; a room closed and opened again is shown again.
 - **The room stays in sight.** Where a new message elsewhere moves the
   room's row, the list scrolls after it, if the row was in sight and
   selected.
 - **It waits** while there is text in the filter or the form that
   creates or joins is open, and shows the room afterwards, so that it
   takes nothing away that the user is typing. It waits too while the
-  navigator is not on screen, and at a start until the account has told
-  its rooms and spaces.
+  navigator is not on screen, and until the account lists the room and
+  has told its spaces, as at a start.
 - **Ways to it:** the settings, a right click on the button that shows
   the open room, the palette, and `navigator::ToggleFollow`
   (`space n a`). The button looks pressed while the option is on.
@@ -9726,8 +9728,9 @@ as `navigator.sync`.
 
 Reason: the owner's request. Editors have the same option for the open
 file
-([VS Code, `explorer.autoReveal`](https://code.visualstudio.com/docs/reference/default-settings)),
-and the open room is easily lost in a long list or another space.
+([VS Code, `explorer.autoReveal`](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/contrib/files/browser/files.contribution.ts),
+read 2026-12-25), and the open room is easily lost in a long list or
+another space.
 
 ### D460. A slash command is read as a shell command with `getopt_long` flags (accepted; the choices listed as proposed are proposed)
 

@@ -16666,8 +16666,10 @@ pub struct OpenRoom { pub account: u64, pub room: u64 }
 pub enum Follow { Stay, Select(usize), Browse }
 pub fn row_of(rows: &[Entry], room: u64, at: usize) -> (r: Option<usize>);
 pub fn kept_row(rows: &[Entry], was: Entry, at: usize) -> (r: Option<usize>);
-pub fn follow(on: bool, free: bool, shown: Option<OpenRoom>, open: Option<OpenRoom>,
-    row: Option<usize>, moved: bool) -> (r: (Follow, Option<OpenRoom>));
+pub struct Before { pub selected: bool, pub in_sight: bool }
+pub fn follow(on: bool, free: bool, shown: Option<OpenRoom>, held: bool,
+    open: Option<OpenRoom>, row: Option<usize>, before: Option<Before>)
+    -> (r: (Follow, Option<OpenRoom>));
 ```
 
 `current` is a list's selection, an index counting from 0 or `None`, and
@@ -16724,16 +16726,19 @@ counts rooms from 1, and the answer is a row's index, counting from 0.
   place `at`, or the last row when the list has become shorter than
   that. `None` exactly when there are no rows. Second statements: the
   literal clauses of `kept_row` and `lemma_nv9_worked_examples`.
-- NV-10. Off, or nothing open. With `on` false or no room open, `follow`
-  answers `Stay`, and no room counts as shown, so that turning the
-  setting on shows the open room.
+- NV-10. Off, or nothing open. With `on` false, `follow` answers `Stay`
+  and no room counts as shown, so that turning the setting on shows the
+  open room. With no room open it answers `Stay`, and the room shown
+  last stays the one shown while a panel still has it (`held`), so that
+  the settings opened in front of a room and closed again take the
+  navigator nowhere, while a room closed and opened again is shown.
 - NV-11. Not free. While `free` is false `follow` answers `Stay`. The
   room it had shown stays the one shown while it is the open one, and
   otherwise none is, so a room opened meanwhile is owed, also the one
   shown before.
 - NV-12. Shown already. When the open room is the one shown last, the
-  answer is `Stay`, but `Select` of its row where `moved` says that a
-  change of the list moved it from under a selection in sight.
+  answer is `Stay`, but `Select` of its row where the list changed
+  (`before`) and the room was selected and in sight until then.
 - NV-13. Another room is open. The answer is `Select` of the room's row
   when the tree shown has one, and `Browse` when it has none, and the
   room counts as shown. Second statements of NV-10 to NV-13: the literal
@@ -16779,16 +16784,21 @@ And these on 2026-12-25 for NV-8 to NV-13, from
 - A room that left one subspace and still has a row under another is
   still in the list: the selection goes there, however far.
 - Nearness is counted in rows, spaces included.
-- An open room that no tab has, such as one just left, is browsed to
-  once and then counts as shown.
+- An open room that its account does not list, one just left or one
+  whose entry has not come yet, is waited for (`free` is false): there
+  is no tab to go to.
+- A fold that hides the selected room counts as the room leaving the
+  list. A press on a space and `navigator::Collapse` select the space
+  first, so only a restored fold does it.
 - `follow` is asked in every frame, so what happens between two frames
   is one change: a room opened and closed again in between is not shown.
 
 For NV-8 to NV-13 it is not proved that the shell passes the rows it
 draws with their subspaces, keeps the entry selected until rows are
-there again, passes the room its rows mark as open, and carries out the
-answers; what it counts as free, as in sight and as moved; and that
-`Browse` leads to a tab with the room, which is RT-10's.
+there again, asks `kept_row` before it asks `row_of` from the selection,
+passes the room its rows mark as open, and carries out the answers; what
+it counts as free and as in sight; and that `Browse` leads to a tab with
+the room, which is RT-10's.
 
 **Not proved.** That the shell passes the list's true length and its
 selection, and stores the answer; the conversion of `usize` lengths to
