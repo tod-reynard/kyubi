@@ -6591,3 +6591,16 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the imports carry the test's `cfg`, in this entry's
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `the_palette_offers_what_the_kyubi_preset_leaves_unbound`, wrong check
+
+- **Check**: `kyubi-ui`'s unit tests, in a cloud container, after the
+  tests of the changed modules had passed.
+- **Change under test**: a chord for the log in the `kyubi` preset
+  (D813).
+- **What failed**: "workspace::OpenLog has no key in kyubi".
+- **Cause**: the test lists actions without a key by hand.
+- **Bug**: none.
+- **Follow-up**: the list has `workspace::ToggleLog` in its place, in
+  this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
