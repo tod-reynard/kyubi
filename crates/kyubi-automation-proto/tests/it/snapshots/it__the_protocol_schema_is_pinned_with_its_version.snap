@@ -1060,6 +1060,18 @@ expression: schema
                 ],
                 "default": null
               },
+              "long_message": {
+                "description": "The question about a long message, while it waits (D670,\nprotocol 64).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/LongMessageSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "read_only": {
                 "description": "Whether the room is read-only for the account, so that a notice\nstands in place of the composer (D350, protocol 45).",
                 "type": "boolean",
@@ -1562,6 +1574,18 @@ expression: schema
                 "anyOf": [
                   {
                     "$ref": "#/$defs/SendAsSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "long_message": {
+                "description": "The question about a long message, while it waits (D670,\nprotocol 64).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/LongMessageSnapshot"
                   },
                   {
                     "type": "null"
@@ -3821,6 +3845,43 @@ expression: schema
           "send",
           "account",
           "text"
+        ]
+      },
+      "LongMessageSnapshot": {
+        "description": "The question about a long message, which was not sent (protocol 64).",
+        "type": "object",
+        "properties": {
+          "text": {
+            "description": "What it asks, with the message's length.",
+            "type": "string"
+          },
+          "note": {
+            "description": "What the message would lose as a file.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "Whether it can go as a message too.",
+            "type": "boolean"
+          },
+          "remember_in": {
+            "description": "Whose settings can remember the answer: `profile`, `account` or\n`room`; none where no place would do.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "remember": {
+            "description": "Whether they will.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "text",
+          "message",
+          "remember"
         ]
       },
       "LinkAskSnapshot": {

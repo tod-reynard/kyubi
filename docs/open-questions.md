@@ -5846,6 +5846,9 @@ document in brackets at the end of an entry is the one that raised it.
   room all the same. Recommended: (a), since a promise that does nothing
   is worse than none. [verification.md §135]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (a), as built.
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

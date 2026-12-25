@@ -6041,6 +6041,64 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test asks for the new rule, in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-23, the fuzz targets after `Outgoing::hides`, slip
+
+- **Check**: `CARGO_BUILD_WARNINGS=deny cargo check --bins` in `fuzz/`.
+- **Change under test**: long messages sent as files (D670), for which
+  `markdown.rs` says whether a message hides something.
+- **What failed**: the target that includes `markdown.rs` never used the
+  new method, which warns.
+- **Cause**: `fuzz/` is a workspace of its own, which the checks of the
+  root workspace leave out.
+- **Bug**: none.
+- **Follow-up**: the target judges a spoiler by that method.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, two tests of long messages on an unlanded commit, slip
+
+- **Check**: `kyubi-matrix`'s `long_messages` tests, run by the
+  `shell-reviewer`.
+- **Change under test**: a caption without its heading's marks, and a
+  count of lines without the break at the end (D670).
+- **What failed**: `a_long_message_asks_and_goes_as_the_user_says` and
+  `automatic_asks_only_where_something_would_be_lost`.
+- **Cause**: only the unit tests had been run after the change. The
+  first test had the old caption. The count was wrong: the core's
+  contract is the text as typed, its line breaks and one line more.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: the count is the contract's again, and the tests ask
+  for the new caption.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, clippy on a broadcast's command, slip
+
+- **Check**: `cargo clippy --workspace --all-targets`.
+- **Change under test**: long messages sent as files (D670), merged with
+  forwarding to several rooms (D235).
+- **What failed**: `large_enum_variant` on `BroadcastCommand`. A
+  broadcast now carries a whole draft, and the draft had grown by the
+  name and caption of its file.
+- **Cause**: each of the two changes alone stays under the lint's limit.
+- **Bug**: none.
+- **Follow-up**: what the user said of the file is boxed in the draft.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, the random walk with a message's source open, slip
+
+- **Check**: `the_workspace_holds_under_a_random_walk` in `kyubi-ui`, on
+  long messages (D670) merged with the Vim keys (D560).
+- **Change under test**: neither touches what a window saves. Their new
+  actions move the walk's fixed sequence.
+- **What failed**: "save, restore, save gives another file", after `v`
+  and `timeline::ViewSource`. It fails on every run of that merge.
+- **Cause**: the walk's rule. A message's own panel and its source name
+  a row, so a restore leaves them out (D268), and the walk expected them
+  back.
+- **Bug**: none.
+- **Follow-up**: with such a panel open the walk compares what the
+  restore gave, saved and restored once more.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-23, `the_page_keys_step_through_spaces_rooms_and_tabs`, a new test, wrong test
 
 - **Check**: `kyubi-ui`'s unit tests, in a cloud container.

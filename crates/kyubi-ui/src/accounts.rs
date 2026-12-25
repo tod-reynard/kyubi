@@ -271,6 +271,23 @@ pub mod send_as {
     );
 }
 
+/// The question about a long message (ui-and-keyboard.md, Long messages;
+/// D670). `send_as::Cancel` goes back to the draft.
+pub mod long_message {
+    gpui::actions!(
+        long_message,
+        [
+            /// Send the long message as a file.
+            SendAsFile,
+            /// Send it as a message all the same.
+            SendAsMessage,
+            /// Remember the answer that follows, in the settings the box
+            /// names, or do not.
+            ToggleRemember,
+        ]
+    );
+}
+
 /// The question before text copied as one account is pasted as another
 /// (accounts-and-crypto.md, Never sending from the wrong account; D351).
 pub mod paste {

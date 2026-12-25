@@ -32,6 +32,7 @@ use kyubi_matrix::account::rows::RoomKey;
 
 use super::Workspace;
 use super::command_table::{self, Does, OwnCommand};
+use super::long_message;
 use super::status::StatusLine;
 use crate::features::ModulesGlobal;
 
@@ -106,19 +107,24 @@ fn message_of(draft: &DraftText) -> Option<DraftText> {
         Err(typed) => typed,
     };
     let command = command_table::own(typed.name)?;
-    let Does::Message(make) = command.does else {
-        return None;
-    };
-    let given = command_line::read(&command.spec, draft, typed.rest).ok()?;
-    Some(make(given))
+    let read = || command_line::read(&command.spec, draft, typed.rest).ok();
+    match command.does {
+        Does::Message(make) => Some(make(read()?)),
+        Does::File => long_message::as_file(read()?, draft).ok(),
+        Does::Rooms(_) | Does::People(_) => None,
+    }
 }
 
 /// Whether `draft` is the one the message `sent` was made from: the same
 /// text and mentions, its escaped form (`//x` sent as `/x`), or a command
-/// that makes that message. A composer is cleared once its message is queued
-/// only if it still holds that draft.
+/// that makes that message. Whether it went as a message or a file may be
+/// the answer to a question (D670), so that is not compared. A composer is
+/// cleared once its message is queued only if it still holds that draft.
 pub(super) fn sent_from(draft: &DraftText, sent: &DraftText) -> bool {
-    message_of(draft).is_some_and(|message| message == *sent)
+    message_of(draft).is_some_and(|mut message| {
+        message.goes = sent.goes.clone();
+        message == *sent
+    })
 }
 
 impl Workspace {
@@ -249,6 +255,17 @@ impl Workspace {
                     }
                     Composed::Send(message)
                 }
+                Does::File => match long_message::as_file(given, body) {
+                    Err(why) => self.refuse_command(format!("Refused: /{name}: {why}"), cx),
+                    Ok(message) if message.text.trim().is_empty() => {
+                        self.paste_behind(account, body, window, cx);
+                        Composed::Command(false)
+                    }
+                    Ok(message) => {
+                        self.pasted_behind_sent();
+                        Composed::Send(message)
+                    }
+                },
                 Does::Rooms(what) => {
                     self.status = None;
                     cx.notify();
@@ -323,6 +340,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
+    use kyubi_matrix::account::long_messages::{AsFile, Goes};
     use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo, ReadAs, SentAs};
 
     use super::{Typed, message_of, sent_from, split};
@@ -406,6 +424,60 @@ mod tests {
         assert_eq!(made("/shrug").text, "¯\\_(ツ)_/¯");
         assert_eq!(message_of(&"/me".into()), None);
         assert_eq!(message_of(&"/leave".into()), None);
+    }
+
+    /// `/paste` sends what stands behind it as a file, whole: the first
+    /// line of a text on lines of its own keeps its indentation.
+    #[test]
+    fn a_paste_goes_as_a_file() {
+        let file = |extension: Option<&str>, caption: Option<&str>| {
+            Goes::File(Box::new(AsFile {
+                extension: extension.map(str::to_owned),
+                caption: caption.map(str::to_owned),
+            }))
+        };
+        let made = |draft: &str| {
+            let made = message_of(&draft.into()).expect("a message");
+            (made.text, made.goes)
+        };
+        assert_eq!(made("/paste a b"), ("a b".to_owned(), file(None, None)));
+        assert_eq!(
+            made("/paste --as .TXT -c \"The log\"\n    one\n  two\n"),
+            (
+                "    one\n  two\n".to_owned(),
+                file(Some("txt"), Some("The log"))
+            )
+        );
+        assert_eq!(
+            made("/paste -a rs --\n\n\t--flag"),
+            ("\t--flag".to_owned(), file(Some("rs"), None))
+        );
+        assert_eq!(made("/paste   a").0, "a");
+        assert_eq!(made("/paste -c '' a").1, file(None, Some("")));
+        assert_eq!(made("/paste").0, "");
+        for refused in [
+            "/paste --as a/b x",
+            "/paste --as= x",
+            "/paste --as abcdefghi x",
+        ] {
+            assert_eq!(message_of(&refused.into()), None, "{refused}");
+        }
+        // A mention moves with the text before it.
+        let mentioned = message_of(&with_room("/paste\n  @room", 9)).expect("a message");
+        assert_eq!(mentioned.mentions, with_room("  @room", 2).mentions);
+    }
+
+    /// How a message went is no part of what a draft is matched by: a
+    /// question may have changed it (D670).
+    #[test]
+    fn an_answered_question_clears_its_draft() {
+        let file = DraftText {
+            goes: Goes::File(Box::default()),
+            ..DraftText::from("hello")
+        };
+        assert!(sent_from(&"hello".into(), &file));
+        assert!(sent_from(&"/paste hello".into(), &file));
+        assert!(!sent_from(&"hello again".into(), &file));
     }
 
     /// The core's rules hold for a table like this (CL-8), and no two

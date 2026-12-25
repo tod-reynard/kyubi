@@ -993,6 +993,67 @@ impl Default for Composer {
     }
 }
 
+/// Whether a long message goes as a file.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SendAsFile {
+    /// Send it as a file without asking. One that hides text, and one sent
+    /// with `/me` or `/notice`, still asks, since a file cannot do that.
+    Automatic,
+    /// Ask each time.
+    #[default]
+    Ask,
+    /// Send it as a message. One too long for Matrix still asks.
+    Off,
+}
+
+/// The kind of file a long message is sent as.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum LongFileType {
+    /// Markdown, `message.md`. A message that is not read as Markdown is
+    /// plain text all the same.
+    #[default]
+    Markdown,
+    /// Plain text, `message.txt`.
+    Text,
+}
+
+/// # Long messages
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "composer.long_messages", order = 505)]
+pub struct LongMessages {
+    /// # Send long messages as a file
+    /// What happens to a message that is longer than the limits below. The
+    /// `/paste` command sends a file whatever this says.
+    #[setting(keywords = ["long", "file", "paste", "markdown", "attachment", "automatic", "ask"])]
+    pub send_as_file: SendAsFile,
+    /// # Characters before a message is long
+    /// A message with more characters than this is long. 0 for no limit.
+    #[setting(keywords = ["long", "limit", "length", "size"])]
+    pub characters: u32,
+    /// # Lines before a message is long
+    /// A message with more lines than this is long. 0 for no limit.
+    #[setting(keywords = ["long", "limit", "length", "size"])]
+    pub lines: u32,
+    /// # File type
+    /// The kind of file a long message is sent as.
+    #[setting(keywords = ["markdown", "text", "md", "txt", "paste"])]
+    pub file_type: LongFileType,
+}
+
+impl Default for LongMessages {
+    /// Asking, past 4,000 characters or 100 lines (D670).
+    fn default() -> Self {
+        Self {
+            send_as_file: SendAsFile::default(),
+            characters: 4000,
+            lines: 100,
+            file_type: LongFileType::default(),
+        }
+    }
+}
+
 /// # Spell checking
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "composer.spellcheck", order = 510)]

@@ -30,6 +30,7 @@ use kyubi_core::layout::{
     SidebarAnswer, SidebarEdit, Visibility,
 };
 use kyubi_core::log_select;
+use kyubi_core::long_message::Choice;
 use kyubi_core::navigator::Step;
 use kyubi_core::renderer::UnsupportedEvents;
 use kyubi_core::room_sidebar::SidebarList;
@@ -168,6 +169,7 @@ pub(crate) mod layouts;
 mod layouts_tests;
 mod link_opener;
 mod log_view;
+mod long_message;
 mod manage;
 mod manage_view;
 mod media;
@@ -2979,10 +2981,12 @@ impl Workspace {
                     }),
                     send_as: ui
                         .and_then(|u| u.send_confirm.as_ref())
+                        .filter(|_| self.long_ask(panel.raw()).is_none())
                         .map(|s| SendAsSnap {
                             send: s.name(),
                             text: send_as::confirm_text(&model.label),
                         }),
+                    long_message: self.long_ask(panel.raw()).map(long_message::LongAsk::snap),
                     read_only: self.reads_only(panel),
                     paste: self.paste_question(Reader::Tree, panel),
                     link: self.link_snap(panel.raw()),
@@ -3291,6 +3295,9 @@ impl Workspace {
                 {
                     "Timeline confirming"
                 }
+                PanelKind::Timeline(..) if self.long_ask(panel.raw()).is_some() => {
+                    "Timeline send_confirming long_asking"
+                }
                 PanelKind::Timeline(..)
                     if self
                         .timeline_ui
@@ -3314,6 +3321,9 @@ impl Workspace {
                     .browsers
                     .get(&context)
                     .map_or("Navigation SpaceBrowser", BrowserUi::key_context),
+                PanelKind::Thread(..) if self.long_ask(panel.raw()).is_some() => {
+                    "ThreadPanel send_confirming long_asking"
+                }
                 PanelKind::Thread(..) if self.thread_send_confirming(panel.raw()) => {
                     "ThreadPanel send_confirming"
                 }
@@ -4932,6 +4942,21 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &accounts::send_as::Cancel, w, cx| {
                 this.send_confirm_cancel(w, cx);
             }))
+            .on_action(
+                cx.listener(|this, _: &accounts::long_message::SendAsFile, w, cx| {
+                    this.long_answer(Choice::File, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &accounts::long_message::SendAsMessage, w, cx| {
+                    this.long_answer(Choice::Message, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &accounts::long_message::ToggleRemember, _, cx| {
+                    this.long_remember(cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &accounts::paste::Confirm, w, cx| {
                 this.paste_confirm(w, cx);
             }))

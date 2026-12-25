@@ -907,6 +907,10 @@ impl Workspace {
                     reply: Some((key, ..)),
                     ..
                 }
+                | PendingSend::Long {
+                    reply: Some((key, ..)),
+                    ..
+                }
                 | PendingSend::React { row: key, .. }
                 | PendingSend::Change { row: key, .. },
             ) = ui.send_confirm.as_mut()

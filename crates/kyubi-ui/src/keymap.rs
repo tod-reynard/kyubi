@@ -431,8 +431,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // The panels that show messages, whose rich text acts in each (D136).
     const MESSAGES: &str = "(Timeline || ThreadPanel || EventPanel) && !Input";
     const CONFIRM: &str = "Timeline && confirming && !Input";
-    const SEND_AS: &str = "Timeline && send_confirming && !Input";
-    const SEND_AS_THREAD: &str = "ThreadPanel && send_confirming && !Input";
+    const SEND_AS: &str = "Timeline && send_confirming && !long_asking && !Input";
+    const SEND_AS_THREAD: &str = "ThreadPanel && send_confirming && !long_asking && !Input";
+    // It is asked in the place of the send-as confirmation.
+    const LONG: &str = "(Timeline || ThreadPanel) && long_asking && !Input";
     const PASTE: &str = "(Timeline || ThreadPanel) && paste_asking && !Input";
     const SOURCE: &str = "EventSource && !Input";
     let mut rows = Vec::new();
@@ -815,6 +817,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("escape", accounts::send_as::Cancel, SEND_AS),
         all("enter", accounts::send_as::Confirm, SEND_AS_THREAD),
         all("escape", accounts::send_as::Cancel, SEND_AS_THREAD),
+        all("enter", accounts::long_message::SendAsFile, LONG),
+        all("alt-m", accounts::long_message::SendAsMessage, LONG),
+        all("alt-r", accounts::long_message::ToggleRemember, LONG),
+        all("escape", accounts::send_as::Cancel, LONG),
         all("enter", accounts::paste::Confirm, PASTE),
         all("escape", accounts::paste::Cancel, PASTE),
     ]);

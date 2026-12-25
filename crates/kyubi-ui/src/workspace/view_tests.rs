@@ -1943,6 +1943,10 @@ mod identity;
 /// The link opener's tests (`view_tests/links.rs`).
 mod links;
 
+/// The question about a long message, and `/paste`
+/// (`view_tests/long_messages.rs`, D670).
+mod long_messages;
+
 /// What is marked by what is on screen and what was used last: docks'
 /// buttons, dimmed panels, the keys' row, fields and the way back
 /// (`view_tests/marks.rs`, D491, D493 to D495).

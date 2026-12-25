@@ -1016,21 +1016,6 @@ What M6 built is under Done. What is left of the rules in
       they cover is in the two rows. Done when they fail on the frozen
       spec's stub bodies and pass on the proved ones.
 
-- [ ] The second check of long messages (LM-1 to LM-12, component 135;
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
-      by neither Verus role and by somebody who has not read
-      `kyubi-core::long_message`'s specification functions (D77),
-      written from [D670](docs/architecture.md#decision-records). What
-      it covers is in the row "Long messages" of that table. Done when
-      it passes on the proved bodies, fails on the frozen spec's stubs,
-      and the row says so.
-
-- [ ] Mutate the spec of long messages, component 135
-      ([verification.md §135](docs/verification.md#135-long-messages),
-      ledger entry "Long messages"). Done when the mutation pass
-      ([D84](docs/architecture.md#decision-records)) has run with each
-      survivor fixed or explained.
-
 - [ ] The test of what a cut sync left out (NT-27 to NT-29, component
       10;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
@@ -3186,6 +3171,21 @@ What M6 built is under Done. What is left of the rules in
       outcome: the reason stands before the covered text, as text, with
       the limits the rest of a message has. Done when a message with a
       reason shows it in the timeline and HS-9 still holds.
+
+- [ ] The second check of long messages (LM-1 to LM-12, component 135;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::long_message`'s specification functions (D77),
+      written from [D670](docs/architecture.md#decision-records). What
+      it covers is in the row "Long messages" of that table. Done when
+      it passes on the proved bodies, fails on the frozen spec's stubs,
+      and the row says so.
+
+- [ ] Mutate the spec of long messages, component 135
+      ([verification.md §135](docs/verification.md#135-long-messages),
+      ledger entry "Long messages"). Done when the mutation pass
+      ([D84](docs/architecture.md#decision-records)) has run with each
+      survivor fixed or explained.
 
 - [ ] Text files, component 124 (TF-1 to TF-21;
       [verification.md §124](docs/verification.md#124-text-files)), and

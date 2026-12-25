@@ -765,6 +765,10 @@ pub enum PanelModel {
         /// waits for it.
         #[serde(default)]
         send_as: Option<SendAsSnapshot>,
+        /// The question about a long message, while it waits (D670,
+        /// protocol 64).
+        #[serde(default)]
+        long_message: Option<LongMessageSnapshot>,
         /// Whether the room is read-only for the account, so that a notice
         /// stands in place of the composer (D350, protocol 45).
         #[serde(default)]
@@ -942,6 +946,10 @@ pub enum PanelModel {
         /// waits for it.
         #[serde(default)]
         send_as: Option<SendAsSnapshot>,
+        /// The question about a long message, while it waits (D670,
+        /// protocol 64).
+        #[serde(default)]
+        long_message: Option<LongMessageSnapshot>,
         /// Whether the room is read-only for the account, so that a notice
         /// stands in place of the composer (D350, protocol 45).
         #[serde(default)]
@@ -2526,6 +2534,22 @@ pub struct SendAsSnapshot {
     pub account: String,
     /// The dialog's text, which names that account, or a length marker.
     pub text: String,
+}
+
+/// The question about a long message, which was not sent (protocol 64).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct LongMessageSnapshot {
+    /// What it asks, with the message's length.
+    pub text: String,
+    /// What the message would lose as a file.
+    pub note: Option<String>,
+    /// Whether it can go as a message too.
+    pub message: bool,
+    /// Whose settings can remember the answer: `profile`, `account` or
+    /// `room`; none where no place would do.
+    pub remember_in: Option<String>,
+    /// Whether they will.
+    pub remember: bool,
 }
 
 /// A device in a person view (protocol 51).

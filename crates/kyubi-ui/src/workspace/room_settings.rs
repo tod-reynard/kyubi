@@ -148,7 +148,7 @@ fn lost(cx: &gpui::App) -> BTreeSet<String> {
 }
 
 /// The account's answer to a command on a room's settings.
-type Answer = oneshot::Receiver<Result<(), RoomSettingsError>>;
+pub(super) type Answer = oneshot::Receiver<Result<(), RoomSettingsError>>;
 
 /// An answer as the editor says it.
 pub(super) fn in_words(

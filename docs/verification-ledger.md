@@ -60964,6 +60964,232 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_pv28_counts_in_facts`, a statement of the specification, is the
   step from "counts" to the facts of an account in every other proof.
 
+### 2026-12-23, Long messages, verified
+
+- **Component and properties**:
+  [135. Long messages](verification.md#135-long-messages), a new
+  component, LM-1 to LM-13, in a new module, `kyubi-core::long_message`
+  (`step`, `event_fits`, `keep_in`, `kept`, `file_kind`, `kind_of`,
+  `extension_ok` and `caption_end`). Specified, frozen, audited (D89)
+  and frozen again (`c05b11cef`), then proved against that commit, all
+  the same day. Proved: LM-1 to LM-13, the eight bodies and the nine
+  lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D670 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8,
+  and the same for the second freeze. No switch of model; no subagent
+  was started. The audit, `claude-fable-5-2` as the verus-auditor, at
+  `high`. The proof, `claude-opus-5-6` as the verus-prover, a subagent
+  of its own, at a setting of 8. No switch of model; no subagent was
+  started; nothing went back to the specifier.
+
+- **Size**: `long_message.rs`, 806 lines, 527 without blank and comment
+  lines: 17 specification functions, nine lemmas, 11 types, a constant
+  and eight exec functions, all stubs (first freeze: 686 and 452 lines,
+  16, eight, ten, none and seven). And the types' `Debug` in `fmt.rs`.
+  The proof: 152 lines added and 16 removed, 135 of the added without
+  blank and comment lines. Of those, 21 are the one private lemma and
+  the rest the bodies with their hints, three private functions (`over`,
+  `past`, `as_message`) and two constants. The file has 942 lines.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. The text was well formed at its first run, of the module
+  alone: 19 verified and 7 errors, the seven stubs, each failing its
+  first clause and a literal one. All eight lemmas are proved: six with
+  an empty body, two with hints on their values. The whole crate with
+  `--no-cheating` and `--check-toolchain`: 8,041 verified and the same 7
+  errors, in 11 min 47 s on two threads beside other builds. Clippy and
+  rustdoc with warnings denied, rustfmt on `fmt.rs` and the API scan
+  passed; verusfmt was not installed there and has not seen the file.
+  The scratch harness for the mutants ran at its third try; the two
+  failures were its own mistakes, not the spec's. The second freeze: one
+  session, well formed at its first run; the module alone 22 verified
+  and 8 errors, the eight stubs, and the whole crate with
+  `--no-cheating` and `--check-toolchain` 8,044 verified and the same 8
+  errors, in 7 min 21 s. The new lemma has two hints on its values.
+  verusfmt 0.7.4, from its release, has now formatted the file.
+
+  The proof: one session, in the same container. Three runs of the
+  module (`cargo verus focus`, `--verify-module`), the first two in 2
+  min 15 s and 2 min 22 s with 37 verified and 1 error each, the third,
+  by the `verus` binary on the file alone, with 38 verified and 0 errors
+  in 2 s. Both failures were `caption_end` at the `return` inside its
+  loop, and missing hints: the first an invariant that did not say
+  `!hides`, the second the lemma's facts, which a loop does not see from
+  before it. A hint in `extension_ok` was not needed and is gone;
+  without the lemma's call ahead of the loop `caption_end` fails, so
+  that one stays. The whole crate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  8,060 verified, 0 errors, in 10 min 13 s, for part of that beside
+  other work. Clippy on all targets and rustdoc, with warnings denied,
+  `scripts/verus-api-check.py` (0 findings in 705 files) and verusfmt
+  passed.
+
+- **Exec bugs a failed proof exposed**: none. Both failed runs lacked a
+  hint; no body changed.
+
+- **Second statements**: named under each property in verification.md.
+  LM-1 to LM-6: the three literal clauses of `step`, which alone
+  determine the answer; `lemma_lm4_the_defaults_in_values`,
+  `lemma_lm2_an_answer_is_not_asked_about_again`,
+  `lemma_lm4_unread_asks`. LM-7: the three clauses of `event_fits` with
+  the greatest content, `lemma_lm7_sizes_in_values`. LM-8: the two
+  clauses of `kept`, `lemma_lm8_what_is_kept_is_done_next_time`. LM-9:
+  the four clauses of `keep_in`, `lemma_lm9_the_widest_place_that_wins`.
+  LM-10: the clauses of `file_kind` and `kind_of` on `Markdown`,
+  `lemma_lm10_kinds_in_values`. LM-11: the clause of `extension_ok` on
+  what is refused, `lemma_lm11_extensions_in_values`. LM-12: the literal
+  clauses of `caption_end`, the one on `hides` among them,
+  `lemma_lm12_captions_in_values`, which pins `CAPTION_CHARS`. LM-13:
+  the signatures.
+
+- **Mutants**: planned, not run by the prover (D84), for the independent
+  mutation pass. Misreadings, applied to the specification function and
+  the body together: (1) LM-1, a count equal to its limit is past it;
+  (2) LM-1, a limit of 0 is a limit; (3) LM-1, past only when both
+  counts are: each by the clauses of `step` and the defaults in values;
+  (4) LM-2, a message the user chose goes though it does not fit: the
+  same; (5) LM-2, a chosen file that loses something is asked about
+  again: the same, and the lemma on answers; (6) LM-3, `automatic` files
+  every draft: the clauses, the defaults; (7) LM-5, a draft within the
+  comfort limit goes though it does not fit: the same; (8) LM-4,
+  `automatic` sends a file that loses something: the same; (9) LM-4, an
+  unread setting read as `automatic`, or (10) as `off`: the same, and
+  `lemma_lm4_unread_asks`; (11) LM-5, `off` sends a file where no
+  message fits: the clauses, the defaults; (12) LM-6, a question always
+  offers the message: the same, and the lemma on answers; (13) LM-7,
+  base64 left out; (14) LM-7, no room for the server's part; (15) LM-7,
+  base64 rounded down: the sizes in values alone, since both limits fall
+  on whole groups of three bytes; (16) LM-7, the 512 bytes added after
+  base64: (13), (14) and (16) by the clauses of `event_fits` and the
+  sizes; (17) LM-8, going back past the hard limit remembered as `off`:
+  the clause of `kept`, its lemma; (18) LM-8, *Cancel* (`Unsaid`)
+  remembered: the clause; (19) LM-9, the account's value kept in the
+  profile; (20) LM-9, a narrower one kept in the account; (21) LM-9, the
+  default kept in the room: the clauses of `keep_in`, its lemma; (22)
+  LM-10, the setting alone decides: the clause of `file_kind`; (23)
+  LM-11, capitals taken; (24) LM-11, an empty extension taken; (25)
+  LM-11, seven characters at most: the clause of `extension_ok`, the
+  values; (26) LM-12, a cut that leaves exactly half refused; (27)
+  LM-12, a cut that leaves less than half taken; (28) LM-12, a word that
+  ends exactly at `most` cut shorter; (29) LM-12, the cut at the last
+  white space, with white space before it; (30) LM-12, a line of exactly
+  `most` characters cut: the clauses of `caption_end` or the captions in
+  values. Slips, the body alone: (31) `step` with `||` for `&&` between
+  fitting and the comfort limit; (32) `step` answering `message: true`
+  where the draft does not fit; (33) `event_fits` with an addition that
+  wraps, or saturates below the limit, near the greatest `usize`; (34)
+  `<` for `<=` at 65,536; (35) `kept` with its two values exchanged;
+  (36) `file_kind` with `||` for `&&`; (37) `extension_ok` that leaves
+  out the last character; (38) `caption_end` that starts at `most - 1`;
+  (39) `2 * at` that wraps for a great `most`. Added at the second
+  freeze, misreadings: (40) LM-12, a text that hides something captioned
+  like any other; (41) LM-12, it loses its caption only where its first
+  line is cut: each by the clause on `hides` and the captions in values;
+  (42) LM-7, a room that is not known counted as clear: the clause on
+  `Unknown`, the sizes; (43) LM-9, what is stronger than the room kept
+  in the room all the same; (44) LM-9, a narrower value kept nowhere:
+  the clauses of `keep_in`, its lemma; (45) LM-10, every extension but
+  `txt` is Markdown; (46) LM-10, every one that begins with `md`; (47)
+  LM-10, `MD` too: the clause of `kind_of`, the kinds in values; (48)
+  LM-12, a `CAPTION_CHARS` of 1,000: the captions in values alone.
+  Slips: (49) `caption_end` that returns a short line before it looks at
+  `hides`; (50) `kind_of` that compares the letters without the length.
+
+- **Mutants, tried by the specifier**: the misreadings (1) to (30), in a
+  copy outside the tree without the exec functions, where each literal
+  clause was a lemma about the specification function's own value. All
+  30 were refused, (15) by the lemma named alone, (18) and (22) by the
+  clause alone. At the second freeze (40) to (48) in the same way,
+  against the clauses of the functions that changed: all nine were
+  refused, (48) by the lemma alone and each other by both. (1) to (39)
+  were not run again. This is no independent pass.
+
+- **Second check**: missing, a `TODO.md` item ("The second check of long
+  messages"), for neither Verus role (D77). The row "Long messages" in
+  verification.md's *Property tests in the shell* describes it.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D670, against the
+  layer order of configuration.md, and against the encryption of
+  matrix-sdk-crypto 0.20.1 for the bytes of LM-7. In the copy named
+  above Verus proved that every specification function's value meets the
+  literal clauses of its exec function, and that those of `caption_end`
+  leave one answer, so the contract can be met and determines its
+  result. For the four functions whose contract the second freeze
+  changed or added, that the values meet the clauses was proved again
+  there. One finding on D670: the room is not "sure to win" over its own
+  condition block, the session or a policy file
+  ([Q960](open-questions.md#for-the-user)). On the high-stakes list from
+  the start: `step` decides in which form the user's text goes, and that
+  a file which would show what a spoiler hides is never sent unasked.
+  The owner has not read the top-level statements.
+
+  Audited (D89) by the verus-auditor (`claude-fable-5-2`, `high`), on
+  2026-12-23, on the first freeze, before any proof. Nothing wrong. What
+  it found too weak or doubtful, as the session that wrote D670 handed
+  it on, with that session's answers, which the specifier carried out:
+  1. Too weak: nothing said that a text which hides something gets no
+     caption. Taken: `caption_end` has an argument `hides`, which gives
+     0 (LM-12).
+  2. Too weak: section 135 sent every answer through `step` again, and
+     *Cancel* is `Choice::Unsaid`, so a *Cancel* under a setting that
+     had changed meanwhile would have sent the message. Taken, in words:
+     *Cancel* never goes to `step`, the shell drops the send that
+     waited. `kept(Unsaid, _)` stays None.
+  3. Doubt: the file's own event may not fit, with a `--caption` of
+     50,000 characters or thousands of mentions. Taken, in words: the
+     shell asks `event_fits` about it too and refuses it with its
+     reason, the text kept. `step` has no new answer.
+  4. Too weak: that a room of unknown encryption counts as encrypted was
+     only a comment. Taken: `event_fits` takes an `Encryption` of three
+     values, with a clause for `Unknown` (LM-7).
+  5. Doubt: the cases of Q960 had no value in `Decides`, and a condition
+     of the room's own table counted as `Narrower`. Taken:
+     `Decides::Stronger`, for which `keep_in` gives None (LM-9). D670
+     proposes it, and Q960 stays open for the owner.
+  6. Too weak: the kind of a file of `/paste --as` was decided nowhere.
+     Taken: `kind_of` (LM-10).
+  7. Too weak, of low weight: the caption's 100 characters stood in no
+     statement. Taken: `CAPTION_CHARS`, pinned by the captions in values
+     (LM-12).
+
+  The second freeze has not been audited.
+
+  The prover changed no specification function, `requires`, `ensures` or
+  public signature, and found no statement false or unprovable, and no
+  gap.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 135 lists under *Not proved*.
+  Nothing calls the module yet.
+
+- **Notes**: from the proof. `event_fits` compares with two named
+  constants, so nothing in it can overflow, and `caption_end` tests
+  `at >= most - at`. The one private lemma,
+  `lemma_the_cut_is_the_last_end`, is by the recursion of
+  `spec_cut_back` and needs no more than its own call. The specifier's
+  notes for the prover: `event_fits` needs no wide arithmetic: a
+  comparison with the greatest content of LM-7 is enough, and constants
+  with a name say where the numbers come from. `2 * at` can pass the
+  greatest `usize`; `at >= most - at` cannot. `char::is_whitespace` has
+  vstd's specification. `caption_end` needs one invariant, that
+  `spec_cut_back` from the place reached gives what it gives from
+  `most`, and for the literal clauses one lemma by the recursion of
+  `spec_cut_back`, which went through at the first try in the copy.
+
 ### 2026-12-23, Room order (whom a latest message names), not verified
 
 - **Component and properties**:
@@ -64917,195 +65143,3 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   mention and its space, which the text field keeps as two steps.
 
 - **Notes**: none.
-
-### 2026-12-23, Long messages, not verified
-
-- **Component and properties**:
-  [135. Long messages](verification.md#135-long-messages), a new
-  component, LM-1 to LM-13, in a new module, `kyubi-core::long_message`
-  (`step`, `event_fits`, `keep_in`, `kept`, `file_kind`, `kind_of`,
-  `extension_ok` and `caption_end`). Specified, frozen, audited (D89)
-  and frozen again the same day; not proved.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the specification, `claude-opus-5-6`, as the
-  verus-specifier, a subagent of the session that wrote D670 (Claude
-  Code harness, cloud container), at a reasoning-effort setting of 8,
-  and the same for the second freeze. No switch of model; no subagent
-  was started. The audit, `claude-fable-5-2` as the verus-auditor, at
-  `high`.
-
-- **Size**: `long_message.rs`, 806 lines, 527 without blank and comment
-  lines: 17 specification functions, nine lemmas, 11 types, a constant
-  and eight exec functions, all stubs (first freeze: 686 and 452 lines,
-  16, eight, ten, none and seven). And the types' `Debug` in `fmt.rs`.
-
-- **Effort**: one session, with Verus in the session's own container and
-  not on CI. The text was well formed at its first run, of the module
-  alone: 19 verified and 7 errors, the seven stubs, each failing its
-  first clause and a literal one. All eight lemmas are proved: six with
-  an empty body, two with hints on their values. The whole crate with
-  `--no-cheating` and `--check-toolchain`: 8,041 verified and the same 7
-  errors, in 11 min 47 s on two threads beside other builds. Clippy and
-  rustdoc with warnings denied, rustfmt on `fmt.rs` and the API scan
-  passed; verusfmt was not installed there and has not seen the file.
-  The scratch harness for the mutants ran at its third try; the two
-  failures were its own mistakes, not the spec's. The second freeze: one
-  session, well formed at its first run; the module alone 22 verified
-  and 8 errors, the eight stubs, and the whole crate with
-  `--no-cheating` and `--check-toolchain` 8,044 verified and the same 8
-  errors, in 7 min 21 s. The new lemma has two hints on its values.
-  verusfmt 0.7.4, from its release, has now formatted the file.
-
-- **Exec bugs a failed proof exposed**: none. No body is written.
-
-- **Second statements**: named under each property in verification.md.
-  LM-1 to LM-6: the three literal clauses of `step`, which alone
-  determine the answer; `lemma_lm4_the_defaults_in_values`,
-  `lemma_lm2_an_answer_is_not_asked_about_again`,
-  `lemma_lm4_unread_asks`. LM-7: the three clauses of `event_fits` with
-  the greatest content, `lemma_lm7_sizes_in_values`. LM-8: the two
-  clauses of `kept`, `lemma_lm8_what_is_kept_is_done_next_time`. LM-9:
-  the four clauses of `keep_in`, `lemma_lm9_the_widest_place_that_wins`.
-  LM-10: the clauses of `file_kind` and `kind_of` on `Markdown`,
-  `lemma_lm10_kinds_in_values`. LM-11: the clause of `extension_ok` on
-  what is refused, `lemma_lm11_extensions_in_values`. LM-12: the literal
-  clauses of `caption_end`, the one on `hides` among them,
-  `lemma_lm12_captions_in_values`, which pins `CAPTION_CHARS`. LM-13:
-  the signatures.
-
-- **Mutants**: planned for the independent mutation pass (D84).
-  Misreadings, applied to the specification function and the body
-  together: (1) LM-1, a count equal to its limit is past it; (2) LM-1, a
-  limit of 0 is a limit; (3) LM-1, past only when both counts are: each
-  by the clauses of `step` and the defaults in values; (4) LM-2, a
-  message the user chose goes though it does not fit: the same; (5)
-  LM-2, a chosen file that loses something is asked about again: the
-  same, and the lemma on answers; (6) LM-3, `automatic` files every
-  draft: the clauses, the defaults; (7) LM-5, a draft within the comfort
-  limit goes though it does not fit: the same; (8) LM-4, `automatic`
-  sends a file that loses something: the same; (9) LM-4, an unread
-  setting read as `automatic`, or (10) as `off`: the same, and
-  `lemma_lm4_unread_asks`; (11) LM-5, `off` sends a file where no
-  message fits: the clauses, the defaults; (12) LM-6, a question always
-  offers the message: the same, and the lemma on answers; (13) LM-7,
-  base64 left out; (14) LM-7, no room for the server's part; (15) LM-7,
-  base64 rounded down: the sizes in values alone, since both limits fall
-  on whole groups of three bytes; (16) LM-7, the 512 bytes added after
-  base64: (13), (14) and (16) by the clauses of `event_fits` and the
-  sizes; (17) LM-8, going back past the hard limit remembered as `off`:
-  the clause of `kept`, its lemma; (18) LM-8, *Cancel* (`Unsaid`)
-  remembered: the clause; (19) LM-9, the account's value kept in the
-  profile; (20) LM-9, a narrower one kept in the account; (21) LM-9, the
-  default kept in the room: the clauses of `keep_in`, its lemma; (22)
-  LM-10, the setting alone decides: the clause of `file_kind`; (23)
-  LM-11, capitals taken; (24) LM-11, an empty extension taken; (25)
-  LM-11, seven characters at most: the clause of `extension_ok`, the
-  values; (26) LM-12, a cut that leaves exactly half refused; (27)
-  LM-12, a cut that leaves less than half taken; (28) LM-12, a word that
-  ends exactly at `most` cut shorter; (29) LM-12, the cut at the last
-  white space, with white space before it; (30) LM-12, a line of exactly
-  `most` characters cut: the clauses of `caption_end` or the captions in
-  values. Slips, the body alone: (31) `step` with `||` for `&&` between
-  fitting and the comfort limit; (32) `step` answering `message: true`
-  where the draft does not fit; (33) `event_fits` with an addition that
-  wraps, or saturates below the limit, near the greatest `usize`; (34)
-  `<` for `<=` at 65,536; (35) `kept` with its two values exchanged;
-  (36) `file_kind` with `||` for `&&`; (37) `extension_ok` that leaves
-  out the last character; (38) `caption_end` that starts at `most - 1`;
-  (39) `2 * at` that wraps for a great `most`. Added at the second
-  freeze, misreadings: (40) LM-12, a text that hides something captioned
-  like any other; (41) LM-12, it loses its caption only where its first
-  line is cut: each by the clause on `hides` and the captions in values;
-  (42) LM-7, a room that is not known counted as clear: the clause on
-  `Unknown`, the sizes; (43) LM-9, what is stronger than the room kept
-  in the room all the same; (44) LM-9, a narrower value kept nowhere:
-  the clauses of `keep_in`, its lemma; (45) LM-10, every extension but
-  `txt` is Markdown; (46) LM-10, every one that begins with `md`; (47)
-  LM-10, `MD` too: the clause of `kind_of`, the kinds in values; (48)
-  LM-12, a `CAPTION_CHARS` of 1,000: the captions in values alone.
-  Slips: (49) `caption_end` that returns a short line before it looks at
-  `hides`; (50) `kind_of` that compares the letters without the length.
-
-- **Mutants, tried by the specifier**: the misreadings (1) to (30), in a
-  copy outside the tree without the exec functions, where each literal
-  clause was a lemma about the specification function's own value. All
-  30 were refused, (15) by the lemma named alone, (18) and (22) by the
-  clause alone. At the second freeze (40) to (48) in the same way,
-  against the clauses of the functions that changed: all nine were
-  refused, (48) by the lemma alone and each other by both. (1) to (39)
-  were not run again. This is no independent pass.
-
-- **Second check**: missing, a `TODO.md` item ("The second check of long
-  messages"), for neither Verus role (D77). The row "Long messages" in
-  verification.md's *Property tests in the shell* describes it.
-
-- **Human help**: none.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: checked by the specifier against D670, against the
-  layer order of configuration.md, and against the encryption of
-  matrix-sdk-crypto 0.20.1 for the bytes of LM-7. In the copy named
-  above Verus proved that every specification function's value meets the
-  literal clauses of its exec function, and that those of `caption_end`
-  leave one answer, so the contract can be met and determines its
-  result. For the four functions whose contract the second freeze
-  changed or added, that the values meet the clauses was proved again
-  there. One finding on D670: the room is not "sure to win" over its own
-  condition block, the session or a policy file
-  ([Q960](open-questions.md#for-the-user)). On the high-stakes list from
-  the start: `step` decides in which form the user's text goes, and that
-  a file which would show what a spoiler hides is never sent unasked.
-  The owner has not read the top-level statements.
-
-  Audited (D89) by the verus-auditor (`claude-fable-5-2`, `high`), on
-  2026-12-23, on the first freeze, before any proof. Nothing wrong. What
-  it found too weak or doubtful, as the session that wrote D670 handed
-  it on, with that session's answers, which the specifier carried out:
-  1. Too weak: nothing said that a text which hides something gets no
-     caption. Taken: `caption_end` has an argument `hides`, which gives
-     0 (LM-12).
-  2. Too weak: section 135 sent every answer through `step` again, and
-     *Cancel* is `Choice::Unsaid`, so a *Cancel* under a setting that
-     had changed meanwhile would have sent the message. Taken, in words:
-     *Cancel* never goes to `step`, the shell drops the send that
-     waited. `kept(Unsaid, _)` stays None.
-  3. Doubt: the file's own event may not fit, with a `--caption` of
-     50,000 characters or thousands of mentions. Taken, in words: the
-     shell asks `event_fits` about it too and refuses it with its
-     reason, the text kept. `step` has no new answer.
-  4. Too weak: that a room of unknown encryption counts as encrypted was
-     only a comment. Taken: `event_fits` takes an `Encryption` of three
-     values, with a clause for `Unknown` (LM-7).
-  5. Doubt: the cases of Q960 had no value in `Decides`, and a condition
-     of the room's own table counted as `Narrower`. Taken:
-     `Decides::Stronger`, for which `keep_in` gives None (LM-9). D670
-     proposes it, and Q960 stays open for the owner.
-  6. Too weak: the kind of a file of `/paste --as` was decided nowhere.
-     Taken: `kind_of` (LM-10).
-  7. Too weak, of low weight: the caption's 100 characters stood in no
-     statement. Taken: `CAPTION_CHARS`, pinned by the captions in values
-     (LM-12).
-
-  The second freeze has not been audited.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: the bodies, the verus-prover's; what section 135
-  lists under *Not proved*.
-
-- **Notes**: for the prover. `event_fits` needs no wide arithmetic: a
-  comparison with the greatest content of LM-7 is enough, and constants
-  with a name say where the numbers come from. `2 * at` can pass the
-  greatest `usize`; `at >= most - at` cannot. `char::is_whitespace` has
-  vstd's specification. `caption_end` needs one invariant, that
-  `spec_cut_back` from the place reached gives what it gives from
-  `most`, and for the literal clauses one lemma by the recursion of
-  `spec_cut_back`, which went through at the first try in the copy.

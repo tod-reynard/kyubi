@@ -47,6 +47,7 @@ pub mod levels;
 pub mod linked;
 pub mod links;
 pub mod login;
+pub mod long_messages;
 pub mod manager;
 pub mod mark_read;
 mod media_rules;

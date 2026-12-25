@@ -212,6 +212,11 @@ impl Workspace {
                     .flex_none()
                     .px(scaled(14.))
                     .child(self.ask_send(p, &id, text, model))
+            })
+            .or_else(|| {
+                let id = format!("kyubi.panel.{THREAD_VIEW}.{p}.send_confirm");
+                let long = self.render_long_ask(p, &id)?;
+                Some(div().flex_none().px(scaled(14.)).child(long))
             });
         let composer = self
             .threads
