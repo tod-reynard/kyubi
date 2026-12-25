@@ -61578,3 +61578,120 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `membership` tests.
 
 - **Notes**: none.
+
+### 2026-12-25, Quick reactions, not verified
+
+- **Component and properties**:
+  [165. Quick reactions](verification.md#165-quick-reactions), a new
+  component, QR-1 to QR-9, in a new module,
+  `kyubi-core::quick_reactions` (`offered`, `listed`, `well_kept`,
+  `counted`, `menu_step`), for D515 and D516
+  ([decision records](architecture.md#decision-records)). Specified and
+  frozen with stub bodies in the commit "Freeze the spec of quick
+  reactions"; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds D515 and D516
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: `quick_reactions.rs` 736 lines, 547 without blank and
+  comment lines: 23 specification functions, 9 lemmas and five exec
+  functions, all stubs. In `fmt.rs` 29 lines of `Debug`.
+
+- **Effort**: one session. Verus ran in the cloud container, as the
+  launching session asked, with `cargo verus focus` on the module. The
+  first run found it well formed: 13 verified and 12 errors, which are
+  the five stubs and seven of the nine lemmas, all left with empty
+  bodies; `lemma_qr4_by_example` and `lemma_qr8_by_example` need no
+  hint. `cargo clippy` of `kyubi-core` with warnings denied,
+  `scripts/verus-api-check.py` and verusfmt 0.7.4 passed. The gate, on
+  CI, has not run.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: QR-1 and QR-2: `spec_chosen`, with quantifiers
+  over the list and the most used, beside the walks, and
+  `lemma_qr1_and_qr2_by_example`. QR-3: `spec_left`,
+  `lemma_qr3_hiding_brings_nothing_in` and `lemma_qr3_by_example`. QR-4:
+  the clause of `listed` on `spec_stands_at`,
+  `lemma_qr4_keys_send_what_is_offered` and `lemma_qr4_by_example`.
+  QR-5: `lemma_qr5_by_example`, and the clause of `counted`. QR-6 and
+  QR-7: `spec_is_next` and `spec_counts` beside the walks,
+  `lemma_qr6_by_example` and `lemma_qr7_by_example`. QR-8: the literal
+  clauses of `menu_step`, and `lemma_qr8_by_example`. QR-9: the
+  signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. Misreadings, applied to the specification function and the body
+  together: (1) QR-1, places counted over the entries that can be had,
+  not as written: `spec_chosen`, the example and QR-4's relation; (2)
+  QR-1, a repeat shown at its last place: `spec_chosen`, and the
+  example; (3) QR-1, the first eight that can be had count, not the
+  first eight: `spec_chosen`; (4) QR-2, a most used one that is in the
+  list takes a place and is then left out: `spec_chosen`
+  (`spec_is_full`), and the example; (5) QR-2, the whole list is passed
+  over, past the eighth entry too: `spec_chosen`, and the example; (6)
+  QR-2, the setting is not held to six: the same; (7) QR-3, the hidden
+  ones are taken out of `used` first, so that another comes in:
+  `spec_left`, the relation and the example; (8) QR-4, places from 0, or
+  the ninth entry sends: the clause of `listed`, and the example; (9)
+  QR-4, a key goes by the buttons shown, so a repeat sends nothing: the
+  same; (10) QR-5, 64 is a count that may be kept, or 65 reactions are:
+  the example; (11) QR-6, the reaction goes behind its equals:
+  `spec_counts`, and the example; (12) QR-6, it always goes to the
+  front: the same; (13) QR-7, halves are rounded down: `spec_is_aged`,
+  the clause that the result is well kept, and the example; (14) QR-7,
+  only the reaction that was sent is halved: `spec_counts`, and the
+  example; (15) QR-7, the new one goes when 64 are kept: the same; (16)
+  QR-8, down from the last entry leads into the row: the clause on
+  `Down`, and the example; (17) QR-8, up from the first entry leads to
+  the row's last cell: the clause on `Quick(0)`, and the example; (18)
+  QR-8, left and right go round the row: the example alone. Slips, the
+  body alone: (19) QR-1, a repeat looked for over the whole list; (20)
+  QR-2, no look for a repeat in `used`; (21) QR-3, `hidden` compared
+  with the place; (22) QR-4, `nth` 0 taken from 1 without a check; (23)
+  QR-5, only neighbours compared for a repeat; (24) QR-6, the old entry
+  left in; (25) QR-7, the last one dropped also where the reaction was
+  there; (26) QR-8, the end of the row taken from `entries`.
+
+- **Second check**: missing. The test owed is described in the
+  component's row in verification.md's *Property tests in the shell*,
+  for neither Verus role (D77), and is an item of `TODO.md` ("The
+  property test of quick reactions").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D515, D516 and the
+  brief of the session that wrote them. The callers are being written in
+  the same feature and were not there to read. A script outside the
+  tree, not committed, held transcriptions of the walks against ones of
+  the literal clauses with small limits: for 23,040 inputs of `offered`
+  and 1,102 of `counted` the literal clauses leave exactly one answer,
+  and it is that of the walks; and the examples of both hold with the
+  real limits. It is the specifier's own and no second check. The audit
+  (D89) is to come. Not on the high-stakes list: a reaction is sent only
+  where the user presses it, and the counts leave the machine nowhere.
+  Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 165 lists under *Not proved*.
+
+- **Notes**: for the prover. The walks recur from the end, so a loop
+  from the start carries them over `take(i)`; `spec_put` is a walk from
+  the end, and needs a small lemma for a list whose counts are all as
+  low as the new one, which the last example of `lemma_qr7_by_example`
+  has at 63 entries. The literal clauses name their witness only through
+  `exists`: what the walks give with nothing hidden for `offered`, the
+  new count and the place it is put at for `counted`.

@@ -9021,3 +9021,32 @@ impl fmt::Debug for crate::room_sidebar::RoomSidebar {
             .finish()
     }
 }
+
+// The quick reactions (QR-1 to QR-9): the shell's own numbers, places and
+// counts, never an emoji.
+impl fmt::Debug for crate::quick_reactions::Use {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Use")
+            .field("key", &self.key)
+            .field("count", &self.count)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::quick_reactions::Offered {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Offered")
+            .field("key", &self.key)
+            .field("nth", &self.nth)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::quick_reactions::MenuPlace {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Quick(cell) => f.debug_tuple("Quick").field(cell).finish(),
+            Self::Entry(entry) => f.debug_tuple("Entry").field(entry).finish(),
+        }
+    }
+}
