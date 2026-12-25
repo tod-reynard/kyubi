@@ -26,6 +26,7 @@ use kyubi_matrix::account::manager::{
     Restored, Seeds,
 };
 use kyubi_matrix::account::person::{PersonCommand, PersonEvent, PersonIn};
+use kyubi_matrix::account::profile_work::Written;
 use kyubi_matrix::account::saved::{SavedCommand, SavedId};
 use kyubi_matrix::account::{BackupDownload, ReceiveFrom, SendTo, Threading, url_parts};
 use kyubi_matrix::key_pool::KeyPool;
@@ -627,6 +628,83 @@ fn a_moved_account_starts_in_its_new_profile_alone() {
         let row = rows.first_mut().expect("the account");
         assert_eq!((row.acct, row.profile.as_str()), (made[1], "other"));
         while next_state(&mut row.events, STEP).await != Some(AccountState::WaitingForTor) {}
+    });
+}
+
+/// D243, D244: the accounts of a profile get its new name in one write, and
+/// those of one to be deleted go where each was sent. They are named from
+/// this computer alone, and start under the new name.
+#[test]
+fn a_renamed_profiles_accounts_follow_and_a_deleted_ones_go_where_sent() {
+    run(async {
+        let temp = Temp::new("rename");
+        let store = Arc::new(MemoryStore::default());
+        let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
+        let mut made = Vec::new();
+        for (n, profile) in ["work", DEFAULT_PROFILE, "work"].into_iter().enumerate() {
+            let acct = AcctId::new_random();
+            StoreKey::create(store.as_ref(), acct).expect("store key");
+            // The last one's session cannot be read.
+            if n < 2 {
+                store
+                    .set(
+                        SecretName::Session(acct),
+                        &session().to_bytes().expect("session bytes"),
+                    )
+                    .expect("session");
+            }
+            book.add(acct, "https://hs.test", NetworkPolicy::Tor, profile)
+                .expect("entry");
+            made.push(acct);
+        }
+        drop(book);
+        let manager = manager(&temp, &store, &[]);
+        let on_disk = || {
+            let registry = AccountBook::open(store.as_ref(), &temp.data())
+                .and_then(|book| book.registry())
+                .expect("the registry as it is on disk");
+            let of = registry.accounts.into_iter().map(|e| e.profile);
+            of.collect::<Vec<_>>()
+        };
+        assert_eq!(manager.accounts_in("work"), Some(2));
+
+        let named = step("they are named", manager.named("work"))
+            .await
+            .expect("names");
+        let of: Vec<_> = named
+            .iter()
+            .map(|n| (n.acct, n.user_id.is_some()))
+            .collect();
+        assert_eq!(of, [(made[0], true), (made[2], false)]);
+
+        let written = manager.rename_profile("work", "clients");
+        assert_eq!(step("renamed", written).await, Ok(Written::Yes));
+        assert_eq!(on_disk(), ["clients", DEFAULT_PROFILE, "clients"]);
+        assert_eq!(manager.accounts_in("work"), Some(0));
+        let listed = manager.restore_with("clients", RestoreInputs::default(), seeds(vec![1; 4]));
+        let listed = step("it is activated", listed).await.expect("the list");
+        let accts: Vec<_> = listed.iter().map(|r| r.acct).collect();
+        assert_eq!(accts, [made[0], made[2]]);
+
+        let moves = vec![
+            (made[0], DEFAULT_PROFILE.to_owned()),
+            (made[2], "home".to_owned()),
+        ];
+        let written = manager.move_accounts(moves);
+        assert_eq!(step("moved", written).await, Ok(Written::Yes));
+        assert_eq!(on_disk(), [DEFAULT_PROFILE, DEFAULT_PROFILE, "home"]);
+
+        // A registry that cannot be written is as it was.
+        let sealed = temp.data().join("accounts.enc");
+        let kept = std::fs::read(&sealed).expect("the registry");
+        std::fs::remove_file(&sealed).expect("deleted");
+        std::fs::create_dir(&sealed).expect("a folder in its place");
+        let written = manager.rename_profile("home", "away");
+        assert_eq!(step("not told", written).await, Ok(Written::Unknown));
+        assert_eq!(manager.accounts_in("home"), Some(1));
+        std::fs::remove_dir(&sealed).expect("deleted");
+        std::fs::write(&sealed, kept).expect("put back");
+        assert_eq!(on_disk(), [DEFAULT_PROFILE, DEFAULT_PROFILE, "home"]);
     });
 }
 

@@ -271,7 +271,7 @@ pub struct Manager {
     /// open an account's stores twice.
     pub(super) active: Arc<Mutex<HashSet<String>>>,
     /// The one writer of the windows' saved layouts (D110).
-    windows: Arc<WindowsWriter>,
+    pub(super) windows: Arc<WindowsWriter>,
     /// The accounts that are restarted in place (D541).
     pub(super) restarts: Arc<Restarts>,
 }
@@ -288,10 +288,10 @@ pub(super) struct Shared {
     pub(super) known_servers: Option<KnownServerHook>,
     /// Each profile's client settings, for a login into it. They are read
     /// anew when the window activates a profile or starts a login.
-    profiles: Arc<Mutex<HashMap<String, ClientSettings>>>,
+    pub(super) profiles: Arc<Mutex<HashMap<String, ClientSettings>>>,
     /// By profile, the signal that `network.require_tor` came on for it
     /// since it was last activated.
-    tor_required: Arc<Mutex<HashMap<String, Halt>>>,
+    pub(super) tor_required: Arc<Mutex<HashMap<String, Halt>>>,
     pub(super) detect_environment: bool,
     pub(super) key_pool: KeyPool,
     pub(super) room_settings: Option<RoomSettingsLookups>,
@@ -1003,7 +1003,7 @@ pub(super) struct Only {
 }
 
 /// The user ID a stored session is for.
-fn session_user(session: &StoredSession) -> &UserId {
+pub(super) fn session_user(session: &StoredSession) -> &UserId {
     match session {
         StoredSession::Matrix(s) => &s.meta.user_id,
         StoredSession::OAuth(s) => &s.user.meta.user_id,
@@ -1012,7 +1012,7 @@ fn session_user(session: &StoredSession) -> &UserId {
 
 /// Reads `acct`'s store key and session; `None` when either is missing or
 /// cannot be read, which makes the account locked (AS-9).
-async fn read_keys(shared: &Shared, acct: AcctId) -> Option<(StoreKey, StoredSession)> {
+pub(super) async fn read_keys(shared: &Shared, acct: AcctId) -> Option<(StoreKey, StoredSession)> {
     let store = Arc::clone(&shared.store);
     let data = shared.data.clone();
     let read = tokio::task::spawn_blocking(move || {

@@ -28,6 +28,7 @@ account.own_keys_asked info number:number
 account.recovery_enabled info ok:boolean
 account.signed_out info ok:boolean
 account.moved info ok:boolean
+profile.accounts_moved info accounts:number,written:string
 account.removal_began info kind:string,keep_settings:boolean
 account.removal_step info step:string,ok:boolean,next:string
 account.add_failed warn step:string,failure:string,left:string

@@ -58,6 +58,10 @@ pub enum BookError {
     /// Every label number or every order is taken (ST-6, ST-7).
     #[error("no label number or order is left for a new account")]
     Exhausted,
+    /// The registry was to be written and that failed, and it cannot be read
+    /// back to see which of the two is on the disk.
+    #[error("it is not known whether the account registry was written")]
+    Unknown,
     /// The lock was poisoned by a panic in another writer.
     #[error("the account registry lock was poisoned")]
     Poisoned,
@@ -246,6 +250,72 @@ impl AccountBook {
     /// its profile in memory too.
     pub fn set_profile(&self, acct: AcctId, profile: &str) -> Result<bool, BookError> {
         self.set(acct, |entry| profile.clone_into(&mut entry.profile))
+    }
+
+    /// Records that every account of profile `from` belongs to `to` from now
+    /// on, in one write of the sealed registry, and answers which they are,
+    /// with their `order` (D243). Blocking: call it from `spawn_blocking`.
+    ///
+    /// # Errors
+    ///
+    /// When the registry was not written, in which case every entry keeps its
+    /// profile in memory too; [`BookError::Unknown`] when that cannot be
+    /// told.
+    pub fn rename_profile(&self, from: &str, to: &str) -> Result<Vec<(AcctId, u32)>, BookError> {
+        self.reassign(|entry| (entry.profile == from).then(|| to.to_owned()))
+    }
+
+    /// Records that each account of `moves` belongs to the profile named with
+    /// it from now on, in one write of the sealed registry, and answers which
+    /// were there, with their `order` (D244). Blocking: call it from
+    /// `spawn_blocking`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::rename_profile`].
+    pub fn set_profiles(
+        &self,
+        moves: &[(AcctId, String)],
+    ) -> Result<Vec<(AcctId, u32)>, BookError> {
+        self.reassign(|entry| {
+            let to = moves.iter().find(|(acct, _)| *acct == entry.acct);
+            to.map(|(_, profile)| profile.clone())
+        })
+    }
+
+    /// Puts every account that `to` answers a profile for in that profile,
+    /// in one write.
+    fn reassign(
+        &self,
+        to: impl Fn(&RegistryEntry) -> Option<String>,
+    ) -> Result<Vec<(AcctId, u32)>, BookError> {
+        let mut registry = self
+            .registry
+            .lock()
+            .map_err(|_poison| BookError::Poisoned)?;
+        let mut next = registry.clone();
+        let mut changed = Vec::new();
+        for entry in &mut next.accounts {
+            if let Some(profile) = to(entry) {
+                entry.profile = profile;
+                changed.push((entry.acct, entry.order));
+            }
+        }
+        if changed.is_empty() {
+            return Ok(changed);
+        }
+        if let Err(failed) = next.save(&self.data, &self.key) {
+            // The new file may be in place all the same, if the last step
+            // alone failed. What follows takes the old settings away or the
+            // new ones, so it goes by what the file says.
+            match Registry::load(&self.data, &self.key) {
+                Ok(Some(there)) if there == next => {}
+                Ok(Some(there)) if there == *registry => return Err(BookError::Registry(failed)),
+                _ => return Err(BookError::Unknown),
+            }
+        }
+        *registry = next;
+        Ok(changed)
     }
 
     /// Gives the account's entry the connection `network` and writes the

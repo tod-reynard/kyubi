@@ -59,6 +59,7 @@ pub mod pins;
 pub mod poll_start;
 pub mod polls;
 pub mod previews;
+pub mod profile_work;
 pub mod quiet;
 pub mod quotes;
 pub mod reactions;
