@@ -83,7 +83,8 @@ Message edits and forwarding (component 93) are `message_edit`'s,
 completion (component 108) is `completion`'s, and a broadcast's message
 in its room's send queue (component 91) is `broadcast_queue`'s. What a
 file gives away (component 125) is `exposure`'s. Sealed settings
-(component 129) are `sealed_settings`'s.
+(component 129) are `sealed_settings`'s. The decoding process (component
+153) is `decoding`'s.
 
 The message a reply answers (component 139) is `replied`'s. Vim keys
 (component 123) are `vim`'s. Beyond the two crates,
@@ -263,6 +264,7 @@ From
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
 - **`TF-`** is the prefix of text files (component 124).
+- **`DC-`** is the prefix of the decoding process (component 153).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
@@ -320,11 +322,13 @@ room), `EditPermit` (one edit of a room's settings), `LevelsPermit` (one
 edit of its power levels), `AclPermit` (one server access list for one
 room), `RevealPermit` (something the automation endpoint shows in
 clear), `ReplacePermit` (the rename of an encrypted copy over its
-database) and `Authorized` (a SOCKS connection). Each has private
-fields, no public constructor other than its verified decision function
-and no `Clone`, and the shell's effect function takes it by value. The
-core cannot make the shell ask for a token, so a shell integration test
-checks each effect path
+database), `DecodePermit` (one received file for one decoding process),
+`Request` (that file, as the process is asked for it), `Again` (the
+second request for a file) and `Authorized` (a SOCKS connection). Each
+has private fields, no public constructor other than its verified
+decision function and no `Clone`, and the shell's effect function takes
+it by value. The core cannot make the shell ask for a token, so a shell
+integration test checks each effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
 
@@ -1781,6 +1785,10 @@ when the homeserver is asked for it, and RP-9, what a quote may show.
 Component 124 (text files) is on it too: TF-5 to TF-9, what is fetched
 without a click, and TF-12, which characters cannot hide. So is
 component 123 (Vim keys): VI-17, what reaches the clipboard.
+
+Component 153 (the decoding process) is on it too: DC-1, which process
+may be given a received file, DC-3, what may be asked of it, and DC-4
+and DC-5, which of its answers are believed.
 
 ### Checking a spec by mutating it
 

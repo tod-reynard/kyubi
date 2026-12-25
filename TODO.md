@@ -3216,9 +3216,9 @@ What M6 built is under Done. What is left of the rules in
 - [ ] Decode every received picture in the decoding process (D841,
       [D850](docs/architecture.md#decision-records)). `kyubi-decoder`
       and kyubi's side of it exist and are tested on Linux (2026-12-23);
-      nothing in the app uses them yet, and the bodies in
-      `kyubi-core::decoding` are not proved. What is left: the proof of
-      component 153; one `Decoder` for each profile, asked by avatars,
+      nothing in the app uses them yet. The decisions in
+      `kyubi-core::decoding` (component 153) are proved (2026-12-25).
+      What is left: one `Decoder` for each profile, asked by avatars,
       message previews, the viewer and module thumbnails, with no
       decoding of received files in the main process; the program beside
       `kyubi` in every package, in `scripts/app-install.py` and in what

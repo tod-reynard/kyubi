@@ -61847,3 +61847,104 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: until the proof lands no received file is handed to a
   decoding process.
+
+### 2026-12-25, The decoding process, verified
+
+- **Component and properties**:
+  [153. The decoding process](verification.md#153-the-decoding-process),
+  in `kyubi-core::decoding`, against the spec frozen the third time, in
+  `eb7bbd3c`. Proved: DC-1 to DC-9, that is the whole contract of the
+  six decision functions and the five small ones, the three type
+  invariants and the ten lemmas. DC-10 is held by the types: its four
+  doctests pass, and nothing of it is proved by Verus. Not proved: none.
+  The entry of the specification is
+  ["The decoding process, third freeze, not verified"](#2026-12-25-the-decoding-process-third-freeze-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Bodies: written before the proof by the session that builds the
+    shell (`69f350af`), and not changed by it.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of that
+    session (Claude Code harness, cloud container), at a
+    reasoning-effort setting of 8. It began from the scratch proofs with
+    which the verus-specifier had shown that the spec can be met, so the
+    proof is not independent of the specifier. No switch of model; no
+    subagent was started; no escalation to the specifier.
+
+- **Size**: `decoding.rs` has 736 lines without blank and comment lines,
+  counted by a script (not committed): 120 of exec bodies, of which 33
+  are proof steps, 145 of signatures and contracts of exec functions,
+  148 of specification functions, 189 of the lemmas' statements, 52 of
+  their proofs, and 82 of types and the rest. The proof added 58 lines
+  and removed none. No new function and no new lemma.
+
+- **Effort**: one session of about half an hour, all runs in the
+  container.
+  - Before it, the module gave 27 verified and 10 errors (the entry
+    above).
+  - The specifier's scratch proofs were applied and rewritten in a
+    shorter form. On the module alone with the release's `verus` binary,
+    2 s a run, the first run gave 41 verified and 1 error:
+    `lemma_dc7_the_waits_never_shrink` had lost the value of the seventh
+    wait, a missing hint. It calls `lemma_dc7_the_waits_in_values`
+    since: 42 verified, 0 errors.
+  - The trim left each hint out in turn. The three assertions that
+    `lemma_dc8_only_failures_in_a_row_count` had beside its recursive
+    call were not needed. Every assertion, lemma call and use of a type
+    invariant that is left is. The fuel in
+    `lemma_dc7_the_waits_in_values` is 7, one for each wait, where 2
+    would do.
+  - The module in the crate
+    (`cargo verus focus -p kyubi-core --check-toolchain -- --verify-module decoding`):
+    42 verified, 0 errors, in 2 minutes 12 s with the build.
+  - The gate
+    (`cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`):
+    8,887 verified, 0 errors, in 8 minutes 33 s.
+  - Clippy with warnings denied, the plain build, the doctests of
+    `decoding`, `verusfmt --check` and `scripts/verus-api-check.py` (813
+    files, 0 findings) passed.
+  - The solver takes 0.3 s on the module. The heaviest item is
+    `Request::answer_bytes`, with 0.26 million rlimit units.
+
+- **Exec bugs a failed proof exposed**: none. No failed run was due to a
+  body.
+
+- **Second statements**: as in the entry above; those of DC-1 to DC-9
+  are proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet, as in the entry above; the `TODO.md` item
+  stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures`, type or public signature: against `eb7bbd3c`
+  the file has only added lines, and of these only two `decreases`
+  clauses of lemmas stand outside a body. It found no clause false or
+  unprovable. It found one gap, for the specifier: DC-6 rests on
+  `Request` and `Again` having no copy, and on `after_unanswered` and
+  `request_again` taking them by value, and no check holds that. On a
+  copy outside the tree Verus accepted the module with either type
+  `Copy`, and with either argument borrowed, and the doctests are on
+  `DecodePermit` alone. The code is right as it stands; only a later
+  slip would pass. The third freeze was not audited. The owner has not
+  read the clauses of DC-1, DC-3, DC-4 and DC-5; the component is on the
+  high-stakes list since this entry.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 153 lists under *Not proved*.
+
+- **Notes**: none.
