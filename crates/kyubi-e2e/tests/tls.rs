@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex};
 use kyubi_core::egress::Stage;
 use kyubi_core::network::{Environment, UrlParts};
 use kyubi_e2e_peer::leak::Recorder;
-use kyubi_matrix::account::{AccountDirs, ClientSpec, build_client, url_parts};
+use kyubi_matrix::account::{AccountDirs, ClientSpec, KeyExchange, build_client, url_parts};
 use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, StoreKey};
 use kyubi_net::SocksSlots;
 use sha2::{Digest, Sha256};
@@ -348,6 +348,7 @@ async fn connect(
     name: &str,
     homeserver: &str,
     network: &NetworkPolicy,
+    key_exchange: KeyExchange,
     socks: Option<&SocksSlots>,
 ) {
     let temp = Temp::new(name);
@@ -369,6 +370,7 @@ async fn connect(
         ipv4_only: false,
         require_tor: false,
         detect_environment: true,
+        key_exchange,
         backup_download: kyubi_matrix::account::BackupDownload::Once,
         receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
         send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,
@@ -382,7 +384,7 @@ async fn connect(
 /// D23: a `direct` client's `ClientHello`, sent to `localhost` by name,
 /// matches the golden fingerprint; and over six connections, from two
 /// clients, the extension order changes (Q79: rustls draws the order seed
-/// per handshake, `client/hs.rs` L127 in 0.23.46).
+/// per handshake, `client/hs.rs` in 0.23.49).
 #[tokio::test]
 async fn direct_client_hello_matches_the_golden_fingerprint() {
     let (port, seen) = hello_listener().await;
@@ -392,6 +394,7 @@ async fn direct_client_hello_matches_the_golden_fingerprint() {
             &format!("direct-{round}"),
             &homeserver,
             &NetworkPolicy::Direct,
+            KeyExchange::default(),
             None,
         )
         .await;
@@ -435,7 +438,14 @@ async fn tor_external_client_hello_matches_the_golden_fingerprint() {
     let network = NetworkPolicy::TorExternal {
         external_socks: format!("socks5h://127.0.0.1:{}", recorder.port()),
     };
-    connect("tor-external", "https://tls.test", &network, Some(&slots)).await;
+    connect(
+        "tor-external",
+        "https://tls.test",
+        &network,
+        KeyExchange::default(),
+        Some(&slots),
+    )
+    .await;
     let hellos = seen.lock().unwrap().clone();
     assert!(!hellos.is_empty(), "the ClientHello came through the proxy");
     assert_eq!(hellos[0].sni.as_deref(), Some("tls.test"), "SNI by name");
@@ -444,6 +454,60 @@ async fn tor_external_client_hello_matches_the_golden_fingerprint() {
         golden_text(&hellos[0]),
         section(&golden, "tor-external"),
         "tor-external ClientHello"
+    );
+}
+
+/// D720: a `proxy` client offers what a `direct` one does.
+#[tokio::test]
+async fn proxy_client_hello_matches_the_golden_fingerprint() {
+    let (port, seen) = hello_listener().await;
+    let mut allow = BTreeMap::new();
+    allow.insert(
+        "tls.test".to_owned(),
+        std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+    );
+    let recorder = Recorder::start(allow).await.expect("recorder");
+    let network = NetworkPolicy::Proxy {
+        url: format!("socks5h://127.0.0.1:{}", recorder.port()),
+    };
+    connect(
+        "proxy",
+        "https://tls.test",
+        &network,
+        KeyExchange::default(),
+        None,
+    )
+    .await;
+    let hellos = seen.lock().unwrap().clone();
+    assert!(!hellos.is_empty(), "the ClientHello came through the proxy");
+    let golden = include_str!("golden/client-hello.txt").replace("\r\n", "\n");
+    assert_eq!(
+        golden_text(&hellos[0]),
+        section(&golden, "proxy"),
+        "proxy ClientHello"
+    );
+}
+
+/// D720: with `network.key_exchange` at `classical`, the `ClientHello` is the
+/// default's without the hybrid group and its long key share.
+#[tokio::test]
+async fn classical_client_hello_matches_the_golden_fingerprint() {
+    let (port, seen) = hello_listener().await;
+    connect(
+        "classical",
+        &format!("https://localhost:{port}"),
+        &NetworkPolicy::Direct,
+        KeyExchange::Classical,
+        None,
+    )
+    .await;
+    let hellos = seen.lock().unwrap().clone();
+    assert!(!hellos.is_empty(), "a ClientHello");
+    let golden = include_str!("golden/client-hello.txt").replace("\r\n", "\n");
+    assert_eq!(
+        golden_text(&hellos[0]),
+        section(&golden, "classical"),
+        "classical ClientHello"
     );
 }
 

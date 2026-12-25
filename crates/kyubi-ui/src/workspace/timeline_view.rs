@@ -36,6 +36,7 @@ use kyubi_matrix::account::rows::{
     TimelineRow, UserKey,
 };
 
+use super::badges::Badged as _;
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::{At, Subject};
 use super::head_line::{self, HeadText};
@@ -875,7 +876,7 @@ impl Workspace {
             .id(SharedString::from(format!("timeline-more-{p}")))
             .role(Role::Button)
             .aria_label("More")
-            .tooltip(self.key_tip(Words::say("More"), Some(p), Box::new(named)))
+            .key_tipped(self.badge_tip(Words::say("More"), Some(p), Box::new(named)))
             .pressable(
                 format!("kyubi.panel.timeline.{p}.more"),
                 move |event, window, cx| {
@@ -918,7 +919,7 @@ impl Workspace {
         let on = self.sidebar_on(p, SidebarList::Threads);
         // The button's own action has no key from the messages, where the one
         // that also takes the keys to the list does as much.
-        let tip = self.key_tip_for(Words::say("Threads"), Some(p), |cx| {
+        let tip = self.badge_tip_for(Words::say("Threads"), Some(p), |cx| {
             [SHOW_THREADS, "threads::FocusList"]
                 .into_iter()
                 .filter_map(|name| module_action(name, cx))
@@ -932,7 +933,7 @@ impl Workspace {
             Some(p),
             action,
         );
-        Some(keeps_keys(button).tooltip(tip).aria_toggled(on.into()))
+        Some(keeps_keys(button).key_tipped(tip).aria_toggled(on.into()))
     }
 
     /// What an empty composer says: whether the message will be encrypted,
@@ -1230,7 +1231,7 @@ impl Workspace {
             .collect();
         let button = |name: &str, which, label, then: Vec<Box<dyn Action>>| {
             let named = then.last().map(|action| action.boxed_clone());
-            let tip = self.key_tip_in(Words::say(label), places.clone(), move |_| {
+            let tip = self.badge_tip_in(Words::say(label), places.clone(), move |_| {
                 named.iter().map(|action| action.boxed_clone()).collect()
             });
             div()
@@ -1238,7 +1239,7 @@ impl Workspace {
                 .debug_selector(|| format!("composer-{name}-{p}"))
                 .role(Role::Button)
                 .aria_label(label)
-                .tooltip(tip)
+                .key_tipped(tip)
                 .pressable(format!("kyubi.panel.{view}.{p}.{name}"), click_all(p, then))
                 .cursor_pointer()
                 .flex_none()

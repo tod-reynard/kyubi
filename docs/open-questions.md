@@ -322,6 +322,8 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q105. Post-quantum key exchange.**
   *Answered by the user, 2026-11-29:* no. Kyubi keeps exactly the TLS
   behaviour of matrix-sdk's default feature set (D23).
+  *Answered anew by the user, 2026-12-23:* yes, first by default, with a
+  setting. Recorded as D720.
 
 - **Q106. HEIC and AVIF attachments.** Which decoder, if any:
   `libheif-rs` (C, LGPL), dav1d through `image`'s `avif-native`, the
@@ -3556,6 +3558,12 @@ document in brackets at the end of an entry is the one that raised it.
   change either, so the room chord no longer browses another account
   first (changed 2026-12-19). Still open: the shifted chords on Linux
   and macOS with non-US layouts, and AZERTY on Windows.
+
+  *Changed by the user, 2026-12-23:* `alt` and a digit chooses a tab,
+  and rooms take `alt-shift` and a digit, on macOS `ctrl-alt`
+  ([D860](architecture.md#decision-records)). What is still open now
+  touches the rooms' chords on Linux and Windows, and no longer the
+  tabs' nor macOS.
 
 - **Q345. A subspace's chevron in the room tree.** The chevron (12 px
   and a 7 px gap) stands before a subspace's avatar, while each level of
