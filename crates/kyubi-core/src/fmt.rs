@@ -7017,6 +7017,7 @@ impl fmt::Debug for crate::broadcast::Heard {
         match self {
             Self::Sent(target) => f.debug_tuple("Sent").field(target).finish(),
             Self::Failed(target) => f.debug_tuple("Failed").field(target).finish(),
+            Self::Hold => f.write_str("Hold"),
             Self::Stop => f.write_str("Stop"),
         }
     }
@@ -7047,6 +7048,7 @@ impl fmt::Debug for crate::broadcast::Run {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Run")
             .field("tally", &self.tally())
+            .field("held", &self.held())
             .finish_non_exhaustive()
     }
 }
@@ -8894,6 +8896,134 @@ impl fmt::Debug for crate::broadcast_queue::Settled {
             .finish()
     }
 }
+
+// Background tasks (BT-1 to BT-18): kinds, states, flags, counts and times.
+// What a task is about never comes into the core.
+debug_variants!(crate::tasks::Kind {
+    People,
+    Rooms,
+    Settings,
+    Broadcast,
+    Save,
+    Images
+});
+debug_variants!(crate::tasks::Item {
+    Waiting,
+    Out,
+    Done,
+    Refused,
+    Failed,
+    Unclear,
+    NotSent
+});
+debug_variants!(crate::tasks::Wish { Go, Hold, End });
+debug_variants!(crate::tasks::Over {
+    Done,
+    Missed,
+    Stopped,
+    Cut
+});
+
+impl fmt::Debug for crate::tasks::Can {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Can")
+            .field("hold", &self.hold)
+            .field("end", &self.end)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::tasks::Phase {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Running => f.write_str("Running"),
+            Self::Holding => f.write_str("Holding"),
+            Self::Held => f.write_str("Held"),
+            Self::Ending => f.write_str("Ending"),
+            Self::Over(over) => f.debug_tuple("Over").field(over).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::tasks::Offers {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Offers")
+            .field("hold", &self.hold)
+            .field("go_on", &self.go_on)
+            .field("end", &self.end)
+            .field("again", &self.again)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::tasks::Tally {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Tally")
+            .field("waiting", &self.waiting)
+            .field("out", &self.out)
+            .field("done", &self.done)
+            .field("refused", &self.refused)
+            .field("failed", &self.failed)
+            .field("unclear", &self.unclear)
+            .field("not_sent", &self.not_sent)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::tasks::Work {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Work")
+            .field("kind", &self.kind())
+            .field("phase", &self.phase())
+            .field("tally", &self.tally())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::tasks::Gate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Go => f.write_str("Go"),
+            Self::Hold => f.write_str("Hold"),
+            Self::Wait(ms) => f.debug_tuple("Wait").field(ms).finish(),
+            Self::End => f.write_str("End"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::tasks::PutOff {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PutOff")
+            .field("until_ms", &self.until_ms)
+            .field("again", &self.again)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::tasks::Entry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Entry")
+            .field("quiet", &self.quiet)
+            .field("began_ms", &self.began_ms)
+            .field("over", &self.over)
+            .field("seen", &self.seen)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::tasks::Summary {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Summary")
+            .field("active", &self.active)
+            .field("missed", &self.missed)
+            .finish()
+    }
+}
+
+debug_model!(
+    crate::tasks::Act => "Act",
+    crate::tasks::WorkModel => "WorkModel",
+);
 
 // Reactions (RX-1 to RX-7): the shell's own numbers and places, never a key or
 // a user ID.

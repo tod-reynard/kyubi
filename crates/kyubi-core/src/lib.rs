@@ -82,9 +82,9 @@
 //! rendered and highlighted ([`text_file`]).
 //! For a message sent to several rooms: which rooms a flag or the picker names,
 //! through which account each goes, whether the user is asked first, and in
-//! which order they are sent ([`broadcast`]); and whether a room's send queue
-//! takes such a message, and what one that failed there comes to
-//! ([`broadcast_queue`]). For a room an account is invited to, has joined or
+//! which order they are sent, also after a pause ([`broadcast`]); and whether a
+//! room's send queue takes such a message, and what one that failed there comes
+//! to ([`broadcast_queue`]). For a room an account is invited to, has joined or
 //! has asked to join: what it may do about it, which way it is left, and what
 //! leaving it warns of ([`membership`]). Against acting as
 //! the wrong account: what an account may do where it is read-only, and when a
@@ -125,9 +125,11 @@
 //! which are listed and in which order, what an image of one is for, what a
 //! custom emoji is called, and when a room's packs are asked for again
 //! ([`image_packs`]). For the command palette: which commands it lists for what
-//! is typed, and in which order ([`command_search`]). For the reactions to a
-//! message: which keys are shown as one, who is counted for it, and what a
-//! press on one does ([`reactions`]).
+//! is typed, and in which order ([`command_search`]). For the background tasks
+//! view: how far a task is, what may be done to it, when its next request may
+//! begin, what of it is left, and which tasks are listed and for how long
+//! ([`tasks`]). For the reactions to a message: which keys are shown as one,
+//! who is counted for it, and what a press on one does ([`reactions`]).
 //!
 //! For settings that are sealed: which of an account's files counts at its
 //! start and when an old plain one may go, and what becomes of a save, and of
@@ -329,6 +331,8 @@ pub mod switch;
 pub mod switcher;
 
 pub mod sync_restart;
+
+pub mod tasks;
 
 pub mod text_file;
 
