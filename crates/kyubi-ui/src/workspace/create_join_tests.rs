@@ -51,6 +51,7 @@ impl AccountHandle for Keeping {
             Command::Links(LinkCommand::Open {
                 href,
                 confirmed,
+                reason: None,
                 done,
             }) => Asked::Open(href, confirmed, done),
             _ => return Ok(()),

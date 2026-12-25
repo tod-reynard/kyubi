@@ -55,6 +55,7 @@ use super::actor::AccountEvent;
 use super::avatars::Face;
 use super::rows::{Keys, RoomKey};
 use crate::log_events;
+use crate::reason::Reason;
 
 /// A space, or a space's child, as the UI may hold it: an opaque handle
 /// with equality, so one room seen through two accounts is recognised as
@@ -793,7 +794,8 @@ impl Hierarchies {
     /// left; a room the question did not list is not. Each is left by
     /// `super::membership::leave_listed`, since the SDK's own
     /// `LeaveSpaceHandle::leave` would also leave whatever rooms their
-    /// creators named as predecessors (D281, B220).
+    /// creators named as predecessors (D281, B220). `reason` goes with each
+    /// (D463).
     ///
     /// # Errors
     ///
@@ -806,6 +808,7 @@ impl Hierarchies {
         keys: &Keys,
         browser: u64,
         rooms: &[RoomKey],
+        reason: Option<&Reason>,
     ) -> Result<(), HierarchyError> {
         let open = self.open.get_mut(&browser).ok_or(HierarchyError::NotOpen)?;
         let handle = open.leave.take().ok_or(HierarchyError::NoLeave)?;
@@ -813,7 +816,7 @@ impl Hierarchies {
         for listed in handle.rooms() {
             let room = keys.room(&listed.space_room.room_id);
             if room == space || rooms.contains(&room) {
-                super::membership::leave_listed(client, keys, room)
+                super::membership::leave_listed(client, keys, room, reason)
                     .await
                     .map_err(|_e| HierarchyError::Failed)?;
             }

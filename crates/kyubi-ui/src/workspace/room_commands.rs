@@ -14,6 +14,11 @@
 //! several rooms. `rooms::Cancel` closes the question, or stops what
 //! has not been sent for.
 //!
+//! `/join` and `/leave` take a reason behind `--reason`, never as plain text
+//! behind the rooms, where a mistyped room would be told to everyone in the
+//! others (D463). The question shows it in its field, to be read again or
+//! changed.
+//!
 //! A room's name is other people's text and is drawn as such. An address is
 //! drawn and is in no label, snapshot or log (D92).
 
@@ -22,9 +27,11 @@ use std::fmt::Write as _;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, Context, FontWeight, InteractiveElement, IntoElement as _, ParentElement as _,
-    Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    AnyElement, App, Context, Entity, FontWeight, InteractiveElement, IntoElement as _,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div,
 };
+use gpui_base::input::InputState;
 use kyubi_core::ids::MatrixUri;
 use kyubi_core::moderation::EditRefusal;
 use kyubi_feature_api::command_line::{Named, Parsed};
@@ -38,6 +45,7 @@ use kyubi_matrix::account::mentions::{DraftText, MentionTo};
 use kyubi_matrix::account::moderation::{ModerationCommand, stopper};
 use kyubi_matrix::account::room_admin::{EditAnswer, RoomChange, RoomEdit};
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
+use kyubi_matrix::reason::Reason;
 
 use super::command_line::sentence;
 use super::command_table::{CLEAR, DRY_RUN, REASON, RoomCommand, VIA, YES};
@@ -48,6 +56,7 @@ use super::link_opener::{LINK_WAITS, LinkAsk};
 use super::membership_view::warnings;
 use super::navigator_view::id_text;
 use super::questions::Answer;
+use super::reason_field::{chars, reason_field, typed};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::typed_in::TypedIn;
@@ -183,6 +192,8 @@ struct Question {
     /// It only shows what would happen.
     dry: bool,
     rooms: Vec<(Which, Fate)>,
+    /// The field for a reason, of a question whose requests take one.
+    reason: Option<Entity<InputState>>,
     stage: Stage,
     /// Set to send nothing more.
     stopped: Rc<Cell<bool>>,
@@ -204,7 +215,7 @@ struct Carried {
 }
 
 /// A message `/msg` carries to a chat the user is asked about.
-struct Chat {
+pub(super) struct Chat {
     panel: u64,
     account: usize,
     href: String,
@@ -231,6 +242,14 @@ impl RoomCommandsUi {
     /// Whether panel `panel` shows the question.
     pub(super) fn asks(&self, panel: u64) -> bool {
         self.question.as_ref().is_some_and(|q| q.panel == panel)
+    }
+
+    /// The field for a reason in panel `panel`'s question, while it waits for
+    /// the user.
+    pub(super) fn reason(&self, panel: u64) -> Option<&Entity<InputState>> {
+        let question = self.question.as_ref().filter(|q| q.panel == panel)?;
+        let waits = matches!(question.stage, Stage::Checking | Stage::Asked);
+        question.reason.as_ref().filter(|_| waits)
     }
 
     /// Requests sent and not answered, for the idle signal.
@@ -316,6 +335,8 @@ pub struct RoomsSnap {
     pub dry_run: bool,
     /// How each room fares: `listed`, `warned`, `sent`, `done` or `failed`.
     pub rooms: Vec<&'static str>,
+    /// How many characters the reason has; none where none can be given.
+    pub reason_chars: Option<usize>,
 }
 
 /// The link to a room at `address`, through `via` where its servers are
@@ -478,7 +499,7 @@ impl Workspace {
             .into_iter()
             .map(|room| (Which::Room(room), Fate::Listed))
             .collect();
-        self.ask_rooms_about(panel, account, act, rooms, dry, window, cx);
+        self.ask_rooms_about(panel, account, act, rooms, (dry, None), window, cx);
         self.run_rooms(given.has(YES) && !dry, window, cx);
         !dry
     }
@@ -588,6 +609,19 @@ impl Workspace {
             }
         }
         let dry = given.has(DRY_RUN);
+        let why = given.text(REASON).unwrap_or_default();
+        let has = |which: &Which| match which {
+            Which::Room(_) => true,
+            Which::Link { address, .. } => self.room_at(account, address).is_some(),
+        };
+        if !why.trim().is_empty() && rooms.iter().any(|(which, _)| has(which)) {
+            self.refuse(
+                "Refused: /join: you are in one of those rooms or invited to it, so there is no \
+                 join to give a reason for",
+                cx,
+            );
+            return false;
+        }
         if let [(which, _)] = rooms.as_slice()
             && !dry
         {
@@ -598,13 +632,16 @@ impl Workspace {
                     self.take_command(typed, window, cx);
                     self.open_room(account, room, OpenKind::Target, window, cx);
                 }
-                Which::Link { href, .. } => self.join_one(account, href, typed, window, cx),
+                Which::Link { href, .. } => {
+                    self.join_one(account, href, Reason::given(why), typed, window, cx);
+                }
             }
             // The draft goes once the room is there.
             return false;
         }
         let panel = self.layout.focused_panel().raw();
-        self.ask_rooms_about(panel, account, Act::Join, rooms, dry, window, cx);
+        let asked = (dry, Some(why));
+        self.ask_rooms_about(panel, account, Act::Join, rooms, asked, window, cx);
         if given.has(YES) && !dry {
             self.confirm_rooms(window, cx);
         }
@@ -664,11 +701,15 @@ impl Workspace {
         &mut self,
         account: usize,
         href: String,
+        reason: Option<Reason>,
         typed: TypedIn,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(answer) = self.follow_link(account, href.clone(), true) else {
+        let why = reason
+            .as_ref()
+            .map_or_else(String::new, |r| r.text().to_owned());
+        let Some(answer) = self.follow_link(account, href.clone(), true, reason) else {
             return self.refuse("Refused: the account has stopped", cx);
         };
         self.status = Some("Joining…".into());
@@ -700,7 +741,7 @@ impl Workspace {
                             account,
                             place: Place::Link(href),
                             join_refused: true,
-                            reason: String::new(),
+                            reason: why,
                             from: From::Command {
                                 typed: Box::new(typed),
                                 yes: false,
@@ -726,11 +767,13 @@ impl Workspace {
         account: usize,
         href: String,
         confirmed: bool,
+        reason: Option<Reason>,
     ) -> Option<tokio::sync::oneshot::Receiver<LinkOutcome>> {
         let (done, answer) = link_reply();
         let command = Command::Links(LinkCommand::Open {
             href,
             confirmed,
+            reason,
             done,
         });
         let model = self.accounts.get(account).filter(|m| !m.removed)?;
@@ -783,7 +826,8 @@ impl Workspace {
             return false;
         }
         let dry = given.has(DRY_RUN);
-        self.ask_rooms_about(panel, account, Act::Leave, rooms, dry, window, cx);
+        let asked = (dry, Some(given.text(REASON).unwrap_or_default()));
+        self.ask_rooms_about(panel, account, Act::Leave, rooms, asked, window, cx);
         self.run_rooms(false, window, cx);
         !dry
     }
@@ -795,7 +839,9 @@ impl Workspace {
         Some(entry.room)
     }
 
-    /// Opens the question about `rooms` in panel `panel`.
+    /// Opens the question about `rooms` in panel `panel`, which with `dry`
+    /// only shows what would happen, and which starts with the reason `why`
+    /// where its requests take one.
     #[expect(
         clippy::too_many_arguments,
         reason = "the question's parts and gpui's two"
@@ -806,10 +852,15 @@ impl Workspace {
         account: usize,
         act: Act,
         rooms: Vec<(Which, Fate)>,
-        dry: bool,
+        (dry, why): (bool, Option<&str>),
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        let base = format!("kyubi.panel.{}.{panel}.rooms", self.focused_view());
+        // A dry run sends none, so it asks for none.
+        let reason = why
+            .filter(|_| !dry)
+            .map(|why| reason_field(&base, why, window, cx));
         self.room_commands.stop();
         self.room_commands.last += 1;
         self.room_commands.question = Some(Question {
@@ -819,6 +870,7 @@ impl Workspace {
             act,
             dry,
             rooms,
+            reason,
             stage: Stage::Asked,
             stopped: Rc::default(),
         });
@@ -842,7 +894,10 @@ impl Workspace {
             Stage::Asked if !question.goes() => {
                 self.refuse("Refused: there is nothing to do here", cx);
             }
-            Stage::Asked => self.run_rooms(true, window, cx),
+            Stage::Asked => {
+                self.keys_from_reason(window, cx);
+                self.run_rooms(true, window, cx);
+            }
             Stage::Checking | Stage::Acting => {
                 self.refuse("Refused: the homeserver has not answered yet", cx);
             }
@@ -876,6 +931,11 @@ impl Workspace {
             Stage::Checking
         };
         let (id, account, act) = (question.id, question.account, question.act.clone());
+        let reason = question
+            .reason
+            .as_ref()
+            .filter(|_| agreed)
+            .and_then(|field| typed(field, cx));
         let stopped = Rc::clone(&question.stopped);
         // Those that the check said cannot be done are not tried.
         let rooms: Vec<(usize, Which)> = question
@@ -900,7 +960,7 @@ impl Workspace {
                     (Act::Leave, Which::Room(room)) => {
                         let Ok(answer) = this.update(cx, |this, cx| {
                             this.mark_room(id, n, Fate::Sent, cx);
-                            this.ask_to_leave(account, room, agreed)
+                            this.ask_to_leave(account, room, agreed, reason.clone())
                         }) else {
                             return;
                         };
@@ -933,7 +993,7 @@ impl Workspace {
                     (_, Which::Link { href, .. }) => {
                         let Ok(answer) = this.update(cx, |this, cx| {
                             this.mark_room(id, n, Fate::Sent, cx);
-                            this.follow_link(account, href, true)
+                            this.follow_link(account, href, true, reason.clone())
                         }) else {
                             return;
                         };
@@ -970,12 +1030,14 @@ impl Workspace {
         account: usize,
         room: RoomKey,
         agreed: bool,
+        reason: Option<Reason>,
     ) -> Option<tokio::sync::oneshot::Receiver<MembershipOutcome>> {
         let (done, answer) = membership_reply();
         let command = Command::ChangeMembership(ChangeMembership {
             room,
             ask: MembershipAsk::Leave,
             confirmed: agreed,
+            reason,
             done,
         });
         let model = self.accounts.get(account).filter(|m| !m.removed)?;
@@ -1071,7 +1133,7 @@ impl Workspace {
             return;
         };
         let href = address_link(&id);
-        let Some(answer) = self.follow_link(account, href.clone(), false) else {
+        let Some(answer) = self.follow_link(account, href.clone(), false, None) else {
             return self.refuse("Refused: the account has stopped", cx);
         };
         let message = given.rest;
@@ -1129,20 +1191,24 @@ impl Workspace {
         })
     }
 
-    /// The link `href` has its answer in panel `panel`. Where it `opens`, the
-    /// command that waited for the chat leaves its composer, and its message
-    /// is given; otherwise the command stays as it was typed.
-    pub(super) fn chat_answered(
+    /// The link `href` has its answer in panel `panel`: the command that
+    /// waited for the chat, which asks nothing any more. It stays in its
+    /// composer as it was typed until the chat opens ([`Self::chat_opens`]).
+    pub(super) fn take_chat(&mut self, (panel, account, href): (u64, usize, &str)) -> Option<Chat> {
+        let its = |c: &mut Chat| (c.panel, c.account, c.href.as_str()) == (panel, account, href);
+        self.room_commands.chat.take_if(its)
+    }
+
+    /// The chat `/msg` waited for opens now: takes the command out of its
+    /// composer and gives the message for the chat's.
+    pub(super) fn chat_opens(
         &mut self,
-        (panel, account, href): (u64, usize, &str),
-        opens: bool,
+        chat: Chat,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
-    ) -> Option<DraftText> {
-        let its = |c: &mut Chat| (c.panel, c.account, c.href.as_str()) == (panel, account, href);
-        let chat = self.room_commands.chat.take_if(its).filter(|_| opens)?;
+    ) -> DraftText {
         self.take_command(chat.typed, window, cx);
-        Some(chat.message)
+        chat.message
     }
 
     /// The question of panel `panel` was declined: the command that waited
@@ -1383,13 +1449,18 @@ impl Workspace {
                     .child(crate::emoji::text(text))
             }))
             .child(list)
+            .children(
+                self.room_commands
+                    .reason(p)
+                    .map(|field| self.render_reason(field)),
+            )
             .child(self.answers(p, &base, answers, &[]))
             .into_any_element(),
         )
     }
 
     /// The question's view model, for the snapshot of panel `panel`.
-    pub(super) fn rooms_snap(&self, panel: u64) -> Option<RoomsSnap> {
+    pub(super) fn rooms_snap(&self, panel: u64, cx: &App) -> Option<RoomsSnap> {
         let question = self.room_commands.question.as_ref();
         let question = question.filter(|q| q.panel == panel)?;
         Some(RoomsSnap {
@@ -1397,6 +1468,7 @@ impl Workspace {
             stage: question.stage.name(),
             dry_run: question.dry,
             rooms: question.rooms.iter().map(|(_, fate)| fate.name()).collect(),
+            reason_chars: question.reason.as_ref().map(|field| chars(field, cx)),
         })
     }
 }

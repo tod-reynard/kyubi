@@ -49,6 +49,7 @@ use kyubi_matrix::account::{
     AccountDirs, BackupDownload, ClientSpec, ReceiveFrom, login_password, url_parts,
 };
 use kyubi_matrix::key_pool::KeyPool;
+use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, SecretStore, StoreKey};
 use matrix_sdk::encryption::identities::Device;
 use matrix_sdk::encryption::verification::{SasVerification, Verification, VerificationRequest};
@@ -292,6 +293,7 @@ impl Account {
             | AccountEvent::DatabaseShut
             | AccountEvent::Recovery(_)
             | AccountEvent::Backup(_)
+            | AccountEvent::Identities
             | AccountEvent::ServerFacts(_)
             | AccountEvent::RoomFacts { .. }
             | AccountEvent::Notification(_)
@@ -300,14 +302,18 @@ impl Account {
             | AccountEvent::Activity(_)
             | AccountEvent::RoomSettings { .. }
             | AccountEvent::SpaceSettings { .. }
+            | AccountEvent::Levels(_)
             | AccountEvent::Hierarchy { .. }
             | AccountEvent::SpaceChildren(_)
             | AccountEvent::Profile(_)
             | AccountEvent::Avatar { .. }
             | AccountEvent::Preview { .. }
+            | AccountEvent::TextPreview { .. }
+            | AccountEvent::FileFacts { .. }
             | AccountEvent::ImagePacks { .. }
             | AccountEvent::Threads(_)
             | AccountEvent::Pins(_)
+            | AccountEvent::Quotes { .. }
             | AccountEvent::Focused(_)
             | AccountEvent::Members(_)
             | AccountEvent::Moderation(_)
@@ -2314,7 +2320,8 @@ async fn a_new_recovery_key_takes_the_old_ones_place() {
 }
 
 /// MSC4268: a kyubi account invites another kyubi account into an encrypted
-/// room with history shared on invite; the invitee joins through its own
+/// room with history shared on invite and a reason, which the invitee is
+/// shown (D463); the invitee joins through its own
 /// actor and decrypts the messages sent before it was invited.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the T1a homeserver; run it through `just e2e`"]
@@ -2338,12 +2345,36 @@ async fn msc4268_invite_shares_history_with_the_invitee() {
         .ask(|done| Command::Invite {
             room,
             user: Invitee(b.user_id.clone()),
+            reason: Reason::given("for the plans"),
             done,
         })
         .await;
-    invited.expect("the invite with history shared is sent");
+    invited.expect("the invite with history shared is sent, and its reason after it");
 
     let at_invitee = invitee.room("history-room").await;
+    // The SDK's invitation comes without the reason, and the one that
+    // replaces it brings it.
+    let mut why = None;
+    for _ in 0..50 {
+        let (done, read) = oneshot::channel();
+        let command = Command::ReadInvitation {
+            room: at_invitee,
+            done,
+        };
+        invitee.handle.command(command).expect("the actor runs");
+        why = read
+            .await
+            .expect("the actor answers")
+            .and_then(|i| i.reason);
+        if why.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    assert_eq!(
+        why.as_ref().map(|why| why.text.as_str()),
+        Some("for the plans")
+    );
     invitee.join(at_invitee).await;
     invitee.open(at_invitee);
     // The join imports the history keys only if the inviter's to-device
@@ -2389,6 +2420,7 @@ async fn msc4268_failed_share_offers_retry_and_invite_without_history() {
         .ask(|done| Command::Invite {
             room,
             user: Invitee(b.user_id.clone()),
+            reason: None,
             done,
         })
         .await;
@@ -2469,6 +2501,7 @@ async fn msc4268_failed_share_offers_retry_and_invite_without_history() {
         .ask(|done| Command::Invite {
             room,
             user: Invitee(c.user_id.clone()),
+            reason: None,
             done,
         })
         .await;
@@ -2527,6 +2560,7 @@ async fn invite_into_an_unknown_room_keeps_nothing() {
         .ask(|done| Command::Invite {
             room: RoomKey(u64::MAX),
             user: Invitee(b.user_id.clone()),
+            reason: None,
             done,
         })
         .await;
@@ -2592,6 +2626,7 @@ async fn rename_device(
     kyubi
         .ask(|done| {
             Command::RenameDevice(kyubi_matrix::account::device::RenameCommand {
+                device: None,
                 name: name.to_owned(),
                 confirmed,
                 done,
@@ -2821,6 +2856,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
         .ask(|done| Command::React {
             send_as: SendAs::new(as_b),
             room: at_b,
+            thread: None,
             row,
             target: Target {
                 acct: as_b,
@@ -3133,6 +3169,7 @@ async fn key_pool_asks_again_when_another_account_receives_the_key() {
         .ask(|done| Command::Invite {
             room: at_s,
             user: Invitee(a.user_id.clone()),
+            reason: None,
             done,
         })
         .await;

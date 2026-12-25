@@ -688,6 +688,8 @@ impl Follower {
                     name: "avatar".to_owned(),
                     bytes: None,
                     pending: false,
+                    own: false,
+                    picture: false,
                 })
             }),
             banner: fields
@@ -829,7 +831,7 @@ impl Follower {
 }
 
 /// Whether the store says `user` is joined to `room`.
-async fn joined(room: &Room, user: &UserId) -> bool {
+pub(super) async fn joined(room: &Room, user: &UserId) -> bool {
     room.get_state_event_static_for_key::<RoomMemberEventContent, _>(user)
         .await
         .ok()
@@ -862,7 +864,7 @@ fn owner_identity(identity: Option<&UserIdentity>) -> OwnerIdentity {
     }
 }
 
-fn verified(identity: Option<&UserIdentity>) -> Verified {
+pub(super) fn verified(identity: Option<&UserIdentity>) -> Verified {
     match identity {
         None => Verified::Unknown,
         Some(identity) if identity.has_verification_violation() => Verified::Changed,
@@ -1098,7 +1100,7 @@ fn line(text: &str) -> CutText {
 
 /// `text` with each of Unicode's mandatory line breaks (UAX #14) as `to`:
 /// the core counts `\n` alone.
-fn breaks(text: &str, to: char) -> String {
+pub(super) fn breaks(text: &str, to: char) -> String {
     text.replace("\r\n", "\n")
         .chars()
         .map(|c| match c {

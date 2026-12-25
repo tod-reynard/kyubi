@@ -134,14 +134,16 @@ const fn people(
     }
 }
 
-/// One that takes patterns and a reason, which may stand at the end too.
+/// One that takes a reason, which may stand at the end too. Only a command
+/// about people reads plain text so: it stands behind whole user IDs and
+/// mentions, as in other clients. Behind rooms it would be a mistyped room
+/// as often as a reason (D463).
 const fn with_reason(
     name: &'static str,
     aliases: &'static [&'static str],
     summary: &'static str,
 ) -> CommandSpec {
     CommandSpec {
-        patterns: true,
         follows: Follows::Reason {
             needed: false,
             flag: Some(0),
@@ -153,6 +155,18 @@ const fn with_reason(
             summary,
             &[REASON_FLAG, IN_FLAG, DRY_RUN_FLAG, YES_FLAG],
         )
+    }
+}
+
+/// One about people who are in the room, whom a pattern can name.
+const fn on_members(
+    name: &'static str,
+    aliases: &'static [&'static str],
+    summary: &'static str,
+) -> CommandSpec {
+    CommandSpec {
+        patterns: true,
+        ..with_reason(name, aliases, summary)
     }
 }
 
@@ -278,6 +292,7 @@ pub(super) static COMMANDS: [OwnCommand; 21] = [
             name: "join",
             summary: "Join rooms by their address",
             flags: &[
+                REASON_FLAG,
                 FlagSpec {
                     long: VIA,
                     short: None,
@@ -327,7 +342,7 @@ pub(super) static COMMANDS: [OwnCommand; 21] = [
             name: "leave",
             aliases: &["part"],
             summary: "Leave this room, or the rooms you name",
-            flags: &[DRY_RUN_FLAG],
+            flags: &[REASON_FLAG, DRY_RUN_FLAG],
             arguments: Arguments::Rooms {
                 least: 0,
                 most: None,
@@ -352,24 +367,19 @@ pub(super) static COMMANDS: [OwnCommand; 21] = [
         does: Does::Rooms(RoomCommand::Message),
     },
     OwnCommand {
-        spec: people(
-            "invite",
-            &[],
-            "Invite people to this room",
-            &[IN_FLAG, DRY_RUN_FLAG, YES_FLAG],
-        ),
+        spec: with_reason("invite", &[], "Invite people to this room"),
         does: Does::People(PeopleCommand::Invite),
     },
     OwnCommand {
-        spec: with_reason("kick", &["remove"], "Remove people from this room"),
+        spec: on_members("kick", &["remove"], "Remove people from this room"),
         does: Does::People(PeopleCommand::Kick),
     },
     OwnCommand {
-        spec: with_reason("ban", &[], "Remove people and keep them out"),
+        spec: on_members("ban", &[], "Remove people and keep them out"),
         does: Does::People(PeopleCommand::Ban),
     },
     OwnCommand {
-        spec: with_reason("unban", &[], "Lift the ban of people"),
+        spec: on_members("unban", &[], "Lift the ban of people"),
         does: Does::People(PeopleCommand::Unban),
     },
     OwnCommand {

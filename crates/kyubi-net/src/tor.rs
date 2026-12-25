@@ -955,6 +955,23 @@ mod model_check {
 mod tests {
     use super::*;
 
+    /// The helper is looked for in the running program's own directory,
+    /// where every package and `just app-install` put it (D800), never on
+    /// the PATH.
+    #[test]
+    fn the_helper_is_looked_for_beside_the_program() {
+        let command = HelperCommand::beside_executable().expect("the test's own path");
+        let test = std::env::current_exe().expect("the test's own path");
+        assert_eq!(command.program.parent(), test.parent());
+        assert!(command.program.is_absolute());
+        let name = if cfg!(windows) {
+            "kyubi-tor.exe"
+        } else {
+            "kyubi-tor"
+        };
+        assert_eq!(command.program.file_name(), Some(name.as_ref()));
+    }
+
     /// The helper's lines in the fixture both workspaces read parse here,
     /// and the lines this side writes parse as the helper's input.
     #[test]

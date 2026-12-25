@@ -28,6 +28,7 @@ use gpui::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use kyubi_core::knocking::Watch;
+use kyubi_core::levels::Level;
 use kyubi_core::moderation::Act;
 use kyubi_core::quiet::quiet_reason;
 use kyubi_matrix::account::members::Membership;
@@ -36,6 +37,7 @@ use kyubi_matrix::account::rows::{RoomKey, UserKey};
 
 use super::Workspace;
 use super::acting::{Target, Wanted, counted};
+use super::labels::level_of;
 use super::members::actions::OpenRequests;
 use super::navigator_view::id_tip;
 use super::notifier::do_not_disturb;
@@ -120,9 +122,13 @@ impl Workspace {
         let (room, shared) = (told.room, told.shared);
         // A setting that could not be read drops the notification; the
         // count stays.
+        let muted = self
+            .accounts
+            .get(account)
+            .is_none_or(|model| level_of(model, room) == Level::Mute);
         let quiet = told.notices.is_none_or(|notices| {
             !notices.settings.enabled
-                || notices.settings.muted
+                || muted
                 || do_not_disturb(cx)
                 || quiet_reason(&self.quiet_facts(account, room, notices.hours, cx)).is_some()
         });

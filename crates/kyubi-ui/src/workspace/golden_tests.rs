@@ -18,7 +18,7 @@ use kyubi_matrix::account::rows::{
     RoomEntry, RoomKey, RowContent, RowKey, SendState, SentAs, TimelineRow,
 };
 use kyubi_matrix::storage::AcctId;
-use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::groups::{Keymap, KeymapPreset};
 
 use super::Workspace;
 use crate::accounts::{AccountModel, Marker};
@@ -71,13 +71,13 @@ fn message(key: u64, sender: &str, own: bool, body: &str) -> TimelineRow {
     }
 }
 
-/// A workspace in a test window with the vim-like preset bound and one
+/// A workspace in a test window with Vim's keys bound and one
 /// account, `Account 1`, which has joined rooms 1 (`general`, two loaded
 /// messages) and 2 (`Bob`, a direct chat).
 fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
-        crate::keymap::bind_preset(cx, KeymapPreset::VimLike);
+        crate::keymap::bind_preset(cx, Keymap::vim(KeymapPreset::Standard));
     });
     let (workspace, cx) = cx.add_window_view(Workspace::new);
     workspace.update(cx, |ws, _| {
@@ -90,9 +90,9 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
             label: "Account 1".to_owned(),
             profile: "default".to_owned(),
             marker: Marker::default(),
-            muted: false,
             navigator: kyubi_settings::groups::Navigator::default(),
             space_orders: std::collections::HashMap::new(),
+            levels: std::collections::HashMap::new(),
             homeserver: "https://hs.invalid".to_owned(),
             state: kyubi_matrix::account::actor::AccountState::Syncing,
             rooms: eyeball_im::Vector::new(),

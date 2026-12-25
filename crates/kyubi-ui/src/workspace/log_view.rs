@@ -61,10 +61,12 @@ use kyubi_core::log_order::{self, Column, LogRow, Sort};
 use kyubi_core::log_select::{self, Act, Row, Selection};
 use zeroize::Zeroizing;
 
+use super::context_menu::HasMenu as _;
+use super::context_menu::actions::{Open as OpenMenu, Subject};
 use super::status::StatusLine;
 use super::{PanelKind, Workspace, dividers, id_draw, labels};
 use crate::a11y::Pressable as _;
-use crate::assets::MONO;
+use crate::assets::{Icon, MONO};
 use crate::logs::{
     FieldValue, FilterReloadGlobal, LogRing, LogRingGlobal, Record, details_text, level_of,
     to_json, to_json_clear,
@@ -81,6 +83,9 @@ const LOG_FILTER: &str = "log.filter";
 
 /// How often an open log panel looks at the ring's counter.
 const POLL: Duration = Duration::from_millis(250);
+
+/// What the table says when its filter leaves no record.
+const NO_RECORD: &str = "No record matches the filter";
 
 /// How many of the kept records the snapshot lists, around the selected one.
 const SNAP_ROWS: usize = 200;
@@ -1103,6 +1108,22 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Whether log panel `panel` follows its newest record; none for one
+    /// that is not open.
+    pub(super) fn log_follows(&self, panel: u64) -> Option<bool> {
+        self.log.panels.get(&panel).map(|state| state.follow)
+    }
+
+    /// Selects the record `seq` in the focused log panel, unless it is
+    /// among those selected: a menu opened on one of them is about all.
+    pub(super) fn keep_or_select_log(&mut self, seq: u64, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel().raw();
+        let chosen = self.log.panels.get(&panel);
+        if chosen.is_none_or(|state| !state.chosen.contains(&seq)) {
+            self.select_log(seq, cx);
+        }
+    }
+
     /// `log::ToggleDetail`.
     pub(super) fn toggle_log_detail(&mut self, cx: &mut Context<'_, Self>) {
         let Some(panel) = self.focused_log(cx) else {
@@ -1573,10 +1594,23 @@ impl Workspace {
         if dropped > 0 {
             let _infallible = write!(summary, ", {dropped} older dropped");
         }
-        let field_box = |input: &Entity<InputState>, context: &'static str| {
+        let clear = self.clear_button(
+            p,
+            format!("{id}.filter.clear"),
+            super::CLEAR_FILTER,
+            &state.filter.input,
+            Box::new(actions::ClearFilter),
+            cx,
+        );
+        let filtered = clear.is_some();
+        let field_box = |input: &Entity<InputState>, context: &'static str, name: &str| {
             div()
                 .key_context(context)
                 .relative()
+                .child(crate::a11y::field_target(
+                    format!("{id}.{name}"),
+                    input.read(cx).focus_handle(cx),
+                ))
                 .child(crate::a11y::field_border(input, t.divider))
                 .flex_1()
                 .min_w(scaled(120.))
@@ -1587,7 +1621,7 @@ impl Workspace {
                 .rounded(RADIUS_CONTROL)
                 .bg(t.background)
                 .text_size(scaled(12.))
-                .child(Input::new(input))
+                .child(div().flex_1().min_w_0().child(Input::new(input)))
         };
         let button = |name: &str, label: &'static str, action: Box<dyn Action>| {
             self.text_button(p, format!("{id}.{name}"), label, false, action)
@@ -1615,7 +1649,7 @@ impl Workspace {
                     .flex_row()
                     .items_center()
                     .gap(scaled(6.))
-                    .child(field_box(&state.filter.input, "LogFilter"))
+                    .child(field_box(&state.filter.input, "LogFilter", "filter").children(clear))
                     .child(
                         div()
                             .id(SharedString::from(format!("log-{p}-summary")))
@@ -1633,17 +1667,62 @@ impl Workspace {
                         "Copy redacted",
                         Box::new(actions::CopySelectedRedacted),
                     ))
-                    .child(button("fields", "Fields", Box::new(actions::ToggleDetail))),
+                    .child(button("fields", "Fields", Box::new(actions::ToggleDetail)))
+                    .child(self.log_more_button(p, &id)),
             )
             .when_some(state.directives.as_ref(), |d, field| {
                 d.child(
                     div()
                         .flex_none()
                         .flex()
-                        .child(field_box(&field.input, "LogSessionFilter")),
+                        .flex_row()
+                        .items_center()
+                        .gap(scaled(6.))
+                        .child(field_box(
+                            &field.input,
+                            "LogSessionFilter",
+                            "session_filter",
+                        ))
+                        .child(button(
+                            "session_filter.apply",
+                            "Apply",
+                            Box::<actions::ApplySessionFilter>::default(),
+                        ))
+                        .child(button(
+                            "session_filter.cancel",
+                            "Cancel",
+                            Box::new(actions::CancelSessionFilter),
+                        )),
                 )
             })
             .child(self.log_header(p, state.sort))
+            .when(count == 0 && filtered, |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .px(scaled(6.))
+                        .py(scaled(6.))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(scaled(10.))
+                        .text_size(scaled(12.))
+                        .text_color(t.text_muted)
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("log-{p}-empty")))
+                                .role(Role::Status)
+                                .aria_label(NO_RECORD)
+                                .accessibility_id(format!("{id}.empty"))
+                                .child(NO_RECORD),
+                        )
+                        .child(button(
+                            "show_all",
+                            super::CLEAR_FILTER,
+                            Box::new(actions::ClearFilter),
+                        )),
+                )
+            })
             .child(
                 div()
                     .id(SharedString::from(format!("log-{p}-list")))
@@ -1658,11 +1737,37 @@ impl Workspace {
                     .overflow_hidden()
                     .font_family(MONO)
                     .text_size(scaled(11.5))
+                    .menu_of(Subject::Log {
+                        panel: p,
+                        record: None,
+                    })
                     .child(rows)
                     .child(scroll_bar(&state.scroll)),
             )
             .when(state.detail, |d| d.child(self.render_log_detail(p, cx)))
             .into_any_element()
+    }
+
+    /// The button that opens the menu of the log, for what has no button.
+    fn log_more_button(&self, p: u64, id: &str) -> AnyElement {
+        let of = Subject::Log {
+            panel: p,
+            record: None,
+        };
+        let open = OpenMenu {
+            on: Some(of.clone()),
+            at: None,
+        };
+        self.icon_button(
+            format!("{id}.more"),
+            Icon::More,
+            "More",
+            false,
+            Some(p),
+            Box::new(open),
+        )
+        .menu_of(of)
+        .into_any_element()
     }
 
     /// The table's header: a button for each column that sorts by it, with
@@ -1795,6 +1900,10 @@ impl Workspace {
                     window.dispatch_action(act, cx);
                 },
             )
+            .menu_of(Subject::Log {
+                panel: p,
+                record: Some(seq),
+            })
             .cursor_pointer()
             .w_full()
             .px(scaled(6.))

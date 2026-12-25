@@ -45,8 +45,12 @@ const MODULE_ANSWERS: [&str; 10] = [
 /// The core's own answers.
 fn core_answers() -> Vec<Box<dyn Action>> {
     use super::account_manager::{manager_actions as manager, rename_actions as rename};
+    use super::account_page::actions as account;
     use super::acting::actions as acting;
     use super::attachment_review::actions as review;
+    use super::connection_form::actions as connection;
+    use super::deed_dialog::actions as deed;
+    use super::devices_sheet::actions as devices;
     use super::invites::actions as invite;
     use super::knocking::actions::question as knock;
     use super::link_opener::actions as link;
@@ -103,6 +107,30 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(manager::RenameDevice),
         Box::new(manager::RemoveAccount),
         Box::new(manager::ForgetAccount),
+        Box::new(account::Connection::default()),
+        Box::new(account::NewTorCircuit::default()),
+        Box::new(account::ConnectAsBefore::default()),
+        Box::new(account::Devices::default()),
+        Box::new(account::Deactivate),
+        Box::new(crate::actions::profile::MoveAccount::default()),
+        Box::new(connection::Submit),
+        Box::new(connection::Cancel),
+        Box::new(devices::Rename),
+        Box::new(devices::SignOut),
+        Box::new(devices::SignOutOthers),
+        Box::new(devices::ManageOnPage),
+        Box::new(devices::ToggleAddresses),
+        Box::new(devices::Refresh),
+        Box::new(devices::OpenPage),
+        Box::new(devices::CopyPage),
+        Box::new(devices::Close),
+        Box::new(deed::Confirm),
+        Box::new(deed::SendPassword),
+        Box::new(deed::ToggleErase),
+        Box::new(deed::OpenPage),
+        Box::new(deed::CopyPage),
+        Box::new(deed::ForgetHere),
+        Box::new(deed::Cancel),
         Box::new(rename::Continue),
         Box::new(rename::Generate),
         Box::new(rename::SendAnyway),

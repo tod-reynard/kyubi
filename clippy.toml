@@ -65,7 +65,7 @@ disallowed-methods = [
   { path = "matrix_sdk::Room::leave", reason = "also leaves every predecessor the room's creator named; only kyubi_matrix::account::membership, under a LeavePermit (D281)" },
   { path = "matrix_sdk_ui::spaces::leave::LeaveSpaceHandle::leave", reason = "calls Room::leave on each room; use kyubi_matrix::account::membership::leave_listed (D281)" },
   # Pooled decryption only under the core's KeyPoolPermit (D46).
-  { path = "matrix_sdk::Room::decrypt_event", reason = "only kyubi-matrix's key_pool module: a candidate under a KeyPoolPermit (D46), or the requester in its own client under an OwnReadPermit (D114)" },
+  { path = "matrix_sdk::Room::decrypt_event", reason = "only kyubi-matrix's key_pool module: a candidate under a KeyPoolPermit (D46), or the requester in its own client under an OwnReadPermit (D114), or an account's own fetched message (D690)" },
 
   # Every upload goes out under the core's AttachmentPermit (verification.md section 17, AT-7).
   # Sanctioned site: kyubi_matrix::account::attachments::upload.

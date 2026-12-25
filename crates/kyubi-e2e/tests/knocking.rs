@@ -164,6 +164,7 @@ async fn kyubi_asks_to_join_and_hears_the_answer() {
             room,
             ask: MembershipAsk::Decline,
             confirmed: false,
+            reason: None,
             done,
         }))
         .expect("the actor takes commands");
@@ -228,6 +229,7 @@ async fn kyubi_takes_a_request_back() {
             room,
             ask: MembershipAsk::Withdraw,
             confirmed: false,
+            reason: None,
             done,
         }))
         .expect("the actor takes commands");
@@ -273,6 +275,7 @@ async fn kyubi_lets_in_who_asks() {
             room,
             ask: MembershipAsk::Accept,
             confirmed: false,
+            reason: None,
             done,
         }))
         .expect("the actor takes commands");

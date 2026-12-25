@@ -130,6 +130,9 @@ impl Notifier {
         // A notification cannot mask a spoiler, so a message whose
         // formatted body may hold one never puts its body in one.
         let body = super::rich_rows::spoiler_free(facts.html.as_deref(), &facts.body);
+        // Whoever runs the room chose its name, and the sender theirs.
+        let room_name = super::people::plain_name(&facts.room_name);
+        let sender_name = super::people::plain_name(&facts.sender_name);
         let event = EventFacts {
             account: AcctRef::new(raw),
             room: facts.room.0,
@@ -139,12 +142,9 @@ impl Notifier {
             push_notify: facts.push_notify,
             push_highlight: facts.push_highlight,
             thread: facts.thread,
-            sender_name: &facts.sender_name,
+            sender_name: &sender_name,
             body: &body,
-            // TODO (TODO.md, "The owner's answers of 2026-12-12 in the core
-            // and the shell"): the room's name, once the actor reports it.
-            // With none the core names no room (NT-22).
-            room_name: "",
+            room_name: &room_name,
         };
         // Whether "do not disturb" holds now is the core's `dnd_holds`
         // (NT-17); the actor has no clock of it and passed `false`.
@@ -387,22 +387,6 @@ fn watch_timed(cx: &mut App) {
     cx.default_global::<DndState>().timer = Some(task);
 }
 
-/// Whether `notifications.muted` resolves `true` for account `acct` at
-/// account scope (D66); `None` when the setting cannot be read.
-pub(super) fn account_muted(
-    settings: &kyubi_settings::store::Settings,
-    acct: &str,
-) -> Option<bool> {
-    settings
-        .stack(&kyubi_settings::store::Context::Account {
-            account: acct,
-            place: kyubi_settings::store::Place::Account,
-        })
-        .and_then(|stack| stack.group::<kyubi_settings::groups::Notifications>())
-        .ok()
-        .map(|group| group.muted)
-}
-
 /// One account's counts for `badge_total`, from its rooms' highlights:
 /// the core's `account_counts` (NT-18), which holds their sum at the
 /// largest count rather than wrapping.
@@ -545,9 +529,8 @@ impl Workspace {
     }
 
     /// The core's `badge_total` over the window's accounts: each account's
-    /// highlights, as its room list counts them, without its muted rooms,
-    /// and whether it is muted (`notifications.muted`, D66, or for a while,
-    /// D340).
+    /// highlights, as its room list counts them, without its muted rooms
+    /// (D501), and whether it is muted for a while (D340).
     pub(super) fn badge(&self) -> u64 {
         let counts: Vec<AccountCounts> = (0..self.accounts.len())
             .map(|account| self.quiet_counts(account))
@@ -625,60 +608,6 @@ mod tests {
         assert_eq!(title(5), "(5) Kyubi");
     }
 
-    /// D66: `notifications.muted` set in one account's own layer mutes that
-    /// account alone, and the badge total over the two accounts leaves its
-    /// highlights out.
-    #[test]
-    fn a_muted_account_adds_nothing_to_the_badge() {
-        use kyubi_core::egress::NetworkPolicy;
-        use kyubi_settings::schema::FileFormat;
-        use kyubi_settings::store::{AccountInfo, Options, Settings};
-
-        const MUTED: &str = "acct-00000000-0000-4000-8000-0000000000a1";
-        const LOUD: &str = "acct-00000000-0000-4000-8000-0000000000a2";
-        let dir = std::env::temp_dir().join(format!("kyubi-notifier-muted-{}", std::process::id()));
-        let _clean = std::fs::remove_dir_all(&dir);
-        let account_dir = dir.join("accounts").join(MUTED);
-        std::fs::create_dir_all(&account_dir).expect("the account's config directory");
-        std::fs::write(dir.join("settings.jsonc"), "{}").expect("the user file");
-        std::fs::write(
-            account_dir.join("settings.toml"),
-            "[notifications]\nmuted = true\n",
-        )
-        .expect("the account's layer");
-        let mut settings = Settings::load(Options {
-            config: dir.clone(),
-            machine_policy: None,
-            env: kyubi_core::network::EnvFindings {
-                whonix_workstation_file: false,
-                whonix_marker_file: false,
-                tails_version_file: false,
-                tor_socks_vars: false,
-            },
-            new_file_format: FileFormat::Jsonc,
-        })
-        .expect("the settings load")
-        .with_memory_accounts();
-        for acct in [MUTED, LOUD] {
-            settings.set_account(
-                acct,
-                AccountInfo {
-                    profile: "default".to_owned(),
-                    network: NetworkPolicy::Direct,
-                },
-            );
-        }
-        let muted = super::account_muted(&settings, MUTED);
-        let loud = super::account_muted(&settings, LOUD);
-        let _clean = std::fs::remove_dir_all(&dir);
-        assert_eq!((muted, loud), (Some(true), Some(false)));
-        let counts = [
-            account_counts([4].into_iter(), muted.unwrap_or(false)),
-            account_counts([2].into_iter(), loud.unwrap_or(false)),
-        ];
-        assert_eq!(kyubi_core::notify::badge_total(&counts), 2);
-    }
-
     const SENDER_NAME: &str = "a sender's name";
     const BODY: &str = "the message text";
     /// The users of the profile's local accounts.
@@ -695,7 +624,6 @@ mod tests {
             // are the two with their settings off.
             encrypted_text: false,
             show_room: false,
-            muted: false,
             do_not_disturb: false,
         }
     }
@@ -718,6 +646,7 @@ mod tests {
             thread: None,
             sender_name: SENDER_NAME.to_owned(),
             sender_named: true,
+            room_name: String::new(),
             body: BODY.to_owned(),
             html: None,
             settings: settings(content),
@@ -812,15 +741,13 @@ mod tests {
         assert_eq!(notifier.opens(Some(1)), Some((0, RoomKey(10))));
     }
 
-    /// A muted account, an own-account sender, a thread reply the room's
+    /// An own-account sender, a thread reply the room's
     /// `threads.notify` does not let through, and notifications turned off
     /// post nothing; an ordinary message posts once.
     #[gpui::test]
     fn nothing_is_posted_without_a_show(cx: &mut TestAppContext) {
         identity(cx);
         let mut notifier = Notifier::default();
-        let mut muted = facts(1, ContentLevel::Full);
-        muted.settings.muted = true;
         let mut own = facts(2, ContentLevel::Full);
         own.sender = OWN[1];
         let mut reply = facts(3, ContentLevel::Full);
@@ -832,7 +759,7 @@ mod tests {
         off.settings.enabled = false;
         let mut quiet = facts(5, ContentLevel::Full);
         quiet.push_notify = false;
-        for silent in [&muted, &own, &reply, &off, &quiet] {
+        for silent in [&own, &reply, &off, &quiet] {
             post(cx, &mut notifier, 0, silent);
         }
         assert_eq!(cx.shown_system_notifications().len(), 0);
@@ -913,10 +840,11 @@ mod tests {
         );
     }
 
-    /// An encrypted room's notification carries no message text at any
-    /// level, and `generic` names no sender.
+    /// With `notifications.show_encrypted_text` off, an encrypted room's
+    /// notification carries no message text at any level, and `generic`
+    /// names no sender.
     #[gpui::test]
-    fn an_encrypted_room_never_carries_the_text(cx: &mut TestAppContext) {
+    fn an_encrypted_room_carries_no_text_with_its_setting_off(cx: &mut TestAppContext) {
         identity(cx);
         let mut notifier = Notifier::default();
         for (event, level) in [
@@ -946,6 +874,73 @@ mod tests {
         post(cx, &mut notifier, 0, &facts(14, ContentLevel::Full));
         let last = cx.shown_system_notifications().pop().expect("posted");
         assert_eq!(last.body.as_ref(), format!("{SENDER_NAME}: {BODY}"));
+    }
+
+    /// With the setting on, an encrypted room's text is shown at `full` and
+    /// at no lower level.
+    #[gpui::test]
+    fn an_encrypted_room_carries_its_text_at_full_with_its_setting_on(cx: &mut TestAppContext) {
+        identity(cx);
+        let mut notifier = Notifier::default();
+        for (event, level, body) in [
+            (41, ContentLevel::Generic, "New message".to_owned()),
+            (
+                42,
+                ContentLevel::Sender,
+                format!("{SENDER_NAME}: New message"),
+            ),
+            (43, ContentLevel::Full, format!("{SENDER_NAME}: {BODY}")),
+        ] {
+            let mut encrypted = facts(event, level);
+            encrypted.encrypted = true;
+            encrypted.settings.encrypted_text = true;
+            post(cx, &mut notifier, 0, &encrypted);
+            let last = cx.shown_system_notifications().pop().expect("posted");
+            assert_eq!(last.body.as_ref(), body);
+        }
+    }
+
+    /// The title names the room where `notifications.show_room` is on and the
+    /// room has a name, on one line and in one direction whatever the name
+    /// holds, and says nothing of it otherwise.
+    #[gpui::test]
+    fn a_notification_names_its_room_where_the_setting_is_on(cx: &mut TestAppContext) {
+        identity(cx);
+        let mut notifier = Notifier::default();
+        for (event, on, name, title) in [
+            (51, true, "Garden", "Account 1: Garden"),
+            (52, false, "Garden", "Account 1"),
+            (53, true, "", "Account 1"),
+            (54, true, "Gar\u{202E}\nden", "Account 1: Gar den"),
+            (55, true, "\u{202E}\n", "Account 1"),
+        ] {
+            let mut named = facts(event, ContentLevel::Generic);
+            named.settings.show_room = on;
+            name.clone_into(&mut named.room_name);
+            post(cx, &mut notifier, 0, &named);
+            let last = cx.shown_system_notifications().pop().expect("posted");
+            assert_eq!(last.title.as_ref(), title);
+            assert_eq!(last.body.as_ref(), "New message");
+        }
+    }
+
+    /// A sender's name adds no line and turns nothing around, and a message
+    /// whose text is not known says that it is one (B502, B503).
+    #[gpui::test]
+    fn a_strange_name_and_an_unknown_text_leave_a_plain_notification(cx: &mut TestAppContext) {
+        identity(cx);
+        let mut notifier = Notifier::default();
+        for (event, name, text, body) in [
+            (61, "Ca\u{202E}\nrol", "hello", "Ca rol: hello"),
+            (62, "Carol", "", "Carol: New message"),
+        ] {
+            let mut strange = facts(event, ContentLevel::Full);
+            name.clone_into(&mut strange.sender_name);
+            text.clone_into(&mut strange.body);
+            post(cx, &mut notifier, 0, &strange);
+            let last = cx.shown_system_notifications().pop().expect("posted");
+            assert_eq!(last.body.as_ref(), body);
+        }
     }
 
     /// A message whose formatted body holds a spoiler never puts its text

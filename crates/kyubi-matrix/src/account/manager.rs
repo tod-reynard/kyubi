@@ -47,7 +47,7 @@ use zeroize::Zeroizing;
 
 use super::actor::{
     self, AccountEvent, AccountHandle, AccountState, ActorHandle, Command, FactsTimer, Halt,
-    Pending, SessionWriter, StateCell, Waited,
+    KeyTable, Pending, SessionWriter, StateCell, Waited,
 };
 use super::adding::tor_required;
 pub use super::adding::{
@@ -58,6 +58,7 @@ use super::layouts::{Op, WindowsWriter};
 use super::notify::ProfileInterners;
 use super::own_users::OwnUsers;
 use super::removal::{RemovalPlaces, step_name, ticket_acct};
+use super::restart::Restarts;
 use super::room_settings::RoomSettingsLookups;
 use super::runtime::Runtimes;
 use super::tor_service::{AccountTor, TorService};
@@ -183,8 +184,12 @@ pub struct Listed {
     pub events: mpsc::UnboundedReceiver<AccountEvent>,
     /// The state the core gives its entry if its keys are read (AS-9):
     /// paused for an entry that is not enabled, starting for one that is.
-    /// The state it takes is its first event.
+    /// The state it takes is its first event. Stopped for one that is
+    /// `held`.
     pub state: AccountState,
+    /// Whether a change of its connection left it stopped, so that it is
+    /// not started here either (AE-3).
+    pub held: bool,
     /// The homeserver it is on, as the registry holds it.
     pub homeserver: String,
     /// Its label and order.
@@ -255,7 +260,7 @@ pub type Seeds = Box<dyn FnMut() -> Result<u64, StoreError> + Send>;
 /// Adds and starts accounts on the tokio runtime it was given, and holds
 /// the process's removals.
 pub struct Manager {
-    runtime: tokio::runtime::Handle,
+    pub(super) runtime: tokio::runtime::Handle,
     pub(super) shared: Shared,
     /// `<config>`, where an account's settings are.
     config: PathBuf,
@@ -264,9 +269,11 @@ pub struct Manager {
     /// The profiles whose accounts run, or ran and have not all answered
     /// their stop: none of them is activated a second time, which would
     /// open an account's stores twice.
-    active: Arc<Mutex<HashSet<String>>>,
+    pub(super) active: Arc<Mutex<HashSet<String>>>,
     /// The one writer of the windows' saved layouts (D110).
     windows: Arc<WindowsWriter>,
+    /// The accounts that are restarted in place (D541).
+    pub(super) restarts: Arc<Restarts>,
 }
 
 /// What every login the manager runs is given.
@@ -295,6 +302,10 @@ pub(super) struct Shared {
     /// The accounts that still wait for their start delay: nothing of them
     /// has been built.
     waiting: Arc<Mutex<HashSet<AcctId>>>,
+    /// The accounts that a change of their connection left stopped (AE-3):
+    /// for as long as kyubi runs they start only when the user asks for
+    /// that by itself, in whichever profile they are.
+    held: Arc<Mutex<HashSet<AcctId>>>,
     /// The runtimes of the accounts that run or are being added.
     pub(super) runtimes: Runtimes,
     /// Whether kyubi is quitting: no account starts from then on.
@@ -309,6 +320,10 @@ pub(super) struct Shared {
 impl Shared {
     fn waiting(&self) -> MutexGuard<'_, HashSet<AcctId>> {
         self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn held(&self) -> MutexGuard<'_, HashSet<AcctId>> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The client settings of an account of `profile` that has none of its
@@ -367,6 +382,7 @@ impl Manager {
             removals: Mutex::new(Removals::idle()),
             active: Arc::default(),
             windows: Arc::default(),
+            restarts: Arc::default(),
             shared: Shared {
                 store,
                 data,
@@ -383,6 +399,7 @@ impl Manager {
                 notify: ProfileInterners::default(),
                 own_users: OwnUsers::new(),
                 waiting: Arc::default(),
+                held: Arc::default(),
                 runtimes: Runtimes::default(),
                 closing: Arc::default(),
                 tor: None,
@@ -629,7 +646,7 @@ impl Manager {
             self.runtime.spawn(restore_all(
                 self.shared.clone(),
                 profile.to_owned(),
-                Some(acct),
+                Some(Only { acct, again: None }),
                 inputs,
                 seeds,
                 rows_tx,
@@ -704,6 +721,8 @@ impl Manager {
     ) -> oneshot::Receiver<()> {
         let (done, ended) = oneshot::channel();
         let active = Arc::clone(&self.active);
+        let restarts = Arc::clone(&self.restarts);
+        let leaves = restarts.leave(profile);
         let profile = profile.to_owned();
         let count = accounts.len();
         let stops: Vec<_> = accounts
@@ -730,10 +749,14 @@ impl Manager {
             .collect();
         self.runtime.spawn(async move {
             futures_util::future::join_all(stops).await;
+            // One that was being restarted has another actor by now, which
+            // the caller may not have heard of.
+            restarts.stop_started(&profile).await;
             active
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .remove(&profile);
+            drop(leaves);
             tracing::info!(name: log_events::PROFILE_STOPPED, accounts = count);
             let _heard = done.send(());
         });
@@ -752,6 +775,9 @@ impl Manager {
     /// thread for as long.
     pub fn end(&self) {
         self.close();
+        // A connection the user has just changed is written before the end:
+        // the next run would else go on with the old one (D541).
+        self.restarts.wait(RESTART_GRACE);
         self.shared.runtimes.end_all();
     }
 
@@ -963,6 +989,17 @@ struct Start {
     state: StateCell,
     /// The account's server-facts timer, with its own seed.
     facts_timer: FactsTimer,
+    /// Whether the user asked for this very start, which then waits for no
+    /// random delay at the Tor helper.
+    asked_for: bool,
+}
+
+/// The one account a restore is for.
+pub(super) struct Only {
+    pub(super) acct: AcctId,
+    /// For an account that starts again in its place (D541): what its last
+    /// actor's keys name.
+    pub(super) again: Option<KeyTable>,
 }
 
 /// The user ID a stored session is for.
@@ -992,10 +1029,10 @@ async fn read_keys(shared: &Shared, acct: AcctId) -> Option<(StoreKey, StoredSes
     read
 }
 
-async fn restore_all(
+pub(super) async fn restore_all(
     shared: Shared,
     profile: String,
-    only: Option<AcctId>,
+    only: Option<Only>,
     inputs: RestoreInputs,
     mut seeds: Seeds,
     rows_tx: oneshot::Sender<Vec<Listed>>,
@@ -1009,7 +1046,12 @@ async fn restore_all(
     };
     let mut entries = registry.accounts;
     // An inactive profile's accounts are not even prepared (D134).
-    entries.retain(|entry| entry.profile == profile && only.is_none_or(|acct| entry.acct == acct));
+    let of_one = only.as_ref().map(|only| only.acct);
+    entries
+        .retain(|entry| entry.profile == profile && of_one.is_none_or(|acct| entry.acct == acct));
+    // The user asked for this one start, which is of one account.
+    let mut table = only.and_then(|only| only.again);
+    let asked_for = table.is_some();
     entries.sort_by_key(|entry| entry.order);
     // The accounts are listed from the registry alone, before any key is
     // read: a secret store that waits (a locked keyring) holds back only
@@ -1017,12 +1059,19 @@ async fn restore_all(
     let mut rows: Vec<Listed> = Vec::new();
     let mut prepared: Vec<(RegistryEntry, Pending)> = Vec::new();
     for entry in entries {
-        let (handle, pending, events) = actor::prepare(entry.acct);
+        let (handle, pending, events) =
+            actor::prepare_with(entry.acct, table.take().unwrap_or_default());
+        let held = shared.held().contains(&entry.acct);
         rows.push(Listed {
             acct: entry.acct,
             handle,
             events,
-            state: kyubi_core::account_state::at_restore(entry.enabled, true),
+            state: if held {
+                AccountState::Stopped
+            } else {
+                kyubi_core::account_state::at_restore(entry.enabled, true)
+            },
+            held,
             homeserver: entry.homeserver.clone(),
             added: Added {
                 label: entry.label.clone(),
@@ -1046,6 +1095,10 @@ async fn restore_all(
             None
         };
         let state = StateCell::restored(pending.events(), entry.enabled, keys.is_some());
+        let held = shared.held().contains(&entry.acct);
+        if held {
+            let _stepped = state.stopped();
+        }
         let first = state.get();
         read.push(KeysRead {
             acct: entry.acct,
@@ -1072,7 +1125,8 @@ async fn restore_all(
                 .own_users
                 .record(entry.acct, &entry.profile, session_user(session));
         }
-        // The accounts the core put in `Starting` are the ones scheduled.
+        // The accounts the core put in `Starting` are the ones scheduled;
+        // a held one has stopped.
         let (AccountState::Starting, Some((key, session))) = (first, keys) else {
             continue;
         };
@@ -1097,6 +1151,7 @@ async fn restore_all(
                 pending,
                 state,
                 facts_timer: FactsTimer::with_seed(timer_seed),
+                asked_for,
             },
             wait,
         ));
@@ -1145,6 +1200,7 @@ async fn start_restored(
         mut pending,
         state,
         facts_timer,
+        asked_for,
     } = start;
     let waited = pending.hold(&state, tokio::time::sleep_until(at)).await.0;
     shared.waiting().remove(&entry.acct);
@@ -1177,6 +1233,7 @@ async fn start_restored(
             pending,
             state,
             facts_timer,
+            asked_for,
             // Its handle was there before it started, and stops it.
             halt: None,
         },
@@ -1202,6 +1259,8 @@ pub(super) struct Launch {
     /// The account's state, `Starting`.
     pub state: StateCell,
     pub facts_timer: FactsTimer,
+    /// Whether the user asked for this start just now.
+    pub asked_for: bool,
     /// For an account that was just logged in and does not use Tor: the
     /// signal that "require Tor" came on.
     pub halt: Option<Halt>,
@@ -1211,6 +1270,10 @@ pub(super) struct Launch {
 /// order, such as handing a token to the secret store, before its runtime
 /// ends with whatever it still sends.
 const CUT: Duration = Duration::from_secs(2);
+
+/// How long a quit waits for a restart under way, whose account has [`CUT`]
+/// to end before its new connection is written.
+const RESTART_GRACE: Duration = Duration::from_secs(4);
 
 /// Runs the account on a runtime of its own until its actor has ended or was
 /// not started, then ends the runtime with everything of the account that is
@@ -1266,6 +1329,7 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
         mut pending,
         state,
         facts_timer,
+        asked_for,
         halt,
     } = start;
     let dirs = AccountDirs::new(&shared.data, &shared.cache, acct);
@@ -1302,7 +1366,7 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
             let _waits = state.bridge_reported(network.kind(), BridgeReport::Down);
             return;
         };
-        let Ok(lease) = service.lease(false) else {
+        let Ok(lease) = service.lease(asked_for) else {
             tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "seed");
             let _stepped = state.stopped();
             return;

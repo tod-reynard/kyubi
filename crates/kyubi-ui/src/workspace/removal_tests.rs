@@ -299,6 +299,8 @@ fn a_removed_account_leaves_its_slot_and_every_module_hears_once(cx: &mut TestAp
     };
     let closed = workspace.update_in(cx, |ws, window, cx| ws.close_panels_of(&close, window, cx));
     assert!(closed, "the edit was made");
+    let leaving = workspace.update(cx, |ws, _| ws.removal.leaving.clone());
+    assert_eq!(leaving, [0], "its settings have no tab from here on");
     assert_eq!(
         timelines(cx),
         vec![1],

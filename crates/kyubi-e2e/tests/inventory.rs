@@ -42,6 +42,9 @@ enum Class {
     /// The requesting account's call of `Room::decrypt_event` in its own
     /// client, under an `OwnReadPermit` (KS-45, D114).
     OwnRead,
+    /// An account's call of `Room::decrypt_event` in its own client, for a
+    /// replied-to message it fetched (D690).
+    QuotedRead,
     /// The one upload of an attachment, under its `AttachmentPermit`
     /// (verification.md section 17, AT-7).
     AttachmentUpload,
@@ -93,6 +96,11 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         "crates/kyubi-matrix/src/key_pool.rs",
         "read_own",
         Class::OwnRead,
+    ),
+    (
+        "crates/kyubi-matrix/src/key_pool.rs",
+        "read_quoted",
+        Class::QuotedRead,
     ),
     (
         "crates/kyubi-matrix/src/account/attachments.rs",

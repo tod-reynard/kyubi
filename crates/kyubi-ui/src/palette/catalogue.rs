@@ -25,7 +25,7 @@ use crate::accounts::{self, Text, navigator};
 use crate::actions::{self, RegionArg, Side, Towards, appearance};
 use crate::notify::actions::DoNotDisturb;
 use crate::workspace::layouts::Preset;
-use crate::workspace::quiet_actions::{Mute, Unmute, Why};
+use crate::workspace::quiet_actions::{LevelArg, Levels, Mute, SetLevel, Unmute, Why};
 use crate::workspace::status_bar::actions as status_bar;
 
 /// An entry made from what the workspace offers: the action with its
@@ -75,6 +75,8 @@ pub(super) const LAYOUT: &str = "Layout";
 
 const ANYWHERE: &str = "";
 const IN_TIMELINE: &str = "Timeline";
+/// The panels whose messages take a reaction (D614).
+const REACTABLE: &str = "Timeline || ThreadPanel";
 /// Every panel that shows messages.
 const IN_MESSAGES: &str = "Timeline || ThreadPanel || EventPanel";
 const IN_MEMBERS: &str = "Members";
@@ -83,6 +85,7 @@ const IN_MANAGE: &str = "Manage";
 const NOT_JOINED: &str = "Invitation || Navigator";
 const IN_NAVIGATOR: &str = "Navigator";
 const IN_ACCOUNTS: &str = "AccountManager";
+const IN_DEVICES: &str = "AccountManager && devices";
 const IN_LOG: &str = "LogViewer";
 const IN_INBOX: &str = "Notifications";
 const IN_SEARCH: &str = "MessageSearch";
@@ -126,6 +129,16 @@ const fn on_message(name: &'static str, title: &'static str) -> Row {
     }
 }
 
+/// An action on the selected message of a timeline or a thread panel.
+const fn on_reactable(name: &'static str, title: &'static str) -> Row {
+    Row {
+        name,
+        group: MESSAGE,
+        when: REACTABLE,
+        entry: Entry::OnMessage((title, "")),
+    }
+}
+
 const fn each(
     group: &'static str,
     when: &'static str,
@@ -139,6 +152,26 @@ const fn each(
         entry: Entry::Each(fill),
     }
 }
+
+/// What Vim's command line calls some of the actions (D563), for those who
+/// type it after `:`.
+pub(crate) const VIM_NAMES: &[(&str, &[&str])] = &[
+    (
+        "tab_group::Close",
+        &["q", "quit", "clo", "close", "tabc", "tabclose"],
+    ),
+    ("app::Quit", &["qa", "qall", "quita", "quitall"]),
+    ("tab_group::SplitRight", &["vs", "vsp", "vsplit", "vnew"]),
+    ("tab_group::SplitDown", &["sp", "split", "new"]),
+    ("tab_group::CloseOthers", &["on", "only"]),
+    ("tab_group::CloseOtherTabs", &["tabo", "tabonly"]),
+    ("workspace::NewTab", &["tabnew", "tabe", "tabedit"]),
+    (
+        "switcher::Open",
+        &["e", "edit", "b", "buffer", "ls", "buffers"],
+    ),
+    ("workspace::OpenSettings", &["se", "set"]),
+];
 
 /// The actions the palette offers, once each.
 pub(crate) const ROWS: &[Row] = &[
@@ -233,6 +266,8 @@ pub(crate) const ROWS: &[Row] = &[
     each(ROOM, ANYWHERE, "notifications::Mute", mute),
     each(ROOM, ANYWHERE, "notifications::Unmute", unmute),
     each(ROOM, ANYWHERE, "notifications::Why", why),
+    each(ROOM, ANYWHERE, "notifications::Levels", levels),
+    each(ROOM, ANYWHERE, "notifications::SetLevel", set_level),
     each(APP, ANYWHERE, "appearance::SetMode", theme_modes),
     each(APP, ANYWHERE, "appearance::SetContrast", contrasts),
     found_by(
@@ -338,6 +373,7 @@ pub(crate) const ROWS: &[Row] = &[
         "Go to the navigator",
     ),
     each(APP, ANYWHERE, "verification::Open", verify),
+    each(APP, ANYWHERE, "account::OpenSettings", account_settings),
     one(APP, ANYWHERE, "workspace::OpenLog", "Open the log"),
     one(
         APP,
@@ -382,6 +418,16 @@ pub(crate) const ROWS: &[Row] = &[
         "Insert an emoji",
         "smiley symbol",
     ),
+    // The contexts its keys are bound in, one after the other.
+    each(
+        ROOM,
+        "(((Composer || MessageText) && modal == vim) > Input) \
+         || (((Composer || MessageText) && vim_mode == normal) > Input) \
+         || (((Composer || MessageText) && modal == vim && vim_mode != insert) > Input) \
+         || ((Composer && modal == vim && vim_mode != insert) > Input)",
+        "vim::Press",
+        leave_mode,
+    ),
     found_by(
         ROOM,
         "Composer",
@@ -418,7 +464,7 @@ pub(crate) const ROWS: &[Row] = &[
         "broadcast dismiss failed",
     ),
     on_message("timeline::Reply", "Reply to the selected message"),
-    on_message("timeline::PickReaction", "React to the selected message"),
+    on_reactable("timeline::PickReaction", "React to the selected message"),
     found_by(
         MESSAGE,
         "Timeline || ThreadPanel",
@@ -428,7 +474,7 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     each(
         MESSAGE,
-        IN_TIMELINE,
+        REACTABLE,
         "timeline::ToggleNthReaction",
         toggle_reactions,
     ),
@@ -496,6 +542,34 @@ pub(crate) const ROWS: &[Row] = &[
         "Save the selected message's file",
         "download",
     ),
+    found_by(
+        MESSAGE,
+        IN_MESSAGES,
+        "media::ShowDetails",
+        "Show or hide the metadata of the selected message's file",
+        "exif location gps camera details privacy",
+    ),
+    found_by(
+        MESSAGE,
+        IN_MESSAGES,
+        "media::HideWarning",
+        "Hide the warning about the selected message's file",
+        "metadata exif",
+    ),
+    found_by(
+        MESSAGE,
+        IN_MESSAGES,
+        "media::TellSender",
+        "Tell the sender what the selected message's file gives away",
+        "metadata exif location warn",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "media::ShowExposed",
+        "Go to your newest file that gives something away",
+        "metadata exif location own privacy",
+    ),
     one(
         MESSAGE,
         IN_MESSAGES,
@@ -503,6 +577,13 @@ pub(crate) const ROWS: &[Row] = &[
         "Open the selected message's link",
     ),
     on_message("timeline::ShowImage", "Load the selected message's image"),
+    found_by(
+        MESSAGE,
+        IN_MESSAGES,
+        "timeline::LoadReplied",
+        "Load the message a reply answers",
+        "try again quote",
+    ),
     one(
         MESSAGE,
         IN_MESSAGES,
@@ -523,9 +604,13 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::ShowRowNotes",
         "Say what the selected message's icons mean",
     ),
-    on_message(
+    on_reactable(
         "timeline::ShowReactions",
         "Show who reacted to the selected message",
+    ),
+    on_reactable(
+        "timeline::ShowEmoji",
+        "Show the selected message's emoji large, with their names",
     ),
     on_message(
         "timeline::ViewSource",
@@ -599,6 +684,13 @@ pub(crate) const ROWS: &[Row] = &[
         "room::DeclineInvitation",
         "Decline the invitation",
         "reject refuse room",
+    ),
+    found_by(
+        ROOM,
+        NOT_JOINED,
+        "room::DeclineWithReason",
+        "Decline the invitation with a reason",
+        "reject refuse why room",
     ),
     one(
         ROOM,
@@ -1009,6 +1101,17 @@ pub(crate) const ROWS: &[Row] = &[
         "navigator::LeaveFilter",
         "Keep the filter and go back to the rooms",
     ),
+    // One account, from anywhere.
+    each(ACCOUNTS, ANYWHERE, "account::NewTorCircuit", new_circuits),
+    each(ACCOUNTS, ANYWHERE, "account::Connection", connections),
+    each(ACCOUNTS, ANYWHERE, "account::Devices", devices),
+    each(ACCOUNTS, ANYWHERE, "account::Remove", removals),
+    one(
+        ACCOUNTS,
+        ANYWHERE,
+        "account::ConnectAsBefore",
+        "Connect the account as before",
+    ),
     // The account manager.
     one(
         ACCOUNTS,
@@ -1019,15 +1122,68 @@ pub(crate) const ROWS: &[Row] = &[
     found_by(
         ACCOUNTS,
         IN_ACCOUNTS,
-        "account_manager::RemoveAccount",
-        "Remove the selected account",
-        "log out sign out",
+        "account::Deactivate",
+        "Deactivate the selected account on its homeserver, for good",
+        "delete close",
+    ),
+    // The devices of an account.
+    found_by(
+        ACCOUNTS,
+        IN_DEVICES,
+        "account_devices::Rename",
+        "Rename the selected device",
+        "session",
+    ),
+    found_by(
+        ACCOUNTS,
+        IN_DEVICES,
+        "account_devices::SignOut",
+        "Sign out the selected device",
+        "log out session remove",
+    ),
+    found_by(
+        ACCOUNTS,
+        IN_DEVICES,
+        "account_devices::SignOutOthers",
+        "Sign out all other devices",
+        "log out sessions everywhere remove",
+    ),
+    found_by(
+        ACCOUNTS,
+        IN_DEVICES,
+        "account_devices::ManageOnPage",
+        "Sign out devices on the homeserver's page",
+        "log out session remove",
+    ),
+    one(
+        ACCOUNTS,
+        IN_DEVICES,
+        "account_devices::Refresh",
+        "Ask for the devices again",
+    ),
+    one(
+        ACCOUNTS,
+        IN_DEVICES,
+        "account_devices::ToggleAddresses",
+        "Show or hide the devices' IP addresses",
+    ),
+    one(
+        ACCOUNTS,
+        IN_DEVICES,
+        "account_devices::OpenPage",
+        "Open the homeserver's page in the browser",
+    ),
+    one(
+        ACCOUNTS,
+        IN_DEVICES,
+        "account_devices::CopyPage",
+        "Copy the link to the homeserver's page",
     ),
     one(
         ACCOUNTS,
         IN_ACCOUNTS,
         "account_manager::ForgetAccount",
-        "Forget the selected account without signing out",
+        "Remove the selected account without signing out",
     ),
     // The verification panel.
     one(
@@ -1394,6 +1550,7 @@ const BY_KEYS: &[(&str, &str)] = &[
     ("navigator::ToggleRows", "Show or hide the latest messages"),
     ("settings_editor::SelectFirst", "Go to the first setting"),
     ("source::ScrollToTop", "Go to the top"),
+    ("media_viewer::Top", "Go to the top"),
     ("tab_group::FocusDown", "Go to the group below"),
     ("tab_group::FocusLeft", "Go to the group on the left"),
     ("tab_group::FocusNext", "Go to the next group"),
@@ -1452,6 +1609,16 @@ fn dock_words(side: Side) -> &'static str {
         Side::Right => "the right dock",
         Side::Bottom => "the bottom dock",
     }
+}
+
+/// Of all the keys that `vim::Press` can press, the one that is of use by
+/// itself: the others are quicker pressed than searched for.
+fn leave_mode(_: &Offer) -> Vec<Filled> {
+    let keys = "escape".to_owned();
+    vec![filled(
+        crate::workspace::vim_actions::Press { keys },
+        "Leave Vim's Insert mode, or the message field",
+    )]
 }
 
 fn toggle_docks(offer: &Offer) -> Vec<Filled> {
@@ -1547,6 +1714,44 @@ fn why(offer: &Offer) -> Vec<Filled> {
     message.into_iter().chain(room).collect()
 }
 
+fn levels(offer: &Offer) -> Vec<Filled> {
+    let room = offer
+        .mutable
+        .then(|| filled(Levels::default(), "Notifications in this room"));
+    let space = offer
+        .on_space
+        .then(|| filled(Levels { space: true }, "Notifications in this space"));
+    room.into_iter().chain(space).collect()
+}
+
+fn set_level(offer: &Offer) -> Vec<Filled> {
+    if !offer.mutable {
+        return Vec::new();
+    }
+    [
+        (LevelArg::Default, "Notify in this room: the default"),
+        (LevelArg::All, "Notify in this room: all messages"),
+        (
+            LevelArg::Mentions,
+            "Notify in this room: mentions and keywords",
+        ),
+        (
+            LevelArg::Quiet,
+            "Notify in this room: mentions and keywords, no unread dot",
+        ),
+        (LevelArg::Mute, "Notify in this room: nothing"),
+    ]
+    .into_iter()
+    .map(|(level, title)| {
+        let set = SetLevel {
+            level,
+            space: false,
+        };
+        filled(set, title)
+    })
+    .collect()
+}
+
 fn theme_modes(_: &Offer) -> Vec<Filled> {
     use appearance::{Mode, SetMode};
     [
@@ -1626,22 +1831,94 @@ fn browse_accounts(offer: &Offer) -> Vec<Filled> {
         .collect()
 }
 
-/// One entry where the account is plain, else one for each account.
+/// One entry, `title`, where the account is plain, else `verb` with its name
+/// for each account.
+fn for_accounts<A: Action>(
+    offer: &Offer,
+    title: &str,
+    verb: &str,
+    action: impl Fn(Option<usize>) -> A,
+) -> Vec<Filled> {
+    if offer.account_known || offer.accounts.len() == 1 {
+        return vec![filled(action(None), title)];
+    }
+    let accounts = offer.accounts.iter();
+    accounts
+        .map(|(account, name)| naming(action(Some(*account)), verb, name))
+        .collect()
+}
+
 fn verify(offer: &Offer) -> Vec<Filled> {
     use crate::workspace::verification_actions::Open;
+    for_accounts(
+        offer,
+        "Verify devices or set up recovery",
+        "Verify devices or set up recovery of",
+        |account| Open { account },
+    )
+}
+
+/// For each account that uses Tor, by its name: which of them reconnects is
+/// to be plain.
+fn new_circuits(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::account_actions::NewTorCircuit;
+    let accounts = offer.accounts.iter();
+    accounts
+        .filter(|(account, _)| offer.over_tor.contains(account))
+        .map(|(account, name)| {
+            let account = Some(*account);
+            naming(NewTorCircuit { account }, "New Tor circuit for", name)
+        })
+        .collect()
+}
+
+fn connections(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::account_actions::Connection;
+    for_accounts(
+        offer,
+        "Change the account's connection (Tor, proxy, direct)",
+        "Change the connection (Tor, proxy, direct) of",
+        |account| Connection { account },
+    )
+}
+
+fn devices(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::account_actions::Devices;
+    for_accounts(
+        offer,
+        "Manage the account's devices",
+        "Manage the devices of",
+        |account| Devices {
+            account,
+            device: None,
+        },
+    )
+}
+
+fn removals(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::account_actions::Remove;
+    for_accounts(
+        offer,
+        "Sign out the account and remove it from Kyubi",
+        "Remove from Kyubi and sign out",
+        |account| Remove { account },
+    )
+}
+
+/// One entry where the account is plain, else one for each account.
+fn account_settings(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::account_settings_actions::OpenSettings;
     if offer.account_known || offer.accounts.len() == 1 {
-        let title = "Verify devices or set up recovery";
-        return vec![filled(Open::default(), title)];
+        return vec![filled(
+            OpenSettings::default(),
+            "Open this account's settings",
+        )];
     }
     let accounts = offer.accounts.iter();
     accounts
         .map(|(account, name)| {
             let account = Some(*account);
-            naming(
-                Open { account },
-                "Verify devices or set up recovery of",
-                name,
-            )
+            naming(OpenSettings { account }, "Open the settings of", name)
         })
         .collect()
 }

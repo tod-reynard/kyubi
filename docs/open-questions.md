@@ -65,7 +65,9 @@ document in brackets at the end of an entry is the one that raised it.
   the default, or a chord-only "standard" preset, with the other opt-in?
   The design recommends the vim-like preset. [ui-and-keyboard.md]
   *Answered by the user, 2026-11-29:* the vim-like preset is the
-  default; `standard` is opt-in. Recorded as D28.
+  default; `standard` is opt-in. Recorded as D28. *Since then:* `kyubi`
+  is the default (D101, 2026-12-17), and Vim keys over a preset replace
+  `vim-like` (D560, 2026-12-23).
 
 - **Q18. Namespace for kyubi's own Matrix identifiers.** The
   settings-sync account-data type and its secret-storage name need a
@@ -287,6 +289,11 @@ document in brackets at the end of an entry is the one that raised it.
   run only in a separate Windows session (VM, Windows Sandbox or a
   second user), and is one available? [testing-and-automation.md]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): only on machines nobody is
+  working at, which today are the CI runners. No automation types real
+  keystrokes in the user's own session.
+
 - **Q102. The chord-only keymap preset.** If the chord-only preset ships
   (Q17), which chords take the actions the vim-like preset gives to
   `space` sequences? [ui-and-keyboard.md]
@@ -296,6 +303,8 @@ document in brackets at the end of an entry is the one that raised it.
   `secondary-shift-<letter>` chord each, and leaves the rest to the
   palette. Recorded as D50; the chords are listed in
   [ui-and-keyboard.md](ui-and-keyboard.md#the-standard-preset).
+  *Since 2026-12-23* the `space` sequences belong to the Vim keys
+  (D560).
 
 - **Q103. Hiding from screen capture by default on Windows.** Windows
   Recall snapshots the screen. Should `privacy.screen_capture.exclude`
@@ -451,6 +460,12 @@ document in brackets at the end of an entry is the one that raised it.
   actions (TM-6)? And which accounts count for `helper_needed` (RS-9):
   only running `tor` accounts, or paused and disabled ones too?
   [privacy-and-security.md, verification.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the delays are drawn in
+  milliseconds and come from one schedule for all Tor accounts, so that
+  no two start together. Only running `tor` accounts count for
+  `helper_needed`; a paused or disabled one keeps no helper alive.
 
 - **Q121. The key request a pooled decryption can still queue.** D46
   says pooled decryption sends nothing. matrix-sdk's default feature
@@ -632,6 +647,12 @@ document in brackets at the end of an entry is the one that raised it.
   image only where the sender is named; a notification naming two
   accounts cut to the lower of their levels).
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): both readings stand. A
+  sender's image is shown only where the sender is named, and a
+  notification that names two accounts is cut to the lower of their
+  levels.
+
 - **Q137. Do the navigator's tabs list rooms the account is invited
   to?** [ui-and-keyboard.md](ui-and-keyboard.md#navigator) says a tab
   lists the browsed account's *joined* rooms. The filter the account
@@ -771,6 +792,11 @@ document in brackets at the end of an entry is the one that raised it.
   tracking the background each text is drawn on, and should the
   adjustment keep more of the hue? [verification.md, ui-and-keyboard.md]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): background colours are
+  dropped, since text on them could not be kept readable, and the
+  contrast adjustment stays as built, at the price of some hue.
+
 - **Q143. How does `spaces::AddChild` choose the room it adds?**
   [features-and-mscs.md](features-and-mscs.md#spaces) lists
   `spaces::AddChild` and `spaces::RemoveChild` in the space browser, and
@@ -857,6 +883,12 @@ document in brackets at the end of an entry is the one that raised it.
   clear the room's `m.space.parent` too; until answered a removal sends
   only `m.space.child` ([D81](architecture.md#decision-records)).
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): yes. Removing a room from
+  a space offers to clear the room's own link to that space, unticked
+  and only where the account's level in the room allows it, as adding
+  does. Unticked, only `m.space.child` is sent.
+
 - **Q147. Which events of an account's backlog may notify?** An
   account's actor is handed every event its push rules flag, old ones
   included. NT-10 (2026-12-05) reports nothing that arrives before the
@@ -889,7 +921,9 @@ document in brackets at the end of an entry is the one that raised it.
   *Answered by the user, 2026-12-06:* a new account-scope setting,
   `notifications.muted` (default off): no notifications and no badge
   count for that account, push rules untouched. Recorded as
-  [D66](architecture.md#decision-records).
+  [D66](architecture.md#decision-records). Since 2026-12-23 an account
+  is muted by its level instead
+  ([D504](architecture.md#decision-records)).
 
 - **Q149. Are the readings of a poll toggle right?** Where MSC3381
   leaves the choice, `next_ballot` (PL-13 to PL-16, 2026-12-05) refuses
@@ -930,7 +964,8 @@ document in brackets at the end of an entry is the one that raised it.
   configuration.md]
 
   *Answered by the user, 2026-12-06:* the flag stays an ordinary module
-  flag, as built.
+  flag, as built. Since 2026-12-23 it goes no narrower than an account
+  ([D650](architecture.md#decision-records)).
 
 - **Q152. Where does an event that is not loaded open?** Jumping from a
   pinned-events list entry, or from an "in thread" link, to an event the
@@ -1146,6 +1181,11 @@ document in brackets at the end of an entry is the one that raised it.
   and a root kyubi set up itself is sound, since `set_owner_only`
   applies inheritance to what is already there.
 
+  *Answered by the user, 2026-12-23*
+  ([D825](architecture.md#decision-records)): yes, the check refuses an
+  owner who is neither the user kyubi runs as nor root. What was added
+  to this question on 2026-12-19 stays open.
+
 - **Q160. Which media loads without a click outside a joined room, and
   from other servers?**
   [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)
@@ -1183,6 +1223,12 @@ document in brackets at the end of an entry is the one that raised it.
   `joined` and `private` and is held back under `never`. No other avatar
   of no room is drawn. Nothing tells a held avatar apart from a missing
   one, and none has a click to load it.
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the account's own avatar
+  loads as an item of a joined private room does, so `never` still holds
+  it back. No other avatar of no room is drawn; one that ever is waits
+  for a click.
 
 - **Q161. Are the attachment action's three readings right?**
   [privacy-and-security.md](privacy-and-security.md#core-and-shell)
@@ -1286,6 +1332,11 @@ document in brackets at the end of an entry is the one that raised it.
   verus-specifier's ([D80](architecture.md#decision-records)). Still
   open: whether listing each kind once is enough for the review panel.
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): listing each kind once is
+  enough. The review panel is there to say what kinds of data leave with
+  a file, and a list of every field would hide that.
+
 - **Q175. What counts as a keymap conflict between two bindings?** The
   table under Conflict detection calls "two bindings for the same keys
   in the same stack from the same layer, different actions" an error in
@@ -1309,6 +1360,11 @@ document in brackets at the end of an entry is the one that raised it.
   and the specification leaves that table out. [verification.md,
   ui-and-keyboard.md]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the three readings of
+  KT-13 stand. The chords an operating system reserves are answered
+  under Q273.
+
 - **Q176. In the composer, does `escape` cancel an edit before a reply,
   and where does text typed inside a mention go?** The Composer table
   says `escape` acts "in order: close the completion menu, cancel the
@@ -1327,6 +1383,11 @@ document in brackets at the end of an entry is the one that raised it.
   ui-and-keyboard.md] Built as specified on 2026-12-22
   ([D410](architecture.md#decision-records)): the edit first, then the
   reply, and a mention goes whole.
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): as built: the first press
+  cancels the edit and the next one the reply, and a mention goes as a
+  whole.
 
 - **Q177. Which pairs of theme tokens does the contrast check hold to
   which ratio?** The design says the validator "checks text tokens
@@ -1359,6 +1420,12 @@ document in brackets at the end of an entry is the one that raised it.
   anchors to a ratio on the four surfaces too? [verification.md,
   ui-and-keyboard.md]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the pairs and ratios stand
+  as specified, `text_disabled` at 4.5:1 included, because a disabled
+  control still has to be read. No more pairs are checked for now, and a
+  theme file's `hashed_colors` anchors are not held to a ratio at load.
+
 - **Q178. How does the members view order and filter a room's members?**
   The design says only that the view lists them and that creators are
   shown as "creator" (MSC4289). The specification of 2026-12-07 (MB-1 to
@@ -1374,6 +1441,11 @@ document in brackets at the end of an entry is the one that raised it.
   activity) or another match (a subsequence as in the palette, the user
   ID's local part matched in the actor). [verification.md,
   ui-and-keyboard.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the order and the filter
+  stand as specified: creators, then by power level, then by name, with
+  the filter reading names only.
 
 - **Q179. When and how often is a poll's failed back-fill asked for
   again?** A vote is refused for a poll whose back-fill from
@@ -1463,6 +1535,14 @@ document in brackets at the end of an entry is the one that raised it.
   privacy-and-security.md marks "every Tor account". Should those show
   it? (added 2026-12-19, from the audit of AS-11's frozen spec)
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (1) a login that returns
+  another device stays refused, and nothing is deleted. (2) No restart
+  action of its own; pausing and resuming does it. (3) The diagram
+  changes to what the core decides, by way of `Starting`. (4)
+  `tor-external` does not wait. (5) An account that is paused, locked,
+  stopped or unsupported keeps saying so while the bridge is down.
+
 - **Q193. Are the readings of account removal right, and what does a
   start make of a removal the process died in?**
   [Removing an account](accounts-and-crypto.md#removing-an-account)
@@ -1485,6 +1565,12 @@ document in brackets at the end of an entry is the one that raised it.
   it? That would be a new registry field. [accounts-and-crypto.md,
   verification.md]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the readings stand. (3)
+  Removals are not spaced, since each is a separate act of the user. (5)
+  The registry records no removal that began; a run that died is started
+  again by the user.
+
 - **Q194. Are the readings of cross-verification right?**
   [Cross-verifying own accounts](accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)
   gives the comparison of the two master keys and the pair's
@@ -1500,6 +1586,12 @@ document in brackets at the end of an entry is the one that raised it.
   different profiles are kept apart on purpose (D37): should a pair
   across profiles be refused, or need the second confirmation?
   [accounts-and-crypto.md, verification.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (1) to (3) stand as
+  specified. (4) A pair across two profiles is refused, since profiles
+  keep accounts apart ([D134](architecture.md#decision-records)) and a
+  cross-signature would tell both servers that they belong together.
 
 - **Q195. Are the readings of "profiles hold accounts" in the layout
   right?** D37 asks that `open` and `transfer` never carry an account's
@@ -1546,6 +1638,11 @@ document in brackets at the end of an entry is the one that raised it.
   core's either but still the modules'. [ui-and-keyboard.md,
   features-and-mscs.md]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): modules keep their
+  bindings in every preset, as built. A module that wants chords for
+  `standard` can add them.
+
 - **Q203. Do the `ctrl-w` window commands stay in the `standard`
   preset?** D50 gives `standard` no `space`-led sequences, because a
   leader chord would bring back multi-stroke sequences in a preset meant
@@ -1556,6 +1653,9 @@ document in brackets at the end of an entry is the one that raised it.
   built on 2026-12-07 they are in both presets. Keep them, or leave them
   to the palette in `standard`, which reaches all of them, since none
   takes arguments? [ui-and-keyboard.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): they stay in both presets.
 
 - **Q206. How does the members view show a room's other memberships?**
   The design names the view and its order (Q178), not how joined,
@@ -1569,6 +1669,11 @@ document in brackets at the end of an entry is the one that raised it.
   invited, left, banned), joined and invited together, left and banned
   hidden by default, or knocks as a fifth membership.
   [ui-and-keyboard.md, TODO.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): one membership at a time,
+  joined first, as built. People who asked to join become a further list
+  when knocking is built.
 
 - **Q207. May the members view show a member's user ID?** The view names
   a member by display name alone, and a member without one as "A member
@@ -1586,6 +1691,12 @@ document in brackets at the end of an entry is the one that raised it.
   spec change. Say no, yes in pixels only, or the local part only.
   [ui-and-keyboard.md, verification.md]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): yes, in pixels only. The
+  members view draws the user ID, and neither its accessibility labels
+  and IDs nor its snapshot carries it, as D25 requires. The filter keeps
+  reading names only.
+
 - **Q210. What does "Remove account" do when it runs again after its
   sign-out succeeded?** A removal run that signed the device out and
   then failed at a later step keeps the registry entry
@@ -1598,6 +1709,11 @@ document in brackets at the end of an entry is the one that raised it.
   to the core's run, or should the dialog offer "Forget locally" after a
   failed run that had passed the sign-out? [accounts-and-crypto.md,
   verification.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): an answer of "unknown
+  token" to the sign-out counts as signed out, so running "Remove
+  account" again finishes the removal.
 
 - **Q223. Which edit of a custom event applies?** matrix-sdk applies no
   edit to an event of a type it does not know, so a module's own
@@ -1622,6 +1738,11 @@ document in brackets at the end of an entry is the one that raised it.
   [D67](architecture.md#decision-records) accepts for a poll response.
   [verification.md, features-and-mscs.md]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (1) the Matrix
+  specification's rule. (2) and (4) stand. (3) The row does not say that
+  an edit waits for its key; the edit appears when the key does.
+
 - **Q224. How is a reaction row ordered, and what does it count?** `1` …
   `9` toggle the nth reaction of the selected event
   ([ui-and-keyboard.md](ui-and-keyboard.md#timelineevent)), so the order
@@ -1645,6 +1766,11 @@ document in brackets at the end of an entry is the one that raised it.
   selector are two keys, as the strings differ. [verification.md,
   ui-and-keyboard.md]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): by the earliest reaction,
+  in every reaction row, so that `1` to `9` keep their meaning while
+  others react. (3) and (4) stand.
+
 - **Q227. What does a restored account show when its start fails?** At
   application start a restored account waits its delay, then its client
   is built and its session restored (D73). When the server answered
@@ -1658,6 +1784,13 @@ document in brackets at the end of an entry is the one that raised it.
   the core? Only a new core decision can answer either way
   ([TODO.md](../TODO.md), timed delays). [accounts-and-crypto.md,
   verification.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): such an account is shown
+  as `Offline`, with the reason where there is one to give, and tries
+  again after a delay of its own from the core. A policy the core
+  refuses and a session the SDK cannot restore are not tried again and
+  show as `Error`.
 
 - **Q235. How often does an account read its server facts again?** Each
   account's actor reads its server facts again on a timer of its own,
@@ -1686,6 +1819,9 @@ document in brackets at the end of an entry is the one that raised it.
   `kyubi_matrix::account::actor::SERVER_FACTS_PERIOD`.
   [features-and-mscs.md, accounts-and-crypto.md]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): every 24 hours.
+
 - **Q239. May a Matrix link start a chat with another local account?** A
   Matrix link to a user the panel's account has no joined direct room
   with asks before it starts one, and `link::Confirm` creates the direct
@@ -1700,6 +1836,10 @@ document in brackets at the end of an entry is the one that raised it.
   rule here is a new core decision over the local accounts' user IDs
   ([TODO.md](../TODO.md), Matrix links in the shell). [D11, D46,
   privacy-and-security.md]
+
+  *Answered by the user, 2026-12-23*
+  ([D821](architecture.md#decision-records)): asked about every time, by
+  a question that names both accounts.
 
 - **Q255. Should an MP3 stripped of its tags still sniff as MP3?** The
   `attachment` fuzz target found it on 2026-12-12 (in its first
@@ -1720,6 +1860,11 @@ document in brackets at the end of an entry is the one that raised it.
   begin with? The signatures are under review in [TODO.md](../TODO.md)
   ("Review `kyubi-media`'s first code"). [privacy-and-security.md,
   verification.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (1): the strip also drops
+  the bytes between the tag and the first frame, so that a stripped file
+  is still recognised as MP3.
 
 - **Q250. What is selected in the members view when the selected member
   is no longer listed?** The design says the selection "is dropped"
@@ -1808,6 +1953,10 @@ document in brackets at the end of an entry is the one that raised it.
   ID the user typed be brought to one spelling first, and which (the
   server name in lower case)? [verification.md, accounts-and-crypto.md]
 
+  *Part (1) answered by the user, 2026-12-23*
+  ([D821](architecture.md#decision-records)): every account kyubi holds,
+  not only the profile's. Parts (2) to (4) stay open.
+
 - **Q259. What does kyubi do with a verification request that comes from
   another of the user's own accounts?** The room that carries it exists
   already, so both homeservers have seen the link. As specified, the
@@ -1846,6 +1995,15 @@ document in brackets at the end of an entry is the one that raised it.
   cannot do once the event is processed. verification.md §25's "Kyubi
   cancels nothing by itself" and "the SDK answers no request and moves
   no flow on without a command" do not hold of the SDK as pinned.
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the request is shown, says
+  that it comes from another of the user's own accounts, and takes
+  `Cancel` alone. Its text says that a verification already confirmed on
+  this side may still finish. *Still open for the user:* what to do
+  about that last case, in which matrix-sdk completes the verification
+  by itself and uploads a signature that KV-9 allows only for a listed
+  pair.
 
 - **Q260. The size and the format of a re-encoded image: are the
   rounding, the unread bound and the meaning of "has alpha" as wanted?**
@@ -1920,6 +2078,11 @@ document in brackets at the end of an entry is the one that raised it.
   Should the warning name every entry the name holds, and the
   confirmation cover only what it named?
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (1) to (5) stand as
+  specified. (6) The warning names every entry of the avoid list that
+  the name holds, and the confirmation covers only those.
+
 - **Q268. What bounds `privacy.clipboard.secret_clear_secs`?** The
   design gives it as "seconds, bounded, default 45" without the bound.
   It was registered on 2026-12-12 as a `u32`, whose range is its only
@@ -1955,6 +2118,11 @@ document in brackets at the end of an entry is the one that raised it.
   and leak-os-windows read the Windows test cache and save none, and
   release-check saves none. [D83, D93, testing-and-automation.md]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the second choice stays,
+  as built: the Windows UI jobs read the test job's cache and save none.
+  Nothing is paid for.
+
 - **Q263. Are hint rows read right?** The answer to Q145 groups hint
   targets into rows, "targets whose vertical extents overlap", and the
   core's rule for it is specified
@@ -1971,6 +2139,10 @@ document in brackets at the end of an entry is the one that raised it.
   left edge read from the higher one down, then as the shell listed
   them. (5) Only the left edge orders a row: a target's right edge and
   width are not read. [verification.md, ui-and-keyboard.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the five readings stand,
+  the chain included.
 
 - **Q264. Are the two refused hops and another server's media read
   right?** The answers to Q119 and Q160 are specified
@@ -1994,6 +2166,13 @@ document in brackets at the end of an entry is the one that raised it.
   name of the item's `mxc://` URI, so a name in another case or with a
   port is another server. (6) The setting covers avatars as it covers
   the media of messages. [verification.md, privacy-and-security.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the readings stand. The
+  stricter choice is kept where there was one: a plain `http` hop to
+  another host is refused for onion hosts too, and a setting that could
+  not be read holds another server's media back. The slot of `host.` is
+  left as it is.
 
 - **Q265. Are the two notification settings read right?** The answer to
   Q136 is specified
@@ -2024,6 +2203,11 @@ document in brackets at the end of an entry is the one that raised it.
   name the room list shows? The window passes `""` today, so nothing
   rests on either reading; NT-22 should settle it before the actor
   reports a name.
+
+  *Built 2026-12-23* ([D503](architecture.md#decision-records)): both
+  settings are read, and (7) is read as the `m.room.name` alone, so a
+  direct room without a name is not named. The seven readings are still
+  the owner's to confirm.
 
 - **Q266. Should a room ID with a domain end at a space in logs too?**
   The answer to Q114 ends the span of an opaque room or event ID at the
@@ -2086,6 +2270,11 @@ document in brackets at the end of an entry is the one that raised it.
   ([D410](architecture.md#decision-records)), so the case does not arise
   in kyubi today.
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): it does nothing to decide
+  any more. The menu always has a selected entry, and the core's rule
+  for the other case stays as specified.
+
 - **Q272. What do the timeline's paging keys do (`ctrl-d`, `ctrl-u`,
   `pagedown`, `pageup`)?** The design's whole text is the key table's
   row, "half a page / a page". The specification of 2026-12-12
@@ -2102,6 +2291,10 @@ document in brackets at the end of an entry is the one that raised it.
   without waiting. The question stays open until the owner has used the
   keys. [verification.md, ui-and-keyboard.md]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the paging keys move the
+  selection by a page or half a page, as built.
+
 - **Q273. Which chords does kyubi treat as reserved by the operating
   system?** The design's conflict table names five examples (`alt-f4`
   and `alt-space` on Windows, `cmd-space` and `cmd-tab` on macOS,
@@ -2117,6 +2310,11 @@ document in brackets at the end of an entry is the one that raised it.
   reserved chord beyond the five examples until this is answered.
   [verification.md, ui-and-keyboard.md]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the table proposed in
+  verification.md §15 is used for the three systems, and one table
+  serves every Linux desktop.
+
 - **Q274. Where do `j` and `k` go from no selection when the screen
   gives no row to select?** The owner's answer to Q158 (D82) sends `j`
   to the oldest row on screen and `k` to the newest. The specification
@@ -2129,6 +2327,11 @@ document in brackets at the end of an entry is the one that raised it.
   such row and `k` upwards, and turns to the other side only where its
   own has none. Confirm, or name the other (the newest row of the list,
   or nothing). [verification.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the readings stand: the
+  newest row while the rows on screen are not known, and otherwise the
+  nearest row that can be selected.
 
 - **Q275. May a loaded page ask for one page more than the panel
   needs?** The owner's answer to Q170 (D82) steps the watch after an
@@ -2143,6 +2346,10 @@ document in brackets at the end of an entry is the one that raised it.
   panel to tell the core whether the page's rows have arrived, and to
   step only then. Confirm the simpler rule, or ask for the other.
   [verification.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the simpler rule stays.
+  One page too many now and then is accepted.
 
 - **Q284. Is the pooled row's confirmation setting read right?** The
   answer to Q138 is specified
@@ -2159,6 +2366,10 @@ document in brackets at the end of an entry is the one that raised it.
   `allow` takes the dialog away and nothing else: the send-as check, the
   permits, `composer.confirm_send` and the pooled row's marker are as
   before. [verification.md, accounts-and-crypto.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the readings stand. A
+  setting that could not be read asks.
 
 - **Q285. Is the add's permit for a space child's parent read right?**
   The answer to Q146 is specified
@@ -2222,6 +2433,13 @@ document in brackets at the end of an entry is the one that raised it.
   its own. Confirm each, or say which to change. [verification.md,
   privacy-and-security.md]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the four consequences are
+  confirmed. A video always asks first, a stripped one too; under
+  `refuse` none is sent; an M4A file is audio. A video whose inventory
+  lists nothing is refused, with a message that says it could not be
+  checked.
+
 - **Q296. Are the replacements `saved_name` makes the ones wanted?** The
   owner's answer to Q162 (D80) has the core clean an offered file name
   and leaves the exact replacements to the verus-specifier. The
@@ -2247,6 +2465,10 @@ document in brackets at the end of an entry is the one that raised it.
   Windows would refuse the name as a whole. Saving is built on the rest
   as it stands.
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the replacements stand as
+  built ([D300](architecture.md#decision-records)).
+
 - **Q297. Is the JFIF header the only benign part, and are its other
   readings right?** The owner's answer to Q187 (D80) has "a benign
   header, such as the JFIF `APP0` segment" not be a finding and leaves
@@ -2267,6 +2489,11 @@ document in brackets at the end of an entry is the one that raised it.
   re-encoder's other output as well (PNG as AT-22 stands, lossless WebP
   since D85) is left to `kyubi-media` and not built into the core.
   [verification.md, privacy-and-security.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the JFIF header without a
+  thumbnail is the only benign part, and its pixel density may pass
+  unasked, since nearly every program writes one of the same few values.
 
 - **Q298. Which of Element X's two poll-end texts does kyubi send?** The
   owner's answer to Q140 has kyubi send what Element X sends for a
@@ -2289,6 +2516,12 @@ document in brackets at the end of an entry is the one that raised it.
   proved; it was not frozen on a guess, and the constant
   `The poll has ended.`, which matches neither client, stays until this
   is answered. [verification.md, privacy-and-security.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): Element X Android's text,
+  with the full stop and the event ID. The answer to Q140 has kyubi send
+  what Element X sends, and where its two versions differ by one full
+  stop, either makes kyubi's poll ends read like a common client's.
 
 - **Q300. Should ffmpeg read a video from a private temporary file, as
   it reads HEIC?** The design has ffmpeg strip MP4 and `QuickTime` video
@@ -2328,6 +2561,16 @@ document in brackets at the end of an entry is the one that raised it.
   tested. Until this is answered the account actor runs no ffmpeg, so a
   video is offered as it is after the review, as before.
   [privacy-and-security.md, architecture.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): no file. The user wants no
+  part of a received picture or video on disk unencrypted, and what is
+  sent should keep to the same rule. The media library that will come
+  with kyubi (Q354) can read from memory and seek there, so a video's
+  metadata is removed through it. Until that is built, a video is
+  offered as it is after the review, as now. Whether HEIC and AVIF leave
+  D52's temporary file the same way is for the record that chooses the
+  library.
 
 - **Q305. A transparent pixel of a re-encoded image: is "any alpha below
   the greatest, in the pixels as written" the meaning wanted, and should
@@ -2434,6 +2677,11 @@ document in brackets at the end of an entry is the one that raised it.
   setting alone, which is off by default. [verification.md,
   accounts-and-crypto.md]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the rules stand as built
+  ([D391](architecture.md#decision-records)). There is no delay before
+  the first fetch.
+
 - **Q310. An onion homeserver written with a trailing dot: refuse it,
   strip the dot, or refuse it under `tor-external` alone?** NP-1 and the
   hop rules EG-16 and EG-25 read `http://name.onion.` as an onion host,
@@ -2450,6 +2698,10 @@ document in brackets at the end of an entry is the one that raised it.
   shell half changes component 13 and needs a D-record, a specification
   and a proof. [verification.md §13, TODO.md]
 
+  *Answered by the user, 2026-12-23*
+  ([D822](architecture.md#decision-records)): (a), refused, whichever
+  Tor the account uses.
+
 - **Q311. A harness file with an empty allowlist: close the gap in ST-3
   or in NP-1?** A development build under a data-root override whose
   `harness.json` lists no homeserver gets the fixture store (ST-3),
@@ -2463,6 +2715,11 @@ document in brackets at the end of an entry is the one that raised it.
   root; `policy_check` must tell "no harness" from "empty harness"). Or
   change nothing. Either rule needs a D-record, a specification, a proof
   and a ledger entry. [verification.md §20, TODO.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): Rule B: a root whose
+  harness file lists no homeserver admits no real account, so that no
+  real secret reaches the fixture store.
 
 - **Q312. Inviting another of the user's own accounts: warn, ask, or
   send?** An invite is public: the room's members and both homeservers
@@ -2478,6 +2735,10 @@ document in brackets at the end of an entry is the one that raised it.
   is [Q258](#for-the-user)'s question asked for verification. A line
   saying an invite is public, for every invitee, would need no decision.
   [TODO.md, "Encryption in the UI"; accounts-and-crypto.md]
+
+  *Answered by the user, 2026-12-23*
+  ([D821](architecture.md#decision-records)): (c), kyubi asks before
+  sending.
 
 - **Q313. The wait before a verification request in a new direct room:
   what ends it, and what a cancel does.** D47 has kyubi make the direct
@@ -2504,6 +2765,16 @@ document in brackets at the end of an entry is the one that raised it.
      which needs it written to disk, or ends with it.
 
   [TODO.md; accounts-and-crypto.md, Verification; verification.md §25]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (1) a cancel keeps the
+  chat and sends nothing. (2) The other person's leave, a ban or a
+  declined invitation ends the wait, and the panel says which. (3) There
+  is no time limit; the wait says that it waits and can be cancelled.
+  (4) A chat they were only invited to is waited in, and nothing is sent
+  before they join. (5) A second request to the same person joins the
+  wait. (6) The wait ends with the account's actor and is not written to
+  disk.
 
 - **Q315. When a Tor connection is lost, for the announcer.** The
   announcer is to say when a Tor account loses its connection, but no
@@ -2541,6 +2812,10 @@ document in brackets at the end of an entry is the one that raised it.
 
   [TODO.md, the announcer item; verification.md §34]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): as built (AN-11), with its
+  three consequences.
+
 - **Q316. An unpin of an event pinned twice.** The homeserver's
   `m.room.pinned_events` list can hold an event twice. PN-1 to PN-4
   (frozen 2026-12-14, plan task 18B) remove only the first entry, as
@@ -2567,6 +2842,10 @@ document in brackets at the end of an entry is the one that raised it.
   unheard failure helps nobody. Still open for the owner's word.
 
   [TODO.md, the failed-sends item; verification.md §34]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): both readings stand, as
+  built.
 
 - **Q318. What `composer.send_key` changes.** configuration.md lists the
   room-scoped setting with the values `enter` (default) and
@@ -2600,6 +2879,11 @@ document in brackets at the end of an entry is the one that raised it.
   on the answer.
 
   [TODO.md, the polls item; verification.md, polls]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): 1: the note is kept until
+  the server's answer settles it. Dropping it could lose a vote the
+  server took.
 
 - **Q320. NextUnread's move that waits for the thread list.** Spec batch
   S2 (plan task 19B, 2026-12-14) froze TH-14 to TH-17
@@ -2644,6 +2928,11 @@ document in brackets at the end of an entry is the one that raised it.
 
   [TODO.md, the event panel; verification.md §36]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the nine readings stand,
+  so the held calls can be made. With Q275 answered, no further step
+  follows an answer than the one specified there.
+
 - **Q322. The navigator's selection when its list reorders.** The
   navigator keeps its selection as a place in the list, so when a
   message in another room reorders the list between selecting a room and
@@ -2656,6 +2945,10 @@ document in brackets at the end of an entry is the one that raised it.
   `kyubi-core` function for the verus-specifier.
 
   [TODO.md, the navigator's selection when its list reorders]
+
+  *Answered by the user, 2026-12-23*
+  ([D824](architecture.md#decision-records)): yes, and it moves to the
+  nearest row when the room leaves the list.
 
 - **Q323. Which module actions a space browser installs.** Spec batch S3
   (plan task 21C, 2026-12-15) froze GT-16 (`gate::browser_installs`) as
@@ -2670,6 +2963,9 @@ document in brackets at the end of an entry is the one that raised it.
 
   [TODO.md, the three choices 12A left in the shell; verification.md §8]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): both stand, as built.
+
 - **Q324. What a source panel shows when its row changes or goes.** S3
   froze RN-13 (`renderer::source_shown`) as 12A built it: once the
   timeline drops the row, the panel shows the source it took when it
@@ -2682,6 +2978,10 @@ document in brackets at the end of an entry is the one that raised it.
   [TODO.md, the three choices 12A left in the shell; verification.md
   §31]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): all three stand, as built:
+  the panel keeps the source it opened with.
+
 - **Q325. How the fallback shows a representation that is not
   `text/plain`.** S3 froze RN-12 (`renderer::formatted_text`) as 12A
   built it: every such representation of an unknown event's `m.text` is
@@ -2692,6 +2992,11 @@ document in brackets at the end of an entry is the one that raised it.
 
   [TODO.md, the three choices 12A left in the shell; verification.md
   §31]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): both stand. A
+  representation is read as HTML, and the placeholder stands until its
+  parse arrives.
 
 - **Q326. Which rows take `timeline::ToggleSpoilers`.** S3 froze RN-14
   and RN-15 (`renderer::spoiler_text`, `toggle_taken`) with readings the
@@ -2708,6 +3013,12 @@ document in brackets at the end of an entry is the one that raised it.
 
   [TODO.md, which rows take the spoiler toggle; verification.md §31]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the readings stand, as
+  widened by [D382](architecture.md#decision-records). A reveal is
+  forgotten when the row's text changes, since the new text was never
+  shown on request. The rule is not added to the high-stakes list.
+
 - **Q327. What the startup check of module key contexts reports and
   does.** S3 froze RG-13 to RG-16 (`registry::check_contexts`,
   `contexts_outcome`) with readings the design does not state: one
@@ -2722,6 +3033,10 @@ document in brackets at the end of an entry is the one that raised it.
 
   [TODO.md, module key contexts and key groups in the startup check;
   verification.md §29]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the readings stand. A
+  release build starts with everything as given and writes a diagnostic.
 
 - **Q328. A marked message copy where marking is refused.**
   `privacy.clipboard.mark_messages` (room scope, default `false`) is to
@@ -2750,6 +3065,10 @@ document in brackets at the end of an entry is the one that raised it.
   [TODO.md, the name typed at login; privacy-and-security.md, Logs and
   the verified redactor]
 
+  *Answered by the user, 2026-12-23*
+  ([D823](architecture.md#decision-records)): the field is dropped. The
+  port was not asked about and stays.
+
 - **Q330. A refused copy tried again.** `kyubi_ui::clipboard` tries a
   plain copy once and then says "not copied". On Windows another program
   that holds the clipboard open is expected to let go within
@@ -2757,6 +3076,11 @@ document in brackets at the end of an entry is the one that raised it.
   before it is reported, and if so how often and for how long?
 
   [TODO.md, whether a plain copy the clipboard refused is tried again]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): yes, for half a second in
+  all: a few tries some tens of milliseconds apart, and then "not
+  copied".
 
 - **Q331. What a `do` answers of an action that also moved something,
   and which status texts are refusals.** Both parts describe what
@@ -2771,6 +3095,13 @@ document in brackets at the end of an entry is the one that raised it.
   `do`?
 
   [TODO.md, what a `do` answers; verification.md §19]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): every failure is an error
+  for a `do`. (a) An action that did something and also failed at
+  something answers the failure. (b) Each place that puts a text in the
+  status line says whether it is a failure; the first word decides
+  nothing.
 
 - **Q332. Settings: cases the design leaves open or answers twice.**
   From the audit of 2026-12-16 ([S](audits/2026-12-16-core-specs/S.md),
@@ -2803,6 +3134,18 @@ document in brackets at the end of an entry is the one that raised it.
   specification notes that a sender who left "can mean" the event is no
   longer valid. Such a hop is unpinned, so the space's layer can only
   tighten. Should the sender's membership be a fact of the hop?
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): an unclear case takes the
+  stricter value. (a) A condition that is not known applies the blocks
+  that tighten a setting, and none that loosen one. (b) `--set` may not
+  loosen a `tighten-only` setting. (c) A change is written to the stable
+  event, and to the unstable one as well where it exists. (d) The global
+  event alone decides for an invitation. (e) Neither a policy file, a
+  session layer nor `--set` may set what is stored on the homeserver;
+  the file gets a diagnostic. (f) `threads.notify` says beside the value
+  that the server decides here. (g) is answered under Q368. (h) The
+  sender must still be a member of the parent space.
 
 - **Q333. Layout and navigator: cases the design does not settle.** From
   the audit of 2026-12-16 ([L1](audits/2026-12-16-core-specs/L1.md),
@@ -2839,6 +3182,17 @@ document in brackets at the end of an entry is the one that raised it.
 
   [TODO.md, the layout in the shell]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (a) the key toggles: it
+  also expands a collapsed group. (b) As built. (c) As proposed in D205,
+  with its three readings. (d) The flag stays with the place. (e) Yes,
+  the views opened from a timeline share its thread place. (f) Mended,
+  as Q373 has it for a session, and each repair is named. (g) A dock
+  starts at the default in the table of sizes. (h) An invited space is a
+  row of the strip's first tab, marked "Invited", as an invited room is.
+  (i) Yes, until the room's own place is known. (j) No. (k) The first in
+  reading order.
+
 - **Q334. Logs and Matrix IDs.** From the audit of 2026-12-16
   ([R](audits/2026-12-16-core-specs/R.md)). (a) A known server name
   stays in a log line when a full stop follows it, when it is a
@@ -2853,6 +3207,16 @@ document in brackets at the end of an entry is the one that raised it.
   warning? The Matrix specification calls it historical. (R-9)
 
   [TODO.md, specifications that say the wrong thing]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the log hides more where
+  it is unclear. (a) The rule is widened: a known server name is hidden
+  before a full stop, as part of a longer name and inside escaped text.
+  (b) The bad part of a link is dropped and the rest opens in kyubi, so
+  that a `matrix.to` link is not handed to the browser for one bad part.
+  (c) Several tags for one ID are accepted. (d) Yes, a media ID in a
+  request path is hidden. (e) No: an ID the Matrix specification calls
+  historical gives no warning.
 
 - **Q335. Attachments and saved files.** From the audit of 2026-12-16
   ([AT](audits/2026-12-16-core-specs/AT.md)). (a) `saved_name` keeps the
@@ -2897,6 +3261,13 @@ document in brackets at the end of an entry is the one that raised it.
   the sniffer does not know; and that a settings file whose name does
   not begin with a full stop (`config.toml`) stays. (c) to (f) are open.
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (a) and (b) stand as built
+  in [D300](architecture.md#decision-records). (c) The extension is
+  replaced by that of the type the file was converted to. (d) Ask before
+  an animation becomes a still. (e) The length of both kept parts is
+  limited, and a longer one is dropped. (f) As a plain file.
+
 - **Q336. Accounts, removal and verification.** From the audit of
   2026-12-16 ([V](audits/2026-12-16-core-specs/V.md),
   [D](audits/2026-12-16-core-specs/D.md),
@@ -2940,6 +3311,18 @@ document in brackets at the end of an entry is the one that raised it.
   ([D392](architecture.md#decision-records)):* yes, kyubi stops, says so
   and changes nothing. The owner may still choose otherwise.
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (a) yes, the other account
+  must have verified its own identity. (b) Ask before a verification
+  invites somebody back. (c) It says that the server's administrator has
+  locked the account. (d) Yes, with the specification's code,
+  `m.mismatched_sas`. (e) No; the account's own devices are verified
+  from its settings, and the members view leads there. (f) Yes, as in
+  Q120. (g) As built ([D392](architecture.md#decision-records)). (h)
+  Yes, the removal waits for the last keys and can be told not to, and
+  only another verified device that is not dehydrated counts. (i) Yes,
+  the account's log file goes with it.
+
 - **Q337. Network decisions with nothing to say yet.** From the audit of
   2026-12-16 ([N](audits/2026-12-16-core-specs/N.md)). Nothing calls
   these today. (a) Does a `tor` account that Tails or Whonix refuses
@@ -2951,6 +3334,14 @@ document in brackets at the end of an entry is the one that raised it.
   slots for other hosts dropped? (N-10)
 
   [TODO.md, the `kyubi-tor` helper and its supervisor]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (a) no, an account the
+  policy refuses starts no helper. (b) A link to an onion host, and a
+  `matrix.to` link that kyubi cannot read, can only be copied: the
+  system's browser would tell its resolver, or matrix.to, what the link
+  names. (c) Yes, so that the warning can be shown. (d) Yes, the slots
+  are dropped.
 
 - **Q338. What a notification or an announcement says.** From the audit
   of 2026-12-16 ([M](audits/2026-12-16-core-specs/M.md),
@@ -2975,6 +3366,13 @@ document in brackets at the end of an entry is the one that raised it.
   event's own account's" on the assumption that every account holds the
   same text (the reading beside Q265 (3)).
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (a) yes, "New message",
+  and a merge keeps the text it already shows where the new event has
+  none. (b) No to both: neither is announced, and both still count as
+  unread. (c) A focused thread panel announces its own replies. (d) A
+  mention in a thread counts in the room list and the window title.
+
 - **Q339. Composer and timeline.** From the audit of 2026-12-16
   ([C](audits/2026-12-16-core-specs/C.md),
   [RT](audits/2026-12-16-core-specs/RT.md),
@@ -2997,6 +3395,13 @@ document in brackets at the end of an entry is the one that raised it.
   counts (P-13).
 
   [TODO.md, specifications that say the wrong thing]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (a) as built. (b) and (c)
+  are answered above. (d) Yes, a panel at the end of the timeline goes
+  on showing what arrives. (e) Yes, on every fill the text is drawn on.
+  (f) Yes. (g) Yes, the core hides it, so that the selection never rests
+  on a row nobody sees. (h) Yes, as MSC3381 says.
 
 - **Q340. Modules, automation and the device name.** From the audit of
   2026-12-16 ([G](audits/2026-12-16-core-specs/G.md),
@@ -3022,6 +3427,14 @@ document in brackets at the end of an entry is the one that raised it.
   not flagged, and likewise a bracketed IPv6 literal. Check the server
   name without its port too?
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (a) yes, a capability that
+  could not be read counts as missing. (b) It is drawn as unsupported,
+  so that nothing is hidden without a word. (c) Yes, both force the flag
+  off by default. (d) Yes. (e) Yes, both match part of a text, as `find`
+  does. (f) Yes to both: the computer's name is also checked without its
+  domain, and the server name without its port.
+
 - **Q341. Shared subspaces and "show this room" in the navigator.** In
   one tab a room shows under every unfolded space that holds it, as D38
   says. Four readings are left (2026-12-16), which the navigator follows
@@ -3046,6 +3459,11 @@ document in brackets at the end of an entry is the one that raised it.
 
   [verification.md, component 41; D38; plans/navigator-and-splits.md;
   TODO.md, The navigator's room tree]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (a) a subspace keeps one
+  place, the first. (b) The first tab in the strip. (c) As specified:
+  every space that holds the room unfolds. (d) The first row.
 
 - **Q342. Limits on an inviter's bundle of room keys.** On joining, the
   SDK downloads the bundle the inviter shared (MSC4268) from whichever
@@ -3171,6 +3589,14 @@ document in brackets at the end of an entry is the one that raised it.
   tools and a recommendation are in
   [plans/terminology.md](plans/terminology.md).
 
+  *Answered by the user, 2026-12-23:* "tab group", not "pane".
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the rest of the plan's
+  table. What the user acts on in a tab group is a "tab"; "panel" stays
+  a word of the design documents. The shared state of a room gets no
+  name on screen, so "buffer" is not used.
+
 - **Q347. A profile switcher in the window.** The owner asked on
   2026-12-18 for a switcher in the title bar, between the app's name and
   the palette, showing the window's profile on a background colour drawn
@@ -3201,6 +3627,13 @@ document in brackets at the end of an entry is the one that raised it.
     ([D240](architecture.md#decision-records)); a second window on
     another profile and the window's edge in the profile's colour come
     later.
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): what was left is settled
+  by the switcher as built ([D240](architecture.md#decision-records)): a
+  switch replaces what the window shows, an active profile keeps
+  running, and the colour is on the switcher alone until windows on
+  different profiles need telling apart.
 
 - **Q348. What a split opens.** A split today puts a second view of the
   focused panel's room in the new group
@@ -3237,6 +3670,14 @@ document in brackets at the end of an entry is the one that raised it.
   (D23 keeps those off by default; here the user asks per message), and
   with which key? [plans/media.md, Blur and spoilers]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): for reading only: kyubi
+  hides media marked by MSC4193's flat unstable keys, by its proposed
+  `m.spoiler` object or by MSC3725's content warning.
+  *Still open for the user:* whether kyubi also offers to mark what is
+  sent, since that puts an unstable identifier on the wire, which
+  [D23](architecture.md#decision-records) rules out by default.
+
 - **Q351. Which uploads form one gallery.** The plan lays out runs of
   consecutive uploads as one gallery with a verified layout that uses
   the panel's width and height. Which runs group: one sender, no other
@@ -3245,6 +3686,12 @@ document in brackets at the end of an entry is the one that raised it.
   (open MSC; ruma's `unstable-msc4274`, a dependency feature change),
   and send them later? [plans/media.md, Galleries and runs]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): one sender, no other row
+  between, and each upload within five minutes of the one before. A
+  caption ends the run. MSC4274 galleries wait until the proposal is
+  accepted.
+
 - **Q352. Where a room's media is browsed.** As its own view
   (`MediaBrowser`, placeable anywhere), in the timeline's sidebar in
   place of the member list, or both (the plan's proposal: one view the
@@ -3252,6 +3699,12 @@ document in brackets at the end of an entry is the one that raised it.
   room, where only a client-side filtered timeline finds media, how far
   back does the browser page by itself before it waits for the user?
   [plans/media.md, A per-room media browser]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): both, as the plan
+  proposes: one view that opens anywhere and that the sidebar can hold.
+  In an encrypted room it pages back by itself through at most 1,000
+  events, then offers to look further.
 
 - **Q353. Saving media.** A save dialog every time, or a default folder
   (a setting)? Should saved files carry the operating system's "from the
@@ -3273,6 +3726,14 @@ document in brackets at the end of an entry is the one that raised it.
   (the plan's first step), play it in-app through the user's own ffmpeg
   as D51 and D52 do for HEIC and AVIF, or play it through a media
   library such as GStreamer or libmpv? [plans/media.md, Video previews]
+
+  *Answered by the user, 2026-12-23:* in kyubi itself, on every
+  platform, through a media library that comes with kyubi, libmpv for
+  example, so that nothing has to be installed beside it. It should also
+  play rare codecs and damaged files. The video is streamed in memory,
+  and no part of it is written to disk unencrypted. Seeking to any place
+  without the whole download is wanted if it can be had. The library is
+  not chosen yet; the record that chooses it follows with the work.
 
 - **Q355. Preview limits.** The largest encrypted file kyubi downloads
   whole to make a preview without a click (when the sender gave no
@@ -3311,6 +3772,13 @@ document in brackets at the end of an entry is the one that raised it.
   side of it; a file fetched to be saved has no limit of size and half
   an hour. Both are held in memory whole while they arrive.
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the sizes stay, 8 MiB
+  without a click and 64 MiB on one, and become settings with these
+  defaults, as does the time a fetch may take. A clicked preview gets
+  longer than 60 seconds. The rest stays as built and described above,
+  until a download can be stopped at its limit.
+
 - **Q356. Profile names and labels.** A profile's name is its file name
   under `<config>/profiles/` (`^[a-z0-9][a-z0-9_-]{0,31}$`), so names
   are unique and lower case. Should the switcher show that name only, or
@@ -3321,6 +3789,12 @@ document in brackets at the end of an entry is the one that raised it.
   *Proposed 2026-12-22 ([D241](architecture.md#decision-records)):* a
   free label, `profile.label`, from which the core derives the name;
   creating and renaming belong in the switcher.
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): as proposed there: a free
+  label from which the name is derived, with creating and renaming in
+  the switcher ([D241](architecture.md#decision-records)). Deleting a
+  profile is refused while accounts belong to it.
 
 - **Q357. A hidden profile's notifications.** When no window shows a
   profile and its accounts keep running, are their notifications posted
@@ -3335,6 +3809,13 @@ document in brackets at the end of an entry is the one that raised it.
   and `quiet`; the plan recommends notifications that name their
   profile, a click switching the focused window to it, and no unread
   count for an inactive profile.
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): an active profile notifies
+  whether or not a window shows it. Its notifications do not name the
+  profile, as built. A click switches the focused window to it. An
+  inactive profile runs nothing and shows no count. No setting for it
+  until somebody asks.
 
 - **Q358. Values in the log viewer.** Should the log viewer show only
   D22's outline (event names, field names and types), or let the user
@@ -3376,6 +3857,9 @@ document in brackets at the end of an entry is the one that raised it.
   something else? The navigator's sidebar (D94) and the timeline's
   member sidebar keep "sidebar" either way. [plans/terminology.md; Q346]
 
+  *Answered by the user, 2026-12-23:* "left dock", "right dock" and
+  "bottom dock".
+
 - **Q363. The dependency acceptance rule.** Accept or adjust the rule
   proposed on 2026-12-18 in
   [dependencies.md](dependencies.md#acceptance-rule), written from the
@@ -3395,6 +3879,21 @@ document in brackets at the end of an entry is the one that raised it.
   is in
   [research/2026-12-18-dependency-audit.md](research/2026-12-18-dependency-audit.md).
   Code depends on none of it yet; an answer becomes a D-record.
+
+  *Answered by the user, 2026-12-23*
+  ([D842](architecture.md#decision-records)): it is a guideline to weigh
+  each dependency against, not a hard rule. Large libraries that kyubi
+  could not sensibly write itself are accepted, the audited and widely
+  used by preference, with safety added on top where possible. A small
+  crate that is little used, inactive or unaudited is likely better as
+  kyubi's own verified code. What lies between is judged case by case,
+  and the crates beneath each dependency are judged too.
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (1) the thresholds stay as
+  signals. (2) An audit of one layer does not count for its stack. (3)
+  `deny.toml` sets `unmaintained = "all"`, with a dated reason for each
+  crate that is kept, so that a crate abandoned later is noticed.
 
 - **Q364. How soon does an account start its sync again after an error,
   and does it ever stop trying?** Since D107 an account whose sync
@@ -3430,6 +3929,14 @@ document in brackets at the end of an entry is the one that raised it.
   and arm a restart? [architecture.md, D107; accounts-and-crypto.md,
   States; verification.md §45]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the bounds stay at 1 to 60
+  seconds, and kyubi never gives up. Two things change. The count of
+  failures is reset only once the room list has run for a while, so that
+  a server that fails every third request is not asked again every
+  second or two. And a sync that ended by itself without being asked
+  counts as a failure and starts again.
+
 - **Q365. Readings of the log viewer's query.** The frozen spec of
   `kyubi-core::log_filter` (component 46, LV-1 to LV-16) reads the
   plan's query as follows where the plan and D108 are silent, as amended
@@ -3460,6 +3967,10 @@ document in brackets at the end of an entry is the one that raised it.
   spec reads each as written here; a different answer changes LV-2,
   LV-7, LV-8, LV-11 or LV-14. [verification.md, 46; plans/log-viewer.md]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the readings (a) to (h)
+  stand, as built.
+
 - **Q366. How does a profile's keymap count against the user's file?**
   ui-and-keyboard.md lets a profile carry `profiles/<name>/keymap.*`,
   "layered after the user file" (proposed), and architecture.md lists
@@ -3481,6 +3992,12 @@ document in brackets at the end of an entry is the one that raised it.
   the user's file are a clash, an override or no finding. Nothing
   reaches this today: the profile layer and the keymap loader are not
   built. [ui-and-keyboard.md, configuration.md, verification.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): a profile has no keymap of
+  its own. GPUI holds one keymap for all windows, and the user's file
+  serves every profile. The layout of the configuration directory loses
+  the file.
 
 - **Q367. What counts as "nothing to draw" for the rich-text fallback?**
   ui-and-keyboard.md (Rich text, Fallback) shows `body` "when sanitizing
@@ -3506,6 +4023,11 @@ document in brackets at the end of an entry is the one that raised it.
   notice still show beside `body`? (Raised by the verus-auditor's audit
   of the frozen spec, 2026-12-19.) Linked from verification.md HS-8 and
   ui-and-keyboard.md, Fallback.
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the reading stands, so a
+  row that would look blank shows the plain text. (3) No notice beside
+  it, since the plain text is whole.
 
 - **Q368. Which layers does "Limited by" name?** Two sentences disagree
   (audit S-5, 2026-12-16). verification.md SR-3 puts a layer whose
@@ -3565,6 +4087,12 @@ document in brackets at the end of an entry is the one that raised it.
   flag. [verification.md SR-3, SR-8; configuration.md
   *Inspecting a setting*, property 11]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (b): "Limited by" names
+  the layers that changed the result, a winner that limits included. The
+  core's two choices are confirmed. The editor shows a layer whose own
+  value was not applied as such, at that layer.
+
 - **Q369. Which spellings of an access token does the log redactor
   match?** Should the log redactor match an access token in spellings
   other than `access_token=` (LR-12's reading,
@@ -3579,6 +4107,10 @@ document in brackets at the end of an entry is the one that raised it.
   `access_token` and `refresh_token` followed by the same bytes that
   close a quoted name and `:` or `=`, since a token in clear is the
   worst a log can hold. [verification.md, 6; D33]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): yes: `access_token` and
+  `refresh_token`, in the spellings recommended here.
 
 - **Q370. Which rows count toward the ten that start a page, and what an
   untouched timeline loads.** Since 2026-12-19 the paging watches count
@@ -3605,6 +4137,10 @@ document in brackets at the end of an entry is the one that raised it.
   verification.md Timeline list, readings 33, 38 and 39; the audit of
   2026-12-16, C-1; the audit of the frozen paging spec, findings 1 and
   2.
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): readings 33 and 39 stay.
+  An untouched room fills the screen and loads ten rows more.
 
 - **Q372. Are the readings of a stop and of a Tor outage right?** The
   one-time audit found that a pause was lost to the stop of the
@@ -3634,6 +4170,11 @@ document in brackets at the end of an entry is the one that raised it.
   be a new actor, which would need a start edge of its own?
   [verification.md, accounts-and-crypto.md, features-and-mscs.md,
   privacy-and-security.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the readings stand. (3) A
+  Tor outage causes no reading of the server facts; the timer of Q235
+  does it. (4) The rebuild keeps the actor.
 
 - **Q373. How should a restored session repair its links, focus and
   history?** Three choices in `restore_session`'s merge
@@ -3676,6 +4217,12 @@ document in brackets at the end of an entry is the one that raised it.
   writes `mru`. Recommended: keep. [verification.md LT-37;
   ui-and-keyboard.md, Persistence]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): as recommended: (1) only
+  what is at fault is dropped, and each drop is named; (2) a hidden dock
+  is passed over and stays hidden; (3) a session without a history gives
+  the merge none.
+
 - **Q374. In which order do the three policy sources rank?** The
   glossary's *scope* entry (architecture.md) lists them "in increasing
   precedence: derived policy values ..., the machine policy file, and
@@ -3691,6 +4238,12 @@ document in brackets at the end of an entry is the one that raised it.
   could be loosened by the user's lock file. (Found by the
   verus-auditor, 2026-12-19.) [architecture.md glossary;
   configuration.md; verification.md SR-4]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): configuration.md and the
+  proved resolver stand: a derived value wins over the machine file, and
+  that over the user's lock file, so that no file can loosen what Tails,
+  Whonix or a Tor account needs. The glossary is corrected.
 
 - **Q375. Is a default the user disabled where it worked, and left where
   nothing handles it, a binding no view handles?** The conflict table's
@@ -3711,6 +4264,11 @@ document in brackets at the end of an entry is the one that raised it.
   where a binding is disabled, not who disabled it, so (b) and (c) read
   "disabled" whoever's the `false` entry is. Which? [ui-and-keyboard.md,
   verification.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (c): no warning where a
+  view handles the action in at least one stack in which the binding is
+  disabled.
 
 - **Q376. Should a message be heard that arrives while the timeline
   shows no event of the room?** The announcer hears a new message only
@@ -3752,6 +4310,10 @@ document in brackets at the end of an entry is the one that raised it.
   which is a loading view; the next message after any event arrives is
   heard. Links: verification.md §34; audit P-2 and the verus-auditor's
   four audits of 2026-12-19.
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): 1, an anchor before every
+  row, so that old messages are never announced as new.
 
 - **Q377. Should a row R cannot decrypt for a missing message index be
   pooled when R holds the session and its own client refuses the
@@ -3796,6 +4358,11 @@ document in brackets at the end of an entry is the one that raised it.
   until the owner chooses. Answering (b) or (c) needs a D-record and a
   change to KS-29 or KS-22 through the specifier.
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (b): such a row is held to
+  this account's own view of the sender. It is the stricter reading, and
+  it needs one more input to the core.
+
 - **Q378. How far apart do the requests for older rows of different
   accounts go when one layout asks for both?** One frame lays out every
   panel shown. Undoing a zoom, loading a workspace or resizing the
@@ -3817,6 +4384,10 @@ document in brackets at the end of an entry is the one that raised it.
   §36 reading 42; Q370. Since D332 (2026-12-23) the range also says how
   long after one account's request another's still waits: a random gap
   of the range, and at once when that is over.
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): one to five seconds, for
+  every fan-out within a profile.
 
 - **Q379. May the requesting account's own client be read again through
   `Room::decrypt_event`, under its own permit, as a second sanctioned
@@ -3888,6 +4459,14 @@ document in brackets at the end of an entry is the one that raised it.
 
   Recommendation: (a).
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (a), the account's own
+  read under an `OwnReadPermit`, as built
+  ([D114](architecture.md#decision-records)). *Still open for the user:*
+  whether the reads that several accounts' panels start in one frame
+  should be spread out, since leaving them together makes it easier to
+  tell that the accounts belong to one person.
+
 - **Q380. Two readings of the timeline filter: a type registered twice,
   and kinds no timeline shows.** (Raised 2026-12-19 by the
   verus-auditor's audit of the frozen spec of component 30, two DOUBTs;
@@ -3919,6 +4498,11 @@ document in brackets at the end of an entry is the one that raised it.
   (1) as specified, since it is what a release build computes, and
   refuse such an item at startup for (2). [verification.md §30;
   features-and-mscs.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): as recommended: (1) stays
+  as specified, and (2) a module that declares an item of any other kind
+  is refused at startup.
 
 - **Q381. Which binding does a keymap ambiguity that only GPUI's pending
   flag shows name, and should the checker learn which bindings still set
@@ -3952,6 +4536,12 @@ document in brackets at the end of an entry is the one that raised it.
   as GPUI does, and have KT-15 read those instead. [verification.md §15;
   ui-and-keyboard.md, Conflict detection]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): as recommended, for both
+  parts: (1) a finding names the owner's first binding in `longer` where
+  none comes after the first match, and (2) the probe says which
+  bindings still hold the flag.
+
 - **Q382. Typed device names: the name sent at login, and other
   accounts' strings.** (Raised 2026-12-19 by Fable's second look,
   [HS-5](audits/2026-12-19-fable-second-look/HS-5.md), HS5-3 and HS5-4;
@@ -3975,6 +4565,16 @@ document in brackets at the end of an entry is the one that raised it.
   profile's, or every profile's), and should a name set above account
   scope be refused or warned about? [verification.md,
   privacy-and-security.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (a) yes, the name sent at
+  a login passes the same check as a rename. Before a browser login the
+  list holds what is known by then, and the rest is checked after it,
+  with an offer to rename. A stored name that is flagged and was never
+  confirmed is not sent. Dehydrated devices get no name. (b) The list
+  holds the names of every account kyubi has; the warning says that the
+  name matches another account and not which. A name set for more than
+  one account is warned about.
 
 - **Q383. Read receipts and typing notices: two accounts in one step, an
   overlay, and what a permit marks read.** (Raised 2026-12-19 by Fable's
@@ -4000,6 +4600,14 @@ document in brackets at the end of an entry is the one that raised it.
   row the window showed, none be handed out for a panel without rows,
   and the actor mark that row and no later one? [verification.md,
   ui-and-keyboard.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (a) the notice is not
+  ended in the same instant: it ends after a random wait, or lapses by
+  itself. (b) No read receipt leaves while something covers the
+  messages. An idle user is not guessed at. (c) A permit names the
+  newest row the window showed, none is given for a panel without rows,
+  and nothing newer is marked.
 
 - **Q384. Notifications: user IDs across a series of titles, a backlog
   after a restarted sync, and "do not disturb" over a sleep.** (Raised
@@ -4029,6 +4637,15 @@ document in brackets at the end of an entry is the one that raised it.
   the wall clock ("until 15:00"). Which clock? [verification.md,
   accounts-and-crypto.md, configuration.md]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (b) the first response
+  after a restarted sync gives one summary with the number of messages,
+  not one notification each. (c) The wall clock, so that an hour set at
+  14:00 ends at 15:00 whatever the computer did meanwhile.
+  *Still open for the user:* (a), whether the user IDs in a series of
+  notifications may tell the operating system which accounts are one
+  person's.
+
 - **Q385. An event that came encrypted, in a room that reads as not
   encrypted.** (Raised 2026-12-19 by Fable's second look,
   [HS-10](audits/2026-12-19-fable-second-look/HS-10.md), HS10-4, and
@@ -4050,6 +4667,10 @@ document in brackets at the end of an entry is the one that raised it.
   The first needs one more fact in each decision's input.
   [verification.md, privacy-and-security.md]
 
+  *(a) built 2026-12-23* ([D503](architecture.md#decision-records),
+  proposed): the notification's rule holds back every event that came
+  encrypted, whatever the room's state (NT-11). (b) is open.
+
 - **Q386. Does `network.direct.ipv4_only` reach what the operating
   system and the browser fetch?** (Raised 2026-12-19 by Fable's second
   look, [HS-13](audits/2026-12-19-fable-second-look/HS-13.md), HS13-2;
@@ -4067,6 +4688,13 @@ document in brackets at the end of an entry is the one that raised it.
   setting does not cover fetches the operating system makes.
   [verification.md, privacy-and-security.md]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): yes for the certificate
+  checks: under the setting the revocation permit is refused, and the
+  client uses the bundled roots as it does under `proxy`. A link still
+  opens in the browser, and the question before it says that the setting
+  does not reach the browser.
+
 - **Q387. May the user confirm a finding in an image kyubi processed?**
   (Raised 2026-12-19 by Fable's second look,
   [HS-17](audits/2026-12-19-fable-second-look/HS-17.md), HS17-3;
@@ -4083,6 +4711,11 @@ document in brackets at the end of an entry is the one that raised it.
   lists and the re-parse disagree. [verification.md,
   privacy-and-security.md]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): refuse it. A finding in
+  kyubi's own output means that the cleaning failed, and the message
+  says so.
+
 - **Q388. Is a fixture automation session judged over the run, or at
   each request?** (Raised 2026-12-19 by Fable's second look,
   [HS-19](audits/2026-12-19-fable-second-look/HS-19.md), HS19-2;
@@ -4098,6 +4731,11 @@ document in brackets at the end of an entry is the one that raised it.
   flight is not counted yet either. Should a session that ever held such
   an account answer `NotFixtureSession` for the rest of the run?
   [verification.md, testing-and-automation.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): over the run: a session
+  that ever held an account outside the harness, or began to sign one
+  in, answers `NotFixtureSession` until it ends.
 
 - **Q389. Storage: a registry that does not open under a key that is
   there, and what a finished removal deletes.** (Raised 2026-12-19 by
@@ -4122,6 +4760,13 @@ document in brackets at the end of an entry is the one that raised it.
   since D480 keeps them sealed in the profile's entry of `windows.enc`,
   and an account that leaves the profile is taken out of them at once.)
   [privacy-and-security.md, accounts-and-crypto.md, verification.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (a) startup stops, as
+  built. A fresh registry would turn any wrong key into an empty list of
+  accounts, so the sentence in privacy-and-security.md is corrected. (b)
+  Clearing the rejected copies becomes a step of the plan, before the
+  registry entry goes.
 
 - **Q390. Screen capture: a broken settings file, and a failed call.**
   (Raised 2026-12-19 by Fable's second look,
@@ -4150,6 +4795,16 @@ document in brackets at the end of an entry is the one that raised it.
   try, or no message content drawn until the call succeeds?
   [verification.md, privacy-and-security.md, configuration.md]
 
+  *Answered by the user, 2026-12-23:* for (a), keep it as built:
+  accounts that do not use Tor stay offline until the file is repaired,
+  and every other security-ordered setting takes its safest value
+  ([D147](architecture.md#decision-records), accepted).
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): for (b): the notice stays
+  until a call succeeds, and kyubi tries again whenever the window is
+  shown or takes focus. The messages are drawn meanwhile.
+
 - **Q391. Pending invites: dropping a failed one, a retry that shares
   again, and the cause.** (Raised 2026-12-19 by Fable's second look,
   [HS-23-24](audits/2026-12-19-fable-second-look/HS-23-24.md), HS24-1
@@ -4173,6 +4828,13 @@ document in brackets at the end of an entry is the one that raised it.
   `ReportFailed`? The section's "Built" paragraph says the notice does
   not say which. [verification.md, accounts-and-crypto.md]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (a) yes, a failed
+  invitation can be dropped, which sends nothing. (b) No, keys known to
+  have gone through are not shared again. (c) Yes, "not known" is a
+  third value, and the text says that the invitation may have arrived.
+  (d) Yes, a class of cause that carries no identifier.
+
 - **Q392. May a cross-verification's key query leave when its comparison
   cannot succeed?** (Raised 2026-12-19 by Fable's second look,
   [HS-25](audits/2026-12-19-fable-second-look/HS-25.md), HS25-4;
@@ -4185,6 +4847,11 @@ document in brackets at the end of an entry is the one that raised it.
   need it, and whatever Q336 (a) adds (B having verified its own
   identity)? Nothing cross-verifies yet. [verification.md,
   accounts-and-crypto.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): no: the query leaves only
+  when the other account's own key is held and, as Q336 (a) asks, that
+  account has verified its identity.
 
 - **Q393. Which border marks the focused panel?** (Raised 2026-12-20,
   [D116](architecture.md#decision-records).) Today the focused tab
@@ -4234,6 +4901,13 @@ document in brackets at the end of an entry is the one that raised it.
   `secondary-shift-s`, the account's "send as"), keep
   `secondary-shift-a` for it in the composer alone, or give the account
   manager another chord? [ui-and-keyboard.md, accounts-and-crypto.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): a chord of its own, since
+  `secondary-shift-a` belongs to the account manager. The proposed
+  `secondary-shift-s` has opened the profile switcher since, so the
+  chord is picked among the free ones when "send as" is built; until
+  then the palette has it.
 
 - **Q396. Five readings of the identity colours' core.** (Raised
   2026-12-20 by the verus-specifier,
@@ -4353,6 +5027,10 @@ document in brackets at the end of an entry is the one that raised it.
   rule changes in one comparison.
   [verification.md §48](verification.md#48-identifier-escapes)
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): escape it, as recommended,
+  so that the drawn identifier holds no gap.
+
 - **Q402. What is the broadcast command called?** (Raised 2026-12-21,
   [plans/multi-room-send.md](plans/multi-room-send.md).) `/broadcast` or
   `/announce`, or another; `kyubi-core::announce` already names the
@@ -4363,9 +5041,9 @@ document in brackets at the end of an entry is the one that raised it.
   [plans/multi-room-send.md](plans/multi-room-send.md).) The
   recommendation was no. *Answered by the user, 2026-12-21
   ([D132](architecture.md#decision-records)):* flags may skip it
-  (`--group`, `--shown`, `--open`, in kyubi's terms until
-  [Q346](#for-the-user) settles the user-visible words), but not the
-  confirmation for more than one account unless that is turned off.
+  (`--group`, `--shown`, `--open`, which fit the words
+  [Q346](#for-the-user) settled on 2026-12-23), but not the confirmation
+  for more than one account unless that is turned off.
 
 - **Q404. What starts checked in the broadcast picker?** (Raised
   2026-12-21, [plans/multi-room-send.md](plans/multi-room-send.md).) The
@@ -4433,6 +5111,43 @@ document in brackets at the end of an entry is the one that raised it.
   outside ASCII and not followed by `U+FE0E` is drawn as emoji, decided
   in the verified core (EP-8).
 
+- **Q860. How large may a text file be to be shown?** (Raised 2026-12-23
+  with [D570](architecture.md#decision-records), as
+  [Q355](#for-the-user) asks it for images.) The card in the timeline
+  loads by itself a file whose event declares at most 256 KiB, and never
+  one whose event declares no size; the viewer fetches up to 4 MiB, and
+  a larger file is only saved. The sizes are the sender's statements,
+  and a download cannot be stopped at a limit yet, so a sender who
+  declares a small size can make kyubi download a large file without a
+  click, where `privacy.media.autoload` allows the preview; kyubi
+  refuses the body before it decodes it.
+  *Built so, and changed if answered otherwise:* another value changes
+  the two constants of `kyubi-core::text_file` and its lemma in values.
+  Are these the values? [verification.md, §124]
+
+- **Q861. Are the joiners and the variation selectors named in a text
+  file?** (Raised 2026-12-23 with the specification of
+  [D570](architecture.md#decision-records).) A text file names what
+  cannot be seen, `[U+202E]`, so that it cannot read otherwise than it
+  is. Left out are ZWNJ and ZWJ (U+200C, U+200D), which Persian and many
+  emoji are written with, and the variation selectors (U+180B to U+180D,
+  U+180F, U+FE00 to U+FE0F, U+E0100 to U+E01EF), which emoji and the
+  characters of some Japanese names are. The worm GlassWorm hid its code
+  in published VS Code extensions that way in October 2025, in runs of
+  U+E0100 to U+E01EF, which editors drew as nothing
+  ([Snyk](https://snyk.io/articles/defending-against-glassworm/), read
+  2026-12-23). *Built as (b), and changed if answered otherwise* (the
+  choice of the session that builds D570, after the audit of the
+  specification, 2026-12-23): (a) none of them is named. Or (b) each is
+  drawn only where writing uses it, and named elsewhere. A joiner is
+  drawn after a character from U+0600 on that is no joiner, so not
+  between Latin letters. A variation selector is drawn after a character
+  outside ASCII that is neither a selector nor a joiner, and U+FE0F in
+  the keycaps too (`1`, U+FE0F, U+20E3). A hidden run is seen, and
+  Persian, emoji and names stay as they are; a single selector after
+  each of many Chinese characters or emoji stays hidden. Or (c) all are
+  named. Recommended: (b). [verification.md, §124]
+
 - **Q420. How are one room's settings stored?** (Raised 2026-12-21,
   [plans/settings-scopes.md](plans/settings-scopes.md#options).) Sealed
   values with presets added later, sealed values only, presets only with
@@ -4470,6 +5185,11 @@ document in brackets at the end of an entry is the one that raised it.
   carried over silently.
   [plans/settings-scopes.md](plans/settings-scopes.md)
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): as recommended: stricter
+  values and those without an order carry over at once, and looser ones
+  are offered in one question.
+
 - **Q425. A room's or space's pinned parent that cannot be read.**
   (Raised 2026-12-22 by the specification of SR-23,
   [D147](architecture.md#decision-records).) A table's `settings_parent`
@@ -4490,6 +5210,10 @@ document in brackets at the end of an entry is the one that raised it.
   has no such order: a lost value of it makes nothing less safe.) Being
   built as recommended since 2026-12-22. [configuration.md,
   verification.md]
+
+  *Answered by the user, 2026-12-23:* the same holds for one room or
+  space, as part of the answer to Q390
+  ([D147](architecture.md#decision-records), accepted).
 
 - **Q440. An agent and the unredacted log copy.** Since
   [D155](architecture.md#decision-records) the ring holds the log's
@@ -4517,6 +5241,10 @@ document in brackets at the end of an entry is the one that raised it.
   stay, or should every drop on a dock join it as a tab? The
   recommendation is to keep it: a drop is aimed and shows the area it
   will take, unlike a key pressed in the wrong place.
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): it stays. The drop is
+  aimed and shows the area it will take.
 
 - **Q460. Does the navigator's Rooms tab still list direct messages?**
   (Raised 2026-12-21, [D176](architecture.md#decision-records).) Since
@@ -4567,6 +5295,9 @@ document in brackets at the end of an entry is the one that raised it.
   recommended, picked by an agent while both are being built. The user
   has not answered and may still take them out. [milestones.md]
 
+  *Answered by the user, 2026-12-23*
+  ([D820](architecture.md#decision-records)): yes.
+
 - **Q480. Does the account's own image stay shown once it is sent?**
   (Raised 2026-12-21 by the second audit of the image previews' spec,
   numbered past those in use on other branches.) An upload still being
@@ -4586,6 +5317,11 @@ document in brackets at the end of an entry is the one that raised it.
   its message is sent looks like a failure. (b) needs a new fact in
   `preview_fetch`'s input and a change of PI-8.
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (b): the account's own
+  image stays shown while its own store holds it, up to 64 MiB. Showing
+  it sends nothing.
+
 - **Q481. Two own accounts that show one room fetch its images
   together.** (Raised 2026-12-22 by the review of the image previews.)
   When two accounts' panels show the same room, each account fetches a
@@ -4600,6 +5336,13 @@ document in brackets at the end of an entry is the one that raised it.
   The recommendation is (a) while two accounts in one room already show
   themselves by reading it at the same time.
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (b), the more private one,
+  against the recommendation above. An image loads by itself only for
+  the account whose panel has the focus; the other account waits until
+  its panel is focused. A click still loads it at once. Avatars stay as
+  they are.
+
 - **Q482. An image that is not encrypted in an encrypted room.** (Raised
   2026-12-21, numbered past those in use on other branches.) An
   encrypted message can name its image by a plain `url`. The homeserver
@@ -4613,6 +5356,21 @@ document in brackets at the end of an entry is the one that raised it.
   (c) wait for a click. The recommendation is (a), which leaves the spec
   as it is and is the shell's to draw; (c) needs a new input to
   `preview_fetch`.
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (a): the image is shown
+  with a mark that says it is not encrypted.
+
+- **Q980. A setting not to ask for replied-to messages.** Since D690
+  Kyubi asks the account's own homeserver for the message that a reply
+  on screen answers, when this device does not have it. That tells the
+  homeserver, and nobody else, that the reply was on screen at about
+  that time. Loading a page of messages does not say which of them were
+  looked at; the read receipt says it for a room's newest message, also
+  when it is private. Should there be a setting that leaves such a quote
+  at "not loaded" until one presses a button? Recommended: no setting
+  until somebody asks for one, since the homeserver already learns which
+  rooms are open and what is read to the end. Built without it.
 
 - **Q470. A line above the unread messages.** matrix-sdk-ui can put a
   read marker among a timeline's rows, and since D185 it does, because
@@ -4660,6 +5418,13 @@ document in brackets at the end of an entry is the one that raised it.
   Should it take one, asking first as a reply does (D80)? Raised
   2026-12-22 from the audit's P-7. [features-and-mscs.md, Polls]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the poll says beside the
+  tally that some of its events could not be read. A vote asks first
+  only where the unread event is the user's own. A poll that only
+  another account's keys decrypt takes a vote after the question a reply
+  asks (D80).
+
 - **Q621. Should a send wait as long as the server asks?** After a
   recoverable send error the actor waits D320's own delay, 1–2 s at
   first and 30–60 s at most, whatever the server said. A rate-limited
@@ -4672,6 +5437,10 @@ document in brackets at the end of an entry is the one that raised it.
   at 60 s. Raised 2026-12-22 by the specification of component 99.
   [architecture.md, D320]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): yes, the longer of the two
+  waits, 60 seconds at most.
+
 - **Q730. Should the inbox remember messages over a restart?** (Raised
   2026-12-22 with [D430](architecture.md#decision-records).) The inbox
   keeps what notified in memory only, so after a restart a room that was
@@ -4681,6 +5450,10 @@ document in brackets at the end of an entry is the one that raised it.
   memory, and look for the mentions of an unread room in the event cache
   instead, which already holds them. [ui-and-keyboard.md]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): in memory only, as
+  recommended.
+
 - **Q412. Which profile does launch start?** (Raised 2026-12-21,
   [plans/profile-switcher.md](plans/profile-switcher.md).) Under D134
   launch activates one profile. Always the one last shown, or also a
@@ -4688,6 +5461,11 @@ document in brackets at the end of an entry is the one that raised it.
   *Proposed 2026-12-22 ([D241](architecture.md#decision-records)):*
   `kyubi --profile`, then `application.start_profile`, `last` by
   default.
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): as proposed there
+  ([D241](architecture.md#decision-records)): the profile shown last,
+  unless a setting or the command line names one.
 
 - **Q413. Are delays within a profile on by default?** (Raised
   2026-12-21, plans/profile-switcher.md.)
@@ -4705,6 +5483,10 @@ document in brackets at the end of an entry is the one that raised it.
   each profile's place is drawn by itself, so two profiles stop in the
   same millisecond once in about 10,000 quits of ten seconds.
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): as proposed there: one
+  profile at a time with random gaps, ten seconds at most in all.
+
 - **Q415. Two active profiles that share an address.** (Raised
   2026-12-21, plans/profile-switcher.md.) Accounts of two profiles that
   reach their homeservers from the same address (both `direct`, or one
@@ -4713,10 +5495,18 @@ document in brackets at the end of an entry is the one that raised it.
   activated beside an active one it shares a route with, and refuses
   nothing.
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): as proposed there: kyubi
+  says so and refuses nothing.
+
 - **Q416. What is "most recently activated"?** (Raised 2026-12-21,
   plans/profile-switcher.md.) *Proposed 2026-12-22 (D241):* the profile
   last shown, since it is the one the user left the app in, not the one
   last activated from inactive.
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): as proposed there: the
+  profile shown last.
 
 - **Q640. Does a mention get through a timed mute or quiet hours?**
   (Raised 2026-12-22 with
@@ -4726,6 +5516,30 @@ document in brackets at the end of an entry is the one that raised it.
   Other clients differ: a muted Discord channel still marks a mention.
   The other reading is a setting, `notifications.mentions_break_quiet`,
   off by default. Recommended: leave it as built until it is missed.
+  [accounts-and-crypto.md] *Answered by the owner, 2026-12-23:* no, and
+  no setting for it. The levels of
+  [D500](architecture.md#decision-records) cover the wish: a mute, timed
+  or not, is silent for mentions too, and who wants them chooses
+  "Mentions and keywords".
+
+- **Q790. Do direct messages notify of everything by default?** (Raised
+  2026-12-23 with [D500](architecture.md#decision-records).) The owner
+  asked for one level for every room, "Mentions and keywords" where
+  nothing is set. Taken word for word, a direct message would then not
+  notify unless it names the user. As built, direct rooms have a default
+  of their own, `notifications.direct_level`, set to "All messages"; set
+  to `same`, they follow the one level. The price: a space whose level
+  is "Mute" does not mute its direct messages. An account's does
+  ([D504](architecture.md#decision-records)). Recommended: keep it.
+  [configuration.md]
+
+- **Q791. Should a room's level reach the user's other clients?**
+  (Raised 2026-12-23 with [D500](architecture.md#decision-records).) As
+  built, a level holds in kyubi alone and the homeserver is told
+  nothing. Kyubi could also write a room's own level as a push rule, so
+  that a phone follows it. The homeserver then learns it, a space's or a
+  profile's level still would not reach the phone, and two places could
+  disagree. Recommended: leave it until it is missed.
   [accounts-and-crypto.md]
 
 - **Q580. Does an invitation raise a notification?** (Raised 2026-12-22
@@ -4756,6 +5570,10 @@ document in brackets at the end of an entry is the one that raised it.
   previews off in the event that failed, and a click still loads the
   image. [configuration.md, m.media_preview_config]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (a): it counts as `off`,
+  and a click still loads the image.
+
 - **Q690. A keyring that forgets.** (Raised 2026-12-22 with
   [D392](architecture.md#decision-records).) Kyubi asks for a passphrase
   only where no keyring opens. On a live system such as Tails a Secret
@@ -4769,6 +5587,19 @@ document in brackets at the end of an entry is the one that raised it.
   ([the plan](plans/on-device-data-security.md)), with a line in the
   documentation; a guess about the system would be wrong on the next
   one. Someone with Tails should first try what happens.
+
+- **Q870. Should kyubi download the account's own pictures to check them
+  for metadata?** (Raised 2026-12-23 with
+  [D581](architecture.md#decision-records).) The timeline mostly has a
+  thumbnail, which carries none. (a) Yes, once each, slowly and up to 8
+  MiB: the warning then reaches photos sent from other clients, and the
+  homeserver sees whole files fetched that were only drawn small, which
+  can help it to recognise kyubi. (b) No, look only at files that are
+  here anyway: nothing more is seen, and most such photos are never
+  checked. *Answered by the user, 2026-12-23:* (b), with the download as
+  a button in the privacy dashboard. `privacy.media.check_own` is
+  `downloaded` by default, and kyubi downloads nothing by itself only to
+  check it. The button is not built yet ([TODO.md](../TODO.md)).
 
 - **Q770. Which other moderation acts count as ones the account cannot
   take back?** (Raised 2026-12-22 with
@@ -4784,6 +5615,9 @@ document in brackets at the end of an entry is the one that raised it.
   a warning that comes often is not read. Built that way
   ([verification.md §115](verification.md#115-moderation)).
   [architecture.md, D470]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): no, as built.
 
 - **Q631. Where does a thread go when its split does not fit?** (Raised
   2026-12-22 with [D330](architecture.md#decision-records).) The first
@@ -4804,6 +5638,9 @@ document in brackets at the end of an entry is the one that raised it.
   what is shown there. Recommended: (a). [ui-and-keyboard.md, Threads
   beside their timeline]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (a), as built.
+
 - **Q632. Which tab is active after a merge?** (Raised 2026-12-22 by the
   [one-time audit](audits/2026-12-16-core-specs/L1.md), L1-12.)
   `merge(group, into)` moves all of `group`'s tabs after `into`'s active
@@ -4819,6 +5656,10 @@ document in brackets at the end of an entry is the one that raised it.
   is pressed in the group that goes. [ui-and-keyboard.md, Edit
   operations]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (b), as built
+  ([D331](architecture.md#decision-records)).
+
 - **Q633. Does a preview expand the collapsed group it lands in?**
   (Raised 2026-12-23 by the audit of the layout's frozen specification,
   D89.) An open puts its tab in front of the group it lands in and
@@ -4831,6 +5672,10 @@ document in brackets at the end of an entry is the one that raised it.
   it reveals an open room. Recommended: (b): the user asked to look at
   the room, and collapsing the group again is one key.
   [ui-and-keyboard.md, Preview panels]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (b): a preview expands the
+  group it lands in.
 
 - **Q634. May a preview take the front of the group the user is in?**
   (Raised 2026-12-23 by the same audit.) A preview leaves focus where it
@@ -4847,6 +5692,11 @@ document in brackets at the end of an entry is the one that raised it.
   Recommended: (b), since only a key that asks for the room should send
   its receipts. The default target avoids the navigator's own group for
   the same reason. [ui-and-keyboard.md, Preview panels]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (b): the navigator stays
+  in front, the room's tab stands behind it, and the status line says
+  so. No receipt leaves for a room that was only previewed.
 
 - **Q920. What becomes of an account whose database is gone beside a
   copy of it?** (Raised 2026-12-23 by the audits of component 130,
@@ -4867,6 +5717,10 @@ document in brackets at the end of an entry is the one that raised it.
   there. [verification.md, Encrypted databases; privacy-and-security.md,
   The SDK's databases]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (a), as built. The offer
+  of (c) is made only if the fault is ever seen.
+
 - **Q560. A long run of one person's messages.** Since
   [D264](architecture.md#decision-records) a message that follows one of
   the same person within five minutes has no name of its own. Each is
@@ -4879,6 +5733,9 @@ document in brackets at the end of an entry is the one that raised it.
   a screen reader, and scrolling up finds the name. Ending a run after a
   fixed time is a small change to MH-2; the name at the top is the
   shell's alone. [ui-and-keyboard.md, The timeline]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): neither, for now.
 
 ## Settled by a test or prototype
 
@@ -4930,9 +5787,10 @@ document in brackets at the end of an entry is the one that raised it.
   property test on this in seven of eight runs of 256 cases. The pinned
   inputs and outputs, what the spike covered and what it did not are in
   [research/yaml-lossless-editing.md](research/yaml-lossless-editing.md).
-  The reader is serde-saphyr with YAML 1.2 Core booleans: bare `on`,
-  `off`, `yes` and `no` are strings. Reader and editor agreement no
-  longer matters and was not tested systematically. What follows for the
+  A later yaml-edit is the upstream wait `yaml-edit-indentation`. The
+  reader is serde-saphyr with YAML 1.2 Core booleans: bare `on`, `off`,
+  `yes` and `no` are strings. Reader and editor agreement no longer
+  matters and was not tested systematically. What follows for the
   manifest and for `settings.new_file_format` is Q118.
   *Revised by the owner, 2026-12-01 (D40):* the failures change
   formatting, not meaning, so YAML is editable after all, under a weaker
@@ -5918,7 +6776,9 @@ document in brackets at the end of an entry is the one that raised it.
   only: `set-value` cannot write text, because `accesskit_atspi_common`
   0.19.1 implements no AT-SPI `EditableText`, which xa11y-linux 0.16.2
   writes through (both read in the locked source, 2026-12-03); the Linux
-  tier types the value through the keymap instead.
+  tier types the value through the keymap instead. GPUI's main branch is
+  on accesskit_unix 0.24, whose `accesskit_atspi_common` has it (read
+  2026-12-23; upstream wait `accesskit-editable-text`).
 
 - **Q90.** Do GitHub's Windows runners allow `auditpol` and firewall
   changes, and do Filtering Platform events 5156 and 5157 record
@@ -6141,7 +7001,9 @@ document in brackets at the end of an entry is the one that raised it.
   L874–892). How long does it take, and does it complete, for a backup
   of realistic size against tuwunel; and how does kyubi notice a failed
   download through the public API, to retry it room by room with
-  `download_room_keys_for_room`? [accounts-and-crypto.md]
+  `download_room_keys_for_room`? 0.21.0 has the same comment (read
+  2026-12-23; upstream wait `sdk-backup-download`).
+  [accounts-and-crypto.md]
 
 - **Q125. Late in-room verification events.** In the T1a test
   `sas_verification_between_two_users_verifies_both_identities` (tuwunel
@@ -6272,9 +7134,9 @@ document in brackets at the end of an entry is the one that raised it.
     calling `a11y_update_window_bounds` (or bounding its root node), or
     an Orca that does not clip by an unhelpful rectangle. GPUI's main
     branch bounds its root node since (read 2026-12-22), and the pin,
-    0.3.0, does not, so this waits for the next release
-    ([TODO.md](../TODO.md#accessibility)). No code depends on this
-    answer, so it has no D-record.
+    0.3.0, does not, so this waits for the next release, upstream wait
+    `gpui-root-bounds` ([TODO.md](../TODO.md#accessibility)). No code
+    depends on this answer, so it has no D-record.
 
 - **Q371. Does matrix-sdk 0.20.0 keep a stale reason for an event the
   account's own client later refuses, and does `Room::decrypt_event`
@@ -6337,11 +7199,13 @@ document in brackets at the end of an entry is the one that raised it.
 
 ## Waiting on upstream
 
-- **Q6. arti in process.** arti main widened its `rusqlite` range on
-  2026-11-26. Once that is released, kyubi *could* embed arti in the GUI
-  process. D5 keeps the helper anyway, because of arti's `exit(1)` on an
-  obsolete consensus (arti issue #1932). Revisit when that issue is
-  closed.
+- **Q6. arti in process.** arti 0.49.0 of 2026-12-01 takes `rusqlite`
+  below 0.43, so kyubi *could* embed arti in the GUI process, also with
+  the rusqlite 0.43 of matrix-sdk 0.21 (both are on libsqlite3-sys
+  0.40). The helper stays, because of arti's `exit(1)` on an obsolete
+  consensus (arti issue #1932;
+  [D761](architecture.md#decision-records)). Revisit when that issue is
+  closed (upstream wait `arti-exit`).
 
 - **Q15. An in-memory room-key export and import API.** matrix-sdk
   exposes only file-based `export_room_keys` and `import_room_keys` on
@@ -6371,28 +7235,35 @@ document in brackets at the end of an entry is the one that raised it.
   `org.matrix.msc3381.poll.*`; stable `m.poll.start` becomes
   `MsgLikeKind::Other`. Until it aggregates stable polls, the polls
   module sends unstable identifiers and aggregates stable responses
-  itself. [features-and-mscs.md]
+  itself (upstream wait `sdk-stable-polls`). 0.21.0 is the same (read
+  2026-12-23). [features-and-mscs.md]
 
 - **Q64. Device authorization grant.** matrix-sdk 0.20 has no public API
   to log in with the OAuth device authorization grant (MSC4341, spec
   v1.18); `request_device_authorization` is private and used only by QR
-  login. [features-and-mscs.md]
+  login. matrix-sdk 0.21.0 of 2026-12-17 has one,
+  `OAuth::login_with_device_code` (read 2026-12-23), so this waits only
+  for the bump (upstream wait `sdk-device-code`). [features-and-mscs.md]
 
 - **Q65. MatrixRTC event types in ruma.** ruma-events 0.36 has only
   `m.rtc.notification` and `m.rtc.decline`, so a calls module defines
   its own `EventContent` types until ruma adds `m.rtc.member`,
-  `m.rtc.slot` and `m.rtc.encryption_key`. [features-and-mscs.md]
+  `m.rtc.slot` and `m.rtc.encryption_key` (upstream wait
+  `ruma-rtc-events`). [features-and-mscs.md]
 
 - **Q66. `LiveRegion` in a pinned gpui-component.** It exists on
   gpui-kit main but not in gpui-component 0.11.0 or gpui-base 0.11.0.
   Until a pinned release has it, kyubi carries its own announcer built
-  on `Element::a11y_role` and `write_a11y_info`. [ui-and-keyboard.md,
-  gpui skill]
+  on `Element::a11y_role` and `write_a11y_info`. The pinned
+  gpui-component 1.0.0 has it (`src/live_region.rs`, read 2026-12-23),
+  so what is left is to try it in place of the announcer (upstream wait
+  `gpui-component-live-region`). [ui-and-keyboard.md, gpui skill]
 
 - **Q80. LiveKit's client fields.** LiveKit's signalling sends the OS,
   OS version and device model. Will upstream accept a way to suppress
-  them, or must kyubi fork its signalling crate?
-  [research/privacy-third-party-egress.md]
+  them, or must kyubi fork its signalling crate? `livekit-signaling`
+  0.4.3 still sends them (read 2026-12-23; upstream wait
+  `livekit-client-fields`). [research/privacy-third-party-egress.md]
 
 - **Q123. MSC4268 bundles under exclude-insecure-devices.** With
   `encryption.receive_from` at its default `cross-signed-or-legacy`, an
@@ -6418,8 +7289,10 @@ document in brackets at the end of an entry is the one that raised it.
   promise history. *Since D135 (2026-12-21)* `encryption.receive_from`
   defaults to `any-device`, under which the check above lets the bundle
   in (read in `olm/account.rs`, not tested); the question stands for an
-  account set to `cross-signed-or-legacy` or `cross-signed`.
-  [accounts-and-crypto.md, Route 1]
+  account set to `cross-signed-or-legacy` or `cross-signed` (upstream
+  wait `sdk-history-bundle`; matrix-sdk-crypto 0.21.0 is the same, and
+  matrix-rust-sdk's issue 5770 describes it, open since 2025-10-10, read
+  2026-12-23). [accounts-and-crypto.md, Route 1]
 
 - **Q124. A verification request in a new DM room.**
   `UserIdentity::request_verification` sends its request into the DM
@@ -6542,7 +7415,8 @@ document in brackets at the end of an entry is the one that raised it.
   room without a subscription loses verification messages, and the
   member reload after a `limited` response rotates the key. Adding
   kyubi's trace to #7490 would be an outward post and waits for the
-  owner. [accounts-and-crypto.md, Verification]
+  owner. They are the upstream wait `sdk-late-verification`.
+  [accounts-and-crypto.md, Verification]
 
 - **Q314. Split dividers through UI Automation.** AccessKit reports a
   `Splitter`'s RangeValue as read-only, so on Windows no UIA client can
@@ -6564,12 +7438,13 @@ document in brackets at the end of an entry is the one that raised it.
   both ways. Upstream has it as
   [AccessKit #866](https://github.com/AccessKit/accesskit/issues/866)
   (open, filed 2026-11-18, a one-line fix proposed with tests, no pull
-  request as of 2026-12-14). Until it is fixed and reaches `gpui-pre`,
-  the keyboard (`ctrl-w <`, `>`, `-`, `+`) and AT-SPI move a divider,
-  and a UIA automation client cannot (Narrator, which goes through the
-  same pattern, presumably neither *[inferred, untested]*); the `a11y`
-  tier's contract test expects the refusal on Windows
-  (`UIA_E_INVALIDOPERATION`, weights unchanged) and fails once a step
-  goes through. Wait for the release, patch `accesskit_consumer`
-  meanwhile (a `[patch.crates-io]` entry, which needs a D-record), or
-  something else? [ui-and-keyboard.md, testing-and-automation.md]
+  request as of 2026-12-14; upstream wait `accesskit-splitter`). Until
+  it is fixed and reaches `gpui-pre`, the keyboard (`ctrl-w <`, `>`,
+  `-`, `+`) and AT-SPI move a divider, and a UIA automation client
+  cannot (Narrator, which goes through the same pattern, presumably
+  neither *[inferred, untested]*); the `a11y` tier's contract test
+  expects the refusal on Windows (`UIA_E_INVALIDOPERATION`, weights
+  unchanged) and fails once a step goes through. Wait for the release,
+  patch `accesskit_consumer` meanwhile (a `[patch.crates-io]` entry,
+  which needs a D-record), or something else? [ui-and-keyboard.md,
+  testing-and-automation.md]

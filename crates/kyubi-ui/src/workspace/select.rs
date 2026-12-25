@@ -75,6 +75,8 @@ pub(super) struct FrameKeys {
     answers: super::questions::AnswerKeys,
     /// The keys the status bar names, each with what it leads to.
     hints: Vec<(SharedString, Lead)>,
+    /// The mode and the keys that wait, with Vim's keys.
+    vim: super::vim::Shown,
 }
 
 impl FrameKeys {
@@ -133,6 +135,11 @@ impl FrameKeys {
     /// The shortcut of the window bar's switcher field.
     pub(super) fn switcher(&self) -> Option<SharedString> {
         self.switcher.clone()
+    }
+
+    /// What the status bar shows of Vim's modes.
+    pub(super) fn vim(&self) -> &super::vim::Shown {
+        &self.vim
     }
 
     /// The keys the status bar names, each with what it leads to.
@@ -209,6 +216,16 @@ impl Workspace {
                         }
                     }
                 }
+                PanelKind::Thread(..) => {
+                    for (name, button) in RowButton::ALL {
+                        let keys_of = button
+                            .action(cx)
+                            .and_then(|action| shortcut(&*action, handle, window, cx));
+                        if let Some(text) = keys_of {
+                            keys.row_buttons.insert((p, name), text);
+                        }
+                    }
+                }
                 PanelKind::Settings(_) => {
                     let action = crate::settings_editor::FocusSearch;
                     if let Some(text) = shortcut(&action, handle, window, cx) {
@@ -242,6 +259,7 @@ impl Workspace {
             keys.switcher = shortcut(&crate::actions::switcher::Open, handle, window, cx);
         }
         keys.hints = self.leads_now(window, cx);
+        keys.vim = self.vim_shown(window, cx);
         keys
     }
 

@@ -14,6 +14,7 @@ use eyeball_im::VectorDiff;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::knocking::{Outcome, WayIn};
 use kyubi_core::layout::OpenKind;
+use kyubi_core::levels::{Level, LevelFrom, RoomLevel};
 use kyubi_core::moderation::Act;
 use kyubi_core::notify::{ContentLevel, NotifySettings};
 use kyubi_core::quiet::QuietHours;
@@ -478,7 +479,7 @@ fn person(user: u64) -> Person {
     }
 }
 
-fn asking(people: &[u64], start: bool, muted: bool) -> RoomRequests {
+fn asking(people: &[u64], start: bool) -> RoomRequests {
     RoomRequests {
         room: HOME,
         shared: 70,
@@ -508,7 +509,6 @@ fn asking(people: &[u64], start: bool, muted: bool) -> RoomRequests {
                 from_own_accounts: false,
                 encrypted_text: false,
                 show_room: true,
-                muted,
                 do_not_disturb: false,
             },
             hours: QuietHours {
@@ -522,6 +522,12 @@ fn asking(people: &[u64], start: bool, muted: bool) -> RoomRequests {
     }
 }
 
+/// The levels an account tells of: that of the room at home.
+fn levels(level: Level) -> AccountEvent {
+    let from = LevelFrom::Room;
+    AccountEvent::Levels(vec![(HOME, RoomLevel { level, from })])
+}
+
 /// What a start finds and what comes in a muted room is counted and brings
 /// no notification; somebody new brings one that names nobody, and no
 /// second one comes until the user has seen the list.
@@ -529,11 +535,13 @@ fn asking(people: &[u64], start: bool, muted: bool) -> RoomRequests {
 fn a_notification_comes_once_until_the_user_looks(cx: &mut TestAppContext) {
     const TEXT: &str = "Someone asks to join a room";
     let mut w = Window::new(cx);
-    w.told(AccountEvent::Requests(asking(&[1], true, false)));
+    w.told(AccountEvent::Requests(asking(&[1], true)));
     assert_eq!(w.requests()[0].people, [1]);
     assert_eq!(w.posted(), None, "a start brings none");
-    w.told(AccountEvent::Requests(asking(&[2, 1], false, true)));
+    w.told(levels(Level::Mute));
+    w.told(AccountEvent::Requests(asking(&[2, 1], false)));
     assert_eq!(w.posted(), None, "a muted room brings none");
+    w.told(levels(Level::Mentions));
     assert_eq!(w.requests()[0].total, 2);
 
     // The tests' process posts none to the system, and counts it.
@@ -542,10 +550,10 @@ fn a_notification_comes_once_until_the_user_looks(cx: &mut TestAppContext) {
         posted + withheld
     };
     let before = count(&mut w);
-    w.told(AccountEvent::Requests(asking(&[3, 2, 1], false, false)));
+    w.told(AccountEvent::Requests(asking(&[3, 2, 1], false)));
     assert_eq!(w.posted(), Some((TEXT.to_owned(), String::new())));
     assert_eq!(count(&mut w), before + 1);
-    w.told(AccountEvent::Requests(asking(&[4, 3, 2, 1], false, false)));
+    w.told(AccountEvent::Requests(asking(&[4, 3, 2, 1], false)));
     assert_eq!(count(&mut w), before + 1, "one until the user looks");
 
     // The notification opens the list, and seeing it is the look, once the
@@ -558,13 +566,13 @@ fn a_notification_comes_once_until_the_user_looks(cx: &mut TestAppContext) {
         .update(w.cx, |ws, _| ws.shown_membership(ws.layout.focused_panel()));
     assert_eq!(shows, Some(members::Membership::Asking));
     w.open(HOME);
-    w.told(AccountEvent::Requests(asking(&[5, 4, 3], false, false)));
+    w.told(AccountEvent::Requests(asking(&[5, 4, 3], false)));
     assert_eq!(count(&mut w), before + 2);
     w.workspace.update(w.cx, |ws, _| ws.looked_at_requests());
-    w.told(AccountEvent::Requests(asking(&[6, 5, 4, 3], false, false)));
+    w.told(AccountEvent::Requests(asking(&[6, 5, 4, 3], false)));
     assert_eq!(count(&mut w), before + 3, "the inbox is a look too");
 
-    w.told(AccountEvent::Requests(asking(&[], false, false)));
+    w.told(AccountEvent::Requests(asking(&[], false)));
     assert_eq!(w.requests().len(), 0);
 }
 
@@ -573,7 +581,7 @@ fn a_notification_comes_once_until_the_user_looks(cx: &mut TestAppContext) {
 #[gpui::test]
 fn requests_are_answered_as_people_are_acted_on(cx: &mut TestAppContext) {
     let mut w = Window::new(cx);
-    w.told(AccountEvent::Requests(asking(&[1, 2], false, false)));
+    w.told(AccountEvent::Requests(asking(&[1, 2], false)));
     let answer = |w: &mut Window<'_>, act, users: &[u64]| {
         let people: Vec<_> = users.iter().map(|user| (HOME, UserKey(*user))).collect();
         w.workspace.update_in(w.cx, |ws, window, cx| {
@@ -594,7 +602,7 @@ fn requests_are_answered_as_people_are_acted_on(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_members_view_shows_the_reason(cx: &mut TestAppContext) {
     let mut w = Window::new(cx);
-    w.told(AccountEvent::Requests(asking(&[1], true, false)));
+    w.told(AccountEvent::Requests(asking(&[1], true)));
     w.workspace.update_in(w.cx, |ws, window, cx| {
         ws.open_requests(0, HOME, window, cx);
     });
