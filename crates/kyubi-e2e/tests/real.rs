@@ -379,6 +379,8 @@ impl Kyubi {
                 | AccountEvent::Typing { .. }
                 | AccountEvent::RedactRights { .. }
                 | AccountEvent::Held { .. }
+                | AccountEvent::IdentityNotice { .. }
+                | AccountEvent::OwnIdentity { .. }
                 | AccountEvent::SpaceChildren(_)
                 | AccountEvent::SpaceSettings { .. }
                 | AccountEvent::Levels(_)

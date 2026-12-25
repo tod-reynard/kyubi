@@ -3514,6 +3514,18 @@ is proposed:*
   until the next start once the account has left the room. A value that
   does not open is read as no drafts, and the next write replaces it. It
   goes with the store when the account is removed.
+- **The owed verifications** (2026-12-25,
+  [D873](architecture.md#decision-records),
+  `kyubi_matrix::account::identities`): the user IDs of the people the
+  user asked to verify again after their identity changed, until they
+  are verified, are one sealed value of the same kind. A value that does
+  not open is *not* read as none: the account then holds back what is
+  encrypted, and says that it could not read them.
+  **Reviewed for what leaves the machine:** nothing new does. The notice
+  is worked out from the account's own store, dismissing it or going on
+  without is told to nobody, and the member list it needs is the one the
+  SDK asks for before it encrypts. Only the user's own press sends a
+  verification request, to the person alone.
 - **The registry.** `Registry::load` reports a file that does not open
   or parse as `Unreadable`, never as empty, so the caller can keep it
   aside.

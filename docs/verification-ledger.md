@@ -61862,10 +61862,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Trusted assumptions added**: none.
 
-- **Spec review**: as in the earlier entry. The verus-auditor read the
-  first freeze; the second, which this entry proves, has not been
-  audited. On the high-stakes list; the owner has not read the top-level
-  statements.
+- **Spec review**: as in the earlier entry for the first freeze. The
+  second, which this entry proves, was audited by the verus-auditor
+  (`claude-fable-5-2`, `high`) the same day. No wrong rule, two
+  weaknesses and two doubts, and none changed a clause: that a person
+  whose identity is absent leaves no earlier reading, and that an old
+  key which returns may have a new number, are readings 16 and 17 of
+  section 155; that remembering a key at the first reading may write an
+  older one back is listed under *Not proved*. On the high-stakes list;
+  the owner has not read the top-level statements.
 
 - **Upgrade breakage**: none yet.
 

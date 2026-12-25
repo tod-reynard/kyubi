@@ -293,6 +293,10 @@ pub enum CryptoError {
         "no direct chat is shared with that user yet: start one, and ask once they have joined"
     )]
     NoDirectRoom,
+    /// The identity the user answered about, or how the person stands, is
+    /// another one by now; nothing was done.
+    #[error("their identity has changed again since: look at what is said of it now")]
+    IdentityMoved,
     /// No such verification flow.
     #[error("the verification is not known")]
     UnknownFlow,

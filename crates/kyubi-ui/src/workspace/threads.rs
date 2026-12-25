@@ -2941,6 +2941,7 @@ impl Workspace {
                     editing: self.edits.editing(panel.raw()).map(|k| k.0),
                     deletion: self.deletion_snap(panel.raw(), cx),
                     unsent: self.held_snap(panel.raw()),
+                    identity: self.identity_snap(panel.raw()),
                     completion: self.completion_snap(panel.raw()).map(Box::new),
                     vim: self.vim_state(panel, cx).map(Into::into),
                     command: self.command_snap(panel, cx).map(Box::new),

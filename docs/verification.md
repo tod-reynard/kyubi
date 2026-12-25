@@ -36683,16 +36683,22 @@ proved:
     is nothing to say, needs no step before it: the SDK refuses nothing
     for them, and nothing is owed.
 16. **An identity that the store no longer has** ends nothing that is
-    owed. Nothing is said about the person meanwhile.
+    owed. Nothing is said about the person meanwhile, and once it is
+    back it counts as read for the first time.
+17. **The number of a key** may be a new one when an old key returns. An
+    answer given to the key's first showing then does nothing, which
+    errs on the side of asking again.
 
 **Not proved.** What the shell supplies, above. That a verified person's
 key is remembered where the app ends, or the write fails, before it is
 written: the next start's first reading makes up for it, unless the
 account's own identity was reset or the person's key changed in between.
-That a key which changes between the check and the sending is noticed:
-matrix-sdk asks for changed keys as it sends, and refuses under the
-default value alone. That a message already in the send queue is checked
-again
+That remembering a key, which writes the person back whole, never
+overwrites a key that a sync brought in between the reading and the
+writing: matrix-sdk has no call that does both as one. That a key which
+changes between the check and the sending is noticed: matrix-sdk asks
+for changed keys as it sends, and refuses under the default value alone.
+That a message already in the send queue is checked again
 ([Which strategy](accounts-and-crypto.md#when-somebodys-identity-changes)).
 matrix-sdk refuses one under the default value while the person is
 broken or lapsed, but no longer once a new verification is owed: what

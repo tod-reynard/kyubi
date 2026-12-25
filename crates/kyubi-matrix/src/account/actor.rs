@@ -27,6 +27,7 @@ use std::time::Duration;
 use eyeball_im::VectorDiff;
 use futures_util::StreamExt as _;
 use kyubi_core::attachment::Unstrippable;
+use kyubi_core::identity_change::Seen;
 use kyubi_core::identity_reset::OwnKeysInput;
 use kyubi_core::invite::{self, InviteAction, InviteInput, PendingInvites};
 use kyubi_core::key_verification::{self, FlowAction, Party, RequestPermit, RequestStep};
@@ -85,6 +86,7 @@ use super::file_facts::{FileAnswer, FileLooks, FileWant};
 use super::filter::{self, TimelineClaims};
 use super::focused::{FocusCommand, FocusEvent, FocusTarget, Focused};
 use super::held::{self, Held, HeldSends};
+use super::identities::{Identities, IdentityCommand, IdentityNotice};
 use super::identity_reset::{self, RecoveryAct, ResetMove, ResetReport};
 use super::image_packs::{ImagePack, PackImage, Packs};
 use super::late;
@@ -414,6 +416,9 @@ pub enum Command {
     RequestMemberVerification {
         /// The other user, as the actor interned them.
         user: UserKey,
+        /// The identity a notice showed, where the user asks from one
+        /// (D870): nothing is sent where it is another one by now.
+        shown: Option<Seen>,
         /// Answered with the flow once the request is sent.
         done: oneshot::Sender<FlowOutcome>,
     },
@@ -768,6 +773,9 @@ pub enum Command {
     Pins(PinCommand),
     /// Open or close an event-focused timeline (D68, `super::focused`).
     Focus(FocusCommand),
+    /// Settle what was said of somebody's changed identity, or of the
+    /// account's own (D870, D872, `super::identities`).
+    Identities(IdentityCommand),
     /// A member-list command, for the members view (`super::members`):
     /// follow a room's member list, read it again, stop, or find a
     /// member's direct room.
@@ -1056,6 +1064,19 @@ pub enum AccountEvent {
         room: RoomKey,
         /// What holds it back.
         held: Option<Held>,
+    },
+    /// What an opened room says of its members' identities changed (D870).
+    IdentityNotice {
+        /// The room.
+        room: RoomKey,
+        /// What it says.
+        notice: Option<IdentityNotice>,
+    },
+    /// Whether the account's own identity was replaced by one this device
+    /// does not trust (D872) changed; it was not before the first of these.
+    OwnIdentity {
+        /// Whether it is.
+        replaced: bool,
     },
     /// The joined spaces and the rooms the account knows that each lists as
     /// a direct child, when first read and when the space graph changes:
@@ -2029,6 +2050,15 @@ pub async fn start_prepared(
         made: HashSet::new(),
     };
     let held_watch = tokio::spawn(watch.run().instrument(span.clone()));
+    // Whose identity changed (D870), from before the first sync on.
+    let (identities, watch) = Identities::new(
+        client.clone(),
+        keys.clone(),
+        options.send_to,
+        events.clone(),
+        Arc::clone(&thread_key),
+    );
+    tasks.push(tokio::spawn(watch.run().instrument(span.clone())));
     // Encryption: the recovery, backup and own-device states, and incoming
     // verification requests, which the SDK hands to event handlers: to-device
     // requests between devices, and in-room requests from other users.
@@ -2218,7 +2248,8 @@ pub async fn start_prepared(
         keys.clone(),
         acct,
         options.room_settings.clone(),
-    );
+    )
+    .with_identities(identities.clone());
     let moderation = Moderation::new(
         client.clone(),
         keys.clone(),
@@ -2295,6 +2326,7 @@ pub async fn start_prepared(
             closed: HashMap::new(),
             tasks,
             held_watch,
+            identities,
             broadcast_waits: Vec::new(),
             session_task,
             state,
@@ -2420,6 +2452,8 @@ struct Actor {
     /// What follows the send queue (`held::Watch`). It may switch a room's
     /// queue on.
     held_watch: JoinHandle<()>,
+    /// Whose identity changed, and what that holds back.
+    identities: Identities,
     /// The waits for the messages of broadcasts. Each may switch its room's
     /// queue on.
     broadcast_waits: Vec<JoinHandle<()>>,
@@ -2899,14 +2933,14 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 // A request makes a new flow: the core's flow steps have
                 // nothing to ask before it, and `request_verification` asks
                 // its `request_permit` before each call (KV-14).
-                let result = actor.request_verification(&user.0).await;
+                let result = actor.request_verification(&user.0, None).await;
                 let _answered = done.send(logged("request_verification", result));
             }
-            Command::RequestMemberVerification { user, done } => {
+            Command::RequestMemberVerification { user, shown, done } => {
                 let _busy = actor.busy.raise();
                 // As for `RequestVerification` above.
                 let result = match actor.keys.user_id(user) {
-                    Some(id) => actor.request_verification(&id).await,
+                    Some(id) => actor.request_verification(&id, shown).await,
                     None => Err(CryptoError::UnknownUser),
                 };
                 let _answered = done.send(logged("request_verification", result));
@@ -2922,13 +2956,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let _answered = done.send(logged("identity_status", result));
             }
             Command::AcceptVerification { flow, done } => {
-                let result = match actor.may_accept(flow) {
-                    Ok((request, _sas)) => request
-                        .accept()
-                        .await
-                        .map_err(CryptoError::at("verification acceptance")),
-                    Err(e) => Err(e),
-                };
+                let result = actor.accept_verification(flow).await;
                 let _answered = done.send(logged("accept_verification", result));
             }
             Command::StartSas { flow, done } => {
@@ -3339,6 +3367,20 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 actor.focused.open(room, focus, event).await;
             }
             Command::Focus(FocusCommand::Close { focus }) => actor.focused.close(focus),
+            Command::Identities(IdentityCommand::Settle {
+                answer,
+                people,
+                done,
+            }) => {
+                let _busy = actor.busy.raise();
+                let result = actor.identities.answer(answer, people).await;
+                let _answered = done.send(logged("settle_identity", result));
+            }
+            Command::Identities(IdentityCommand::NoteOwn { done }) => {
+                let _busy = actor.busy.raise();
+                let result = actor.identities.note_own().await;
+                let _answered = done.send(logged("note_own_identity", result));
+            }
             Command::Focus(FocusCommand::Paginate { focus, done }) => {
                 actor.focused.paginate(focus, done, actor.busy.raise());
             }
@@ -3867,7 +3909,7 @@ impl Actor {
     /// they are then (KV-14, "When the shell asks"), and each call is made
     /// for the user its permit names: a request to another of the profile's
     /// accounts reaches no homeserver.
-    async fn request_verification(&mut self, user: &UserId) -> FlowOutcome {
+    async fn request_verification(&mut self, user: &UserId, shown: Option<Seen>) -> FlowOutcome {
         self.none_going_with(user)?;
         let own = self.own_users();
         let step = RequestStep::KeyQuery;
@@ -3899,6 +3941,11 @@ impl Actor {
         let step = RequestStep::Request;
         let permit = self.request_permit(identity.user_id(), &own, step)?;
         permitted_user(permit, self.own_acct(), step)?;
+        // The SDK sends nothing encrypted to somebody whose verification no
+        // longer counts, a new verification among it (D873).
+        self.identities
+            .before_verifying(identity.user_id(), shown)
+            .await?;
         let request = identity.request_verification().await.map_err(|e| match e {
             RequestVerificationError::Sdk(e) => CryptoError::at("verification request")(e),
             // Its message names the user.
@@ -4345,11 +4392,28 @@ impl Actor {
         Ok(permitted)
     }
 
+    /// Accepts the request of `flow`. Where the account's verification of
+    /// the other user no longer counts, it is noted as owed first: the SDK
+    /// sends them no answer before (D873).
+    async fn accept_verification(&self, flow: FlowKey) -> CryptoOutcome {
+        let (request, _sas) = self.may_accept(flow)?;
+        if !request.is_self_verification() {
+            self.identities
+                .before_verifying(request.other_user_id(), None)
+                .await?;
+        }
+        request
+            .accept()
+            .await
+            .map_err(CryptoError::at("verification acceptance"))
+    }
+
     /// Tells the UI where the reset stands and starts the call the core
     /// asked for, which answers through [`Incoming::Reset`]. A request for
     /// the account's own keys ends first (IR-23): its answer, from before the
     /// server took the new keys, would undo them (B333).
     async fn reset_turn(&mut self, turn: identity_reset::Turn) {
+        self.identities.resetting(self.reset.under_way());
         self.own_keys(OwnKeysInput::Read).await;
         if let Some(key) = turn.key {
             let _sent = self.events.send(AccountEvent::NewRecoveryKey(key));
@@ -4386,11 +4450,13 @@ impl Actor {
     }
 
     /// Has the account say what holds back the sends of `room`, which was
-    /// just opened (D251).
+    /// just opened (D251), and what became of its members' identities
+    /// (D870).
     fn look_at_sends(&self, room: RoomKey) {
         let room_id = self.keys.room_id(room);
         if let Some(room) = room_id.and_then(|id| self.client.get_room(&id)) {
             self.held.look(&room);
+            self.identities.opened(&room);
         }
     }
 
@@ -4507,10 +4573,12 @@ impl Actor {
         // held up. A rebuilt timeline finds them in the store.
         if !rebuilt {
             let named = Arc::downgrade(&timeline);
+            let identities = self.identities.clone();
             self.tasks.push(tokio::spawn(
                 async move {
                     if let Some(timeline) = named.upgrade() {
                         timeline.fetch_members().await;
+                        identities.members_loaded(timeline.room());
                     }
                 }
                 .in_current_span(),

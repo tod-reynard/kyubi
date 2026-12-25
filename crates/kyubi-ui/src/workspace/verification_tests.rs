@@ -19,9 +19,11 @@ use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Comma
 use kyubi_matrix::account::crypto::{
     CryptoError, DeviceStatus, FlowKey, RecoveryKey, SasEmoji, VerificationStep,
 };
+use kyubi_matrix::account::identities::IdentityCommand;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::storage::AcctId;
 
+use super::context_menu_tests::{click, drawn};
 use super::verification::actions as verification;
 use super::view_tests::{members_two, workspace};
 use super::{PanelKind, Workspace};
@@ -59,13 +61,14 @@ impl AccountHandle for Verifying {
             Command::ConfirmSas { done, .. } => ("confirm", Some(done)),
             Command::CancelVerification { done, .. } => ("cancel", Some(done)),
             Command::Recover { done, .. } => ("recover", Some(done)),
-            Command::RequestMemberVerification { user, done } => {
+            Command::RequestMemberVerification { user, done, .. } => {
                 if let Ok(mut asked) = self.asked.lock() {
                     asked.push(user.0);
                 }
                 let _answered = done.send(Ok(FlowKey(9)));
                 ("request_verification", None)
             }
+            Command::Identities(IdentityCommand::NoteOwn { done }) => ("note_own", Some(done)),
             Command::RequestOwnVerification { done } => {
                 let answer = if self.alone {
                     Err(CryptoError::NoOtherDevice)
@@ -545,6 +548,59 @@ fn the_window_leads_to_an_unverified_device(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(panel(&workspace, cx).device, "verified");
+}
+
+/// An identity of the account's own that somebody replaced elsewhere (D872)
+/// is said in the status line, over the navigator before anything else, and
+/// in the panel, where `m` or the button takes note of it. What the panel
+/// says goes away when the account says that it is settled, not before.
+#[gpui::test]
+fn a_replaced_identity_is_said_until_it_is_settled(cx: &mut TestAppContext) {
+    let seen = Seen::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(Verifying {
+        acct: AcctId::new_random(),
+        seen: Arc::clone(&seen),
+        asked: Arc::default(),
+        alone: false,
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    let own = |replaced: bool, cx: &mut VisualTestContext| {
+        workspace.update(cx, |ws, cx| {
+            ws.verification_event(0, AccountEvent::OwnIdentity { replaced }, cx);
+        });
+        cx.run_until_parked();
+    };
+    workspace.update(cx, |ws, cx| {
+        ws.verification_event(0, AccountEvent::Device(DeviceStatus::Unverified), cx);
+    });
+    own(true, cx);
+    let (banner, status) = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let status = ws.status.as_deref().map(str::to_owned);
+        (ws.verify_banner(), status.unwrap_or_default())
+    });
+    assert_eq!(
+        banner,
+        Some(("This account's identity was replaced", "Look at it"))
+    );
+    assert!(status.contains("identity of account 1"), "{status}");
+
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_verification(&verification::Open::default(), window, cx)
+    });
+    cx.run_until_parked();
+    assert!(panel(&workspace, cx).replaced);
+    cx.simulate_keystrokes("m");
+    cx.run_until_parked();
+    let at = drawn(cx, "kyubi.panel.verification.", ".replaced.note");
+    click(cx, at);
+    assert_eq!(*seen.lock().expect("no panic"), ["note_own", "note_own"]);
+    assert!(panel(&workspace, cx).replaced, "the account says when");
+    own(false, cx);
+    assert!(!panel(&workspace, cx).replaced);
+    cx.simulate_keystrokes("m");
+    cx.run_until_parked();
+    assert_eq!(seen.lock().expect("no panic").len(), 2, "nothing to note");
 }
 
 /// A request that arrives while a room is focused opens the account's panel

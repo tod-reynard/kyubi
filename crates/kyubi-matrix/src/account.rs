@@ -34,6 +34,7 @@ pub mod file_facts;
 pub mod filter;
 pub mod focused;
 pub mod held;
+pub mod identities;
 pub mod identity_reset;
 pub mod image_packs;
 mod late;

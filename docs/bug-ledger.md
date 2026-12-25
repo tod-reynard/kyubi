@@ -9378,3 +9378,26 @@ found is answered under I or V, which would have come before it.
   `view_tests::log_view::the_filter_is_emptied_by_mouse`, for the
   filter, by the same target.
 - **Fixed by**: this entry's commit.
+
+### B890. 2026-12-25, a verified person's new identity stops a room's sends with no way out
+
+- **Found by**: an agent reading code, while designing the warning about
+  changed identities (D870).
+- **Where**: `kyubi-matrix::account::actor` with matrix-sdk 0.20.1's
+  send queue, unverified shell.
+- **What goes wrong**: under `encryption.send_to`'s default matrix-sdk
+  refuses to encrypt for a room with a person whose verified identity
+  changed, or whose verification went with the account's own reset. It
+  does so after the message was queued, so that message stood as failed
+  and held back every later one. Sending again failed the same way, and
+  nothing in kyubi took the verification back or could send a new
+  verification request, which the SDK refuses for the same reason.
+- **Since**: the first encrypted sends with that default (M2).
+- **Would have caught it first**: randomised peer scenarios
+  ([P](#checks-the-entries-call-for)) whose peers also reset their
+  identity, judged by one more rule: after every failed send, some
+  action kyubi offers lets the room send again. It does not exist.
+- **Regression test**:
+  `identities::tests::a_verified_persons_change_holds_the_room_back` and
+  `going_on_without_opens_the_room`.
+- **Fixed by**: this entry's commit (D871, D873).

@@ -840,7 +840,7 @@ pub(super) async fn joined(room: &Room, user: &UserId) -> bool {
         .is_some_and(|event| *event.membership() == MembershipState::Join)
 }
 
-const fn rule(send_to: SendTo) -> person::SendTo {
+pub(super) const fn rule(send_to: SendTo) -> person::SendTo {
     match send_to {
         SendTo::AllDevices => person::SendTo::All,
         SendTo::CrossSignedDevices => person::SendTo::CrossSigned,

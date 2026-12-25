@@ -158,6 +158,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         typing: std::collections::HashMap::new(),
         redact_rights: std::collections::HashMap::new(),
         held: std::collections::HashMap::new(),
+        identities: std::collections::HashMap::new(),
         spaces: eyeball_im::Vector::new(),
         strip: eyeball_im::Vector::new(),
         tab_rooms: eyeball_im::Vector::new(),
@@ -1927,6 +1928,10 @@ mod navigator;
 /// colours in every order of its facts (`view_tests/identity.rs`, D116,
 /// D117, D127).
 mod identity;
+
+/// Somebody's changed identity, said over the composer
+/// (`view_tests/changed_identity.rs`, D870, D871).
+mod changed_identity;
 
 /// The link opener's tests (`view_tests/links.rs`).
 mod links;

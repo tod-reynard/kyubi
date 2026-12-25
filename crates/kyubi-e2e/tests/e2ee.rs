@@ -324,6 +324,8 @@ impl Account {
             | AccountEvent::Mutes(_)
             | AccountEvent::RedactRights { .. }
             | AccountEvent::Held { .. }
+            | AccountEvent::IdentityNotice { .. }
+            | AccountEvent::OwnIdentity { .. }
             | AccountEvent::ServiceStatus { .. } => {}
         }
     }

@@ -579,6 +579,7 @@ impl Workspace {
         model.timelines.clear();
         model.typing.clear();
         model.held.clear();
+        model.identities.clear();
         model.spaces.clear();
         model.strip.clear();
         model.tab_rooms.clear();

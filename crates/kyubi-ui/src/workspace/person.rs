@@ -990,7 +990,7 @@ impl Workspace {
         if details.own {
             return self.say("Refused: that is this account", cx);
         }
-        self.ask_to_verify(account, person.user, window, cx);
+        self.ask_to_verify(account, person.user, None, window, cx);
     }
 
     /// What the focused person view offers, for the palette.

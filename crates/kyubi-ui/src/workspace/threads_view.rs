@@ -243,8 +243,9 @@ impl Workspace {
             )
             .children(send_confirm)
             .children(
-                self.render_held(p)
+                self.render_identity(p)
                     .into_iter()
+                    .chain(self.render_held(p))
                     .chain(self.render_deletion(p))
                     .map(|asked| div().flex_none().px(scaled(14.)).child(asked)),
             )

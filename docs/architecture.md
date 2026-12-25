@@ -12283,8 +12283,9 @@ leave out are in
   the account's own identity was reset (*lapsed*).
 - **Settling is the user's**, about the key they were shown: remember
   the new key, go on without the verification, or verify again. Kyubi
-  never settles one by itself, except that it has the SDK remember the
-  key of a person who was just verified again.
+  never settles one by itself. It only has the SDK remember the key of a
+  verified person, when it first reads them after a start and when they
+  were verified again.
 - **Nothing is said outside the room** (no notification, no mark in the
   navigator), since an identity that changes in a large room is common
   and means little to somebody who does not write there.

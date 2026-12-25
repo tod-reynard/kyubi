@@ -1110,8 +1110,11 @@ impl Workspace {
     /// The questions a timeline panel asks before acting on a pooled row
     /// before a deletion, and before a send (`composer.confirm_send`).
     fn render_confirms(&self, p: u64, model: &AccountModel) -> Vec<AnyElement> {
-        let failed = self.render_held(p).into_iter();
-        let mut asked: Vec<AnyElement> = failed.chain(self.render_deletion(p)).collect();
+        let changed = self.render_identity(p).into_iter();
+        let mut asked: Vec<AnyElement> = changed
+            .chain(self.render_held(p))
+            .chain(self.render_deletion(p))
+            .collect();
         let Some(ui) = self.timeline_ui.get(&p) else {
             return asked;
         };

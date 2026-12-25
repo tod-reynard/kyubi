@@ -6502,3 +6502,22 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test expects the new sentence, in this entry's
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `a_verified_persons_change_holds_the_room_back` and others, wrong check
+
+- **Check**: `kyubi-matrix`'s unit tests with matrix-sdk's mock
+  homeserver, in a cloud container.
+- **Change under test**: the account's part of the warning about changed
+  identities (D870 to D873).
+- **What failed**: after a peer's "reset" the account saw no new key,
+  and the encryption state of a room could not be read.
+- **Cause**: `bootstrap_cross_signing` sends the keys a client already
+  has once more, so it resets nothing; `reset_cross_signing` does. And
+  the mock's `mock_room_state_encryption` answers the default access
+  token alone, which the clients of its encryption fixtures do not have.
+- **Bug**: none in kyubi. `tests/person.rs` makes its "changed" identity
+  with the first call, so what it tests is an identity that lost its
+  signature.
+- **Follow-up**: the new tests use the second call and
+  `expect_any_access_token`.
+- **Model**: `claude-opus-5-6`, in Claude Code.

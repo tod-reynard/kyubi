@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 70;
+pub const PROTOCOL_VERSION: u32 = 71;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -718,6 +718,10 @@ pub enum PanelModel {
         /// (protocol 48).
         #[serde(default)]
         unsent: Option<Box<UnsentSnapshot>>,
+        /// What the room says of its members' changed identities, until it
+        /// is settled (protocol 71).
+        #[serde(default)]
+        identity: Option<Box<IdentitySnapshot>>,
         /// The composer's completion menu, while it is open (protocol 51).
         #[serde(default)]
         completion: Option<Box<CompletionSnapshot>>,
@@ -904,6 +908,10 @@ pub enum PanelModel {
         /// (protocol 48).
         #[serde(default)]
         unsent: Option<Box<UnsentSnapshot>>,
+        /// What the room says of its members' changed identities, until it
+        /// is settled (protocol 71).
+        #[serde(default)]
+        identity: Option<Box<IdentitySnapshot>>,
         /// The composer's completion menu, while it is open (protocol 51).
         #[serde(default)]
         completion: Option<Box<CompletionSnapshot>>,
@@ -1235,6 +1243,10 @@ pub enum PanelModel {
         recovery_key_shown: bool,
         /// Whether the recovery-key field is open (never its value).
         recovery_entry_open: bool,
+        /// Whether the account's own identity was replaced elsewhere, until
+        /// the user settles it (protocol 71).
+        #[serde(default)]
+        replaced: bool,
         /// The latest recovery command: `setting_up`, `set_up`,
         /// `setup_failed`, `recovering`, `recovered` or `recovery_failed`.
         recovery_task: Option<String>,
@@ -2433,6 +2445,18 @@ pub struct UnsentSnapshot {
     pub failure: String,
     /// Whether the account sends it again by itself.
     pub retried: bool,
+}
+
+/// What a panel's room says of its members' changed identities (D870,
+/// protocol 71).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct IdentitySnapshot {
+    /// `reset`, `broken` or `lapsed`.
+    pub change: String,
+    /// How many people it is about.
+    pub people: usize,
+    /// Whether nothing encrypted is sent into the room meanwhile.
+    pub holds: bool,
 }
 
 /// The confirmation `composer.confirm_send` asks for before a send.

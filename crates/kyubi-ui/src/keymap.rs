@@ -399,6 +399,7 @@ fn composer_mode_rows() -> Vec<Row> {
 fn rows(os: OperatingSystem) -> Vec<Row> {
     use crate::workspace::create_join_actions as create_join;
     use crate::workspace::forward_actions as forward;
+    use crate::workspace::identity_actions as identity;
     use crate::workspace::message_edit_actions as edits;
     use crate::workspace::unsent_actions as unsent;
     const WS: &str = "Workspace && !Input";
@@ -702,6 +703,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("delete", edits::DeleteMessage, row),
             bare("g a", unsent::SendAgain, row),
             bare("g x", unsent::GiveUp, row),
+            bare("g v", identity::VerifyIdentity, row),
+            bare("g o", identity::AcceptIdentity, row),
         ]);
     }
     for asking in [
@@ -1183,6 +1186,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("y", verification::Confirm, VERIFY),
             bare("x", verification::Cancel, VERIFY),
             bare("v", verification::VerifyDevice, VERIFY),
+            bare("m", verification::NoteIdentity, VERIFY),
             bare("shift-r", verification::SetUpRecovery, VERIFY),
             bare("e", verification::EnterRecoveryKey, VERIFY),
             bare("c", verification::CopyRecoveryKey, KEY_SHOWN),

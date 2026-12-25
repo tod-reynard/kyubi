@@ -303,8 +303,22 @@ pub const ACCOUNT_RECEIPT_SENT: &str = "account.receipt_sent";
 pub const ACCOUNT_RECEIPT_NOT_NEEDED: &str = "account.receipt_not_needed";
 /// A command was refused because its room or account is read-only
 /// (`composer.read_only`, D350); `act` names what it would have done and
-/// `reason` is `read_only` or `setting_unread`.
+/// `reason` is `read_only` or `setting_unread`; or because a member's
+/// identity changed (D871), with `identity_broken`, `verification_lapsed` or
+/// `identity_unread`.
 pub const ACCOUNT_ACT_HELD_BACK: &str = "account.act_held_back";
+/// What an opened room says of its members' identities changed (D870);
+/// `change` is `reset`, `broken`, `lapsed` or `none`.
+pub const ACCOUNT_IDENTITY_NOTICE: &str = "account.identity_notice";
+/// The user settled what was said of an identity (D870, D873); `what` is
+/// `remembered`, `withdrawn`, `owed`, or `own_noted` for the account's own.
+pub const ACCOUNT_IDENTITY_SETTLED: &str = "account.identity_settled";
+/// Whether an identity changed could not be read; `what` names which
+/// reading failed.
+pub const ACCOUNT_IDENTITY_UNREAD: &str = "account.identity_unread";
+/// The account's own identity was replaced by one this device does not
+/// trust (D872), or no longer is.
+pub const ACCOUNT_OWN_IDENTITY: &str = "account.own_identity";
 /// An automatic read receipt or typing notice failed; `kind` as for
 /// `account.receipt_sent`, or `not_own` for a permit that names another
 /// account; `reason` a written-out word.
@@ -979,6 +993,30 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_ACT_HELD_BACK,
         level: "info",
         fields: &[("act", "string"), ("reason", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_IDENTITY_NOTICE,
+        level: "info",
+        fields: &[
+            ("change", "string"),
+            ("people", "number"),
+            ("holds", "boolean"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_IDENTITY_SETTLED,
+        level: "info",
+        fields: &[("what", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_IDENTITY_UNREAD,
+        level: "warn",
+        fields: &[("what", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_OWN_IDENTITY,
+        level: "warn",
+        fields: &[("replaced", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_RECEIPT_SENT,

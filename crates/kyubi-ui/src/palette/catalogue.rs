@@ -518,6 +518,20 @@ pub(crate) const ROWS: &[Row] = &[
         "Give up what was not sent",
         "cancel abort drop failed",
     ),
+    found_by(
+        MESSAGE,
+        "Timeline || ThreadPanel",
+        "timeline::VerifyIdentity",
+        "Verify the person whose identity changed",
+        "reset key warning again",
+    ),
+    found_by(
+        MESSAGE,
+        "Timeline || ThreadPanel",
+        "timeline::AcceptIdentity",
+        "Take note of a changed identity",
+        "reset key warning dismiss go on without verifying accept",
+    ),
     on_message("timeline::SelectText", "Select part of the message's text"),
     on_message(
         "timeline::CopyPermalink",
@@ -1177,6 +1191,13 @@ pub(crate) const ROWS: &[Row] = &[
         IN_VERIFICATION,
         "verification::VerifyDevice",
         "Verify this device with another one",
+    ),
+    found_by(
+        VERIFICATION,
+        IN_VERIFICATION,
+        "verification::NoteIdentity",
+        "Take note that this account's identity was replaced",
+        "reset it was me dismiss",
     ),
     one(
         VERIFICATION,

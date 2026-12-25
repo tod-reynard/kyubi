@@ -18,12 +18,12 @@ use kyubi_matrix::account::rows::RowThread;
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::write::{Edit as SettingsEdit, Target};
 
-use super::Workspace;
 use super::completion;
 use super::rich_rows::actions::{OpenLink, ToggleDetails, ToggleSpoilers};
 use super::status::StatusLine;
 use super::switcher::Places;
 use super::zoom::held_by;
+use super::{PanelKind, Workspace};
 use crate::accounts::Text;
 use crate::actions::{self, RegionArg, Towards, appearance};
 use crate::logs::FilterReloadGlobal;
@@ -323,6 +323,11 @@ impl Workspace {
         );
         needs(self.may_renew_key(), &["verification::RenewRecoveryKey"]);
         needs(
+            matches!(self.panel_kind(panel), PanelKind::Verification(account)
+                if self.verification.replaced(account)),
+            &["verification::NoteIdentity"],
+        );
+        needs(
             self.acts_on_anybody(panel.raw()),
             &[
                 "members::Mark",
@@ -419,6 +424,9 @@ impl Workspace {
         needs(delete, &["timeline::DeleteMessage"]);
         needs(self.has_editable(), &["composer::EditLast"]);
         needs(self.is_held(), &["timeline::SendAgain", "timeline::GiveUp"]);
+        let (told, about_one) = self.identity_told();
+        needs(told, &["timeline::AcceptIdentity"]);
+        needs(about_one, &["timeline::VerifyIdentity"]);
         needs(self.source_to_copy().is_some(), &["timeline::CopySource"]);
 
         needs(self.log_account().is_some(), &["log::FilterFocusedAccount"]);

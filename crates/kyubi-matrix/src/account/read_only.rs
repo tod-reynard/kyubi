@@ -18,7 +18,12 @@
 //! what a link turns out to start (`super::links`), and the automatic read
 //! receipts and typing notices (`super::receipts`), which are held back or
 //! made private and never refused.
+//!
+//! What the setting lets go into a room is then put to
+//! [`Identities::check`]: a member's changed identity may hold it back
+//! (D871, `super::identities`).
 
+use kyubi_core::identity_change::Outgoing;
 use kyubi_core::send::PrivacyRead;
 use kyubi_core::wrong_account::{Act, ActAnswer, ActRefusal, act_check};
 use matrix_sdk::{Client, Room};
@@ -28,6 +33,7 @@ use super::broadcast::{BroadcastCommand, BroadcastError, BroadcastRoom, Broadcas
 use super::crypto::CryptoError;
 use super::drafts::DraftCommand;
 use super::edits::{Change, ChangeMessage};
+use super::identities::Identities;
 use super::links::LinkCommand;
 use super::members::{ChatError, MembersCommand};
 use super::membership::MembershipAsk;
@@ -61,6 +67,17 @@ pub enum HeldBack {
     /// The setting could not be read; nothing was sent.
     #[error("composer.read_only could not be read")]
     Unread,
+    /// The verified identity of somebody in the room changed (D871).
+    #[error("the verified identity of a member of this room has changed")]
+    IdentityBroken,
+    /// The account's verification of somebody in the room no longer counts,
+    /// and `encryption.send_to` refuses to send to them (D871).
+    #[error("the verification of a member of this room no longer counts")]
+    VerificationLapsed,
+    /// Whether the identity of a member changed, or who the members are,
+    /// could not be read; nothing was sent.
+    #[error("whether a member's identity has changed could not be checked")]
+    IdentityUnread,
 }
 
 impl HeldBack {
@@ -70,6 +87,9 @@ impl HeldBack {
         match self {
             Self::ReadOnly => "read_only",
             Self::Unread => "setting_unread",
+            Self::IdentityBroken => "identity_broken",
+            Self::VerificationLapsed => "verification_lapsed",
+            Self::IdentityUnread => "identity_unread",
         }
     }
 }
@@ -108,8 +128,9 @@ enum Asks<'c> {
     /// asks once it knows what does.
     Nothing,
     /// An act in a room, or in a thread of it, where a `[thread]` block of
-    /// the settings holds.
-    Room(Act, RoomKey, LookupFor),
+    /// the settings holds. What it sends there is also what a member's
+    /// changed identity may hold back (D871).
+    Room(Act, Outgoing, RoomKey, LookupFor),
     /// An act that writes in two rooms: a space, and the child whose
     /// `m.space.parent` the SDK sets with the space's `m.space.child`.
     Both(Act, &'c SpaceRef, &'c SpaceRef),
@@ -123,38 +144,51 @@ enum Asks<'c> {
 /// does not compile.
 fn asks(command: &Command) -> Asks<'_> {
     match command {
-        Command::SendText { room, .. }
-        | Command::SendAttachment { room, .. }
-        | Command::SendReply { room, .. } => Asks::Room(Act::Message, *room, LookupFor::Room),
+        Command::SendText { room, .. } | Command::SendReply { room, .. } => {
+            Asks::Room(Act::Message, Outgoing::Message, *room, LookupFor::Room)
+        }
+        Command::SendAttachment { room, .. } => {
+            Asks::Room(Act::Message, Outgoing::File, *room, LookupFor::Room)
+        }
         Command::SendSticker(send) => {
-            Asks::Room(Act::Message, send.room, LookupFor::of(send.thread.as_ref()))
+            Asks::Room(Act::Message, Outgoing::Sticker, send.room, LookupFor::of(send.thread.as_ref()))
         }
         Command::Threads(ThreadCommand::Send { room, .. }) => {
-            Asks::Room(Act::Message, *room, LookupFor::Thread)
+            Asks::Room(Act::Message, Outgoing::Message, *room, LookupFor::Thread)
         }
         Command::Broadcast(BroadcastCommand::Send(BroadcastSend { room, thread, .. })) => {
-            Asks::Room(Act::Message, *room, LookupFor::of(thread.as_ref()))
+            Asks::Room(Act::Message, Outgoing::Message, *room, LookupFor::of(thread.as_ref()))
         }
-        Command::ChangeMessage(ChangeMessage { place, change, .. }) => match change {
-            Change::Edit { .. } | Change::Delete { unsent: false, .. } | Change::SendAgain { .. } => {
-                Asks::Room(Act::Message, place.room, LookupFor::of(place.thread.as_ref()))
-            }
-            // What was never sent is dropped here, and nobody is told.
-            Change::Delete { unsent: true, .. } | Change::GiveUp { .. } => Asks::Nothing,
-        },
+        Command::ChangeMessage(ChangeMessage { place, change, .. }) => {
+            let what = match change {
+                Change::Edit { .. } => Outgoing::Edit,
+                Change::Delete { unsent: false, .. } => Outgoing::Deletion,
+                Change::SendAgain { .. } => Outgoing::SendAgain,
+                // What was never sent is dropped here, and nobody is told.
+                Change::Delete { unsent: true, .. } | Change::GiveUp { .. } => {
+                    return Asks::Nothing;
+                }
+            };
+            let target = LookupFor::of(place.thread.as_ref());
+            Asks::Room(Act::Message, what, place.room, target)
+        }
         Command::React { room, thread, .. } => {
-            Asks::Room(Act::Reaction, *room, LookupFor::of(thread.as_ref()))
+            Asks::Room(Act::Reaction, Outgoing::Reaction, *room, LookupFor::of(thread.as_ref()))
         }
         Command::Polls(
-            poll @ (
-            PollCommand::Create { room, .. }
-            | PollCommand::Respond { room, .. }
-            | PollCommand::End { room, .. }),
-        ) => Asks::Room(Act::Poll, *room, LookupFor::of(poll.thread().as_ref())),
-        Command::Pins(PinCommand::Pin { room, .. } | PinCommand::Unpin { room, .. }) => {
-            Asks::Room(Act::Pin, *room, LookupFor::Room)
+            poll @ (PollCommand::Create { room, .. } | PollCommand::End { room, .. }),
+        ) => {
+            let target = LookupFor::of(poll.thread().as_ref());
+            Asks::Room(Act::Poll, Outgoing::Poll, *room, target)
         }
-        Command::Invite { room, .. } => Asks::Room(Act::Invite, *room, LookupFor::Room),
+        Command::Polls(poll @ PollCommand::Respond { room, .. }) => {
+            let target = LookupFor::of(poll.thread().as_ref());
+            Asks::Room(Act::Poll, Outgoing::Vote, *room, target)
+        }
+        Command::Pins(PinCommand::Pin { room, .. } | PinCommand::Unpin { room, .. }) => {
+            Asks::Room(Act::Pin, Outgoing::Pin, *room, LookupFor::Room)
+        }
+        Command::Invite { room, .. } => Asks::Room(Act::Invite, Outgoing::Invite, *room, LookupFor::Room),
         Command::RetryInvite { invite, .. } | Command::InviteWithoutHistory { invite, .. } => {
             Asks::Invite(invite.0)
         }
@@ -284,6 +318,8 @@ fn asks(command: &Command) -> Asks<'_> {
         // The rooms a message could go to, and which of them ask first.
         | Command::Broadcast(BroadcastCommand::Rooms { .. } | BroadcastCommand::Quiet { .. })
         | Command::Focus(_)
+        // What the account keeps of others' identities is its own.
+        | Command::Identities(_)
         | Command::Members(
             MembersCommand::Open { .. }
             | MembersCommand::Refresh { .. }
@@ -322,6 +358,9 @@ pub struct ReadOnly {
     /// for an actor started without settings, whose rooms are not
     /// read-only: the setting's registered default is off.
     settings: Option<(String, RoomSettingsLookups)>,
+    /// What the account knows of its members' identities, which is asked
+    /// after the setting (D871); `None` in a test without them.
+    identities: Option<Identities>,
 }
 
 impl ReadOnly {
@@ -338,7 +377,15 @@ impl ReadOnly {
             client,
             keys,
             settings: lookups.map(|route| (acct.to_string(), route)),
+            identities: None,
         }
+    }
+
+    /// The gate with the check of the members' identities.
+    #[must_use]
+    pub(super) fn with_identities(mut self, identities: Identities) -> Self {
+        self.identities = Some(identities);
+        self
     }
 
     /// The core's answer for `act` in `room`, as [`in_room`] gives it.
@@ -414,10 +461,12 @@ impl ReadOnly {
         command: Command,
         room_of_invite: impl Fn(u64) -> Option<RoomKey>,
     ) -> Option<Command> {
+        let mut sends = None;
         let (act, answers) = match asks(&command) {
             Asks::Nothing => return Some(command),
             Asks::Account(act) => (act, vec![self.in_account(act).await]),
-            Asks::Room(act, room, target) => {
+            Asks::Room(act, what, room, target) => {
+                sends = Some((what, room));
                 (act, self.in_rooms(act, [self.known(room)], target).await)
             }
             Asks::Invite(key) => {
@@ -432,7 +481,13 @@ impl ReadOnly {
                 (act, self.in_rooms(act, rooms, LookupFor::Room).await)
             }
         };
-        let refused = answers.into_iter().find_map(|a| permitted(a).err());
+        let mut refused = answers.into_iter().find_map(|a| permitted(a).err());
+        if refused.is_none()
+            && let (Some((what, room)), Some(identities)) = (sends, &self.identities)
+            && let Some(room) = self.known(room)
+        {
+            refused = identities.check(what, &room).await.err();
+        }
         match refused {
             None => Some(command),
             Some(why) => {

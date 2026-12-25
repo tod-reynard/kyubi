@@ -191,6 +191,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
             editing: None,
             deletion: None,
             unsent: None,
+            identity: None,
             completion: None,
             vim: None,
             command: None,

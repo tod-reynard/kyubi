@@ -412,6 +412,7 @@ impl Workspace {
         // Nobody will say when these end.
         model.typing.clear();
         model.held.clear();
+        model.identities.clear();
         let acct = model.acct;
         if changed && cx.has_global::<SettingsGlobal>() {
             let info = kyubi_settings::store::AccountInfo {

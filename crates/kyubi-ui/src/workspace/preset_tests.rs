@@ -67,6 +67,7 @@ pub(super) fn account_one() -> AccountModel {
         typing: std::collections::HashMap::new(),
         redact_rights: std::collections::HashMap::new(),
         held: std::collections::HashMap::new(),
+        identities: std::collections::HashMap::new(),
         spaces: eyeball_im::Vector::new(),
         strip: eyeball_im::Vector::new(),
         tab_rooms: eyeball_im::Vector::new(),

@@ -62,8 +62,8 @@ use futures_util::{Stream, StreamExt as _};
 use kyubi_core::levels::{Matched, lets_through};
 use kyubi_core::notify::{
     AsRead, ContentLevel, FlaggedAs, ListState, NotifyReads, NotifySession, NotifySettings, Passed,
-    Read as SettingRead, RoomEncryption, SharedEvent, ThreadReply, counts_as_encrypted,
-    settings_as_read, thread_rules_apply,
+    Read as SettingRead, SharedEvent, ThreadReply, counts_as_encrypted, settings_as_read,
+    thread_rules_apply,
 };
 use kyubi_core::quiet::QuietHours;
 use kyubi_core::thread_rules::ThreadNotify;
@@ -1057,14 +1057,7 @@ async fn facts(
     let read = read(event).ok_or(Told::Done)?;
     // What the client knows of the room's encryption, as it is: what an
     // unknown state counts as is the core's answer (NT-11).
-    let state = room.encryption_state();
-    let state = if state.is_unknown() {
-        RoomEncryption::Unknown
-    } else if state.is_encrypted() {
-        RoomEncryption::Encrypted
-    } else {
-        RoomEncryption::NotEncrypted
-    };
+    let state = super::identities::encryption(room);
     let encrypted = counts_as_encrypted(state, arrived.came_encrypted);
     let SettingsRead {
         as_read: AsRead {

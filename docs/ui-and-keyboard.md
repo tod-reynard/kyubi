@@ -2885,6 +2885,8 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `shift-d`, `delete`; `d d` with Vim keys | delete, after a confirmation dialog (`timeline::DeleteMessage`, D250) | yes |
 | `g a` | send again what failed and holds back the room's sends, whichever message it is of (`timeline::SendAgain`, D251) | yes |
 | `g x` | give that up: drop the edit, the deletion, the reaction or the vote, or take the message back after a question (`timeline::GiveUp`, D251) | yes |
+| `g v` | verify the person of whom the notice over the composer says that their identity changed (`timeline::VerifyIdentity`, D870) | yes |
+| `g o` | take note of the changed identities the notice tells of: dismiss a reset, or go on without verifying (`timeline::AcceptIdentity`, D870) | yes |
 | `g f` | forward the message: choose a room of any account, where it waits in the composer, or its file in the attachment review, to be sent (`timeline::Forward`, D252; [Forwarding a message](#forwarding-a-message)) | yes |
 | `+` | open the [emoji picker](#the-emoji-picker) for a reaction (`timeline::PickReaction`) | yes |
 | `1` … `9`, not with Vim keys, where digits are a count | toggle the nth existing reaction | yes |
@@ -2945,6 +2947,26 @@ else's message has a field for an optional reason
 the question from it. The question about an own message has the field
 too since 2026-12-23 (D463), and there `r` or `tab` goes to it and `tab`
 comes back.
+
+*Built (2026-12-25, [D870 and D871](architecture.md#decision-records)):*
+what a room says of its members' changed identities
+(`workspace/identity_notice.rs`;
+[When somebody's identity changes](accounts-and-crypto.md#when-somebodys-identity-changes)).
+A bar over the composer of each timeline and thread of an encrypted room
+(`kyubi.panel.<view>.<p>.identity`; a `Status`, or an `Alert` while
+nothing encrypted goes out) names whom it is about, up to three people
+and of more two and how many others, by display name and user ID; its
+accessible label has the display names alone. It has the error colour
+where the user had verified the person and the warning colour otherwise.
+Its buttons are "Verify", or "Verify again", where it is about one
+person (`.identity.verify`, `g v`), and "OK" or "Go on without
+verifying" (`.identity.accept`, `g o`). Both actions are in the palette.
+The bar goes away when the account says that it is settled, and an
+answer about an identity that changed once more meanwhile does nothing
+and says so. A message that is held back stays in the composer, with the
+reason in the status line. The snapshot has the timeline's and the
+thread's `identity`: `change`, `people` as a number and `holds`
+(automation protocol 71).
 
 *Built (2026-12-13):* `shift-y` (`timeline::CopyPermalink`, in
 `Timeline && !Input`) copies the selected row's `matrix.to` permalink,
@@ -3203,6 +3225,7 @@ hosted by `kyubi-ui`.
 | `shift-s` | toggle the thread subscription (MSC4306; gated per account) | yes |
 | `e`; `shift-d`, `delete` | edit, delete the selected message, as in a [timeline](#timelineevent) (D250) | yes |
 | `g a` / `g x` | send again / give up what was not sent, as in a [timeline](#timelineevent) (D251) | yes |
+| `g v` / `g o` | verify the person whose identity changed / take note of it, as in a [timeline](#timelineevent) (D870) | yes |
 | `g f` | forward the selected message, as in a [timeline](#timelineevent) (D252) | yes |
 | `g l` | load the message the selected reply answers, after that failed, as in a [timeline](#timelineevent) (D691) | yes |
 | `y` | copy the selected message's text (`timeline::CopyText`) | yes |
@@ -3627,6 +3650,7 @@ the selected member to verify and opens the panel. In
 | `e` | `verification::EnterRecoveryKey`: open the masked recovery-key field |
 | `shift-n` | `verification::RenewRecoveryKey`: ask whether to make a new recovery key, where this device has one to replace (built 2026-12-22) |
 | `shift-i` | `verification::ResetIdentity`: ask whether to reset the account's identity (built 2026-12-22) |
+| `m` | `verification::NoteIdentity`: take note that the account's identity was replaced elsewhere, "It was me" (D872, built 2026-12-25) |
 
 While the recovery key is shown the key context adds `key_shown`: `c`
 (`CopyRecoveryKey`) copies it marked and `d` (`DismissRecoveryKey`)
@@ -3665,6 +3689,16 @@ flows (`ref` `flow:<k>`, `step`, `outgoing`, `own_user`, the emoji in
 clear, `actions`), `selected`, `recovery_key_shown`,
 `recovery_entry_open`, `recovery_task` and `clipboard`, and never the
 key or the field's text.
+
+*Built (2026-12-25, [D872](architecture.md#decision-records)):* the
+alert that the account's own identity was replaced elsewhere. The
+panel's first part says it (`.replaced`, an `Alert`), with the buttons
+"Look at its devices" (`.replaced.devices`, `account::Devices`) and "It
+was me" (`.replaced.note`, `m`), above the ways to verify this device.
+The navigator's banner leads there, in the error colour and before all
+but a recovery key that waits, and the status line says it as it
+happens, by the account's place on the rail. The snapshot has
+`replaced`.
 
 *Built (2026-12-22):* the reset of the account's identity and a new
 recovery key without one
@@ -6519,7 +6553,9 @@ that state
 and the rail entry's and the header's accessible labels end with the
 same words. The snapshot's account carries them as `marks`
 (`unverified_device`, `recovery_not_set_up`, `recovery_incomplete`;
-automation protocol 20).
+automation protocol 20). Since 2026-12-25 "identity replaced"
+(`replaced_identity`) comes before them while the account's own identity
+was replaced elsewhere (D872).
 
 *Built (2026-12-16, D91):* the avatar. On the rail an account is its own
 avatar, or its tag or initials on its marker's colour where there is no

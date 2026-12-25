@@ -13,8 +13,9 @@
 use std::fmt::Write as _;
 
 use kyubi_automation_proto::{
-    CommandSnapshot, CompletionSnapshot, EmojiPickerSnapshot, LinkAskSnapshot, NodeSnapshot,
-    PanelModel, PanelSnapshot, RoomsSnapshot, RowSnapshot, Snapshot, UnsentSnapshot, VimSnapshot,
+    CommandSnapshot, CompletionSnapshot, EmojiPickerSnapshot, IdentitySnapshot, LinkAskSnapshot,
+    NodeSnapshot, PanelModel, PanelSnapshot, RoomsSnapshot, RowSnapshot, Snapshot, UnsentSnapshot,
+    VimSnapshot,
 };
 use kyubi_core::ctl::{FocusRef, NodeSeen, PanelSeen};
 use serde_json::{Value, json};
@@ -341,6 +342,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             editing,
             deletion,
             unsent,
+            identity,
             completion,
             vim,
             command,
@@ -419,6 +421,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             if let Some(unsent) = unsent {
                 panel = panel.child(unsent_node(unsent));
+            }
+            if let Some(identity) = identity {
+                panel = panel.child(identity_node(identity));
             }
             if let Some(completion) = completion {
                 panel = panel.child(completion_node(completion));
@@ -674,6 +679,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             editing,
             deletion,
             unsent,
+            identity,
             completion,
             vim,
             command,
@@ -723,6 +729,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             if let Some(unsent) = unsent {
                 panel = panel.child(unsent_node(unsent));
+            }
+            if let Some(identity) = identity {
+                panel = panel.child(identity_node(identity));
             }
             if let Some(completion) = completion {
                 panel = panel.child(completion_node(completion));
@@ -1294,6 +1303,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             selected,
             recovery_key_shown,
             recovery_entry_open,
+            replaced,
             recovery_task,
             clipboard,
             reset,
@@ -1336,6 +1346,10 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             // Never the key, nor what the field holds.
             if *recovery_key_shown {
                 panel = panel.child(Node::new("dialog", "recovery key, shown once"));
+            }
+            if *replaced {
+                panel =
+                    panel.child(Node::new("alert", String::new()).flag("replaced_identity", true));
             }
             if *recovery_entry_open {
                 panel = panel.child(Node::new("dialog", "enter the recovery key"));
@@ -1785,6 +1799,14 @@ fn rooms_node(question: &RoomsSnapshot) -> Node {
             question.reason_chars.map(|n| format!("{n} chars")),
         )
         .flag("dry_run", question.dry_run)
+}
+
+/// What a panel's room says of changed identities.
+fn identity_node(identity: &IdentitySnapshot) -> Node {
+    Node::new("status", String::new())
+        .attr("identity_changed", identity.change.clone())
+        .attr("people", identity.people.to_string())
+        .flag("holds", identity.holds)
 }
 
 /// What holds back the sends of a panel's room.
