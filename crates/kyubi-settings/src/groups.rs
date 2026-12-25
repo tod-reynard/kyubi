@@ -15,6 +15,7 @@ use kyubi_core::appearance::{ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 
+use crate::theme::Scheme;
 use crate::{SafeOrder, Setting};
 
 /// # Logging
@@ -224,6 +225,154 @@ impl JsonSchema for IconStroke {
     }
 }
 
+/// The name of a theme's folder, or of one that comes with Kyubi (D880).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct ThemeId(String);
+
+impl ThemeId {
+    /// The name.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Default for ThemeId {
+    /// Kyubi's own theme, which has every value (D880).
+    fn default() -> Self {
+        Self("kyubi".to_owned())
+    }
+}
+
+/// What is wrong with a theme's name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("a theme's name is 1 to 32 of a-z, 0-9, - and _, and begins with a letter or a digit")]
+pub struct NoThemeId;
+
+impl TryFrom<String> for ThemeId {
+    type Error = NoThemeId;
+
+    fn try_from(id: String) -> Result<Self, NoThemeId> {
+        if crate::theme::valid_theme_id(&id) {
+            Ok(Self(id))
+        } else {
+            Err(NoThemeId)
+        }
+    }
+}
+
+impl From<ThemeId> for String {
+    fn from(id: ThemeId) -> Self {
+        id.0
+    }
+}
+
+impl JsonSchema for ThemeId {
+    fn schema_name() -> Cow<'static, str> {
+        "ThemeId".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "string", "pattern": crate::theme::THEME_ID })
+    }
+}
+
+/// The theme a part of the look is taken from: a theme's name, or nothing
+/// for the chosen theme (D881).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct PartFrom(Option<ThemeId>);
+
+impl PartFrom {
+    /// The theme, or `None` for the chosen one.
+    #[must_use]
+    pub fn theme(&self) -> Option<&str> {
+        self.0.as_ref().map(ThemeId::as_str)
+    }
+}
+
+impl TryFrom<String> for PartFrom {
+    type Error = NoThemeId;
+
+    fn try_from(id: String) -> Result<Self, NoThemeId> {
+        if id.is_empty() {
+            Ok(Self(None))
+        } else {
+            ThemeId::try_from(id).map(|id| Self(Some(id)))
+        }
+    }
+}
+
+impl From<PartFrom> for String {
+    fn from(from: PartFrom) -> Self {
+        from.0.map_or_else(Self::new, Self::from)
+    }
+}
+
+impl JsonSchema for PartFrom {
+    fn schema_name() -> Cow<'static, str> {
+        "PartFrom".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "string", "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$" })
+    }
+}
+
+/// # Mix themes
+/// Parts of the look taken from another theme than the chosen one (D880).
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "appearance.from", order = 103)]
+pub struct AppearanceFrom {
+    /// # Light colours from
+    /// The theme whose light colours are used, those of high contrast among
+    /// them. Empty for the chosen theme's.
+    #[setting(max_scope = "profile", keywords = ["theme", "mix", "colours", "light"])]
+    pub light_colours: PartFrom,
+
+    /// # Dark colours from
+    /// The theme whose dark colours are used, those of high contrast among
+    /// them. Empty for the chosen theme's.
+    #[setting(max_scope = "profile", keywords = ["theme", "mix", "colours", "dark"])]
+    pub dark_colours: PartFrom,
+}
+
+/// # Your own colours
+/// Colours that win over every theme's, by the names a theme file has
+/// (D880).
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "appearance.custom", order = 104)]
+pub struct AppearanceCustom {
+    /// # Light
+    /// Colours of the light look, such as `"accent": "#0d6a6d"`.
+    #[setting(max_scope = "profile", merge = "deep-merge", keywords = ["theme", "colour", "custom"])]
+    pub light: Scheme,
+
+    /// # Dark
+    /// Colours of the dark look, such as `"accent": "#5bc7c5"`.
+    #[setting(max_scope = "profile", merge = "deep-merge", keywords = ["theme", "colour", "custom"])]
+    pub dark: Scheme,
+
+    /// # Light, high contrast
+    /// Colours of the light look in high contrast.
+    #[setting(max_scope = "profile", merge = "deep-merge", keywords = ["theme", "colour", "custom", "accessibility"])]
+    pub light_high_contrast: Scheme,
+
+    /// # Dark, high contrast
+    /// Colours of the dark look in high contrast.
+    #[setting(max_scope = "profile", merge = "deep-merge", keywords = ["theme", "colour", "custom", "accessibility"])]
+    pub dark_high_contrast: Scheme,
+}
+
 /// # Appearance
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "appearance", order = 100)]
@@ -232,6 +381,12 @@ pub struct Appearance {
     /// Whether Kyubi is light, dark, or follows the system.
     #[setting(max_scope = "profile", keywords = ["theme", "dark", "light"])]
     pub mode: AppearanceMode,
+
+    /// # Theme
+    /// The theme Kyubi is drawn in: one that comes with Kyubi, or one of
+    /// your own, by the name of its folder under `themes`.
+    #[setting(max_scope = "profile", keywords = ["theme", "colours", "look", "skin", "gruvbox", "nord", "catppuccin", "solarized"])]
+    pub theme: ThemeId,
 
     /// # Contrast
     /// Whether the light and dark themes are the high-contrast ones: text at
@@ -277,6 +432,7 @@ impl Default for Appearance {
     fn default() -> Self {
         Self {
             mode: AppearanceMode::default(),
+            theme: ThemeId::default(),
             contrast: Contrast::default(),
             zoom: Zoom::default(),
             focus_border: FocusBorder::default(),

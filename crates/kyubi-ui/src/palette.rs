@@ -219,6 +219,8 @@ pub struct Offer {
     pub profiles: Vec<(String, String)>,
     /// The layouts the profile saved, by name (D480).
     pub layouts: Vec<String>,
+    /// The themes that are not chosen, by id and by what they are called.
+    pub themes: Vec<(String, String)>,
     /// Whether a layout was replaced, which can come back.
     pub replaced: bool,
     /// The places it lists; empty for the actions and the reactions.
@@ -295,6 +297,7 @@ impl Offer {
             listing: Listing::Actions,
             query: None,
             layouts: Vec::new(),
+            themes: vec![("kyubi".to_owned(), "Kyubi".to_owned())],
             replaced: true,
             places: Places::default(),
             accounts: Vec::new(),

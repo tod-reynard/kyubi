@@ -61,6 +61,618 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.custom.dark": {
+      "type": "object",
+      "properties": {
+        "background": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind everything: the window bar, the space rail, tab bars and the status bar."
+        },
+        "surface": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What is read: timelines, lists and the room tree."
+        },
+        "surface_raised": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What is lifted off it: the composer, chips and buttons."
+        },
+        "overlay": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What floats: the command palette, menus and dialogs."
+        },
+        "border": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The outline of a control. It needs 3:1 against every surface."
+        },
+        "divider": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The hairline between regions."
+        },
+        "text": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Text. It needs 4.5:1 against every surface."
+        },
+        "text_muted": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Secondary text: times, counts and placeholders."
+        },
+        "text_disabled": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The text of what is unavailable."
+        },
+        "link": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Links, references and the selection's edge."
+        },
+        "code_background": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind code and quoted text."
+        },
+        "accent": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The focused panel's frame and the primary button."
+        },
+        "on_accent": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Text on accent and on highlight_badge."
+        },
+        "focus_ring": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The ring around what has the keyboard."
+        },
+        "selection": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The selected entry or row."
+        },
+        "hover": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What the pointer is over."
+        },
+        "danger": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Errors and refusals. Warnings about encryption keep Kyubi's own colour."
+        },
+        "warning": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What needs care. Warnings about encryption keep Kyubi's own colour."
+        },
+        "success": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What went well. The lock of an encrypted room keeps Kyubi's own colour."
+        },
+        "mention_highlight": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind a message that mentions you."
+        },
+        "unread_badge": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "A count of unread messages."
+        },
+        "highlight_badge": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "A count of mentions."
+        },
+        "own_message": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind your own messages."
+        },
+        "spoiler": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "A hidden spoiler."
+        },
+        "hint_label_background": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind the letters of a hint label."
+        },
+        "hint_label_text": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The letters of a hint label."
+        },
+        "identity": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$"
+          },
+          "minItems": 1,
+          "maxItems": 24,
+          "description": "The colours of people, rooms and spaces, spread over the hues. Each needs 4.5:1 against every surface."
+        }
+      },
+      "additionalProperties": false,
+      "title": "Dark",
+      "description": "Colours of the dark look, such as \"accent\": \"#5bc7c5\".",
+      "markdownDescription": "Colours of the dark look, such as `\"accent\": \"#5bc7c5\"`.",
+      "default": {},
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "deep-merge",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.custom.dark_high_contrast": {
+      "type": "object",
+      "properties": {
+        "background": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind everything: the window bar, the space rail, tab bars and the status bar."
+        },
+        "surface": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What is read: timelines, lists and the room tree."
+        },
+        "surface_raised": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What is lifted off it: the composer, chips and buttons."
+        },
+        "overlay": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What floats: the command palette, menus and dialogs."
+        },
+        "border": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The outline of a control. It needs 3:1 against every surface."
+        },
+        "divider": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The hairline between regions."
+        },
+        "text": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Text. It needs 4.5:1 against every surface."
+        },
+        "text_muted": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Secondary text: times, counts and placeholders."
+        },
+        "text_disabled": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The text of what is unavailable."
+        },
+        "link": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Links, references and the selection's edge."
+        },
+        "code_background": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind code and quoted text."
+        },
+        "accent": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The focused panel's frame and the primary button."
+        },
+        "on_accent": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Text on accent and on highlight_badge."
+        },
+        "focus_ring": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The ring around what has the keyboard."
+        },
+        "selection": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The selected entry or row."
+        },
+        "hover": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What the pointer is over."
+        },
+        "danger": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Errors and refusals. Warnings about encryption keep Kyubi's own colour."
+        },
+        "warning": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What needs care. Warnings about encryption keep Kyubi's own colour."
+        },
+        "success": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What went well. The lock of an encrypted room keeps Kyubi's own colour."
+        },
+        "mention_highlight": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind a message that mentions you."
+        },
+        "unread_badge": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "A count of unread messages."
+        },
+        "highlight_badge": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "A count of mentions."
+        },
+        "own_message": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind your own messages."
+        },
+        "spoiler": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "A hidden spoiler."
+        },
+        "hint_label_background": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind the letters of a hint label."
+        },
+        "hint_label_text": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The letters of a hint label."
+        },
+        "identity": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$"
+          },
+          "minItems": 1,
+          "maxItems": 24,
+          "description": "The colours of people, rooms and spaces, spread over the hues. Each needs 4.5:1 against every surface."
+        }
+      },
+      "additionalProperties": false,
+      "title": "Dark, high contrast",
+      "description": "Colours of the dark look in high contrast.",
+      "markdownDescription": "Colours of the dark look in high contrast.",
+      "default": {},
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "deep-merge",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.custom.light": {
+      "type": "object",
+      "properties": {
+        "background": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind everything: the window bar, the space rail, tab bars and the status bar."
+        },
+        "surface": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What is read: timelines, lists and the room tree."
+        },
+        "surface_raised": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What is lifted off it: the composer, chips and buttons."
+        },
+        "overlay": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What floats: the command palette, menus and dialogs."
+        },
+        "border": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The outline of a control. It needs 3:1 against every surface."
+        },
+        "divider": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The hairline between regions."
+        },
+        "text": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Text. It needs 4.5:1 against every surface."
+        },
+        "text_muted": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Secondary text: times, counts and placeholders."
+        },
+        "text_disabled": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The text of what is unavailable."
+        },
+        "link": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Links, references and the selection's edge."
+        },
+        "code_background": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind code and quoted text."
+        },
+        "accent": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The focused panel's frame and the primary button."
+        },
+        "on_accent": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Text on accent and on highlight_badge."
+        },
+        "focus_ring": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The ring around what has the keyboard."
+        },
+        "selection": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The selected entry or row."
+        },
+        "hover": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What the pointer is over."
+        },
+        "danger": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Errors and refusals. Warnings about encryption keep Kyubi's own colour."
+        },
+        "warning": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What needs care. Warnings about encryption keep Kyubi's own colour."
+        },
+        "success": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What went well. The lock of an encrypted room keeps Kyubi's own colour."
+        },
+        "mention_highlight": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind a message that mentions you."
+        },
+        "unread_badge": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "A count of unread messages."
+        },
+        "highlight_badge": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "A count of mentions."
+        },
+        "own_message": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind your own messages."
+        },
+        "spoiler": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "A hidden spoiler."
+        },
+        "hint_label_background": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind the letters of a hint label."
+        },
+        "hint_label_text": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The letters of a hint label."
+        },
+        "identity": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$"
+          },
+          "minItems": 1,
+          "maxItems": 24,
+          "description": "The colours of people, rooms and spaces, spread over the hues. Each needs 4.5:1 against every surface."
+        }
+      },
+      "additionalProperties": false,
+      "title": "Light",
+      "description": "Colours of the light look, such as \"accent\": \"#0d6a6d\".",
+      "markdownDescription": "Colours of the light look, such as `\"accent\": \"#0d6a6d\"`.",
+      "default": {},
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "deep-merge",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.custom.light_high_contrast": {
+      "type": "object",
+      "properties": {
+        "background": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind everything: the window bar, the space rail, tab bars and the status bar."
+        },
+        "surface": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What is read: timelines, lists and the room tree."
+        },
+        "surface_raised": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What is lifted off it: the composer, chips and buttons."
+        },
+        "overlay": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What floats: the command palette, menus and dialogs."
+        },
+        "border": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The outline of a control. It needs 3:1 against every surface."
+        },
+        "divider": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The hairline between regions."
+        },
+        "text": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Text. It needs 4.5:1 against every surface."
+        },
+        "text_muted": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Secondary text: times, counts and placeholders."
+        },
+        "text_disabled": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The text of what is unavailable."
+        },
+        "link": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Links, references and the selection's edge."
+        },
+        "code_background": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind code and quoted text."
+        },
+        "accent": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The focused panel's frame and the primary button."
+        },
+        "on_accent": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Text on accent and on highlight_badge."
+        },
+        "focus_ring": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The ring around what has the keyboard."
+        },
+        "selection": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The selected entry or row."
+        },
+        "hover": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What the pointer is over."
+        },
+        "danger": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Errors and refusals. Warnings about encryption keep Kyubi's own colour."
+        },
+        "warning": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What needs care. Warnings about encryption keep Kyubi's own colour."
+        },
+        "success": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What went well. The lock of an encrypted room keeps Kyubi's own colour."
+        },
+        "mention_highlight": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind a message that mentions you."
+        },
+        "unread_badge": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "A count of unread messages."
+        },
+        "highlight_badge": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "A count of mentions."
+        },
+        "own_message": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind your own messages."
+        },
+        "spoiler": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "A hidden spoiler."
+        },
+        "hint_label_background": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind the letters of a hint label."
+        },
+        "hint_label_text": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The letters of a hint label."
+        },
+        "identity": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$"
+          },
+          "minItems": 1,
+          "maxItems": 24,
+          "description": "The colours of people, rooms and spaces, spread over the hues. Each needs 4.5:1 against every surface."
+        }
+      },
+      "additionalProperties": false,
+      "title": "Light, high contrast",
+      "description": "Colours of the light look in high contrast.",
+      "markdownDescription": "Colours of the light look in high contrast.",
+      "default": {},
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "deep-merge",
+      "x-kyubi-sync": "never"
+    },
     "appearance.emoji": {
       "description": "The face emoji are drawn in: the system's own, or the bundled\nBlobmoji, Noto, OpenMoji or Twemoji.",
       "type": "string",
@@ -129,6 +741,28 @@ expression: s
       "title": "Focused panel's border",
       "markdownDescription": "The colour of the focused panel's border while the centre is split:\nthe colour of the room it shows, the theme's accent, or a neutral\ngrey.",
       "default": "room",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.from.dark_colours": {
+      "type": "string",
+      "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+      "title": "Dark colours from",
+      "description": "The theme whose dark colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+      "markdownDescription": "The theme whose dark colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+      "default": "",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.from.light_colours": {
+      "type": "string",
+      "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+      "title": "Light colours from",
+      "description": "The theme whose light colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+      "markdownDescription": "The theme whose light colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+      "default": "",
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -556,6 +1190,17 @@ expression: s
       "description": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
       "markdownDescription": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
       "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.theme": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+      "title": "Theme",
+      "description": "The theme Kyubi is drawn in: one that comes with Kyubi, or one of\nyour own, by the name of its folder under themes.",
+      "markdownDescription": "The theme Kyubi is drawn in: one that comes with Kyubi, or one of\nyour own, by the name of its folder under `themes`.",
+      "default": "kyubi",
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -1893,6 +2538,618 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "custom.dark": {
+          "type": "object",
+          "properties": {
+            "background": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind everything: the window bar, the space rail, tab bars and the status bar."
+            },
+            "surface": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What is read: timelines, lists and the room tree."
+            },
+            "surface_raised": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What is lifted off it: the composer, chips and buttons."
+            },
+            "overlay": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What floats: the command palette, menus and dialogs."
+            },
+            "border": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The outline of a control. It needs 3:1 against every surface."
+            },
+            "divider": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The hairline between regions."
+            },
+            "text": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Text. It needs 4.5:1 against every surface."
+            },
+            "text_muted": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Secondary text: times, counts and placeholders."
+            },
+            "text_disabled": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The text of what is unavailable."
+            },
+            "link": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Links, references and the selection's edge."
+            },
+            "code_background": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind code and quoted text."
+            },
+            "accent": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The focused panel's frame and the primary button."
+            },
+            "on_accent": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Text on accent and on highlight_badge."
+            },
+            "focus_ring": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The ring around what has the keyboard."
+            },
+            "selection": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The selected entry or row."
+            },
+            "hover": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What the pointer is over."
+            },
+            "danger": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Errors and refusals. Warnings about encryption keep Kyubi's own colour."
+            },
+            "warning": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What needs care. Warnings about encryption keep Kyubi's own colour."
+            },
+            "success": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What went well. The lock of an encrypted room keeps Kyubi's own colour."
+            },
+            "mention_highlight": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind a message that mentions you."
+            },
+            "unread_badge": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "A count of unread messages."
+            },
+            "highlight_badge": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "A count of mentions."
+            },
+            "own_message": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind your own messages."
+            },
+            "spoiler": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "A hidden spoiler."
+            },
+            "hint_label_background": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind the letters of a hint label."
+            },
+            "hint_label_text": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The letters of a hint label."
+            },
+            "identity": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$"
+              },
+              "minItems": 1,
+              "maxItems": 24,
+              "description": "The colours of people, rooms and spaces, spread over the hues. Each needs 4.5:1 against every surface."
+            }
+          },
+          "additionalProperties": false,
+          "title": "Dark",
+          "description": "Colours of the dark look, such as \"accent\": \"#5bc7c5\".",
+          "markdownDescription": "Colours of the dark look, such as `\"accent\": \"#5bc7c5\"`.",
+          "default": {},
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "deep-merge",
+          "x-kyubi-sync": "never"
+        },
+        "custom.dark_high_contrast": {
+          "type": "object",
+          "properties": {
+            "background": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind everything: the window bar, the space rail, tab bars and the status bar."
+            },
+            "surface": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What is read: timelines, lists and the room tree."
+            },
+            "surface_raised": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What is lifted off it: the composer, chips and buttons."
+            },
+            "overlay": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What floats: the command palette, menus and dialogs."
+            },
+            "border": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The outline of a control. It needs 3:1 against every surface."
+            },
+            "divider": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The hairline between regions."
+            },
+            "text": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Text. It needs 4.5:1 against every surface."
+            },
+            "text_muted": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Secondary text: times, counts and placeholders."
+            },
+            "text_disabled": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The text of what is unavailable."
+            },
+            "link": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Links, references and the selection's edge."
+            },
+            "code_background": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind code and quoted text."
+            },
+            "accent": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The focused panel's frame and the primary button."
+            },
+            "on_accent": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Text on accent and on highlight_badge."
+            },
+            "focus_ring": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The ring around what has the keyboard."
+            },
+            "selection": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The selected entry or row."
+            },
+            "hover": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What the pointer is over."
+            },
+            "danger": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Errors and refusals. Warnings about encryption keep Kyubi's own colour."
+            },
+            "warning": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What needs care. Warnings about encryption keep Kyubi's own colour."
+            },
+            "success": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What went well. The lock of an encrypted room keeps Kyubi's own colour."
+            },
+            "mention_highlight": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind a message that mentions you."
+            },
+            "unread_badge": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "A count of unread messages."
+            },
+            "highlight_badge": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "A count of mentions."
+            },
+            "own_message": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind your own messages."
+            },
+            "spoiler": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "A hidden spoiler."
+            },
+            "hint_label_background": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind the letters of a hint label."
+            },
+            "hint_label_text": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The letters of a hint label."
+            },
+            "identity": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$"
+              },
+              "minItems": 1,
+              "maxItems": 24,
+              "description": "The colours of people, rooms and spaces, spread over the hues. Each needs 4.5:1 against every surface."
+            }
+          },
+          "additionalProperties": false,
+          "title": "Dark, high contrast",
+          "description": "Colours of the dark look in high contrast.",
+          "markdownDescription": "Colours of the dark look in high contrast.",
+          "default": {},
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "deep-merge",
+          "x-kyubi-sync": "never"
+        },
+        "custom.light": {
+          "type": "object",
+          "properties": {
+            "background": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind everything: the window bar, the space rail, tab bars and the status bar."
+            },
+            "surface": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What is read: timelines, lists and the room tree."
+            },
+            "surface_raised": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What is lifted off it: the composer, chips and buttons."
+            },
+            "overlay": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What floats: the command palette, menus and dialogs."
+            },
+            "border": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The outline of a control. It needs 3:1 against every surface."
+            },
+            "divider": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The hairline between regions."
+            },
+            "text": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Text. It needs 4.5:1 against every surface."
+            },
+            "text_muted": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Secondary text: times, counts and placeholders."
+            },
+            "text_disabled": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The text of what is unavailable."
+            },
+            "link": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Links, references and the selection's edge."
+            },
+            "code_background": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind code and quoted text."
+            },
+            "accent": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The focused panel's frame and the primary button."
+            },
+            "on_accent": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Text on accent and on highlight_badge."
+            },
+            "focus_ring": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The ring around what has the keyboard."
+            },
+            "selection": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The selected entry or row."
+            },
+            "hover": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What the pointer is over."
+            },
+            "danger": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Errors and refusals. Warnings about encryption keep Kyubi's own colour."
+            },
+            "warning": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What needs care. Warnings about encryption keep Kyubi's own colour."
+            },
+            "success": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What went well. The lock of an encrypted room keeps Kyubi's own colour."
+            },
+            "mention_highlight": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind a message that mentions you."
+            },
+            "unread_badge": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "A count of unread messages."
+            },
+            "highlight_badge": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "A count of mentions."
+            },
+            "own_message": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind your own messages."
+            },
+            "spoiler": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "A hidden spoiler."
+            },
+            "hint_label_background": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind the letters of a hint label."
+            },
+            "hint_label_text": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The letters of a hint label."
+            },
+            "identity": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$"
+              },
+              "minItems": 1,
+              "maxItems": 24,
+              "description": "The colours of people, rooms and spaces, spread over the hues. Each needs 4.5:1 against every surface."
+            }
+          },
+          "additionalProperties": false,
+          "title": "Light",
+          "description": "Colours of the light look, such as \"accent\": \"#0d6a6d\".",
+          "markdownDescription": "Colours of the light look, such as `\"accent\": \"#0d6a6d\"`.",
+          "default": {},
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "deep-merge",
+          "x-kyubi-sync": "never"
+        },
+        "custom.light_high_contrast": {
+          "type": "object",
+          "properties": {
+            "background": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind everything: the window bar, the space rail, tab bars and the status bar."
+            },
+            "surface": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What is read: timelines, lists and the room tree."
+            },
+            "surface_raised": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What is lifted off it: the composer, chips and buttons."
+            },
+            "overlay": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What floats: the command palette, menus and dialogs."
+            },
+            "border": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The outline of a control. It needs 3:1 against every surface."
+            },
+            "divider": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The hairline between regions."
+            },
+            "text": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Text. It needs 4.5:1 against every surface."
+            },
+            "text_muted": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Secondary text: times, counts and placeholders."
+            },
+            "text_disabled": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The text of what is unavailable."
+            },
+            "link": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Links, references and the selection's edge."
+            },
+            "code_background": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind code and quoted text."
+            },
+            "accent": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The focused panel's frame and the primary button."
+            },
+            "on_accent": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Text on accent and on highlight_badge."
+            },
+            "focus_ring": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The ring around what has the keyboard."
+            },
+            "selection": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The selected entry or row."
+            },
+            "hover": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What the pointer is over."
+            },
+            "danger": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Errors and refusals. Warnings about encryption keep Kyubi's own colour."
+            },
+            "warning": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What needs care. Warnings about encryption keep Kyubi's own colour."
+            },
+            "success": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What went well. The lock of an encrypted room keeps Kyubi's own colour."
+            },
+            "mention_highlight": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind a message that mentions you."
+            },
+            "unread_badge": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "A count of unread messages."
+            },
+            "highlight_badge": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "A count of mentions."
+            },
+            "own_message": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind your own messages."
+            },
+            "spoiler": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "A hidden spoiler."
+            },
+            "hint_label_background": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind the letters of a hint label."
+            },
+            "hint_label_text": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The letters of a hint label."
+            },
+            "identity": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$"
+              },
+              "minItems": 1,
+              "maxItems": 24,
+              "description": "The colours of people, rooms and spaces, spread over the hues. Each needs 4.5:1 against every surface."
+            }
+          },
+          "additionalProperties": false,
+          "title": "Light, high contrast",
+          "description": "Colours of the light look in high contrast.",
+          "markdownDescription": "Colours of the light look in high contrast.",
+          "default": {},
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "deep-merge",
+          "x-kyubi-sync": "never"
+        },
         "emoji": {
           "description": "The face emoji are drawn in: the system's own, or the bundled\nBlobmoji, Noto, OpenMoji or Twemoji.",
           "type": "string",
@@ -1961,6 +3218,28 @@ expression: s
           "title": "Focused panel's border",
           "markdownDescription": "The colour of the focused panel's border while the centre is split:\nthe colour of the room it shows, the theme's accent, or a neutral\ngrey.",
           "default": "room",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "from.dark_colours": {
+          "type": "string",
+          "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+          "title": "Dark colours from",
+          "description": "The theme whose dark colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+          "markdownDescription": "The theme whose dark colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+          "default": "",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "from.light_colours": {
+          "type": "string",
+          "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+          "title": "Light colours from",
+          "description": "The theme whose light colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+          "markdownDescription": "The theme whose light colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+          "default": "",
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -2392,6 +3671,17 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "theme": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+          "title": "Theme",
+          "description": "The theme Kyubi is drawn in: one that comes with Kyubi, or one of\nyour own, by the name of its folder under themes.",
+          "markdownDescription": "The theme Kyubi is drawn in: one that comes with Kyubi, or one of\nyour own, by the name of its folder under `themes`.",
+          "default": "kyubi",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "zoom": {
           "type": "integer",
           "minimum": 50,
@@ -2403,6 +3693,652 @@ expression: s
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
+        },
+        "custom": {
+          "type": "object",
+          "properties": {
+            "dark": {
+              "type": "object",
+              "properties": {
+                "background": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind everything: the window bar, the space rail, tab bars and the status bar."
+                },
+                "surface": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What is read: timelines, lists and the room tree."
+                },
+                "surface_raised": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What is lifted off it: the composer, chips and buttons."
+                },
+                "overlay": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What floats: the command palette, menus and dialogs."
+                },
+                "border": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The outline of a control. It needs 3:1 against every surface."
+                },
+                "divider": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The hairline between regions."
+                },
+                "text": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Text. It needs 4.5:1 against every surface."
+                },
+                "text_muted": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Secondary text: times, counts and placeholders."
+                },
+                "text_disabled": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The text of what is unavailable."
+                },
+                "link": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Links, references and the selection's edge."
+                },
+                "code_background": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind code and quoted text."
+                },
+                "accent": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The focused panel's frame and the primary button."
+                },
+                "on_accent": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Text on accent and on highlight_badge."
+                },
+                "focus_ring": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The ring around what has the keyboard."
+                },
+                "selection": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The selected entry or row."
+                },
+                "hover": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What the pointer is over."
+                },
+                "danger": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Errors and refusals. Warnings about encryption keep Kyubi's own colour."
+                },
+                "warning": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What needs care. Warnings about encryption keep Kyubi's own colour."
+                },
+                "success": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What went well. The lock of an encrypted room keeps Kyubi's own colour."
+                },
+                "mention_highlight": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind a message that mentions you."
+                },
+                "unread_badge": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "A count of unread messages."
+                },
+                "highlight_badge": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "A count of mentions."
+                },
+                "own_message": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind your own messages."
+                },
+                "spoiler": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "A hidden spoiler."
+                },
+                "hint_label_background": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind the letters of a hint label."
+                },
+                "hint_label_text": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The letters of a hint label."
+                },
+                "identity": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$"
+                  },
+                  "minItems": 1,
+                  "maxItems": 24,
+                  "description": "The colours of people, rooms and spaces, spread over the hues. Each needs 4.5:1 against every surface."
+                }
+              },
+              "additionalProperties": false,
+              "title": "Dark",
+              "description": "Colours of the dark look, such as \"accent\": \"#5bc7c5\".",
+              "markdownDescription": "Colours of the dark look, such as `\"accent\": \"#5bc7c5\"`.",
+              "default": {},
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "deep-merge",
+              "x-kyubi-sync": "never"
+            },
+            "dark_high_contrast": {
+              "type": "object",
+              "properties": {
+                "background": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind everything: the window bar, the space rail, tab bars and the status bar."
+                },
+                "surface": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What is read: timelines, lists and the room tree."
+                },
+                "surface_raised": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What is lifted off it: the composer, chips and buttons."
+                },
+                "overlay": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What floats: the command palette, menus and dialogs."
+                },
+                "border": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The outline of a control. It needs 3:1 against every surface."
+                },
+                "divider": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The hairline between regions."
+                },
+                "text": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Text. It needs 4.5:1 against every surface."
+                },
+                "text_muted": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Secondary text: times, counts and placeholders."
+                },
+                "text_disabled": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The text of what is unavailable."
+                },
+                "link": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Links, references and the selection's edge."
+                },
+                "code_background": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind code and quoted text."
+                },
+                "accent": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The focused panel's frame and the primary button."
+                },
+                "on_accent": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Text on accent and on highlight_badge."
+                },
+                "focus_ring": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The ring around what has the keyboard."
+                },
+                "selection": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The selected entry or row."
+                },
+                "hover": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What the pointer is over."
+                },
+                "danger": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Errors and refusals. Warnings about encryption keep Kyubi's own colour."
+                },
+                "warning": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What needs care. Warnings about encryption keep Kyubi's own colour."
+                },
+                "success": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What went well. The lock of an encrypted room keeps Kyubi's own colour."
+                },
+                "mention_highlight": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind a message that mentions you."
+                },
+                "unread_badge": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "A count of unread messages."
+                },
+                "highlight_badge": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "A count of mentions."
+                },
+                "own_message": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind your own messages."
+                },
+                "spoiler": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "A hidden spoiler."
+                },
+                "hint_label_background": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind the letters of a hint label."
+                },
+                "hint_label_text": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The letters of a hint label."
+                },
+                "identity": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$"
+                  },
+                  "minItems": 1,
+                  "maxItems": 24,
+                  "description": "The colours of people, rooms and spaces, spread over the hues. Each needs 4.5:1 against every surface."
+                }
+              },
+              "additionalProperties": false,
+              "title": "Dark, high contrast",
+              "description": "Colours of the dark look in high contrast.",
+              "markdownDescription": "Colours of the dark look in high contrast.",
+              "default": {},
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "deep-merge",
+              "x-kyubi-sync": "never"
+            },
+            "light": {
+              "type": "object",
+              "properties": {
+                "background": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind everything: the window bar, the space rail, tab bars and the status bar."
+                },
+                "surface": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What is read: timelines, lists and the room tree."
+                },
+                "surface_raised": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What is lifted off it: the composer, chips and buttons."
+                },
+                "overlay": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What floats: the command palette, menus and dialogs."
+                },
+                "border": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The outline of a control. It needs 3:1 against every surface."
+                },
+                "divider": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The hairline between regions."
+                },
+                "text": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Text. It needs 4.5:1 against every surface."
+                },
+                "text_muted": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Secondary text: times, counts and placeholders."
+                },
+                "text_disabled": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The text of what is unavailable."
+                },
+                "link": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Links, references and the selection's edge."
+                },
+                "code_background": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind code and quoted text."
+                },
+                "accent": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The focused panel's frame and the primary button."
+                },
+                "on_accent": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Text on accent and on highlight_badge."
+                },
+                "focus_ring": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The ring around what has the keyboard."
+                },
+                "selection": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The selected entry or row."
+                },
+                "hover": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What the pointer is over."
+                },
+                "danger": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Errors and refusals. Warnings about encryption keep Kyubi's own colour."
+                },
+                "warning": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What needs care. Warnings about encryption keep Kyubi's own colour."
+                },
+                "success": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What went well. The lock of an encrypted room keeps Kyubi's own colour."
+                },
+                "mention_highlight": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind a message that mentions you."
+                },
+                "unread_badge": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "A count of unread messages."
+                },
+                "highlight_badge": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "A count of mentions."
+                },
+                "own_message": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind your own messages."
+                },
+                "spoiler": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "A hidden spoiler."
+                },
+                "hint_label_background": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind the letters of a hint label."
+                },
+                "hint_label_text": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The letters of a hint label."
+                },
+                "identity": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$"
+                  },
+                  "minItems": 1,
+                  "maxItems": 24,
+                  "description": "The colours of people, rooms and spaces, spread over the hues. Each needs 4.5:1 against every surface."
+                }
+              },
+              "additionalProperties": false,
+              "title": "Light",
+              "description": "Colours of the light look, such as \"accent\": \"#0d6a6d\".",
+              "markdownDescription": "Colours of the light look, such as `\"accent\": \"#0d6a6d\"`.",
+              "default": {},
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "deep-merge",
+              "x-kyubi-sync": "never"
+            },
+            "light_high_contrast": {
+              "type": "object",
+              "properties": {
+                "background": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind everything: the window bar, the space rail, tab bars and the status bar."
+                },
+                "surface": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What is read: timelines, lists and the room tree."
+                },
+                "surface_raised": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What is lifted off it: the composer, chips and buttons."
+                },
+                "overlay": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What floats: the command palette, menus and dialogs."
+                },
+                "border": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The outline of a control. It needs 3:1 against every surface."
+                },
+                "divider": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The hairline between regions."
+                },
+                "text": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Text. It needs 4.5:1 against every surface."
+                },
+                "text_muted": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Secondary text: times, counts and placeholders."
+                },
+                "text_disabled": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The text of what is unavailable."
+                },
+                "link": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Links, references and the selection's edge."
+                },
+                "code_background": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind code and quoted text."
+                },
+                "accent": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The focused panel's frame and the primary button."
+                },
+                "on_accent": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Text on accent and on highlight_badge."
+                },
+                "focus_ring": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The ring around what has the keyboard."
+                },
+                "selection": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The selected entry or row."
+                },
+                "hover": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What the pointer is over."
+                },
+                "danger": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Errors and refusals. Warnings about encryption keep Kyubi's own colour."
+                },
+                "warning": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What needs care. Warnings about encryption keep Kyubi's own colour."
+                },
+                "success": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What went well. The lock of an encrypted room keeps Kyubi's own colour."
+                },
+                "mention_highlight": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind a message that mentions you."
+                },
+                "unread_badge": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "A count of unread messages."
+                },
+                "highlight_badge": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "A count of mentions."
+                },
+                "own_message": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind your own messages."
+                },
+                "spoiler": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "A hidden spoiler."
+                },
+                "hint_label_background": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind the letters of a hint label."
+                },
+                "hint_label_text": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The letters of a hint label."
+                },
+                "identity": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$"
+                  },
+                  "minItems": 1,
+                  "maxItems": 24,
+                  "description": "The colours of people, rooms and spaces, spread over the hues. Each needs 4.5:1 against every surface."
+                }
+              },
+              "additionalProperties": false,
+              "title": "Light, high contrast",
+              "description": "Colours of the light look in high contrast.",
+              "markdownDescription": "Colours of the light look in high contrast.",
+              "default": {},
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "deep-merge",
+              "x-kyubi-sync": "never"
+            }
+          },
+          "additionalProperties": false
+        },
+        "from": {
+          "type": "object",
+          "properties": {
+            "dark_colours": {
+              "type": "string",
+              "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+              "title": "Dark colours from",
+              "description": "The theme whose dark colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+              "markdownDescription": "The theme whose dark colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+              "default": "",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "light_colours": {
+              "type": "string",
+              "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+              "title": "Light colours from",
+              "description": "The theme whose light colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+              "markdownDescription": "The theme whose light colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+              "default": "",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            }
+          },
+          "additionalProperties": false
         },
         "identity_colours": {
           "type": "object",

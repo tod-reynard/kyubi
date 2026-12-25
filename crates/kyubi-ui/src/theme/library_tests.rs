@@ -1,0 +1,292 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What the core is told of the themes, and what is made of its answer
+//! (D880, D881, D885).
+
+use std::path::PathBuf;
+
+use kyubi_core::appearance::ThemeMode;
+use kyubi_core::rich_text::Rgb;
+use kyubi_core::theme::{Need, meets};
+use kyubi_settings::groups::AppearanceCustom;
+use kyubi_settings::theme::{SchemeKind, Token};
+
+use super::library::{KYUBI, Library, Wish, bundled};
+use super::{Look, Mark, Tokens, drawn, to_rgb};
+
+const LIGHT: Look = Look {
+    mode: ThemeMode::Light,
+    high_contrast: false,
+};
+const DARK: Look = Look {
+    mode: ThemeMode::Dark,
+    high_contrast: false,
+};
+
+/// A directory of settings with the themes given, removed when dropped.
+struct Config(PathBuf);
+
+impl Config {
+    fn with(name: &str, themes: &[(&str, &str)]) -> Self {
+        let dir = std::env::temp_dir().join(format!("kyubi-ui-{name}-{}", std::process::id()));
+        let _clean = std::fs::remove_dir_all(&dir);
+        let config = Self(dir);
+        for (id, text) in themes {
+            config.write(id, text);
+        }
+        config
+    }
+
+    fn write(&self, id: &str, text: &str) {
+        let dir = self.0.join("themes").join(id);
+        std::fs::create_dir_all(&dir).expect("created");
+        std::fs::write(dir.join("theme.toml"), text).expect("written");
+    }
+}
+
+impl Drop for Config {
+    fn drop(&mut self) {
+        let _gone = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn rgb(hex: u32) -> Rgb {
+    let [_, red, green, blue] = hex.to_be_bytes();
+    Rgb { red, green, blue }
+}
+
+/// The colour of `token` as `wish` has it in `look`, as `0xRRGGBB`.
+fn colour(library: &Library, wish: &Wish<'_>, look: Look, token: Token) -> u32 {
+    let (colours, _) = library.colours(wish, look);
+    super::rgb_hex(colours.of(token))
+}
+
+/// Every bundled theme is read without a remark, has a name of its own and
+/// all four schemes, and extends nothing (D885). Kyubi's sets every value,
+/// so that a look is always whole (TK-5).
+#[test]
+fn the_bundled_themes_are_whole() {
+    let library = bundled();
+    let names: Vec<&str> = library.listed().iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["Kyubi", "Catppuccin", "Gruvbox", "Nord", "Solarized"]
+    );
+    for theme in library.listed() {
+        assert!(!theme.own);
+        assert_eq!(theme.mistakes, [], "{}", theme.id);
+        assert_eq!(library.troubles(&theme.id), Vec::<String>::new());
+        let read = theme.theme();
+        assert_eq!(read.extends, None, "{}", theme.id);
+        for kind in SchemeKind::ALL {
+            let scheme = read.schemes.get(&kind).expect("the scheme is there");
+            assert_eq!(scheme.colours.len(), Token::ALL.len(), "{}", theme.id);
+            assert_eq!(scheme.identity.as_ref().map(|i| i.len() >= 7), Some(true));
+        }
+    }
+    let growth = library.named(KYUBI).expect("bundled").theme().growth;
+    assert_eq!(growth.grow, Some(true));
+    assert!(growth.lightness_band.is_some() && growth.chroma_band.is_some());
+    assert!(growth.gap.is_some());
+}
+
+/// Each value by itself: the user's own, then the theme the colours are
+/// taken from, then the chosen theme with what it extends, then Kyubi's.
+#[test]
+fn a_value_comes_from_the_first_that_has_it() {
+    let config = Config::with(
+        "order",
+        &[
+            (
+                "one",
+                "name = \"One\"\nextends = \"base\"\n[dark]\naccent = \"#010101\"\n",
+            ),
+            (
+                "base",
+                "name = \"Base\"\n[dark]\naccent = \"#020202\"\nlink = \"#020202\"\n[light]\nlink = \"#020203\"\n",
+            ),
+            (
+                "other",
+                "name = \"Other\"\n[dark]\nlink = \"#030303\"\nhover = \"#030303\"\n",
+            ),
+        ],
+    );
+    let library = Library::read(&config.0, None);
+    let one = Wish::only("one");
+    let dark = |wish: &Wish<'_>, token| colour(&library, wish, DARK, token);
+    assert_eq!(dark(&one, Token::Accent), 0x01_0101);
+    assert_eq!(dark(&one, Token::Link), 0x02_0202);
+    let kyubis = colour(&bundled(), &Wish::only(KYUBI), DARK, Token::Text);
+    assert_eq!(dark(&one, Token::Text), kyubis);
+
+    let custom: AppearanceCustom = AppearanceCustom {
+        dark: serde_json::from_value(serde_json::json!({ "hover": "#040404" })).expect("a scheme"),
+        ..AppearanceCustom::default()
+    };
+    let mixed = Wish {
+        theme: "one",
+        from: [None, Some("other")],
+        custom: Some(&custom),
+    };
+    assert_eq!(dark(&mixed, Token::Hover), 0x04_0404);
+    assert_eq!(dark(&mixed, Token::Link), 0x03_0303);
+    assert_eq!(dark(&mixed, Token::Accent), 0x01_0101);
+    // The dark colours of another theme leave the light ones alone.
+    assert_eq!(colour(&library, &mixed, LIGHT, Token::Link), 0x02_0203);
+}
+
+/// What cannot be followed is told in words, and the look is whole all the
+/// same (D881).
+#[test]
+fn a_fault_is_told_and_leaves_a_whole_look() {
+    let config = Config::with(
+        "faults",
+        &[
+            ("lost", "name = \"Lost\"\nextends = \"nowhere\"\n"),
+            ("a", "name = \"A\"\nextends = \"b\"\n"),
+            ("b", "name = \"B\"\nextends = \"a\"\n"),
+            (
+                "nord",
+                "name = \"My Nord\"\nextends = \"nord\"\n[dark]\naccent = \"#abcdef\"\n",
+            ),
+        ],
+    );
+    let library = Library::read(&config.0, None);
+    let kyubis = colour(&bundled(), &Wish::only(KYUBI), DARK, Token::Text);
+    for (id, words) in [
+        ("gone", "There is no theme called gone"),
+        (
+            "lost",
+            "The theme Lost extends nowhere, and there is no such theme",
+        ),
+        ("a", "The theme B extends a, which extends it in turn"),
+    ] {
+        let (colours, faults) = library.colours(&Wish::only(id), DARK);
+        let said: Vec<&str> = faults.iter().map(|f| f.0.as_str()).collect();
+        assert_eq!(said, [words]);
+        assert_eq!(super::rgb_hex(colours.of(Token::Text)), kyubis);
+    }
+    // The user's own copy of a bundled theme is used in its place, and takes
+    // the rest from it.
+    let (colours, faults) = library.colours(&Wish::only("nord"), DARK);
+    assert!(faults.is_empty(), "{faults:?}");
+    assert_eq!(super::rgb_hex(colours.of(Token::Accent)), 0xab_cdef);
+    let nords = colour(&bundled(), &Wish::only("nord"), DARK, Token::Text);
+    assert_eq!(super::rgb_hex(colours.of(Token::Text)), nords);
+    assert_eq!(
+        library.listed().iter().filter(|t| t.id == "nord").count(),
+        1
+    );
+}
+
+/// A theme of the user's own that calls itself `kyubi` changes the
+/// interface and never the security marks, whatever it sets (D885).
+#[test]
+fn no_theme_changes_a_security_mark() {
+    let config = Config::with(
+        "marks",
+        &[(
+            "kyubi",
+            "name = \"Not Kyubi\"\n[dark]\nsuccess = \"#ff0000\"\nwarning = \"#00ff00\"\ndanger = \"#00ff00\"\n",
+        )],
+    );
+    let library = Library::read(&config.0, None);
+    for (theme, look) in [(KYUBI, DARK), ("gruvbox", DARK), ("nord", LIGHT)] {
+        let (colours, _) = library.colours(&Wish::only(theme), look);
+        let own = Tokens::for_look(look);
+        assert_eq!(
+            colours.marks.map(Rgb::from).map(super::rgb_hex),
+            [own.success, own.warning, own.danger].map(|c| super::rgb_hex(to_rgb(c)))
+        );
+    }
+    let (colours, _) = library.colours(&Wish::only(KYUBI), DARK);
+    assert_eq!(super::rgb_hex(colours.of(Token::Success)), 0xff_0000);
+}
+
+/// A mark can be read on any one surface, and on several at once or on a
+/// ground of its own. On Kyubi's own surfaces it keeps its colour.
+#[test]
+fn a_mark_can_be_read_wherever_it_is() {
+    let marks = [Mark::Safe, Mark::Careful, Mark::Broken];
+    for theme in bundled().listed() {
+        for look in [LIGHT, DARK] {
+            let (colours, _) = bundled().colours(&Wish::only(&theme.id), look);
+            let t = Tokens::of(&colours, look, false);
+            for mark in marks {
+                for backs in [&t.grounds()[..], &t.row_grounds()] {
+                    let (ink, ground) = t.mark_over(mark, backs);
+                    let on = ground.map_or_else(|| backs.to_vec(), |g| vec![g]);
+                    for back in on {
+                        assert!(meets(to_rgb(ink), to_rgb(back), Need::Text), "{mark:?}");
+                    }
+                }
+            }
+        }
+    }
+    let t = Tokens::for_look(DARK);
+    assert_eq!(t.mark(Mark::Safe, t.surface), t.success);
+    assert_eq!(
+        t.mark_over(Mark::Broken, &t.row_grounds()),
+        (t.danger, None)
+    );
+    // Black, white and the greys between, where one colour alone would fail.
+    for grey in [0x00_0000, 0x55_5555, 0x77_7777, 0xaa_aaaa, 0xff_ffff] {
+        for mark in marks {
+            let ink = t.mark(mark, drawn(rgb(grey)));
+            assert!(
+                meets(to_rgb(ink), rgb(grey), Need::Text),
+                "{mark:?} on {grey:x}"
+            );
+        }
+    }
+    // A grey has 4.5:1 on black and on white, and no colour has 7:1 on both.
+    let far = [drawn(rgb(0)), drawn(rgb(0xff_ffff))];
+    let strict = Tokens::for_look(Look {
+        high_contrast: true,
+        ..DARK
+    });
+    assert!(t.mark_over(Mark::Safe, &far).1.is_none());
+    assert_eq!(strict.mark_over(Mark::Safe, &far).1, Some(far[0]));
+}
+
+/// Read again with a mistake in it, a theme keeps the values it had, and
+/// says which line is wrong. Once the mistake is gone the new ones count.
+#[test]
+fn a_mistake_keeps_the_last_good_version() {
+    let config = Config::with(
+        "reload",
+        &[("sea", "name = \"Sea\"\n[dark]\nlink = \"#010203\"\n")],
+    );
+    let first = Library::read(&config.0, None);
+    config.write(
+        "sea",
+        "name = \"Sea\"\n[dark]\nlink = \"#0a0b0c\"\naccent = \"#12\"\n",
+    );
+    let second = Library::read(&config.0, Some(&first));
+    let sea = Wish::only("sea");
+    assert_eq!(colour(&second, &sea, DARK, Token::Link), 0x01_0203);
+    let troubles = second.troubles("sea");
+    let first_trouble = troubles.first().expect("a mistake");
+    assert!(
+        first_trouble.starts_with("line 4: accent: "),
+        "{first_trouble}"
+    );
+    config.write("sea", "name = \"Sea\"\n[dark]\nlink = \"#0a0b0c\"\n");
+    let third = Library::read(&config.0, Some(&second));
+    assert_eq!(colour(&third, &sea, DARK, Token::Link), 0x0a_0b0c);
+}
+
+/// A pair of colours that cannot be read is named, with its scheme.
+#[test]
+fn colours_that_are_hard_to_read_are_named() {
+    let config = Config::with(
+        "faint",
+        &[("fog", "name = \"Fog\"\n[light]\ntext = \"#cccccc\"\n")],
+    );
+    let troubles = Library::read(&config.0, None).troubles("fog");
+    assert!(
+        troubles.contains(&"light: text has less than 4.5:1 on surface".to_owned()),
+        "{troubles:?}"
+    );
+}

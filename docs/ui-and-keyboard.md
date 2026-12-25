@@ -6358,16 +6358,14 @@ R3: light and dark themes, following the system by default.
 
 ### Appearance setting
 
-`mode` is read since 2026-12-16, when a window opens and after every
-settings write; `light_theme` and `dark_theme` are **proposed** with the
-theme files (the settings' definitions belong to
-[configuration.md](configuration.md)):
+`mode` is read when a window opens and after every settings write. It
+says which of the theme's schemes is drawn; `theme` says which theme
+([configuration.md](configuration.md)):
 
 ```toml
 [appearance]
 mode = "system"          # "system" | "light" | "dark"; default "system"
-light_theme = "kyubi-light"
-dark_theme = "kyubi-dark"
+theme = "kyubi"          # a bundled theme or a folder of <config>/themes
 ```
 
 The default is `system`, so R3 holds with no configuration.
@@ -6466,48 +6464,87 @@ pixel. The display's own scale factor applies on top.
 
 ### Theme files and tokens
 
-**Proposed.** A kyubi theme is a set of semantic tokens for one mode.
-Files live in `<config>/themes/<name>.{jsonc|yaml|toml}`, are validated
-against a generated `<config>/schemas/theme.schema.json`, and are
-hot-reloaded through `kyubi-settings`' watcher. At load, kyubi maps its
-tokens onto gpui-component's `Theme` colours, so gpui-component widgets
-and kyubi's own elements share one palette. gpui-component's JSON
-`ThemeRegistry` is not exposed to users; it accepts only JSON, and
-kyubi's themes follow R7's three formats.
+*Built 2026-12-25 for colours*
+([D880 to D885](architecture.md#decision-records)); shape, fonts, icons,
+window backgrounds and the editor are planned in
+[plans/runtime-theming.md](plans/runtime-theming.md).
+
+A theme is a folder with a `theme.toml`, `theme.jsonc` or `theme.yaml`:
+Kyubi's own are in `crates/kyubi-ui/assets/themes/`, the user's in
+`<config>/themes/<id>/`. The folder's name is the theme's ID, up to 32
+lowercase letters, digits, `-` and `_`. A user's folder with the ID of a
+bundled theme is used in its place. The file has:
+
+| Part | What it holds |
+|---|---|
+| `name`, `description`, `author`, `licence` | What the pickers show |
+| `extends` | The theme that gives every value this one leaves out; Kyubi's own where it names none |
+| `[palette]` | Colours by name, which the schemes may use |
+| `[light]`, `[dark]`, `[light_high_contrast]`, `[dark_high_contrast]` | The tokens below for each scheme, and `identity`, 1 to 24 colours for people, rooms and spaces |
+| `[identity]` | How the identity colours grow into more: `grow`, `lightness_band`, `chroma_band`, `gap`, in OKLab |
+
+A colour is `"#rrggbb"`, `"#rgb"`, `"oklch(L C H)"` or a name from the
+palette. An OKLCH colour a screen cannot show loses chroma until it can.
 
 | Token group | Tokens |
 |---|---|
 | Surfaces | `background`, `surface`, `surface_raised`, `overlay`, `border`, `divider` |
 | Text | `text`, `text_muted`, `text_disabled`, `link`, `code_background` |
 | State | `accent`, `on_accent` (text on `accent` and `highlight_badge`; D91), `focus_ring`, `selection`, `hover`, `danger`, `warning`, `success` |
-| Matrix | `mention_highlight`, `unread_badge`, `highlight_badge`, `own_message`, `spoiler`, `shield_warning`, `shield_error` |
-| Hashed | `anchors`: the identity palette's few anchors, which `[hashed.expansion]` (`allowed`, `lightness_band`, `chroma_band`, `gap`, in OKLab) lets the core grow from; a seed picks one of the palette's colours for everything that names a person, room or space ([Hashed colours](#hashed-colours); D116, D117, D120; a list of 24 `hashed_colors` until 2026-12-20, `user_colors` until 2026-12-18, D106) |
+| Matrix | `mention_highlight`, `unread_badge`, `highlight_badge`, `own_message`, `spoiler` |
 | Hints | `hint_label_background`, `hint_label_text` |
 
-Built-in themes: `kyubi-light`, `kyubi-dark`,
-`kyubi-high-contrast-light` and `kyubi-high-contrast-dark` (canonical
-TOMLs in [design/themes/](design/themes/)). The first two are built
-(2026-12-16), in `crates/kyubi-ui/src/theme.rs`, with the values of
-[Suzuri](design-language.md#colour-and-type) (D91, D98), and the
-high-contrast two since 2026-12-22 (D400); theme files are not. A theme
-validator, run on load and in CI for the built-ins, checks text tokens
-against their surfaces for 4.5:1 contrast and `focus_ring`, `border` and
-`accent` for 3:1 (WCAG 2.2 SC 1.4.3 and 1.4.11). There are no account
-colours to check: an account is in its identity colour or neutral
-(D140), and the built-in themes' identity colours are checked by a test
-(Hashed colours, below). Failures are diagnostics; the theme still
-loads. The contrast check is a `kyubi-core` function over 8-bit colour
-channels (D15). It uses an integer table for sRGB linearization, so it
-needs no floating point. It is specified since 2026-12-07 as component
-37 of [verification.md](verification.md#37-theme-contrast), and a test
-runs it over the built-in themes since 2026-12-16 (all four since
-2026-12-22): the only pairs it finds are those of `text_disabled`, which
-WCAG asks nothing of and the design keeps faint. The same test file
-holds every identity colour, grown or not, to 4.5:1 on each background a
-message can have, and to 7:1 in the high-contrast themes, whose text
-tokens it holds to 7:1 too. Which pairs of tokens it holds to which
-ratio, where the sentence above leaves that open, is
-[Q177](open-questions.md#for-the-user).
+**Which value wins.** For each token: the user's own colour
+(`appearance.custom.<scheme>.<token>`), then the theme the part is taken
+from (`appearance.from.light_colours` or `.dark_colours`, where set)
+with what that extends, then the chosen theme (`appearance.theme`) with
+what that extends, then Kyubi's own. So the light colours of one theme
+go with the dark ones of another.
+
+**A mistake costs one value.** A colour that cannot be read, a token
+that does not exist or a cycle of `extends` is told in the status bar
+and the log viewer, and the next value in the line above is used. A file
+that cannot be parsed after an edit leaves its last good version in use
+until Kyubi closes. A file has at most 256 KiB, and at most 256 of the
+user's themes are read.
+
+**No theme can hide a warning (D885).** The marks for encryption and
+verification are in Kyubi's own colours whatever the theme. The core
+(`kyubi_core::theme_lookup`, component 156 of
+[verification.md](verification.md))
+moves each lighter or darker until it has 4.5:1 on what it is drawn on,
+7:1 in high contrast. Where a mark is drawn on several surfaces and no
+colour serves all of them, it gets a small ground of its own. Matrix IDs
+keep Kyubi's code face.
+
+**Contrast.** The bundled themes are held to it by tests: text has 4.5:1
+on every surface it is drawn on, `accent`, `focus_ring` and `border` 3:1
+(WCAG 2.2 SC 1.4.3 and 1.4.11), and every identity colour, grown or not,
+4.5:1 on each background a message can have. In high contrast text and
+identity colours have 7:1. `text_disabled` is exempt, as in WCAG. A
+user's theme loads whatever its contrast. The check
+([verification.md, component 37](verification.md#37-theme-contrast))
+uses an integer table and no floating point. Which pairs of tokens it
+should hold a user's theme to, and how it should say so, is
+[Q177](open-questions.md#for-the-user) and belongs to the editor.
+
+**Bundled:** Kyubi, Catppuccin (Latte and Mocha), Gruvbox, Nord and
+Solarized. A port uses its original's colours where they have the
+contrast above, and otherwise the same hue, lighter or darker: Nord and
+Solarized set most of their text below 4.5:1.
+
+| Do this | With |
+|---|---|
+| Choose a theme | "Theme: …" in the palette, or `appearance.theme` in the settings, which lists every theme found |
+| Go back to Kyubi's | "Use Kyubi's own theme"; own colours stay |
+| Drop own colours | "Remove your own colours" |
+| Make or change one by hand | "Open the folder of your themes", which also writes `schemas/theme.schema.json` for completion in an editor |
+| See an edit | "Read your themes again" (reading a theme when its file is saved is open in `TODO.md`) |
+
+At load the tokens are mapped onto gpui-component's `Theme`, so its
+widgets and Kyubi's own elements share one palette. gpui-component's
+JSON `ThemeRegistry` is not exposed: it accepts only JSON, and a theme
+may be in any of R7's three formats.
 
 ### High contrast
 
@@ -6730,14 +6767,13 @@ OKLab); `kyubi_core::palette::expand_palette` grows it once per theme
 and switch, to 76 colours in `kyubi-light`, 80 in `kyubi-dark` and 57
 and 64 in the high-contrast light and dark themes, where
 `appearance.expand_palette` is on (the default); off, the anchors are
-the palette. `kyubi_core::identity::identity_colour` picks a seed's
+the palette. A theme file gives the anchors as `identity` and the bounds
+as `[identity]`. `kyubi_core::identity::identity_colour` picks a seed's
 colour: the nearest point, hue counting most, in a grown palette, and
 the nearest hue in the anchors alone. The core also decides whether an
 element takes its colour (`element_paint`) and the focused group's frame
 (`focus_frame`), which the shell draws. Own accounts keep their identity
-colour in the account rail; no account is assigned one (D120). The theme
-files in [design/themes](design/themes/) carry the anchors and a
-`[hashed.expansion]` table; nothing reads them yet.
+colour in the account rail; no account is assigned one (D120).
 
 Since 2026-12-18 ([D106](architecture.md#decision-records)) the list is
 `hashed_colors`, named for what it is, where it was `user_colors`, and
@@ -6745,10 +6781,7 @@ the same choice colours the fallback avatars of rooms and spaces, by a
 seed made the same way from the room ID, in the navigator, the space
 rail and a room's panel. The profile switcher takes its colour from it
 too, by a seed made from the profile's name
-([Profiles in the window](#profiles-in-the-window)). Nothing reads theme
-files yet; the loader, when it comes, reads a file that still says
-`[users].user_colors` with a diagnostic naming the new key (open in
-`TODO.md`, Design language).
+([Profiles in the window](#profiles-in-the-window)).
 
 - **Stable input without leaking MXIDs to views.** Hash the sender's
   MXID (`@localpart:server`), not their mutable display name, so a
@@ -6777,11 +6810,11 @@ files yet; the loader, when it comes, reads a file that still says
   checked by a test, with the core's `meets` (BC-1), for 4.5:1 text
   contrast against each background a message can have (WCAG 2.2 SC
   1.4.3). Fallback avatar initials are drawn in `background`. Under
-  high-contrast themes, sender names fall back to `text` unless every
-  entry meets 7:1, which every entry of the built-in two does, grown or
-  not (tested, 2026-12-22); the fallback comes with theme files. Colour
-  is never the only identity cue (WCAG 2.2 SC 1.4.1). (The advice to
-  keep `hashed_colors` apart from `account_1` … `account_8` went with
+  high-contrast themes every entry of the bundled ones meets 7:1, grown
+  or not (tested, 2026-12-22, for all bundled themes since 2026-12-25).
+  Names in a user's theme do not fall back to `text` yet (`TODO.md`).
+  Colour is never the only identity cue (WCAG 2.2 SC 1.4.1). (The advice
+  to keep `hashed_colors` apart from `account_1` … `account_8` went with
   those tokens, D140.)
 
 ## Accessibility

@@ -43,7 +43,7 @@ use crate::actions::panel::What;
 use crate::assets::{Icon, MONO, icon};
 use crate::live_region::{self, LiveRegion};
 use crate::scroll::{scroll_bar, scrolled};
-use crate::theme::{RADIUS_ACCOUNT, RADIUS_CONTROL, scaled};
+use crate::theme::{Mark, RADIUS_ACCOUNT, RADIUS_CONTROL, scaled};
 use crate::views::ViewKind;
 
 /// The height of a row of the tree, in design pixels.
@@ -375,7 +375,7 @@ impl Workspace {
             .p(scaled(1.))
             .rounded_full()
             .bg(t.background)
-            .child(icon(Icon::ShieldWarning, 11.).text_color(t.warning));
+            .child(icon(Icon::ShieldWarning, 11.).text_color(t.mark(Mark::Careful, t.background)));
         div()
             .id(SharedString::from(format!("rail-{p}-{}", i + 1)))
             .role(Role::Tab)

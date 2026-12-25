@@ -30,10 +30,26 @@ use crate::logs::FilterReloadGlobal;
 use crate::palette::{Listing, Offer};
 use crate::settings::SettingsGlobal;
 use crate::stage::{ProfileRow, ProfileState};
+use crate::theme::Wanted;
+use crate::theme::library::{self, KYUBI};
 use crate::views::ViewKind;
 
 /// The setting [`Workspace::set_theme_mode`] writes.
 const MODE_KEY: &str = "appearance.mode";
+/// The setting [`Workspace::select_theme`] writes.
+const THEME_KEY: &str = "appearance.theme";
+/// The settings that take a part of the look from another theme.
+const FROM_KEYS: [&str; 2] = [
+    "appearance.from.light_colours",
+    "appearance.from.dark_colours",
+];
+/// The settings that hold the user's own colours.
+const CUSTOM_KEYS: [&str; 4] = [
+    "appearance.custom.light",
+    "appearance.custom.dark",
+    "appearance.custom.light_high_contrast",
+    "appearance.custom.dark_high_contrast",
+];
 /// The setting [`Workspace::set_contrast`] writes.
 const CONTRAST_KEY: &str = "appearance.contrast";
 
@@ -100,6 +116,7 @@ impl Workspace {
             listing,
             profiles,
             layouts: self.session.layouts.names(),
+            themes: self.other_themes(cx),
             replaced: self.session.previous.is_some(),
             places: match listing {
                 Listing::Places => self.places(),
@@ -247,6 +264,9 @@ impl Workspace {
         );
         needs(self.tor_gave_up(cx), &["tor::Restart"]);
         needs(self.has_message(), &["status_bar::Dismiss"]);
+        let look = Wanted::of(self.window_profile(), cx);
+        needs(!look.is_kyubis(), &["appearance::UseKyubiTheme"]);
+        needs(look.has_own_colours(), &["appearance::RemoveOwnColours"]);
         needs(
             self.usual_order_offered(self.nav.tab),
             &["navigator::UseUsualOrder"],
@@ -531,7 +551,7 @@ impl Workspace {
             appearance::Mode::Light => ("light", "Using the light theme"),
             appearance::Mode::Dark => ("dark", "Using the dark theme"),
         };
-        self.save_theme(MODE_KEY, value, said, window, cx);
+        self.save_look(&[(MODE_KEY, Some(value))], said, window, cx);
     }
 
     /// `appearance::SetContrast`: saves the themes' contrast in the settings
@@ -547,45 +567,192 @@ impl Workspace {
             appearance::Contrast::High => ("high", "Using the high-contrast theme"),
             appearance::Contrast::System => ("system", "Using the system's contrast"),
         };
-        self.save_theme(CONTRAST_KEY, value, said, window, cx);
+        self.save_look(&[(CONTRAST_KEY, Some(value))], said, window, cx);
     }
 
-    /// Saves `value` as the theme's setting `key` in the settings file of the
-    /// window's profile, unless something above the files holds it, and draws
-    /// in it; the status line says `said`, or why it was not saved.
-    fn save_theme(
+    /// The themes that are not chosen, by id and by what they are called.
+    fn other_themes(&self, cx: &App) -> Vec<(String, String)> {
+        let wanted = Wanted::of(self.window_profile(), cx);
+        let chosen = wanted.appearance.theme.as_str();
+        let library = library::library();
+        let others = library.listed().into_iter().filter(|t| t.id != chosen);
+        others.map(|t| (t.id.clone(), t.name.clone())).collect()
+    }
+
+    /// `appearance::SelectTheme`: saves the theme in the settings file of the
+    /// window's profile, draws in it, and says what is wrong with it (D880).
+    pub(super) fn select_theme(
         &mut self,
-        key: &str,
-        value: &str,
-        said: &'static str,
+        id: &str,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if !cx.has_global::<SettingsGlobal>() {
+        let library = library::library();
+        let Some(theme) = library.named(id) else {
+            self.status = Some(format!("Refused: there is no theme called {id}").into());
+            cx.notify();
+            return;
+        };
+        let said = format!("Using the theme {}", theme.name);
+        if self.save_look(&[(THEME_KEY, Some(id))], said, window, cx) {
+            self.tell_theme_troubles(&library, id);
+        }
+    }
+
+    /// `appearance::UseKyubiTheme`: Kyubi's own theme, with no part from
+    /// another. The user's own colours stay.
+    pub(super) fn use_kyubi_theme(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let wanted = Wanted::of(self.window_profile(), cx);
+        let said = if wanted.has_own_colours() {
+            "Using Kyubi's own theme, with your own colours over it"
+        } else {
+            "Using Kyubi's own theme"
+        };
+        let mut look = vec![(THEME_KEY, Some(KYUBI))];
+        look.extend(FROM_KEYS.map(|key| (key, None)));
+        self.save_look(&look, said, window, cx);
+    }
+
+    /// `appearance::RemoveOwnColours`: takes `appearance.custom` out of the
+    /// settings file of the window's profile.
+    pub(super) fn remove_own_colours(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let look = CUSTOM_KEYS.map(|key| (key, None));
+        self.save_look(&look, "Your own colours are removed", window, cx);
+    }
+
+    /// `appearance::OpenThemesFolder`: opens `<config>/themes` in the
+    /// system's file manager, with the schema that gives an editor
+    /// completion beside it.
+    pub(super) fn open_themes_folder(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(settings) = cx.try_global::<SettingsGlobal>() else {
             self.status = Some("Refused: no settings are loaded".into());
             cx.notify();
             return;
-        }
-        let settings = &cx.global::<SettingsGlobal>().0;
-        if let Some(holder) = held_by(settings, self.window_profile(), key) {
-            self.status = Some(format!("Refused: {holder} holds the theme").into());
-            cx.notify();
-            return;
-        }
-        let edit = SettingsEdit {
-            target: Target::Profile(self.window_profile().to_owned()),
-            condition: None,
-            key: key.to_owned(),
-            op: EditOp::Set(value.into()),
         };
-        let wrote = cx.update_global::<SettingsGlobal, _>(|settings, _| settings.0.write(&edit));
-        self.status = Some(match wrote {
-            Ok(()) => {
-                self.settings_written(window, cx);
-                said.into()
+        let config = settings.0.config_dir().to_path_buf();
+        let themes = config.join(kyubi_settings::theme::THEMES_DIR);
+        let made = std::fs::create_dir_all(&themes)
+            .map_err(|e| e.to_string())
+            .and_then(|()| {
+                kyubi_settings::schema::write_theme_schema(&config).map_err(|e| e.to_string())
+            });
+        self.status = Some(match made {
+            Ok(_) => {
+                show_folder(&themes, cx);
+                "Opened the folder of your themes".into()
             }
-            Err(err) => StatusLine::failed(format!("The theme was not saved: {err}")),
+            Err(why) => {
+                StatusLine::failed(format!("The folder of your themes was not made: {why}"))
+            }
         });
         cx.notify();
     }
+
+    /// `appearance::ReloadThemes`: reads the user's own themes again and
+    /// draws in what they say now. A theme whose file has a mistake keeps
+    /// the values it had.
+    pub(super) fn reload_themes(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(settings) = cx.try_global::<SettingsGlobal>() else {
+            self.status = Some("Refused: no settings are loaded".into());
+            cx.notify();
+            return;
+        };
+        let library = library::load(settings.0.config_dir());
+        self.status = Some("Read your themes again".into());
+        self.apply_appearance(window, cx);
+        let chosen = Wanted::of(self.window_profile(), cx).appearance.theme;
+        self.tell_theme_troubles(&library, chosen.as_str());
+        cx.notify();
+    }
+
+    /// Says in the status bar what is wrong with a theme, or what is hard to
+    /// read in it: the first trouble, and how many more there are.
+    fn tell_theme_troubles(&mut self, library: &library::Library, id: &str) {
+        let troubles = library.troubles(id);
+        let Some(first) = troubles.first() else {
+            return;
+        };
+        let name = library.named(id).map_or(id, |t| t.name.as_str());
+        let more = match troubles.len() - 1 {
+            0 => String::new(),
+            1 => " (and one more)".to_owned(),
+            n => format!(" (and {n} more)"),
+        };
+        let line = format!("The theme {name} has a mistake, {first}{more}");
+        self.status = Some(StatusLine::failed(line));
+    }
+
+    /// Says what is wrong with the way to the colours, once for each time it
+    /// changes: a theme that is not there, or a circle (D881).
+    pub(super) fn tell_theme_faults(&mut self, faults: Vec<library::Fault>) {
+        if faults == self.theme_faults {
+            return;
+        }
+        if !faults.is_empty() {
+            let lines: Vec<&str> = faults.iter().map(|f| f.0.as_str()).collect();
+            self.status = Some(StatusLine::failed(lines.join(". ")));
+        }
+        self.theme_faults = faults;
+    }
+
+    /// Saves settings of the look in the settings file of the window's
+    /// profile, each its new value or `None` to take it out, unless something
+    /// above the files holds one, and draws in them; the status line says
+    /// `said`, or why it was not saved. Returns whether it was.
+    fn save_look(
+        &mut self,
+        look: &[(&str, Option<&str>)],
+        said: impl Into<StatusLine>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        if !cx.has_global::<SettingsGlobal>() {
+            self.status = Some("Refused: no settings are loaded".into());
+            cx.notify();
+            return false;
+        }
+        let settings = &cx.global::<SettingsGlobal>().0;
+        let mut holders = look.iter();
+        if let Some(holder) =
+            holders.find_map(|(key, _)| held_by(settings, self.window_profile(), key))
+        {
+            self.status = Some(format!("Refused: {holder} holds the theme").into());
+            cx.notify();
+            return false;
+        }
+        let edits = look.iter().map(|(key, value)| SettingsEdit {
+            target: Target::Profile(self.window_profile().to_owned()),
+            condition: None,
+            key: (*key).to_owned(),
+            op: value.map_or(EditOp::Remove, |value| EditOp::Set(value.into())),
+        });
+        let edits: Vec<SettingsEdit> = edits.collect();
+        let wrote = cx.update_global::<SettingsGlobal, _>(|settings, _| {
+            edits.iter().try_for_each(|edit| settings.0.write(edit))
+        });
+        let saved = wrote.is_ok();
+        let faults = self.theme_faults.clone();
+        self.settings_written(window, cx);
+        // A new fault of the theme has just been told in the status bar.
+        let told = !self.theme_faults.is_empty() && self.theme_faults != faults;
+        match wrote {
+            Ok(()) if told => {}
+            Ok(()) => self.status = Some(said.into()),
+            Err(err) => {
+                let line = format!("The theme was not saved: {err}");
+                self.status = Some(StatusLine::failed(line));
+            }
+        }
+        cx.notify();
+        saved
+    }
+}
+
+/// Shows a folder that Kyubi made in the system's file manager.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a folder of Kyubi's own opens in the file manager, no address in a browser"
+)]
+fn show_folder(folder: &std::path::Path, cx: &App) {
+    cx.open_with_system(folder);
 }

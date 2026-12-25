@@ -2591,11 +2591,13 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] Theme contrast in the user theme loader (BC-1 to BC-5,
       [verification.md §37](docs/verification.md#37-theme-contrast)).
-      The check is proved and run over the four built-in themes; there
-      is no loader of a user's theme yet. Done when that loader asks
-      `contrast_findings` and shows its findings as diagnostics while it
-      still loads the theme. [Q177](docs/open-questions.md#for-the-user)
-      may change the pairs.
+      The check is proved and run over the bundled themes, and themes of
+      the user are read since 2026-12-25 (D880) without it. Done when
+      `kyubi_ui::theme::library` asks `contrast_findings` for a user's
+      theme, the theme editor (step 3 of
+      [runtime-theming.md](docs/plans/runtime-theming.md)) shows the
+      findings beside the colours, and the theme still loads.
+      [Q177](docs/open-questions.md#for-the-user) may change the pairs.
 
 - [ ] The keymap's conflict findings (KT-12 to KT-18,
       [verification.md §15](docs/verification.md#15-keyboard-tools)):
@@ -5235,7 +5237,7 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       and a11y tests pin `en`.
 
 - [ ] Themes ([plan](docs/plans/runtime-theming.md),
-      [D880 to D884](docs/architecture.md#decision-records)). *Problem:*
+      [D880 to D885](docs/architecture.md#decision-records)). *Problem:*
       Kyubi has one look, its four colour schemes are constants, and
       corners, spacing and fonts are too. *Intended outcome:* theme
       directories with colours, shape, fonts, icons and a window
@@ -5244,7 +5246,14 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       *Done when:* the five steps of the plan have landed: colours;
       shape, fonts and icons; the editor; see-through windows, accent
       colour, grain and images; the remaining themes and high-contrast
-      schemes made from the others.
+      schemes made from the others. *Built 2026-12-25:* the first step,
+      colours: theme folders, the schema, the user's own colours,
+      `appearance.theme`, the palette's entries, and Catppuccin,
+      Gruvbox, Nord and Solarized. Left of it: a theme is read again
+      when its file is saved, by the watcher of D530 (until then
+      `appearance::ReloadThemes`); `kyubi config check` reads the user's
+      themes too; and names in a user's high-contrast scheme fall back
+      to `text` where its identity colours have less than 7:1.
 
 - [ ] Exploratory: sandboxed plugin / extension system ("maybe")
       ([plan](docs/plans/plugin-system.md),

@@ -36,8 +36,8 @@ use super::staged::InPlace as _;
 use super::{Workspace, move_in};
 use crate::a11y::Pressable as _;
 use crate::accounts::Text;
-use crate::assets::{Icon, icon};
-use crate::theme::scaled;
+use crate::assets::Icon;
+use crate::theme::{Mark, mark_icon, scaled};
 
 /// The list's actions.
 pub mod actions {
@@ -550,9 +550,14 @@ impl Workspace {
             None => format!("{name}: {words}"),
         };
         let (mark, ink) = if device.signed == Some(true) {
-            (Icon::Lock, t.success)
+            (Icon::Lock, Mark::Safe)
         } else {
-            (Icon::ShieldWarning, t.warning)
+            (Icon::ShieldWarning, Mark::Careful)
+        };
+        let ground = if chosen {
+            &[t.selection][..]
+        } else {
+            &t.grounds()
         };
         div()
             .id(SharedString::from(format!("{base}-device-{at}")))
@@ -574,7 +579,7 @@ impl Workspace {
                 Some(p),
                 Box::new(actions::Select { place: at + 1 }),
             )
-            .child(icon(mark, 15.).text_color(ink))
+            .child(mark_icon(t, mark, 15., ink, ground))
             .child(
                 div()
                     .flex_1()

@@ -1,7 +1,7 @@
 # Plan: themes
 
 Status: **decided** in outline
-([D880 to D884](../architecture.md#decision-records)), approved by the
+([D880 to D885](../architecture.md#decision-records)), approved by the
 owner on 2026-12-25, and being built in the five steps below. Researched
 2026-12-08 and 2026-12-25. The first version of this plan, with one file
 for one mode, is in this file's history. Tracked in
@@ -179,6 +179,31 @@ shows at once in the user's own rooms.
 - **By keyboard and by mouse.** Every control is a named action (D25).
   "Use Kyubi's own theme" always works, whatever is on screen.
 
+## Fonts from a theme
+
+A font file is hostile input: DirectWrite, Core Text or FreeType parses
+it inside Kyubi's own process, and it can hold a program (hinting
+instructions). So a theme's font goes through a cleaner in the process
+that also decodes received pictures (D841), and only its output is given
+to GPUI. To try, in this order:
+
+- [fontsan](https://docs.rs/crate/fontsan/0.8.0) 0.8.0 (BSD-3-Clause),
+  Servo's wrapper of the
+  [OpenType Sanitizer](https://github.com/khaledhosny/ots). It is C++,
+  in a process without rights.
+- [verilith-font](https://docs.rs/crate/verilith-font/0.1.0) 0.1.0,
+  verified Rust. It flattens variable fonts, drops colour tables,
+  refuses CFF2 and passes hinting instructions on unchecked, so it takes
+  fewer fonts.
+
+Hinting (`fpgm`, `prep`, `cvt` and the instructions of each glyph) is
+removed after either. The system still parses the cleaned font in
+Kyubi's process, so the risk gets smaller and does not go away, which is
+why a downloaded theme's fonts are asked about once.
+
+Not confirmed yet: whether fontsan can drop those tables itself, and
+which version of the sanitizer it carries.
+
 ## Themes to bundle
 
 | Group | Themes |
@@ -197,9 +222,13 @@ notice kept, before it goes in.
 ## Steps
 
 1. **Colours.** Theme directories, the schema, four schemes, the user's
-   own values, the picker, reload on save, and the first four ports.
+   own values, the picker, and the first four ports. *Built 2026-12-25*,
+   but for reading a theme again when its file is saved, which waits for
+   the same for settings files (D530); "Read your themes again" does it.
 2. **Shape, fonts and icons.** The corners, spacing and shadows that are
-   constants in `kyubi-ui` today come from the theme.
+   constants in `kyubi-ui` today come from the theme. A theme's font is
+   cleaned in the locked-down process before the system reads it
+   ([below](#fonts-from-a-theme)).
 3. **The editor.**
 4. **See-through windows, accent colour, grain and images.**
 5. **The other themes**, and high-contrast schemes made from the others.

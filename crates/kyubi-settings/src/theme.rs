@@ -1,0 +1,635 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Theme files: `<config>/themes/<id>/theme.{toml,jsonc,yaml}`
+//! ([ui-and-keyboard.md](../../../docs/ui-and-keyboard.md#theme-files-and-tokens),
+//! D880, D882). This module turns a file into a [`Theme`] and says what is
+//! wrong with it, line by line. Which theme gives which value is the core's
+//! answer (`kyubi_core::theme_lookup`, D881).
+//!
+//! A theme may come from a stranger, so a file is read up to
+//! [`MAX_FILE_BYTES`], holds values and nothing that runs, and each value has
+//! bounds. Reading is fault tolerant by value: a bad one is left out and
+//! reported, and comes from the next theme then.
+
+mod colour;
+mod schema;
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
+use serde_json::Value;
+
+pub use colour::{Colour, ColourError};
+pub(crate) use schema::THEME_ID;
+pub use schema::theme_schema;
+
+use crate::read::{Diagnostic, Severity};
+use crate::schema::FileFormat;
+use crate::store::{parse, valid_profile_name};
+use crate::tree::{Entry, Node, NodeValue, line_col};
+
+/// The directory of the user's own themes under `<config>`.
+pub const THEMES_DIR: &str = "themes";
+/// The most bytes of a theme file that are read.
+pub const MAX_FILE_BYTES: u64 = 256 * 1024;
+/// The most themes of the user's own that are read.
+pub const MAX_THEMES: usize = 256;
+/// The most identity colours a scheme gives (D116).
+pub const MAX_IDENTITY: usize = 24;
+/// The most characters of a theme's name, and of its author's and licence's.
+const MAX_NAME: usize = 64;
+/// The most characters of a theme's description.
+const MAX_DESCRIPTION: usize = 200;
+
+/// One of a theme's four colour schemes (D880).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SchemeKind {
+    /// `light`.
+    Light,
+    /// `dark`.
+    Dark,
+    /// `light_high_contrast`.
+    LightHighContrast,
+    /// `dark_high_contrast`.
+    DarkHighContrast,
+}
+
+impl SchemeKind {
+    /// The four, in the order a file has them.
+    pub const ALL: [Self; 4] = [
+        Self::Light,
+        Self::Dark,
+        Self::LightHighContrast,
+        Self::DarkHighContrast,
+    ];
+
+    /// Its table in a theme file.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Light => "light",
+            Self::Dark => "dark",
+            Self::LightHighContrast => "light_high_contrast",
+            Self::DarkHighContrast => "dark_high_contrast",
+        }
+    }
+}
+
+macro_rules! tokens {
+    ($($variant:ident $name:literal $about:literal,)*) => {
+        /// A named colour of a scheme.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub enum Token {
+            $(#[doc = $about] $variant,)*
+        }
+
+        impl Token {
+            /// Every token, in the order a file has them.
+            pub const ALL: &[Self] = &[$(Self::$variant,)*];
+
+            /// Its key in a scheme's table.
+            #[must_use]
+            pub const fn name(self) -> &'static str {
+                match self { $(Self::$variant => $name,)* }
+            }
+
+            /// What is drawn in it.
+            #[must_use]
+            pub const fn about(self) -> &'static str {
+                match self { $(Self::$variant => $about,)* }
+            }
+        }
+    };
+}
+
+tokens! {
+    Background "background" "Behind everything: the window bar, the space rail, tab bars and the status bar.",
+    Surface "surface" "What is read: timelines, lists and the room tree.",
+    SurfaceRaised "surface_raised" "What is lifted off it: the composer, chips and buttons.",
+    Overlay "overlay" "What floats: the command palette, menus and dialogs.",
+    Border "border" "The outline of a control. It needs 3:1 against every surface.",
+    Divider "divider" "The hairline between regions.",
+    Text "text" "Text. It needs 4.5:1 against every surface.",
+    TextMuted "text_muted" "Secondary text: times, counts and placeholders.",
+    TextDisabled "text_disabled" "The text of what is unavailable.",
+    Link "link" "Links, references and the selection's edge.",
+    CodeBackground "code_background" "Behind code and quoted text.",
+    Accent "accent" "The focused panel's frame and the primary button.",
+    OnAccent "on_accent" "Text on `accent` and on `highlight_badge`.",
+    FocusRing "focus_ring" "The ring around what has the keyboard.",
+    Selection "selection" "The selected entry or row.",
+    Hover "hover" "What the pointer is over.",
+    Danger "danger" "Errors and refusals. Warnings about encryption keep Kyubi's own colour.",
+    Warning "warning" "What needs care. Warnings about encryption keep Kyubi's own colour.",
+    Success "success" "What went well. The lock of an encrypted room keeps Kyubi's own colour.",
+    MentionHighlight "mention_highlight" "Behind a message that mentions you.",
+    UnreadBadge "unread_badge" "A count of unread messages.",
+    HighlightBadge "highlight_badge" "A count of mentions.",
+    OwnMessage "own_message" "Behind your own messages.",
+    Spoiler "spoiler" "A hidden spoiler.",
+    HintLabelBackground "hint_label_background" "Behind the letters of a hint label.",
+    HintLabelText "hint_label_text" "The letters of a hint label.",
+}
+
+impl Token {
+    /// The token of a key in a scheme's table.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|t| t.name() == name)
+    }
+}
+
+/// The key of a scheme's identity colours.
+const IDENTITY: &str = "identity";
+
+/// The colours one scheme sets, which need not be all of them. It is also
+/// the value of `appearance.custom.<scheme>`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Scheme {
+    /// The tokens it sets.
+    pub colours: BTreeMap<Token, Colour>,
+    /// The anchors of the identity palette (D116), one to [`MAX_IDENTITY`].
+    pub identity: Option<Vec<Colour>>,
+}
+
+impl Serialize for Scheme {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let colours = self
+            .colours
+            .iter()
+            .map(|(token, colour)| (token.name(), Value::String(colour.to_string())));
+        let identity = self.identity.iter().map(|list| {
+            let list = list.iter().map(|c| Value::String(c.to_string())).collect();
+            (IDENTITY, Value::Array(list))
+        });
+        serializer.collect_map(colours.chain(identity))
+    }
+}
+
+impl<'de> Deserialize<'de> for Scheme {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut scheme = Self::default();
+        for (key, value) in BTreeMap::<String, Value>::deserialize(deserializer)? {
+            let one = |value: &Value| -> Result<Colour, D::Error> {
+                let text = value
+                    .as_str()
+                    .ok_or_else(|| de::Error::custom(format!("{key} wants {WANTED}")))?;
+                text.parse()
+                    .map_err(|e| de::Error::custom(format!("{key}: {e}")))
+            };
+            if key == IDENTITY {
+                let list = value
+                    .as_array()
+                    .filter(|l| (1..=MAX_IDENTITY).contains(&l.len()))
+                    .ok_or_else(|| de::Error::custom(IDENTITY_WANTED))?;
+                scheme.identity = Some(list.iter().map(one).collect::<Result<_, _>>()?);
+            } else if let Some(token) = Token::from_name(&key) {
+                scheme.colours.insert(token, one(&value)?);
+            } else {
+                return Err(de::Error::custom(format!("no colour is called {key}")));
+            }
+        }
+        Ok(scheme)
+    }
+}
+
+/// What a colour looks like, for a message.
+const WANTED: &str = "a colour in quotes, such as \"#5bc7c5\" or \"oklch(0.76 0.1 195)\"";
+/// What the identity colours look like, for a message.
+const IDENTITY_WANTED: &str = "identity wants a list of 1 to 24 colours";
+
+/// How far a theme lets the identity palette grow from its anchors (D117).
+/// The bands and the gap are in millionths of Oklab.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Growth {
+    /// Whether it may grow at all.
+    pub grow: Option<bool>,
+    /// The most an added colour's lightness is from the anchors'.
+    pub lightness_band: Option<u32>,
+    /// The most its chroma is from theirs.
+    pub chroma_band: Option<u32>,
+    /// The least distance between two colours.
+    pub gap: Option<u32>,
+}
+
+/// A theme as its file gives it. Everything it leaves out is `None` or
+/// missing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Theme {
+    /// What it is called; empty when the file does not say.
+    pub name: String,
+    /// One sentence about it.
+    pub description: String,
+    /// Who made it.
+    pub author: String,
+    /// Its licence.
+    pub licence: String,
+    /// The id of the theme it extends.
+    pub extends: Option<String>,
+    /// Its schemes, each with what it sets.
+    pub schemes: BTreeMap<SchemeKind, Scheme>,
+    /// How its identity palette grows.
+    pub growth: Growth,
+}
+
+/// What reading a theme file gave.
+#[derive(Debug, Clone)]
+pub struct ReadTheme {
+    /// The theme, or `None` when the text could not be read at all.
+    pub theme: Option<Theme>,
+    /// What is wrong with it, in file order.
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+impl ReadTheme {
+    /// Whether a value or the whole file could not be used.
+    #[must_use]
+    pub fn has_errors(&self) -> bool {
+        self.diagnostics
+            .iter()
+            .any(|d| d.severity == Severity::Error)
+    }
+}
+
+/// Whether `id` can name a theme's directory: 1 to 32 of `a-z`, `0-9`, `-`
+/// and `_`, the first a letter or a digit.
+#[must_use]
+pub fn valid_theme_id(id: &str) -> bool {
+    valid_profile_name(id)
+}
+
+/// Reads a theme file's text.
+#[must_use]
+pub fn read_theme(text: &str, format: FileFormat) -> ReadTheme {
+    let mut reader = Reader {
+        text,
+        palette: BTreeMap::new(),
+        diagnostics: Vec::new(),
+    };
+    let theme = match parse(text, format) {
+        Ok((root, further)) => {
+            if let Some(more) = further {
+                reader.error(more.range, "syntax", &more.message);
+            }
+            reader.theme(&root)
+        }
+        Err(e) => {
+            reader.error(e.range, "syntax", &e.message);
+            None
+        }
+    };
+    ReadTheme {
+        theme,
+        diagnostics: reader.diagnostics,
+    }
+}
+
+struct Reader<'a> {
+    text: &'a str,
+    palette: BTreeMap<String, Colour>,
+    diagnostics: Vec<Diagnostic>,
+}
+
+impl Reader<'_> {
+    fn report(
+        &mut self,
+        range: std::ops::Range<usize>,
+        severity: Severity,
+        code: &'static str,
+        message: &str,
+    ) {
+        self.diagnostics.push(Diagnostic {
+            start: line_col(self.text, range.start),
+            range,
+            severity,
+            code,
+            key: None,
+            message: message.to_owned(),
+        });
+    }
+
+    fn error(&mut self, range: std::ops::Range<usize>, code: &'static str, message: &str) {
+        self.report(range, Severity::Error, code, message);
+    }
+
+    fn unknown(&mut self, entry: &Entry, place: &str) {
+        let message = format!("{place} has no value called {}", quoted(&entry.key));
+        self.report(
+            entry.key_span.clone(),
+            Severity::Warning,
+            "unknown",
+            &message,
+        );
+    }
+
+    /// The entries of a table, each key once: the last one counts, and the
+    /// ones before it are reported.
+    fn table<'n>(&mut self, node: &'n Node, what: &str) -> Vec<&'n Entry> {
+        let Some(entries) = node.entries() else {
+            self.error(node.span.clone(), "type", &format!("{what} wants a table"));
+            return Vec::new();
+        };
+        let mut kept = Vec::with_capacity(entries.len());
+        for (at, entry) in entries.iter().enumerate() {
+            let later = entries.iter().skip(at + 1).any(|e| e.key == entry.key);
+            if later {
+                let message = format!("{} is set again further down", quoted(&entry.key));
+                self.report(
+                    entry.key_span.clone(),
+                    Severity::Warning,
+                    "duplicate",
+                    &message,
+                );
+            } else {
+                kept.push(entry);
+            }
+        }
+        kept
+    }
+
+    fn theme(&mut self, root: &Node) -> Option<Theme> {
+        root.entries().or_else(|| {
+            self.error(root.span.clone(), "type", "a theme wants a table");
+            None
+        })?;
+        let mut theme = Theme::default();
+        let entries = self.table(root, "a theme");
+        // Names of colours count wherever the palette stands in the file.
+        for entry in entries.iter().filter(|e| e.key == "palette") {
+            self.read_palette(&entry.value);
+        }
+        for entry in entries {
+            let value = &entry.value;
+            let scheme = SchemeKind::ALL.into_iter().find(|s| s.name() == entry.key);
+            if let Some(kind) = scheme {
+                let read = self.scheme(value, kind.name());
+                theme.schemes.insert(kind, read);
+                continue;
+            }
+            match entry.key.as_str() {
+                "$schema" | "palette" => {}
+                "name" => theme.name = self.words(entry, MAX_NAME),
+                "description" => theme.description = self.words(entry, MAX_DESCRIPTION),
+                "author" => theme.author = self.words(entry, MAX_NAME),
+                "licence" => theme.licence = self.words(entry, MAX_NAME),
+                "extends" => theme.extends = self.extends(value),
+                IDENTITY => theme.growth = self.growth(value),
+                _ => self.unknown(entry, "a theme"),
+            }
+        }
+        if theme.name.is_empty() && !self.diagnostics.iter().any(|d| d.code == "name") {
+            self.report(0..0, Severity::Warning, "name", "the theme has no name");
+        }
+        Some(theme)
+    }
+
+    /// A line of text that Kyubi shows. Characters that would hide or turn
+    /// round what stands beside them are refused (D882).
+    fn words(&mut self, entry: &Entry, most: usize) -> String {
+        let NodeValue::String(text) = &entry.value.value else {
+            let message = format!("{} wants text in quotes", entry.key);
+            self.error(entry.value.span.clone(), "type", &message);
+            return String::new();
+        };
+        if text.chars().count() > most || text.chars().any(hides) {
+            let message = format!(
+                "{} wants one line of at most {most} visible characters",
+                entry.key
+            );
+            self.error(entry.value.span.clone(), "name", &message);
+            return String::new();
+        }
+        text.trim().to_owned()
+    }
+
+    fn extends(&mut self, node: &Node) -> Option<String> {
+        if let NodeValue::String(id) = &node.value
+            && valid_theme_id(id)
+        {
+            return Some(id.clone());
+        }
+        self.error(
+            node.span.clone(),
+            "type",
+            "extends wants the name of another theme's folder",
+        );
+        None
+    }
+
+    fn read_palette(&mut self, node: &Node) {
+        for entry in self.table(node, "palette") {
+            let read = match &entry.value.value {
+                NodeValue::String(text) => text.parse::<Colour>().map_err(|e| e.to_string()),
+                _ => Err(format!("it wants {WANTED}")),
+            };
+            match read {
+                Ok(colour) => {
+                    self.palette.insert(entry.key.clone(), colour);
+                }
+                Err(why) => {
+                    let message = format!("{}: {why}", quoted(&entry.key));
+                    self.error(entry.value.span.clone(), "colour", &message);
+                }
+            }
+        }
+    }
+
+    /// A colour: written out, or the name of one of the palette's.
+    fn colour(&mut self, node: &Node, key: &str) -> Option<Colour> {
+        let why = match &node.value {
+            NodeValue::String(text) => {
+                if let Some(colour) = self.palette.get(text) {
+                    return Some(*colour);
+                }
+                match text.parse::<Colour>() {
+                    Ok(colour) => return Some(colour),
+                    Err(ColourError::NotAColour) => {
+                        format!("{} is neither a colour nor in the palette", quoted(text))
+                    }
+                    Err(e) => e.to_string(),
+                }
+            }
+            _ => format!("it wants {WANTED}"),
+        };
+        self.error(node.span.clone(), "colour", &format!("{key}: {why}"));
+        None
+    }
+
+    fn scheme(&mut self, node: &Node, name: &str) -> Scheme {
+        let mut scheme = Scheme::default();
+        for entry in self.table(node, name) {
+            if entry.key == IDENTITY {
+                scheme.identity = self.identity(&entry.value);
+            } else if let Some(token) = Token::from_name(&entry.key) {
+                if let Some(colour) = self.colour(&entry.value, token.name()) {
+                    scheme.colours.insert(token, colour);
+                }
+            } else {
+                self.unknown(entry, name);
+            }
+        }
+        scheme
+    }
+
+    /// The identity colours, all or none: a list with a hole would give
+    /// people other colours than the theme's author saw.
+    fn identity(&mut self, node: &Node) -> Option<Vec<Colour>> {
+        let NodeValue::Array(items) = &node.value else {
+            self.error(node.span.clone(), "type", IDENTITY_WANTED);
+            return None;
+        };
+        if !(1..=MAX_IDENTITY).contains(&items.len()) {
+            self.error(node.span.clone(), "type", IDENTITY_WANTED);
+            return None;
+        }
+        let read: Vec<Option<Colour>> = items.iter().map(|n| self.colour(n, IDENTITY)).collect();
+        read.into_iter().collect()
+    }
+
+    fn growth(&mut self, node: &Node) -> Growth {
+        let mut growth = Growth::default();
+        for entry in self.table(node, IDENTITY) {
+            match entry.key.as_str() {
+                "grow" => match entry.value.value {
+                    NodeValue::Bool(on) => growth.grow = Some(on),
+                    _ => self.error(entry.value.span.clone(), "type", "grow wants true or false"),
+                },
+                "lightness_band" => growth.lightness_band = self.share(entry),
+                "chroma_band" => growth.chroma_band = self.share(entry),
+                "gap" => growth.gap = self.share(entry),
+                _ => self.unknown(entry, IDENTITY),
+            }
+        }
+        growth
+    }
+
+    /// A number from 0 to 1, in millionths.
+    fn share(&mut self, entry: &Entry) -> Option<u32> {
+        let number = match &entry.value.value {
+            NodeValue::Number(n) => n.as_f64().filter(|n| (0.0..=1.0).contains(n)),
+            _ => None,
+        };
+        if number.is_none() {
+            let message = format!("{} wants a number from 0 to 1", entry.key);
+            self.error(entry.value.span.clone(), "range", &message);
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "the number is from 0 to 1, so the product is from 0 to a million"
+        )]
+        number.map(|n| (n * 1e6).round() as u32)
+    }
+}
+
+/// Whether a character would hide itself or change how its neighbours are
+/// read: controls, the marks that turn the writing direction, and those
+/// without a width.
+fn hides(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
+                | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}'
+                | '\u{feff}'
+        )
+}
+
+/// A key or value of the file for a message, cut to 40 characters.
+fn quoted(text: &str) -> String {
+    let shown: String = text.chars().filter(|c| !hides(*c)).take(40).collect();
+    let cut = if text.chars().count() > 40 { "…" } else { "" };
+    format!("\"{shown}{cut}\"")
+}
+
+/// One of the user's own themes.
+#[derive(Debug, Clone)]
+pub struct OwnTheme {
+    /// The name of its directory.
+    pub id: String,
+    /// Its file.
+    pub path: PathBuf,
+    /// What reading it gave.
+    pub read: ReadTheme,
+}
+
+/// The file of the theme in `dir`: the first of `theme.toml`, `theme.jsonc`
+/// and `theme.yaml` that is there.
+#[must_use]
+pub fn theme_file(dir: &Path) -> Option<(PathBuf, FileFormat)> {
+    [
+        ("theme.toml", FileFormat::Toml),
+        ("theme.jsonc", FileFormat::Jsonc),
+        ("theme.yaml", FileFormat::Yaml),
+        ("theme.yml", FileFormat::Yaml),
+    ]
+    .into_iter()
+    .map(|(name, format)| (dir.join(name), format))
+    .find(|(path, _)| path.is_file())
+}
+
+/// The user's own themes under `<config>/themes/`, by id. A directory
+/// without a theme file, or whose name cannot be an id, is passed over. None
+/// when there is no such directory.
+///
+/// # Errors
+///
+/// The directory is there and cannot be listed.
+pub fn own_themes(config: &Path) -> std::io::Result<Vec<OwnTheme>> {
+    let entries = match std::fs::read_dir(config.join(THEMES_DIR)) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let mut ids = Vec::new();
+    for entry in entries {
+        if let Ok(id) = entry?.file_name().into_string()
+            && valid_theme_id(&id)
+        {
+            ids.push(id);
+        }
+    }
+    ids.sort_unstable();
+    ids.truncate(MAX_THEMES);
+    Ok(ids
+        .into_iter()
+        .filter_map(|id| {
+            let (path, format) = theme_file(&config.join(THEMES_DIR).join(&id))?;
+            let read = read_file(&path, format);
+            Some(OwnTheme { id, path, read })
+        })
+        .collect())
+}
+
+/// Reads one theme file. One that cannot be read, is too large or is not
+/// UTF-8 gives no theme and says why.
+fn read_file(path: &Path, format: FileFormat) -> ReadTheme {
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    let read = std::fs::File::open(path)
+        .and_then(|file| file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes));
+    let why = match read {
+        Err(_) => "the file cannot be read",
+        Ok(n) if u64::try_from(n).is_ok_and(|n| n > MAX_FILE_BYTES) => {
+            "the file is larger than 256 KiB"
+        }
+        Ok(_) => match String::from_utf8(bytes) {
+            Ok(text) => return read_theme(&text, format),
+            Err(_) => "the file is not UTF-8",
+        },
+    };
+    ReadTheme {
+        theme: None,
+        diagnostics: vec![Diagnostic {
+            range: 0..0,
+            start: line_col("", 0),
+            severity: Severity::Error,
+            code: "file",
+            key: None,
+            message: why.to_owned(),
+        }],
+    }
+}

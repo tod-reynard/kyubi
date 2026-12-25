@@ -29,7 +29,7 @@ use super::{AccountCrypto, CryptoMark, FLOW_ACTIONS, FlowRow, VERIFICATION_VIEW,
 use crate::a11y::Pressable as _;
 use crate::assets::{Icon, MONO, icon};
 use crate::scroll::scrolled;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{Mark, RADIUS_CONTROL, mark_icon, scaled, tinted};
 use crate::workspace::Workspace;
 use crate::workspace::identity::Element;
 use crate::workspace::navigator_view::tip;
@@ -177,7 +177,13 @@ impl Workspace {
                 .id(SharedString::from(id))
                 .flex_none()
                 .tooltip(tip(format!("This account: {}", words.join(", "))))
-                .child(icon(Icon::ShieldWarning, 15.).text_color(self.tokens.warning))
+                .child(mark_icon(
+                    &self.tokens,
+                    Icon::ShieldWarning,
+                    15.,
+                    Mark::Careful,
+                    &self.tokens.grounds(),
+                ))
         })
     }
 
@@ -202,7 +208,7 @@ impl Workspace {
                 .role(Role::Alert)
                 .aria_label(text.clone())
                 .accessibility_id(part(p, "trouble"))
-                .text_color(t.warning)
+                .text_color(t.mark(Mark::Careful, t.surface))
                 .child(text)
         });
         let body = div()
@@ -253,8 +259,8 @@ impl Workspace {
             state.device == DeviceStatus::Unverified && state.may(RecoveryAct::VerifyDevice);
         let (which, colour) = match state.device {
             DeviceStatus::Unknown => (Icon::ShieldWarning, t.text_muted),
-            DeviceStatus::Verified => (Icon::Lock, t.success),
-            DeviceStatus::Unverified => (Icon::ShieldWarning, t.warning),
+            DeviceStatus::Verified => (Icon::Lock, t.mark(Mark::Safe, t.surface)),
+            DeviceStatus::Unverified => (Icon::ShieldWarning, t.mark(Mark::Careful, t.surface)),
         };
         // One verification between the account's devices at a time, whoever
         // asked: while one goes on, its row has the buttons, and the actor
@@ -581,6 +587,8 @@ impl Workspace {
     pub(in crate::workspace) fn render_verify_banner(&self, p: u64) -> Option<AnyElement> {
         let t = &self.tokens;
         let (text, button) = self.verify_banner()?;
+        let ground = tinted(t.surface, t.mark(Mark::Careful, t.surface), 0.1);
+        let careful = t.mark(Mark::Careful, ground);
         Some(
             div()
                 .id(SharedString::from(format!("navigator-verify-{p}")))
@@ -599,10 +607,10 @@ impl Workspace {
                 .gap(scaled(8.))
                 .rounded(RADIUS_CONTROL)
                 .border_1()
-                .border_color(t.faint(t.warning, 0.45))
-                .bg(t.warning.opacity(0.1))
+                .border_color(t.faint(careful, 0.45))
+                .bg(ground)
                 .text_size(scaled(12.5))
-                .child(icon(Icon::ShieldWarning, 14.).text_color(t.warning))
+                .child(icon(Icon::ShieldWarning, 14.).text_color(careful))
                 .child(div().flex_1().min_w(scaled(90.)).child(text))
                 .child(self.text_button(
                     p,

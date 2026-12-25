@@ -39,6 +39,8 @@ mod shape;
 mod stack;
 #[path = "../text.rs"]
 mod text;
+#[path = "../theme.rs"]
+mod theme;
 #[path = "../unread.rs"]
 mod unread;
 #[path = "../unread_any_value.rs"]

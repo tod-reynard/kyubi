@@ -436,7 +436,7 @@ pub type Names = [(String, Text)];
 
 /// What the registry says about a setting, in the form the editor uses. It
 /// never changes, so it is made once for each setting.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Facts {
     /// The form of its values, which picks its widget.
     pub shape: Shape,
@@ -500,6 +500,19 @@ impl Facts {
             tags: tags.iter().map(|t| searched(t)).collect(),
             shape: Shape::of(meta),
             description,
+        }
+    }
+
+    /// The facts of `meta` as they are now: a theme is chosen among those
+    /// there are (D880).
+    fn now(meta: &'static SettingMeta, group: Option<&SettingGroup>) -> Rc<Self> {
+        let facts = Self::of(meta, group);
+        match crate::theme::library::choices(meta.key) {
+            Some(themes) => Rc::new(Self {
+                shape: Shape::Choice(themes),
+                ..(*facts).clone()
+            }),
+            None => facts,
         }
     }
 
@@ -1182,7 +1195,7 @@ fn row(
         title: meta.title,
         section,
         section_title,
-        facts: Facts::of(meta, group),
+        facts: Facts::now(meta, group),
         value: shown(&inspection.value),
         default: shown(&inspection.default),
         managed_by: inspection

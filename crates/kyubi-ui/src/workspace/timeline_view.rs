@@ -63,7 +63,7 @@ use crate::assets::{Icon, MONO, icon};
 use crate::emoji::{REACTION_LINE, REACTION_PAD, REACTION_PICTURE, REACTION_TEXT};
 use crate::module_rows;
 use crate::scroll::{list_scroll_bar, scrolled};
-use crate::theme::{RADIUS_CONTROL, TEXT, scaled};
+use crate::theme::{Mark, RADIUS_CONTROL, TEXT, scaled, tinted};
 use row_notes::MARK_GAP;
 
 /// How tall a message not drawn yet is taken to be, for the scroll bar.
@@ -1078,10 +1078,12 @@ impl Workspace {
     fn encryption_badge(&self, p: u64, encrypted: bool, words: bool) -> AnyElement {
         let t = &self.tokens;
         let (text, colour, which) = if encrypted {
-            ("Encrypted", t.success, Icon::Lock)
+            ("Encrypted", Mark::Safe, Icon::Lock)
         } else {
-            ("Not encrypted", t.warning, Icon::Unlock)
+            ("Not encrypted", Mark::Careful, Icon::Unlock)
         };
+        let ground = tinted(t.surface, t.mark(colour, t.surface), 0.1);
+        let colour = t.mark(colour, ground);
         div()
             .id(SharedString::from(format!("encrypted-{p}")))
             .role(Role::Status)
@@ -1097,7 +1099,7 @@ impl Workspace {
             .rounded(RADIUS_CONTROL)
             .border_1()
             .border_color(t.faint(colour, 0.45))
-            .bg(colour.opacity(0.1))
+            .bg(ground)
             .text_size(scaled(11.5))
             .font_weight(FontWeight::MEDIUM)
             .text_color(colour)

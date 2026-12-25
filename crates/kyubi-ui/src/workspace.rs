@@ -58,7 +58,7 @@ use crate::snapshot::{
     AccountSnap, ConfirmSnap, ModelSnap, NodeSnap, PanelSnap, PoolSnap, RailSnap, RegionSnap,
     RowSnap, SendAsSnap, TabSnap, WorkspaceSnap,
 };
-use crate::theme::{Look, Tokens, scaled};
+use crate::theme::{Tokens, Wanted, scaled};
 use crate::views::ViewKind;
 use crate::which_key::WhichKey;
 use chrome::TAB_BAR;
@@ -501,6 +501,9 @@ pub struct Workspace {
     /// Which elements take identity colours (`appearance.identity_colours`,
     /// D116), as of the last read.
     identity_colours: kyubi_settings::groups::IdentityColours,
+    /// What was wrong with the themes the settings name when the colours were
+    /// last applied, so that it is said once.
+    theme_faults: Vec<crate::theme::library::Fault>,
     /// `appearance.focus_border` (D117), as of the last read.
     focus_border: kyubi_settings::groups::FocusBorder,
     /// `appearance.zoom` (D170), as of the last read: what everything is
@@ -842,6 +845,7 @@ impl Workspace {
             mode: ThemeMode::Light,
             tokens: Tokens::for_look(ThemeMode::Light),
             identity_colours: kyubi_settings::groups::IdentityColours::default(),
+            theme_faults: Vec::new(),
             focus_border: kyubi_settings::groups::FocusBorder::default(),
             zoom: kyubi_settings::groups::Zoom::default(),
             status,
@@ -1144,7 +1148,8 @@ impl Workspace {
         if !self.shown {
             return;
         }
-        let (setting, identity, status_bar) = {
+        let wanted = Wanted::of(self.window_profile(), cx);
+        let (identity, status_bar) = {
             let stack = cx.try_global::<SettingsGlobal>().and_then(|settings| {
                 settings
                     .0
@@ -1154,10 +1159,6 @@ impl Workspace {
                     .ok()
             });
             (
-                stack
-                    .as_ref()
-                    .and_then(|stack| stack.group::<kyubi_settings::groups::Appearance>().ok())
-                    .unwrap_or_default(),
                 stack
                     .as_ref()
                     .and_then(|stack| {
@@ -1174,14 +1175,15 @@ impl Workspace {
         };
         self.identity_colours = identity;
         self.status_bar = status_bar;
+        let setting = &wanted.appearance;
         self.focus_border = setting.focus_border;
         crate::emoji::set_style(setting.emoji);
         crate::assets::set_icon_stroke(setting.icon_stroke);
-        let expand = setting.expand_palette;
         let zoom = setting.zoom;
-        let look = Look::wanted(&setting, window, cx);
+        let (look, tokens, faults) = wanted.colours(window, cx);
         self.mode = look.mode;
-        self.tokens = Tokens::with_expansion(look, expand);
+        self.tokens = tokens;
+        self.tell_theme_faults(faults);
         self.which_key
             .update(cx, |keys, cx| keys.draw_in(self.tokens.clone(), cx));
         if self.zoom != zoom {
@@ -1198,7 +1200,7 @@ impl Workspace {
                 editor.remeasure();
             }
         }
-        crate::theme::apply_to_components(look, zoom, window, cx);
+        crate::theme::apply_to_components(&self.tokens, look.mode, zoom, window, cx);
         cx.notify();
     }
 
@@ -4602,6 +4604,31 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, a: &actions::appearance::SetContrast, w, cx| {
                     this.set_contrast(a.contrast, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &actions::appearance::SelectTheme, w, cx| {
+                    this.select_theme(&a.theme, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &actions::appearance::UseKyubiTheme, w, cx| {
+                    this.use_kyubi_theme(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &actions::appearance::RemoveOwnColours, w, cx| {
+                    this.remove_own_colours(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &actions::appearance::OpenThemesFolder, _, cx| {
+                    this.open_themes_folder(cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &actions::appearance::ReloadThemes, w, cx| {
+                    this.reload_themes(w, cx);
                 }),
             )
             .on_action(cx.listener(|this, a: &status_bar::actions::Toggle, w, cx| {

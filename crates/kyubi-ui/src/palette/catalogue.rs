@@ -272,6 +272,35 @@ pub(crate) const ROWS: &[Row] = &[
     each(ROOM, ANYWHERE, "notifications::SetLevel", set_level),
     each(APP, ANYWHERE, "appearance::SetMode", theme_modes),
     each(APP, ANYWHERE, "appearance::SetContrast", contrasts),
+    each(APP, ANYWHERE, "appearance::SelectTheme", themes),
+    found_by(
+        APP,
+        ANYWHERE,
+        "appearance::UseKyubiTheme",
+        "Use Kyubi's own theme",
+        "colours look reset default",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "appearance::RemoveOwnColours",
+        "Remove your own colours",
+        "theme look reset custom",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "appearance::OpenThemesFolder",
+        "Open the folder of your themes",
+        "colours look file add install",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "appearance::ReloadThemes",
+        "Read your themes again",
+        "reload refresh colours look file",
+    ),
     found_by(
         APP,
         ANYWHERE,
@@ -1784,6 +1813,18 @@ fn set_level(offer: &Offer) -> Vec<Filled> {
         filled(set, title)
     })
     .collect()
+}
+
+fn themes(offer: &Offer) -> Vec<Filled> {
+    let themes = offer.themes.iter().cloned();
+    themes
+        .map(|(theme, name)| {
+            filled(
+                appearance::SelectTheme { theme },
+                format!("Use the theme {name}"),
+            )
+        })
+        .collect()
 }
 
 fn theme_modes(_: &Offer) -> Vec<Filled> {

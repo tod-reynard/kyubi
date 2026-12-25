@@ -61,12 +61,12 @@ use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::accounts::{Reader, UNNAMED_PERSON};
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, MONO};
 use crate::clipboard;
 use crate::picture::{Cut, pictured_later};
 use crate::scroll::scrolled;
 use crate::snapshot::{ChatAskSnap, ModelSnap, PersonDeviceSnap, PersonRoomSnap};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{Mark, RADIUS_CONTROL, mark_icon, scaled};
 
 /// The view name in accessibility IDs and saved layouts.
 pub(super) const PERSON_VIEW: &str = "person";
@@ -1559,9 +1559,9 @@ impl Workspace {
         let good =
             device.this || matches!(device.reads, DeviceReads::Reads | DeviceReads::OnRequest);
         let (mark, ink) = if good {
-            (Icon::Lock, t.success)
+            (Icon::Lock, Mark::Safe)
         } else {
-            (Icon::ShieldWarning, t.warning)
+            (Icon::ShieldWarning, Mark::Careful)
         };
         div()
             .id(SharedString::from(format!("person-{p}-device-{at}")))
@@ -1575,7 +1575,7 @@ impl Workspace {
             .gap(scaled(10.))
             .border_b_1()
             .border_color(t.divider)
-            .child(icon(mark, 15.).text_color(ink))
+            .child(mark_icon(t, mark, 15., ink, &t.grounds()))
             .child(
                 div()
                     .flex_1()

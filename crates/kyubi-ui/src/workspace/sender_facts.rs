@@ -23,7 +23,7 @@ use super::Workspace;
 use super::identity::Element;
 use super::people::{label_of, plain_name};
 use crate::assets::{Icon, icon};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{Mark, RADIUS_CONTROL, mark_icon, scaled};
 
 /// What is said beside those it knows of.
 const MAY_BE_MORE: &str = "Those this device knows of. There may be more.";
@@ -146,10 +146,12 @@ impl Workspace {
     fn fact(&self, p: u64, fact: Fact) -> AnyElement {
         let t = &self.tokens;
         let id = format!("kyubi.panel.timeline.{p}.invitation.{}", fact.name);
-        let colour = match fact.tone {
-            Tone::Good => t.success,
-            Tone::Warning => t.warning,
-            Tone::Plain => t.text_muted,
+        let fact_icon = match fact.tone {
+            Tone::Good => mark_icon(t, fact.icon, 14., Mark::Safe, &t.grounds()),
+            Tone::Warning => mark_icon(t, fact.icon, 14., Mark::Careful, &t.grounds()),
+            Tone::Plain => icon(fact.icon, 14.)
+                .text_color(t.text_muted)
+                .into_any_element(),
         };
         div()
             .id(SharedString::from(id.clone()))
@@ -160,7 +162,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(8.))
-            .child(icon(fact.icon, 14.).flex_none().text_color(colour))
+            .child(fact_icon)
             .child(
                 div()
                     .flex_1()

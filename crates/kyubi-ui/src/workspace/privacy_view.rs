@@ -29,9 +29,9 @@ use super::privacy_words::{counted, severity_name};
 use super::{PanelKind, Workspace, labels};
 use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, MONO};
 use crate::scroll::scrolled;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{Mark, RADIUS_CONTROL, mark_icon, scaled};
 use crate::views::ViewKind;
 
 /// The widest the dashboard's lines are drawn, in design pixels.
@@ -732,7 +732,13 @@ impl Workspace {
                 None,
                 Box::new(OpenDashboard),
             ))
-            .child(icon(Icon::ShieldWarning, 13.).text_color(t.warning))
+            .child(mark_icon(
+                t,
+                Icon::ShieldWarning,
+                13.,
+                Mark::Careful,
+                &[t.background, t.hover],
+            ))
             .child(high.to_string())
             .into_any_element(),
         )

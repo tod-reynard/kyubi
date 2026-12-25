@@ -1410,15 +1410,15 @@ document in brackets at the end of an entry is the one that raised it.
   `code_background` or a token a design language adds (text on
   `accent`): should any of them be? ([Q117](#for-the-user) is now
   answered by D91 and D98, with canonical theme values in
-  [docs/design/themes/](design/themes/), so this question now settles
-  the validator's pair table on its own.) *Changed by D140, 2026-12-21:*
-  a theme has no account colours, so the indicators held to 3:1 are
-  `focus_ring`, `border` and `accent` alone. Since then nothing the
-  validator runs at load holds a colour that marks an account: a theme's
-  `hashed_colors` anchors are checked against the surfaces only for the
-  built-in themes, by a test. Should the validator hold a theme file's
-  anchors to a ratio on the four surfaces too? [verification.md,
-  ui-and-keyboard.md]
+  [Kyubi's theme file](../crates/kyubi-ui/assets/themes/kyubi/theme.toml),
+  so this question now settles the validator's pair table on its own.)
+  *Changed by D140, 2026-12-21:* a theme has no account colours, so the
+  indicators held to 3:1 are `focus_ring`, `border` and `accent` alone.
+  Since then nothing the validator runs at load holds a colour that
+  marks an account: a theme's `hashed_colors` anchors are checked
+  against the surfaces only for the built-in themes, by a test. Should
+  the validator hold a theme file's anchors to a ratio on the four
+  surfaces too? [verification.md, ui-and-keyboard.md]
 
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): the pairs and ratios stand

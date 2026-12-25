@@ -12453,7 +12453,7 @@ dark, and to mix parts of several. Looking up single values makes a
 small theme possible, and lets a corrected bundled theme reach a user
 who changed one colour of it.
 
-### D881. How the themes that give a value are found (proposed)
+### D881. How the themes that give a value are found (accepted)
 
 - **An id names the user's own theme before the bundled one.** Only
   inside the user's own theme `x` does `extends = "x"` name the bundled
@@ -12490,7 +12490,7 @@ Reason: themes are passed around in chat rooms. One that hides an
 unencrypted room, or that draws two different user IDs alike, would be
 an attack that looks like a taste.
 
-### D883. A colour is made readable by mixing in white or black (proposed)
+### D883. A colour is made readable by mixing in white or black (accepted)
 
 Where Kyubi has to change a colour so that it can be read, the core
 mixes white or black into it, in steps of 1/255 in sRGB, and takes the
@@ -12523,7 +12523,7 @@ a red stays a red, and needs only whole numbers, so it can be proved.
 Reason: messages have to be read, and what lies behind a window is never
 under a theme's control.
 
-### D885. Security marks are no values of a theme, and Kyubi's theme is always the last (proposed)
+### D885. Security marks are no values of a theme, and Kyubi's theme is always the last (accepted)
 
 Settles Q1170 and Q1171, which came up with the spec of the lookup, and
 fills in D881 to D883.
@@ -12538,6 +12538,13 @@ fills in D881 to D883.
   4.5:1, which one of white and black always has on a single surface. In
   high contrast it is made to have 7:1, or where no mix has that, 4.5:1.
   So a mark always has a colour, and never needs D883's way out.
+- **Over several surfaces it takes one colour that serves them all**,
+  such as a row's icon that can lie on the hovered and the chosen row.
+  Where no colour does, the mark gets a small ground of its own in the
+  row's surface and is made readable on that.
+- **A mark is told by its icon and its words, never by colour alone.**
+  On a mid-grey surface the three marks can be moved so far towards
+  white or black that they look the same.
 - **Kyubi's bundled theme is found by the core**, by its name among the
   bundled themes. A folder that calls itself `kyubi` is the user's own
   theme of that name and never counts as the last one.

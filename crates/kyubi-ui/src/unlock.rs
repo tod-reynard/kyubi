@@ -31,8 +31,7 @@ use zeroize::Zeroizing;
 
 use crate::a11y::Pressable as _;
 use crate::os_contrast::SystemContrast;
-use crate::settings::SettingsGlobal;
-use crate::theme::{Look, RADIUS_CONTROL, Tokens, scaled};
+use crate::theme::{RADIUS_CONTROL, Tokens, Wanted, scaled};
 
 /// The window's actions.
 pub mod actions {
@@ -377,21 +376,10 @@ fn masked_field(
 
 /// The colours the settings ask for, applied to the window with its zoom.
 fn look(window: &mut Window, cx: &mut App) -> Tokens {
-    let setting = cx
-        .try_global::<SettingsGlobal>()
-        .and_then(|settings| {
-            settings
-                .0
-                .stack(&kyubi_settings::store::Context::Window {
-                    profile: kyubi_core::settings::DEFAULT_PROFILE,
-                })
-                .ok()
-        })
-        .and_then(|stack| stack.group::<kyubi_settings::groups::Appearance>().ok())
-        .unwrap_or_default();
-    let look = Look::wanted(&setting, window, cx);
-    crate::theme::apply_to_components(look, setting.zoom, window, cx);
-    Tokens::with_expansion(look, setting.expand_palette)
+    let wanted = Wanted::of(kyubi_core::settings::DEFAULT_PROFILE, cx);
+    let (look, tokens, _) = wanted.colours(window, cx);
+    crate::theme::apply_to_components(&tokens, look.mode, wanted.appearance.zoom, window, cx);
+    tokens
 }
 
 impl Render for Unlock {
