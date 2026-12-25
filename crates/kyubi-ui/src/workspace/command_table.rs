@@ -434,7 +434,11 @@ pub(super) static COMMANDS: [OwnCommand; 22] = [
     OwnCommand {
         spec: CommandSpec {
             aliases: &["calc"],
-            ..message("calculate", "Work out a sum, with units if you like", "<sum>")
+            ..message(
+                "calculate",
+                "Work out a sum, with units if you like",
+                "<sum>",
+            )
         },
         does: Does::Sum(SumKind::Calculate),
     },

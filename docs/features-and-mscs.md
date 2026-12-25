@@ -669,7 +669,8 @@ Rules. Status: **proposed**.
 ### Composer slash commands
 
 The composer has commands of its own, and a feature module adds more
-([D460 to D463](architecture.md#decision-records); built 2026-12-23):
+([D460 to D465](architecture.md#decision-records); built 2026-12-23, the
+last two rows 2026-12-25):
 
 | Command | What it does | Flags |
 |---|---|---|
@@ -688,6 +689,8 @@ The composer has commands of its own, and a feature module adds more
 | `/op` | give people a role | `-l`, `--level` (`moderator`, if none is given, `admin` or a number), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
 | `/deop` | give people the power level everyone has | `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
 | `/topic`, `/roomname` | change what the room is about, or its name | `--clear`, `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
+| `/calculate`, `/calc` | work out a sum, with units if there are any, and put the answer in the composer | |
+| `/convert` | convert an amount to another unit, the same way: `/convert 5 ft to m` | |
 
 `/msg` puts the message in the chat's composer and does not send it: the
 composer's own checks and its hint about encryption stand before a first
@@ -700,6 +703,14 @@ A `--reason` is told to everyone in the rooms it goes to, and one of
 several words stands in quotation marks: `/leave -r "moving on"`. Behind
 `/leave` and `/join` it needs the flag, since plain text there is as
 often a mistyped room (D463).
+
+`/calculate` and `/convert` (since 2026-12-25,
+[D464, D465](architecture.md#decision-records)) send nothing: their
+answers stand in the completion menu while the sum is typed, and
+`enter`, `tab` or a click puts one in the composer in the command's
+place, as a draft (`kyubi-ui`'s `workspace/sums.rs`). `/convert 5 miles`
+alone offers the units people convert miles to. Neither knows
+currencies, whose rates a server would have to give.
 
 The commands about people take any number of them, each a mention or a
 whole user ID, and all but `/invite` and `/op` take patterns such as

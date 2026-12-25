@@ -22,7 +22,7 @@
 use std::time::{Duration, Instant};
 
 use fend_core::{Context as Fend, Interrupt, evaluate_with_interrupt};
-use gpui::{Context, Window};
+use gpui::{AppContext as _, Context, Window};
 use kyubi_core::sums::{Put, Spelled, asked, spelled};
 use kyubi_matrix::account::mentions::DraftText;
 
@@ -101,7 +101,8 @@ const LONGEST: usize = 256;
 const LONGEST_ANSWER: usize = 160;
 
 /// The stack a sum is worked out on. `fend-core` goes one call deeper for
-/// each bracket, and [`LONGEST`] of them take under 2 MiB unoptimized.
+/// each bracket: unoptimized, 256 of them need more than 4 MiB and 1,000 more
+/// than this.
 const STACK: usize = 16 << 20;
 
 /// How long a sum may take.
@@ -155,11 +156,11 @@ const UNITS: &[(&[&str], &[&str])] = &[
     (&["mph"], &["km/h", "m/s", "knots"]),
     (&["m/s"], &["km/h", "mph"]),
     (&["kn", "knot", "knots"], &["km/h", "mph"]),
-    (&["m^2", "m²", "sqm"], &["sqft", "hectares"]),
-    (&["km^2", "km²"], &["hectares", "acres"]),
+    (&["m^2", "sqm"], &["sqft", "hectares"]),
+    (&["km^2"], &["hectares", "acres"]),
     (&["ha", "hectare", "hectares"], &["acres", "m^2"]),
     (&["acre", "acres"], &["hectares", "m^2"]),
-    (&["sqft", "ft^2", "ft²"], &["m^2"]),
+    (&["sqft", "ft^2"], &["m^2"]),
     (&["KB", "kB"], &["KiB", "MB"]),
     (&["MB"], &["MiB", "GB"]),
     (&["GB"], &["GiB", "MB"]),
@@ -219,16 +220,21 @@ fn shown(sum: &str) -> String {
 
 /// `typed` in the signs the core and `fend-core` read.
 fn plain(typed: &str) -> String {
-    let plain = typed.chars().map(|c| match c {
-        '\u{a0}' | '\u{2009}' | '\u{202f}' => ' ',
-        '×' | '·' => '*',
-        '÷' => '/',
-        '−' => '-',
-        '′' | '’' => '\'',
-        '″' | '”' => '"',
-        c => c,
-    });
-    plain.collect::<String>().trim().to_owned()
+    let mut plain = String::with_capacity(typed.len());
+    for c in typed.chars() {
+        match c {
+            '\u{a0}' | '\u{2009}' | '\u{202f}' => plain.push(' '),
+            '×' | '·' => plain.push('*'),
+            '÷' => plain.push('/'),
+            '−' => plain.push('-'),
+            '′' | '’' => plain.push('\''),
+            '″' | '”' => plain.push('"'),
+            '²' => plain.push_str("^2"),
+            '³' => plain.push_str("^3"),
+            c => plain.push(c),
+        }
+    }
+    plain.trim().to_owned()
 }
 
 /// `text` with the core's edits, which are in order and apart (SU-4).
@@ -294,6 +300,7 @@ fn evaluate(sum: &str, until: Instant) -> Result<Value, Problem> {
 
 const WHOLE: &str = "";
 const ALONE: &str = "Only the answer";
+const ALONE_ROUNDED: &str = "Only the answer, rounded";
 
 /// `/calculate`.
 fn calculate(typed: &str, until: Instant) -> Result<Vec<Answer>, Problem> {
@@ -310,8 +317,8 @@ fn answers(sum: &str, value: Value) -> Vec<Answer> {
         note: WHOLE,
     };
     let alone = Answer {
+        note: if value.about { ALONE_ROUNDED } else { ALONE },
         text: value.text,
-        note: ALONE,
     };
     if alone.text == shown(sum) {
         vec![alone]
@@ -448,10 +455,6 @@ impl Workspace {
 
     /// Runs `/calculate` or `/convert` where no menu stood for `enter` to
     /// take an answer from: the likeliest one takes the command's place.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the command as it was typed and gpui's two"
-    )]
     pub(super) fn run_sum(
         &mut self,
         kind: SumKind,
@@ -494,5 +497,195 @@ impl Workspace {
         })
         .detach();
         Composed::Command(false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::{
+        ALONE, ALONE_ROUNDED, LONGEST, Problem, STACK, SumKind, UNITS, WHOLE, evaluate, problem,
+        respelled, work,
+    };
+
+    /// The answers, each marked `*` that is the answer alone, or `~` where
+    /// that is rounded.
+    fn answers(kind: SumKind, typed: &str) -> Result<Vec<String>, Problem> {
+        let answers = work(&(kind, typed.to_owned()))?;
+        let marked = answers.into_iter().map(|answer| match answer.note {
+            WHOLE => answer.text,
+            ALONE => format!("*{}", answer.text),
+            ALONE_ROUNDED => format!("~{}", answer.text),
+            note => panic!("no such note: {note}"),
+        });
+        Ok(marked.collect())
+    }
+
+    fn first(kind: SumKind, typed: &str) -> String {
+        let all = answers(kind, typed).unwrap_or_else(|why| panic!("{typed}: {why:?}"));
+        all.into_iter().next().expect("at least one")
+    }
+
+    #[test]
+    fn a_sum_is_worked_out() {
+        for (typed, whole) in [
+            ("2+3*4", "2+3×4 = 14"),
+            ("2 ** 3", "2 ^ 3 = 8"),
+            ("0.1 + 0.2", "0.1 + 0.2 = 0.3"),
+            ("1/3", "1/3 ≈ 0.3333333333"),
+            ("6 ÷ 2 × 5 − 1", "6 / 2 × 5 - 1 = 14"),
+            ("1,234.5 + 1", "1,234.5 + 1 = 1235.5"),
+            ("-5 + 3", "-5 + 3 = -2"),
+            ("sin(30°)", "sin(30°) = 0.5"),
+            ("sqrt 2", "sqrt 2 ≈ 1.4142135624"),
+            ("5 ft + 3 in", "5 ft + 3 in = 5.25 ft"),
+            ("5 ft 3 in to cm", "5 ft 3 in = 160.02 cm"),
+            ("255 in hex", "255 = ff"),
+            ("3/8 in %", "3/8 = 37.5%"),
+            ("5 m² in cm²", "5 m^2 = 50000 cm^2"),
+        ] {
+            let all = answers(SumKind::Calculate, typed);
+            let (_, alone) = whole.split_once(['=', '≈']).expect("a sign");
+            let mark = if whole.contains('≈') { '~' } else { '*' };
+            let alone = format!("{mark}{}", alone.trim());
+            assert_eq!(all, Ok(vec![whole.to_owned(), alone]), "{typed}");
+        }
+        // Nothing is said to be itself.
+        assert_eq!(
+            answers(SumKind::Calculate, "5 ft"),
+            Ok(vec!["*5 ft".into()])
+        );
+    }
+
+    #[test]
+    fn an_amount_is_converted() {
+        for (typed, whole) in [
+            ("5 ft to m", "5 ft = 1.524 m"),
+            ("5 in to cm", "5 in = 12.7 cm"),
+            ("5in in cm", "5in = 12.7 cm"),
+            ("5 cm to in", "5 cm ≈ 1.968503937 inches"),
+            ("72 F to C", "72 F ≈ 22.2222222222 °C"),
+            ("2 fl oz to ml", "2 fl oz = 59.147059125 ml"),
+            ("60 mph to km/h", "60 mph = 96.56064 km/h"),
+            ("5 ft 3 in to m", "5 ft 3 in = 1.6002 m"),
+            ("1 GiB as MB", "1 GiB = 1073.741824 MB"),
+            // Without a unit the likeliest one comes first.
+            ("5 ft", "5 ft = 1.524 m"),
+            ("5 ft to", "5 ft = 1.524 m"),
+            ("72°F", "72°F ≈ 22.2222222222 °C"),
+            ("3 miles", "3 miles = 4.828032 km"),
+        ] {
+            assert_eq!(first(SumKind::Convert, typed), whole, "{typed}");
+        }
+        let all = |typed| answers(SumKind::Convert, typed).expect("answers");
+        // What is typed may still become another unit.
+        assert_eq!(
+            all("5 ft to c"),
+            ["5 ft = 152.4 cm"],
+            "`c` alone is no length"
+        );
+        assert_eq!(
+            all("5 km to m"),
+            ["5 km = 5000 m", "*5000 m", "5 km ≈ 3.1068559612 miles"]
+        );
+    }
+
+    /// What is wrong is said in words that hold nothing of what was typed,
+    /// and a number that may mean another is no sum.
+    #[test]
+    fn what_has_no_answer_says_why() {
+        for (kind, typed, why) in [
+            (SumKind::Calculate, " ", Problem::Empty),
+            (SumKind::Calculate, "1,5 + 1", Problem::Comma),
+            (SumKind::Calculate, "0,125 * 2", Problem::Comma),
+            (SumKind::Convert, "1,5 l to ml", Problem::Comma),
+            (SumKind::Calculate, "5 +", Problem::Unreadable),
+            (SumKind::Calculate, "x: x + 1", Problem::Unreadable),
+            (SumKind::Calculate, "3 / 0", Problem::ByZero),
+            (SumKind::Calculate, "5 blurbs", Problem::Unknown),
+            (SumKind::Calculate, "roll d20", Problem::Unreadable),
+            (SumKind::Calculate, "10^200 + 1/7", Problem::LongAnswer),
+            (SumKind::Convert, "5 kg to m", Problem::Differ),
+            (SumKind::Convert, "100 USD to EUR", Problem::Currency),
+            (SumKind::Convert, "5", Problem::NoUnit),
+            (SumKind::Convert, "to m", Problem::Unreadable),
+        ] {
+            assert_eq!(answers(kind, typed), Err(why), "{typed}");
+        }
+        assert_eq!(
+            answers(SumKind::Calculate, &"1".repeat(LONGEST + 1)),
+            Err(Problem::TooLong)
+        );
+    }
+
+    /// The deepest and the heaviest sums that may be typed come back.
+    #[test]
+    fn no_sum_takes_the_app_down_or_for_ever() {
+        let deep = "(".repeat(LONGEST);
+        assert_eq!(answers(SumKind::Calculate, &deep), Err(Problem::Unreadable));
+        // The stack holds twice as many brackets as the longest sum has.
+        let deeper = format!("{}1{}", "(".repeat(LONGEST), ")".repeat(LONGEST));
+        let until = Instant::now() + Duration::from_mins(1);
+        let thread = std::thread::Builder::new()
+            .stack_size(STACK)
+            .spawn(move || evaluate(&deeper, until).is_ok());
+        assert!(thread.expect("a thread").join().expect("no overflow"));
+        // Whatever else nests, up to the longest text.
+        for (one, end) in [
+            ("-", "1"),
+            ("2^", "1"),
+            ("sqrt ", "2"),
+            ("\\x.", "1"),
+            ("1!", ""),
+        ] {
+            let many = one.repeat((LONGEST - end.len()) / one.len());
+            let _any = answers(SumKind::Calculate, &format!("{many}{end}"));
+        }
+        for heavy in ["10^10^10", "100000!", "9^9^9"] {
+            assert_eq!(
+                answers(SumKind::Calculate, heavy),
+                Err(Problem::TooHard),
+                "{heavy}"
+            );
+        }
+    }
+
+    /// `fend-core` tells what went wrong in words alone, so these are held to
+    /// the version in the lockfile.
+    #[test]
+    fn the_words_of_the_library_are_known() {
+        for (sum, why) in [
+            ("1/0", Problem::ByZero),
+            ("1 USD to EUR", Problem::Currency),
+            ("1 kg to m", Problem::Differ),
+            ("blurb", Problem::Unknown),
+            ("2^(10^300)", Problem::TooHard),
+        ] {
+            let until = Instant::now() + Duration::from_mins(1);
+            assert_eq!(evaluate(sum, until).err(), Some(why), "{sum}");
+        }
+        let past = Instant::now();
+        assert_eq!(evaluate("1 ft to m", past).err(), Some(Problem::TooHard));
+        assert_eq!(problem("anything else"), Problem::Unreadable);
+    }
+
+    /// Every unit of the table is one the library has, and converts to all
+    /// that stand beside it.
+    #[test]
+    fn the_table_of_units_holds() {
+        let mut seen = Vec::new();
+        for (from, to) in UNITS {
+            for unit in *from {
+                assert!(!seen.contains(unit), "{unit} stands twice");
+                seen.push(unit);
+                for target in *to {
+                    let until = Instant::now() + Duration::from_mins(1);
+                    let sum = respelled(&format!("3 {unit}")).expect("no comma");
+                    let value = evaluate(&format!("({sum}) to {target}"), until);
+                    assert!(value.is_ok(), "{unit} to {target}: {:?}", value.err());
+                }
+            }
+        }
     }
 }

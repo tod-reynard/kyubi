@@ -399,7 +399,7 @@ impl Workspace {
             if trigger.kind.people() {
                 let room = match trigger.kind {
                     Kind::Command(_) => self.command_scope(at, caret, cx).room,
-                    Kind::Message(_) => at.room,
+                    Kind::Message(_) | Kind::Sum(_) => at.room,
                 };
                 self.ask_people(at.account, room, false, cx);
             } else if trigger.kind.rooms() {
@@ -732,8 +732,16 @@ impl Workspace {
     ) -> Vec<Choice> {
         match kind {
             Kind::Sum(kind) => {
-                let answers = self.sums.of(kind, query).and_then(|known| known.as_ref().ok());
-                answers.into_iter().flatten().cloned().map(Choice::Answer).collect()
+                let answers = self
+                    .sums
+                    .of(kind, query)
+                    .and_then(|known| known.as_ref().ok());
+                answers
+                    .into_iter()
+                    .flatten()
+                    .cloned()
+                    .map(Choice::Answer)
+                    .collect()
             }
             Kind::Command(offers @ (Offers::Flags | Offers::Values(_))) => {
                 self.command_choices(at, offers, query, caret, cx)
@@ -1029,14 +1037,7 @@ impl Workspace {
             .find(|p| p.raw() == menu.panel);
         if let Some(at) = at.and_then(|panel| self.messages_at(panel)) {
             let spaced = !matches!(menu.trigger.kind, Kind::Sum(_));
-            self.put_in(
-                at,
-                menu.trigger.start..menu.caret,
-                &put,
-                spaced,
-                window,
-                cx,
-            );
+            self.put_in(at, menu.trigger.start..menu.caret, &put, spaced, window, cx);
         }
     }
 
