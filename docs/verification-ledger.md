@@ -61950,3 +61950,85 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   mutants. So its proof is unstable, and wants its cases proved apart.
   No caller exists yet: `workspace/link_opener.rs` is to call these
   functions in the same feature.
+
+### 2026-12-25, Which browser a link opens in, additions of the second audit, verified
+
+- **Component and properties**:
+  [158. Which browser a link opens in](verification.md#158-which-browser-a-link-opens-in),
+  in `kyubi-core::link_browser`, against the spec frozen in `d18a077`.
+  Proved: LB-14 (`consent_after` and its lemmas), LB-8 with the argument
+  `pooled` of `may_open`, the two general clauses of LB-6 in `decide`;
+  and LB-10 again, with a proof that is stable. Not proved: none. The
+  entry of the specification is the one above.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier; the proof, `claude-opus-5-6`, as the verus-prover, at
+  a reasoning-effort setting of 8. Claude Code harness, subagents in a
+  cloud container. No escalation to the specifier and no switch of
+  model.
+
+- **Size**: `link_browser.rs` went from 2,242 to 2,334 lines by `wc -l`:
+  the body of `consent_after`, one condition in `may_open`, one lemma
+  call in `decide`, and six private lemmas, `lemma_the_first_shown` for
+  LB-6 and five for LB-10.
+
+- **Effort**: one session, Verus in the container. Failed runs of the
+  module: the frozen file, 62 verified and 4 errors, as the entry above
+  says (two bodies not written, one hint missing in `decide`,
+  `lemma_lb10_one_site_in_every_form` over the resource limit at 30
+  million units); and one run with another solver seed (see *Notes*).
+  The first run with the bodies and the split lemma: 70 verified, 0
+  errors. Of the seven hints of that run, tried one at a time on a copy,
+  one was not needed and went; the hints of the second split were not
+  tried. At the end the module in the crate: 72 verified, 0 errors.
+  `--no-cheating` refuses `--verify-module`, so that check ran without a
+  focus on a copy of the crate cut down to this module and what it reads
+  of `egress` and `network`: 303 verified, 0 errors. The whole crate was
+  not run with `--no-cheating`; no other module changed.
+
+- **Exec bugs a failed proof exposed**: none; the two bodies were not
+  written yet.
+
+- **Second statements**: as in the specification's entry; all proved.
+  `lemma_lb14_raised_to_what_was_said` and `lemma_lb14_by_example` have
+  empty bodies.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the entries of the specification have it.
+
+- **Second check**: missing; the `TODO.md` item "The property test of
+  which browser a link opens in" stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: no clause is false or could not be proved, and none
+  was changed. The doc comment of `consent_after` said that `agreed` is
+  resolved in the panel's room; it now says for the account or room that
+  is set, as reading 14 has it since `e277e76`, after the entry above
+  was written. The additions have not been audited, and the owner has
+  not read the component's top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 158 lists under *Not proved*.
+
+- **Notes**: `lemma_lb10_one_site_in_every_form` proved seven cases over
+  one name in one query. With a lemma for each way to write a host, it
+  spends 0.12 to 0.18 million units. The seeds then showed a second
+  unstable proof that no run had failed on: `lemma_lb10_by_example`
+  passed with 0.9 to 1.7 million units and went over a limit of 5 with
+  seed 4. It now compares each pair of hosts by its length or by one
+  byte that differs. The module passes with the seeds 0 to 5 at half the
+  default limit (`-V spinoff-all --rlimit 5`), with no function above
+  1.3 million units ([check-ledger.md](check-ledger.md)). Cargo calls
+  the crate fresh and runs nothing when only the seed changes, so the
+  source has to be touched before each run.

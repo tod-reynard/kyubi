@@ -6517,3 +6517,24 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: one `match` with a guard, in this entry's commit.
 - **Model**: Claude Opus 5.6 as the verus-prover, in Claude Code.
+
+### 2026-12-25, Verus on two unchanged lemmas of LB-10, flake
+
+- **Check**: Verus on `kyubi-core::link_browser`, in a cloud container:
+  the module's run on the frozen spec, and then a run with another
+  solver seed.
+- **Change under test**: `d18a077`, the additions to component 158,
+  which touch neither lemma.
+- **What failed**: `lemma_lb10_one_site_in_every_form`, proved in
+  `83d5ffe`, went over the resource limit. With it repaired,
+  `lemma_lb10_by_example` did so under seed 4, at half the default
+  limit, and passed under the others.
+- **Cause**: unstable proofs. Each asked for many cases over
+  concatenated byte sequences in one query, so what the solver tried
+  first, which edits elsewhere and the seed change, decided whether it
+  finished.
+- **Bug**: none, the statements hold.
+- **Follow-up**: both are split into small lemmas, in this entry's
+  commit; the module passes with six seeds at half the limit. A run with
+  several seeds before `83d5ffe` would probably have shown both.
+- **Model**: Claude Opus 5.6 as the verus-prover, in Claude Code.
