@@ -481,6 +481,7 @@ async fn a_built_clients_directories_are_deleted_after_it_is_dropped() {
         ipv4_only: false,
         require_tor: false,
         detect_environment: true,
+        key_exchange: kyubi_matrix::account::KeyExchange::default(),
         backup_download: kyubi_matrix::account::BackupDownload::Once,
         receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
         send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,

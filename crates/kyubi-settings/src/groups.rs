@@ -1720,6 +1720,21 @@ pub enum DefaultPolicy {
     Proxy,
 }
 
+/// How a TLS connection agrees on its key. Variants are listed from the
+/// safest to the least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeyExchange {
+    /// Post-quantum with every server that supports it, and one of the older
+    /// methods with the others.
+    #[default]
+    PostQuantum,
+    /// Never post-quantum. A connection then starts with a shorter message.
+    Classical,
+}
+
 /// # Network
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "network", order = 800)]
@@ -1737,6 +1752,17 @@ pub struct Network {
     /// with. On Tails and Whonix the form starts with the system's own Tor.
     #[setting(max_scope = "profile", tags = ["network", "privacy"], keywords = ["tor", "proxy", "socks", "direct", "login"])]
     pub default_policy: DefaultPolicy,
+
+    /// # Key exchange of connections
+    /// How the encrypted connection to a homeserver agrees on its key.
+    /// Post-quantum keeps traffic that someone records today safe from
+    /// computers that break the older methods later. Choose classical only if
+    /// a server cannot be reached otherwise, because an old device on the way
+    /// cannot take the longer first message. A login uses a new value at
+    /// once. This is about the connection only: the end-to-end encryption of
+    /// messages stays as it is.
+    #[setting(max_scope = "account", safe = "variants", tags = ["network", "privacy", "security"], keywords = ["post-quantum", "quantum", "tls", "ml-kem", "kyber", "fingerprint", "https", "encryption"])]
+    pub key_exchange: KeyExchange,
 }
 
 /// # Direct connections

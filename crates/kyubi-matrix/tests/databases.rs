@@ -165,6 +165,7 @@ impl Fixture {
 
     fn spec(&self) -> ClientSpec<'_> {
         ClientSpec {
+            key_exchange: kyubi_matrix::account::KeyExchange::default(),
             homeserver: &self.uri,
             network: &NetworkPolicy::Direct,
             stage: Stage::Account,

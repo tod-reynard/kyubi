@@ -240,8 +240,9 @@ Notes, each checked in
   [http_client/native.rs L242](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/http_client/native.rs#L242)
   *[source]*), with no version or OS. A test compares it with that value
   in the pinned SDK source, so an SDK bump that changes it is noticed.
-  TLS and the other headers stay as matrix-sdk's default feature set
-  produces them ([D23][dr], [Q105](open-questions.md#for-the-user)).
+  The other headers and TLS stay as matrix-sdk's default feature set
+  produces them ([D23][dr]), but for the key exchange, which is
+  `network.key_exchange`'s ([D720][dr]).
 - The recipient strategy and decryption settings exist only as builder
   methods (L560, L567). `Client::decryption_settings()` is a getter. A
   change to either therefore restarts the account actor with a rebuilt

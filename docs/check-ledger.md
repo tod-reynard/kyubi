@@ -6055,6 +6055,35 @@ Backfilled on 2026-12-19 (issue 2).
   room.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-23, two branch checks of D720, merge and lint
+
+- **Check**: `check.yml` on the branch, twice.
+- **Change under test**: post-quantum key exchange first (D720).
+- **What failed**: first, a test of the encrypted databases and two of
+  the restore did not build: they came with a merge and lacked the new
+  field `key_exchange`. Then clippy's `unwrap_in_result`, on a test
+  helper that returned a `Result` and used `expect`.
+- **Cause**: pushed before the merged tree was built, and before clippy
+  had run on a rewritten test.
+- **Bug**: none.
+- **Follow-up**: the field added; the helper gives the refusal beside
+  what it saw.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `stickers_and_custom_emoji_reach_the_rows` times out, once
+
+- **Check**: `kyubi-matrix`'s tests, in a cloud container with four
+  cores, beside three other test programs.
+- **Change under test**: D720, which this test does not reach: its
+  server speaks plain HTTP.
+- **What failed**: "the events come: Elapsed(())". Alone it passed five
+  times of five, in 1.6 s to 4.6 s.
+- **Cause**: the test asks for packs before the account is connected, as
+  another thread found the same day.
+- **Bug**: none.
+- **Follow-up**: the fix lands with that thread's work.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-23, hostile Markdown files, bug
 
 - **Check**: `kyubi-matrix`'s unit test of hostile files for

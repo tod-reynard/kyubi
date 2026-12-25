@@ -119,7 +119,9 @@ mod tests {
     use tokio::net::TcpListener;
 
     use super::*;
-    use crate::{ClientInputs, SocksEndpoint, SocksSlots, TorAccess, make_http_client};
+    use crate::{
+        ClientInputs, KeyExchange, SocksEndpoint, SocksSlots, TorAccess, make_http_client,
+    };
 
     /// Whether a request failed at the gate, and nothing reached the SOCKS
     /// server.
@@ -173,6 +175,7 @@ mod tests {
                 os_revocation: None,
                 gate: Some(ConnectGate::new(gate, port)),
                 proxy: None,
+                key_exchange: KeyExchange::default(),
             },
         )
         .expect("a tor client builds")
