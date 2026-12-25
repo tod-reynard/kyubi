@@ -2992,10 +2992,10 @@ file came from.
   processed type alone: `image.jpg`, `image.png`, `video.mp4`,
   `audio.ogg`, `voice-message.ogg`, or `file.<ext>`, with the extension
   from a fixed allow-list keyed by the sniffed MIME type and `file.bin`
-  as the fallback. "Keep original name" is a per-send toggle plus
-  `privacy.attachments.keep_filenames`. The stem says what the item is
-  sent as: `image`, `video`, `audio`, `voice-message` or `file`. The
-  allow-list (`kyubi_core::attachment::MimeKey`, AT-1 of
+  as the fallback. The review dialog and
+  `privacy.attachments.filename_mode` offer other names. The stem says
+  what the item is sent as: `image`, `video`, `audio`, `voice-message`
+  or `file`. The allow-list (`kyubi_core::attachment::MimeKey`, AT-1 of
   [verification.md](verification.md#17-attachment-decisions); written
   with the code on 2026-12-04 and waiting for the owner's review):
 
@@ -3022,48 +3022,33 @@ file came from.
   Every other type has no entry and is sent as `file.bin`. A kept name
   that is empty counts as not kept.
 
-- **Hashed or random names (proposed, 2026-12-09).** Fixed neutral names
-  avoid leaking original paths, but when a receiver downloads several
-  images from a room every file collides on `image.png` or `image.jpg`.
-  An optional naming mode alongside `privacy.attachments.strip` (and a
-  control in the pre-send review dialog beside "Keep original name")
-  avoids both collisions and filename PII without exposing the original
-  name:
+- **Names that differ** ([D583](architecture.md#decision-records),
+  2026-12-23). Neutral names all collide when a receiver saves several
+  files from a room. `privacy.attachments.filename_mode`, and the choice
+  in the review dialog, say how a file is named:
 
-  - `neutral` (default): `image.png`, `video.mp4`, `file.<ext>`, as
-    above.
-  - `hash`: `<hex>.<ext>` derived from a truncated lowercase hex digest
-    (for example 16 or 32 hex chars, 64 or 128 bits, via locked `blake3`
-    1.8.7 or `sha2` 0.11.1 in the root workspace) of the
-    **processed output bytes** after stripping, orientation, re-encoding
-    and any redaction, never the raw original file. Hashing the raw file
-    would let anyone holding the unstripped original check for an exact
-    match. For types outside the allow-list the extension stays `bin`.
-  - `random`: `<hex>.<ext>` from fresh OS randomness (for example 16
-    lowercase hex chars), avoiding filename collisions without sharing a
-    stem when the same processed file is sent twice.
-  - `original`: keeps the local file name (replaces or subsumes the
-    boolean `privacy.attachments.keep_filenames`).
+  - `neutral` (default): as above.
+  - `random`: sixteen hexadecimal digits from the operating system's
+    randomness and the extension of the list above, `bin` for a type
+    that is not on it. Each upload gets its own.
+  - `hash`: the first sixteen hexadecimal digits of the SHA-256 of the
+    bytes that are sent, after stripping, orientation and re-encoding,
+    never of the original file, which would let anyone who holds the
+    original check for a match. A file that is sent unchanged has the
+    hash of the original, and the review dialog says so (Q871).
+  - `original`: the file's own name.
 
-  Two trade-offs keep `neutral` as the default. First, a deterministic
-  content `hash` gives identical stems whenever the same processed bytes
-  are uploaded to two rooms or from two accounts, making duplicate sends
-  linkable by filename (the bytes already match if unencrypted, while
-  `random` avoids adding a matching name on top). Second, under
-  [D23](architecture.md#decision-records), a fixed-length hex filename
-  differs from Element and default `matrix-sdk` clients that emit
-  `image.png`, so it narrows the sender's client population when
-  enabled. In `kyubi-core::attachment`, adding `hash` or `random`
-  updates `AT-1` and `AT-2`: the shell supplies the fixed-width digest
-  or random bytes, and the proof checks that every output matches
-  `[0-9a-f]{N}.<ext>` (for an allow-listed extension or `bin`) and takes
-  no input from the original file name. Tracked in
-  [TODO.md](../TODO.md#planned-features-and-exploratory-plans).
+  A hash is the same wherever the same file is sent. Whoever sees the
+  name twice can tell that it is one file, in two rooms or from two
+  accounts, also from the names alone, in a list of saved files or a
+  screenshot. A random name says nothing of the kind. Under D23 either
+  differs from the `image.png` other clients send, which is why
+  `neutral` is the default.
 
 - **`body` and `filename`.** The spec requires `body` in media events,
   so an empty body is not an option. With a caption, `body` is the
-  caption and `filename` the neutral name. Without one, `body` is the
-  neutral name.
+  caption and `filename` the name the file is sent under. Without one,
+  `body` is that name.
 
 - **Generated text in a fixed language.** Every string kyubi generates
   for others to read (voice-message and location fallbacks, poll
@@ -3163,7 +3148,7 @@ question, nothing in the dialog can be changed, so what goes is what it
 shows. Not shown yet ([TODO.md](../TODO.md)): whether the room is
 encrypted, a duration, the thumbnail and blurhash (not generated), and
 what was removed beside what remains. Since 2026-12-12
-`privacy.attachments.strip`, `.original_quality`, `.keep_filenames` and
+`privacy.attachments.strip`, `.original_quality`, `.filename_mode` and
 `.review` are registered and read for the room with `.unstrippable` when
 an item is prepared: the step runs under the room's `strip`, and the
 dialog's original-quality and keep-name toggles start from the room's
@@ -4188,7 +4173,7 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | `privacy.attachments.original_quality` | `false`; `true` uses the segment allow-list, never the raw bytes | room | replace\* | P |
 | `privacy.attachments.max_dimension` | `2048` (long edge, pixels; 1 to 16384) | room | replace | D85 |
 | `privacy.attachments.jpeg_quality` | `85` (1 to 100) | room | replace | D85 |
-| `privacy.attachments.keep_filenames` | `false` (neutral names; proposed replacement: `privacy.attachments.filename_mode` with `neutral`, `hash`, `random`, `original`, default `neutral`, safety order `neutral` ⊑ `random` ⊑ `hash` ⊑ `original`) | room | replace\* | P |
+| `privacy.attachments.filename_mode` | `neutral`; values `neutral`, `random`, `hash`, `original`, from the safest | room | replace\* | D583 |
 | `privacy.attachments.unstrippable` | `ask`; values `ask`, `refuse` | room | tighten-only\* | P |
 | `privacy.attachments.review` | `always`; values `always`, `when-unclean` | room | replace | P |
 | `privacy.attachments.ffmpeg_path` | unset: an `ffmpeg` on `PATH` is used once the user approves it, and the answer is saved here (`none` stops asking); never used for `tor` and `tor-external` accounts until tested (D51) | application | replace | P |

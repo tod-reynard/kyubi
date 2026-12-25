@@ -3416,6 +3416,39 @@ impl fmt::Debug for crate::attachment::UploadDest {
     }
 }
 
+debug_variants!(crate::attachment::NameMode {
+    Neutral,
+    Random,
+    Hash,
+    Original
+});
+
+/// Neither the bytes, which are the name that is sent, nor the original
+/// name.
+impl fmt::Debug for crate::attachment::NameSources<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NameSources")
+            .field("original_len", &self.original.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// The way, and of the original name its length: no name can be read from
+/// it.
+impl fmt::Debug for crate::attachment::Naming<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Neutral => f.write_str("Neutral"),
+            Self::Random(_) => f.write_str("Random"),
+            Self::Hash(_) => f.write_str("Hash"),
+            Self::Original(original) => f
+                .debug_struct("Original")
+                .field("len", &original.len())
+                .finish(),
+        }
+    }
+}
+
 impl fmt::Debug for crate::attachment::Upload<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Upload")
@@ -3424,8 +3457,7 @@ impl fmt::Debug for crate::attachment::Upload<'_> {
             .field("item", &self.item)
             .field("sniffed", &self.sniffed)
             .field("caption_len", &self.caption.map(str::len))
-            .field("keep_name", &self.keep_name)
-            .field("original_len", &self.original.len())
+            .field("naming", &self.naming)
             .finish()
     }
 }

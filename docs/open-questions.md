@@ -5721,6 +5721,20 @@ document in brackets at the end of an entry is the one that raised it.
   ([D840](architecture.md#decision-records)): (a), as built. The offer
   of (c) is made only if the fault is ever seen.
 
+- **Q871. What does `hash` name a file that is sent unchanged?** (Raised
+  2026-12-23 while [D583](architecture.md#decision-records) was
+  specified.) The hash is of the bytes that are sent, so that nobody who
+  holds the user's original can tell by the name that this is it. A PDF,
+  an archive, a text or a video without ffmpeg is sent as it is, and so
+  is everything while `privacy.attachments.strip` is off. Its name is
+  then the beginning of the hash of the original file. (a) Leave it, and
+  have the review dialog say so for such a file. (b) Give such a file a
+  random name instead, which breaks the promise that one file has one
+  name. Whoever can open the file can compare it with the original in
+  either case; the name matters only to someone who sees it without the
+  file. Recommended: (a).
+  [verification.md §17](verification.md#17-attachment-decisions)
+
 - **Q560. A long run of one person's messages.** Since
   [D264](architecture.md#decision-records) a message that follows one of
   the same person within five minutes has no name of its own. Each is
