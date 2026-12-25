@@ -1767,12 +1767,12 @@ and what kyubi does with a request from one is
 
 ### When somebody's identity changes
 
-**Status: proposed ([D870][dr], [D871][dr], [D872][dr]), being built.**
-A person's identity is their cross-signing master key. It changes when
-they reset it, and it also changes when somebody who controls their
-account or their homeserver puts another key in its place. Nobody but
-the person can tell the two apart, so kyubi says that it changed and
-lets the user decide.
+**Status: proposed ([D870][dr] to [D873][dr]), being built.** A person's
+identity is their cross-signing master key. It changes when they reset
+it, and it also changes when somebody who controls their account or
+their homeserver puts another key in its place. Nobody but the person
+can tell the two apart, so kyubi says that it changed and lets the user
+decide.
 
 **What the store knows.** matrix-sdk 0.20.1 remembers ("pins") the first
 master key it sees of each person and, apart from it, whether the
@@ -1884,7 +1884,9 @@ identity, so under it the account's own check is the only one. It is
 made when the user sends. A message that waits in the send queue, as
 while the network is down, was checked then and is not checked again;
 under the other two values the SDK checks, or leaves the person out, as
-it goes out.
+it goes out. While a verification is owed the SDK has nothing to refuse,
+so a message that was queued before is then in the same place as under
+`all-devices`.
 
 **Not covered.** A change that happened before this device first saw the
 person cannot be noticed. Inviting a broken person with history shared
