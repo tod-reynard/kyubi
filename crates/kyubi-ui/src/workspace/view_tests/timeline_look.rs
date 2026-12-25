@@ -21,7 +21,9 @@ use gpui::{
     VisualTestContext, point, px,
 };
 use kyubi_core::layout::OpenKind;
+use kyubi_matrix::account::room_info::{RoomDetails, RoomInfoEvent};
 use kyubi_matrix::account::rows::{RoomKey, TimelineRow};
+use kyubi_matrix::account::topic::Topic;
 use kyubi_matrix::storage::AcctId;
 
 use super::super::Workspace;
@@ -1132,8 +1134,16 @@ fn every_written_text_of_a_room_is_drawn_with_the_chosen_emoji(cx: &mut TestAppC
         let model = ws.accounts.get_mut(0).expect("the account");
         let mut entry = model.rooms.get(0).cloned().expect("the room");
         entry.name = "Room \u{1f3e0}".to_owned();
-        entry.topic = Some("Topic \u{1f4cc}".to_owned());
         model.rooms.set(0, entry);
+        let details = RoomDetails {
+            topic: Topic::plain("Topic \u{1f4cc}"),
+            ..super::search::details()
+        };
+        let event = RoomInfoEvent::Read {
+            room: RoomKey(1),
+            details: Some(Box::new(details)),
+        };
+        ws.room_info_event(0, event, cx);
         ws.status = Some("Said \u{1f44d}".into());
         cx.notify();
     });

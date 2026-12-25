@@ -6616,3 +6616,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: they name the command first, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, the header of a room waits for its topic, wrong check
+
+- **Check**:
+  `view_tests::timeline_look::every_written_text_of_a_room_is_drawn_with_the_chosen_emoji`,
+  a view test that was there before, in the second whole run of
+  `kyubi-ui`'s tests in a cloud container.
+- **Change under test**: the header shows no topic until the account's
+  actor has read it, since the room list's plain text may say what a
+  spoiler hides (D950).
+- **What failed**: the topic was not among the texts drawn.
+- **Cause**: the test set the topic in the room list alone.
+- **Bug**: none.
+- **Follow-up**: the test hands over the room's details too, in this
+  entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.

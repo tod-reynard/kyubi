@@ -24,6 +24,7 @@ use gpui::{
     px, relative,
 };
 use kyubi_core::layout::PanelId;
+use kyubi_matrix::account::room_admin::EditKind;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::topic::Topic;
 
@@ -181,10 +182,12 @@ impl Workspace {
             PanelKind::RoomInfo(account, room) => {
                 ((account, room), self.topic_read(account, room)?)
             }
-            PanelKind::Manage(account, room) => (
-                (account, room),
-                self.admin_of(account, room)?.topic.as_ref()?,
-            ),
+            PanelKind::Manage(account, room) => {
+                let admin = self.admin_of(account, room)?;
+                // Whoever may change it has its Markdown in a field.
+                admin.refuses(room, EditKind::Topic)?;
+                ((account, room), admin.topic.as_ref()?)
+            }
             _ => return None,
         };
         Some((at, topic))
@@ -441,22 +444,21 @@ impl Workspace {
                     Box::new(actions::Close),
                 )),
             );
-        let said = match self.topic_read(account, room) {
-            Some(topic) => self.draw_topic(("timeline", p), (account, room), topic),
-            None => {
-                let text = self.topic_text(account, room);
-                let shown = text.unwrap_or("This room has no topic").to_owned();
-                div()
-                    .id(SharedString::from(format!("{id}.plain")))
-                    .role(Role::Paragraph)
-                    .aria_label(shown.clone())
-                    .accessibility_id(format!("kyubi.panel.timeline.{p}.topic_text"))
-                    .text_size(scaled(13.))
-                    .line_height(scaled(19.))
-                    .when(text.is_none(), |d| d.text_color(t.text_muted))
-                    .child(crate::emoji::text(shown))
-                    .into_any_element()
-            }
+        let said = if let Some(topic) = self.topic_read(account, room) {
+            self.draw_topic(("timeline", p), (account, room), topic)
+        } else {
+            let text = self.topic_text(account, room);
+            let shown = text.unwrap_or("This room has no topic").to_owned();
+            div()
+                .id(SharedString::from(format!("{id}.plain")))
+                .role(Role::Paragraph)
+                .aria_label(shown.clone())
+                .accessibility_id(format!("kyubi.panel.timeline.{p}.topic_text"))
+                .text_size(scaled(13.))
+                .line_height(scaled(19.))
+                .when(text.is_none(), |d| d.text_color(t.text_muted))
+                .child(crate::emoji::text(shown))
+                .into_any_element()
         };
         let body = div()
             .id(SharedString::from(format!("{id}.body")))

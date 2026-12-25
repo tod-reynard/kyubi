@@ -397,7 +397,7 @@ fn a_spoiler_is_shown_only_when_it_was_asked_for(cx: &mut TestAppContext) {
     let (workspace, cx, p) = open(cx);
     workspace.update(cx, |ws, _| {
         let model = ws.accounts.get_mut(0).expect("an account");
-        for entry in model.rooms.iter_mut() {
+        for entry in &mut model.rooms {
             entry.topic = Some("The end: rain".into());
         }
     });
