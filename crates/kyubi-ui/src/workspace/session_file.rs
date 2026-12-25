@@ -41,7 +41,8 @@
 //! and the window's state and bounds (D121, [`GeometryFile`]); and the
 //! layouts the profile keeps under a name ([`SavedLayouts`], D480), which are
 //! read apart from it, so that an entry that is not of the form still gives
-//! the ones that are ([`Windows::layouts`]).
+//! the ones that are ([`Windows::layouts`]); and, read so too, what was
+//! dismissed on its privacy dashboard ([`Dismissals`], D593).
 
 use std::collections::HashMap;
 
@@ -49,6 +50,7 @@ use kyubi_core::layout::{
     Axis, ContextKey, LayoutDesc, LinkDesc, NodeDesc, NodeRef, PanelAccounts, PanelDesc,
     PanelFacts, PanelRef, PanelRole, Region, RegionDesc, Visibility, normalize_weights,
 };
+use kyubi_core::privacy_audit::{Kind, Mark, Severity};
 use kyubi_core::room_sidebar::SidebarList;
 use serde::{Deserialize, Serialize};
 
@@ -91,6 +93,9 @@ pub(crate) struct WindowFile {
     /// The layouts its profile keeps under a name (D480).
     #[serde(default, skip_serializing_if = "SavedLayouts::is_empty")]
     pub(crate) layouts: SavedLayouts,
+    /// What the user dismissed on its privacy dashboard (D593).
+    #[serde(default, skip_serializing_if = "Dismissals::is_empty")]
+    pub(crate) dismissed: Dismissals,
 }
 
 /// One layout kept under a name (D480), in the form of a window's own. Its
@@ -147,6 +152,7 @@ impl LayoutFile {
             navigator: Vec::new(),
             window: None,
             layouts: SavedLayouts::default(),
+            dismissed: Dismissals::default(),
         }
     }
 
@@ -176,6 +182,147 @@ impl LayoutFile {
         }
         all
     }
+}
+
+/// The findings of the privacy dashboard that a profile's user dismissed
+/// (D593), each as the core's mark of it. A mark names accounts, devices and
+/// addresses by hashes alone; its `Debug` shows how many there are.
+#[derive(Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub(crate) struct Dismissals(Vec<DismissedFile>);
+
+impl std::fmt::Debug for Dismissals {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Dismissals({})", self.0.len())
+    }
+}
+
+impl<'de> Deserialize<'de> for Dismissals {
+    /// One that this build cannot read is left out, and its finding is
+    /// listed again: that errs on the side of telling.
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(match serde_json::Value::deserialize(d)? {
+            serde_json::Value::Array(all) => {
+                let marks = all.into_iter();
+                Self(
+                    marks
+                        .filter_map(|mark| DismissedFile::deserialize(mark).ok())
+                        .collect(),
+                )
+            }
+            _ => Self::default(),
+        })
+    }
+}
+
+impl Dismissals {
+    /// Whether there is nothing to write.
+    #[must_use]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The file form of `marks`.
+    pub(crate) fn of(marks: &[Mark]) -> Self {
+        Self(
+            marks
+                .iter()
+                .map(|mark| DismissedFile {
+                    kind: mark.kind.into(),
+                    severity: mark.severity.into(),
+                    subject: mark.subject,
+                    accounts: mark.accounts.clone(),
+                    room_accounts: mark.room_accounts.clone(),
+                    count: mark.count,
+                    others: mark.others,
+                    name: mark.name,
+                    stale: mark.stale,
+                    unsigned: mark.unsigned,
+                })
+                .collect(),
+        )
+    }
+
+    /// The core's marks.
+    pub(crate) fn marks(self) -> Vec<Mark> {
+        let all = self.0.into_iter();
+        all.map(|mark| Mark {
+            kind: mark.kind.into(),
+            severity: mark.severity.into(),
+            subject: mark.subject,
+            accounts: mark.accounts,
+            room_accounts: mark.room_accounts,
+            count: mark.count,
+            others: mark.others,
+            name: mark.name,
+            stale: mark.stale,
+            unsigned: mark.unsigned,
+        })
+        .collect()
+    }
+}
+
+/// One dismissed finding: [`Mark`] in the file.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct DismissedFile {
+    kind: KindFile,
+    severity: SeverityFile,
+    #[serde(default)]
+    subject: u64,
+    accounts: Vec<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    room_accounts: Vec<u64>,
+    #[serde(default)]
+    count: u32,
+    #[serde(default)]
+    others: u32,
+    #[serde(default)]
+    name: bool,
+    #[serde(default)]
+    stale: bool,
+    #[serde(default)]
+    unsigned: bool,
+}
+
+/// An enum of the core as the file names it, with both conversions.
+macro_rules! named_in_file {
+    ($(#[$doc:meta])* $file:ident, $core:ident { $($case:ident),+ $(,)? }) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum $file {
+            $($case),+
+        }
+
+        impl From<$core> for $file {
+            fn from(of: $core) -> Self {
+                match of {
+                    $($core::$case => Self::$case),+
+                }
+            }
+        }
+
+        impl From<$file> for $core {
+            fn from(of: $file) -> Self {
+                match of {
+                    $($file::$case => Self::$case),+
+                }
+            }
+        }
+    };
+}
+
+named_in_file! {
+    /// Which finding was dismissed.
+    KindFile, Kind {
+        Address, Name, Server, SharedRooms, RoomsElsewhere, KeyPool, Device,
+        TimeZone, Bound, PlainChats, Pictures, Relaxed,
+    }
+}
+
+named_in_file! {
+    /// How serious it was.
+    SeverityFile, Severity { High, Medium, Info }
 }
 
 /// The layouts a profile keeps, each as it was read or last saved, so that
@@ -1003,6 +1150,16 @@ impl Windows {
         self.windows.len() != before
     }
 
+    /// What profile `profile` has dismissed on its privacy dashboard (D593),
+    /// read as [`Self::layouts`] is.
+    pub(crate) fn dismissed(&self, profile: Option<&str>) -> Vec<Mark> {
+        let own = self.windows.iter().find(|e| entry_names(e, profile));
+        own.and_then(|entry| entry.get("dismissed"))
+            .and_then(|marks| Dismissals::deserialize(marks).ok())
+            .unwrap_or_default()
+            .marks()
+    }
+
     /// The names of the profiles that have an entry, the default's as
     /// [`DEFAULT_PROFILE`].
     pub(crate) fn profiles(&self) -> Vec<String> {
@@ -1265,6 +1422,7 @@ pub(crate) fn to_file(
         navigator: Vec::new(),
         window: None,
         layouts: SavedLayouts::default(),
+        dismissed: Dismissals::default(),
     })
 }
 
