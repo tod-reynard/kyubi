@@ -6684,6 +6684,22 @@ Backfilled on 2026-12-19 (issue 2).
   wrapped.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-25, `quiet::rule_sets_are_read_as_what_they_mean`, flake
+
+- **Check**: all of `kyubi-matrix`'s `it` tests on a merge of the
+  mentions (D236) with the run ahead of them, in the cloud container.
+- **Change under test**: none that reaches it.
+- **What failed**: the test used a whole core without end, once in the
+  whole suite and in none of 8 runs by itself.
+- **Cause**: `wiremock` 0.6.5 waiting for a lock in a poll that has used
+  tokio's budget up (2026-12-22, above). The stack shows the `MockGuard`
+  that matrix-sdk's `ok_and_run_with_response` drops, called from the
+  test's own `account`, which runs for each of its 13 rule sets.
+- **Bug**: none in kyubi.
+- **Follow-up**: the test runs unconstrained, as those of pins do. The
+  rest is in `TODO.md`, "Mock servers dropped in a fresh poll".
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-25, a module's fallback row after merging master, flake
 
 - **Check**: all of `kyubi-ui`'s unit tests on the merged tree of the
