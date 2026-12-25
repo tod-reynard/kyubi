@@ -42,9 +42,9 @@ use kyubi_matrix::account::unread::{
 };
 use tokio::sync::oneshot;
 
-use super::page_turns::{Ask, AskedBy};
+use super::page_turns::AskedBy;
 use super::staged::InPlace as _;
-use super::timeline_list::{OnScreen, reveal_row, screen_of};
+use super::timeline_list::{Ask, OnScreen, reveal_row, screen_of};
 use super::{PanelId, PanelKind, Workspace};
 use crate::accounts;
 use crate::assets::Icon;
@@ -1027,13 +1027,13 @@ impl Workspace {
         if shown.back {
             let label = "Back to where you were";
             let back = super::actions::JumpBack;
-            below.push(self.over_button(p, "go_back", Icon::Reset, label.into(), 0, back));
+            below.push(self.over_button(p, "go_back", Icon::Reset, label, 0, back));
         }
         if shown.mentions > 0 {
             let label = format!("Next mention, {} unread", shown.mentions);
             let next = accounts::GoToNextMention;
             let count = shown.mentions;
-            below.push(self.over_button(p, "next_mention", Icon::Mention, label, count, next));
+            below.push(self.over_button(p, "next_mention", Icon::Mention, &label, count, next));
         }
         if shown.newest {
             let label = match shown.new {
@@ -1041,7 +1041,7 @@ impl Workspace {
                 new => format!("Newest message, {new} new"),
             };
             let newest = accounts::SelectNewestRow;
-            below.push(self.over_button(p, "newest", Icon::Newest, label, shown.new, newest));
+            below.push(self.over_button(p, "newest", Icon::Newest, &label, shown.new, newest));
         }
         let mut above = Vec::new();
         if reading.is_some_and(Reading::searching) {
@@ -1132,7 +1132,7 @@ impl Workspace {
         p: u64,
         name: &str,
         which: Icon,
-        label: String,
+        label: &str,
         count: usize,
         action: impl gpui::Action,
     ) -> AnyElement {
@@ -1149,7 +1149,7 @@ impl Workspace {
         label: &'static str,
         action: impl gpui::Action,
     ) -> AnyElement {
-        self.button_with(p, name, which, label.into(), Some(label.into()), action)
+        self.button_with(p, name, which, label, Some(label.into()), action)
     }
 
     fn button_with(
@@ -1157,7 +1157,7 @@ impl Workspace {
         p: u64,
         name: &str,
         which: Icon,
-        label: String,
+        label: &str,
         words: Option<SharedString>,
         action: impl gpui::Action,
     ) -> AnyElement {

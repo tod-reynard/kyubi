@@ -131,7 +131,18 @@ async fn a_room_from_the_last_run_is_answered_for_as_it_is_now() {
                 )
                 .into_event(),
         );
-    server.sync_room(&client, known).await;
+    let known = server.sync_room(&client, known).await;
+    // The last run learned that the room is not encrypted, too.
+    server
+        .mock_room_state_encryption()
+        .ignore_access_token()
+        .plain()
+        .mount()
+        .await;
+    known
+        .latest_encryption_state()
+        .await
+        .expect("it is not encrypted");
 
     // Read receipts are private and no room is read-only.
     let (route, mut asked) = RoomSettingsLookups::channel();

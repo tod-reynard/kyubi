@@ -988,9 +988,9 @@ impl Workspace {
             .and_then(|shown| screen_of(shown.on_screen()));
         let to = step.to(&rows, self.selected_key(panel), screen);
         self.settle_selection(panel, &rows, to, true);
+        let ask = self.step_paging(panel, account, room, &rows, to.map(|s| s.place));
         self.readers.point_out(panel, false);
         self.reader_acted(panel, cx);
-        let ask = self.step_paging(panel, account, room, &rows, to.map(|s| s.place));
         self.data_revision += 1;
         cx.notify();
         ask
