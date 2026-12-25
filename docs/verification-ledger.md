@@ -61769,3 +61769,110 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   empty exactly where nobody stands so. The two lemmas of CK-10 need
   only that a sequence of one contains its one member. The trial
   compared two standings with a `match`.
+
+### 2026-12-25, Changed identities, verified
+
+- **Component and properties**:
+  [155. Changed identities](verification.md#155-changed-identities),
+  CK-1 to CK-10, in `kyubi-core::identity_change`, as frozen in
+  `41dc2c4`. Proved: all ten, that is every clause of the seven
+  functions and all eight lemmas. Not proved: none. It closes the entry
+  "Changed identities, not verified" of the same day. No specification
+  function, clause or lemma statement has changed since the freeze: the
+  diff removes the lines of the seven stubs and nothing else.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6` as the
+  verus-specifier (the earlier entry). The bodies and proofs,
+  `claude-opus-5-6` as the verus-prover, a subagent of the session that
+  wrote D870 to D873 (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8; the agent definition names Opus 5.5 at
+  `high`. Nothing went back to the specifier. No switch of model, and no
+  subagent was started.
+
+- **Size**: `identity_change.rs` 1,044 lines, 746 without blank and
+  comment lines. Added without those: about 113 exec lines and 114 proof
+  lines (the helpers' contracts, invariants, hints and lemma bodies
+  together), about 1 to 1, counted from the diff by a script. Three
+  private exec helpers (`same_standing`, `first_place`, `places`) and
+  two private lemmas (`lemma_places`, `lemma_places_of_six`). The
+  specification's lines are the earlier entry's.
+
+- **Effort**: one session. Verus ran in the container, a disposable one,
+  and not on CI: the session that started the prover asked for that.
+  - Run 1, the module alone: 27 verified, 3 errors, in `first_place`,
+    `places` and `settle`. One cause: the bodies compared two standings
+    with the derived `==`, which has no specification. The four lemmas
+    the freeze left open and the two new ones went through at once.
+  - Run 2, with `same_standing`, a `match`: 31 verified, 0 errors.
+  - Then five hints that nothing needed were taken out, each tried on a
+    copy of the module that Verus reads alone, about 3 s a run.
+  - The gate, `cargo verus verify` on `kyubi-core`, unfocused, with
+    `--no-cheating` and `--check-toolchain`: 8876 verified, 0 errors, 8
+    min 12 s with its build, on four cores that clippy and rustdoc
+    shared at first. The function times were not read apart.
+
+  Clippy on all targets and rustdoc of `kyubi-core` with warnings
+  denied, its plain build, verusfmt 0.7.4 and
+  `scripts/verus-api-check.py` (801 files, 0 findings) passed. No
+  function has a resource limit of its own.
+
+- **Exec bugs a failed proof exposed**: none. The first run's failures
+  were a missing specification, not a wrong answer.
+
+- **Second statements**: as in the earlier entry. All are proved.
+
+- **Mutants**: run by the prover on 2026-12-25, because the session that
+  started it asked for that, although D84 leaves them to the independent
+  mutation pass. That pass is still to come, and this run does not count
+  as one: the agent that wrote the bodies chose how each mutant is
+  applied to them. All 38 planned mutants, in 60 forms, were rejected
+  and none survived. They ran on copies of the module outside the
+  repository, each alone, by the release's `verus` binary with
+  `RoomEncryption` and `SendTo` copied in; unchanged, that copy verifies
+  (33 verified, 0 errors). No other module uses `identity_change` in a
+  proof, so nothing else could have caught one. Every misreading failed
+  in a clause the plan names. Where the plan names a second clause or a
+  lemma, that failed too, but for three forms: (8) for those that lapsed
+  fails its clause and not the values, since the room of
+  `lemma_ck3_a_room_in_values` has one lapsed member; (32), a new key
+  not told at all, fails the clause on `Fine` in place of that on
+  `Reset`; and (34), a record that ends with the first new key, fails
+  one lemma of CK-10, the one on a lapsed person. (5), (8), (11), (15),
+  (16), (32) and (34) ran in two forms each, (9) for each of the seven
+  kinds and (10) for each of the six. (17) had going on without a lapsed
+  person give `Remember`. (21) and the slips (22) to (28), (37) and (38)
+  failed in the function they change. (23) ran in three forms: each
+  helper's loop stopping one early, and `notice` handed a list without
+  its last member, which fails eight clauses of its contract. (24) ran
+  in two: `places` inserting at the front, which its invariant refuses,
+  and `notice` turning round what lapsed, which its contract refuses.
+
+- **Second check**: missing. It is an item in [TODO.md](../TODO.md), for
+  neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: the derived `==` on an enum has no
+  specification, so two standings are compared with a `match`.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the earlier entry. The verus-auditor read the
+  first freeze; the second, which this entry proves, has not been
+  audited. On the high-stakes list; the owner has not read the top-level
+  statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 155 lists under
+  *What the shell supplies* and *Not proved*.
+
+- **Notes**: the specifier's note names a trial of bodies and proofs.
+  These were written without reading it. Its advice, one helper for
+  `notice` and `held`, was followed in part: `held` only asks whether
+  somebody stands so, so it uses `first_place` and builds no list.

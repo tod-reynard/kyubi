@@ -399,9 +399,104 @@ pub fn standing(facts: IdentityFacts) -> (stands: Standing)
             ||| facts.owed == Some(Owed::Lapsed)
         },
 {
-    // Stub of the frozen spec: nothing to say. The prover writes the body.
-    let _ = facts;
-    Standing::Fine
+    let (owed, owed_broken) = match facts.owed {
+        None => (false, false),
+        Some(Owed::Lapsed) => (true, false),
+        Some(Owed::Broken) => (true, true),
+    };
+    let was_verified = facts.was_verified || owed;
+    if !facts.known || facts.verified {
+        Standing::Fine
+    } else if facts.new_key || owed_broken {
+        if was_verified {
+            Standing::Broken
+        } else {
+            Standing::Reset
+        }
+    } else if was_verified && facts.own_verified {
+        Standing::Lapsed
+    } else {
+        Standing::Fine
+    }
+}
+
+/// Whether two standings are the same one. The derived `==` has no
+/// specification.
+fn same_standing(a: Standing, b: Standing) -> (r: bool)
+    ensures
+        r == (a == b),
+{
+    match a {
+        Standing::Fine => matches!(b, Standing::Fine),
+        Standing::Reset => matches!(b, Standing::Reset),
+        Standing::Broken => matches!(b, Standing::Broken),
+        Standing::Lapsed => matches!(b, Standing::Lapsed),
+    }
+}
+
+/// The first place at which somebody stands `which`, if anybody does.
+fn first_place(standings: &[Standing], which: Standing) -> (first: Option<usize>)
+    ensures
+        first is Some <==> standings@.contains(which),
+        first matches Some(at) ==> at < standings@.len() && standings@[at as int] == which
+            && forall|i: int| 0 <= i < at ==> #[trigger] standings@[i] != which,
+{
+    let mut at = 0;
+    while at < standings.len()
+        invariant
+            at <= standings@.len(),
+            forall|i: int| 0 <= i < at ==> #[trigger] standings@[i] != which,
+        decreases standings@.len() - at,
+    {
+        if same_standing(standings[at], which) {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// Every place at which somebody stands `which`, in rising order.
+fn places(standings: &[Standing], which: Standing) -> (who: Vec<usize>)
+    ensures
+        who@.map_values(|at: usize| at as int) =~= spec_places(standings@, which),
+        spec_names_all(who@, standings@, which),
+        who@.len() > 0 <==> standings@.contains(which),
+{
+    let mut who: Vec<usize> = Vec::new();
+    let mut at = 0;
+    while at < standings.len()
+        invariant
+            at <= standings@.len(),
+            who@.map_values(|at: usize| at as int) =~= spec_places(
+                standings@.subrange(0, at as int),
+                which,
+            ),
+        decreases standings@.len() - at,
+    {
+        proof {
+            let next = standings@.subrange(0, at + 1);
+            assert(next.drop_last() =~= standings@.subrange(0, at as int));
+        }
+        if same_standing(standings[at], which) {
+            who.push(at);
+        }
+        at += 1;
+    }
+    proof {
+        assert(standings@.subrange(0, at as int) =~= standings@);
+        let found = spec_places(standings@, which);
+        lemma_places(standings@, which);
+        assert forall|k: int| 0 <= k < who@.len() implies #[trigger] who@[k] == found[k] by {}
+        assert forall|i: int|
+            0 <= i < standings@.len() && #[trigger] standings@[i] == which implies who@.contains(
+            i as usize,
+        ) by {
+            let k = choose|k: int| 0 <= k < found.len() && found[k] == i;
+            assert(who@[k] == i as usize);
+        }
+    }
+    who
 }
 
 /// Says what a room tells the user about its members, whose standings are
@@ -434,8 +529,23 @@ pub fn notice(standings: &[Standing], encryption: RoomEncryption) -> (says: Noti
         says matches Notice::Lapsed(who) ==> spec_names_all(who@, standings@, Standing::Lapsed),
         says matches Notice::Reset(who) ==> spec_names_all(who@, standings@, Standing::Reset),
 {
-    // Stub of the frozen spec: no notice. The prover writes the body.
-    let _ = (standings, encryption);
+    proof {
+        lemma_places(standings@, Standing::Broken);
+    }
+    if matches!(encryption, RoomEncryption::NotEncrypted) {
+        return Notice::Nothing;
+    }
+    if let Some(at) = first_place(standings, Standing::Broken) {
+        return Notice::Broken(at);
+    }
+    let lapsed = places(standings, Standing::Lapsed);
+    if !lapsed.is_empty() {
+        return Notice::Lapsed(lapsed);
+    }
+    let reset = places(standings, Standing::Reset);
+    if !reset.is_empty() {
+        return Notice::Reset(reset);
+    }
     Notice::Nothing
 }
 
@@ -477,12 +587,32 @@ pub fn held(
             &&& exists|i: int| 0 <= i < standings@.len() && #[trigger] standings@[i] is Lapsed
         },
 {
-    // Stub of the frozen spec: held back wherever anybody else is. The prover
-    // writes the body.
-    let _ = (what, send_to, encryption);
-    match standings.len() {
-        0 => None,
-        _ => Some(Hold::Broken),
+    let goes_encrypted = match what {
+        Outgoing::Message
+        | Outgoing::Edit
+        | Outgoing::File
+        | Outgoing::Sticker
+        | Outgoing::Poll
+        | Outgoing::Vote
+        | Outgoing::SendAgain => true,
+        Outgoing::Reaction
+        | Outgoing::Deletion
+        | Outgoing::Pin
+        | Outgoing::Invite
+        | Outgoing::Verification
+        | Outgoing::Other => false,
+    };
+    if !goes_encrypted || matches!(encryption, RoomEncryption::NotEncrypted) {
+        None
+    } else if first_place(standings, Standing::Broken).is_some() {
+        Some(Hold::Broken)
+    } else if matches!(send_to, SendTo::CrossSigned) && first_place(
+        standings,
+        Standing::Lapsed,
+    ).is_some() {
+        Some(Hold::Lapsed)
+    } else {
+        None
     }
 }
 
@@ -510,9 +640,16 @@ pub fn settle(answer: Answer, shown: Seen, now: Seen) -> (does: Settlement)
         does == Settlement::Owe(Owed::Lapsed) <==> answer is VerifyAgain && shown.key == now.key
             && shown.standing is Lapsed && now.standing is Lapsed,
 {
-    // Stub of the frozen spec: does nothing. The prover writes the body.
-    let _ = (answer, shown, now);
-    Settlement::Nothing
+    if shown.key != now.key || !same_standing(shown.standing, now.standing) {
+        return Settlement::Nothing;
+    }
+    match (answer, now.standing) {
+        (Answer::Dismiss, Standing::Reset) => Settlement::Remember,
+        (Answer::GoOn, Standing::Broken | Standing::Lapsed) => Settlement::Withdraw,
+        (Answer::VerifyAgain, Standing::Broken) => Settlement::Owe(Owed::Broken),
+        (Answer::VerifyAgain, Standing::Lapsed) => Settlement::Owe(Owed::Lapsed),
+        _ => Settlement::Nothing,
+    }
 }
 
 /// Says whether the store is to remember a person's key because they were
@@ -538,9 +675,13 @@ pub fn remembers(before: Option<Seen>, key: u64, now: IdentityFacts) -> (r: bool
             &&& seen.standing is Fine && seen.key == key ==> !r
         }),
 {
-    // Stub of the frozen spec: never. The prover writes the body.
-    let _ = (before, key, now);
-    false
+    if !now.known || !now.verified {
+        return false;
+    }
+    match before {
+        None => true,
+        Some(seen) => seen.key != key || !matches!(seen.standing, Standing::Fine),
+    }
 }
 
 /// Says whether what was written down of a verification that is owed is kept.
@@ -558,9 +699,7 @@ pub fn still_owed(facts: IdentityFacts) -> (r: bool)
         facts.owed is Some && !facts.verified ==> r,
         facts.owed is Some && !facts.known ==> r,
 {
-    // Stub of the frozen spec: kept. The prover writes the body.
-    let _ = facts;
-    true
+    facts.owed.is_some() && !(facts.known && facts.verified)
 }
 
 /// Says whether the alert about the account's own identity is shown.
@@ -578,9 +717,67 @@ pub fn own_alert(replaced: bool, resetting: bool) -> (r: bool)
         replaced && resetting ==> !r,
         !replaced ==> !r,
 {
-    // Stub of the frozen spec: no alert. The prover writes the body.
-    let _ = (replaced, resetting);
-    false
+    replaced && !resetting
+}
+
+/// `spec_places` holds exactly the places of a standing, and rises.
+proof fn lemma_places(standings: Seq<Standing>, which: Standing)
+    ensures
+        forall|k: int|
+            0 <= k < spec_places(standings, which).len() ==> 0 <= #[trigger] spec_places(
+                standings,
+                which,
+            )[k] < standings.len() && standings[spec_places(standings, which)[k]] == which,
+        forall|i: int|
+            0 <= i < standings.len() && #[trigger] standings[i] == which ==> spec_places(
+                standings,
+                which,
+            ).contains(i),
+        forall|j: int, k: int|
+            0 <= j < k < spec_places(standings, which).len() ==> #[trigger] spec_places(
+                standings,
+                which,
+            )[j] < #[trigger] spec_places(standings, which)[k],
+        spec_places(standings, which).len() > 0 <==> standings.contains(which),
+    decreases standings.len(),
+{
+    if standings.len() > 0 {
+        let rest = standings.drop_last();
+        let before = spec_places(rest, which);
+        let all = spec_places(standings, which);
+        lemma_places(rest, which);
+        assert forall|i: int|
+            0 <= i < standings.len() && #[trigger] standings[i] == which implies all.contains(
+            i,
+        ) by {
+            if i < rest.len() {
+                assert(rest[i] == which);
+                let k = choose|k: int| 0 <= k < before.len() && before[k] == i;
+                assert(all[k] == i);
+            } else {
+                assert(all[before.len() as int] == i);
+            }
+        }
+    }
+}
+
+/// The places of each standing in a list of six, one member after the other.
+proof fn lemma_places_of_six(standings: Seq<Standing>)
+    requires
+        standings.len() == 6,
+    ensures
+        forall|which: Standing| #[trigger]
+            spec_places(standings, which) =~= {
+                let at = |i: int|
+                    if standings[i] == which {
+                        seq![i]
+                    } else {
+                        Seq::empty()
+                    };
+                at(0) + at(1) + at(2) + at(3) + at(4) + at(5)
+            },
+{
+    reveal_with_fuel(spec_places, 7);
 }
 
 /// CK-1 and CK-5. Under `cross-signed-devices`, on a device that trusts the
@@ -624,6 +821,8 @@ pub proof fn lemma_ck5_what_is_held_is_told(
             encryption,
         ).0 is Lapsed,
 {
+    lemma_places(standings, Standing::Broken);
+    lemma_places(standings, Standing::Lapsed);
 }
 
 /// CK-2, CK-3 and CK-5, in values: a room of six, of whom two are broken, one
@@ -655,6 +854,18 @@ pub proof fn lemma_ck3_a_room_in_values()
             &&& spec_held(Outgoing::Reaction, first, SendTo::CrossSigned, yes) is None
         }),
 {
+    let reset = Standing::Reset;
+    let fine = Standing::Fine;
+    let broken = Standing::Broken;
+    let lapsed = Standing::Lapsed;
+    let first = seq![reset, broken, lapsed, fine, reset, broken];
+    let second = seq![reset, fine, lapsed, fine, reset, broken];
+    let third = seq![reset, fine, lapsed, fine, reset, fine];
+    let fourth = seq![reset, fine, fine, fine, reset, fine];
+    lemma_places_of_six(first);
+    lemma_places_of_six(second);
+    lemma_places_of_six(third);
+    lemma_places_of_six(fourth);
 }
 
 /// CK-6 and CK-10. What an answer leads to, by what the stores hold once the
@@ -793,6 +1004,8 @@ pub proof fn lemma_ck10_an_owed_verification_in_values()
             &&& spec_standing(reset_dropped) is Lapsed
         }),
 {
+    let one = seq![Standing::Broken];
+    assert(one[0] is Broken);
 }
 
 /// CK-10, in values: a lapsed person whom the user asks to verify again. They
@@ -824,6 +1037,8 @@ pub proof fn lemma_ck10_an_owed_lapsed_person_in_values()
             &&& spec_still_owed(IdentityFacts { own_verified: false, ..asked })
         }),
 {
+    let one = seq![Standing::Lapsed];
+    assert(one[0] is Lapsed);
 }
 
 } // verus!
