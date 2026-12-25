@@ -36578,11 +36578,12 @@ feature. What it is to do:
    and for the same account or room `links.leave_unasked` to what
    `consent_after` answers, where that is another than `agreed`; where
    it is the same, nothing is written. `agreed` is the consent as
-   resolved in the panel's room, `warned` what the panel warned of, and
-   `tor` whether the browser that was chosen is a Tor Browser among
-   those found. For the profile the answer is always `agreed`, since the
-   panel did not warn. The panel for `mailto` and `ftp` does not offer
-   "Don't ask again": such a link is asked about at every click (LB-3).
+   resolved for the account or room that is being set, `warned` what the
+   panel warned of, and `tor` whether the browser that was chosen is a
+   Tor Browser among those found. For the profile the answer is always
+   `agreed`, since the panel did not warn. The panel for `mailto` and
+   `ftp` does not offer "Don't ask again": such a link is asked about at
+   every click (LB-3).
 
 **Properties to prove** (proposed, D900, D901 and D902).
 
@@ -36748,14 +36749,10 @@ audit; numbers 1 to 3 were readings of the first frozen text:
     Tor covers. The second is the rule here, as in the answer to Q1191.
 13. **Consent changes neither the warning nor what is marked**: a panel
     that is drawn all the same, for doubt or on request, warns as ever.
-14. **The consent that is raised is the one resolved in the panel's
-    room**, also when the choice is for the account. Where that room has
-    a consent of its own that is lower than the account's, a choice for
-    the account can store less for the account than it had, though D902
-    says that a consent is never lowered. Its other rooms then ask more
-    often, and nothing opens that was not agreed to. To pass what the
-    account's own scope resolves to would avoid it, and would change
-    this step of the caller and no contract.
+14. **The consent that is raised is the one of the account or room that
+    is being set**, not the one of the panel's room, which may be lower:
+    else a choice for the account could store less than it had, and D902
+    says that a consent is never lowered.
 
 **Not proved.**
 
