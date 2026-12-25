@@ -12473,7 +12473,7 @@ Reason: a fixed bar would refuse libraries that kyubi cannot do without,
 matrix-sdk and GPUI among them, and would let through a crate that
 passes by numbers while a fault in it could do harm.
 
-### D960. A setting has previews become tabs only when that is asked for (accepted; the choices listed as proposed are proposed)
+### D960. A setting has previews become tabs only when that is asked for (accepted; the choices listed as proposed are proposed; its last point superseded by D961)
 
 Under [D99](#decision-records) writing in a preview makes it a tab. The
 owner asked on 2026-12-25 for an option without that: a mode in which a
@@ -12521,3 +12521,51 @@ Reason: someone who comes from an app without tabs never wants one to
 appear, and D99's rule makes one the first time they write in two rooms.
 D99 made a tab because the preview could not keep what was in it. Where
 the content waits with its room instead, that reason is gone.
+
+### D961. With `when-asked`, a room has one view beside it (accepted; the choices listed as proposed are proposed)
+
+This supersedes D960's last point ("Views beside a room are as before");
+the rest of D960 stands. The owner's mode is that a tab appears only
+when it is asked for, and a second view beside a room was one that
+nobody asked for. It holds only with
+`tabs.keep_previews = "when-asked"`: with `when-used` every open lands
+as before, threads by
+[D615](#decision-records).
+
+- **One place beside a room.** Room info, a search, the members, a
+  person, the thread list, a message's source and a thread share the
+  room's thread place. Each that is opened takes the place of the one
+  before it, whichever of these it was, until the user keeps that one
+  with `panel::KeepOpen`, its pin, or a move. In the core each of them
+  carries the mark a thread panel has, so that WF-12 allows one for each
+  timeline and D615 hands it on to the next room.
+- **An open from such a view is the room's.** A person opened from the
+  members takes the members' place, and room info opened from a thread
+  takes the thread's. An open from any other panel, such as a search
+  that was kept, belongs to the timeline used last in the centre.
+- **Rooms side by side share a place** (proposed). Where the view lands
+  in a group that holds another room's view of this kind, not kept, it
+  replaces that one, where a thread under D615 is a tab next to it.
+- **Beside a room and another panel that are both kept, the first view
+  is a tab** (proposed), in front of the other panel as under D615,
+  since a third column is what D615 did away with. The views after it
+  take its place, so there is one such tab and no more.
+- **From the navigator, and where no room is on screen,** the view takes
+  the navigator's preview place, as the settings and the members from
+  the navigator do.
+- **A view whose room goes** (proposed) becomes the navigator's preview,
+  so that the next room takes its place, when the room was that preview
+  itself and closed. When something that is no timeline took the room's
+  place, such as the settings, the view closes with its room: left
+  there, it would be a tab nobody asked for. What was not saved in it
+  waits as D960 says.
+- **What asks for a split or a tab still makes one:** a person "to the
+  right", a split, `threads.open_in = "tab"`, and the new-tab panel. The
+  log opens in the bottom dock as before.
+
+Going back leads through rooms, threads and spaces, as before (LT-35),
+so it does not lead from a person to the members that stood there.
+
+Reason: D960 with a tab bar that fills beside the room is half of what
+was asked. The thread place is the place beside a room already, and a
+second kind of place next to it would put two columns beside one room.
