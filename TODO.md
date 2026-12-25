@@ -6040,6 +6040,22 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       Windows, Linux and macOS, and no decoder of received media runs in
       the main process.
 
+- [ ] Draw the SVG pictures people send
+      ([D930](docs/architecture.md#decision-records)). *Problem:* kyubi
+      decodes only JPEG, PNG, GIF and WebP, so an SVG picture is a file
+      to be opened in a browser, which runs its scripts. *Outcome:* it
+      is drawn in the timeline and the viewer like any other picture, by
+      resvg in the decoding process, within the record's limits, which
+      the core decides. It waits for that process
+      ([D841](docs/architecture.md#decision-records)) to be on `master`.
+      *Done when:* everyday SVGs with text and embedded pictures are
+      drawn on Windows, Linux and macOS; an SVG that names a local file
+      or an address shows nothing of it and asks for nothing; the
+      hostile files of
+      [the research](docs/research/2026-12-25-svg-and-mermaid.md) end as
+      a file card within the time limit, with the app still responsive;
+      and a fuzz target covers the drawing.
+
 ## Work from questions decided by recommendation
 
 What the answers of 2026-12-23 call for and no other item holds
