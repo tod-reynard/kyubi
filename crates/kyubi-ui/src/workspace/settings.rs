@@ -5,6 +5,7 @@
 //! D660):
 //! each editor panel's state, its actions, its body and its view model.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
@@ -564,6 +565,23 @@ impl Workspace {
             Ok((state, tab, view)) => {
                 let reset = Box::new(settings_editor::Reset);
                 let asked = Asked {
+                    clear: Cell::new(self.clear_button(
+                        p,
+                        format!("kyubi.panel.settings.{p}.search.clear"),
+                        "Clear the search",
+                        &state.search,
+                        Box::new(settings_editor::ClearSearch),
+                        cx,
+                    )),
+                    show_all: (!state.search.read(cx).value().is_empty()).then(|| {
+                        self.text_button(
+                            p,
+                            format!("kyubi.panel.settings.{p}.show_all"),
+                            "Clear the search",
+                            false,
+                            Box::new(settings_editor::ClearSearch),
+                        )
+                    }),
                     search_key: self.frame_keys.settings_search(p),
                     searching: self.frame_keys.settings_searching(p),
                     reset_tip: Rc::new(self.key_tip(Words::say("Reset"), Some(p), reset).alone()),

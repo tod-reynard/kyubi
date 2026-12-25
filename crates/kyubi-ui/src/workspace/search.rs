@@ -1068,7 +1068,15 @@ impl Workspace {
             .bg(t.background)
             .text_size(scaled(12.5))
             .child(icon(Icon::Search, 14.).text_color(t.text_muted))
-            .child(div().flex_1().min_w_0().child(Input::new(&state.input)));
+            .child(div().flex_1().min_w_0().child(Input::new(&state.input)))
+            .children(self.clear_button(
+                p,
+                format!("{id}.field.clear"),
+                "Clear the search",
+                &state.input,
+                Box::new(actions::ClearField),
+                cx,
+            ));
         let scope = room.is_some().then(|| {
             div()
                 .id(SharedString::from(format!("search-{p}-scope")))
