@@ -407,6 +407,7 @@ async fn a_request_between_two_accounts_of_a_profile_is_refused() {
     own.record(AcctId::new_random(), "default", user_id!("@bob:hs.test"));
     let options = Options {
         own_users: Some(own.profile("default")),
+        linked: None,
         ..Options::default()
     };
     let (handle, _events) = actor::start_with(writer.acct, client, writer, options)
