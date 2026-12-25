@@ -15,7 +15,7 @@ use eyeball_im::VectorDiff;
 use gpui::{Bounds, Entity, Modifiers, Pixels, TestAppContext, VisualTestContext, px, size};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::gate::{GateReason, Resolution, ServerTier};
-use kyubi_core::layout::{OpenKind, PanelId};
+use kyubi_core::layout::{OpenKind, PanelId, Region};
 use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::thread_rules::{Subscription, UnreadCounts};
 use kyubi_feature_api::ModuleId;
@@ -370,10 +370,6 @@ fn a_threads_split_keeps_the_list_where_it_can(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_thread_from_a_zoomed_room_halves_it(cx: &mut TestAppContext) {
     let (workspace, panel, _heard, cx) = room(cx, 1000.);
-    cx.dispatch_action(crate::actions::SplitRight);
-    cx.run_until_parked();
-    cx.dispatch_action(crate::actions::ActivatePanel { panel: panel.raw() });
-    cx.run_until_parked();
     cx.dispatch_action(crate::actions::ToggleZoom);
     cx.run_until_parked();
     let toggle = HostRequest::ToggleThreadSidebar;
@@ -384,6 +380,61 @@ fn a_thread_from_a_zoomed_room_halves_it(cx: &mut TestAppContext) {
     let thread = focused(&workspace, cx);
     let (left, right) = (width(cx, "rows", panel), width(cx, "header", thread));
     assert!((left - right).abs() < 4., "{left} and {right}");
+}
+
+/// Where the centre is split, a thread opens in the split that is there, by a
+/// click in the list and by `enter` on it alike, and no width changes (D615).
+#[gpui::test]
+fn a_thread_opens_in_the_split_that_is_there(cx: &mut TestAppContext) {
+    for by_key in [false, true] {
+        let (workspace, panel, _heard, cx) = room(cx, 1200.);
+        cx.dispatch_action(crate::actions::SplitRight);
+        cx.run_until_parked();
+        let beside = focused(&workspace, cx);
+        cx.dispatch_action(crate::actions::ActivatePanel { panel: panel.raw() });
+        cx.run_until_parked();
+        let toggle = HostRequest::ToggleThreadSidebar;
+        assert_eq!(ask(&workspace, cx, panel, toggle), Ok(()));
+        threads_arrive(&workspace, cx);
+        let groups = |cx: &mut VisualTestContext| {
+            cx.update(|_, cx| {
+                let layout = &workspace.read(cx).layout;
+                layout.reading_order(Region::Centre)
+            })
+        };
+        let (before, wide) = (groups(cx), width(cx, "rows", panel));
+        assert_eq!(before.len(), 2);
+        for key in [1, 2] {
+            if by_key {
+                let focus = HostRequest::FocusThreadSidebar;
+                cx.dispatch_action(crate::actions::ActivatePanel { panel: panel.raw() });
+                cx.run_until_parked();
+                assert_eq!(ask(&workspace, cx, panel, focus), Ok(()));
+                if key == 2 {
+                    let next = HostRequest::SelectNextThread;
+                    assert_eq!(ask(&workspace, cx, panel, next), Ok(()));
+                }
+                let open = HostRequest::OpenThread;
+                assert_eq!(ask(&workspace, cx, panel, open), Ok(()));
+            } else {
+                click(cx, format!("thread-entry-{}-{key}", panel.raw()));
+            }
+            let thread = focused(&workspace, cx);
+            cx.update(|_, cx| {
+                let ws = workspace.read(cx);
+                assert_eq!(
+                    ws.panel_kind(thread),
+                    PanelKind::Thread(0, ROOM, ThreadKey(key))
+                );
+                assert_eq!(ws.layout.group_of(thread), Some(before[1]));
+            });
+            assert_eq!(groups(cx), before);
+            let now = width(cx, "rows", panel);
+            assert!((now - wide).abs() < 1., "{wide} and then {now}");
+        }
+        let panels = cx.update(|_, cx| workspace.read(cx).layout.panels());
+        assert!(panels.contains(&beside), "what stood there keeps its tab");
+    }
 }
 
 /// A thread has one head, in its panel's header or, where tabs take that
