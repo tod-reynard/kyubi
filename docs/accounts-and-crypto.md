@@ -71,6 +71,7 @@ source for this document. Claims marked *[inferred]* were not.
   - [Recovery and key backup](#recovery-and-key-backup)
   - [Resetting the identity](#resetting-the-identity)
   - [Verification](#verification)
+  - [When somebody's identity changes](#when-somebodys-identity-changes)
   - [Dehydrated devices](#dehydrated-devices)
   - [Excluding insecure devices (MSC4153)](#excluding-insecure-devices-msc4153)
   - [Shields](#shields)
@@ -1763,6 +1764,114 @@ account's own is refused while the list of accounts cannot be read.
 Which accounts the list holds is [Q258](open-questions.md#for-the-user),
 and what kyubi does with a request from one is
 [Q259](open-questions.md#for-the-user).
+
+### When somebody's identity changes
+
+**Status: proposed ([D870][dr], [D871][dr], [D872][dr]), being built.**
+A person's identity is their cross-signing master key. It changes when
+they reset it, and it also changes when somebody who controls their
+account or their homeserver puts another key in its place. Nobody but
+the person can tell the two apart, so kyubi says that it changed and
+lets the user decide.
+
+**What the store knows.** matrix-sdk 0.20.1 remembers ("pins") the first
+master key it sees of each person and, apart from it, whether the
+account ever verified them *[source]* (`identities/user.rs`). For each
+person the account reads:
+
+| Fact | The SDK's | Meaning |
+|---|---|---|
+| known | `get_user_identity` answers one | the store has an identity of theirs |
+| verified | `is_verified` | the account's own identity is verified on this device and has signed this very key |
+| verified before | `was_previously_verified` | the account had verified them at some time; stays until it is taken back |
+| new key | `identity_needs_user_approval` | they are not verified, and the key is not the one remembered |
+| own verified | the own identity's `is_verified` | this device trusts the account's own identity |
+
+**Where a person stands** follows from the five
+(`kyubi_core::identity_change`, component 155):
+
+| Standing | When | What it means |
+|---|---|---|
+| nothing to say | no identity is known; or they are verified; or they never were and the key is the one remembered; or they were, the key is the one remembered, and this device does not trust the account's own identity | nothing changed on their side. In the last case the way on is to verify this device, which brings every verification back |
+| reset | not verified, never were, new key | the identity of somebody the user never compared keys with changed |
+| broken | not verified, were before, new key | the identity of somebody the user *had* verified changed |
+| lapsed | not verified, were before, the key is the one remembered, and this device trusts the account's own identity | nothing changed on their side: the account's own identity was reset, and the signature on theirs went with the old one |
+
+**What a room says.** Over the message field of every timeline and
+thread of an *encrypted* room stands one notice, about its joined and
+invited members, the account's own user never among them:
+
+- It is about the gravest standing there: broken, else lapsed, else
+  reset. The others follow once that is settled.
+- A broken one is told one person at a time, since each is a decision of
+  its own. Those that lapsed are told together, and so are the resets.
+- *Broken* offers to verify the person again, or to go on without.
+  *Lapsed* offers the same, with verifying where it is about one person
+  alone. *Reset* offers to dismiss it, and says that comparing keys is
+  the way to be sure.
+- It stays until it is settled, also over a restart, because what it is
+  about is in the account's store.
+
+**What is held back.** While a member of an encrypted room is *broken*,
+nothing encrypted goes out into that room from this account: messages,
+replies, edits, files, stickers, polls and votes, and what failed and is
+sent again. The draft stays where it is. With
+`encryption.send_to = cross-signed-devices`, the default, a *lapsed*
+member holds the room back as well: matrix-sdk refuses to encrypt for
+either (`has_identity_verification_violation`, `share_strategy.rs`)
+*[source]*, and a message that got that far would stand in the send
+queue as failed and hold back everything after it. Under the two other
+values a lapsed member holds nothing back. What is not encrypted, such
+as a reaction, a deletion or a pin, goes on, and so does everything in a
+room that is not encrypted. A room whose encryption is not known yet
+counts as encrypted.
+
+**What settles it.** An answer is about the key that was shown: if the
+person's key or standing is another one by the time the user answers,
+nothing is done and the notice says what is true now.
+
+- *Dismiss* (reset): the new key is the one remembered from here on
+  (`UserIdentity::pin`).
+- *Go on without* (broken, lapsed): the account no longer counts as
+  having verified the person, and the new key is remembered
+  (`UserIdentity::withdraw_verification`).
+- *Verify again*: the ordinary verification. Once it is through, the
+  standing is "nothing to say". The SDK leaves the old key remembered
+  then, so kyubi has it remember the new one; else a later reset of the
+  account's own identity would show the person as broken instead of
+  lapsed.
+
+All three are local, for every room of the account, and are told to
+nobody. Another account of the user keeps its own view.
+
+**The account's own identity.** Where this device had trusted the
+account's identity and another one took its place, the SDK holds the own
+identity as "verification violation" (`OwnUserIdentityVerifiedState`)
+until this device verifies the new one or the user takes note. An
+identity reset that this kyubi carries out signs this device with the
+new keys, so it raises nothing. Everything else does: a reset from
+another device or client, or one by somebody else. So does a reset of
+kyubi's own whose answer was lost
+([Resetting the identity](#resetting-the-identity)), where the new keys
+are nobody's. The alert therefore says what holds in all of these: that
+the identity was replaced and that this device does not have the new
+one. While a reset runs in this kyubi, no alert is raised. It is shown
+on the account's marker, in the navigator's banner, in the status line
+as it happens, and in the verification panel, with the ways on: verify
+this device, look at the account's devices, or take note of it ("It was
+me"), after which the device is an unverified one like any other.
+
+**Which strategy.** `all-devices` does not make the SDK refuse a broken
+identity, so under it the account's own check is the only one. It is
+made when the user sends. A message that waits in the send queue, as
+while the network is down, was checked then and is not checked again;
+under the other two values the SDK checks, or leaves the person out, as
+it goes out.
+
+**Not covered.** A change that happened before this device first saw the
+person cannot be noticed. Inviting a broken person with history shared
+([MSC4268](#key-sharing-between-own-accounts)) is not held back by this
+rule.
 
 ### Dehydrated devices
 

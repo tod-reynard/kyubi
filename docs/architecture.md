@@ -12265,3 +12265,72 @@ The owner's answer to [Q363](open-questions.md#for-the-user) on
 Reason: a fixed bar would refuse libraries that kyubi cannot do without,
 matrix-sdk and GPUI among them, and would let through a crate that
 passes by numbers while a fault in it could do harm.
+
+### D870. A changed identity is told in the room, and the user settles it (proposed; the owner may change any of it)
+
+The owner asked on 2026-12-23 for a warning when somebody resets their
+identity. Until now only the profile and the invitation card said that
+an identity had changed. The rules, the facts they rest on and what they
+leave out are in
+[accounts-and-crypto.md](accounts-and-crypto.md#when-somebodys-identity-changes).
+
+- **A notice over the message field of encrypted rooms**, about the
+  members whose identity the account should look at again. It stays
+  until it is settled, over restarts too.
+- **Three kinds, and the core tells them apart** (component 155): the
+  key of somebody never verified changed (*reset*); the key of somebody
+  verified changed (*broken*); a verification no longer counts because
+  the account's own identity was reset (*lapsed*).
+- **Settling is the user's**, about the key they were shown: remember
+  the new key, go on without the verification, or verify again. Kyubi
+  never settles one by itself, except that it has the SDK remember the
+  key of a person who was just verified again.
+- **Nothing is said outside the room** (no notification, no mark in the
+  navigator), since an identity that changes in a large room is common
+  and means little to somebody who does not write there.
+
+Reason: a reset is either harmless or an attack, and only the user can
+ask the person. Without a notice the lock says "encrypted" in both
+cases.
+[MSC4153](https://github.com/matrix-org/matrix-spec-proposals/blob/main/proposals/4153-invisible-crypto.md)
+(read 2026-12-25) asks for it too: a client should tell its user of the
+change in an encrypted room, and may be firmer about a person they had
+verified. It also says that a client should let nothing encrypted go out
+to the person before the user has taken note. Kyubi does that for a
+verified person only (D871): where nobody ever compared keys, the old
+key was no better known than the new one, and holding back a whole room
+for each reset in it would teach the user to click it away unread.
+
+### D871. A verified person's changed identity holds back encrypted messages (proposed; the owner may change it)
+
+- While a member of an encrypted room is *broken*, the account sends
+  nothing encrypted there, whatever `encryption.send_to` says. Under the
+  default value a *lapsed* member does the same, because the SDK refuses
+  to encrypt then.
+- The check is the actor's, at the place where read-only rooms are held
+  back (D350), before anything reaches the send queue. The draft is kept
+  and the user is told why.
+- What is not encrypted goes on.
+
+Reason: the user verified the person so that a replaced key would be
+noticed, and a warning beside a message that went out anyway comes too
+late. It also mends a fault: the SDK already refused such a message
+under the default value, after it was queued, so it stood as failed,
+held back everything after it, and kyubi had no way to take the
+verification back (B890).
+
+### D872. An alert when the account's own identity was replaced elsewhere (proposed; the owner may change it)
+
+- Where this device trusted the account's identity and another took its
+  place, the account's marker, the navigator's banner, the status line
+  and the verification panel say so. Kyubi's own running reset raises
+  nothing.
+- The words say what is known: the identity was replaced and this device
+  does not have the new one. Whether it was the user, only they know.
+- The ways on are to verify this device, to look at the account's
+  devices, and to take note of it.
+
+Reason: whoever can replace the account's identity has its password or
+its homeserver, and the user should hear of that from kyubi and not from
+the people who see the changed key. MSC4153 requires that alert of the
+account's own devices.
