@@ -453,20 +453,6 @@ mod tests {
     fn every_icon_has_a_colour() {
         // Split, so that this file does not hold it.
         let needle = ["icon", "("].concat();
-        /// The length of what stands between brackets at the start of
-        /// `text`, whose first bracket is already open.
-        fn inside(text: &str) -> usize {
-            let mut open = 1_usize;
-            text.find(|c: char| {
-                match c {
-                    '(' => open += 1,
-                    ')' => open -= 1,
-                    _ => {}
-                }
-                open == 0
-            })
-            .expect("a bracket that closes")
-        }
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut all = Vec::new();
         sources(&src, "", &mut all);
@@ -476,27 +462,45 @@ mod tests {
                 continue;
             }
             for (at, _) in text.match_indices(needle.as_str()) {
-                let before = text[..at].trim_end_matches("assets::");
+                let (before, call) = text.split_at(at);
+                let line = before.lines().last().unwrap_or_default();
+                let before = before.trim_end_matches("assets::");
                 let own = before.ends_with(|c: char| c.is_alphanumeric() || "_.".contains(c));
-                let line = text[..at].lines().last().unwrap_or_default();
                 if own || before.ends_with("fn ") || line.trim_start().starts_with("//") {
                     continue;
                 }
                 seen += 1;
                 // The calls on the icon, up to what is not one.
-                let mut rest = &text[at + needle.len()..];
-                rest = &rest[inside(rest) + 1..];
                 let mut coloured = false;
+                let mut rest = after_brackets(call);
                 while let Some(call) = rest.trim_start().strip_prefix('.') {
                     coloured |= call.starts_with("text_color(");
-                    let Some(open) = call.find('(') else { break };
-                    rest = &call[open + 1..];
-                    rest = &rest[inside(rest) + 1..];
+                    rest = after_brackets(call);
                 }
-                let line = text[..at].matches('\n').count() + 1;
+                let line = before.matches('\n').count() + 1;
                 assert!(coloured, "{path}:{line}: an icon without a colour");
             }
         }
         assert!(seen > 50, "the icons were read: {seen}");
+    }
+
+    /// What follows the first brackets in `text` and all that is in them.
+    fn after_brackets(text: &str) -> &str {
+        let mut open = 0_usize;
+        let end = text.find(|c: char| match c {
+            '(' => {
+                open += 1;
+                false
+            }
+            ')' => {
+                open = open.saturating_sub(1);
+                open == 0
+            }
+            _ => false,
+        });
+        text.split_at(end.expect("brackets that close"))
+            .1
+            .strip_prefix(')')
+            .unwrap_or_default()
     }
 }
