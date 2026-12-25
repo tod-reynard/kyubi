@@ -24,6 +24,7 @@ use kyubi_matrix::account::previews::PreviewKey;
 use kyubi_matrix::account::reactions::unicode_emoji;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, TimelineRow};
+use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_settings::groups::{MostUsed, Timeline};
 use kyubi_settings::store::{Context as SettingsContext, Place};
 
@@ -173,8 +174,8 @@ impl Workspace {
 
     /// What `entry` of the user's list is in a room: an emoji of Unicode's by
     /// itself or by its name, or the custom one the first of the room's packs
-    /// that has the name calls so. The packs are asked for only by a name
-    /// that needs them.
+    /// that has the name calls so. The packs are looked for only by a name
+    /// that needs them, and no homeserver is asked.
     fn quick_entry(&self, at: (usize, RoomKey), entry: &str) -> Option<Found> {
         if let Some(emoji) = named_emoji(entry) {
             return Some(Found::emoji(emoji));
@@ -183,7 +184,7 @@ impl Workspace {
         if name.is_empty() {
             return None;
         }
-        let mut images = self.packs.draw(at).iter().flat_map(|pack| &*pack.images);
+        let mut images = self.packs.held(at).iter().flat_map(|pack| &*pack.images);
         images
             .find(|image| image.emoji && *image.shortcode == *name)
             .map(Found::image)
@@ -195,7 +196,7 @@ impl Workspace {
         if let Some(emoji) = unicode_emoji(key) {
             return Some(Found::emoji(emoji));
         }
-        let mut images = self.packs.draw(at).iter().flat_map(|pack| &*pack.images);
+        let mut images = self.packs.held(at).iter().flat_map(|pack| &*pack.images);
         images.find(|image| *image.uri == *key).map(Found::image)
     }
 
@@ -252,7 +253,16 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) -> Option<String> {
         let place = (at.account, at.room);
-        let settings = self.quick_settings(place, LookupFor::of(at.thread.as_ref()), cx);
+        let target = LookupFor::of(at.thread.as_ref());
+        // Another list might send another reaction than the key means here.
+        if self
+            .features
+            .lacks_room_value(at.account, at.room, target, QUICK_REACTIONS)
+        {
+            self.refuse("Refused: the settings of this room are not read yet", cx);
+            return None;
+        }
+        let settings = self.quick_settings(place, target, cx);
         let mut numbers = Numbers::default();
         let mut keys = Vec::new();
         let list: Vec<Option<u64>> = settings
@@ -301,11 +311,21 @@ impl Workspace {
         }
     }
 
-    /// Asks for the packs of a room in view where a quick reaction needs
-    /// them, so that a menu opened later has it at once.
-    pub(super) fn ready_quick_reactions(&self, at: (usize, RoomKey), cx: &App) {
-        for entry in self.quick_settings(at, LookupFor::Room, cx).list {
-            let _asked = self.quick_entry(at, &entry);
+    /// Looks for the packs of a room in view, or of a thread of it, where a
+    /// quick reaction needs them, so that a menu opened later has it at once.
+    pub(super) fn ready_quick_reactions(
+        &self,
+        at: (usize, RoomKey),
+        thread: Option<&ThreadKey>,
+        cx: &App,
+    ) {
+        let settings = self.quick_settings(at, LookupFor::of(thread), cx);
+        for entry in settings.list {
+            let _found = self.quick_entry(at, &entry);
+        }
+        let used = self.accounts.get(at.0).filter(|_| settings.most > 0);
+        for key in used.into_iter().flat_map(|model| &model.most_used) {
+            let _found = self.used_entry(at, key);
         }
     }
 

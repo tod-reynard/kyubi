@@ -210,6 +210,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::LookAtFiles { .. }
         | Command::Quotes(_)
         | Command::LoadImagePacks { .. }
+        | Command::HeldImagePacks { .. }
         | Command::FetchFile { .. }
         | Command::ViewImage { .. }
         | Command::BrowseTab { .. }

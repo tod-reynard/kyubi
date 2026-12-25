@@ -316,6 +316,12 @@ pub enum Command {
         /// name.
         drawn: bool,
     },
+    /// The same from what the account holds alone, for a quick reaction that
+    /// may name one (D515): nothing is asked of the homeserver.
+    HeldImagePacks {
+        /// The room.
+        room: RoomKey,
+    },
     /// Send a pack's picture as a sticker, under the send-as check.
     SendSticker(StickerSend),
     /// Show this tab's rooms in [`AccountEvent::TabRooms`]: the rooms
@@ -2833,6 +2839,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let online = matches!(actor.sync.state().get(), SyncState::Running);
                 actor.packs.load(room, drawn, online);
             }
+            Command::HeldImagePacks { room } => actor.packs.load(room, true, false),
             Command::SendSticker(send) => {
                 let _busy = actor.busy.raise();
                 let StickerSend {
@@ -5167,7 +5174,7 @@ impl Actor {
     /// Says which reactions the account sent most, or deletes the counts where
     /// it is set to keep none (D516). Nothing is asked where there are none.
     async fn look_at_reaction_uses(&mut self) {
-        if self.reaction_uses.most_used().await.is_empty() {
+        if !self.reaction_uses.any().await {
             return;
         }
         let setting = self.most_used_setting(None).await;

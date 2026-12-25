@@ -1545,7 +1545,7 @@ impl Workspace {
             .map(|a| (a.acct.to_string(), Arc::clone(&a.handle), a.state))
             .collect();
         self.features.settings_changed(&accounts, cx);
-        for model in self.accounts.iter().filter(|m| !m.most_used.is_empty()) {
+        for model in self.accounts.iter().filter(|m| !m.removed) {
             // It may be set to count no reactions now (D516). A stopped one
             // looks when it starts.
             let _stopped = model.handle.command(Command::LookAtReactionUses);

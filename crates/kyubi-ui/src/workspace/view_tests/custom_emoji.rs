@@ -39,6 +39,10 @@ const WAVE: &str = "mxc://example.org/wave";
 struct Asked {
     /// The rooms whose packs were asked for.
     packs: Vec<RoomKey>,
+    /// Those whose packs were looked for in what the account holds alone.
+    held: Vec<RoomKey>,
+    /// How often it was to look at its counts of reactions again.
+    looks: usize,
     /// The pictures asked for, with the room each is shown in.
     pictures: Vec<(PreviewKey, RoomKey)>,
     texts: Vec<DraftText>,
@@ -76,6 +80,8 @@ impl AccountHandle for Account {
         let mut asked = lock(&self.asked);
         match command {
             Command::LoadImagePacks { room, .. } => asked.packs.push(room),
+            Command::HeldImagePacks { room } => asked.held.push(room),
+            Command::LookAtReactionUses => asked.looks += 1,
             Command::LoadPreviews { wants } => {
                 let wants = wants.iter().map(|want| (want.preview, want.room));
                 asked.pictures.extend(wants);
@@ -748,12 +754,19 @@ fn the_quick_reactions_are_the_user_s(cx: &mut TestAppContext) {
         quick(&mut w),
         [(thumb, 1), ("\u{2764}\u{fe0f}", 2), ("\u{1f44e}", 3)].map(at)
     );
-    assert!(w.asked().packs.is_empty(), "no entry needs them");
+    assert!(w.asked().held.is_empty(), "no entry needs them");
+    // The room may have a list of its own, so no key sends by another.
+    w.cx.dispatch_action(accounts::SelectRow { row: 5 });
+    w.cx.dispatch_action(accounts::QuickReact { nth: 1 });
+    w.cx.run_until_parked();
+    let unread = "Refused: the settings of this room are not read yet";
+    assert_eq!(w.status().as_deref(), Some(unread));
 
     // A name no emoji of Unicode's has needs the room's packs, once.
     w.event(quick_settings(&[":fox:", "nap", ":tada:"], 2));
     assert_eq!(quick(&mut w), [at((PARTY, 3))]);
-    assert_eq!(w.asked().packs, [RoomKey(1)]);
+    w.cx.run_until_parked();
+    assert_eq!(w.asked().held, [RoomKey(1)]);
     w.packs_come(packs());
     // `nap` is a sticker alone, and Unicode's own `:tada:` goes first.
     let list = [(FOX, 1), (PARTY, 3)].map(at);
@@ -777,7 +790,6 @@ fn the_quick_reactions_are_the_user_s(cx: &mut TestAppContext) {
     assert_eq!(quick(&mut w), all);
 
     // Each key sends the entry of its place, or says why not.
-    w.cx.dispatch_action(accounts::SelectRow { row: 5 });
     for (nth, key) in [(1, FOX), (3, PARTY)] {
         w.cx.dispatch_action(accounts::QuickReact { nth });
         w.cx.run_until_parked();
@@ -793,6 +805,23 @@ fn the_quick_reactions_are_the_user_s(cx: &mut TestAppContext) {
         assert_eq!(w.status(), Some(why));
     }
     assert_eq!(w.asked().reactions.len(), 2);
+    // None of it asked the homeserver for packs, and a custom reaction that
+    // is drawn still does (D511).
+    assert!(w.asked().packs.is_empty());
+    let mut row = message_row(6, false);
+    row.reactions = vec![Reaction {
+        key: FOX.to_owned(),
+        count: 1,
+        own: false,
+        others: Vec::new(),
+        image: Some(PreviewKey(3)),
+    }];
+    w.rows(vec![row]);
+    assert_eq!(w.asked().packs, [RoomKey(1)]);
+    // Any settings may turn the counting off.
+    let looks = w.asked().looks;
+    w.workspace.update(w.cx, |ws, cx| ws.refresh_features(cx));
+    assert_eq!(w.asked().looks, looks + 1);
 }
 
 fn at((key, nth): (&str, usize)) -> (String, Option<usize>) {

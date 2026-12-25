@@ -1620,6 +1620,49 @@ async fn the_reactions_an_account_sends_are_counted() {
     account.stop().await;
 }
 
+/// D516: at its start an account set to 0 deletes counts it still has, also
+/// what does not open, and one whose setting cannot be read deletes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_deletes_the_counts_that_are_off() {
+    const USES: &[u8] = b"reactions.uses.v1";
+    for (name, most) in [
+        ("uses-off", Some(0)),
+        ("uses-unread", None),
+        ("uses-on", Some(3)),
+    ] {
+        let (route, mut asked) = RoomSettingsLookups::channel();
+        tokio::spawn(async move {
+            while let Some(request) = asked.recv().await {
+                let Some(lookup) = request.into_lookup() else {
+                    continue;
+                };
+                let answers = lookup.keys.iter().map(|key| {
+                    let most = most.map(|most: u64| json!(most));
+                    most.filter(|_| key == "timeline.most_used_reactions")
+                });
+                let _answered = lookup.reply.send(answers.collect());
+            }
+        });
+        let options = Options {
+            room_settings: Some(route),
+            ..Options::default()
+        };
+        let syncs = Syncs {
+            first: Mutex::new(Some(first_sync(1, 1))),
+        };
+        let earlier = async |client: &Client| {
+            let store = client.state_store();
+            let kept = store.set_custom_value(USES, b"no counts".to_vec()).await;
+            kept.expect("written");
+        };
+        let mut account = Account::start_over(name, syncs, options, earlier).await;
+        account.settle().await;
+        let held = account.client.state_store().get_custom_value(USES).await;
+        assert_eq!(held.expect("readable").is_none(), most == Some(0), "{name}");
+        account.stop().await;
+    }
+}
+
 /// D340: the mutes are told before the account reports anything a sync
 /// brought. A mute is kept in the account's store, and then its actor
 /// starts.

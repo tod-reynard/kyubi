@@ -792,6 +792,20 @@ impl FeatureState {
             .and_then(|values| values.get(key))
     }
 
+    /// Whether the actor that answers for `room` has not resolved `key` there,
+    /// or in a thread of it: not yet, or not at all.
+    pub fn lacks_room_value(
+        &self,
+        index: usize,
+        room: RoomKey,
+        target: LookupFor,
+        key: &str,
+    ) -> bool {
+        let gate = self.accounts.get(index);
+        gate.is_some_and(|gate| gate.watched.contains(&room))
+            && self.room_value(index, room, target, key).is_none()
+    }
+
     /// Whether [`Self::composer_markdown`] says what `room` of account
     /// `index` has: its settings have been read, or nothing reads them,
     /// since the room is not watched.

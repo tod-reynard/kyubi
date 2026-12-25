@@ -49,6 +49,8 @@ pub(super) struct ReactionUses {
     key: Arc<StoreKey>,
     /// What the store holds, once it was read.
     saved: Option<Vec<Saved>>,
+    /// Whether it holds a value, also one that is as good as none.
+    stored: bool,
 }
 
 /// Whether a reaction with `key` is counted: an emoji of Unicode's or a
@@ -73,6 +75,7 @@ impl ReactionUses {
             client,
             key,
             saved: None,
+            stored: false,
         }
     }
 
@@ -82,6 +85,12 @@ impl ReactionUses {
         self.read().await;
         let saved = self.saved.iter().flatten();
         saved.map(|saved| Arc::clone(&saved.key)).collect()
+    }
+
+    /// Whether the store holds anything of them.
+    pub(super) async fn any(&mut self) -> bool {
+        self.read().await;
+        self.stored
     }
 
     /// Counts that the account sent the reaction `key`, its plain key, and
@@ -113,21 +122,27 @@ impl ReactionUses {
             })
             .collect();
         let written = write(&self.client, &self.key, saved).await;
+        self.stored |= written;
         tracing::info!(name: log_events::ACCOUNT_REACTION_USES_WRITTEN, written);
         true
     }
 
     /// Deletes the counts, and says whether there were any.
     pub(super) async fn forget(&mut self) -> bool {
-        let had = !matches!(&self.saved, Some(saved) if saved.is_empty());
-        if had {
-            let store = self.client.state_store();
-            let gone = store.remove_custom_value(USES_KEY).await.is_ok();
-            // What could not be deleted is tried again the next time.
-            self.saved = gone.then(Vec::new);
-            tracing::info!(name: log_events::ACCOUNT_REACTION_USES_WRITTEN, written = gone);
+        if !self.any().await {
+            // Counts the store never took go from here all the same.
+            return self
+                .saved
+                .as_mut()
+                .is_some_and(|s| !std::mem::take(s).is_empty());
         }
-        had
+        let store = self.client.state_store();
+        let gone = store.remove_custom_value(USES_KEY).await.is_ok();
+        // What could not be deleted is tried again the next time.
+        self.stored = !gone;
+        self.saved = Some(Vec::new());
+        tracing::info!(name: log_events::ACCOUNT_REACTION_USES_WRITTEN, written = gone);
+        true
     }
 
     /// Reads the store, unless it was read before. Counts that do not open or
@@ -137,6 +152,7 @@ impl ReactionUses {
             return;
         }
         let held = self.client.state_store().get_custom_value(USES_KEY).await;
+        self.stored = matches!(held, Ok(Some(_)));
         self.saved = held.ok().map(|held| {
             held.and_then(|sealed| open(self.key.as_bytes(), Purpose::ReactionUses, &sealed).ok())
                 .and_then(|json| serde_json::from_slice::<Vec<Saved>>(&json).ok())

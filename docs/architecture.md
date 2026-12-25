@@ -10587,12 +10587,18 @@ would need a reason. Offering the most used ones is that reason.
 - **Where.** One value in the account's own store, sealed under its
   store key for this purpose alone, as its drafts are (D412). It holds
   no room, message, person or time. It goes with the account's data.
+- **A settings file that cannot be read** has said nothing: the next
+  broader value holds until it can, as for any setting without a safest
+  value (D147). Counts made meanwhile go once the 0 is read again.
 - **Off means gone.** Where `timeline.most_used_reactions` is 0 for a
   room, what is sent there is not counted. Where it is 0 for the account
   as a whole, the stored counts are deleted and nothing is counted in
   any of its rooms, also in one with a value of its own.
 - **Nothing is sent.** Neither the settings nor the counts leave the
-  computer.
+  computer. A quick reaction that is a custom emoji is looked up in what
+  the account holds, and never asks for packs (D511). Its picture is
+  fetched as the picker fetches one, when the message's menu or the
+  media viewer first draws it.
 
 Reason: which emoji a person sends says something about them, so it is
 kept as their drafts are, only as much as the ranking needs, and not at
