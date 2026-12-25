@@ -6556,3 +6556,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test expects the new sentence, in this entry's
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, a module's fallback row after merging master, flake
+
+- **Check**: all of `kyubi-ui`'s unit tests on the merged tree of the
+  number keys, 150 tests to a process, in the cloud container.
+- **Change under test**: the number keys and key badges (D860 to D863),
+  which the test does not touch.
+- **What failed**:
+  `a_custom_event_reaches_its_renderer_and_then_the_fallback`, "with the
+  flag off the fallback draws the note": 2 draws where 1 was expected.
+- **Cause**: two tests count the test module's draws in one static
+  counter, so they disturb each other as threads of one process. CI's
+  runner, nextest, gives each test a process of its own. Run alone it
+  passed three times of three.
+- **Bug**: none.
+- **Follow-up**: none; run these tests one to a process.
+- **Model**: Claude Opus 5.6 in Claude Code.
