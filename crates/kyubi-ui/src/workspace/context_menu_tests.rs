@@ -542,6 +542,7 @@ fn a_tabs_menu_follows_where_it_is(cx: &mut TestAppContext) {
         entries(&workspace, cx),
         [
             "unread",
+            "mark_read",
             "search",
             "info",
             "close",
@@ -570,6 +571,7 @@ fn a_tabs_menu_follows_where_it_is(cx: &mut TestAppContext) {
         entries(&workspace, cx),
         [
             "unread",
+            "mark_read",
             "search",
             "info",
             "close",

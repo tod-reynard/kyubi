@@ -2862,6 +2862,7 @@ selection on the newest row stays there as messages arrive
 | `shift-g`, `end` | select the newest event and resume following the tail | yes |
 | `g g`, `home` | select the oldest loaded event and paginate backwards | yes |
 | `g u` | jump to the first unread message (`timeline::GoToUnread`) | yes |
+| `g shift-u` | mark the room read, its threads too, without leaving the place it shows (`timeline::MarkRead`, D431, D521) | yes |
 | `alt-end` (`ctrl-alt-end` on macOS) | go to the newest message and follow new ones (`timeline::SelectNewestRow`, [D521](architecture.md#decision-records)) | no |
 | `g @`, `alt-a` (`ctrl-alt-a` on macOS) | go to the next mention that has not been on screen (`timeline::GoToNextMention`, D521) | yes for `g @` |
 | `alt-left`; `cmd-[` on macOS; `ctrl-o` in the `vim-like` preset | go back to the message a jump was made from, and with none to the panel before (`workspace::JumpBack`, D521, D205) | yes |
@@ -5274,10 +5275,12 @@ over the lower edge of the messages, in the middle:
 
 - **IDs.** `kyubi.panel.timeline.<p>.go_back`, `.next_mention` and
   `.newest`; the button at the top that leads to a first new message the
-  room did not open at is `.first_unread` (`timeline::GoToUnread`). Each
-  says its number in its label ("Newest message, 5 new"), and its
-  tooltip names its key. The line is a `Status` labelled "New messages".
-  The quote over a reply is a `Link` labelled "Go to the message this
+  room did not open at is `.first_unread` (`timeline::GoToUnread`), and
+  beside it is `.mark_read` (`timeline::MarkRead`) while the room is not
+  being read at its end. These two show their label in words. Each says
+  its number in its label ("Newest message, 5 new"), and its tooltip
+  names its key. The line is a `Status` labelled "New messages". The
+  quote over a reply is a `Link` labelled "Go to the message this
   replies to", `.row.<k>.quote`.
 - **The message gone to** is drawn as selected also while the composer
   has the keys. Its buttons name their keys only while those act on it.
@@ -5348,7 +5351,8 @@ who have read up to a message stand at its right edge, under its time
   moves changes no row's height.
 - Each person stands once, at the last drawn message they have read. The
   account itself is never among them, nor a message's sender at that
-  message.
+  message. Whoever read a reaction, an edit, a deletion or a vote stands
+  at the last message before it, and so does who reacted (B1000).
 - The newest receipt is at the right edge. Three readers are three
   overlapping avatars; of more than three, two are avatars and the rest
   a count.

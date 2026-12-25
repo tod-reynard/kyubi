@@ -4895,6 +4895,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &accounts::GoToUnread, w, cx| {
                 this.go_to_unread(w, cx);
             }))
+            .on_action(cx.listener(|this, _: &accounts::MarkRead, _, cx| {
+                this.mark_focused_read(cx);
+            }))
             .on_action(cx.listener(|this, _: &accounts::GoToNextMention, _, cx| {
                 this.go_to_next_mention(cx);
             }))

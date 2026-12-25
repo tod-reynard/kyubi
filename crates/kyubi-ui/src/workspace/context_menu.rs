@@ -1269,6 +1269,7 @@ impl Workspace {
             if !self.not_joined_yet(account, room) {
                 let unread = accounts::GoToUnread;
                 items.on_chosen("unread", "Go to the first unread message", unread);
+                items.on_chosen("mark_read", "Mark the room read", accounts::MarkRead);
             }
             self.about_room(items, account, room);
             // What a narrow header leaves out is here (`header_fit`), the
