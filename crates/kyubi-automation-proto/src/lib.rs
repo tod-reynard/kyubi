@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 70;
+pub const PROTOCOL_VERSION: u32 = 71;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -286,7 +286,8 @@ pub struct Snapshot {
     pub unredacted: bool,
     /// The accounts, as `acct:<n>` in the order they were added.
     pub accounts: Vec<AccountSnapshot>,
-    /// The labels hint mode shows, while it runs.
+    /// The labels hint mode shows, while it runs, and the key badges on screen
+    /// while a modifier is held (D861).
     #[serde(default)]
     pub hints: Vec<HintSnapshot>,
     /// What the live-region announcer says now, if anything: display
@@ -1279,6 +1280,28 @@ pub enum PanelModel {
         /// How many rooms the open question would mark read.
         asking: Option<usize>,
     },
+    /// The privacy dashboard (D590): what it counts and offers. No name,
+    /// address or identifier is in it.
+    Privacy {
+        /// `all`, `high`, `medium` or `info`.
+        severity: String,
+        /// The only account listed, `acct:<n>`.
+        account: Option<String>,
+        /// Whether addresses are drawn.
+        shows_addresses: bool,
+        /// Whether the dismissed findings are listed.
+        shows_dismissed: bool,
+        /// How many findings are dismissed.
+        dismissed: usize,
+        /// How many High findings are open.
+        high: usize,
+        /// The accounts of the table, in order.
+        accounts: Vec<PrivacyAccountSnapshot>,
+        /// The findings listed, in order.
+        findings: Vec<PrivacyFindingSnapshot>,
+        /// The selected finding's number.
+        selected: Option<u64>,
+    },
     /// A source panel (`timeline::ViewSource`): which row of which room
     /// it shows and how the row was encrypted, never the row's JSON
     /// (protocol 22).
@@ -1405,6 +1428,38 @@ pub struct NewTabEntrySnapshot {
     pub room: Option<String>,
     /// A room's name, or a length marker; a view's title.
     pub name: String,
+}
+
+/// One account of the privacy dashboard's table.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PrivacyAccountSnapshot {
+    /// `acct:<n>`.
+    pub account: String,
+    /// How it reaches its homeserver.
+    pub route: String,
+    /// `never`, `waiting`, `asking`, `part` or `done`.
+    pub checked: String,
+    /// Whether its line is selected.
+    pub selected: bool,
+}
+
+/// One finding of the privacy dashboard.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PrivacyFindingSnapshot {
+    /// Its number: what `privacy::Select` takes.
+    pub number: u64,
+    /// What it is, such as `address` or `device`.
+    pub kind: String,
+    /// `high`, `medium` or `info`.
+    pub severity: String,
+    /// The accounts it concerns, each `acct:<n>`.
+    pub accounts: Vec<String>,
+    /// Its title, or a length marker.
+    pub title: String,
+    /// Whether it is dismissed.
+    pub dismissed: bool,
+    /// What its buttons say, in order.
+    pub ways: Vec<String>,
 }
 
 /// One row of the inbox.
