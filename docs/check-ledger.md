@@ -6502,3 +6502,23 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test expects the new sentence, in this entry's
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `merged` of the room order runs out of its rlimit, wrong check
+
+- **Check**: Verus, the gate of `kyubi-core` with `--no-cheating`, in a
+  cloud container.
+- **Change under test**: how the rails are arranged (component 162), a
+  new module that `room_order` neither calls nor is called by.
+- **What failed**: "while loop: resource limit (rlimit) exceeded" for
+  the loop of `merged` in `room_order::sorting`, in every run with the
+  new module, its frozen spec with stub bodies included, and not in the
+  one run without it.
+- **Cause**: a proof near its limit. The loop proved a step of the merge
+  with four equalities of sequences and the loop's own facts in one
+  query, and another module in the crate changes the solver's context.
+- **Bug**: none.
+- **Follow-up**: the step is a lemma of its own, `lemma_merge_step`, in
+  this entry's commit. What would find the next one: a run of the gate
+  on a frozen spec's commit, which the specifier did for the new module
+  alone.
+- **Model**: not recorded for `merged`.
